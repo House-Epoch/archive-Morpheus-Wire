@@ -1,4 +1,4 @@
-// Admin Console API client. One wrapper per endpoint in team_console_api.py.
+// Admin Console API client. One wrapper per endpoint in admin_console_api.py.
 // Every call threads the Supabase bearer token so PostgREST RLS can scope
 // the response to the viewer's team membership.
 

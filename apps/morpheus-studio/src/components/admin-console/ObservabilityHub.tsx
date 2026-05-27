@@ -215,7 +215,7 @@ export function ObservabilityHub({ accessToken }: ObservabilityHubProps) {
 
   if (!accessToken) {
     return (
-      <div className="team-console-usage-empty">
+      <div className="admin-console-usage-empty">
         <Info size={20} />
         <p>Sign in to view observability data.</p>
       </div>
@@ -224,7 +224,7 @@ export function ObservabilityHub({ accessToken }: ObservabilityHubProps) {
 
   if (!teamId && !loading) {
     return (
-      <div className="team-console-usage-empty">
+      <div className="admin-console-usage-empty">
         <Inbox size={20} />
         <p>No team found.</p>
       </div>
@@ -232,16 +232,16 @@ export function ObservabilityHub({ accessToken }: ObservabilityHubProps) {
   }
 
   return (
-    <div className="team-console-usage-hub">
+    <div className="admin-console-usage-hub">
       {/* Header */}
-      <div className="team-console-usage-header">
+      <div className="admin-console-usage-header">
         <div>
-          <p className="team-console-eyebrow">Deep observability</p>
+          <p className="admin-console-eyebrow">Deep observability</p>
           <h3>Observability Hub</h3>
           <p>Health scoring, log exploration, anomaly detection, cost optimisation, and client error capture.</p>
         </div>
-        <div className="team-console-usage-header-controls">
-          <button onClick={loadData} disabled={loading} className="team-console-refresh-btn">
+        <div className="admin-console-usage-header-controls">
+          <button onClick={loadData} disabled={loading} className="admin-console-refresh-btn">
             <RefreshCw size={14} className={loading ? 'spinning' : ''} />
             {loading ? 'Loading...' : 'Refresh'}
           </button>
@@ -255,14 +255,14 @@ export function ObservabilityHub({ accessToken }: ObservabilityHubProps) {
       )}
 
       {/* Tabs */}
-      <div className="team-console-tab-bar" style={{ display: 'flex', gap: 4, marginBottom: 16, flexWrap: 'wrap' }}>
+      <div className="admin-console-tab-bar" style={{ display: 'flex', gap: 4, marginBottom: 16, flexWrap: 'wrap' }}>
         {TABS.map((tab) => {
           const Icon = tab.icon;
           return (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`team-console-tab-btn${activeTab === tab.id ? ' active' : ''}`}
+              className={`admin-console-tab-btn${activeTab === tab.id ? ' active' : ''}`}
               style={{
                 display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px',
                 borderRadius: 6, border: '1px solid', fontSize: 13, cursor: 'pointer',

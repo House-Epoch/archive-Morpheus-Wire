@@ -50,12 +50,12 @@ export function NewsPostsTab({ teamId, accessToken }: { teamId: string; accessTo
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div className="team-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div className="admin-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
-          <p className="team-console-eyebrow">News & Posts</p>
+          <p className="admin-console-eyebrow">News & Posts</p>
           <h3>Published content</h3>
         </div>
-        <button className="team-console-back" type="button" onClick={() => setIsNew(true)}>
+        <button className="admin-console-back" type="button" onClick={() => setIsNew(true)}>
           <Newspaper size={14} />
           New post
         </button>
@@ -63,7 +63,7 @@ export function NewsPostsTab({ teamId, accessToken }: { teamId: string; accessTo
 
       <div style={{ display: 'grid', gap: 14 }}>
         {posts.map((post) => (
-          <div key={post.id} className="team-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 14 }}>
+          <div key={post.id} className="admin-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 14 }}>
             <div style={{ display: 'grid', gap: 4 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: post.status === 'published' ? '#059669' : '#64748b', background: (post.status === 'published' ? '#059669' : '#64748b') + '14', padding: '2px 10px', borderRadius: 999 }}>
@@ -77,13 +77,13 @@ export function NewsPostsTab({ teamId, accessToken }: { teamId: string; accessTo
                 {post.created_by_email} · {post.published_at ? new Date(post.published_at).toLocaleDateString() : new Date(post.created_at).toLocaleDateString()}
               </span>
             </div>
-            <button className="team-console-back" type="button" style={{ minHeight: 32, padding: '0 12px', fontSize: 12 }} onClick={() => setEditing(post)}>
+            <button className="admin-console-back" type="button" style={{ minHeight: 32, padding: '0 12px', fontSize: 12 }} onClick={() => setEditing(post)}>
               Edit
             </button>
           </div>
         ))}
         {posts.length === 0 && !loading && (
-          <div className="team-console-card" style={{ textAlign: 'center', color: '#94a3b8' }}>No posts yet.</div>
+          <div className="admin-console-card" style={{ textAlign: 'center', color: '#94a3b8' }}>No posts yet.</div>
         )}
       </div>
     </div>
@@ -147,25 +147,25 @@ function PostEditor({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div className="team-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <button className="team-console-back" type="button" onClick={onCancel}>
+      <div className="admin-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <button className="admin-console-back" type="button" onClick={onCancel}>
           <ArrowLeft size={14} />
           Back to posts
         </button>
         <div style={{ display: 'flex', gap: 8 }}>
           {onDelete && (
-            <button className="team-console-back" type="button" style={{ borderColor: 'rgba(220,38,38,0.3)', color: '#dc2626' }} onClick={onDelete}>
+            <button className="admin-console-back" type="button" style={{ borderColor: 'rgba(220,38,38,0.3)', color: '#dc2626' }} onClick={onDelete}>
               Delete
             </button>
           )}
-          <button className="team-console-back" type="button" onClick={handleSave} disabled={saving}>
+          <button className="admin-console-back" type="button" onClick={handleSave} disabled={saving}>
             {saving ? 'Saving…' : 'Save'}
           </button>
         </div>
       </div>
 
-      <div className="team-console-card">
-        <p className="team-console-eyebrow">Post metadata</p>
+      <div className="admin-console-card">
+        <p className="admin-console-eyebrow">Post metadata</p>
         <div style={{ display: 'grid', gap: 12, marginTop: 8 }}>
           <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 600 }}>
             Title
@@ -201,8 +201,8 @@ function PostEditor({
       </div>
 
       {/* Block editor */}
-      <div className="team-console-card">
-        <p className="team-console-eyebrow">Content editor</p>
+      <div className="admin-console-card">
+        <p className="admin-console-eyebrow">Content editor</p>
         <div style={{ display: 'flex', gap: 6, margin: '10px 0', flexWrap: 'wrap' }}>
           <ToolbarButton icon={<Bold size={14} />} label="Bold" onClick={() => { /* Applied via textarea formatting hints */ }} />
           <ToolbarButton icon={<Italic size={14} />} label="Italic" onClick={() => {}} />
@@ -220,7 +220,7 @@ function PostEditor({
                 style={{ ...inputStyle, flex: 1, fontFamily: 'system-ui, -apple-system, sans-serif' }}
                 placeholder={block.type === 'heading' ? 'Heading text…' : block.type === 'bullet' ? '• Bullet item…' : 'Body text…'}
               />
-              <button className="team-console-back" type="button" style={{ minHeight: 32, padding: '0 8px', fontSize: 11 }} onClick={() => removeBlock(i)}>
+              <button className="admin-console-back" type="button" style={{ minHeight: 32, padding: '0 8px', fontSize: 11 }} onClick={() => removeBlock(i)}>
                 ✕
               </button>
             </div>
@@ -229,8 +229,8 @@ function PostEditor({
       </div>
 
       {/* Live preview */}
-      <div className="team-console-card" style={{ background: '#f7f9fc' }}>
-        <p className="team-console-eyebrow">Live preview</p>
+      <div className="admin-console-card" style={{ background: '#f7f9fc' }}>
+        <p className="admin-console-eyebrow">Live preview</p>
         <div style={{ marginTop: 8 }}>
           <h1 style={{ fontSize: 24, fontWeight: 800, marginBottom: 8 }}>{title || 'Untitled'}</h1>
           <p style={{ color: '#94a3b8', fontSize: 12, marginBottom: 16 }}>{eyebrow}</p>

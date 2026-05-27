@@ -296,15 +296,15 @@ export function UsageHub({ accessToken }: UsageHubProps) {
   const platformTotalUsd = aiTotalUsd + railwayTotalUsd;
 
   return (
-    <div className="team-console-usage-hub">
-      <header className="team-console-usage-header">
+    <div className="admin-console-usage-hub">
+      <header className="admin-console-usage-header">
         <div>
-          <p className="team-console-eyebrow">Platform operations</p>
+          <p className="admin-console-eyebrow">Platform operations</p>
           <h3>morpheuswire.io cost & budget</h3>
           <p>Per-model spend, Railway compute, and total platform cost for the operating org. Visible to super_admin and admin roles.</p>
         </div>
-        <div className="team-console-usage-header-controls">
-          <label className="team-console-usage-team-picker">
+        <div className="admin-console-usage-header-controls">
+          <label className="admin-console-usage-team-picker">
             <span>Operating org</span>
             <select
               value={selectedTeamId ?? ''}
@@ -320,12 +320,12 @@ export function UsageHub({ accessToken }: UsageHubProps) {
               ))}
             </select>
           </label>
-          <div className="team-console-usage-window">
+          <div className="admin-console-usage-window">
             {TREND_WINDOWS.map((window) => (
               <button
                 key={window}
                 type="button"
-                className={`team-console-usage-window-btn ${window === trendDays ? 'is-active' : ''}`.trim()}
+                className={`admin-console-usage-window-btn ${window === trendDays ? 'is-active' : ''}`.trim()}
                 onClick={() => setTrendDays(window)}
                 disabled={loading}
               >
@@ -335,7 +335,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
           </div>
           <button
             type="button"
-            className="team-console-usage-refresh"
+            className="admin-console-usage-refresh"
             onClick={() => selectedTeamId && void loadTeamData(selectedTeamId)}
             disabled={loading || !selectedTeamId}
           >
@@ -346,21 +346,21 @@ export function UsageHub({ accessToken }: UsageHubProps) {
       </header>
 
       {error && (
-        <div className="team-console-usage-error">
+        <div className="admin-console-usage-error">
           <AlertTriangle size={16} />
           <span>{error}</span>
         </div>
       )}
 
       {!accessToken ? (
-        <div className="team-console-usage-empty">Sign in required to load team console telemetry.</div>
+        <div className="admin-console-usage-empty">Sign in required to load team console telemetry.</div>
       ) : !selectedTeamId ? (
-        <div className="team-console-usage-empty">
+        <div className="admin-console-usage-empty">
           No team is associated with this session yet. Create a team in Supabase admin to start tracking usage.
         </div>
       ) : (
         <>
-          <section className="team-console-card-grid">
+          <section className="admin-console-card-grid">
             <OverviewCard
               title="Jobs this month"
               value={overview?.month_to_date.jobs_count}
@@ -400,20 +400,20 @@ export function UsageHub({ accessToken }: UsageHubProps) {
           </section>
 
           {alerts.length > 0 && (
-            <section className="team-console-card team-console-alerts">
-              <div className="team-console-section-heading">
+            <section className="admin-console-card admin-console-alerts">
+              <div className="admin-console-section-heading">
                 <div>
-                  <p className="team-console-eyebrow">Open alerts</p>
+                  <p className="admin-console-eyebrow">Open alerts</p>
                   <h3>{alerts.length} quota or cost notice{alerts.length === 1 ? '' : 's'}</h3>
                 </div>
               </div>
-              <ul className="team-console-alert-list">
+              <ul className="admin-console-alert-list">
                 {alerts.map((alert) => (
-                  <li key={alert.id} className={`team-console-alert-item is-${alert.severity}`.trim()}>
+                  <li key={alert.id} className={`admin-console-alert-item is-${alert.severity}`.trim()}>
                     <div>
                       <strong>{alert.alert_kind.replace(/_/g, ' ')}</strong>
                       <span>{alert.message}</span>
-                      <span className="team-console-alert-meta">
+                      <span className="admin-console-alert-meta">
                         {new Date(alert.created_at).toLocaleString()} ·{' '}
                         {alert.percent_used != null ? formatPercent(alert.percent_used) : '—'}
                       </span>
@@ -432,18 +432,18 @@ export function UsageHub({ accessToken }: UsageHubProps) {
             </section>
           )}
 
-          <section className="team-console-usage-grid">
-            <article className="team-console-card team-console-card-wide">
-              <div className="team-console-section-heading">
+          <section className="admin-console-usage-grid">
+            <article className="admin-console-card admin-console-card-wide">
+              <div className="admin-console-section-heading">
                 <div>
-                  <p className="team-console-eyebrow">Cost & jobs trend</p>
+                  <p className="admin-console-eyebrow">Cost & jobs trend</p>
                   <h3>Last {trendDays} days</h3>
                 </div>
               </div>
               {trendDaily.length === 0 ? (
-                <div className="team-console-usage-empty">No usage recorded in this window yet.</div>
+                <div className="admin-console-usage-empty">No usage recorded in this window yet.</div>
               ) : (
-                <div className="team-console-chart-wrapper">
+                <div className="admin-console-chart-wrapper">
                   <ResponsiveContainer width="100%" height={260}>
                     <LineChart data={trendDaily} margin={{ top: 10, right: 16, bottom: 0, left: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
@@ -498,18 +498,18 @@ export function UsageHub({ accessToken }: UsageHubProps) {
               )}
             </article>
 
-            <article className="team-console-card">
-              <div className="team-console-section-heading">
+            <article className="admin-console-card">
+              <div className="admin-console-section-heading">
                 <div>
-                  <p className="team-console-eyebrow">Model mix</p>
+                  <p className="admin-console-eyebrow">Model mix</p>
                   <h3>Cost by provider + model</h3>
                 </div>
               </div>
               {breakdown.length === 0 ? (
-                <div className="team-console-usage-empty">No LLM calls recorded yet.</div>
+                <div className="admin-console-usage-empty">No LLM calls recorded yet.</div>
               ) : (
                 <>
-                  <div className="team-console-chart-wrapper">
+                  <div className="admin-console-chart-wrapper">
                     <ResponsiveContainer width="100%" height={220}>
                       <PieChart>
                         <Pie
@@ -528,7 +528,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
                       </PieChart>
                     </ResponsiveContainer>
                   </div>
-                  <ul className="team-console-mix-list">
+                  <ul className="admin-console-mix-list">
                     {breakdown.slice(0, 6).map((item, index) => (
                       <li key={`${item.provider}-${item.model}`}>
                         <span className="dot" style={{ backgroundColor: PIE_COLORS[index % PIE_COLORS.length] }} />
@@ -550,10 +550,10 @@ export function UsageHub({ accessToken }: UsageHubProps) {
                 wraps responsively. The whole point is platform-level cost
                 accounting: how much did the website spend on each model
                 last 30 days? + Railway compute? + platform total. */}
-            <article className="team-console-card team-console-card-wide" data-testid="team-console-platform-total">
-              <div className="team-console-section-heading">
+            <article className="admin-console-card admin-console-card-wide" data-testid="admin-console-platform-total">
+              <div className="admin-console-section-heading">
                 <div>
-                  <p className="team-console-eyebrow">Platform spend</p>
+                  <p className="admin-console-eyebrow">Platform spend</p>
                   <h3>Total cost — last {trendDays} days</h3>
                   <p>AI models + Railway compute, the morpheuswire.io operating bill.</p>
                 </div>
@@ -572,19 +572,19 @@ export function UsageHub({ accessToken }: UsageHubProps) {
               const accent = PIE_COLORS[index % PIE_COLORS.length];
               return (
                 <article
-                  className="team-console-card"
+                  className="admin-console-card"
                   key={`canonical-${item.label}`}
-                  data-testid={`team-console-model-card-${item.label}`}
+                  data-testid={`admin-console-model-card-${item.label}`}
                 >
-                  <div className="team-console-section-heading">
+                  <div className="admin-console-section-heading">
                     <div>
-                      <p className="team-console-eyebrow" style={{ color: accent }}>
+                      <p className="admin-console-eyebrow" style={{ color: accent }}>
                         {item.family === 'grok' ? 'xAI · Grok' : 'Replicate'}
                       </p>
                       <h3>{item.label}</h3>
                     </div>
                   </div>
-                  <ul className="team-console-mix-list" style={{ marginTop: 12 }}>
+                  <ul className="admin-console-mix-list" style={{ marginTop: 12 }}>
                     <li>
                       <span className="dot" style={{ backgroundColor: accent }} />
                       <div>
@@ -658,23 +658,23 @@ export function UsageHub({ accessToken }: UsageHubProps) {
             })}
 
             <article
-              className="team-console-card"
-              data-testid="team-console-railway-card"
+              className="admin-console-card"
+              data-testid="admin-console-railway-card"
             >
-              <div className="team-console-section-heading">
+              <div className="admin-console-section-heading">
                 <div>
-                  <p className="team-console-eyebrow" style={{ color: '#a855f7' }}>
+                  <p className="admin-console-eyebrow" style={{ color: '#a855f7' }}>
                     Infrastructure
                   </p>
                   <h3>Railway (compute · network · storage)</h3>
                 </div>
               </div>
               {!infraMtd || infraMtd.total_cost_usd === 0 ? (
-                <div className="team-console-usage-empty" style={{ marginTop: 12 }}>
+                <div className="admin-console-usage-empty" style={{ marginTop: 12 }}>
                   No Railway sessions tracked this month yet.
                 </div>
               ) : (
-                <ul className="team-console-mix-list" style={{ marginTop: 12 }}>
+                <ul className="admin-console-mix-list" style={{ marginTop: 12 }}>
                   <li>
                     <span className="dot" style={{ backgroundColor: '#a855f7' }} />
                     <div>
@@ -711,17 +711,17 @@ export function UsageHub({ accessToken }: UsageHubProps) {
               )}
             </article>
 
-            <article className="team-console-card team-console-card-wide">
-              <div className="team-console-section-heading">
+            <article className="admin-console-card admin-console-card-wide">
+              <div className="admin-console-section-heading">
                 <div>
-                  <p className="team-console-eyebrow">Top projects</p>
+                  <p className="admin-console-eyebrow">Top projects</p>
                   <h3>Cost leaders in last {trendDays} days</h3>
                 </div>
               </div>
               {trendProjects.length === 0 ? (
-                <div className="team-console-usage-empty">No project attributed usage yet.</div>
+                <div className="admin-console-usage-empty">No project attributed usage yet.</div>
               ) : (
-                <div className="team-console-chart-wrapper">
+                <div className="admin-console-chart-wrapper">
                   <ResponsiveContainer width="100%" height={Math.max(180, Math.min(trendProjects.length * 32, 320))}>
                     <BarChart data={trendProjects.slice(0, 10)} layout="vertical" margin={{ left: 40, right: 24 }}>
                       <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
@@ -735,18 +735,18 @@ export function UsageHub({ accessToken }: UsageHubProps) {
               )}
             </article>
 
-            <article className="team-console-card team-console-card-wide">
-              <div className="team-console-section-heading">
+            <article className="admin-console-card admin-console-card-wide">
+              <div className="admin-console-section-heading">
                 <div>
-                  <p className="team-console-eyebrow">Recent jobs</p>
+                  <p className="admin-console-eyebrow">Recent jobs</p>
                   <h3>
                     {jobStats.total} jobs · {jobStats.succeeded} ok · {jobStats.failed} failed · {formatUsd(jobStats.cost)}
                   </h3>
                 </div>
-                <div className="team-console-usage-export">
+                <div className="admin-console-usage-export">
                   {canExport ? (
                     <a
-                      className="team-console-usage-export-button"
+                      className="admin-console-usage-export-button"
                       href={teamExportCsvUrl(selectedTeamId, trendDays)}
                       target="_blank"
                       rel="noreferrer"
@@ -755,15 +755,15 @@ export function UsageHub({ accessToken }: UsageHubProps) {
                       Export CSV
                     </a>
                   ) : (
-                    <span className="team-console-usage-export-locked">
+                    <span className="admin-console-usage-export-locked">
                       <Lock size={14} />
                       Export available on Team tier
                     </span>
                   )}
                 </div>
               </div>
-              <div className="team-console-jobs-table-wrapper">
-                <table className="team-console-jobs-table">
+              <div className="admin-console-jobs-table-wrapper">
+                <table className="admin-console-jobs-table">
                   <thead>
                     <tr>
                       <th>Started</th>
@@ -777,7 +777,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
                   <tbody>
                     {jobs.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="team-console-jobs-empty">
+                        <td colSpan={6} className="admin-console-jobs-empty">
                           No jobs recorded yet.
                         </td>
                       </tr>
@@ -786,7 +786,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
                         <tr key={job.id}>
                           <td>{job.started_at ? new Date(job.started_at).toLocaleString() : '—'}</td>
                           <td>
-                            <div className="team-console-job-cell">
+                            <div className="admin-console-job-cell">
                               <strong>{job.job_type}</strong>
                               <span>
                                 {job.handler ? `${job.handler} · ` : ''}
@@ -796,7 +796,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
                           </td>
                           <td>{job.phase ?? '—'}</td>
                           <td>
-                            <span className={`team-console-status team-console-status-${job.status}`}>{job.status}</span>
+                            <span className={`admin-console-status admin-console-status-${job.status}`}>{job.status}</span>
                           </td>
                           <td>{formatDuration(job.duration_ms)}</td>
                           <td>{formatUsd(job.estimated_cost_usd)}</td>
@@ -809,10 +809,10 @@ export function UsageHub({ accessToken }: UsageHubProps) {
             </article>
           </section>
 
-          <section className="team-console-card team-console-tier-card">
-            <div className="team-console-section-heading">
+          <section className="admin-console-card admin-console-tier-card">
+            <div className="admin-console-section-heading">
               <div>
-                <p className="team-console-eyebrow">Tier & plan</p>
+                <p className="admin-console-eyebrow">Tier & plan</p>
                 <h3>{overview ? `${overview.tier.toUpperCase()} plan` : '—'}</h3>
               </div>
               {/* Internal / enterprise teams are operators, not customers —
@@ -828,14 +828,14 @@ export function UsageHub({ accessToken }: UsageHubProps) {
                   : false;
                 if (isEnterprise || allUnlimited) {
                   return (
-                    <span className="team-console-internal-badge" title="Internal Morpheus Wire account — no caps">
+                    <span className="admin-console-internal-badge" title="Internal Morpheus Wire account — no caps">
                       Internal account
                     </span>
                   );
                 }
                 return (
                   <a
-                    className="team-console-usage-export-button"
+                    className="admin-console-usage-export-button"
                     href="mailto:support@morpheuswire.io?subject=Morpheus%20Wire%20plan%20upgrade"
                   >
                     <Download size={14} />
@@ -844,7 +844,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
                 );
               })()}
             </div>
-            <ul className="team-console-tier-features">
+            <ul className="admin-console-tier-features">
               <li>
                 <strong>Jobs / month</strong>
                 <span>{overview?.quota.jobs_limit_monthly ?? 'Unlimited'}</span>
@@ -901,19 +901,19 @@ function OverviewCard({ title, value, limit, utilization, accent, formatter, ico
   const overLimit = percent != null && percent >= 100;
 
   return (
-    <article className="team-console-overview-card">
-      <div className="team-console-overview-card-head">
-        <span className="team-console-overview-card-icon" style={{ backgroundColor: `${accent}1a`, color: accent }}>
+    <article className="admin-console-overview-card">
+      <div className="admin-console-overview-card-head">
+        <span className="admin-console-overview-card-icon" style={{ backgroundColor: `${accent}1a`, color: accent }}>
           {icon}
         </span>
         <p>{title}</p>
       </div>
       <strong>{formatter(value ?? 0)}</strong>
-      <div className="team-console-overview-card-meta">
+      <div className="admin-console-overview-card-meta">
         <span>{limit != null ? `of ${formatter(limit)}` : 'Unlimited'}</span>
         <span>{percent != null ? formatPercent(percent) : '—'}</span>
       </div>
-      <div className="team-console-overview-card-bar">
+      <div className="admin-console-overview-card-bar">
         <span
           style={{
             width: `${barWidth}%`,

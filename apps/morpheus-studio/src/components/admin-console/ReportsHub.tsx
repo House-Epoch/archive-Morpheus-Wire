@@ -127,7 +127,7 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
 
   if (!accessToken) {
     return (
-      <div className="team-console-usage-empty">
+      <div className="admin-console-usage-empty">
         <Info size={20} />
         <p>Sign in to view pipeline reports.</p>
       </div>
@@ -136,7 +136,7 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
 
   if (loading) {
     return (
-      <div className="team-console-usage-empty">
+      <div className="admin-console-usage-empty">
         <p>Loading reports…</p>
       </div>
     );
@@ -144,7 +144,7 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
 
   if (error) {
     return (
-      <div className="team-console-usage-empty">
+      <div className="admin-console-usage-empty">
         <AlertTriangle size={20} className="text-red-500" />
         <p>{error}</p>
       </div>
@@ -152,12 +152,12 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
   }
 
   return (
-    <div className="team-console-usage-hub">
+    <div className="admin-console-usage-hub">
       {/* ─────────── Monthly expense reports ─────────── */}
-      <section className="team-console-card" data-testid="team-console-expense-reports">
-        <div className="team-console-section-heading">
+      <section className="admin-console-card" data-testid="admin-console-expense-reports">
+        <div className="admin-console-section-heading">
           <div>
-            <p className="team-console-eyebrow">Platform finance</p>
+            <p className="admin-console-eyebrow">Platform finance</p>
             <h3>Monthly expense reports</h3>
             <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
               Itemized PDFs auto-generated on the 1st of each month — per-model AI spend, Railway compute, and platform totals.
@@ -167,7 +167,7 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
             type="button"
             onClick={handleGenerate}
             disabled={generating || !teamId}
-            className="team-console-usage-refresh"
+            className="admin-console-usage-refresh"
             title="Generate / regenerate the previous month's report"
           >
             <RefreshCw size={14} className={generating ? 'is-spinning' : ''} />
@@ -175,7 +175,7 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
           </button>
         </div>
         {expenseReports.length === 0 ? (
-          <div className="team-console-usage-empty">
+          <div className="admin-console-usage-empty">
             <Receipt size={20} />
             <p>
               No expense reports yet. Click <em>Generate latest</em> to generate the previous calendar month's
@@ -183,9 +183,9 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
             </p>
           </div>
         ) : (
-          <div className="team-console-permission-table">
+          <div className="admin-console-permission-table">
             {expenseReports.map((report) => (
-              <div className="team-console-permission-row" key={report.id}>
+              <div className="admin-console-permission-row" key={report.id}>
                 <div className="flex items-center gap-3">
                   <Receipt size={16} className="text-emerald-500" />
                   <div>
@@ -203,7 +203,7 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
                 </div>
                 <button
                   type="button"
-                  className="team-console-badge is-enabled inline-flex items-center gap-1"
+                  className="admin-console-badge is-enabled inline-flex items-center gap-1"
                   onClick={() => handleDownload(report.id)}
                   disabled={!report.pdf_storage_path}
                   title={report.pdf_storage_path ? 'Download PDF' : 'PDF not yet uploaded'}
@@ -220,27 +220,27 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
 
       {/* ─────────── Pipeline translation reports ─────────── */}
       {reports.length === 0 ? (
-        <section className="team-console-card">
-          <div className="team-console-usage-empty">
+        <section className="admin-console-card">
+          <div className="admin-console-usage-empty">
             <FileText size={20} />
             <p>No pipeline reports yet. Reports are generated automatically when pipeline jobs complete.</p>
           </div>
         </section>
       ) : (
-        <section className="team-console-card">
-          <div className="team-console-section-heading">
+        <section className="admin-console-card">
+          <div className="admin-console-section-heading">
             <div>
-              <p className="team-console-eyebrow">Platform audit</p>
+              <p className="admin-console-eyebrow">Platform audit</p>
               <h3>Recent translation reports across morpheuswire.io</h3>
             </div>
-            <span className="team-console-pill">
+            <span className="admin-console-pill">
               {reports.length} report{reports.length > 1 ? 's' : ''}
             </span>
           </div>
 
-          <div className="team-console-permission-table">
+          <div className="admin-console-permission-table">
             {reports.map((report) => (
-              <div className="team-console-permission-row" key={report.id}>
+              <div className="admin-console-permission-row" key={report.id}>
                 <div className="flex items-center gap-3">
                   {severityIcon(report.findings_summary)}
                   <div>
@@ -258,7 +258,7 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
                   </div>
                 </div>
                 <a
-                  className="team-console-badge is-enabled inline-flex items-center gap-1"
+                  className="admin-console-badge is-enabled inline-flex items-center gap-1"
                   href={teamId ? `/api/team/${encodeURIComponent(teamId)}/reports/${encodeURIComponent(report.id)}/download` : '#'}
                   target="_blank"
                   rel="noopener noreferrer"

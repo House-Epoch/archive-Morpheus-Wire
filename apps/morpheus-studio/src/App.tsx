@@ -160,7 +160,7 @@ function readSurfaceFromLocation(): AppSurface {
   }
   const url = new URL(window.location.href);
   const surface = url.searchParams.get('surface');
-  if (surface === 'team-console') {
+  if (surface === 'admin-console') {
     return 'admin_console';
   }
   if (surface === 'landing') {
@@ -181,7 +181,7 @@ function writeSurfaceToLocation(surface: AppSurface, replace = false) {
   }
   const url = new URL(window.location.href);
   if (surface === 'admin_console') {
-    url.searchParams.set('surface', 'team-console');
+    url.searchParams.set('surface', 'admin-console');
   } else if (surface === 'news_more') {
     url.searchParams.set('surface', 'news-more');
   } else if (surface === 'studio') {

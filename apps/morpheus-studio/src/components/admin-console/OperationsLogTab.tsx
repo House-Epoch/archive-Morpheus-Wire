@@ -108,7 +108,7 @@ export function OperationsLogTab({ teamId, accessToken }: { teamId: string; acce
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       {/* Filters */}
-      <div className="team-console-card">
+      <div className="admin-console-card">
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
           <select value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)} style={selectStyle}>
             <option value="">All projects</option>
@@ -144,24 +144,24 @@ export function OperationsLogTab({ teamId, accessToken }: { teamId: string; acce
               style={{ ...selectStyle, paddingLeft: 32, width: '100%' }}
             />
           </div>
-          <button className="team-console-back" type="button" onClick={() => load(true)} disabled={loading}>
+          <button className="admin-console-back" type="button" onClick={() => load(true)} disabled={loading}>
             {loading ? 'Loading…' : 'Search'}
           </button>
-          <button className="team-console-back" type="button" onClick={() => setPaused(!paused)}>
+          <button className="admin-console-back" type="button" onClick={() => setPaused(!paused)}>
             {paused ? <Play size={14} /> : <Pause size={14} />}
             {paused ? 'Resume' : 'Pause'}
           </button>
-          <button className="team-console-back" type="button" onClick={handleExport}>
+          <button className="admin-console-back" type="button" onClick={handleExport}>
             <Download size={14} />
             Export CSV
           </button>
         </div>
       </div>
 
-      {error && <div className="team-console-card" style={{ color: '#b91c1c', fontSize: 13 }}>{error}</div>}
+      {error && <div className="admin-console-card" style={{ color: '#b91c1c', fontSize: 13 }}>{error}</div>}
 
       {/* Log table */}
-      <div className="team-console-card" style={{ padding: 0, overflow: 'hidden' }}>
+      <div className="admin-console-card" style={{ padding: 0, overflow: 'hidden' }}>
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
             <thead>
@@ -218,10 +218,10 @@ export function OperationsLogTab({ teamId, accessToken }: { teamId: string; acce
             Showing {entries.length} of {total} entries
           </span>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button className="team-console-back" type="button" disabled={offset === 0} onClick={() => { setOffset(Math.max(0, offset - limit)); load(false); }}>
+            <button className="admin-console-back" type="button" disabled={offset === 0} onClick={() => { setOffset(Math.max(0, offset - limit)); load(false); }}>
               Previous
             </button>
-            <button className="team-console-back" type="button" disabled={offset + limit >= total} onClick={() => { setOffset(offset + limit); load(false); }}>
+            <button className="admin-console-back" type="button" disabled={offset + limit >= total} onClick={() => { setOffset(offset + limit); load(false); }}>
               Next
             </button>
           </div>

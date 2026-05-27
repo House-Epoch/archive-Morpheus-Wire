@@ -98,13 +98,13 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div className="team-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div className="admin-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
-          <p className="team-console-eyebrow">Internal team</p>
+          <p className="admin-console-eyebrow">Internal team</p>
           <h3>Staff roster</h3>
         </div>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-          <span className="team-console-badge" style={{ background: 'rgba(15,98,254,0.1)', color: '#0f62fe' }}>
+          <span className="admin-console-badge" style={{ background: 'rgba(15,98,254,0.1)', color: '#0f62fe' }}>
             <ShieldCheck size={12} />
             {staff.length} staff
           </span>
@@ -124,10 +124,10 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
       </div>
 
       {showAddForm && (
-        <section className="team-console-card" style={{ marginBottom: 0 }}>
-          <div className="team-console-section-heading">
+        <section className="admin-console-card" style={{ marginBottom: 0 }}>
+          <div className="admin-console-section-heading">
             <div>
-              <p className="team-console-eyebrow">New staff entry</p>
+              <p className="admin-console-eyebrow">New staff entry</p>
               <h3>Add staff member</h3>
             </div>
           </div>
@@ -200,7 +200,7 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
         </section>
       )}
 
-      <div className="team-console-card" style={{ padding: 0, overflow: 'hidden' }}>
+      <div className="admin-console-card" style={{ padding: 0, overflow: 'hidden' }}>
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
             <thead>
@@ -237,10 +237,10 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
       </div>
 
       {/* Audit log */}
-      <div className="team-console-card">
-        <div className="team-console-section-heading">
+      <div className="admin-console-card">
+        <div className="admin-console-section-heading">
           <div>
-            <p className="team-console-eyebrow">Audit trail</p>
+            <p className="admin-console-eyebrow">Audit trail</p>
             <h3>Permission changes</h3>
           </div>
         </div>

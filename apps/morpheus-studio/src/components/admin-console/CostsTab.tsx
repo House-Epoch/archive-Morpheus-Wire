@@ -40,9 +40,9 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       {/* Period selector + totals */}
-      <div className="team-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+      <div className="admin-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <p className="team-console-eyebrow">Costs</p>
+          <p className="admin-console-eyebrow">Costs</p>
           <h3>{overview?.period || 'Current period'}</h3>
         </div>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
@@ -52,7 +52,7 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
             onChange={(e) => setPeriod(e.target.value)}
             style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid rgba(15,23,42,0.1)', fontSize: 13 }}
           />
-          <span className="team-console-badge" style={{ background: 'rgba(15,98,254,0.1)', color: '#0f62fe' }}>
+          <span className="admin-console-badge" style={{ background: 'rgba(15,98,254,0.1)', color: '#0f62fe' }}>
             <DollarSign size={12} />
             {formatUsd(overview?.totals.grand_total || 0)}
           </span>
@@ -61,9 +61,9 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
 
       {/* Source breakdown */}
       {overview && overview.source_breakdown.length > 0 && (
-        <div className="team-console-card-grid">
-          <div className="team-console-card">
-            <p className="team-console-eyebrow">External API spend by source</p>
+        <div className="admin-console-card-grid">
+          <div className="admin-console-card">
+            <p className="admin-console-eyebrow">External API spend by source</p>
             <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
               {overview.source_breakdown.map((s) => (
                 <div key={s.source} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
@@ -77,8 +77,8 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
             </div>
           </div>
 
-          <div className="team-console-card">
-            <p className="team-console-eyebrow">Totals</p>
+          <div className="admin-console-card">
+            <p className="admin-console-eyebrow">Totals</p>
             <div style={{ display: 'grid', gap: 12, marginTop: 8 }}>
               <TotalRow label="External API" value={overview.totals.external_api} />
               <TotalRow label="Infrastructure" value={overview.totals.infra} />
@@ -89,7 +89,7 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
       )}
 
       {mechanical && (
-        <div className="team-console-card-grid">
+        <div className="admin-console-card-grid">
           <MetricCard label="LLM input tokens" value={formatInt(mechanical.input_tokens)} sub={`${formatInt(mechanical.llm_calls)} LLM calls`} />
           <MetricCard label="Media generations" value={formatInt(mechanical.media_generation_calls)} sub={`${formatInt(mechanical.image_generations)} images / ${formatInt(mechanical.video_generations)} videos`} />
           <MetricCard label="Onboarding + source text" value={formatBytes(mechanical.total_input_text_bytes)} sub={`${formatInt(mechanical.source_file_count)} source files`} />
@@ -99,8 +99,8 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
       )}
 
       {mechanicalProjects.length > 0 && (
-        <div className="team-console-card">
-          <p className="team-console-eyebrow">Mechanical project breakdown</p>
+        <div className="admin-console-card">
+          <p className="admin-console-eyebrow">Mechanical project breakdown</p>
           <div style={{ display: 'grid', gap: 12, marginTop: 10 }}>
             {mechanicalProjects.slice(0, 12).map((project) => (
               <div key={project.project_id} style={{ borderBottom: '1px solid rgba(15,23,42,0.05)', paddingBottom: 12 }}>
@@ -134,9 +134,9 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
 
       {/* Model breakdown */}
       {overview && overview.model_breakdown.length > 0 && (
-        <div className="team-console-card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div className="admin-console-card" style={{ padding: 0, overflow: 'hidden' }}>
           <div style={{ padding: '22px 22px 0' }}>
-            <p className="team-console-eyebrow">Per-model breakdown</p>
+            <p className="admin-console-eyebrow">Per-model breakdown</p>
           </div>
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
@@ -167,9 +167,9 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
 
       {/* Project costs */}
       {overview && overview.project_costs.length > 0 && (
-        <div className="team-console-card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div className="admin-console-card" style={{ padding: 0, overflow: 'hidden' }}>
           <div style={{ padding: '22px 22px 0' }}>
-            <p className="team-console-eyebrow">Project-level costs</p>
+            <p className="admin-console-eyebrow">Project-level costs</p>
           </div>
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
@@ -207,8 +207,8 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
 
 function MetricCard({ label, value, sub }: { label: string; value: string; sub: string }) {
   return (
-    <div className="team-console-card">
-      <p className="team-console-eyebrow">{label}</p>
+    <div className="admin-console-card">
+      <p className="admin-console-eyebrow">{label}</p>
       <div style={{ fontSize: 22, fontWeight: 850, color: '#0f172a', lineHeight: 1.1 }}>{value}</div>
       <div style={{ fontSize: 12, color: '#64748b', marginTop: 6 }}>{sub}</div>
     </div>

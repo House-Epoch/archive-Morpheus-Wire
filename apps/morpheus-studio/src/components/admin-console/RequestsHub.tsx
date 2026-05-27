@@ -130,7 +130,7 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
 
   if (!accessToken) {
     return (
-      <div className="team-console-usage-empty">
+      <div className="admin-console-usage-empty">
         <Info size={20} />
         <p>Sign in to review requests.</p>
       </div>
@@ -144,14 +144,14 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
   const processedRequests = requests.filter((r) => !isPending(r.status));
 
   return (
-    <div className="team-console-usage-hub">
-      <div className="team-console-usage-header">
+    <div className="admin-console-usage-hub">
+      <div className="admin-console-usage-header">
         <div>
-          <p className="team-console-eyebrow">Operator inbox</p>
+          <p className="admin-console-eyebrow">Operator inbox</p>
           <h3>Inbound Requests</h3>
           <p>Contact form, beta access interest, and alpha tester notes — every visitor request to morpheuswire.io across the platform.</p>
         </div>
-        <div className="team-console-usage-header-controls">
+        <div className="admin-console-usage-header-controls">
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
@@ -164,7 +164,7 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
             <option value="declined">Declined</option>
           </select>
           <button
-            className="team-console-usage-refresh"
+            className="admin-console-usage-refresh"
             onClick={loadRequests}
             disabled={loading}
           >
@@ -175,7 +175,7 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
       </div>
 
       {error && (
-        <div className="team-console-usage-error">
+        <div className="admin-console-usage-error">
           <AlertTriangle size={16} />
           <span>{error}</span>
           <button onClick={() => setError(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
@@ -185,20 +185,20 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
       )}
 
       {newRequests.length > 0 && (
-        <section className="team-console-card" style={{ marginBottom: 16 }}>
-          <div className="team-console-section-heading">
+        <section className="admin-console-card" style={{ marginBottom: 16 }}>
+          <div className="admin-console-section-heading">
             <div>
-              <p className="team-console-eyebrow">Pending review</p>
+              <p className="admin-console-eyebrow">Pending review</p>
               <h3>{newRequests.length} new request{newRequests.length !== 1 ? 's' : ''}</h3>
             </div>
           </div>
-          <div className="team-console-permission-table">
+          <div className="admin-console-permission-table">
             {newRequests.map((req) => {
               const tc = typeColor(req.request_type);
               const isFeedback = req.request_type === 'feedback';
               const sevChip = isFeedback ? severityChip(req.severity) : null;
               return (
-                <div className="team-console-permission-row" key={`${req.request_type}-${req.id}`}>
+                <div className="admin-console-permission-row" key={`${req.request_type}-${req.id}`}>
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
                       {typeIcon(req.request_type)}
@@ -296,27 +296,27 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
         </section>
       )}
 
-      <section className="team-console-card">
-        <div className="team-console-section-heading">
+      <section className="admin-console-card">
+        <div className="admin-console-section-heading">
           <div>
-            <p className="team-console-eyebrow">All requests</p>
+            <p className="admin-console-eyebrow">All requests</p>
             <h3>{processedRequests.length > 0 ? `${processedRequests.length} processed` : 'Request history'}</h3>
           </div>
         </div>
         {requests.length === 0 && !loading ? (
-          <div className="team-console-usage-empty">
+          <div className="admin-console-usage-empty">
             <Inbox size={20} />
             <p>No inbound requests yet. Contact form and beta signups will appear here.</p>
           </div>
         ) : (
-          <div className="team-console-permission-table">
+          <div className="admin-console-permission-table">
             {processedRequests.map((req) => {
               const tc = typeColor(req.request_type);
               const sb = statusBadge(req.status);
               const isFeedback = req.request_type === 'feedback';
               const sevChip = isFeedback ? severityChip(req.severity) : null;
               return (
-                <div className="team-console-permission-row" key={`${req.request_type}-${req.id}`}>
+                <div className="admin-console-permission-row" key={`${req.request_type}-${req.id}`}>
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <strong>{req.name || req.requester_email || 'Anonymous'}</strong>
@@ -342,7 +342,7 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
                       {isFeedback && req.surface && <> · <code>{req.surface}</code></>}
                     </span>
                   </div>
-                  <span className="team-console-badge" style={{ background: sb.bg, color: sb.fg }}>
+                  <span className="admin-console-badge" style={{ background: sb.bg, color: sb.fg }}>
                     {sb.label}
                   </span>
                 </div>

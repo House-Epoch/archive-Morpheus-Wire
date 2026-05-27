@@ -47,9 +47,9 @@ export function SystemHealthTab({ teamId, accessToken }: { teamId: string; acces
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div className="team-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div className="admin-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <span className="team-console-badge" style={{ background: statusBg, color: statusColor }}>
+          <span className="admin-console-badge" style={{ background: statusBg, color: statusColor }}>
             {overallStatus === 'healthy' ? <CheckCircle size={12} /> : overallStatus === 'warning' ? <AlertTriangle size={12} /> : <XCircle size={12} />}
             {overallStatus}
           </span>
@@ -57,22 +57,22 @@ export function SystemHealthTab({ teamId, accessToken }: { teamId: string; acces
             {fleet?.queue.running ?? 0} running · {fleet?.queue.queued ?? 0} queued · {fleet?.queue.stuck ?? 0} stuck
           </span>
         </div>
-        <button className="team-console-back" type="button" onClick={load} disabled={loading}>
+        <button className="admin-console-back" type="button" onClick={load} disabled={loading}>
           <RefreshCw size={14} />
           {loading ? 'Refreshing…' : 'Refresh'}
         </button>
       </div>
 
       {errorMsg && (
-        <div className="team-console-card" style={{ color: '#b91c1c', fontSize: 13 }}>{errorMsg}</div>
+        <div className="admin-console-card" style={{ color: '#b91c1c', fontSize: 13 }}>{errorMsg}</div>
       )}
 
-      <div className="team-console-card-grid">
+      <div className="admin-console-card-grid">
         {/* Services */}
-        <div className="team-console-card">
-          <p className="team-console-eyebrow">Services</p>
+        <div className="admin-console-card">
+          <p className="admin-console-eyebrow">Services</p>
           <h3>Platform status</h3>
-          <div className="team-console-permission-table">
+          <div className="admin-console-permission-table">
             <ServiceRow name="Web Gateway" status={health?.gateway?.supabaseStatus === 'ok' ? 'green' : 'red'} detail={health?.gateway?.supabaseStatus || 'unknown'} />
             <ServiceRow name="Supabase DB" status={health?.supabase_status === 'ok' ? 'green' : 'red'} detail={health?.supabase_status || 'unknown'} />
             <ServiceRow name="Worker Fleet" status={fleet && fleet.workers.some(w => w.status === 'error' || w.status === 'stale') ? 'yellow' : 'green'} detail={`${fleet?.workers.length ?? 0} workers`} />
@@ -80,8 +80,8 @@ export function SystemHealthTab({ teamId, accessToken }: { teamId: string; acces
         </div>
 
         {/* Queue */}
-        <div className="team-console-card">
-          <p className="team-console-eyebrow">Queue</p>
+        <div className="admin-console-card">
+          <p className="admin-console-eyebrow">Queue</p>
           <h3>Pipeline jobs</h3>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginTop: 8 }}>
             <MetricBox label="Running" value={fleet?.queue.running ?? 0} color="#0f62fe" icon={<Activity size={16} />} />
@@ -102,10 +102,10 @@ export function SystemHealthTab({ teamId, accessToken }: { teamId: string; acces
       </div>
 
       {/* Worker Fleet */}
-      <div className="team-console-card">
-        <div className="team-console-section-heading">
+      <div className="admin-console-card">
+        <div className="admin-console-section-heading">
           <div>
-            <p className="team-console-eyebrow">Worker Fleet</p>
+            <p className="admin-console-eyebrow">Worker Fleet</p>
             <h3>Active workers</h3>
           </div>
         </div>
@@ -142,13 +142,13 @@ export function SystemHealthTab({ teamId, accessToken }: { teamId: string; acces
       </div>
 
       {/* Error Rate by Phase */}
-      <div className="team-console-card">
-        <div className="team-console-section-heading">
+      <div className="admin-console-card">
+        <div className="admin-console-section-heading">
           <div>
-            <p className="team-console-eyebrow">Errors</p>
+            <p className="admin-console-eyebrow">Errors</p>
             <h3>Error rate (last 24h)</h3>
           </div>
-          <span className="team-console-badge" style={{ background: errors && errors.open_errors > 0 ? 'rgba(220,38,38,0.12)' : 'rgba(5,150,105,0.12)', color: errors && errors.open_errors > 0 ? '#dc2626' : '#059669' }}>
+          <span className="admin-console-badge" style={{ background: errors && errors.open_errors > 0 ? 'rgba(220,38,38,0.12)' : 'rgba(5,150,105,0.12)', color: errors && errors.open_errors > 0 ? '#dc2626' : '#059669' }}>
             {errors?.open_errors ?? 0} open
           </span>
         </div>
@@ -157,7 +157,7 @@ export function SystemHealthTab({ teamId, accessToken }: { teamId: string; acces
             {errors.top_error_types.slice(0, 10).map((et) => (
               <div key={et.error_type} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
                 <span style={{ fontSize: 13, fontWeight: 500 }}>{et.error_type}</span>
-                <span className="team-console-badge" style={{ background: 'rgba(220,38,38,0.08)', color: '#b91c1c', minWidth: 'auto', padding: '2px 10px' }}>
+                <span className="admin-console-badge" style={{ background: 'rgba(220,38,38,0.08)', color: '#b91c1c', minWidth: 'auto', padding: '2px 10px' }}>
                   {et.count}
                 </span>
               </div>
@@ -174,7 +174,7 @@ export function SystemHealthTab({ teamId, accessToken }: { teamId: string; acces
 function ServiceRow({ name, status, detail }: { name: string; status: 'green' | 'yellow' | 'red'; detail: string }) {
   const color = status === 'green' ? '#059669' : status === 'yellow' ? '#d97706' : '#dc2626';
   return (
-    <div className="team-console-permission-row">
+    <div className="admin-console-permission-row">
       <div>
         <strong>{name}</strong>
         <span>{detail}</span>

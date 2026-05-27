@@ -199,7 +199,7 @@ export function WalkthroughMediaTab({
 
   if (!demoProject && !loading && !error) {
     return (
-      <div className="team-console-usage-empty">
+      <div className="admin-console-usage-empty">
         <Info size={20} />
         <p>Select a landing demo project in Projects before configuring walkthrough media.</p>
       </div>
@@ -207,19 +207,19 @@ export function WalkthroughMediaTab({
   }
 
   return (
-    <div className="team-console-usage-hub">
-      <div className="team-console-usage-header">
+    <div className="admin-console-usage-hub">
+      <div className="admin-console-usage-header">
         <div>
-          <p className="team-console-eyebrow">Landing walkthrough</p>
+          <p className="admin-console-eyebrow">Landing walkthrough</p>
           <h3>Walkthrough Media</h3>
           <p>
             Pick which media render in each block of the public landing walkthrough. Drag selections to
             reorder. The first cast selection is the dragged-and-dropped reference image.
           </p>
         </div>
-        <div className="team-console-usage-header-controls">
+        <div className="admin-console-usage-header-controls">
           <button
-            className="team-console-usage-refresh"
+            className="admin-console-usage-refresh"
             type="button"
             onClick={() => void loadAll()}
             disabled={loading || saving}
@@ -228,7 +228,7 @@ export function WalkthroughMediaTab({
             Refresh
           </button>
           <button
-            className="team-console-usage-refresh is-primary"
+            className="admin-console-usage-refresh is-primary"
             type="button"
             onClick={() => void handleSave()}
             disabled={saving || loading || !pool || !dirty}
@@ -240,7 +240,7 @@ export function WalkthroughMediaTab({
       </div>
 
       {error ? (
-        <div className="team-console-usage-error">
+        <div className="admin-console-usage-error">
           <AlertTriangle size={16} />
           <span>{error}</span>
           <button onClick={() => setError(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
@@ -249,26 +249,26 @@ export function WalkthroughMediaTab({
         </div>
       ) : null}
       {savedMessage ? (
-        <div className="team-console-walkthrough-success">
+        <div className="admin-console-walkthrough-success">
           <CheckCircle2 size={16} />
           {savedMessage}
         </div>
       ) : null}
 
-      <section className="team-console-card">
-        <div className="team-console-section-heading">
+      <section className="admin-console-card">
+        <div className="admin-console-section-heading">
           <div>
-            <p className="team-console-eyebrow">Selected project</p>
+            <p className="admin-console-eyebrow">Selected project</p>
             <h3>{pool?.title || demoProject?.title || demoProject?.project_id || 'Featured demo'}</h3>
             <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
               {demoProject?.source_type?.replace('_', ' ')} · {pool?.projectPath || demoProject?.project_path}
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <span className="team-console-badge" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
+            <span className="admin-console-badge" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
               {pool?.timeline.length ?? 0} frames
             </span>
-            <span className="team-console-badge" style={{ background: 'rgba(168,85,247,0.12)', color: '#7c3aed' }}>
+            <span className="admin-console-badge" style={{ background: 'rgba(168,85,247,0.12)', color: '#7c3aed' }}>
               {pool?.entities.cast.length ?? 0} cast
             </span>
           </div>
@@ -421,41 +421,41 @@ function BlockEditor({
   }, []);
 
   return (
-    <section className="team-console-card team-console-block-editor">
-      <div className="team-console-section-heading">
+    <section className="admin-console-card admin-console-block-editor">
+      <div className="admin-console-section-heading">
         <div>
-          <p className="team-console-eyebrow">{eyebrow}</p>
+          <p className="admin-console-eyebrow">{eyebrow}</p>
           <h3>{title}</h3>
           <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>{description}</p>
         </div>
-        <span className="team-console-badge" style={{ background: 'rgba(34,197,94,0.12)', color: '#15803d' }}>
+        <span className="admin-console-badge" style={{ background: 'rgba(34,197,94,0.12)', color: '#15803d' }}>
           {selectedIds.length} selected
         </span>
       </div>
 
-      <div className="team-console-block-selected-header">
+      <div className="admin-console-block-selected-header">
         <span>Selected (in render order)</span>
         {selectedItems.length === 0 ? <em>None — pick from the pool below.</em> : null}
       </div>
       <div
         className={
           cardKind === 'entity'
-            ? 'team-console-block-selected team-console-block-selected-entity'
-            : 'team-console-block-selected'
+            ? 'admin-console-block-selected admin-console-block-selected-entity'
+            : 'admin-console-block-selected'
         }
       >
         {selectedItems.map((item, index) => (
           <div
             key={`sel-${item.id}`}
-            className={`team-console-block-selected-chip ${dragOverIndex === index ? 'is-drag-over' : ''}`.trim()}
+            className={`admin-console-block-selected-chip ${dragOverIndex === index ? 'is-drag-over' : ''}`.trim()}
             draggable
             onDragStart={(event) => handleDragStart(event, index)}
             onDragOver={(event) => handleDragOver(event, index)}
             onDrop={(event) => handleDrop(event, index)}
             onDragEnd={handleDragEnd}
           >
-            <GripVertical size={14} className="team-console-block-grip" />
-            <span className="team-console-block-selected-thumb">
+            <GripVertical size={14} className="admin-console-block-grip" />
+            <span className="admin-console-block-selected-thumb">
               {item.thumbnailUrl ? (
                 <img src={item.thumbnailUrl} alt="" />
               ) : cardKind === 'entity' ? (
@@ -464,7 +464,7 @@ function BlockEditor({
                 <Film size={14} />
               )}
             </span>
-            <span className="team-console-block-selected-meta">
+            <span className="admin-console-block-selected-meta">
               <strong>
                 {index + 1}. {item.label}
               </strong>
@@ -472,7 +472,7 @@ function BlockEditor({
             </span>
             <button
               type="button"
-              className="team-console-block-selected-remove"
+              className="admin-console-block-selected-remove"
               onClick={() => handleRemove(item.id)}
               aria-label={`Remove ${item.label}`}
             >
@@ -482,12 +482,12 @@ function BlockEditor({
         ))}
       </div>
 
-      <div className="team-console-block-pool-header">
+      <div className="admin-console-block-pool-header">
         <span>Pool · click to add</span>
         <em>{unselectedItems.length} available</em>
       </div>
       {pool.length === 0 ? (
-        <div className="team-console-usage-empty">
+        <div className="admin-console-usage-empty">
           {cardKind === 'entity' ? <Users size={20} /> : <Film size={20} />}
           <p>{emptyPoolMessage || 'No items available for this block on the selected project.'}</p>
         </div>
@@ -495,15 +495,15 @@ function BlockEditor({
         <div
           className={
             cardKind === 'entity'
-              ? 'team-console-walkthrough-cast-grid'
-              : 'team-console-walkthrough-frame-grid'
+              ? 'admin-console-walkthrough-cast-grid'
+              : 'admin-console-walkthrough-frame-grid'
           }
         >
           {unselectedItems.map((item) => (
             <button
               key={`pool-${item.id}`}
               type="button"
-              className="team-console-walkthrough-media-card"
+              className="admin-console-walkthrough-media-card"
               onClick={() => handleAdd(item.id)}
             >
               {item.thumbnailUrl ? (
@@ -618,10 +618,10 @@ function WalkthroughLivePreview({
   );
 
   return (
-    <section className="team-console-card team-console-walkthrough-preview-card">
-      <div className="team-console-section-heading">
+    <section className="admin-console-card admin-console-walkthrough-preview-card">
+      <div className="admin-console-section-heading">
         <div>
-          <p className="team-console-eyebrow">Live preview</p>
+          <p className="admin-console-eyebrow">Live preview</p>
           <h3>Walkthrough render preview</h3>
           <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
             Direct mirror of the landing-page walkthrough template, fed unsaved selections.
@@ -629,11 +629,11 @@ function WalkthroughLivePreview({
           </p>
         </div>
       </div>
-      <div className="team-console-walkthrough-preview-stage">
+      <div className="admin-console-walkthrough-preview-stage">
         {synthetic ? (
           <FeaturedDemoPreview mode="tour" manifestOverride={synthetic} />
         ) : (
-          <p className="team-console-walkthrough-preview-empty">Load a demo project to preview.</p>
+          <p className="admin-console-walkthrough-preview-empty">Load a demo project to preview.</p>
         )}
       </div>
     </section>
@@ -683,10 +683,10 @@ function CoverImageEditor({
   );
 
   return (
-    <section className="team-console-card team-console-block-editor">
-      <div className="team-console-section-heading">
+    <section className="admin-console-card admin-console-block-editor">
+      <div className="admin-console-section-heading">
         <div>
-          <p className="team-console-eyebrow">Cover image</p>
+          <p className="admin-console-eyebrow">Cover image</p>
           <h3>Landing cover</h3>
           <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
             Upload a custom cover for the landing demo, or use the project's own cover. Uploads are
@@ -694,7 +694,7 @@ function CoverImageEditor({
           </p>
         </div>
         <span
-          className="team-console-badge"
+          className="admin-console-badge"
           style={{
             background: isOverrideActive ? 'rgba(168,85,247,0.12)' : 'rgba(34,197,94,0.12)',
             color: isOverrideActive ? '#7c3aed' : '#15803d',
@@ -704,18 +704,18 @@ function CoverImageEditor({
         </span>
       </div>
 
-      <div className="team-console-cover-editor">
-        <div className="team-console-cover-preview">
+      <div className="admin-console-cover-editor">
+        <div className="admin-console-cover-preview">
           {effectiveCoverUrl ? (
             <img src={effectiveCoverUrl} alt="Cover preview" />
           ) : (
-            <div className="team-console-cover-empty">
+            <div className="admin-console-cover-empty">
               <ImageIcon size={28} />
               <span>No cover available</span>
             </div>
           )}
         </div>
-        <div className="team-console-cover-actions">
+        <div className="admin-console-cover-actions">
           <input
             ref={fileInputRef}
             type="file"
@@ -725,7 +725,7 @@ function CoverImageEditor({
           />
           <button
             type="button"
-            className="team-console-usage-refresh is-primary"
+            className="admin-console-usage-refresh is-primary"
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
           >
@@ -734,7 +734,7 @@ function CoverImageEditor({
           </button>
           <button
             type="button"
-            className="team-console-usage-refresh"
+            className="admin-console-usage-refresh"
             disabled={uploading || !isOverrideActive}
             onClick={() => onChange(null)}
             title={
@@ -747,7 +747,7 @@ function CoverImageEditor({
             Use project cover
           </button>
           {uploadError ? (
-            <div className="team-console-usage-error" style={{ marginTop: 8 }}>
+            <div className="admin-console-usage-error" style={{ marginTop: 8 }}>
               <AlertTriangle size={14} />
               <span>{uploadError}</span>
               <button

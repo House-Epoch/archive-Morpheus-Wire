@@ -89,9 +89,9 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div className="team-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+      <div className="admin-console-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <p className="team-console-eyebrow">External members</p>
+          <p className="admin-console-eyebrow">External members</p>
           <h3>Member directory</h3>
         </div>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
@@ -103,7 +103,7 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
             <option value="member">Member</option>
             <option value="trial">Trial</option>
           </select>
-          <span className="team-console-badge" style={{ background: 'rgba(15,98,254,0.1)', color: '#0f62fe' }}>
+          <span className="admin-console-badge" style={{ background: 'rgba(15,98,254,0.1)', color: '#0f62fe' }}>
             <Users size={12} />
             {members.length} members
           </span>
@@ -123,7 +123,7 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
       </div>
 
       {error && (
-        <div className="team-console-card" style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#b91c1c', fontSize: 13 }}>
+        <div className="admin-console-card" style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#b91c1c', fontSize: 13 }}>
           <AlertTriangle size={16} />
           <span style={{ flex: 1 }}>{error}</span>
           <button onClick={() => setError(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
@@ -133,10 +133,10 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
       )}
 
       {showAddForm && (
-        <section className="team-console-card" style={{ marginBottom: 0 }}>
-          <div className="team-console-section-heading">
+        <section className="admin-console-card" style={{ marginBottom: 0 }}>
+          <div className="admin-console-section-heading">
             <div>
-              <p className="team-console-eyebrow">New member entry</p>
+              <p className="admin-console-eyebrow">New member entry</p>
               <h3>Grant access by email</h3>
             </div>
           </div>
@@ -204,7 +204,7 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
         </section>
       )}
 
-      <div className="team-console-card" style={{ padding: 0, overflow: 'hidden' }}>
+      <div className="admin-console-card" style={{ padding: 0, overflow: 'hidden' }}>
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
             <thead>
@@ -244,10 +244,10 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
 
       {/* Access requests */}
       {requests.length > 0 && (
-        <div className="team-console-card">
-          <div className="team-console-section-heading">
+        <div className="admin-console-card">
+          <div className="admin-console-section-heading">
             <div>
-              <p className="team-console-eyebrow">Beta signups</p>
+              <p className="admin-console-eyebrow">Beta signups</p>
               <h3>Access requests</h3>
             </div>
           </div>

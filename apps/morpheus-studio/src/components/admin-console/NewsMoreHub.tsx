@@ -34,23 +34,23 @@ function EmbeddedPreview({ draft }: { draft: Pick<NewsMorePostDraft, 'body_html'
   const liveCode = ['html', 'svg'].includes(draft.code_language.toLowerCase());
 
   return (
-    <div className="team-console-news-preview">
+    <div className="admin-console-news-preview">
       {safeBody ? (
         <div
-          className="team-console-news-preview-html"
+          className="admin-console-news-preview-html"
           dangerouslySetInnerHTML={{ __html: safeBody }}
         />
       ) : (
-        <p className="team-console-news-preview-empty">Body HTML preview appears here.</p>
+        <p className="admin-console-news-preview-empty">Body HTML preview appears here.</p>
       )}
       {draft.code_block ? (
         liveCode ? (
           <div
-            className="team-console-news-preview-code-live"
+            className="admin-console-news-preview-code-live"
             dangerouslySetInnerHTML={{ __html: safeCode }}
           />
         ) : (
-          <pre className="team-console-news-preview-code">
+          <pre className="admin-console-news-preview-code">
             <code>{draft.code_block}</code>
           </pre>
         )
@@ -131,7 +131,7 @@ export function NewsMoreHub({ accessToken }: NewsMoreHubProps) {
 
   if (!accessToken) {
     return (
-      <div className="team-console-usage-empty">
+      <div className="admin-console-usage-empty">
         <Newspaper size={20} />
         <p>Sign in to publish News & More posts.</p>
       </div>
@@ -139,15 +139,15 @@ export function NewsMoreHub({ accessToken }: NewsMoreHubProps) {
   }
 
   return (
-    <div className="team-console-usage-hub">
-      <div className="team-console-usage-header">
+    <div className="admin-console-usage-hub">
+      <div className="admin-console-usage-header">
         <div>
-          <p className="team-console-eyebrow">News & More</p>
+          <p className="admin-console-eyebrow">News & More</p>
           <h3>Publish update posts</h3>
           <p>Posts appear on the News & More page from project selection. HTML and CSS animation blocks render live.</p>
         </div>
-        <div className="team-console-usage-header-controls">
-          <button className="team-console-usage-refresh" type="button" onClick={loadPosts} disabled={loading}>
+        <div className="admin-console-usage-header-controls">
+          <button className="admin-console-usage-refresh" type="button" onClick={loadPosts} disabled={loading}>
             <RefreshCw size={14} className={loading ? 'is-spinning' : ''} />
             Refresh
           </button>
@@ -155,7 +155,7 @@ export function NewsMoreHub({ accessToken }: NewsMoreHubProps) {
       </div>
 
       {error ? (
-        <div className="team-console-usage-error">
+        <div className="admin-console-usage-error">
           <AlertTriangle size={16} />
           <span>{error}</span>
           <button type="button" onClick={() => setError(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
@@ -163,19 +163,19 @@ export function NewsMoreHub({ accessToken }: NewsMoreHubProps) {
           </button>
         </div>
       ) : null}
-      {message ? <div className="team-console-usage-empty is-success">{message}</div> : null}
+      {message ? <div className="admin-console-usage-empty is-success">{message}</div> : null}
 
-      <section className="team-console-card team-console-news-composer">
-        <div className="team-console-section-heading">
+      <section className="admin-console-card admin-console-news-composer">
+        <div className="admin-console-section-heading">
           <div>
-            <p className="team-console-eyebrow">Composer</p>
+            <p className="admin-console-eyebrow">Composer</p>
             <h3>Post body, graphics, and live blocks</h3>
           </div>
-          <span className="team-console-badge is-enabled">{publishedCount} published</span>
+          <span className="admin-console-badge is-enabled">{publishedCount} published</span>
         </div>
 
-        <form className="team-console-news-form" onSubmit={submitPost}>
-          <div className="team-console-news-form-grid">
+        <form className="admin-console-news-form" onSubmit={submitPost}>
+          <div className="admin-console-news-form-grid">
             <label>
               <span>Eyebrow</span>
               <input
@@ -234,7 +234,7 @@ export function NewsMoreHub({ accessToken }: NewsMoreHubProps) {
             />
           </label>
 
-          <div className="team-console-news-form-grid">
+          <div className="admin-console-news-form-grid">
             <label>
               <span>Code language</span>
               <select
@@ -248,7 +248,7 @@ export function NewsMoreHub({ accessToken }: NewsMoreHubProps) {
                 <option value="text">Text/code sample</option>
               </select>
             </label>
-            <label className="team-console-news-checkbox">
+            <label className="admin-console-news-checkbox">
               <input
                 type="checkbox"
                 checked={draft.featured}
@@ -268,43 +268,43 @@ export function NewsMoreHub({ accessToken }: NewsMoreHubProps) {
             />
           </label>
 
-          <div className="team-console-news-actions">
-            <button className="team-console-usage-refresh" type="submit" disabled={saving || !draft.title.trim()}>
+          <div className="admin-console-news-actions">
+            <button className="admin-console-usage-refresh" type="submit" disabled={saving || !draft.title.trim()}>
               {saving ? <Loader2 size={14} className="is-spinning" /> : <Send size={14} />}
               {saving ? 'Publishing…' : draft.status === 'published' ? 'Publish post' : 'Save draft'}
             </button>
           </div>
         </form>
 
-        <div className="team-console-news-preview-wrap">
-          <div className="team-console-section-heading">
+        <div className="admin-console-news-preview-wrap">
+          <div className="admin-console-section-heading">
             <div>
-              <p className="team-console-eyebrow">Preview</p>
+              <p className="admin-console-eyebrow">Preview</p>
               <h3>{draft.title || 'Untitled post'}</h3>
             </div>
             <Eye size={16} />
           </div>
-          <p className="team-console-news-preview-summary">{draft.summary || 'Summary preview appears here.'}</p>
+          <p className="admin-console-news-preview-summary">{draft.summary || 'Summary preview appears here.'}</p>
           <EmbeddedPreview draft={draft} />
         </div>
       </section>
 
-      <section className="team-console-card">
-        <div className="team-console-section-heading">
+      <section className="admin-console-card">
+        <div className="admin-console-section-heading">
           <div>
-            <p className="team-console-eyebrow">Published history</p>
+            <p className="admin-console-eyebrow">Published history</p>
             <h3>{posts.length} post{posts.length === 1 ? '' : 's'}</h3>
           </div>
         </div>
         {posts.length === 0 && !loading ? (
-          <div className="team-console-usage-empty">
+          <div className="admin-console-usage-empty">
             <Newspaper size={20} />
             <p>No News & More posts yet.</p>
           </div>
         ) : (
-          <div className="team-console-permission-table">
+          <div className="admin-console-permission-table">
             {posts.map((post) => (
-              <div className="team-console-permission-row" key={post.id}>
+              <div className="admin-console-permission-row" key={post.id}>
                 <div>
                   <strong>{post.title}</strong>
                   <span>
@@ -312,7 +312,7 @@ export function NewsMoreHub({ accessToken }: NewsMoreHubProps) {
                     {post.created_by_email ? ` · ${post.created_by_email}` : ''}
                   </span>
                 </div>
-                <div className={`team-console-badge ${post.status === 'published' ? 'is-enabled' : 'is-disabled'}`.trim()}>
+                <div className={`admin-console-badge ${post.status === 'published' ? 'is-enabled' : 'is-disabled'}`.trim()}>
                   {post.featured ? 'featured' : post.status || 'draft'}
                 </div>
               </div>

@@ -199,7 +199,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
 
   if (!accessToken) {
     return (
-      <div className="team-console-usage-empty">
+      <div className="admin-console-usage-empty">
         <Info size={20} />
         <p>Sign in to manage members.</p>
       </div>
@@ -216,17 +216,17 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
     : PERMISSION_OPTIONS.filter((permission) => MEMBER_TIER_PERMISSION_IDS.has(permission.id));
 
   return (
-    <div className="team-console-usage-hub">
-      <div className="team-console-usage-header">
+    <div className="admin-console-usage-hub">
+      <div className="admin-console-usage-header">
         <div>
-          <p className="team-console-eyebrow">Platform whitelist</p>
+          <p className="admin-console-eyebrow">Platform whitelist</p>
           <h3>Member Access Grants</h3>
           <p>
             Email-based whitelist for morpheuswire.io. Admins assign member tiers and whitelist permissions;
             super admins assign promoter/admin staff roles.
           </p>
         </div>
-        <div className="team-console-usage-header-controls">
+        <div className="admin-console-usage-header-controls">
           <select
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
@@ -238,7 +238,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
             ))}
           </select>
           <button
-            className="team-console-usage-refresh"
+            className="admin-console-usage-refresh"
             onClick={loadMembers}
             disabled={loading}
           >
@@ -261,7 +261,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
       </div>
 
       {error && (
-        <div className="team-console-usage-error">
+        <div className="admin-console-usage-error">
           <AlertTriangle size={16} />
           <span>{error}</span>
           <button onClick={() => setError(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
@@ -271,10 +271,10 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
       )}
 
       {showAddForm && (
-        <section className="team-console-card" style={{ marginBottom: 16 }}>
-          <div className="team-console-section-heading">
+        <section className="admin-console-card" style={{ marginBottom: 16 }}>
+          <div className="admin-console-section-heading">
             <div>
-              <p className="team-console-eyebrow">New whitelist entry</p>
+              <p className="admin-console-eyebrow">New whitelist entry</p>
               <h3>Grant access by email</h3>
             </div>
           </div>
@@ -342,24 +342,24 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
         </section>
       )}
 
-      <section className="team-console-card">
-        <div className="team-console-section-heading">
+      <section className="admin-console-card">
+        <div className="admin-console-section-heading">
           <div>
-            <p className="team-console-eyebrow">Active grants</p>
+            <p className="admin-console-eyebrow">Active grants</p>
             <h3>{activeMembers.length} whitelisted member{activeMembers.length !== 1 ? 's' : ''}</h3>
           </div>
         </div>
         {activeMembers.length === 0 && !loading ? (
-          <div className="team-console-usage-empty">
+          <div className="admin-console-usage-empty">
             <Shield size={20} />
             <p>No active grants found. Add a member to whitelist their email.</p>
           </div>
         ) : (
-          <div className="team-console-permission-table">
+          <div className="admin-console-permission-table">
             {activeMembers.map((member) => {
               const canModifyGrant = isSuperAdmin || !INTERNAL_ROLE_VALUES.has(member.role);
               return (
-              <div className="team-console-permission-row" key={member.id}>
+              <div className="admin-console-permission-row" key={member.id}>
                 {editingId === member.id ? (
                   <div style={{ flex: 1 }}>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
@@ -443,7 +443,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
                     </div>
                     <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                       <span
-                        className="team-console-badge is-enabled"
+                        className="admin-console-badge is-enabled"
                         style={{ background: `${roleColor(member.role)}18`, color: roleColor(member.role) }}
                       >
                         {member.role.replace(/_/g, ' ')}
@@ -483,23 +483,23 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
       </section>
 
       {revokedMembers.length > 0 && (
-        <section className="team-console-card" style={{ marginTop: 16, opacity: 0.7 }}>
-          <div className="team-console-section-heading">
+        <section className="admin-console-card" style={{ marginTop: 16, opacity: 0.7 }}>
+          <div className="admin-console-section-heading">
             <div>
-              <p className="team-console-eyebrow">Revoked</p>
+              <p className="admin-console-eyebrow">Revoked</p>
               <h3>{revokedMembers.length} revoked grant{revokedMembers.length !== 1 ? 's' : ''}</h3>
             </div>
           </div>
-          <div className="team-console-permission-table">
+          <div className="admin-console-permission-table">
             {revokedMembers.map((member) => (
-              <div className="team-console-permission-row" key={member.id}>
+              <div className="admin-console-permission-row" key={member.id}>
                 <div>
                   <strong style={{ textDecoration: 'line-through' }}>{member.email}</strong>
                   <span className="block text-sm text-gray-500">
                     {member.role.replace(/_/g, ' ')} · Revoked {member.revoked_at ? new Date(member.revoked_at).toLocaleDateString() : ''}
                   </span>
                 </div>
-                <span className="team-console-badge is-disabled">Revoked</span>
+                <span className="admin-console-badge is-disabled">Revoked</span>
               </div>
             ))}
           </div>

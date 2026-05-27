@@ -150,7 +150,7 @@ export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
 
   if (!accessToken) {
     return (
-      <div className="team-console-usage-empty">
+      <div className="admin-console-usage-empty">
         <Info size={20} />
         <p>Sign in to manage trials.</p>
       </div>
@@ -161,10 +161,10 @@ export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
   const inactiveTrials = trials.filter((t) => t.revoked_at || (t.expires_at && new Date(t.expires_at) <= new Date()));
 
   return (
-    <div className="team-console-usage-hub">
-      <div className="team-console-usage-header">
+    <div className="admin-console-usage-hub">
+      <div className="admin-console-usage-header">
         <div>
-          <p className="team-console-eyebrow">Promoter tools</p>
+          <p className="admin-console-eyebrow">Promoter tools</p>
           <h3>{canReviewTrials ? 'Trial Management' : 'Trial Invite Creation'}</h3>
           <p>
             {canReviewTrials
@@ -172,7 +172,7 @@ export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
               : 'Promoters create one special trial invite at a time. No member lists, project activity, metrics, or request queues are visible in this lane.'}
           </p>
         </div>
-        <div className="team-console-usage-header-controls">
+        <div className="admin-console-usage-header-controls">
           {canReviewTrials ? (
             <>
               <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
@@ -184,7 +184,7 @@ export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
                 Show expired
               </label>
               <button
-                className="team-console-usage-refresh"
+                className="admin-console-usage-refresh"
                 onClick={loadTrials}
                 disabled={loading}
               >
@@ -209,7 +209,7 @@ export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
       </div>
 
       {error && (
-        <div className="team-console-usage-error">
+        <div className="admin-console-usage-error">
           <AlertTriangle size={16} />
           <span>{error}</span>
           <button onClick={() => setError(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
@@ -219,10 +219,10 @@ export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
       )}
 
       {issuedInvite ? (
-        <section className="team-console-card">
-          <div className="team-console-section-heading">
+        <section className="admin-console-card">
+          <div className="admin-console-section-heading">
             <div>
-              <p className="team-console-eyebrow">Special invite link</p>
+              <p className="admin-console-eyebrow">Special invite link</p>
               <h3>One-time trial link</h3>
               <p>
                 Send this invite to {issuedInvite.email}. It is recorded server-side and can be redeemed once.
@@ -230,9 +230,9 @@ export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
                 be routed to request BETA access for continued use.
               </p>
             </div>
-            <span className="team-console-badge is-public">Promoter safe</span>
+            <span className="admin-console-badge is-public">Promoter safe</span>
           </div>
-          <div className="team-console-invite-link">
+          <div className="admin-console-invite-link">
             <Link2 size={16} />
             <code>{issuedInvite.link}</code>
             <button
@@ -247,7 +247,7 @@ export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
               Copy
             </button>
           </div>
-          <p className="team-console-invite-meta">
+          <p className="admin-console-invite-meta">
             Token {issuedInvite.token} · Expires {issuedInvite.expiresAt ? new Date(issuedInvite.expiresAt).toLocaleString() : 'with the trial grant'}
             {issuedInvite.redeemedAt ? ` · Redeemed ${new Date(issuedInvite.redeemedAt).toLocaleString()}` : ''}
           </p>
@@ -255,10 +255,10 @@ export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
       ) : null}
 
       {showGrantForm && (
-        <section className="team-console-card" style={{ marginBottom: 16 }}>
-          <div className="team-console-section-heading">
+        <section className="admin-console-card" style={{ marginBottom: 16 }}>
+          <div className="admin-console-section-heading">
             <div>
-              <p className="team-console-eyebrow">New trial</p>
+              <p className="admin-console-eyebrow">New trial</p>
               <h3>Grant time-boxed access</h3>
             </div>
           </div>
@@ -325,24 +325,24 @@ export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
       )}
 
       {canReviewTrials ? (
-        <section className="team-console-card">
-          <div className="team-console-section-heading">
+        <section className="admin-console-card">
+          <div className="admin-console-section-heading">
             <div>
-              <p className="team-console-eyebrow">Active trials</p>
+              <p className="admin-console-eyebrow">Active trials</p>
               <h3>{activeTrials.length} active trial{activeTrials.length !== 1 ? 's' : ''}</h3>
             </div>
           </div>
           {activeTrials.length === 0 && !loading ? (
-            <div className="team-console-usage-empty">
+            <div className="admin-console-usage-empty">
               <Megaphone size={20} />
               <p>No active trials. Use &ldquo;Grant trial&rdquo; to create time-boxed access.</p>
             </div>
           ) : (
-            <div className="team-console-permission-table">
+            <div className="admin-console-permission-table">
               {activeTrials.map((trial) => {
                 const ts = trialStatus(trial);
                 return (
-                  <div className="team-console-permission-row" key={trial.id}>
+                  <div className="admin-console-permission-row" key={trial.id}>
                     <div>
                       <strong>{trial.email}</strong>
                       <span className="block text-sm text-gray-500">
@@ -357,7 +357,7 @@ export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
                       )}
                     </div>
                     <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      <span className="team-console-badge" style={{ background: ts.bg, color: ts.fg }}>
+                      <span className="admin-console-badge" style={{ background: ts.bg, color: ts.fg }}>
                         {ts.label}
                       </span>
                       <button
@@ -380,18 +380,18 @@ export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
       ) : null}
 
       {canReviewTrials && inactiveTrials.length > 0 && (
-        <section className="team-console-card" style={{ marginTop: 16, opacity: 0.7 }}>
-          <div className="team-console-section-heading">
+        <section className="admin-console-card" style={{ marginTop: 16, opacity: 0.7 }}>
+          <div className="admin-console-section-heading">
             <div>
-              <p className="team-console-eyebrow">Expired / Revoked</p>
+              <p className="admin-console-eyebrow">Expired / Revoked</p>
               <h3>{inactiveTrials.length} inactive trial{inactiveTrials.length !== 1 ? 's' : ''}</h3>
             </div>
           </div>
-          <div className="team-console-permission-table">
+          <div className="admin-console-permission-table">
             {inactiveTrials.map((trial) => {
               const ts = trialStatus(trial);
               return (
-                <div className="team-console-permission-row" key={trial.id}>
+                <div className="admin-console-permission-row" key={trial.id}>
                   <div>
                     <strong style={{ textDecoration: 'line-through' }}>{trial.email}</strong>
                     <span className="block text-sm text-gray-500">
@@ -400,7 +400,7 @@ export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
                         : `Expired ${trial.expires_at ? new Date(trial.expires_at).toLocaleDateString() : ''}`}
                     </span>
                   </div>
-                  <span className="team-console-badge" style={{ background: ts.bg, color: ts.fg }}>
+                  <span className="admin-console-badge" style={{ background: ts.bg, color: ts.fg }}>
                     {ts.label}
                   </span>
                 </div>

@@ -51,7 +51,7 @@ function statusBadge(status: string) {
   };
   const c = colors[status] ?? colors.draft;
   return (
-    <span className="team-console-badge" style={{ background: c.bg, color: c.fg }}>
+    <span className="admin-console-badge" style={{ background: c.bg, color: c.fg }}>
       {status}
     </span>
   );
@@ -224,7 +224,7 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
 
   if (!accessToken) {
     return (
-      <div className="team-console-usage-empty">
+      <div className="admin-console-usage-empty">
         <Info size={20} />
         <p>Sign in to manage projects.</p>
       </div>
@@ -232,16 +232,16 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
   }
 
   return (
-    <div className="team-console-usage-hub">
-      <div className="team-console-usage-header">
+    <div className="admin-console-usage-hub">
+      <div className="admin-console-usage-header">
         <div>
-          <p className="team-console-eyebrow">Platform directory</p>
+          <p className="admin-console-eyebrow">Platform directory</p>
           <h3>Project Management</h3>
           <p>Every project on morpheuswire.io — metadata, ordering, and publishing status across all users.</p>
         </div>
-        <div className="team-console-usage-header-controls">
+        <div className="admin-console-usage-header-controls">
           <button
-            className="team-console-usage-refresh"
+            className="admin-console-usage-refresh"
             onClick={loadProjects}
             disabled={loading}
           >
@@ -252,7 +252,7 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
       </div>
 
       {error && (
-        <div className="team-console-usage-error">
+        <div className="admin-console-usage-error">
           <AlertTriangle size={16} />
           <span>{error}</span>
           <button onClick={() => setError(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
@@ -261,10 +261,10 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
         </div>
       )}
 
-      <section className="team-console-card" data-testid="team-console-demo-project">
-        <div className="team-console-section-heading">
+      <section className="admin-console-card" data-testid="admin-console-demo-project">
+        <div className="admin-console-section-heading">
           <div>
-            <p className="team-console-eyebrow">Landing demo</p>
+            <p className="admin-console-eyebrow">Landing demo</p>
             <h3>{demoProject?.title || demoProject?.project_id || 'No demo project selected'}</h3>
             <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
               {demoProject
@@ -273,13 +273,13 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
             </p>
           </div>
           {demoProject ? (
-            <span className="team-console-badge" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
+            <span className="admin-console-badge" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
               <CheckCircle2 size={13} />
               Current
             </span>
           ) : null}
         </div>
-        <div className="team-console-demo-external-form">
+        <div className="admin-console-demo-external-form">
           <input
             type="text"
             value={externalProjectPath}
@@ -311,10 +311,10 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
       </section>
 
       {/* ─────────── All platform pipeline projects ─────────── */}
-      <section className="team-console-card" data-testid="team-console-all-projects">
-        <div className="team-console-section-heading">
+      <section className="admin-console-card" data-testid="admin-console-all-projects">
+        <div className="admin-console-section-heading">
           <div>
-            <p className="team-console-eyebrow">All platform projects</p>
+            <p className="admin-console-eyebrow">All platform projects</p>
             <h3>
               {filteredPlatformProjects.length} of {platformProjects.length} project
               {platformProjects.length !== 1 ? 's' : ''} on morpheuswire.io
@@ -344,17 +344,17 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
           </div>
         </div>
         {filteredPlatformProjects.length === 0 && !loading ? (
-          <div className="team-console-usage-empty">
+          <div className="admin-console-usage-empty">
             <BriefcaseBusiness size={20} />
             <p>{platformProjects.length === 0 ? 'No platform projects found yet.' : 'No projects match the current filters.'}</p>
           </div>
         ) : (
-          <div className="team-console-permission-table">
+          <div className="admin-console-permission-table">
             {filteredPlatformProjects.map((project) => (
               <div
-                className="team-console-permission-row"
+                className="admin-console-permission-row"
                 key={project.id}
-                data-testid={`team-console-platform-project-${project.id}`}
+                data-testid={`admin-console-platform-project-${project.id}`}
               >
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -441,10 +441,10 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
       </section>
 
       {/* ─────────── Curated marketing directory ─────────── */}
-      <section className="team-console-card">
-        <div className="team-console-section-heading">
+      <section className="admin-console-card">
+        <div className="admin-console-section-heading">
           <div>
-            <p className="team-console-eyebrow">Featured directory</p>
+            <p className="admin-console-eyebrow">Featured directory</p>
             <h3>{projects.length} curated project{projects.length !== 1 ? 's' : ''}</h3>
             <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
               Marketing-page rotation. Edit titles, taglines, and rank for the public directory.
@@ -452,14 +452,14 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
           </div>
         </div>
         {projects.length === 0 && !loading ? (
-          <div className="team-console-usage-empty">
+          <div className="admin-console-usage-empty">
             <BriefcaseBusiness size={20} />
             <p>No projects found.</p>
           </div>
         ) : (
-          <div className="team-console-permission-table">
+          <div className="admin-console-permission-table">
             {projects.map((project) => (
-              <div className="team-console-permission-row" key={project.id}>
+              <div className="admin-console-permission-row" key={project.id}>
                 {editingId === project.id ? (
                   <div style={{ flex: 1 }}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

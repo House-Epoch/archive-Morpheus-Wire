@@ -45,21 +45,21 @@ function statusClass(status: string): string {
   switch (status) {
     case 'complete':
     case 'succeeded':
-      return 'team-console-status-succeeded';
+      return 'admin-console-status-succeeded';
     case 'running':
-      return 'team-console-status-running';
+      return 'admin-console-status-running';
     case 'queued':
-      return 'team-console-status-queued';
+      return 'admin-console-status-queued';
     case 'error':
     case 'failed':
-      return 'team-console-status-failed';
+      return 'admin-console-status-failed';
     case 'paused':
     case 'canceled':
     case 'cancelled':
     case 'cancel_requested':
-      return 'team-console-status-paused';
+      return 'admin-console-status-paused';
     default:
-      return 'team-console-status-queued';
+      return 'admin-console-status-queued';
   }
 }
 
@@ -231,7 +231,7 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
 
   if (!accessToken) {
     return (
-      <div className="team-console-usage-empty">
+      <div className="admin-console-usage-empty">
         <Info size={20} />
         <p>Sign in to view operations.</p>
       </div>
@@ -240,7 +240,7 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
 
   if (!teamId) {
     return (
-      <div className="team-console-usage-empty">
+      <div className="admin-console-usage-empty">
         <Inbox size={20} />
         <p>No team found for this session.</p>
       </div>
@@ -250,34 +250,34 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
   const summary = snapshot?.summary;
 
   return (
-    <div className="team-console-usage-hub">
+    <div className="admin-console-usage-hub">
       {/* Header */}
-      <div className="team-console-usage-header">
+      <div className="admin-console-usage-header">
         <div>
-          <p className="team-console-eyebrow">Platform operations</p>
+          <p className="admin-console-eyebrow">Platform operations</p>
           <h3>Pipeline Operations Center</h3>
           <p>Every project on morpheuswire.io — jobs, events, and errors as they happen across the platform.</p>
         </div>
-        <div className="team-console-usage-header-controls">
+        <div className="admin-console-usage-header-controls">
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             {summary && (
               <>
-                <span className="team-console-pill" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
+                <span className="admin-console-pill" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
                   <Activity size={12} /> Active: {summary.active_jobs}
                 </span>
-                <span className="team-console-pill" style={{ background: 'rgba(100,116,139,0.12)', color: '#334155' }}>
+                <span className="admin-console-pill" style={{ background: 'rgba(100,116,139,0.12)', color: '#334155' }}>
                   <Clock size={12} /> Queued: {summary.queued_jobs}
                 </span>
-                <span className="team-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c' }}>
+                <span className="admin-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c' }}>
                   <XCircle size={12} /> Errors: {summary.error_jobs}
                 </span>
-                <span className="team-console-pill">
+                <span className="admin-console-pill">
                   <LayoutGrid size={12} /> Projects: {summary.total_projects}
                 </span>
               </>
             )}
             <button
-              className="team-console-usage-refresh"
+              className="admin-console-usage-refresh"
               onClick={refresh}
               disabled={loading}
               title="Refresh now"
@@ -329,7 +329,7 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
       </div>
 
       {error && (
-        <div className="team-console-usage-error">
+        <div className="admin-console-usage-error">
           <AlertTriangle size={18} />
           <p>{error}</p>
         </div>
@@ -337,16 +337,16 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
 
       {/* Projects Tab */}
       {activeTab === 'projects' && (
-        <section className="team-console-card">
-          <div className="team-console-section-heading">
+        <section className="admin-console-card">
+          <div className="admin-console-section-heading">
             <div>
-              <p className="team-console-eyebrow">All projects</p>
+              <p className="admin-console-eyebrow">All projects</p>
               <h3>{snapshot?.projects.length ?? 0} project{snapshot && snapshot.projects.length !== 1 ? 's' : ''}</h3>
             </div>
           </div>
-          <div className="team-console-permission-table">
+          <div className="admin-console-permission-table">
             {snapshot?.projects.map((project) => (
-              <div className="team-console-permission-row" key={project.id}>
+              <div className="admin-console-permission-row" key={project.id}>
                 <div>
                   <strong>{project.name}</strong>
                   <span className="block text-sm text-gray-500">
@@ -366,7 +366,7 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
                   </div>
                 </div>
                 <button
-                  className="team-console-badge is-enabled"
+                  className="admin-console-badge is-enabled"
                   onClick={() => { setSelectedProjectId(project.id); setActiveTab('jobs'); }}
                 >
                   View jobs
@@ -374,7 +374,7 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
               </div>
             ))}
             {!snapshot?.projects.length && (
-              <div className="team-console-usage-empty">
+              <div className="admin-console-usage-empty">
                 <Inbox size={20} />
                 <p>No projects found for this team.</p>
               </div>
@@ -385,24 +385,24 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
 
       {/* Jobs Tab */}
       {activeTab === 'jobs' && (
-        <section className="team-console-card">
-          <div className="team-console-section-heading">
+        <section className="admin-console-card">
+          <div className="admin-console-section-heading">
             <div>
-              <p className="team-console-eyebrow">Recent jobs</p>
+              <p className="admin-console-eyebrow">Recent jobs</p>
               <h3>
                 {filteredJobs.length} job{filteredJobs.length !== 1 ? 's' : ''}
                 {selectedProjectId && ' (filtered)'}
               </h3>
             </div>
             {selectedProjectId && (
-              <button className="team-console-badge" onClick={() => setSelectedProjectId(null)}>
+              <button className="admin-console-badge" onClick={() => setSelectedProjectId(null)}>
                 Clear filter
               </button>
             )}
           </div>
-          <div className="team-console-permission-table">
+          <div className="admin-console-permission-table">
             {filteredJobs.map((job) => (
-              <div className="team-console-permission-row" key={job.id}>
+              <div className="admin-console-permission-row" key={job.id}>
                 <div>
                   <strong>{job.job_key}</strong>
                   <span className="block text-sm text-gray-500">
@@ -415,11 +415,11 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
                     <ProgressBar progress={job.progress} />
                   </div>
                 </div>
-                <span className={`team-console-status ${statusClass(job.status)}`}>{job.status}</span>
+                <span className={`admin-console-status ${statusClass(job.status)}`}>{job.status}</span>
               </div>
             ))}
             {!filteredJobs.length && (
-              <div className="team-console-usage-empty">
+              <div className="admin-console-usage-empty">
                 <Inbox size={20} />
                 <p>No jobs found.</p>
               </div>
@@ -430,10 +430,10 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
 
       {/* Events Tab */}
       {activeTab === 'events' && (
-        <section className="team-console-card">
-          <div className="team-console-section-heading">
+        <section className="admin-console-card">
+          <div className="admin-console-section-heading">
             <div>
-              <p className="team-console-eyebrow">Event log</p>
+              <p className="admin-console-eyebrow">Event log</p>
               <h3>{filteredEvents.length} events</h3>
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -446,18 +446,18 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
                 Errors only
               </label>
               {selectedProjectId && (
-                <button className="team-console-badge" onClick={() => setSelectedProjectId(null)}>
+                <button className="admin-console-badge" onClick={() => setSelectedProjectId(null)}>
                   Clear filter
                 </button>
               )}
             </div>
           </div>
-          <div className="team-console-permission-table">
+          <div className="admin-console-permission-table">
             {filteredEvents.map((evt) => (
               <EventRow key={evt.id} evt={evt} variant="event" />
             ))}
             {!filteredEvents.length && (
-              <div className="team-console-usage-empty">
+              <div className="admin-console-usage-empty">
                 <Inbox size={20} />
                 <p>No events found.</p>
               </div>
@@ -468,10 +468,10 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
 
       {/* Errors Tab */}
       {activeTab === 'errors' && (
-        <section className="team-console-card">
-          <div className="team-console-section-heading">
+        <section className="admin-console-card">
+          <div className="admin-console-section-heading">
             <div>
-              <p className="team-console-eyebrow">Errors</p>
+              <p className="admin-console-eyebrow">Errors</p>
               <h3>
                 {errorEvents.length} {unresolvedOnly ? 'open' : ''} error{errorEvents.length !== 1 ? 's' : ''}
               </h3>
@@ -486,13 +486,13 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
                 Unresolved only
               </label>
               {selectedProjectId && (
-                <button className="team-console-badge" onClick={() => setSelectedProjectId(null)}>
+                <button className="admin-console-badge" onClick={() => setSelectedProjectId(null)}>
                   Clear filter
                 </button>
               )}
             </div>
           </div>
-          <div className="team-console-permission-table">
+          <div className="admin-console-permission-table">
             {errorEvents.map((evt) => (
               <EventRow
                 key={evt.id}
@@ -503,7 +503,7 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
               />
             ))}
             {!errorEvents.length && (
-              <div className="team-console-usage-empty">
+              <div className="admin-console-usage-empty">
                 <CheckCircle size={20} className="text-emerald-500" />
                 <p>{unresolvedOnly ? 'No open errors. Everything looks healthy.' : 'No errors found.'}</p>
               </div>
@@ -611,7 +611,7 @@ function EventRow({
   const isResolved = !!evt.resolved_at;
 
   return (
-    <div className="team-console-permission-row">
+    <div className="admin-console-permission-row">
       <div style={{ width: '100%' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           {variant === 'error' ? (
@@ -629,13 +629,13 @@ function EventRow({
           )}
           <strong>{evt.event}</strong>
           {variant === 'event' && (
-            <span className="team-console-pill" style={{ fontSize: 10, padding: '2px 8px' }}>
+            <span className="admin-console-pill" style={{ fontSize: 10, padding: '2px 8px' }}>
               {evt.level}
             </span>
           )}
           {evt.error_type && (
             <span
-              className="team-console-pill"
+              className="admin-console-pill"
               style={{
                 background: 'rgba(239,68,68,0.12)',
                 color: '#b91c1c',
@@ -648,7 +648,7 @@ function EventRow({
           )}
           {evt.repeat_count > 1 && (
             <span
-              className="team-console-pill"
+              className="admin-console-pill"
               style={{
                 background: 'rgba(245,158,11,0.14)',
                 color: '#92400e',
@@ -662,7 +662,7 @@ function EventRow({
           )}
           {isResolved && (
             <span
-              className="team-console-pill"
+              className="admin-console-pill"
               style={{
                 background: 'rgba(34,197,94,0.14)',
                 color: '#15803d',

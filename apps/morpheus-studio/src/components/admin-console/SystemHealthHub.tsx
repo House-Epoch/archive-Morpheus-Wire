@@ -146,7 +146,7 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
 
   if (!accessToken) {
     return (
-      <div className="team-console-usage-empty">
+      <div className="admin-console-usage-empty">
         <Info size={20} />
         <p>Sign in to view system health.</p>
       </div>
@@ -155,7 +155,7 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
 
   if (!teamId && !loading) {
     return (
-      <div className="team-console-usage-empty">
+      <div className="admin-console-usage-empty">
         <Inbox size={20} />
         <p>No team found.</p>
       </div>
@@ -165,19 +165,19 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
   const windows = traffic?.traffic?.windows;
 
   return (
-    <div className="team-console-usage-hub">
+    <div className="admin-console-usage-hub">
       {/* Header */}
-      <div className="team-console-usage-header">
+      <div className="admin-console-usage-header">
         <div>
-          <p className="team-console-eyebrow">Platform observability</p>
+          <p className="admin-console-eyebrow">Platform observability</p>
           <h3>System Health & Traffic</h3>
           <p>morpheuswire.io services, circuit breakers, traffic, and worker telemetry. Visible to super_admin and admin.</p>
         </div>
-        <div className="team-console-usage-header-controls">
+        <div className="admin-console-usage-header-controls">
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             {health && (
               <span
-                className="team-console-pill"
+                className="admin-console-pill"
                 style={{ background: statusBg(health.overall_status), color: statusColor(health.overall_status) }}
               >
                 <Heart size={12} />
@@ -185,13 +185,13 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
               </span>
             )}
             {traffic?.traffic?.windows?.['1m'] && (
-              <span className="team-console-pill" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
+              <span className="admin-console-pill" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
                 <Activity size={12} />
                 {traffic.traffic.windows['1m'].requests_per_minute.toFixed(1)} req/min
               </span>
             )}
             <button
-              className="team-console-usage-refresh"
+              className="admin-console-usage-refresh"
               onClick={loadData}
               disabled={loading}
               title="Refresh"
@@ -238,14 +238,14 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
       </div>
 
       {error && (
-        <div className="team-console-usage-error">
+        <div className="admin-console-usage-error">
           <AlertTriangle size={18} />
           <p>{error}</p>
         </div>
       )}
 
       {loading && !health && (
-        <div className="team-console-usage-empty">
+        <div className="admin-console-usage-empty">
           <p>Loading system health data...</p>
         </div>
       )}
@@ -254,9 +254,9 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
       {activeTab === 'overview' && health && (
         <>
           {/* Overall Status */}
-          <div className="team-console-card-grid">
-            <article className="team-console-card">
-              <p className="team-console-eyebrow">Overall status</p>
+          <div className="admin-console-card-grid">
+            <article className="admin-console-card">
+              <p className="admin-console-eyebrow">Overall status</p>
               <h3 style={{ color: statusColor(health.overall_status) }}>
                 {health.overall_status.charAt(0).toUpperCase() + health.overall_status.slice(1)}
               </h3>
@@ -265,18 +265,18 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
                 Execution: {health.gateway.executionMode}
               </p>
             </article>
-            <article className="team-console-card">
-              <p className="team-console-eyebrow">Gateway configuration</p>
+            <article className="admin-console-card">
+              <p className="admin-console-eyebrow">Gateway configuration</p>
               <h3>{health.gateway.runningProjectCount} active runtime{health.gateway.runningProjectCount !== 1 ? 's' : ''}</h3>
-              <ul className="team-console-list">
+              <ul className="admin-console-list">
                 <li>Supabase: {health.gateway.supabaseConfigured ? 'Configured' : 'Missing'}</li>
                 <li>Replicate: {health.gateway.replicateConfigured ? 'Configured' : 'Missing'}</li>
                 <li>xAI: {health.gateway.xaiConfigured ? 'Configured' : 'Missing'}</li>
                 <li>Inline worker: {health.gateway.inlineWorkerEnabled ? 'Enabled' : 'Disabled'}</li>
               </ul>
             </article>
-            <article className="team-console-card">
-              <p className="team-console-eyebrow">Service health</p>
+            <article className="admin-console-card">
+              <p className="admin-console-eyebrow">Service health</p>
               <h3>{health.services.length} downstream service{health.services.length !== 1 ? 's' : ''}</h3>
               {health.services.length === 0 ? (
                 <p>No worker health signals received yet.</p>
@@ -292,14 +292,14 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
 
           {/* Service detail table */}
           {health.services.length > 0 && (
-            <section className="team-console-card" style={{ marginTop: 16 }}>
-              <div className="team-console-section-heading">
+            <section className="admin-console-card" style={{ marginTop: 16 }}>
+              <div className="admin-console-section-heading">
                 <div>
-                  <p className="team-console-eyebrow">Circuit breaker status</p>
+                  <p className="admin-console-eyebrow">Circuit breaker status</p>
                   <h3>Worker health signals</h3>
                 </div>
               </div>
-              <div className="team-console-permission-table">
+              <div className="admin-console-permission-table">
                 {health.services.flatMap((svc) =>
                   svc.workers.map((w) => (
                     <WorkerRow key={`${svc.service_name}-${w.worker_name}`} service={svc.service_name} worker={w} />
@@ -315,12 +315,12 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
       {activeTab === 'traffic' && traffic && (
         <>
           {/* Window stats */}
-          <div className="team-console-card-grid">
+          <div className="admin-console-card-grid">
             {windows && (['1m', '5m', '15m'] as const).map((key) => {
               const w = windows[key];
               return (
-                <article className="team-console-card" key={key}>
-                  <p className="team-console-eyebrow">{key} window</p>
+                <article className="admin-console-card" key={key}>
+                  <p className="admin-console-eyebrow">{key} window</p>
                   <h3>{w.request_count.toLocaleString()} requests</h3>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
                     <MetricRow label="Throughput" value={`${w.requests_per_minute.toFixed(1)} req/min`} />
@@ -339,14 +339,14 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
 
           {/* Category breakdown */}
           {traffic.traffic.by_category_5m && Object.keys(traffic.traffic.by_category_5m).length > 0 && (
-            <section className="team-console-card" style={{ marginTop: 16 }}>
-              <div className="team-console-section-heading">
+            <section className="admin-console-card" style={{ marginTop: 16 }}>
+              <div className="admin-console-section-heading">
                 <div>
-                  <p className="team-console-eyebrow">5-minute breakdown</p>
+                  <p className="admin-console-eyebrow">5-minute breakdown</p>
                   <h3>Traffic by category</h3>
                 </div>
               </div>
-              <div className="team-console-permission-table">
+              <div className="admin-console-permission-table">
                 {Object.entries(traffic.traffic.by_category_5m).map(([cat, stats]) => (
                   <CategoryRow key={cat} category={cat} stats={stats} />
                 ))}
@@ -355,10 +355,10 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
           )}
 
           {/* Method + Status breakdown */}
-          <div className="team-console-card-grid" style={{ marginTop: 16 }}>
+          <div className="admin-console-card-grid" style={{ marginTop: 16 }}>
             {traffic.traffic.by_method_5m && Object.keys(traffic.traffic.by_method_5m).length > 0 && (
-              <article className="team-console-card">
-                <p className="team-console-eyebrow">By HTTP method (5m)</p>
+              <article className="admin-console-card">
+                <p className="admin-console-eyebrow">By HTTP method (5m)</p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
                   {Object.entries(traffic.traffic.by_method_5m).map(([method, count]) => (
                     <MetricRow key={method} label={method} value={String(count)} />
@@ -367,8 +367,8 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
               </article>
             )}
             {traffic.traffic.by_status_5m && Object.keys(traffic.traffic.by_status_5m).length > 0 && (
-              <article className="team-console-card">
-                <p className="team-console-eyebrow">By status class (5m)</p>
+              <article className="admin-console-card">
+                <p className="admin-console-eyebrow">By status class (5m)</p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
                   {Object.entries(traffic.traffic.by_status_5m).map(([cls, count]) => (
                     <MetricRow
@@ -381,8 +381,8 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
                 </div>
               </article>
             )}
-            <article className="team-console-card">
-              <p className="team-console-eyebrow">Gateway</p>
+            <article className="admin-console-card">
+              <p className="admin-console-eyebrow">Gateway</p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
                 <MetricRow label="Uptime" value={formatUptime(traffic.traffic.uptime_seconds)} />
                 <MetricRow label="Buffered records" value={traffic.traffic.total_records_buffered.toLocaleString()} />
@@ -421,16 +421,16 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
           {errorReport ? (
             <>
               {/* Summary cards */}
-              <div className="team-console-card-grid">
-                <article className="team-console-card">
-                  <p className="team-console-eyebrow">Error rate ({errorReport.window_hours}h)</p>
+              <div className="admin-console-card-grid">
+                <article className="admin-console-card">
+                  <p className="admin-console-eyebrow">Error rate ({errorReport.window_hours}h)</p>
                   <h3 style={{ color: errorReport.error_rate > 0.1 ? '#dc2626' : errorReport.error_rate > 0.02 ? '#d97706' : '#15803d' }}>
                     {formatRate(errorReport.error_rate)}
                   </h3>
                   <p>{errorReport.total_errors} errors / {errorReport.total_events} total events</p>
                 </article>
-                <article className="team-console-card">
-                  <p className="team-console-eyebrow">Top error types</p>
+                <article className="admin-console-card">
+                  <p className="admin-console-eyebrow">Top error types</p>
                   {errorReport.top_error_types.length === 0 ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
                       <CheckCircle size={16} color="#15803d" />
@@ -444,8 +444,8 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
                     </div>
                   )}
                 </article>
-                <article className="team-console-card">
-                  <p className="team-console-eyebrow">Errors by project</p>
+                <article className="admin-console-card">
+                  <p className="admin-console-eyebrow">Errors by project</p>
                   {errorReport.errors_by_project.length === 0 ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
                       <CheckCircle size={16} color="#15803d" />
@@ -463,10 +463,10 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
 
               {/* Hourly trend */}
               {errorReport.hourly_trend.length > 0 && (
-                <section className="team-console-card" style={{ marginTop: 16 }}>
-                  <div className="team-console-section-heading">
+                <section className="admin-console-card" style={{ marginTop: 16 }}>
+                  <div className="admin-console-section-heading">
                     <div>
-                      <p className="team-console-eyebrow">Hourly error trend</p>
+                      <p className="admin-console-eyebrow">Hourly error trend</p>
                       <h3>Error frequency over the last {errorReport.window_hours}h</h3>
                     </div>
                   </div>
@@ -495,20 +495,20 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
 
               {/* Top error events */}
               {errorReport.top_error_events.length > 0 && (
-                <section className="team-console-card" style={{ marginTop: 16 }}>
-                  <div className="team-console-section-heading">
+                <section className="admin-console-card" style={{ marginTop: 16 }}>
+                  <div className="admin-console-section-heading">
                     <div>
-                      <p className="team-console-eyebrow">Top error events</p>
+                      <p className="admin-console-eyebrow">Top error events</p>
                       <h3>{errorReport.top_error_events.length} distinct error event{errorReport.top_error_events.length !== 1 ? 's' : ''}</h3>
                     </div>
                   </div>
-                  <div className="team-console-permission-table">
+                  <div className="admin-console-permission-table">
                     {errorReport.top_error_events.map((e) => (
-                      <div className="team-console-permission-row" key={e.event}>
+                      <div className="admin-console-permission-row" key={e.event}>
                         <div>
                           <strong>{e.event}</strong>
                         </div>
-                        <span className="team-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c' }}>
+                        <span className="admin-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c' }}>
                           {e.count}x
                         </span>
                       </div>
@@ -519,22 +519,22 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
 
               {/* Recent errors */}
               {errorReport.recent_errors.length > 0 && (
-                <section className="team-console-card" style={{ marginTop: 16 }}>
-                  <div className="team-console-section-heading">
+                <section className="admin-console-card" style={{ marginTop: 16 }}>
+                  <div className="admin-console-section-heading">
                     <div>
-                      <p className="team-console-eyebrow">Recent errors</p>
+                      <p className="admin-console-eyebrow">Recent errors</p>
                       <h3>{errorReport.recent_errors.length} most recent</h3>
                     </div>
                   </div>
-                  <div className="team-console-permission-table">
+                  <div className="admin-console-permission-table">
                     {errorReport.recent_errors.map((evt) => (
-                      <div className="team-console-permission-row" key={evt.id}>
+                      <div className="admin-console-permission-row" key={evt.id}>
                         <div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <XCircle size={14} color="#ef4444" />
                             <strong>{evt.event}</strong>
                             {evt.error_type && (
-                              <span className="team-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c', fontSize: 10, padding: '2px 8px' }}>
+                              <span className="admin-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c', fontSize: 10, padding: '2px 8px' }}>
                                 {evt.error_type}
                               </span>
                             )}
@@ -569,7 +569,7 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
               )}
             </>
           ) : loading ? (
-            <div className="team-console-usage-empty"><p>Loading error report...</p></div>
+            <div className="admin-console-usage-empty"><p>Loading error report...</p></div>
           ) : null}
         </>
       )}
@@ -578,34 +578,34 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
       {activeTab === 'workers' && health && (
         <>
           {health.services.length === 0 ? (
-            <div className="team-console-usage-empty">
+            <div className="admin-console-usage-empty">
               <Server size={20} />
               <p>No worker health signals have been received yet. Workers publish signals when processing jobs.</p>
             </div>
           ) : (
             health.services.map((svc) => (
-              <section className="team-console-card" key={svc.service_name} style={{ marginBottom: 16 }}>
-                <div className="team-console-section-heading">
+              <section className="admin-console-card" key={svc.service_name} style={{ marginBottom: 16 }}>
+                <div className="admin-console-section-heading">
                   <div>
-                    <p className="team-console-eyebrow">Downstream service</p>
+                    <p className="admin-console-eyebrow">Downstream service</p>
                     <h3>{svc.service_name}</h3>
                   </div>
                   <div style={{ display: 'flex', gap: 6 }}>
-                    <span className="team-console-pill" style={{ background: 'rgba(21,128,61,0.12)', color: '#15803d' }}>
+                    <span className="admin-console-pill" style={{ background: 'rgba(21,128,61,0.12)', color: '#15803d' }}>
                       <CheckCircle size={10} /> {svc.healthy_count}
                     </span>
                     {svc.degraded_count > 0 && (
-                      <span className="team-console-pill" style={{ background: 'rgba(217,119,6,0.12)', color: '#92400e' }}>
+                      <span className="admin-console-pill" style={{ background: 'rgba(217,119,6,0.12)', color: '#92400e' }}>
                         <AlertTriangle size={10} /> {svc.degraded_count}
                       </span>
                     )}
                     {svc.open_count > 0 && (
-                      <span className="team-console-pill" style={{ background: 'rgba(220,38,38,0.12)', color: '#991b1b' }}>
+                      <span className="admin-console-pill" style={{ background: 'rgba(220,38,38,0.12)', color: '#991b1b' }}>
                         <XCircle size={10} /> {svc.open_count}
                       </span>
                     )}
                     {svc.stale_count > 0 && (
-                      <span className="team-console-pill" style={{ background: 'rgba(100,116,139,0.12)', color: '#475569' }}>
+                      <span className="admin-console-pill" style={{ background: 'rgba(100,116,139,0.12)', color: '#475569' }}>
                         <Clock size={10} /> {svc.stale_count} stale
                       </span>
                     )}
@@ -616,7 +616,7 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
                   <MetricRow label="Avg error rate" value={formatRate(svc.avg_error_rate)} warn={svc.avg_error_rate > 0.1} />
                   <MetricRow label="Max p99" value={formatMs(svc.max_p99_latency_ms)} warn={svc.max_p99_latency_ms > 5000} />
                 </div>
-                <div className="team-console-permission-table">
+                <div className="admin-console-permission-table">
                   {svc.workers.map((w) => (
                     <WorkerRow key={w.worker_name} service={svc.service_name} worker={w} />
                   ))}
@@ -655,7 +655,7 @@ function ServiceHealthBadge({ service }: { service: ServiceHealth }) {
 
 function WorkerRow({ service, worker }: { service: string; worker: WorkerHealthSignal }) {
   return (
-    <div className="team-console-permission-row">
+    <div className="admin-console-permission-row">
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span
@@ -668,7 +668,7 @@ function WorkerRow({ service, worker }: { service: string; worker: WorkerHealthS
             }}
           />
           <strong>{worker.worker_name}</strong>
-          <span className="team-console-pill" style={{
+          <span className="admin-console-pill" style={{
             fontSize: 10,
             padding: '2px 8px',
             background: worker.is_stale ? 'rgba(100,116,139,0.12)' : `${breakerColor(worker.breaker_state)}1a`,
@@ -699,7 +699,7 @@ function MetricRow({ label, value, warn }: { label: string; value: string; warn?
 
 function CategoryRow({ category, stats }: { category: string; stats: WindowStats }) {
   return (
-    <div className="team-console-permission-row">
+    <div className="admin-console-permission-row">
       <div>
         <strong>{category}</strong>
         <span className="block text-sm text-gray-500">
@@ -710,12 +710,12 @@ function CategoryRow({ category, stats }: { category: string; stats: WindowStats
       </div>
       <div style={{ display: 'flex', gap: 6 }}>
         {stats.error_5xx > 0 && (
-          <span className="team-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c', fontSize: 10 }}>
+          <span className="admin-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c', fontSize: 10 }}>
             {stats.error_5xx} 5xx
           </span>
         )}
         {stats.error_4xx > 0 && (
-          <span className="team-console-pill" style={{ background: 'rgba(217,119,6,0.12)', color: '#92400e', fontSize: 10 }}>
+          <span className="admin-console-pill" style={{ background: 'rgba(217,119,6,0.12)', color: '#92400e', fontSize: 10 }}>
             {stats.error_4xx} 4xx
           </span>
         )}

@@ -90,35 +90,35 @@ export function AdminConsoleWorkspace({
   
 
   return (
-    <section className="team-console-shell">
-      <aside className="team-console-sidebar">
-        <div className="team-console-sidebar-top">
+    <section className="admin-console-shell">
+      <aside className="admin-console-sidebar">
+        <div className="admin-console-sidebar-top">
           <button
-            className="team-console-brand team-console-brand-button"
+            className="admin-console-brand admin-console-brand-button"
             type="button"
             onClick={onOpenLanding}
             aria-label="Open Morpheus Wire landing page"
           >
-            <div className="team-console-brand-mark">MW</div>
+            <div className="admin-console-brand-mark">MW</div>
             <div>
-              <p className="team-console-eyebrow">Team console</p>
+              <p className="admin-console-eyebrow">Team console</p>
               <h1>Morpheus Wire</h1>
             </div>
           </button>
-          <button className="team-console-back" type="button" onClick={onBack}>
+          <button className="admin-console-back" type="button" onClick={onBack}>
             <ArrowLeft size={16} />
             Back to studio
           </button>
         </div>
 
-        <nav className="team-console-nav">
+        <nav className="admin-console-nav">
           {TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = tab.id === activeTab;
             return (
               <button
                 key={tab.id}
-                className={`team-console-nav-item ${isActive ? 'is-active' : ''}`.trim()}
+                className={`admin-console-nav-item ${isActive ? 'is-active' : ''}`.trim()}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
               >
@@ -129,21 +129,21 @@ export function AdminConsoleWorkspace({
           })}
         </nav>
 
-        <div className="team-console-sidebar-footer">
-          <div className="team-console-role-card">
-            <p className="team-console-eyebrow">Viewer role</p>
+        <div className="admin-console-sidebar-footer">
+          <div className="admin-console-role-card">
+            <p className="admin-console-eyebrow">Viewer role</p>
             <strong>{viewer.role}</strong>
             <span>{viewer.email}</span>
           </div>
-          <button className="team-console-signout" type="button" onClick={onSignOut}>
+          <button className="admin-console-signout" type="button" onClick={onSignOut}>
             <LogOut size={16} />
             Sign out
           </button>
         </div>
       </aside>
 
-      <div className="team-console-main">
-        <div className="team-console-internal-banner">
+      <div className="admin-console-main">
+        <div className="admin-console-internal-banner">
           <strong>Internal operations only</strong>
           <span>
             This console is for Morpheus Wire staff workflows. Member, beta, premium, basic, and trial
@@ -151,31 +151,31 @@ export function AdminConsoleWorkspace({
           </span>
         </div>
 
-        <header className="team-console-header">
+        <header className="admin-console-header">
           <div>
-            <p className="team-console-eyebrow">Admin workspace</p>
+            <p className="admin-console-eyebrow">Admin workspace</p>
             <h2>{currentTab.label}</h2>
           </div>
-          <div className="team-console-header-actions">
-            <div className="team-console-search">
+          <div className="admin-console-header-actions">
+            <div className="admin-console-search">
               <Search size={16} />
               <span>Console search</span>
             </div>
-            <div className="team-console-pill">
+            <div className="admin-console-pill">
               <ShieldCheck size={14} />
               {viewer.isSuperAdmin ? 'Super admin session' : viewer.isAdmin ? 'Admin session' : 'Staff session'}
             </div>
           </div>
         </header>
 
-        <main className="team-console-content">
+        <main className="admin-console-content">
           {teamError && (
-            <div className="team-console-card" style={{ color: '#b91c1c', fontSize: 14 }}>
+            <div className="admin-console-card" style={{ color: '#b91c1c', fontSize: 14 }}>
               {teamError}
             </div>
           )}
           {!teamId && !teamError ? (
-            <div className="team-console-card">Loading team context…</div>
+            <div className="admin-console-card">Loading team context…</div>
           ) : (
             <TabContent
               tab={activeTab}
@@ -202,7 +202,7 @@ function TabContent({
   isSuperAdmin: boolean;
 }) {
   if (!teamId || !accessToken) {
-    return <div className="team-console-card">Waiting for team context…</div>;
+    return <div className="admin-console-card">Waiting for team context…</div>;
   }
 
   switch (tab) {
