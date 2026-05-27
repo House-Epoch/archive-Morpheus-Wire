@@ -64,7 +64,7 @@ from pipeline.rep_health_coordinator import (  # noqa: E402
     publish_health_signal,
 )
 from pipeline.orchestrator import ORCHESTRATOR_PATH  # noqa: E402
-from core.screenwire_contracts import normalize_frame_budget  # noqa: E402
+from core.morpheuswire_contracts import normalize_frame_budget  # noqa: E402
 
 
 # Pillar 1.3 — Cross-service tracing. Wrap the imported log_event /

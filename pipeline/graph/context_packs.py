@@ -36,7 +36,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from core.screenwire_contracts import (
+from core.morpheuswire_contracts import (
     creative_freedom_contract,
     normalize_creative_freedom_tier,
 )

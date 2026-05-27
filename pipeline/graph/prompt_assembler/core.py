@@ -43,7 +43,7 @@ from pipeline.graph.reference_collector import (
 from pipeline.graph.directional import resolve_directional_view
 
 from pipeline.graph.store import GraphStore
-from core.screenwire_contracts import normalize_creative_freedom_tier
+from core.morpheuswire_contracts import normalize_creative_freedom_tier
 from core.telemetry import current_run_id
 from media.paths import (
     cast_age_identity_path,

@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from core.screenwire_contracts import derive_output_size_from_frame_budget, normalize_frame_budget
+from core.morpheuswire_contracts import derive_output_size_from_frame_budget, normalize_frame_budget
 
 
 def read_onboarding_config(base: Path) -> dict[str, Any]:

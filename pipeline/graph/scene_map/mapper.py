@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from pipeline.llm.xai_client import DEFAULT_STAGE1_REASONING_MODEL, XAIClient, build_prompt_cache_key
-from core.screenwire_contracts import normalize_frame_budget
+from core.morpheuswire_contracts import normalize_frame_budget
 
 logger = logging.getLogger(__name__)
 

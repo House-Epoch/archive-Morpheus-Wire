@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from core.screenwire_contracts import normalize_creative_freedom_tier
+from core.morpheuswire_contracts import normalize_creative_freedom_tier
 
 
 @dataclass(frozen=True)

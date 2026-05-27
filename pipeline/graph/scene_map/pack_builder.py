@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from pipeline.graph.parser import _attach_staging_plans, _extract_scene_map
-from core.screenwire_contracts import normalize_frame_budget
+from core.morpheuswire_contracts import normalize_frame_budget
 
 
 def _model_to_json(value: Any) -> Any:

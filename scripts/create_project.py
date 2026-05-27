@@ -24,7 +24,7 @@ if str(APP_DIR) not in sys.path:
 from dotenv import load_dotenv
 
 from core.project_paths import default_projects_root, project_template_root
-from core.screenwire_contracts import (
+from core.morpheuswire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
     normalize_frame_budget,

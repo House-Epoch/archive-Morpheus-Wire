@@ -17,7 +17,7 @@ from pipeline import phase3_postprocessing as _phase3_postprocessing
 from pipeline import phase3_simplified_contract as _phase3_simplified_contract
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import reporting as _pipeline_reporting
-from core.screenwire_contracts import (
+from core.morpheuswire_contracts import (
     derive_frame_range_from_budget,
     derive_output_size_from_frame_budget,
     derive_output_size_label_from_frame_budget,

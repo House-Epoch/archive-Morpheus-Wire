@@ -122,7 +122,7 @@ from pipeline.frame_continuity import (
     existing_frame_image_reuse_reason as _existing_frame_image_reuse_reason,
     prior_frame_ladder_references as _prior_frame_ladder_references,
 )
-from core.screenwire_contracts import (
+from core.morpheuswire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
     derive_frame_range_from_budget,

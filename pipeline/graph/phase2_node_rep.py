@@ -68,7 +68,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional, Protocol
 
-from core.screenwire_contracts import (
+from core.morpheuswire_contracts import (
     creative_freedom_contract,
     normalize_creative_freedom_tier,
     normalize_frame_budget,

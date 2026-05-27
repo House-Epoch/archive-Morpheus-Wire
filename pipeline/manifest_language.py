@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-from core.screenwire_contracts import creative_freedom_contract
+from core.morpheuswire_contracts import creative_freedom_contract
 from core.project_paths import default_projects_root
 from core.visual_references import (
     MAX_VISUAL_REFERENCES,

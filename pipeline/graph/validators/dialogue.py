@@ -18,7 +18,7 @@ from pipeline.graph.api import get_frame_context
 from pipeline.graph.frame_dialogue import iter_frame_dialogue_records
 from pipeline.graph.store import GraphStore
 
-from core.screenwire_contracts import default_dialogue_workflow
+from core.morpheuswire_contracts import default_dialogue_workflow
 
 
 @dataclass

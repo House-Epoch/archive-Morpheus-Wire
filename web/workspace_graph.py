@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from core.screenwire_contracts import normalize_creative_freedom_tier
+from core.morpheuswire_contracts import normalize_creative_freedom_tier
 from persistence.runtime import schedule_graph_persistence, sync_graph_snapshot_to_local
 from web.workspace_state import (
     invalidate_workspace_snapshot_cache,
