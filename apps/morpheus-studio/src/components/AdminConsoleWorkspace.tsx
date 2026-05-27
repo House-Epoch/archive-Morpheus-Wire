@@ -193,6 +193,7 @@ export function AdminConsoleWorkspace({
               accessToken={accessToken}
               isSuperAdmin={viewer.isSuperAdmin}
               viewer={viewer}
+              onNavigate={setActiveTab}
             />
           )}
         </main>
@@ -207,12 +208,14 @@ function TabContent({
   accessToken,
   isSuperAdmin,
   viewer,
+  onNavigate,
 }: {
   tab: ConsoleTabId;
   teamId: string | null;
   accessToken: string | null;
   isSuperAdmin: boolean;
   viewer: AuthViewerState;
+  onNavigate: (tabId: ConsoleTabId) => void;
 }) {
   if (!teamId || !accessToken) {
     return <div className="admin-console-card">Waiting for team context…</div>;
@@ -224,7 +227,7 @@ function TabContent({
     case 'system_health':
       return <SystemHealthHub accessToken={accessToken} />;
     case 'observability':
-      return <ObservabilityHub accessToken={accessToken} />;
+      return <ObservabilityHub accessToken={accessToken} onNavigate={onNavigate} />;
     case 'usage':
       return <UsageHub accessToken={accessToken} />;
     case 'projects':

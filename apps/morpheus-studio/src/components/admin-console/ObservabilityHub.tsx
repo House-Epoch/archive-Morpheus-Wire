@@ -2,14 +2,21 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  BarChart3,
   CheckCircle,
+  Database,
   Eye,
-  FileSearch,
+  FileText,
+  GitBranch,
   Info,
   Inbox,
+  KeyRound,
   Lightbulb,
+  Network,
+  RadioTower,
   RefreshCw,
   Search,
+  ShieldCheck,
   XCircle,
   Zap,
 } from 'lucide-react';
@@ -31,15 +38,18 @@ import {
 
 interface ObservabilityHubProps {
   accessToken: string | null;
+  onNavigate?: (tabId: AdminConsoleDestination) => void;
 }
 
 type ObsTabId = 'command_center' | 'log_explorer' | 'anomalies' | 'cost_insights' | 'client_errors';
+type AdminConsoleDestination = 'operations' | 'system_health' | 'usage' | 'projects' | 'reports' | 'members';
+type StationStatus = 'live' | 'partial' | 'planned';
 
 const TABS: { id: ObsTabId; label: string; icon: typeof Eye }[] = [
-  { id: 'command_center', label: 'Command Center', icon: Zap },
-  { id: 'log_explorer', label: 'Log Explorer', icon: FileSearch },
-  { id: 'anomalies', label: 'Anomalies', icon: AlertTriangle },
-  { id: 'cost_insights', label: 'Cost Insights', icon: Lightbulb },
+  { id: 'command_center', label: 'Control Tower', icon: RadioTower },
+  { id: 'log_explorer', label: 'Pipeline Flow', icon: GitBranch },
+  { id: 'anomalies', label: 'RCA', icon: AlertTriangle },
+  { id: 'cost_insights', label: 'Cost Signals', icon: BarChart3 },
   { id: 'client_errors', label: 'Client Errors', icon: XCircle },
 ];
 
@@ -63,6 +73,28 @@ function severityColor(severity: string): string {
   }
 }
 
+function stationStatusLabel(status: StationStatus): string {
+  switch (status) {
+    case 'live':
+      return 'Live';
+    case 'partial':
+      return 'Partial';
+    case 'planned':
+      return 'Planned';
+  }
+}
+
+function stationStatusColor(status: StationStatus): string {
+  switch (status) {
+    case 'live':
+      return '#15803d';
+    case 'partial':
+      return '#b45309';
+    case 'planned':
+      return '#475569';
+  }
+}
+
 function levelColor(level: string): string {
   switch (level) {
     case 'critical': return '#dc2626';
@@ -83,7 +115,7 @@ function formatTime(iso: string): string {
   }
 }
 
-export function ObservabilityHub({ accessToken }: ObservabilityHubProps) {
+export function ObservabilityHub({ accessToken, onNavigate }: ObservabilityHubProps) {
   const [teamId, setTeamId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ObsTabId>('command_center');
   const [loading, setLoading] = useState(true);
@@ -236,9 +268,9 @@ export function ObservabilityHub({ accessToken }: ObservabilityHubProps) {
       {/* Header */}
       <div className="admin-console-usage-header">
         <div>
-          <p className="admin-console-eyebrow">Deep observability</p>
-          <h3>Observability Hub</h3>
-          <p>Health scoring, log exploration, anomaly detection, cost optimisation, and client error capture.</p>
+          <p className="admin-console-eyebrow">Observability control tower</p>
+          <h3>Pipeline, agent, API, and report visibility</h3>
+          <p>Full-site operational visibility for pipeline flow, worker health, agent telemetry, beta logging, and report access.</p>
         </div>
         <div className="admin-console-usage-header-controls">
           <button onClick={loadData} disabled={loading} className="admin-console-refresh-btn">
@@ -280,7 +312,13 @@ export function ObservabilityHub({ accessToken }: ObservabilityHubProps) {
 
       {/* Command Center */}
       {activeTab === 'command_center' && (
-        <CommandCenterView healthScore={healthScore} diagnostics={diagnostics} loading={loading} />
+        <CommandCenterView
+          healthScore={healthScore}
+          diagnostics={diagnostics}
+          loading={loading}
+          onNavigate={onNavigate}
+          onSelectTab={setActiveTab}
+        />
       )}
 
       {/* Log Explorer */}
@@ -324,26 +362,109 @@ function CommandCenterView({
   healthScore,
   diagnostics,
   loading,
+  onNavigate,
+  onSelectTab,
 }: {
   healthScore: HealthScoreResponse | null;
   diagnostics: DiagnosticsResponse | null;
   loading: boolean;
+  onNavigate?: (tabId: AdminConsoleDestination) => void;
+  onSelectTab: (tabId: ObsTabId) => void;
 }) {
   if (loading && !healthScore) {
-    return <div style={{ padding: 24, color: '#94a3b8' }}>Loading command center...</div>;
+    return <div style={{ padding: 24, color: '#64748b' }}>Loading control tower...</div>;
   }
 
   const score = healthScore?.health?.score ?? 0;
   const grade = healthScore?.health?.grade ?? '?';
   const breakdown = healthScore?.health?.breakdown ?? {};
+  const workerCount = diagnostics?.workers?.length ?? 0;
+  const activeAlertCount = diagnostics?.active_alerts?.length ?? 0;
+  const recentErrorCount = diagnostics?.recent_errors?.length ?? 0;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div className="admin-console-control-station-grid">
+        <StationCard
+          icon={Activity}
+          title="System Health & Breakers"
+          status="live"
+          metric={`${score || '—'} / ${grade}`}
+          detail={`${workerCount} worker signals, ${activeAlertCount} active alerts`}
+          source="Operations and System Health"
+          actionLabel="Open Operations"
+          onAction={() => onNavigate?.('operations')}
+        />
+        <StationCard
+          icon={Network}
+          title="Pipeline Flow Trace Explorer"
+          status="live"
+          metric={`${recentErrorCount} recent errors`}
+          detail="Timeline from pipeline events with job, phase, project, and trace fields."
+          source="morpheuswire_pipeline_events"
+          actionLabel="Open Flow"
+          onAction={() => onSelectTab('log_explorer')}
+        />
+        <StationCard
+          icon={Zap}
+          title="AI Agent Performance"
+          status="planned"
+          metric="agent runs ledger"
+          detail="Agent runs, prompt hashes, parse success, self-check scores, and graph integrity."
+          source="morpheuswire_agent_runs"
+        />
+        <StationCard
+          icon={Database}
+          title="API Call Log"
+          status="planned"
+          metric="raw capture gated"
+          detail="Sanitized request and response payloads with TTL, visible to admins only."
+          source="morpheuswire_api_call_logs"
+        />
+        <StationCard
+          icon={KeyRound}
+          title="Beta Observability"
+          status="planned"
+          metric="30-day grants"
+          detail="Project opt-in, full pipeline observability permission, and revocation controls."
+          source="Members and Projects"
+          actionLabel="Open Members"
+          onAction={() => onNavigate?.('members')}
+        />
+        <StationCard
+          icon={FileText}
+          title="Full Pipeline Reports"
+          status="partial"
+          metric="phase PDFs live"
+          detail="Existing report hub plus the next text-only full pipeline outputs log PDF."
+          source="Reports"
+          actionLabel="Open Reports"
+          onAction={() => onNavigate?.('reports')}
+        />
+        <StationCard
+          icon={ShieldCheck}
+          title="Error RCA Station"
+          status="partial"
+          metric={`${recentErrorCount} signals`}
+          detail="Diagnostic links, anomaly scan, error Pareto, and future agent-context RCA."
+          source="Diagnostics and Anomalies"
+          actionLabel="Open RCA"
+          onAction={() => onSelectTab('anomalies')}
+        />
+        <StationCard
+          icon={BarChart3}
+          title="Cost & Token Attribution"
+          status="partial"
+          metric="usage live"
+          detail="Full-site cost and token views now; per-agent and per-frame heatmaps next."
+          source="Usage & Costs"
+          actionLabel="Open Usage"
+          onAction={() => onNavigate?.('usage')}
+        />
+      </div>
+
       {/* Health Score Gauge */}
-      <div style={{
-        display: 'flex', alignItems: 'center', gap: 24, padding: 20,
-        background: 'rgba(255,255,255,0.03)', borderRadius: 10, border: '1px solid rgba(255,255,255,0.08)',
-      }}>
+      <div className="admin-console-control-health">
         <div style={{
           width: 80, height: 80, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
           border: `4px solid ${gradeColor(grade)}`, flexShrink: 0,
@@ -354,8 +475,8 @@ function CommandCenterView({
           </div>
         </div>
         <div style={{ flex: 1 }}>
-          <h4 style={{ margin: 0, color: '#e2e8f0', fontSize: 15 }}>System Health Score</h4>
-          <p style={{ margin: '4px 0 0', color: '#94a3b8', fontSize: 13 }}>
+          <h4 style={{ margin: 0, color: '#0f172a', fontSize: 15 }}>System Health Score</h4>
+          <p style={{ margin: '4px 0 0', color: '#475569', fontSize: 13 }}>
             Weighted composite of latency, error rate, database, workers, alerts, and circuit breakers.
           </p>
         </div>
@@ -364,17 +485,14 @@ function CommandCenterView({
       {/* Breakdown Grid */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 10 }}>
         {Object.entries(breakdown).map(([key, val]) => (
-          <div key={key} style={{
-            padding: '10px 14px', background: 'rgba(255,255,255,0.03)', borderRadius: 8,
-            border: '1px solid rgba(255,255,255,0.06)',
-          }}>
+          <div key={key} className="admin-console-control-breakdown">
             <div style={{ fontSize: 11, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.5 }}>
               {key.replace(/_/g, ' ')}
             </div>
             <div style={{ fontSize: 20, fontWeight: 600, color: val.score >= 80 ? '#22c55e' : val.score >= 50 ? '#d97706' : '#dc2626' }}>
               {val.score}
             </div>
-            <div style={{ fontSize: 11, color: '#94a3b8' }}>
+            <div style={{ fontSize: 11, color: '#64748b' }}>
               weight {(val.weight * 100).toFixed(0)}% &middot; contrib {val.weighted.toFixed(1)}
             </div>
           </div>
@@ -383,11 +501,8 @@ function CommandCenterView({
 
       {/* Diagnostics Summary */}
       {diagnostics && (
-        <div style={{
-          padding: 16, background: 'rgba(255,255,255,0.03)', borderRadius: 10,
-          border: '1px solid rgba(255,255,255,0.08)',
-        }}>
-          <h4 style={{ margin: '0 0 12px', color: '#e2e8f0', fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div className="admin-console-control-diagnostic">
+          <h4 style={{ margin: '0 0 12px', color: '#0f172a', fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
             <Activity size={14} /> Diagnostic Snapshot
           </h4>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 10 }}>
@@ -415,9 +530,58 @@ function CommandCenterView({
   );
 }
 
+function StationCard({
+  icon: Icon,
+  title,
+  status,
+  metric,
+  detail,
+  source,
+  actionLabel,
+  onAction,
+}: {
+  icon: typeof Eye;
+  title: string;
+  status: StationStatus;
+  metric: string;
+  detail: string;
+  source: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
+  return (
+    <article className="admin-console-control-station">
+      <div className="admin-console-control-station-head">
+        <span className="admin-console-control-station-icon">
+          <Icon size={17} />
+        </span>
+        <span
+          className="admin-console-control-status"
+          style={{ background: `${stationStatusColor(status)}18`, color: stationStatusColor(status) }}
+        >
+          {stationStatusLabel(status)}
+        </span>
+      </div>
+      <div>
+        <h4>{title}</h4>
+        <strong>{metric}</strong>
+      </div>
+      <p>{detail}</p>
+      <div className="admin-console-control-station-foot">
+        <span>{source}</span>
+        {actionLabel && onAction ? (
+          <button type="button" onClick={onAction}>
+            {actionLabel}
+          </button>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
 function StatCard({ label, value, color }: { label: string; value: string; color: string }) {
   return (
-    <div style={{ padding: '8px 12px', background: 'rgba(255,255,255,0.02)', borderRadius: 6 }}>
+    <div style={{ padding: '8px 12px', background: 'rgba(15,23,42,0.03)', borderRadius: 6 }}>
       <div style={{ fontSize: 11, color: '#64748b' }}>{label}</div>
       <div style={{ fontSize: 18, fontWeight: 600, color }}>{value}</div>
     </div>
