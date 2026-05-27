@@ -116,10 +116,10 @@ def tail_text(value: str | bytes | None, *, max_lines: int = 40, max_chars: int 
 def replicate_trace_fields(headers: dict[str, Any] | None = None, **fields: Any) -> dict[str, Any]:
     payload = dict(fields)
     headers = headers or {}
-    run_id = str(headers.get("X-ScreenWire-Run-Id") or "").strip()
-    phase = str(headers.get("X-ScreenWire-Phase") or "").strip()
-    frame_id = str(headers.get("X-ScreenWire-Frame-Id") or "").strip()
-    asset_id = str(headers.get("X-ScreenWire-Asset-Id") or "").strip()
+    run_id = str(headers.get("X-MorpheusWire-Run-Id") or "").strip()
+    phase = str(headers.get("X-MorpheusWire-Phase") or "").strip()
+    frame_id = str(headers.get("X-MorpheusWire-Frame-Id") or "").strip()
+    asset_id = str(headers.get("X-MorpheusWire-Asset-Id") or "").strip()
     if run_id:
         payload["run_id"] = run_id
     if phase:

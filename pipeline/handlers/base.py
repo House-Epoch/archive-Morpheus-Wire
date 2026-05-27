@@ -239,10 +239,10 @@ async def _maybe_modulate_replicate_breaker() -> None:
 def _trace_fields(extra_headers: dict[str, str] | None = None, **fields: Any) -> dict[str, Any]:
     payload = dict(fields)
     headers = extra_headers or {}
-    run_id = str(headers.get("X-ScreenWire-Run-Id") or "").strip()
-    phase = str(headers.get("X-ScreenWire-Phase") or "").strip()
-    frame_id = str(headers.get("X-ScreenWire-Frame-Id") or "").strip()
-    asset_id = str(headers.get("X-ScreenWire-Asset-Id") or "").strip()
+    run_id = str(headers.get("X-MorpheusWire-Run-Id") or "").strip()
+    phase = str(headers.get("X-MorpheusWire-Phase") or "").strip()
+    frame_id = str(headers.get("X-MorpheusWire-Frame-Id") or "").strip()
+    asset_id = str(headers.get("X-MorpheusWire-Asset-Id") or "").strip()
     if run_id:
         payload["run_id"] = run_id
     if phase:

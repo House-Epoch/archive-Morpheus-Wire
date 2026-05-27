@@ -1,7 +1,7 @@
 """Shared project-root path defaults.
 
 Runtime project artifacts should not land in the repository checkout unless a
-caller explicitly points ``SCREENWIRE_PROJECTS_ROOT`` there.
+caller explicitly points ``MORPHEUSWIRE_PROJECTS_ROOT`` there.
 """
 
 from __future__ import annotations

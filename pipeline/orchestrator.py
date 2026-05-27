@@ -61,7 +61,7 @@ APP_DIR = Path(os.getenv("MORPHEUSWIRE_APP_ROOT", Path(__file__).resolve().paren
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 # Skip dotenv loading when a parent process already handled it — otherwise
-# override=True would clobber per-spawn overrides like SCREENWIRE_PROJECTS_ROOT.
+# override=True would clobber per-spawn overrides like MORPHEUSWIRE_PROJECTS_ROOT.
 if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(APP_DIR / ".env")
     load_dotenv(APP_DIR / ".env.local", override=True)

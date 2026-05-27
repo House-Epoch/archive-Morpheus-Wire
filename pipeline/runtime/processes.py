@@ -15,7 +15,7 @@ What is **here**:
 - ``_register_proc`` / ``_unregister_proc`` — the leaf primitives every
   subprocess wrapper calls.
 - ``_with_repo_pythonpath`` — env-dict prep so child Python processes
-  resolve in-repo imports off ``SCREENWIRE_APP_ROOT``.
+  resolve in-repo imports off ``MORPHEUSWIRE_APP_ROOT``.
 
 What is **not** here:
 
@@ -75,7 +75,7 @@ def _with_repo_pythonpath(env: dict[str, str]) -> dict[str, str]:
     ``pipeline.*`` / ``core.*`` / ``web.*`` packages.
 
     The repo root resolves the same way ``legacy_runner.APP_DIR`` does
-    — from ``SCREENWIRE_APP_ROOT`` with a parents[1] fallback — so this
+    — from ``MORPHEUSWIRE_APP_ROOT`` with a parents[1] fallback — so this
     helper is safe to call from any module on the import tree.
     """
     repo_root = str(

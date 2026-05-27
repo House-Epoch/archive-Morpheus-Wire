@@ -77,13 +77,13 @@ def build_request_headers(
     resolved_phase = phase or current_phase()
 
     if resolved_run_id:
-        headers["X-ScreenWire-Run-Id"] = resolved_run_id
+        headers["X-MorpheusWire-Run-Id"] = resolved_run_id
     if resolved_phase:
-        headers["X-ScreenWire-Phase"] = resolved_phase
+        headers["X-MorpheusWire-Phase"] = resolved_phase
     if frame_id:
-        headers["X-ScreenWire-Frame-Id"] = frame_id
+        headers["X-MorpheusWire-Frame-Id"] = frame_id
     if asset_id:
-        headers["X-ScreenWire-Asset-Id"] = asset_id
+        headers["X-MorpheusWire-Asset-Id"] = asset_id
     return headers
 
 

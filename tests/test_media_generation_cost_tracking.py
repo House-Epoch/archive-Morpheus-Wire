@@ -66,7 +66,7 @@ def test_track_replicate_cost_records_video_generation_metadata(monkeypatch) -> 
             handler._track_replicate_cost(
                 model="xai/grok-imagine-video",
                 prediction={"id": "pred-a", "status": "succeeded"},
-                extra_headers={"X-ScreenWire-Frame-Id": "f_001"},
+                extra_headers={"X-MorpheusWire-Frame-Id": "f_001"},
                 per_call_multiplier=5.0,
                 request_kind="video",
                 billing_input={

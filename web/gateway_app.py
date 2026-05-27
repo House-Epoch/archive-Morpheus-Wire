@@ -23,7 +23,7 @@ import uvicorn
 # Guard with MORPHEUSWIRE_DOTENV_LOADED so subprocesses (runtime sidecars,
 # pipeline/orchestrator.py workers) inherit the parent's env verbatim instead of
 # re-overriding values the parent deliberately mutated per-call (e.g.
-# SCREENWIRE_PROJECTS_ROOT pointing at the per-owner project subtree).
+# MORPHEUSWIRE_PROJECTS_ROOT pointing at the per-owner project subtree).
 from dotenv import load_dotenv
 _APP_DIR_FOR_ENV = Path(__file__).resolve().parents[1]
 if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
@@ -1036,7 +1036,7 @@ class RuntimeManager:
     def backend_env(self, project_dir: Path, port: int) -> dict[str, str]:
         env = os.environ.copy()
         # Derive the owner from the per-user layout: PROJECTS_ROOT/{owner}/{id}/.
-        # The media-mirror hook in server.py reads SCREENWIRE_OWNER_USER_ID to
+        # The media-mirror hook in server.py reads MORPHEUSWIRE_OWNER_USER_ID to
         # prefix Supabase Storage object keys with the correct auth.uid() so
         # the bucket RLS accepts the upload. Empty string means legacy flat
         # layout — the mirror is a no-op in that case.
@@ -1054,10 +1054,10 @@ class RuntimeManager:
                 "PYTHONUNBUFFERED": "1",
                 "PROJECT_DIR": str(project_dir),
                 "SW_PORT": str(port),
-                "SCREENWIRE_APP_ROOT": str(APP_DIR),
-                "SCREENWIRE_PROJECTS_ROOT": str(PROJECTS_ROOT),
-                "SCREENWIRE_TEMPLATE_ROOT": str(TEMPLATE_ROOT),
-                "SCREENWIRE_OWNER_USER_ID": owner_user_id,
+                "MORPHEUSWIRE_APP_ROOT": str(APP_DIR),
+                "MORPHEUSWIRE_PROJECTS_ROOT": str(PROJECTS_ROOT),
+                "MORPHEUSWIRE_TEMPLATE_ROOT": str(TEMPLATE_ROOT),
+                "MORPHEUSWIRE_OWNER_USER_ID": owner_user_id,
                 "PYTHONPATH": os.pathsep.join(
                     value for value in [str(APP_DIR), env.get("PYTHONPATH", "")] if value
                 ),
@@ -1740,7 +1740,7 @@ except Exception as _err_handler_exc:  # pragma: no cover - defensive import gua
 #
 # Trust policy (Pillar 3.1, 2026-04-24): the gateway ALWAYS mints the
 # authoritative ``correlation_id`` server-side. The inbound
-# ``X-Correlation-ID`` / ``X-Screenwire-Correlation-ID`` header is read
+# ``X-Correlation-ID`` / ``X-Morpheuswire-Correlation-ID`` header is read
 # ONLY for logging / debugging — it travels through ``trace_fields()``
 # as ``client_cid_claim`` so on-call can correlate "what the browser
 # thought the ID was" with the server-owned value, but it never

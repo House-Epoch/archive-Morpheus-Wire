@@ -130,7 +130,7 @@ def prefer_remote_graph_source() -> bool:
     if not str(os.getenv("PROJECT_DIR") or "").strip():
         return True
     # Hosted per-user sidecar mode: PROJECT_DIR is set (per-project
-    # sidecar) AND the gateway stamped SCREENWIRE_OWNER_USER_ID on
+    # sidecar) AND the gateway stamped MORPHEUSWIRE_OWNER_USER_ID on
     # spawn. The worker writes the authoritative graph to its own
     # flat layout + pushes to Supabase Storage; the sidecar lives at
     # a per-user path and would otherwise serve a frozen local graph

@@ -2920,12 +2920,8 @@ async def _run_claimed_job_body(
     if owner_user_id:
         _dw({"MORPHEUSWIRE_CURRENT_USER_ID": owner_user_id}, environ=env)
         # OWNER_USER_ID is a hint, not a context — keep the original
-        # setdefault semantics (caller may have already set it). Set
-        # both names so a child reader on either version sees a value.
-        if (
-            "SCREENWIRE_OWNER_USER_ID" not in env
-            and "MORPHEUSWIRE_OWNER_USER_ID" not in env
-        ):
+        # setdefault semantics (caller may have already set it).
+        if "MORPHEUSWIRE_OWNER_USER_ID" not in env:
             _dw({"MORPHEUSWIRE_OWNER_USER_ID": owner_user_id}, environ=env)
     if resolved_team_id:
         _dw({"MORPHEUSWIRE_CURRENT_TEAM_ID": resolved_team_id}, environ=env)
@@ -2937,10 +2933,7 @@ async def _run_claimed_job_body(
     # point them at the image copy explicitly.
     template_root = project_template_root(APP_DIR)
     if template_root.exists():
-        if (
-            "SCREENWIRE_TEMPLATE_ROOT" not in env
-            and "MORPHEUSWIRE_TEMPLATE_ROOT" not in env
-        ):
+        if "MORPHEUSWIRE_TEMPLATE_ROOT" not in env:
             _dw({"MORPHEUSWIRE_TEMPLATE_ROOT": str(template_root)}, environ=env)
     # The pipeline subprocess (pipeline/orchestrator.py) and the skills it spawns
     # (pipeline/agent/skills/graph_generate_assets, sw_generate_frame, sw_generate_video, ...)
@@ -2955,10 +2948,7 @@ async def _run_claimed_job_body(
     try:
         owner_candidate = project_dir.resolve().parent
         if owner_candidate != PROJECTS_DIR.resolve():
-            if (
-                "SCREENWIRE_OWNER_USER_ID" not in env
-                and "MORPHEUSWIRE_OWNER_USER_ID" not in env
-            ):
+            if "MORPHEUSWIRE_OWNER_USER_ID" not in env:
                 _dw({"MORPHEUSWIRE_OWNER_USER_ID": owner_candidate.name}, environ=env)
     except Exception as _exc:
         LOGGER.debug("Owner detection failed for %s: %s", project_dir.name, _exc, exc_info=True)

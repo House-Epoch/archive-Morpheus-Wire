@@ -205,7 +205,7 @@ APP_DIR = Path(__file__).resolve().parents[1]
 SKILLS_DIR = APP_DIR / "pipeline" / "agent" / "skills"
 # Only load .env(.local) when the parent process hasn't already done it.
 # The gateway spawns this sidecar with a fully-populated env (including
-# per-request overrides like SCREENWIRE_PROJECTS_ROOT pointing at the
+# per-request overrides like MORPHEUSWIRE_PROJECTS_ROOT pointing at the
 # owner-scoped subtree), and a second override=True load here would
 # clobber those overrides back to the repo-wide defaults.
 if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
@@ -2056,7 +2056,7 @@ async def _spawn_pipeline_phase_job(
     # update_pipeline_job call below stamps the same identity. Reads
     # from the per-request contextvar bound by ui_route_audit_middleware
     # — which itself sources from the gateway's forwarded
-    # X-Screenwire-User-Id/Email headers. Without this, every job lands
+    # X-Morpheuswire-User-Id/Email headers. Without this, every job lands
     # with owner_user_id=null, breaking RLS, multi-tenant isolation, and
     # any per-user worker routing.
     _owner_ctx = current_request_user_ctx()

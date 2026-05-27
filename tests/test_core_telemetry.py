@@ -22,10 +22,10 @@ def test_run_context_drives_headers_and_env(monkeypatch) -> None:
         assert current_run_id() == "run-a"
         assert current_phase() == "phase-1"
         assert build_request_headers(frame_id="f_001", asset_id="asset-a") == {
-            "X-ScreenWire-Run-Id": "run-a",
-            "X-ScreenWire-Phase": "phase-1",
-            "X-ScreenWire-Frame-Id": "f_001",
-            "X-ScreenWire-Asset-Id": "asset-a",
+            "X-MorpheusWire-Run-Id": "run-a",
+            "X-MorpheusWire-Phase": "phase-1",
+            "X-MorpheusWire-Frame-Id": "f_001",
+            "X-MorpheusWire-Asset-Id": "asset-a",
         }
         assert with_run_context({"EXISTING": "1"}) == {
             "EXISTING": "1",

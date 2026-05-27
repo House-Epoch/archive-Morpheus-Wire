@@ -15,7 +15,7 @@ _request_user_var: contextvars.ContextVar[dict[str, str]] = contextvars.ContextV
 _FORWARDED_USER_ID_HEADER = "x-morpheuswire-user-id"
 _FORWARDED_USER_EMAIL_HEADER = "x-morpheuswire-user-email"
 
-# Env-var fallback: the gateway sets SCREENWIRE_OWNER_USER_ID on the sidecar
+# Env-var fallback: the gateway sets MORPHEUSWIRE_OWNER_USER_ID on the sidecar
 # process at spawn time. Direct worker invocations and tests can still rely on
 # this even when no gateway headers are present.
 _SPAWN_OWNER_USER_ID = str(os.getenv("MORPHEUSWIRE_OWNER_USER_ID") or "").strip()
@@ -31,8 +31,8 @@ def current_request_user(request: Request | WebSocket) -> dict[str, str]:
 
     Resolution order:
       1. Forwarded identity headers from the web gateway
-         (`X-Screenwire-User-Id` / `X-Screenwire-User-Email`).
-      2. `SCREENWIRE_OWNER_USER_ID` env var set at sidecar spawn time.
+         (`X-Morpheuswire-User-Id` / `X-Morpheuswire-User-Email`).
+      2. `MORPHEUSWIRE_OWNER_USER_ID` env var set at sidecar spawn time.
       3. Empty strings when neither source is available.
     """
     user_id = ""

@@ -192,9 +192,9 @@ async def bridge_create_project(
         cwd=str(deps.app_dir),
         env={
             **os.environ,
-            "SCREENWIRE_APP_ROOT": str(deps.app_dir),
-            "SCREENWIRE_PROJECTS_ROOT": str(owner_root),
-            "SCREENWIRE_TEMPLATE_ROOT": str(deps.template_root),
+            "MORPHEUSWIRE_APP_ROOT": str(deps.app_dir),
+            "MORPHEUSWIRE_PROJECTS_ROOT": str(owner_root),
+            "MORPHEUSWIRE_TEMPLATE_ROOT": str(deps.template_root),
             "PYTHONPATH": os.pathsep.join(
                 value for value in [str(deps.app_dir), os.environ.get("PYTHONPATH", "")] if value
             ),
