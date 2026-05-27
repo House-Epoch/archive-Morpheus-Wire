@@ -5,7 +5,12 @@ from pathlib import Path
 
 from pipeline.graph.schema import CastStateVariant
 from pipeline.graph.store import GraphStore
-from pipeline.quality_gates import quality_gate_phase_3, quality_gate_phase_4, quality_gate_phase_6
+from pipeline.quality_gates import (
+    quality_gate_phase_2,
+    quality_gate_phase_3,
+    quality_gate_phase_4,
+    quality_gate_phase_6,
+)
 from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 
 
@@ -98,6 +103,23 @@ def test_phase3_quality_gate_requires_sublocation_per_root_location(tmp_path: Pa
     issues = quality_gate_phase_3(tmp_path)
 
     assert any("location(s) declare no sublocations" in issue for issue in issues)
+
+
+def test_phase2_quality_gate_reports_non_numeric_frame_count(tmp_path: Path) -> None:
+    creative_output = tmp_path / "creative_output"
+    creative_output.mkdir()
+    (creative_output / "phase2_node_rep_summary.json").write_text(
+        json.dumps({"writer": "phase2_node_rep", "frames": "many"}),
+        encoding="utf-8",
+    )
+    (creative_output / "phase2_node_rep_frame_contracts.json").write_text(
+        json.dumps({"frame_contracts": []}),
+        encoding="utf-8",
+    )
+
+    issues = quality_gate_phase_2(tmp_path)
+
+    assert "phase2_node_rep_summary.json frames must be an integer" in issues
 
 
 def test_phase6_quality_gate_accepts_manifest_declared_clip_paths(tmp_path: Path) -> None:

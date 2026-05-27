@@ -87,7 +87,7 @@ A Phase A→B audit pass found that the bullet 1 items are not tails — each is
   - ✅ Dropped the transitional edge from `tests/test_module_boundaries.py`.
 
 - **Phase B.2 — Drain `pipeline/legacy_runner.py`**
-  - Source: `pipeline/legacy_runner.py` (4,121 lines, the remaining home for CLI lifecycle, phase context construction, and a long tail of helper wrappers per checklist 5.6j/5.6k).
+  - Source: `pipeline/legacy_runner.py` (remaining home for CLI lifecycle, phase context construction, and a long tail of helper wrappers per checklist 5.6j/5.6k).
   - Exit: file deleted; `pipeline/orchestrator.py` owns everything.
   - High coordination risk — must be slice-by-slice, each slice verified with the smoke harness.
 

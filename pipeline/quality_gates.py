@@ -567,7 +567,11 @@ def _phase2_node_rep_json_issues(base: Path) -> list[str]:
     writer = str(summary.get("writer") or "")
     if not writer.startswith("phase2_node_rep"):
         issues.append("phase2_node_rep_summary.json writer is not phase2_node_rep")
-    expected_frames = int(summary.get("frames") or 0)
+    try:
+        expected_frames = int(summary.get("frames") or 0)
+    except (TypeError, ValueError):
+        issues.append("phase2_node_rep_summary.json frames must be an integer")
+        expected_frames = 0
     if expected_frames <= 0:
         issues.append("phase2_node_rep_summary.json has no authored frames")
     frame_contracts = contracts_doc.get("frame_contracts")

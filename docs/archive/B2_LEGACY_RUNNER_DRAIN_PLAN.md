@@ -92,7 +92,7 @@ Each slice PR should:
 
 1. Branch `chore/cleanup-phase-b2-slice-NN-<short-name>` off latest `dev`.
 2. Move *only* the listed symbols + their callsite imports.
-3. Leave a placeholder comment in `legacy_runner.py` at the old location pointing readers to the new module, **only** if there's a documented external reference to the old location (none today, so usually no placeholder needed).
+3. Leave a placeholder comment in `legacy_runner.py` at the old location pointing readers to the new module **only** when there is a documented external reference to the old location. Each slice must also retarget or remove stale docstrings/tests that mention moved helpers.
 4. Run the local verification gate from §2 and paste the results in the PR description.
 5. Run the smoke harness (`scripts/test_harness.py --smoke`) and capture the resulting mp4 path in the PR description.
 6. Use the same per-slice description shape as the Phase C.2 slices used (#117–#120).
@@ -123,7 +123,7 @@ B.2 does **not block** Phase C work (env-var compat layer + naming renames). Pha
 ## 6. Definition of done
 
 - `pipeline/legacy_runner.py` removed via `git rm`.
-- `git grep "legacy_runner"` returns only docs/archive entries.
+- `git grep "legacy_runner"` returns only docs/archive entries or explicitly marked transition notes that are removed by the final cleanup slice.
 - `pipeline.orchestrator` is the sole pipeline entrypoint, with its dispatch table calling into the phase modules under `pipeline.phases.*`.
 - Smoke harness produces a playable mp4 against a sample project.
 - `MORPHEUS_REDESIGN_CHECKLIST.md` items 5.6j and 5.6k flipped to `[x]` with the PR list.
