@@ -237,7 +237,7 @@ def _splice_into_graph(
     try:
         new_node = FrameNode(
             frame_id=new_frame_id,
-            scene_id=(inherit.scene_id if inherit else ""),
+            scene_id=(inherit.beat_id if inherit else ""),
             sequence_index=sequence_index,
             parent_beat_id=(inherit.parent_beat_id if inherit else ""),
             cast_visible=list(inherit.cast_visible) if inherit else [],

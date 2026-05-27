@@ -1173,6 +1173,40 @@ export async function annotatePipelineEvent(
   );
 }
 
+export interface DiagnosticLinkResponse {
+  ok: true;
+  report_id: string | null;
+  token: string;
+  link_url: string;
+  expires_at: string;
+  occurrence_count: number;
+}
+
+export async function generateDiagnosticLink(
+  teamId: string,
+  eventId: string,
+  opts: AdminConsoleApiOptions & { expiresDays?: number },
+): Promise<DiagnosticLinkResponse> {
+  const body = opts.expiresDays != null ? { expires_days: opts.expiresDays } : {};
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/error-report/${encodeURIComponent(eventId)}/diagnostic-link`,
+    opts,
+    { method: 'POST', body: JSON.stringify(body) },
+  );
+}
+
+export async function revokeDiagnosticLink(
+  teamId: string,
+  reportId: string,
+  opts: AdminConsoleApiOptions,
+): Promise<{ ok: true; report_id: string; status: string }> {
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/error-report/diagnostic-link/${encodeURIComponent(reportId)}/revoke`,
+    opts,
+    { method: 'PATCH', body: JSON.stringify({}) },
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Observability Hub — log explorer, health score, anomalies, diagnostics,
 // audit log, cost recommendations, client errors

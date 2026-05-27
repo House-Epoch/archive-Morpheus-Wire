@@ -11,6 +11,7 @@ import {
   Inbox,
   Info,
   LayoutGrid,
+  Link2,
   List,
   RefreshCw,
   ShieldAlert,
@@ -24,6 +25,7 @@ import {
 } from '../../lib/adminConsoleApi';
 import { useAdaptivePolling } from '../../hooks/useAdaptivePolling';
 import { ReportsHub } from './ReportsHub';
+import { DiagnosticLinkModal } from './DiagnosticLinkModal';
 
 type OperationsEvent = OperationsSnapshot['recent_events'][number];
 
@@ -109,6 +111,7 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
   const [resolutionOverrides, setResolutionOverrides] = useState<
     Record<string, { resolved_at: string | null; resolved_by: string | null; resolution_note: string | null }>
   >({});
+  const [diagnoseEvent, setDiagnoseEvent] = useState<OperationsEvent | null>(null);
 
   // Fetch teams on mount (same pattern as ReportsHub)
   useEffect(() => {
@@ -500,6 +503,7 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
                 variant="error"
                 onResolve={(note) => handleResolve(evt, note)}
                 onReopen={() => handleReopen(evt)}
+                onDiagnose={() => setDiagnoseEvent(evt)}
               />
             ))}
             {!errorEvents.length && (
@@ -514,6 +518,15 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
 
       {/* Reports Tab */}
       {activeTab === 'reports' && <ReportsHub accessToken={accessToken} />}
+
+      {diagnoseEvent && teamId && accessToken && (
+        <DiagnosticLinkModal
+          teamId={teamId}
+          accessToken={accessToken}
+          event={diagnoseEvent}
+          onClose={() => setDiagnoseEvent(null)}
+        />
+      )}
     </div>
   );
 }
@@ -594,11 +607,13 @@ function EventRow({
   variant,
   onResolve,
   onReopen,
+  onDiagnose,
 }: {
   evt: OperationsEvent;
   variant: 'event' | 'error';
   onResolve?: (note: string) => Promise<void>;
   onReopen?: () => Promise<void>;
+  onDiagnose?: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [pending, setPending] = useState<'resolve' | 'reopen' | null>(null);
@@ -676,6 +691,29 @@ function EventRow({
             </span>
           )}
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center' }}>
+            {variant === 'error' && onDiagnose && (
+              <button
+                type="button"
+                onClick={onDiagnose}
+                title="Generate a shareable diagnostic link for an AI agent"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '3px 8px',
+                  fontSize: 11,
+                  fontWeight: 600,
+                  border: '1px solid rgba(14,165,233,0.4)',
+                  borderRadius: 6,
+                  background: 'rgba(14,165,233,0.08)',
+                  color: '#0369a1',
+                  cursor: 'pointer',
+                }}
+              >
+                <Link2 size={11} />
+                Diagnostic Link
+              </button>
+            )}
             {variant === 'error' && onResolve && !isResolved && (
               <button
                 type="button"

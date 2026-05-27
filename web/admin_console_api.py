@@ -57,6 +57,13 @@ from web.admin_console.content import (
     _serialize_news_more_post,
     _trial_invite_url,
 )
+from web.admin_console.diagnostics import (
+    build_diagnostic_context,
+    diagnostic_link_url,
+    error_signature,
+    hash_diagnostic_token,
+    new_diagnostic_token,
+)
 from web.admin_console.postgrest import (
     _auth_headers,
     _ensure_team_member,
@@ -1470,6 +1477,151 @@ async def annotate_pipeline_event(
         params={"id": f"eq.{event_id}"},
     )
     return JSONResponse({"ok": True, "event": rows[0] if rows else None})
+
+
+@router.post("/{team_id}/error-report/{event_id}/diagnostic-link")
+async def generate_diagnostic_link(
+    team_id: str,
+    event_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Mint a shareable, signed diagnostic-report link for an error.
+
+    Aggregates every recent (30d) pipeline event in this team sharing the
+    source error's signature into a durable snapshot, persists it keyed by a
+    hashed token, and returns the visible token + URL exactly once. The link
+    is fetchable without login at /diagnostics/errors/{token}.
+
+    Body (optional): { "expires_days": <1..30> }.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    await _ensure_event_in_team(event_id, team_id)
+
+    body: dict[str, Any] = {}
+    try:
+        body = await request.json()
+    except Exception:  # noqa: bare-except-ok
+        body = {}
+    try:
+        expires_days = int(body.get("expires_days") or 7)
+    except (TypeError, ValueError):
+        expires_days = 7
+    expires_days = max(1, min(30, expires_days))
+
+    source_rows = await _pgrest_service_get(
+        "screenwire_pipeline_events",
+        params={
+            "id": f"eq.{event_id}",
+            "select": "id,project_id,event,level,phase,message,error_type",
+            "limit": "1",
+        },
+    )
+    if not source_rows:
+        raise HTTPException(status_code=404, detail="event_not_found")
+    source = source_rows[0]
+    signature = error_signature(source.get("error_type"), source.get("event"), source.get("phase"))
+
+    # Gather this team's projects, then the recent error events across them so we
+    # can collapse every occurrence sharing the signature into one report.
+    projects = await _pgrest_service_get(
+        "screenwire_projects",
+        params={"team_id": f"eq.{team_id}", "select": "id"},
+    )
+    project_ids = [p["id"] for p in projects if p.get("id")]
+
+    matching: list[dict[str, Any]] = []
+    if project_ids:
+        since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+        try:
+            candidates = await _pgrest_service_get(
+                "screenwire_pipeline_events",
+                params={
+                    "project_id": "in.(" + ",".join(project_ids) + ")",
+                    "created_at": f"gte.{since}",
+                    "level": "in.(error,critical)",
+                    "select": (
+                        "id,project_id,event,level,phase,message,error_type,details,"
+                        "created_at,resolved_at,resolved_by,resolution_note,repeat_count,last_seen_at"
+                    ),
+                    "order": "created_at.desc",
+                    "limit": "2000",
+                },
+            )
+        except HTTPException:
+            candidates = []
+        matching = [
+            evt
+            for evt in candidates
+            if error_signature(evt.get("error_type"), evt.get("event"), evt.get("phase")) == signature
+        ]
+    if not matching:
+        matching = [source]
+
+    context = build_diagnostic_context(matching)
+    metrics = context.get("metrics", {})
+
+    token = new_diagnostic_token()
+    expires_at = (datetime.now(timezone.utc) + timedelta(days=expires_days)).isoformat()
+    insert_payload = {
+        "team_id": team_id,
+        "error_signature": signature,
+        "source_event_id": event_id,
+        "token_hash": hash_diagnostic_token(token),
+        "status": "open",
+        "title": context.get("title"),
+        "failure_cause": context.get("failure_cause"),
+        "occurrence_count": metrics.get("total_occurrences", 0),
+        "first_seen": metrics.get("first_seen"),
+        "last_seen": metrics.get("last_seen"),
+        "project_ids": context.get("affected_projects", []),
+        "affected_phases": [p["phase"] for p in context.get("affected_phases", []) if isinstance(p, dict)],
+        "context": context,
+        "created_by": viewer.get("email") or "staff",
+        "expires_at": expires_at,
+    }
+    rows = await _pgrest_write(
+        "POST",
+        "morpheuswire_error_diagnostic_reports",
+        body=insert_payload,
+    )
+    report = rows[0] if rows else {}
+
+    return JSONResponse(
+        {
+            "ok": True,
+            "report_id": report.get("id"),
+            "token": token,
+            "link_url": diagnostic_link_url(request, token),
+            "expires_at": expires_at,
+            "occurrence_count": metrics.get("total_occurrences", 0),
+        }
+    )
+
+
+@router.patch("/{team_id}/error-report/diagnostic-link/{report_id}/revoke")
+async def revoke_diagnostic_link(
+    team_id: str,
+    report_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Revoke a diagnostic link so the public endpoint stops serving it.
+
+    Team-scoped: only revokes a report row owned by this team. After revoke the
+    public fetch returns 410 Gone.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    rows = await _pgrest_write(
+        "PATCH",
+        "morpheuswire_error_diagnostic_reports",
+        body={"status": "revoked"},
+        params={"id": f"eq.{report_id}", "team_id": f"eq.{team_id}"},
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="diagnostic_report_not_found")
+    return JSONResponse({"ok": True, "report_id": report_id, "status": "revoked"})
 
 
 # ---------------------------------------------------------------------------
