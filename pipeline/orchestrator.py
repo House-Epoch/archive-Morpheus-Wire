@@ -910,7 +910,7 @@ def main() -> None:
         skeleton_only_mode_setter=_skeleton_only_mode_setter,
     )
 
-    # Team Console attribution — set the ContextVar from the env vars the
+    # Admin Console attribution — set the ContextVar from the env vars the
     # worker planted on this subprocess (SCREENWIRE_CURRENT_*). xAI calls
     # made from this main thread will read project/user/team from here;
     # ThreadPoolExecutor workers (Phase 3/4 fan-outs) don't inherit the

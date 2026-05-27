@@ -107,7 +107,7 @@ curl -s -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPAB
   "$SUPABASE_URL/rest/v1/screenwire_infra_costs?instance_id=eq.test-session&select=id,total_cost_usd" | python3 -m json.tool
 ```
 
-## Team Console API Endpoints
+## Admin Console API Endpoints
 
 After the gateway is running, test infra cost API endpoints:
 ```bash

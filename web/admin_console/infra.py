@@ -1,4 +1,4 @@
-"""Team Console infrastructure cost routes."""
+"""Admin Console infrastructure cost routes."""
 
 from __future__ import annotations
 

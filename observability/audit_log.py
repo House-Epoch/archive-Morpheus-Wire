@@ -1,4 +1,4 @@
-"""Admin audit log — records every staff action in the Team Console.
+"""Admin audit log — records every staff action in the Admin Console.
 
 Every mutation (member grant, trial creation, error resolution, project
 status change, etc.) is logged with the actor, action, target, and a

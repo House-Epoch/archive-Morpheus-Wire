@@ -22,7 +22,7 @@ def demo_overrides_dir() -> Path:
     """Writable directory for admin-uploaded demo override files.
 
     Sibling of the projects root so override uploads (e.g. the featured-demo
-    cover image admins set in the Team Console) never touch the project's own
+    cover image admins set in the Admin Console) never touch the project's own
     asset tree.
     """
     base = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT", str(default_projects_root()))).resolve()

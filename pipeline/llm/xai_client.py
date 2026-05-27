@@ -148,7 +148,7 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(Path(__file__).resolve().parent.parent / ".env")
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 
-# Team Console usage tracking — imported lazily inside the tracking helper
+# Admin Console usage tracking — imported lazily inside the tracking helper
 # to avoid any circular import risk during bootstrap and to make the
 # dependency optional for local dev environments that don't have Supabase
 # creds (core.usage_tracking.get_usage_tracker() returns None in that case).
@@ -215,7 +215,7 @@ def _request_usage_metadata(
     structured_output: bool = False,
     max_tokens: int | None = None,
 ) -> dict[str, Any]:
-    """Mechanical, non-content request metrics for Team Console reporting."""
+    """Mechanical, non-content request metrics for Admin Console reporting."""
     text_chars = 0
     image_count = 0
     image_bytes = 0

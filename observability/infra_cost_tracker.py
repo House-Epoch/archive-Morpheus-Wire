@@ -11,7 +11,7 @@ duration and resource dimensions filled in so the DB trigger can compute
 costs from the ``screenwire_infra_pricing`` rate card.
 
 The daily rollup trigger on the table maintains
-``screenwire_infra_cost_daily`` for the Team Console dashboard.
+``screenwire_infra_cost_daily`` for the Admin Console dashboard.
 
 Table shape lives in
 ``supabase/migrations/20260430000000_infra_cost_tracking.sql``.

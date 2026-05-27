@@ -1,4 +1,4 @@
-"""Mechanical project breakdowns for Team Console cost reporting."""
+"""Mechanical project breakdowns for Admin Console cost reporting."""
 
 from __future__ import annotations
 

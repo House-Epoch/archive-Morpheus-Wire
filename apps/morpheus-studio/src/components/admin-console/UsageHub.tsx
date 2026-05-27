@@ -68,7 +68,7 @@ const TIER_COLORS: Record<string, string> = {
 
 const PIE_COLORS = ['#6366f1', '#0ea5e9', '#14b8a6', '#f97316', '#ec4899', '#8b5cf6', '#22c55e', '#eab308'];
 
-// Canonical models the Team Console surfaces in the per-model breakdown.
+// Canonical models the Admin Console surfaces in the per-model breakdown.
 // Each entry knows the friendly label, the provider/model bucket(s) the
 // breakdown rows arrive under, and the unit (tokens vs per-call) so the
 // usage column reads naturally for both LLM and image/video calls.

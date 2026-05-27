@@ -1,4 +1,4 @@
-"""Team Console trial grant and invite routes."""
+"""Admin Console trial grant and invite routes."""
 
 from __future__ import annotations
 

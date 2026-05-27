@@ -1,4 +1,4 @@
-# Team Console v2 — Focused Operations Spec
+# Admin Console v2 — Focused Operations Spec
 
 ## Scope
 
@@ -175,7 +175,7 @@ A single, dense, filterable log view — the place an IT person lives:
 ## UI Structure (single sidebar, no nesting)
 
 ```
-Team Console
+Admin Console
 ├── System Health
 ├── Projects
 ├── Members

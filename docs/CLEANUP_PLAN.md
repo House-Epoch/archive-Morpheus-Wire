@@ -3,7 +3,7 @@
 **Date:** 2026-05-26
 **Status:** Planning / Ready to Execute
 **Owner:** Repo Maintainer
-**Goal:** Remove every trace of legacy names, monolith remnants, retired concepts, and old artifacts so agents, docs, code, and future work stay 100% current. No more legacy product names, team-console identifiers, typo variants, or pre-Phase-5 paths surfacing in agent context.
+**Goal:** Remove every trace of legacy names, monolith remnants, retired concepts, and old artifacts so agents, docs, code, and future work stay 100% current. No more legacy product names, legacy console identifiers, typo variants, or pre-Phase-5 paths surfacing in agent context.
 
 **Canonical Names (confirmed 2026-05-26):**
 - Code / env / tables / modules: `morpheuswire` (concatenated, matching existing `MORPHEUSWIRE_*` pattern)
@@ -194,7 +194,7 @@ code defaults and never need a Railway entry.
 **Parallel to C.1 but smaller surface:**
 - `web/routes/` and `persistence/teams.py` (already partially done)
 - Frontend: `apps/morpheus-studio/src/lib/teamConsoleApi.ts` → `adminconsoleApi.ts`
-- All `/team-console/*` routes → `/adminconsole/*`
+- All legacy console routes → `/adminconsole/*`
 - Supabase policies: `*_team_console_crud_policies` → `*_adminconsole_crud_policies`
 - Human-facing label everywhere: **Admin Console**
 

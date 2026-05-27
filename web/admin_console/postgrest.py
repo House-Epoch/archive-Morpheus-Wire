@@ -1,4 +1,4 @@
-"""PostgREST access helpers for Team Console routes."""
+"""PostgREST access helpers for Admin Console routes."""
 
 from __future__ import annotations
 

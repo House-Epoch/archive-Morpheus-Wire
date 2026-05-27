@@ -172,6 +172,10 @@ function readSurfaceFromLocation(): AppSurface {
   if (surface === 'studio') {
     return 'studio';
   }
+  const pathname = url.pathname.replace(/\/+$/, '') || '/';
+  if (pathname === '/admin-console' || pathname === '/adminconsole') {
+    return 'admin_console';
+  }
   return 'landing';
 }
 

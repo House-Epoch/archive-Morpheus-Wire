@@ -1,10 +1,10 @@
-# Team Console v2 — Plan Presentation
+# Admin Console v2 — Plan Presentation
 
 ## Sidebar Navigation (7 items, flat)
 
 ```
 ┌─────────────────────────────┐
-│  Team Console               │
+│  Admin Console               │
 │                             │
 │  ⚡ System Health            │
 │  📁 Projects                 │
@@ -402,7 +402,7 @@
 Everywhere a project name appears (System Health, Operations Log, Costs), clicking it opens the **Projects detail view** for that project. There is one project detail view. It is the same everywhere.
 
 ### Permission gating
-All Team Console endpoints require `admin`, `super_admin`, or `promoter` role. Lower-tier accounts cannot reach these pages. The API enforces this at the router level.
+All Admin Console endpoints require `admin`, `super_admin`, or `promoter` role. Lower-tier accounts cannot reach these pages. The API enforces this at the router level.
 
 ### Mobile
 Tables are horizontally scrollable on narrow viewports. No separate mobile design.
@@ -423,7 +423,7 @@ Check the boxes to approve scope:
 - [x] Agent API — `POST /api/team/{team_id}/agent/query` for cross-table centralized search
 - [x] Database migration — `news_posts` v2 block-editor table
 
-**Built.** See `team_console_api.py` (new endpoints), `apps/morpheus-studio/src/components/TeamConsoleWorkspace.tsx` (v2 shell), and `apps/morpheus-studio/src/components/team-console/*.tsx` (7 tabs). Migration at `supabase/migrations/20260509140000_news_posts_v2_block_editor.sql`.
+**Built.** See `team_console_api.py` (new endpoints), `apps/morpheus-studio/src/components/TeamConsoleWorkspace.tsx` (v2 shell), and `apps/morpheus-studio/src/components/admin-console/*.tsx` (7 tabs). Migration at `supabase/migrations/20260509140000_news_posts_v2_block_editor.sql`.
 
 ---
 

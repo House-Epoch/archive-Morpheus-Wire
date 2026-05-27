@@ -1,4 +1,4 @@
-"""Authentication and authorization dependencies for Team Console routes."""
+"""Authentication and authorization dependencies for Admin Console routes."""
 
 from __future__ import annotations
 
@@ -12,10 +12,10 @@ from web.admin_console.state import (
     logger,
 )
 
-# Allow-list of roles that may access ANY Team Console endpoint.
+# Allow-list of roles that may access ANY Admin Console endpoint.
 #
 # Per the 2026-05-01 architectural clarification: there is ONE owning
-# team (the internal Morpheus Wire organization), and Team Console is an
+# team (the internal Morpheus Wire organization), and Admin Console is an
 # internal staff tool. External tiers (premium/basic/member/beta_user/
 # trial/locked) get news + updates + build visibility only; they MUST
 # NOT see costs, jobs, requests, infra spend, or any other internal-ops

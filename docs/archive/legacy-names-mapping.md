@@ -46,7 +46,7 @@ Migration script for the cutover: see `docs/CLEANUP_PLAN.md` §C.1 SQL block.
 
 | Old | New | Reason | Date Removed |
 |---|---|---|---|
-| `team-console` (UI route) | `adminconsole` | Naming standardization (Phase C.2) | 2026-05-26 |
+| legacy UI console route | `adminconsole` | Naming standardization (Phase C.2) | 2026-05-26 |
 | `team_console_*` (Python) | `adminconsole_*` | Same | partially — see `web/team_console_api.py` C.2 follow-up |
 | `TeamConsoleWorkspace` (React) | `AdminConsoleWorkspace` | Same | 2026-05-26 (PR #122) |
 | `teamConsoleApi.ts` | `adminconsoleApi.ts` | Same | 2026-05-26 |

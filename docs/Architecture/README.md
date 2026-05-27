@@ -89,7 +89,7 @@ and REP definition. Architecture reports should describe Phase 3 prompt
 assembly as direct `FrameNode` / prompt-node flow. Deleted packet/storyboard
 concepts must not be documented as active runtime architecture.
 
-Team Console reporting rule: LLM/API/media generation spend is
+Admin Console reporting rule: LLM/API/media generation spend is
 project-attributed from `screenwire_token_usage`, not inferred from handler
 names on usage jobs. Mechanical project reporting lives in
 `web/team_console_mechanics.py` and combines token cost, image/video generation

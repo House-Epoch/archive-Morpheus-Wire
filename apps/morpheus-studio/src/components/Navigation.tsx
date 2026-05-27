@@ -350,7 +350,7 @@ export function Navigation({ viewer, onOpenAdminConsole, onOpenLanding, onOpenNe
                       }}
                     >
                       <Shield size={14} />
-                      <span>Team Console</span>
+                      <span>Admin Console</span>
                     </button>
                   ) : null}
                   <button type="button" className="nav-profile-row" role="menuitem">

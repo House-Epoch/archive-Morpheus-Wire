@@ -1,4 +1,4 @@
-"""Billing quota enforcement for the Team Console.
+"""Billing quota enforcement for the Admin Console.
 
 The gateway and the worker both call `check_team_quota()` before spending
 money on a pipeline run. The guard returns a structured decision that

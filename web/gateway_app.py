@@ -849,10 +849,10 @@ async def upsert_user_project_row(
         prefer="resolution=merge-duplicates,return=representation",
     )
     # Mirror the project into screenwire_projects with team_id stamped so
-    # the Team Console (Operations / Reports / Usage hubs) can roll up
+    # the Admin Console (Operations / Reports / Usage hubs) can roll up
     # jobs + costs for this project. Without this mirror, every new
     # project landed in user_projects only and silently disappeared from
-    # the Team Console — the day's work showed nothing tracked even
+    # the Admin Console — the day's work showed nothing tracked even
     # though writes were happening. Best-effort: failures here log and
     # don't abort project creation.
     try:
@@ -881,7 +881,7 @@ async def _mirror_project_to_admin_console(
     name: str,
     status: str,
 ) -> None:
-    """Insert/update the screenwire_projects row that Team Console reads.
+    """Insert/update the screenwire_projects row that Admin Console reads.
 
     Resolves the owner's team via screenwire_team_members so jobs +
     token usage roll up to the right team. No-op when the user has no
@@ -1714,7 +1714,7 @@ except Exception as _idempotency_exc:  # pragma: no cover - defensive import gua
     )
     prune_expired_idempotency_cache = None  # type: ignore[assignment]
 
-# Team Console router (usage / quotas / alerts / export). Registered after
+# Admin Console router (usage / quotas / alerts / export). Registered after
 # CORS so its routes inherit the same headers policy the rest of the
 # gateway uses. Import is lazy-safe — the router module only imports from
 # web_gateway inside its helpers, so this is a one-way dependency.
@@ -1851,7 +1851,7 @@ async def startup_event() -> None:
     # without having to tail Railway stdout.
     install_pipeline_event_sink()
 
-    # Team Console usage tracker: the gateway is the read-path for the
+    # Admin Console usage tracker: the gateway is the read-path for the
     # console dashboards and also fires alert writes, so the drain task
     # must be live here too. No-op when Supabase env vars are absent.
     try:
@@ -1865,7 +1865,7 @@ async def startup_event() -> None:
         )
 
     # Infrastructure cost tracker: records Railway compute sessions for
-    # the Team Console cost dashboard. No-op when Supabase is absent.
+    # the Admin Console cost dashboard. No-op when Supabase is absent.
     try:
         from observability.infra_cost_tracker import install_infra_tracker
         install_infra_tracker()

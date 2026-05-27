@@ -46,7 +46,7 @@ async def build_admin_demo_media_pool(
 
     Mirrors :func:`web.routes.gateway_public.public_featured_demo_project`
     but skips the walkthrough filter pass and removes the public 12-frame
-    cap so the Team Console can show every frame/clip/cast/location/prop
+    cap so the Admin Console can show every frame/clip/cast/location/prop
     the project actually contains.
     """
     setting = await _fetch_featured_demo_setting(deps)

@@ -1,4 +1,4 @@
-"""Team Console project directory admin routes."""
+"""Admin Console project directory admin routes."""
 
 from __future__ import annotations
 

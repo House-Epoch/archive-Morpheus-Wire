@@ -518,7 +518,7 @@ async def lifespan(app: FastAPI):
     except Exception:  # pragma: no cover - defensive, should never block boot  # noqa: bare-except-ok
         pass
 
-    # Team Console usage tracker: drains usage_jobs + token_usage writes
+    # Admin Console usage tracker: drains usage_jobs + token_usage writes
     # on this event loop so /internal/generate-* endpoints and downstream
     # xAI / Replicate calls can fire cost rows without blocking.
     try:
@@ -2063,7 +2063,7 @@ async def _spawn_pipeline_phase_job(
     _owner_user_id = _owner_ctx.get("id") or None
     _owner_email = _owner_ctx.get("email") or None
 
-    # Team Console quota gate: refuse to spawn a phase job if the owning
+    # Admin Console quota gate: refuse to spawn a phase job if the owning
     # team is already over its monthly jobs / tokens / cost ceiling. The
     # guard returns allowed=True for un-teamed projects, disabled Supabase
     # environments, and enterprise (null-limit) tiers — so this is safe

@@ -1,8 +1,8 @@
-# Team Console v2 — Internal Operations Platform Spec
+# Admin Console v2 — Internal Operations Platform Spec
 
 ## 1. Vision
 
-The current Team Console is a read-only dashboard with static cards. It shows counts and lists but does not **detect**, **track**, **route**, or **resolve** problems. Team Console v2 becomes the single pane of glass for the Morpheus Wire operations team — the place where bugs are found before users report them, where errors become tickets with owners, and where every project health metric is visible in one view.
+The current Admin Console is a read-only dashboard with static cards. It shows counts and lists but does not **detect**, **track**, **route**, or **resolve** problems. Admin Console v2 becomes the single pane of glass for the Morpheus Wire operations team — the place where bugs are found before users report them, where errors become tickets with owners, and where every project health metric is visible in one view.
 
 ## 2. Guiding Principles
 
@@ -305,7 +305,7 @@ Modify `workers/supabase_pipeline_worker.py` to:
 - **Mean Time to Acknowledge (MTTA)** — Target: <30 minutes for critical tickets
 - **Auto-ticket Coverage** — Target: 90% of `error`/`critical` pipeline events auto-ticketed
 - **False Positive Rate** — Target: <10% of tickets are non-actionable
-- **Console Usage** — Target: 100% of internal ops team uses Team Console v2 as primary incident response tool
+- **Console Usage** — Target: 100% of internal ops team uses Admin Console v2 as primary incident response tool
 
 ## 8. Risks & Mitigations
 

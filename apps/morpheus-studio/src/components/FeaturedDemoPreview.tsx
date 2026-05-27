@@ -111,7 +111,7 @@ interface TabItem {
 interface FeaturedDemoPreviewProps {
   mode?: 'timeline' | 'tabs' | 'tour' | 'cover';
   // When provided, skip the network fetch and render against this manifest.
-  // Used by Team Console > Walkthrough Media to live-preview unsaved config.
+  // Used by Admin Console > Walkthrough Media to live-preview unsaved config.
   manifestOverride?: FeaturedDemoManifest;
 }
 

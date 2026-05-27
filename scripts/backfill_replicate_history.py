@@ -6,7 +6,7 @@ Cost tracking is fire-and-forget at generation time (handlers/base.py:
 _track_replicate_cost). Whenever the worker crashed, the loop closed
 mid-flight, the network blipped, or Phase 0/Phase 5 partially failed
 mid-bake, a Replicate prediction succeeded on Replicate's side but
-no row landed in screenwire_token_usage. The Team Console Usage hub
+no row landed in screenwire_token_usage. The Admin Console Usage hub
 under-reports spend, and operators have no audit trail for
 mysteriously-completed predictions.
 
@@ -188,7 +188,7 @@ def _insert_backfill_row(
         "estimated_cost_usd": cost,
         "metadata": metadata,
         # Project / team / user are unknown without context — leave NULL.
-        # The Team Console rollups exclude unattributed rows from
+        # The Admin Console rollups exclude unattributed rows from
         # per-team totals but include them in provider-wide totals,
         # which is the right behavior for a "the spend happened, we
         # just can't attribute it" backfill.

@@ -1,4 +1,4 @@
-"""Team Console read API — dashboards, usage, quotas, alerts.
+"""Admin Console read API — dashboards, usage, quotas, alerts.
 
 Mounted into `web_gateway.py` as an APIRouter. Every endpoint authenticates
 via the same `bearer_token_from_request` helper that the gateway already
@@ -96,7 +96,7 @@ async def list_teams(request: Request) -> JSONResponse:
         "select": "id,slug,name,tier,owner_user_id,billing_email,created_at,updated_at",
         "order": "created_at.asc",
     }
-    # Team Console is an internal Morpheus Wire ops tool. Staff roles need
+    # Admin Console is an internal Morpheus Wire ops tool. Staff roles need
     # the operating-org id even when they are not the owner row.
     from web.gateway_app import normalize_email, SUPER_ADMIN_EMAILS, fetch_access_grants, ROLE_PRIORITY
     email = normalize_email(str(viewer["user"].get("email") or ""))
@@ -664,7 +664,7 @@ async def team_operations_snapshot(
     limit_jobs: int = Query(50, ge=1, le=200),
     limit_events: int = Query(100, ge=1, le=500),
 ) -> JSONResponse:
-    """Batched operations snapshot for the Team Console.
+    """Batched operations snapshot for the Admin Console.
 
     Returns all projects, recent jobs, recent events, and summary stats in a
     single round-trip. Cached for 3 s in-process to keep polling lightweight.
@@ -915,7 +915,7 @@ async def list_requests(
     # Alpha-tester feedback (Help menu → Leave a note) lives in the
     # alpha_feedback table and lacks a 'status' column — it uses
     # resolved_at IS NULL as the open-vs-resolved signal. Map it onto
-    # the same request shape so the Team Console Requests hub renders
+    # the same request shape so the Admin Console Requests hub renders
     # all three queues in a single unified list with request_type chips.
     feedback_params: dict[str, Any] = {
         "select": "id,user_email,user_id,project_id,surface,severity,note,resolved_at,resolved_by,resolved_note,metadata,created_at",
@@ -2455,7 +2455,7 @@ async def list_client_errors(
 
 
 # ---------------------------------------------------------------------------
-# Team Console v2 — Centralized Operations Log, Agent API, Costs Overview,
+# Admin Console v2 — Centralized Operations Log, Agent API, Costs Overview,
 # Staff / Members split, Worker Fleet, and Deployments.
 # ---------------------------------------------------------------------------
 
@@ -2476,7 +2476,7 @@ async def operations_log(
 ) -> JSONResponse:
     """Unified operations log — single query across jobs, events, workers, deployments.
 
-    The canonical operational data stream for the Team Console Operations Log tab
+    The canonical operational data stream for the Admin Console Operations Log tab
     and for the Agent API. Returns a single time-ordered table of log entries
     from all operational subsystems.
     """
@@ -3517,7 +3517,7 @@ async def list_deployments(
 
 
 # Imported at module end to register package-owned routes after the legacy
-# Team Console route definitions above.
+# Admin Console route definitions above.
 from web.admin_console import infra as _infra  # noqa: E402,F401
 from web.admin_console import members as _members  # noqa: E402,F401
 from web.admin_console import news_more as _news_more  # noqa: E402,F401

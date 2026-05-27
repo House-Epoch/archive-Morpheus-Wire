@@ -2744,7 +2744,7 @@ async def _run_claimed_job_body(
         )
         return
 
-    # Team Console: open an overarching usage_job for this pipeline run so
+    # Admin Console: open an overarching usage_job for this pipeline run so
     # every child LLM / Replicate call that fires during the subprocess
     # subtree rolls up under one parent row. The context is activated for
     # the entire function body so downstream async code inside this process
@@ -3995,7 +3995,7 @@ async def main() -> None:
     # the structured Supabase events table so the UI's Recent Failures
     # panel stays in sync with Railway stdout without needing to grep.
     install_pipeline_event_sink()
-    # Start the Team Console usage tracker on this loop so deep LLM /
+    # Start the Admin Console usage tracker on this loop so deep LLM /
     # Replicate call sites can fire cost rows without blocking the job
     # runtime. No-op when SUPABASE_URL/SERVICE_ROLE_KEY are missing.
     install_usage_tracker()
@@ -4069,7 +4069,7 @@ async def main() -> None:
     async def _publish_worker_heartbeat_if_due() -> None:
         """Periodic worker-process heartbeat into worker_health_signals.
 
-        SystemHealth hub (Team Console) reads worker_health_signals and
+        SystemHealth hub (Admin Console) reads worker_health_signals and
         was rendering empty because only the per-Replicate-call rep
         publisher fired — so an idle worker (no jobs, no Replicate
         traffic) never appeared on the dashboard. This row is the

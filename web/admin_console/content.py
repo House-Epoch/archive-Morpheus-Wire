@@ -1,4 +1,4 @@
-"""Content and invite serializers for Team Console routes."""
+"""Content and invite serializers for Admin Console routes."""
 
 from __future__ import annotations
 

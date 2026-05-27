@@ -72,7 +72,7 @@ except Exception:  # noqa: bare-except-ok  # pragma: no cover - defensive in cas
     modulate_local_breaker = None  # type: ignore[assignment]
     get_persistence_client = None  # type: ignore[assignment]
 
-# Team Console cost tracking. Optional — None in local dev without Supabase.
+# Admin Console cost tracking. Optional — None in local dev without Supabase.
 try:  # pragma: no cover - exercised via integration
     from core.usage_tracking import (
         estimate_per_call_cost,
@@ -478,7 +478,7 @@ class BaseHandler(ABC):
         """Generate media from a typed input. Override in each handler."""
         ...
 
-    # ── Team Console cost tracking ─────────────────────────────
+    # ── Admin Console cost tracking ─────────────────────────────
 
     def _track_replicate_cost(
         self,
@@ -515,7 +515,7 @@ class BaseHandler(ABC):
             if trace.get(key):
                 metadata[key] = trace[key]
         # Stamp the billing-relevant request shape so downstream analytics
-        # (Team Console UsageHub, monthly expense reports) can split
+        # (Admin Console UsageHub, monthly expense reports) can split
         # per-model spend by resolution / megapixels / duration without
         # re-deriving from the prediction blob. User direction (post-facto
         # from 2026-05-02): track 1K vs 2K vs 4K nano-banana cost

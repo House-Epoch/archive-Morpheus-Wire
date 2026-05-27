@@ -30,7 +30,7 @@ Globs searched:
 | `.py` | **397** | Real code surface — the renames here matter most. |
 | `.md` | **84** | Docs + plans + skills. |
 | `.ts` | **70** | Frontend API client + types. |
-| `.tsx` | **23** | React components referencing the Team Console concept. |
+| `.tsx` | **23** | React components referencing the Admin Console concept. |
 | `.sh` | **4** | `bin/local-dev.sh` (data-dir naming). |
 | `.toml` | **1** | `supabase/config.toml` project_id. |
 | `.json` | **2** | misc. |

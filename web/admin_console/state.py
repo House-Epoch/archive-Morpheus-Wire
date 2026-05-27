@@ -1,4 +1,4 @@
-"""Shared Team Console state and constants."""
+"""Shared Admin Console state and constants."""
 
 from __future__ import annotations
 

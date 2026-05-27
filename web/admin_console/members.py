@@ -1,4 +1,4 @@
-"""Team Console member grant management routes."""
+"""Admin Console member grant management routes."""
 
 from __future__ import annotations
 

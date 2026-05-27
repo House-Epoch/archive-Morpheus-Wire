@@ -1,8 +1,8 @@
-"""Shared Team Console API router."""
+"""Shared Admin Console API router."""
 
 from __future__ import annotations
 
 from fastapi import APIRouter
 
-router = APIRouter(prefix="/api/team", tags=["team-console"])
+router = APIRouter(prefix="/api/team", tags=["admin-console"])
 

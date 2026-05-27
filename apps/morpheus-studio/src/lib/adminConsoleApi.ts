@@ -168,7 +168,7 @@ async function request<T>(
           ? String(rawDetail)
           : response.statusText;
     const error: Error & { status?: number; detail?: unknown } = Object.assign(
-      new Error(`Team Console API ${response.status}: ${detailMessage}`),
+      new Error(`Admin Console API ${response.status}: ${detailMessage}`),
       { status: response.status, detail },
     );
     throw error;
@@ -1455,7 +1455,7 @@ export async function reportClientError(error: {
 
 
 // ---------------------------------------------------------------------------
-// Team Console v2 — Operations Log, Agent API, Costs, Staff, Members,
+// Admin Console v2 — Operations Log, Agent API, Costs, Staff, Members,
 // Worker Fleet, Deployments, News Posts v2
 // ---------------------------------------------------------------------------
 

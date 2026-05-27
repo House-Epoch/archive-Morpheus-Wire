@@ -1,4 +1,4 @@
-"""Team Console legacy News & More publishing routes."""
+"""Admin Console legacy News & More publishing routes."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ async def list_news_more_posts(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
 ) -> JSONResponse:
-    """List News & More posts for the Team Console composer."""
+    """List News & More posts for the Admin Console composer."""
     viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 

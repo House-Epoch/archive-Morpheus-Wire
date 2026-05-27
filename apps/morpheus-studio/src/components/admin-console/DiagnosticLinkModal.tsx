@@ -106,13 +106,13 @@ export function DiagnosticLinkModal({ teamId, accessToken, event, onClose }: Dia
       aria-label="Diagnostic link"
     >
       <div
-        className="team-console-card"
+        className="admin-console-card"
         onClick={(e) => e.stopPropagation()}
         style={{ width: '100%', maxWidth: 640, maxHeight: '90vh', overflowY: 'auto' }}
       >
-        <div className="team-console-section-heading">
+        <div className="admin-console-section-heading">
           <div>
-            <p className="team-console-eyebrow">Shareable diagnostic</p>
+            <p className="admin-console-eyebrow">Shareable diagnostic</p>
             <h3>Error diagnostic link</h3>
             <p>
               A clean, prioritized report for <strong>{event.error_type || event.event}</strong> that an
@@ -137,7 +137,7 @@ export function DiagnosticLinkModal({ teamId, accessToken, event, onClose }: Dia
         )}
 
         {error && !loading && (
-          <div className="team-console-usage-error" style={{ marginBottom: 12 }}>
+          <div className="admin-console-usage-error" style={{ marginBottom: 12 }}>
             <span>{error}</span>
             <button
               type="button"
@@ -152,7 +152,7 @@ export function DiagnosticLinkModal({ teamId, accessToken, event, onClose }: Dia
         {result && !loading && (
           <>
             <div
-              className="team-console-invite-link"
+              className="admin-console-invite-link"
               style={revoked ? { opacity: 0.5, textDecoration: 'line-through' } : undefined}
             >
               <Link2 size={16} />
@@ -163,7 +163,7 @@ export function DiagnosticLinkModal({ teamId, accessToken, event, onClose }: Dia
               </button>
             </div>
 
-            <p className="team-console-invite-meta">
+            <p className="admin-console-invite-meta">
               {revoked ? 'Revoked · no longer accessible' : expiresLabel ? `Expires ${expiresLabel}` : 'No expiration'}
               {result.occurrence_count ? ` · ${result.occurrence_count} occurrence(s) aggregated` : ''}
             </p>

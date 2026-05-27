@@ -1,4 +1,4 @@
-"""Team Console usage tracking — emits usage_jobs + token_usage rows into Supabase.
+"""Admin Console usage tracking — emits usage_jobs + token_usage rows into Supabase.
 
 Design goals:
 
@@ -172,7 +172,7 @@ def _iso(value: datetime | None) -> str | None:
 # ---------------------------------------------------------------------------
 
 class UsageTracker:
-    """Bounded-queue writer for Team Console usage tables.
+    """Bounded-queue writer for Admin Console usage tables.
 
     The tracker holds a single drain task per-process that posts to
     Supabase. All record_* methods push small dicts onto an asyncio.Queue
@@ -231,7 +231,7 @@ class UsageTracker:
             if "relation" in text and any(tbl in text for tbl in (USAGE_JOBS_TABLE, TOKEN_USAGE_TABLE, USAGE_ALERTS_TABLE)):
                 _USAGE_DISABLED_UNTIL = time.monotonic() + _USAGE_COOLDOWN_SECONDS
                 logger.warning(
-                    "Team Console usage tables missing; pausing writes for %ds (self-heals after migration).",
+                    "Admin Console usage tables missing; pausing writes for %ds (self-heals after migration).",
                     _USAGE_COOLDOWN_SECONDS,
                 )
                 return
@@ -249,7 +249,7 @@ class UsageTracker:
         # screenwire_team_members.team_id. The original implementation
         # queried screenwire_projects.team_id, but that column is not
         # present in this schema (verified — every write was silently
-        # producing team_id=NULL, hiding all usage from the Team Console).
+        # producing team_id=NULL, hiding all usage from the Admin Console).
         # We try the legacy single-hop first in case a migration ever
         # adds the column back, then fall back to the membership join.
         team_id: str | None = None

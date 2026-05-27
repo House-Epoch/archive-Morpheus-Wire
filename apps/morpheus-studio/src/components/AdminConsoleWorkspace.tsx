@@ -101,7 +101,7 @@ export function AdminConsoleWorkspace({
           >
             <div className="admin-console-brand-mark">MW</div>
             <div>
-              <p className="admin-console-eyebrow">Team console</p>
+              <p className="admin-console-eyebrow">Admin console</p>
               <h1>Morpheus Wire</h1>
             </div>
           </button>
@@ -147,7 +147,7 @@ export function AdminConsoleWorkspace({
           <strong>Internal operations only</strong>
           <span>
             This console is for Morpheus Wire staff workflows. Member, beta, premium, basic, and trial
-            users receive News & More updates from the studio, not Team Console access.
+            users receive News & More updates from the studio, not Admin Console access.
           </span>
         </div>
 

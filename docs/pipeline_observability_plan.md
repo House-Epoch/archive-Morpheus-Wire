@@ -16,7 +16,7 @@
 | `screenwire_pipeline_jobs` | Queue state, progress %, status, cancel_requested, circuit_breaker JSON | `/api/projects/{id}/workers`, UI WorkerOverlay |
 | Railway stdout | Boot crashes, subprocess stdout, worker claims | `railway logs -s {web\|worker}` |
 | `/data/.../events.jsonl` | Per-project INFO+ telemetry (volume-only) | `railway ssh` |
-| Team Console | Usage, cost, quota alerts, token-level pricing | UI UsageHub, REST `/api/team/...` |
+| Admin Console | Usage, cost, quota alerts, token-level pricing | UI UsageHub, REST `/api/team/...` |
 | `GET /version` | Live commit hash | Browser or curl |
 
 ### What we just shipped (Wave 1)
