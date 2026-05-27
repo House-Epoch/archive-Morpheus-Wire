@@ -17,7 +17,7 @@ def test_service_build_revision_prefers_explicit_and_truncates(monkeypatch) -> N
 
 def test_service_build_revision_defaults_to_dev(monkeypatch) -> None:
     for name in (
-        "SCREENWIRE_BUILD_REVISION",
+        "MORPHEUSWIRE_BUILD_REVISION",
         "RAILWAY_GIT_COMMIT_SHA",
         "GIT_COMMIT_SHA",
         "SOURCE_COMMIT",
@@ -44,19 +44,17 @@ def test_resolve_worker_origin_defaults_by_environment(monkeypatch) -> None:
     assert resolve_worker_origin() == "deploy-hermetic-v2"
 
 
-def test_configured_worker_queue_capacity_prefers_canonical(monkeypatch) -> None:
+def test_configured_worker_queue_capacity_prefers_visible_slots(monkeypatch) -> None:
     monkeypatch.setenv("MORPHEUSWIRE_QUEUE_VISIBLE_WORKER_SLOTS", "6")
-    monkeypatch.setenv("SCREENWIRE_QUEUE_VISIBLE_WORKER_SLOTS", "2")
     monkeypatch.setenv("MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS", "5")
-    monkeypatch.setenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS", "4")
 
     assert configured_worker_queue_capacity() == 6
 
 
-def test_configured_worker_queue_capacity_uses_legacy_fallback(monkeypatch) -> None:
+def test_configured_worker_queue_capacity_uses_worker_max_fallback(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_QUEUE_VISIBLE_WORKER_SLOTS", raising=False)
     monkeypatch.delenv("MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS", raising=False)
-    monkeypatch.setenv("SCREENWIRE_QUEUE_VISIBLE_WORKER_SLOTS", "3")
+    monkeypatch.setenv("MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS", "3")
 
     assert configured_worker_queue_capacity() == 3
 

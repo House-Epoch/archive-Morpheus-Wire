@@ -13,7 +13,7 @@ Four layers live in this module:
 3. **Worker-stdout markers** (``emit_substage``, ``emit_checkpoint``).
    Structured single-line tokens the Supabase pipeline worker grep-parses
    off the subprocess's stdout and pushes into the
-   ``screenwire_pipeline_jobs.payload.subStage`` field so the UI shows
+   ``morpheuswire_pipeline_jobs.payload.subStage`` field so the UI shows
    sub-step labels.
 4. **ETA helpers** (``_format_eta``, ``_progress_eta_suffix``,
    ``_phase_label``). Small formatting utilities used by the console log
@@ -82,7 +82,7 @@ def emit_substage(*, phase: int, stage: str, label: str, **extra: object) -> Non
     """Emit a structured progress marker the worker scrapes from stdout.
 
     Picked up by ``workers/supabase_pipeline_worker._stream_subprocess_output``
-    and pushed into ``screenwire_pipeline_jobs.payload.subStage`` so the UI
+    and pushed into ``morpheuswire_pipeline_jobs.payload.subStage`` so the UI
     shows "Phase 3 → Cast composites" instead of just "Phase 3". Skills
     already emit ACTIVITY/CHECKPOINT for per-asset visibility; SUBSTAGE is
     for the coarser sub-step labels.

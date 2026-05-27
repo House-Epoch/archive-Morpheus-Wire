@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create a new ScreenWire pipeline project from the template scaffold.
+"""Create a new MorpheusWire pipeline project from the template scaffold.
 
 Usage:
     python3 scripts/create_project.py --name "My Story" --id my_story_001
@@ -196,7 +196,7 @@ def create_project(
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Create a new ScreenWire pipeline project")
+    parser = argparse.ArgumentParser(description="Create a new MorpheusWire pipeline project")
     parser.add_argument("--name", required=True, help="Human-readable project name")
     parser.add_argument("--id", required=True, help="Project directory ID (e.g., orchids_gambit_001)")
     parser.add_argument("--seed", default=None, help="Path to source/pitch file to copy into project")

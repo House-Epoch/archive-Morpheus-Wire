@@ -62,7 +62,6 @@ def fake_tracker_factory(monkeypatch: pytest.MonkeyPatch) -> _FakeTracker:
 
 def test_resolve_attribution_prefers_context(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_CURRENT_PROJECT_ID", raising=False)
-    monkeypatch.delenv("MORPHEUSWIRE_CURRENT_PROJECT_ID", raising=False)
     monkeypatch.setenv("MORPHEUSWIRE_CURRENT_PROJECT_ID", "from-env")
     ctx = _FakeContext(project_id="from-context", team_id="t1", user_id="u1", tier="pro")
     p, t, u, tier = cost_tracking.resolve_attribution(ctx)
@@ -83,7 +82,6 @@ def test_resolve_attribution_env_fallback_when_context_blank(monkeypatch: pytest
 def test_resolve_attribution_user_falls_through_to_owner_alias(monkeypatch: pytest.MonkeyPatch) -> None:
     for k in (
         "MORPHEUSWIRE_CURRENT_USER_ID",
-        "SCREENWIRE_CURRENT_USER_ID",
         "MORPHEUSWIRE_OWNER_USER_ID",
     ):
         monkeypatch.delenv(k, raising=False)
@@ -92,11 +90,8 @@ def test_resolve_attribution_user_falls_through_to_owner_alias(monkeypatch: pyte
     assert u == "owner-fallback"
 
 
-def test_resolve_attribution_canonical_wins_over_legacy(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Compat layer normally populates both names from one source; this
-    # asserts the lookup order if they ever diverge (e.g. mid-rollout).
+def test_resolve_attribution_uses_canonical_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MORPHEUSWIRE_CURRENT_PROJECT_ID", "canonical")
-    monkeypatch.setenv("SCREENWIRE_CURRENT_PROJECT_ID", "legacy")
     p, _, _, _ = cost_tracking.resolve_attribution(None)
     assert p == "canonical"
 

@@ -35,7 +35,7 @@ def _mirror_remote_asset_to_cache_sync(project_dir: Path, rel_path: str) -> Path
     }
     with httpx.Client(timeout=60.0) as client:
         response = client.get(
-            f"{settings.url}/rest/v1/screenwire_project_assets",
+            f"{settings.url}/rest/v1/morpheuswire_project_assets",
             params=params,
             headers=headers,
         )

@@ -588,37 +588,37 @@ def collect_supabase_rows(
 ) -> dict[str, list[dict[str, Any]]]:
     rows: dict[str, list[dict[str, Any]]] = {}
     table_queries = {
-        "screenwire_pipeline_jobs": {
+        "morpheuswire_pipeline_jobs": {
             "select": "id,project_id,job_key,status,progress,message,active_phase,target_phase,attempt_count,worker_name,payload,created_at,updated_at",
             "project_id": f"eq.{project_id}",
             "order": "created_at.desc",
             "limit": "100",
         },
-        "screenwire_pipeline_events": {
+        "morpheuswire_pipeline_events": {
             "select": "id,project_id,level,event,message,details,created_at",
             "project_id": f"eq.{project_id}",
             "order": "created_at.desc",
             "limit": "300",
         },
-        "screenwire_usage_jobs": {
+        "morpheuswire_usage_jobs": {
             "select": "id,project_id,team_id,job_type,phase,frame_id,asset_id,handler,status,duration_ms,estimated_cost_usd,metadata,created_at,updated_at",
             "project_id": f"eq.{project_id}",
             "order": "created_at.desc",
             "limit": "500",
         },
-        "screenwire_token_usage": {
+        "morpheuswire_token_usage": {
             "select": "id,project_id,team_id,provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,estimated_cost_usd,metadata,created_at",
             "project_id": f"eq.{project_id}",
             "order": "created_at.desc",
             "limit": "1000",
         },
-        "screenwire_project_assets": {
+        "morpheuswire_project_assets": {
             "select": "project_id,logical_path,storage_bucket,storage_object_path,asset_kind,file_name,content_type,byte_size,metadata,created_at,updated_at",
             "project_id": f"eq.{project_id}",
             "order": "logical_path.asc",
             "limit": "1000",
         },
-        "screenwire_projects": {
+        "morpheuswire_projects": {
             "select": "id,manifest_project_id,name,status,team_id,owner_user_id,created_at,updated_at",
             "id": f"eq.{project_id}",
             "limit": "1",
@@ -642,8 +642,8 @@ def collect_supabase_rows(
 
 
 def summarize_costs(rows: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
-    token_rows = rows.get("screenwire_token_usage", [])
-    usage_jobs = rows.get("screenwire_usage_jobs", [])
+    token_rows = rows.get("morpheuswire_token_usage", [])
+    usage_jobs = rows.get("morpheuswire_usage_jobs", [])
     by_provider: dict[str, dict[str, Any]] = {}
     by_kind: dict[str, dict[str, Any]] = {}
     totals = {
@@ -685,7 +685,7 @@ def summarize_costs(rows: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
 
 
 def summarize_assets(rows: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
-    asset_rows = rows.get("screenwire_project_assets", [])
+    asset_rows = rows.get("morpheuswire_project_assets", [])
     by_kind: dict[str, dict[str, Any]] = {}
     by_root: dict[str, dict[str, Any]] = {}
     frame_images: list[dict[str, Any]] = []
@@ -761,7 +761,7 @@ def derive_observability_failures(report: dict[str, Any]) -> list[str]:
     assets = report.get("asset_breakdown") or {}
     graph = report.get("graph_analysis") or {}
     render = graph.get("rendering_breakdown") or {}
-    usage_jobs = ((report.get("supabase_samples") or {}).get("screenwire_usage_jobs") or [])
+    usage_jobs = ((report.get("supabase_samples") or {}).get("morpheuswire_usage_jobs") or [])
     repbox = report.get("repbox") or {}
     browser_logs = repbox.get("browser_logs") or {}
 
@@ -1690,7 +1690,7 @@ def main(argv: list[str] | None = None) -> int:
 
         storage_asset_paths = {
             str(row.get("logical_path") or "")
-            for row in supabase_rows.get("screenwire_project_assets", [])
+            for row in supabase_rows.get("morpheuswire_project_assets", [])
             if str(row.get("logical_path") or "")
         }
         report["graph_analysis"] = analyze_project_graph(project_dir, contacts, storage_asset_paths)

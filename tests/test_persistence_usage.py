@@ -2,11 +2,11 @@ import asyncio
 
 from persistence.usage import (
     MODEL_PRICING_COLUMNS,
-    SCREENWIRE_MODEL_PRICING_TABLE,
-    SCREENWIRE_RESOLVE_TEAM_QUOTA_RPC,
-    SCREENWIRE_TOKEN_USAGE_TABLE,
-    SCREENWIRE_USAGE_ALERTS_TABLE,
-    SCREENWIRE_USAGE_JOBS_TABLE,
+    MORPHEUSWIRE_MODEL_PRICING_TABLE,
+    MORPHEUSWIRE_RESOLVE_TEAM_QUOTA_RPC,
+    MORPHEUSWIRE_TOKEN_USAGE_TABLE,
+    MORPHEUSWIRE_USAGE_ALERTS_TABLE,
+    MORPHEUSWIRE_USAGE_JOBS_TABLE,
     TOKEN_USAGE_COLUMNS,
     USAGE_JOB_COLUMNS,
     Usage,
@@ -63,7 +63,7 @@ def test_upsert_usage_job_normalizes_status_and_metadata():
     assert isinstance(client, Usage)
     table, payload, on_conflict = captured[0]
     assert result["id"] == "usage_1"
-    assert table == SCREENWIRE_USAGE_JOBS_TABLE
+    assert table == MORPHEUSWIRE_USAGE_JOBS_TABLE
     assert on_conflict == "id"
     assert payload["status"] == "running"
     assert payload["metadata"] == {}
@@ -92,7 +92,7 @@ def test_list_usage_jobs_builds_admin_console_filters():
 
     table, filters, columns = captured[0]
     assert rows == [{"id": "usage_1"}]
-    assert table == SCREENWIRE_USAGE_JOBS_TABLE
+    assert table == MORPHEUSWIRE_USAGE_JOBS_TABLE
     assert columns == USAGE_JOB_COLUMNS
     assert filters["team_id"] == "eq.team_1"
     assert filters["status"] == "eq.failed"
@@ -129,7 +129,7 @@ def test_complete_usage_job_patches_finished_state():
     method, path, kwargs = calls[0]
     assert result == {"id": "usage_1", "status": "succeeded"}
     assert method == "PATCH"
-    assert path == f"/rest/v1/{SCREENWIRE_USAGE_JOBS_TABLE}"
+    assert path == f"/rest/v1/{MORPHEUSWIRE_USAGE_JOBS_TABLE}"
     assert kwargs["params"] == {"id": "eq.usage_1"}
     assert kwargs["json"]["duration_ms"] == 0
     assert kwargs["json"]["estimated_cost_usd"] == 0.123457
@@ -160,7 +160,7 @@ def test_record_token_usage_row_clamps_counts_and_request_kind():
 
     table, payload, on_conflict = captured[0]
     assert result == payload
-    assert table == SCREENWIRE_TOKEN_USAGE_TABLE
+    assert table == MORPHEUSWIRE_TOKEN_USAGE_TABLE
     assert on_conflict == "id"
     assert payload["request_kind"] == "other"
     assert payload["input_tokens"] == 0
@@ -190,7 +190,7 @@ def test_list_token_usage_builds_filters():
 
     table, filters, columns = captured[0]
     assert rows == [{"model": "grok-4"}]
-    assert table == SCREENWIRE_TOKEN_USAGE_TABLE
+    assert table == MORPHEUSWIRE_TOKEN_USAGE_TABLE
     assert columns == TOKEN_USAGE_COLUMNS
     assert filters["team_id"] == "eq.team_1"
     assert filters["project_id"] == "eq.project_1"
@@ -241,12 +241,12 @@ def test_emit_and_ack_usage_alert_use_expected_tables():
     method, path, kwargs = patches[0]
     assert alert["id"] == "alert_1"
     assert ack == {"id": "alert_1", "acknowledged_by": "user_1"}
-    assert table == SCREENWIRE_USAGE_ALERTS_TABLE
+    assert table == MORPHEUSWIRE_USAGE_ALERTS_TABLE
     assert on_conflict == "id"
     assert payload["severity"] == "warning"
     assert payload["percent_used"] == 82.34
     assert method == "PATCH"
-    assert path == f"/rest/v1/{SCREENWIRE_USAGE_ALERTS_TABLE}"
+    assert path == f"/rest/v1/{MORPHEUSWIRE_USAGE_ALERTS_TABLE}"
     assert kwargs["params"] == {"id": "eq.alert_1", "team_id": "eq.team_1"}
 
 
@@ -263,7 +263,7 @@ def test_resolve_team_quota_uses_rpc():
     result = asyncio.run(client.resolve_team_quota("team_1"))
 
     assert result == {"tier": "team"}
-    assert captured == [(SCREENWIRE_RESOLVE_TEAM_QUOTA_RPC, {"target_team_id": "team_1"})]
+    assert captured == [(MORPHEUSWIRE_RESOLVE_TEAM_QUOTA_RPC, {"target_team_id": "team_1"})]
 
 
 def test_list_model_pricing_dedupes_latest_rate_per_model():
@@ -283,7 +283,7 @@ def test_list_model_pricing_dedupes_latest_rate_per_model():
     rows = asyncio.run(client.list_model_pricing())
 
     table, filters, columns = captured[0]
-    assert table == SCREENWIRE_MODEL_PRICING_TABLE
+    assert table == MORPHEUSWIRE_MODEL_PRICING_TABLE
     assert columns == MODEL_PRICING_COLUMNS
     assert filters == {"order": "provider.asc,model.asc,effective_at.desc"}
     assert rows == [

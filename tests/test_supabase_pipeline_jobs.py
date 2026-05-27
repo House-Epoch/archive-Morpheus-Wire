@@ -94,7 +94,7 @@ def test_queued_job_stamps_current_dispatch_revision(monkeypatch):
 
 def test_service_build_revision_falls_back_to_railway_deployment(monkeypatch):
     for name in (
-        "SCREENWIRE_BUILD_REVISION",
+        "MORPHEUSWIRE_BUILD_REVISION",
         "RAILWAY_GIT_COMMIT_SHA",
         "GIT_COMMIT_SHA",
         "SOURCE_COMMIT",

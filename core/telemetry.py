@@ -12,8 +12,8 @@ from typing import Any
 
 RUN_ID_ENV = "MORPHEUSWIRE_RUN_ID"
 PHASE_ENV = "MORPHEUSWIRE_PHASE"
-LEGACY_RUN_ID_ENV = "SCREENWIRE_RUN_ID"
-LEGACY_PHASE_ENV = "SCREENWIRE_PHASE"
+LEGACY_RUN_ID_ENV = "MORPHEUSWIRE_RUN_ID"
+LEGACY_PHASE_ENV = "MORPHEUSWIRE_PHASE"
 
 _RUN_ID_CONTEXT: ContextVar[str] = ContextVar("morpheuswire_run_id", default="")
 _PHASE_CONTEXT: ContextVar[str] = ContextVar("morpheuswire_phase", default="")

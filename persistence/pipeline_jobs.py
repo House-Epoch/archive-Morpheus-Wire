@@ -11,11 +11,6 @@ from persistence.projects import USER_PROJECTS_TABLE
 MORPHEUSWIRE_PIPELINE_JOBS_TABLE = "morpheuswire_pipeline_jobs"
 MORPHEUSWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_morpheuswire_pipeline_job"
 
-# Backwards-compatible aliases for older tests/extensions. The Supabase
-# migration keeps legacy DB views/RPC wrappers during the rollout.
-SCREENWIRE_PIPELINE_JOBS_TABLE = MORPHEUSWIRE_PIPELINE_JOBS_TABLE
-SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = MORPHEUSWIRE_CLAIM_PIPELINE_JOB_RPC
-
 
 def _current_service_build_revision() -> str:
     return (
@@ -279,8 +274,6 @@ __all__ = [
     "PipelineJobs",
     "MORPHEUSWIRE_PIPELINE_JOBS_TABLE",
     "MORPHEUSWIRE_CLAIM_PIPELINE_JOB_RPC",
-    "SCREENWIRE_PIPELINE_JOBS_TABLE",
-    "SCREENWIRE_CLAIM_PIPELINE_JOB_RPC",
     "_UNSET",
     "_Unset",
     "_current_service_build_revision",

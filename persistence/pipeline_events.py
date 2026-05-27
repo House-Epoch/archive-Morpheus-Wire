@@ -11,7 +11,7 @@ from core.logging import configure_logging
 
 LOGGER = configure_logging("morpheuswire-runtime")
 
-SCREENWIRE_PIPELINE_EVENTS_TABLE = "screenwire_pipeline_events"
+MORPHEUSWIRE_PIPELINE_EVENTS_TABLE = "morpheuswire_pipeline_events"
 
 _PIPELINE_EVENTS_DISABLED_UNTIL: float = 0.0
 _PIPELINE_EVENTS_COOLDOWN_SECONDS = 300
@@ -32,17 +32,17 @@ class PipelineEvents(PipelineJobs):
         try:
             await self._request(
                 "POST",
-                f"/rest/v1/{SCREENWIRE_PIPELINE_EVENTS_TABLE}",
+                f"/rest/v1/{MORPHEUSWIRE_PIPELINE_EVENTS_TABLE}",
                 headers=self._headers({"Prefer": "return=minimal"}),
                 json=batch,
             )
         except RuntimeError as exc:
             text = str(exc)
-            if "relation" in text and SCREENWIRE_PIPELINE_EVENTS_TABLE in text:
+            if "relation" in text and MORPHEUSWIRE_PIPELINE_EVENTS_TABLE in text:
                 global _PIPELINE_EVENTS_DISABLED_UNTIL
                 _PIPELINE_EVENTS_DISABLED_UNTIL = time.monotonic() + _PIPELINE_EVENTS_COOLDOWN_SECONDS
                 LOGGER.warning(
-                    "screenwire_pipeline_events table missing; pausing event "
+                    "morpheuswire_pipeline_events table missing; pausing event "
                     "log writes for %ds (self-heals after migration).",
                     _PIPELINE_EVENTS_COOLDOWN_SECONDS,
                 )
@@ -166,11 +166,11 @@ class PipelineEvents(PipelineJobs):
             filters["created_at"] = f"gte.{since}"
         try:
             return await self.select_rows(
-                SCREENWIRE_PIPELINE_EVENTS_TABLE,
+                MORPHEUSWIRE_PIPELINE_EVENTS_TABLE,
                 filters=filters,
             )
         except RuntimeError as exc:
-            if "relation" in str(exc) and SCREENWIRE_PIPELINE_EVENTS_TABLE in str(exc):
+            if "relation" in str(exc) and MORPHEUSWIRE_PIPELINE_EVENTS_TABLE in str(exc):
                 globals()["_PIPELINE_EVENTS_DISABLED_UNTIL"] = (
                     time.monotonic() + _PIPELINE_EVENTS_COOLDOWN_SECONDS
                 )
@@ -181,5 +181,5 @@ class PipelineEvents(PipelineJobs):
 
 __all__ = [
     "PipelineEvents",
-    "SCREENWIRE_PIPELINE_EVENTS_TABLE",
+    "MORPHEUSWIRE_PIPELINE_EVENTS_TABLE",
 ]

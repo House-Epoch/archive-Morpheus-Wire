@@ -11,7 +11,7 @@ moment Phase 5 issued the request).
 
 The deterministic alternative lives in `pipeline/frame_compose.py`:
 honor the reference set the graph declared, hydrate misses on demand
-from `screenwire_project_assets`, raise on contract violation. This
+from `morpheuswire_project_assets`, raise on contract violation. This
 file is the thin worker-facing shim that wires the worker's
 persistence client and event log into the library and translates the
 result back into the dict shape `legacy_runner` already expects so the
@@ -173,15 +173,15 @@ def run_final_frame_worker(
     )
     run_id = (
         context.env.get("MORPHEUSWIRE_RUN_ID")
-        or context.env.get("SCREENWIRE_RUN_ID")
+        or context.env.get("MORPHEUSWIRE_RUN_ID")
         or os.environ.get("MORPHEUSWIRE_RUN_ID", "")
-        or os.environ.get("SCREENWIRE_RUN_ID", "")
+        or os.environ.get("MORPHEUSWIRE_RUN_ID", "")
     )
     phase = (
         context.env.get("MORPHEUSWIRE_PHASE")
-        or context.env.get("SCREENWIRE_PHASE")
+        or context.env.get("MORPHEUSWIRE_PHASE")
         or os.environ.get("MORPHEUSWIRE_PHASE", "")
-        or os.environ.get("SCREENWIRE_PHASE", "")
+        or os.environ.get("MORPHEUSWIRE_PHASE", "")
     )
 
     compose_ctx = FrameComposeContext(

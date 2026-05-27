@@ -280,7 +280,7 @@ def build_prompt_cache_key(namespace: str, *parts: str) -> str:
     for part in parts:
         digest.update(b"\0")
         digest.update((part or "").encode("utf-8"))
-    return f"screenwire:{namespace}:{digest.hexdigest()[:24]}"
+    return f"morpheuswire:{namespace}:{digest.hexdigest()[:24]}"
 
 
 # Strict JSON schema for the agent action-plan flow. xAI's strict mode
@@ -349,7 +349,7 @@ _STRUCTURED_TEXT_SYSTEM_APPENDIX = (
 )
 
 
-def _structured_text_response_format(schema_name: str = "screenwire_text_response") -> dict[str, Any]:
+def _structured_text_response_format(schema_name: str = "morpheuswire_text_response") -> dict[str, Any]:
     return {
         "type": "json_schema",
         "json_schema": {
@@ -377,7 +377,7 @@ def _with_structured_text_contract(messages: list[dict[str, Any]]) -> list[dict[
     return [{"role": "system", "content": _STRUCTURED_TEXT_SYSTEM_APPENDIX}, *copied]
 
 
-def _extract_structured_text(raw_text: str, *, schema_name: str = "screenwire_text_response") -> str:
+def _extract_structured_text(raw_text: str, *, schema_name: str = "morpheuswire_text_response") -> str:
     payload = _parse_json_response(raw_text, context=schema_name)
     text = payload.get("text")
     if not isinstance(text, str):
@@ -536,7 +536,7 @@ class XAIClient(_BaseXAIClient):
         **kwargs: Any,
     ) -> str:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        schema_name = str(kwargs.pop("schema_name", "screenwire_text_response"))
+        schema_name = str(kwargs.pop("schema_name", "morpheuswire_text_response"))
         response_format = kwargs.pop("response_format", None)
         structured_text = response_format is None
         messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
@@ -585,7 +585,7 @@ class XAIClient(_BaseXAIClient):
         temperature: float = 0.0,
         max_tokens: int | None = 4096,
         cache_key: str = "",
-        schema_name: str = "screenwire_output",
+        schema_name: str = "morpheuswire_output",
         **kwargs: Any,
     ) -> dict[str, Any]:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
@@ -637,7 +637,7 @@ class XAIClient(_BaseXAIClient):
         temperature: float = 0.0,
         max_tokens: int | None = 4096,
         cache_key: str = "",
-        schema_name: str = "screenwire_image_output",
+        schema_name: str = "morpheuswire_image_output",
         **kwargs: Any,
     ) -> dict[str, Any]:
         messages = []
@@ -749,7 +749,7 @@ class SyncXAIClient(_BaseXAIClient):
         **kwargs: Any,
     ) -> str:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
-        schema_name = str(kwargs.pop("schema_name", "screenwire_text_response"))
+        schema_name = str(kwargs.pop("schema_name", "morpheuswire_text_response"))
         response_format = kwargs.pop("response_format", None)
         structured_text = response_format is None
         messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
@@ -798,7 +798,7 @@ class SyncXAIClient(_BaseXAIClient):
         temperature: float = 0.0,
         max_tokens: int | None = 4096,
         cache_key: str = "",
-        schema_name: str = "screenwire_output",
+        schema_name: str = "morpheuswire_output",
         **kwargs: Any,
     ) -> dict[str, Any]:
         resolved_model = resolve_model_alias(model, task_hint=task_hint)

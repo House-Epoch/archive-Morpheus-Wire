@@ -1,7 +1,7 @@
 import asyncio
 import json
 
-from persistence.projects import Projects, SCREENWIRE_PROJECTS_TABLE, USER_PROJECTS_TABLE
+from persistence.projects import Projects, MORPHEUSWIRE_PROJECTS_TABLE, USER_PROJECTS_TABLE
 from persistence import SupabasePersistence, SupabaseSettings
 
 
@@ -40,11 +40,11 @@ def test_runtime_persistence_inherits_projects_domain(tmp_path):
     captured: list[dict] = []
 
     async def fake_select(table, *, filters, columns="*"):
-        assert table == SCREENWIRE_PROJECTS_TABLE
+        assert table == MORPHEUSWIRE_PROJECTS_TABLE
         return []
 
     async def fake_upsert(table, payload, *, on_conflict):
-        assert table == SCREENWIRE_PROJECTS_TABLE
+        assert table == MORPHEUSWIRE_PROJECTS_TABLE
         assert on_conflict == "id"
         captured.append(payload)
         return [payload]
@@ -97,7 +97,7 @@ def test_update_project_listing_fields_patches_project_and_user_rows():
     asyncio.run(client.update_project_listing_fields("project_123", {"name": "New Name"}))
 
     assert [call[1] for call in calls] == [
-        f"/rest/v1/{SCREENWIRE_PROJECTS_TABLE}",
+        f"/rest/v1/{MORPHEUSWIRE_PROJECTS_TABLE}",
         f"/rest/v1/{USER_PROJECTS_TABLE}",
     ]
     for method, _path, kwargs in calls:

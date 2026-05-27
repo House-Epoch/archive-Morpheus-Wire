@@ -1,4 +1,4 @@
-"""Deterministic dialogue workflow validation for ScreenWire."""
+"""Deterministic dialogue workflow validation for MorpheusWire."""
 
 from __future__ import annotations
 

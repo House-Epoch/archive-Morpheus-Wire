@@ -57,7 +57,7 @@ async def bridge_media_signed_url(
     }
 
     # DB-first branch: cast / locations / props / frames / covers / clips / exports
-    # are stored in screenwire_project_assets + project-assets bucket, not user-media.
+    # are stored in morpheuswire_project_assets + project-assets bucket, not user-media.
     # 'misc' has no indexed project-asset kind and falls through to user-media.
     indexed_asset_kind = indexed_asset_kind_for_media_kind(kind_norm)
     indexed_candidates = relative_media_path_candidates(kind_norm, safe_filename)

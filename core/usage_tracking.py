@@ -11,8 +11,8 @@ Design goals:
   cools down for 5 minutes and then retries — no process restart required.
 - **Priced client-side as fallback.** A local `FALLBACK_PRICING` dict lets
   the tracker produce reasonable cost estimates even when the
-  screenwire_model_pricing table is temporarily unreachable. The DB trigger
-  `compute_screenwire_token_cost` is still the authoritative figure when
+  morpheuswire_model_pricing table is temporarily unreachable. The DB trigger
+  `compute_morpheuswire_token_cost` is still the authoritative figure when
   present; we only overwrite when the caller passes 0.
 - **Sync entry points.** Workers and subprocess-ish code paths
   (handlers/base.py call sites, worker loop) want to log without awaiting,
@@ -40,12 +40,12 @@ from persistence.usage import Usage
 
 logger = logging.getLogger("core.usage_tracking")
 
-USAGE_JOBS_TABLE = "screenwire_usage_jobs"
-TOKEN_USAGE_TABLE = "screenwire_token_usage"
-USAGE_ALERTS_TABLE = "screenwire_usage_alerts"
-PROJECTS_TABLE = "screenwire_projects"
+USAGE_JOBS_TABLE = "morpheuswire_usage_jobs"
+TOKEN_USAGE_TABLE = "morpheuswire_token_usage"
+USAGE_ALERTS_TABLE = "morpheuswire_usage_alerts"
+PROJECTS_TABLE = "morpheuswire_projects"
 USER_PROJECTS_TABLE = "user_projects"
-TEAM_MEMBERS_TABLE = "screenwire_team_members"
+TEAM_MEMBERS_TABLE = "morpheuswire_team_members"
 
 _USAGE_DISABLED_UNTIL: float = 0.0
 _USAGE_COOLDOWN_SECONDS = 300
@@ -246,8 +246,8 @@ class UsageTracker:
         if cached is not None or project_id in self._team_cache:
             return cached
         # Two-hop lookup: project_id → user_projects.owner_user_id →
-        # screenwire_team_members.team_id. The original implementation
-        # queried screenwire_projects.team_id, but that column is not
+        # morpheuswire_team_members.team_id. The original implementation
+        # queried morpheuswire_projects.team_id, but that column is not
         # present in this schema (verified — every write was silently
         # producing team_id=NULL, hiding all usage from the Admin Console).
         # We try the legacy single-hop first in case a migration ever

@@ -1,5 +1,5 @@
 """
-ScreenWire AI — FastAPI Core Engine (MVP single-file server)
+MorpheusWire AI — FastAPI Core Engine (MVP single-file server)
 Headless pipeline backend: manifest reconciliation, file sentinel,
 agent process management, and Layer 1 programmatic gateways.
 """
@@ -116,7 +116,7 @@ from persistence import (
     get_projects_persistence,
 )
 from persistence.assets import should_persist_rel_path
-from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
+from persistence.pipeline_events import MORPHEUSWIRE_PIPELINE_EVENTS_TABLE
 from persistence.pipeline_jobs import MORPHEUSWIRE_PIPELINE_JOBS_TABLE
 from persistence.runtime import (
     prefer_remote_graph_source,
@@ -213,7 +213,7 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(APP_DIR / ".env.local", override=True)
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 
-# The legacy SCREENWIRE_* env-var compat layer was retired in C.1 step 5.
+# The legacy MORPHEUSWIRE_* env-var compat layer was retired in C.1 step 5.
 # Downstream sidecar imports read canonical MORPHEUSWIRE_* names directly.
 
 LOGGER = configure_logging("morpheuswire-web")
@@ -509,7 +509,7 @@ async def lifespan(app: FastAPI):
     server_loop = asyncio.get_running_loop()
     persistence = get_projects_persistence(http_client)
     # Forward every WARNING+ log_event from pipeline/handlers/base, web gateway,
-    # server.py, and the pipeline into screenwire_pipeline_events so the
+    # server.py, and the pipeline into morpheuswire_pipeline_events so the
     # UI's Recent Failures panel and SQL queries see them all.
     try:
         from persistence.runtime import install_pipeline_event_sink
@@ -531,7 +531,7 @@ async def lifespan(app: FastAPI):
     PROJECTS_ROOT.mkdir(parents=True, exist_ok=True)
     log(
         "Engine",
-        "ScreenWire AI engine starting",
+        "MorpheusWire AI engine starting",
         hosted_mode=HOSTED_MODE,
         projects_root=str(PROJECTS_ROOT),
         single_project_dir=str(SINGLE_PROJECT_DIR) if SINGLE_PROJECT_DIR is not None else None,
@@ -574,7 +574,7 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             logging.getLogger("Engine").exception("Supabase persistence bootstrap failed", extra={"event": "supabase_bootstrap_failed"})
 
-    log("Engine", "ScreenWire AI engine started")
+    log("Engine", "MorpheusWire AI engine started")
 
     yield
 
@@ -599,7 +599,7 @@ async def lifespan(app: FastAPI):
     log("Engine", "Engine shut down cleanly")
 
 
-app = FastAPI(title="ScreenWire AI Engine", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="MorpheusWire AI Engine", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
@@ -1645,7 +1645,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     # patches storage pointers on every fresh sync, but existing live
     # projects whose worker ran before that fix shipped still need a
     # back-fill pass. The asset-index overlay reconciles the on-disk graph
-    # from `screenwire_project_assets`; running it here means a stale web
+    # from `morpheuswire_project_assets`; running it here means a stale web
     # pod no longer needs a phase rerun or scaffold-refresh hit to recover.
     # Cheap when the graph is fresh (overlay only patches missing fields).
     phase_status_map = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
@@ -1655,7 +1655,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     # 0 composed frames or Phase-6 with 0 clips). The UI already surfaces
     # this via `WorkspaceSnapshot.pipelineBlocked`, so re-running the
     # asset-index overlay every poll just wastes a Supabase round-trip and
-    # fires a WARNING into `screenwire_pipeline_events` once per minute for
+    # fires a WARNING into `morpheuswire_pipeline_events` once per minute for
     # the lifetime of the stuck project.
     #
     # `derive_pipeline_blocked` returns only the *highest* inferred-blocked
@@ -1685,7 +1685,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         and n not in inferred_blocked_phases
     )
     # Persist self-heal entry/exit at WARNING so it lands in
-    # `screenwire_pipeline_events` (`core.logging.log_event` only writes
+    # `morpheuswire_pipeline_events` (`core.logging.log_event` only writes
     # to the persistent sink at WARNING+). Telemetry-only — no behavior
     # change. Lets us confirm exactly which branch fires for a given run
     # without parsing Railway stdout. Reverted to INFO once Phase A+B+C
@@ -2830,7 +2830,7 @@ app.include_router(
             project_workers_payload=_project_workers_payload_async,
             get_pipeline_events_persistence=lambda: get_pipeline_events_persistence(http_client),
             get_pipeline_jobs_persistence=lambda: get_pipeline_jobs_persistence(http_client),
-            pipeline_events_table=SCREENWIRE_PIPELINE_EVENTS_TABLE,
+            pipeline_events_table=MORPHEUSWIRE_PIPELINE_EVENTS_TABLE,
             log_exception=log_exception_with_context,
             queue_execution_enabled=_queue_execution_enabled,
             active_queue_jobs=_active_queue_jobs,

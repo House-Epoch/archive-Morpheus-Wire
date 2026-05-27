@@ -11,11 +11,6 @@ from persistence.projects import Projects
 MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE = "morpheuswire_project_graph_snapshots"
 MORPHEUSWIRE_GRAPH_OPS_TABLE = "morpheuswire_project_graph_ops"
 
-# Backwards-compatible aliases for older callers. The Supabase migration keeps
-# legacy DB views during the rollout.
-SCREENWIRE_GRAPH_SNAPSHOTS_TABLE = MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE
-SCREENWIRE_GRAPH_OPS_TABLE = MORPHEUSWIRE_GRAPH_OPS_TABLE
-
 
 def _strip_null_bytes(obj: Any) -> Any:
     """Recursively remove null bytes from strings in a JSON-serializable structure."""
@@ -116,8 +111,6 @@ __all__ = [
     "GraphSnapshots",
     "MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE",
     "MORPHEUSWIRE_GRAPH_OPS_TABLE",
-    "SCREENWIRE_GRAPH_SNAPSHOTS_TABLE",
-    "SCREENWIRE_GRAPH_OPS_TABLE",
     "_lift_world_lock_pre_persist",
     "_strip_null_bytes",
 ]

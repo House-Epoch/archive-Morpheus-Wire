@@ -1,9 +1,9 @@
-"""Backfill Railway infrastructure usage into screenwire_infra_costs.
+"""Backfill Railway infrastructure usage into morpheuswire_infra_costs.
 
 Why this exists
 ---------------
 Migration 20260430000000_infra_cost_tracking.sql created the
-screenwire_infra_costs table + a re-pricing trigger seeded with
+morpheuswire_infra_costs table + a re-pricing trigger seeded with
 2026-04-01 Railway rates, but no caller writes to it. The Team
 Console Usage hub reports zero infrastructure spend even though
 Railway's billing dashboard shows real $-per-day burn.
@@ -11,7 +11,7 @@ Railway's billing dashboard shows real $-per-day burn.
 This script reads Railway's `usage(...)` GraphQL query for a
 project + date range, groups results by SERVICE_ID + DEPLOYMENT_ID,
 and upserts one row per (service, deployment, day) into
-screenwire_infra_costs. The DB trigger `trg_screenwire_infra_costs_
+morpheuswire_infra_costs. The DB trigger `trg_morpheuswire_infra_costs_
 compute` re-prices each row on insert against the time-versioned
 rate card, so we only need to provide the raw measurements.
 
@@ -57,10 +57,10 @@ import httpx
 LOGGER = logging.getLogger("backfill_railway_infra_costs")
 
 RAILWAY_GRAPHQL = "https://backboard.railway.com/graphql/v2"
-INFRA_COSTS_TABLE = "screenwire_infra_costs"
+INFRA_COSTS_TABLE = "morpheuswire_infra_costs"
 
 # Measurements requested in the `usage(...)` query. Maps to the
-# columns of screenwire_infra_costs:
+# columns of morpheuswire_infra_costs:
 #   CPU_USAGE       -> vcpu_minutes (after × 60 conversion)
 #   MEMORY_USAGE_GB -> memory_gb_minutes
 #   NETWORK_TX_GB   -> network_egress_gb
@@ -157,7 +157,7 @@ def _upsert_rows(
     started_at: str,
     ended_at: str,
 ) -> tuple[int, int]:
-    """Upsert rows into screenwire_infra_costs. Returns (inserted, failed)."""
+    """Upsert rows into morpheuswire_infra_costs. Returns (inserted, failed)."""
     if not rows:
         return 0, 0
     headers = {

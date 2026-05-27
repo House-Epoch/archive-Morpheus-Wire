@@ -130,7 +130,7 @@ def transcribe_audio_with_replicate(
                 _env_any(
                     context,
                     "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_BATCH_SIZE",
-                    "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_BATCH_SIZE",
+                    "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_BATCH_SIZE",
                     "24",
                 )
                 or "24"
@@ -141,14 +141,14 @@ def transcribe_audio_with_replicate(
     language = _env_any(
         context,
         "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_LANGUAGE",
-        "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_LANGUAGE",
+        "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_LANGUAGE",
     ).strip()
     if language:
         pred_input["language"] = language
     timestamp = _env_any(
         context,
         "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_TIMESTAMP",
-        "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_TIMESTAMP",
+        "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_TIMESTAMP",
         "chunk",
     ).strip()
     if timestamp:

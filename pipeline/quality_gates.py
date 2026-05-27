@@ -53,7 +53,7 @@ def quality_gate_phase_3(base: Path) -> list[str]:
     # 50%+ overshoot is a strong signal the budget got ignored — costs the
     # user 1.5×–2× on Phase 5 video generation. Surface as a quality-gate
     # warning (logged, non-blocking) so operators can spot the drift in
-    # screenwire_pipeline_events without auto-failing legitimate runs.
+    # morpheuswire_pipeline_events without auto-failing legitimate runs.
     requested_budget = _project_runtime_config.project_frame_budget(base, manifest)
     if requested_budget and len(frames) > int(requested_budget * 1.5):
         _log_warn(

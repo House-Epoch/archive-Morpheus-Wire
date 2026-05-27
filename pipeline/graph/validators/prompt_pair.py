@@ -1,5 +1,5 @@
 """
-ScreenWire — Prompt Pair Validator
+MorpheusWire — Prompt Pair Validator
 ====================================
 
 Deterministic consistency checks between image and video prompt dicts

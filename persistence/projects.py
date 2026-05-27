@@ -12,7 +12,7 @@ from core.logging import configure_logging, log_event
 
 LOGGER = configure_logging("morpheuswire-runtime")
 
-SCREENWIRE_PROJECTS_TABLE = "screenwire_projects"
+MORPHEUSWIRE_PROJECTS_TABLE = "morpheuswire_projects"
 USER_PROJECTS_TABLE = "user_projects"
 
 USER_PROJECT_APPROVAL_COLUMNS = {
@@ -85,10 +85,10 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def is_screenwire_project_slug_conflict(exc: BaseException) -> bool:
+def is_morpheuswire_project_slug_conflict(exc: BaseException) -> bool:
     text = str(exc)
-    return "screenwire_projects_slug_key" in text or (
-        'Key (slug)=' in text and "screenwire_projects" in text
+    return "morpheuswire_projects_slug_key" in text or (
+        'Key (slug)=' in text and "morpheuswire_projects" in text
     )
 
 
@@ -105,9 +105,9 @@ class Projects(SupabaseClient):
         if existing_slug:
             payload["slug"] = existing_slug
         try:
-            rows = await self.upsert_rows(SCREENWIRE_PROJECTS_TABLE, payload, on_conflict="id")
+            rows = await self.upsert_rows(MORPHEUSWIRE_PROJECTS_TABLE, payload, on_conflict="id")
         except RuntimeError as exc:
-            if not is_screenwire_project_slug_conflict(exc):
+            if not is_morpheuswire_project_slug_conflict(exc):
                 raise
             fallback_slug = stable_project_slug(
                 str(payload.get("slug") or project_dir.name),
@@ -124,7 +124,7 @@ class Projects(SupabaseClient):
                 fallback_slug=fallback_slug,
             )
             payload["slug"] = fallback_slug
-            rows = await self.upsert_rows(SCREENWIRE_PROJECTS_TABLE, payload, on_conflict="id")
+            rows = await self.upsert_rows(MORPHEUSWIRE_PROJECTS_TABLE, payload, on_conflict="id")
         if include_graph_snapshot and (project_dir / "graph" / "narrative_graph.json").exists():
             await self.upsert_graph_snapshot(project_dir, reason="project_ensure")
         manifest = _read_json(project_dir / "project_manifest.json", {})
@@ -137,7 +137,7 @@ class Projects(SupabaseClient):
 
     async def fetch_project(self, project_id: str) -> dict[str, Any] | None:
         rows = await self.select_rows(
-            SCREENWIRE_PROJECTS_TABLE,
+            MORPHEUSWIRE_PROJECTS_TABLE,
             filters={"id": f"eq.{project_id}", "limit": "1"},
         )
         return rows[0] if rows else None
@@ -200,7 +200,7 @@ class Projects(SupabaseClient):
         patch["updated_at"] = _utc_now()
         await self._request(
             "PATCH",
-            f"/rest/v1/{SCREENWIRE_PROJECTS_TABLE}",
+            f"/rest/v1/{MORPHEUSWIRE_PROJECTS_TABLE}",
             params={"id": f"eq.{project_id_clean}"},
             headers=self._headers(
                 {"Prefer": "return=representation", "Content-Type": "application/json"}
@@ -220,10 +220,10 @@ class Projects(SupabaseClient):
 
 __all__ = [
     "Projects",
-    "SCREENWIRE_PROJECTS_TABLE",
+    "MORPHEUSWIRE_PROJECTS_TABLE",
     "USER_PROJECTS_TABLE",
     "USER_PROJECT_APPROVAL_COLUMNS",
     "project_metadata_from_dir",
     "stable_project_slug",
-    "is_screenwire_project_slug_conflict",
+    "is_morpheuswire_project_slug_conflict",
 ]

@@ -1,6 +1,6 @@
 import asyncio
 
-from persistence.pipeline_events import PipelineEvents, SCREENWIRE_PIPELINE_EVENTS_TABLE
+from persistence.pipeline_events import PipelineEvents, MORPHEUSWIRE_PIPELINE_EVENTS_TABLE
 from persistence import SupabasePersistence, SupabaseSettings
 
 
@@ -42,7 +42,7 @@ def test_append_pipeline_event_flushes_buffered_event():
     assert isinstance(client, PipelineEvents)
     method, path, kwargs = calls[0]
     assert method == "POST"
-    assert path == f"/rest/v1/{SCREENWIRE_PIPELINE_EVENTS_TABLE}"
+    assert path == f"/rest/v1/{MORPHEUSWIRE_PIPELINE_EVENTS_TABLE}"
     row = kwargs["json"][0]
     assert row["level"] == "error"
     assert row["details"] == {"frame_id": "f_001"}
@@ -92,7 +92,7 @@ def test_list_pipeline_events_builds_filters():
 
     table, filters, columns = captured[0]
     assert rows == [{"event": "frame_failed"}]
-    assert table == SCREENWIRE_PIPELINE_EVENTS_TABLE
+    assert table == MORPHEUSWIRE_PIPELINE_EVENTS_TABLE
     assert columns == "*"
     assert filters["project_id"] == "eq.project_123"
     assert filters["level"] == "eq.error"

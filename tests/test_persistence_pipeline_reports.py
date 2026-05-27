@@ -1,6 +1,6 @@
 import asyncio
 
-from persistence.pipeline_reports import PipelineReports, SCREENWIRE_PIPELINE_REPORTS_TABLE
+from persistence.pipeline_reports import PipelineReports, MORPHEUSWIRE_PIPELINE_REPORTS_TABLE
 from persistence import SupabasePersistence, SupabaseSettings
 
 
@@ -38,7 +38,7 @@ def test_insert_pipeline_report_upserts_report_row():
 
     assert isinstance(client, PipelineReports)
     table, payload, on_conflict = captured[0]
-    assert table == SCREENWIRE_PIPELINE_REPORTS_TABLE
+    assert table == MORPHEUSWIRE_PIPELINE_REPORTS_TABLE
     assert on_conflict == "project_id,job_key"
     assert payload["phase_completed"] == 2
     assert payload["findings_summary"] == {"errors": 0}

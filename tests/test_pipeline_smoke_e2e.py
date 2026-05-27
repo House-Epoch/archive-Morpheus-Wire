@@ -1,7 +1,7 @@
 """
 Live pipeline smoke test.
 
-This test makes real generation calls through the running ScreenWire sidecar
+This test makes real generation calls through the running MorpheusWire sidecar
 only after proving the gateway is connected to Supabase. It writes a fresh
 inspection fixture to:
     tests/projects/test-<timestamp>/
@@ -128,7 +128,7 @@ def _require_env() -> None:
     if missing:
         raise RuntimeError(f"Live smoke requires env vars: {', '.join(missing)}")
     if os.getenv("MORPHEUSWIRE_PIPELINE_SMOKE_PROJECT_DIR"):
-        raise RuntimeError("SCREENWIRE_PIPELINE_SMOKE_PROJECT_DIR fixture reuse is no longer supported")
+        raise RuntimeError("MORPHEUSWIRE_PIPELINE_SMOKE_PROJECT_DIR fixture reuse is no longer supported")
 
 
 def _require_live_stack() -> None:

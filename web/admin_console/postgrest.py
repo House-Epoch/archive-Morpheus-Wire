@@ -149,7 +149,7 @@ async def _pgrest_rpc(
 async def _ensure_team_member(team_id: str, token: str) -> dict[str, Any]:
     """Verify the viewer is a member of `team_id` and return the team row."""
     rows = await _pgrest_service_get(
-        "screenwire_teams",
+        "morpheuswire_teams",
         params={"id": f"eq.{team_id}", "select": "id,slug,name,tier,owner_user_id,metadata,created_at"},
     )
     if not rows:

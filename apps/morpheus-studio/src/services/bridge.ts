@@ -315,7 +315,7 @@ export const bridgeService = {
   },
 
   // Cascading delete via the bridge. Clears user_projects, every
-  // screenwire_* row keyed on the project id, both Storage buckets, and
+  // morpheuswire_* row keyed on the project id, both Storage buckets, and
   // the /data volume copy. Returns the server's full cleanup report so
   // callers can surface per-table counts if they want.
   async deleteProject(projectId: string): Promise<{ deleted: string } & Record<string, unknown>> {

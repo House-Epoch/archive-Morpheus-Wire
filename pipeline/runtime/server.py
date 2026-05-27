@@ -19,7 +19,7 @@ control. This module owns:
   ``start_server`` to no-op when another process owns the port.
 
 Env-derived configuration (``SW_SERVER_URL``, ``MORPHEUSWIRE_APP_ROOT``,
-``SCREENWIRE_SKIP_SERVER_BOOT``) is resolved at import time, the same
+``MORPHEUSWIRE_SKIP_SERVER_BOOT``) is resolved at import time, the same
 way ``legacy_runner.py`` resolved it before the move.
 """
 

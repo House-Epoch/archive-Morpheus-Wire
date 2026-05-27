@@ -31,7 +31,7 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(_APP_DIR_FOR_ENV / ".env.local", override=True)
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 
-# The legacy SCREENWIRE_* env-var compat layer (core/env_compat.py) was
+# The legacy MORPHEUSWIRE_* env-var compat layer (core/env_compat.py) was
 # retired in C.1 step 5. All readers now reference canonical MORPHEUSWIRE_*
 # names directly; the Railway dev env was scrubbed of legacy keys in step 4.
 
@@ -64,7 +64,7 @@ from persistence import (
     get_pipeline_jobs_persistence,
     get_projects_persistence,
 )
-from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
+from persistence.pipeline_events import MORPHEUSWIRE_PIPELINE_EVENTS_TABLE
 from persistence.pipeline_jobs import MORPHEUSWIRE_PIPELINE_JOBS_TABLE
 from core.logging import configure_logging, log_event
 from core.project_paths import default_projects_root, project_template_root
@@ -848,7 +848,7 @@ async def upsert_user_project_row(
         params={"on_conflict": "id"},
         prefer="resolution=merge-duplicates,return=representation",
     )
-    # Mirror the project into screenwire_projects with team_id stamped so
+    # Mirror the project into morpheuswire_projects with team_id stamped so
     # the Admin Console (Operations / Reports / Usage hubs) can roll up
     # jobs + costs for this project. Without this mirror, every new
     # project landed in user_projects only and silently disappeared from
@@ -881,9 +881,9 @@ async def _mirror_project_to_admin_console(
     name: str,
     status: str,
 ) -> None:
-    """Insert/update the screenwire_projects row that Admin Console reads.
+    """Insert/update the morpheuswire_projects row that Admin Console reads.
 
-    Resolves the owner's team via screenwire_team_members so jobs +
+    Resolves the owner's team via morpheuswire_team_members so jobs +
     token usage roll up to the right team. No-op when the user has no
     team membership yet (returns silently to keep solo-mode users
     untouched).
@@ -891,7 +891,7 @@ async def _mirror_project_to_admin_console(
     if not owner_user_id or not project_id:
         return
     member_rows = await supabase_rest_select(
-        "screenwire_team_members",
+        "morpheuswire_team_members",
         params={
             "user_id": f"eq.{owner_user_id}",
             "select": "team_id",
@@ -919,7 +919,7 @@ async def _mirror_project_to_admin_console(
     }
     await supabase_rest_write(
         "POST",
-        "screenwire_projects",
+        "morpheuswire_projects",
         body=payload,
         params={"on_conflict": "id"},
         prefer="resolution=merge-duplicates,return=minimal",
@@ -1314,12 +1314,12 @@ async def _hydrate_project_assets_for_replica(
     *,
     force: bool = False,
 ) -> None:
-    """Pull any `screenwire_project_assets` rows whose local file is missing.
+    """Pull any `morpheuswire_project_assets` rows whose local file is missing.
 
     The web replica only ever got scaffold files (via
     media_mirror.download_project_tree from user-media/_fs/). Every artifact
     the worker wrote post-scaffold lives in the project-assets bucket,
-    tracked in screenwire_project_assets. Without this pass, any endpoint
+    tracked in morpheuswire_project_assets. Without this pass, any endpoint
     that reads local /data on a cold replica (workspace snapshot, status
     detection, entity listing) sees only the scaffold and renders blank.
 
@@ -1422,7 +1422,7 @@ runtime_manager = RuntimeManager()
 # ----------------------------------------------------------------------
 # Pillar 2.4C / graph-stall Fix 5 — stalled-project sweep.
 #
-# Every N seconds (default 300) we query screenwire_pipeline_jobs for
+# Every N seconds (default 300) we query morpheuswire_pipeline_jobs for
 # rows where status='running' and updated_at is older than
 # MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN (default 10 minutes). For
 # each stalled row we also look at the most recent pipeline_events row
@@ -1435,7 +1435,7 @@ runtime_manager = RuntimeManager()
 
 
 async def _fetch_stalled_running_jobs(threshold_minutes: int) -> list[dict[str, Any]]:
-    """Return ``screenwire_pipeline_jobs`` rows that have been in
+    """Return ``morpheuswire_pipeline_jobs`` rows that have been in
     ``status='running'`` for longer than ``threshold_minutes``. Silently
     returns ``[]`` on any Supabase failure."""
     persistence = get_pipeline_jobs_persistence(None)
@@ -1447,7 +1447,7 @@ async def _fetch_stalled_running_jobs(threshold_minutes: int) -> list[dict[str, 
     try:
         # NOTE: ``correlation_id`` and ``failure_cause`` are not columns on
         # the pipeline jobs table (see migration
-        # 20260415180000_screenwire_persistence.sql — no migration has ever
+        # 20260415180000_morpheuswire_persistence.sql — no migration has ever
         # added them, and ``update_pipeline_job`` never writes them). The
         # worker identity column is ``worker_name``, not ``worker_id``.
         # Requesting any of those three columns made PostgREST return
@@ -1477,7 +1477,7 @@ async def _fetch_stalled_running_jobs(threshold_minutes: int) -> list[dict[str, 
 
 
 async def _latest_error_event_for_project(project_id: str) -> dict[str, Any] | None:
-    """Return the newest ``screenwire_pipeline_events`` row for the
+    """Return the newest ``morpheuswire_pipeline_events`` row for the
     project. Caller inspects ``level`` to decide whether the project is
     stuck-after-error (the sweep's target condition)."""
     persistence = get_pipeline_events_persistence(None)
@@ -1485,7 +1485,7 @@ async def _latest_error_event_for_project(project_id: str) -> dict[str, Any] | N
         return None
     try:
         rows = await persistence.select_rows(
-            SCREENWIRE_PIPELINE_EVENTS_TABLE,
+            MORPHEUSWIRE_PIPELINE_EVENTS_TABLE,
             filters={
                 "project_id": f"eq.{project_id}",
                 "order": "created_at.desc",
@@ -1642,7 +1642,7 @@ def _attach_alerts_to_registered_breakers() -> int:
     return wired
 
 
-app = FastAPI(title="ScreenWire Web Gateway", version="0.1.0")
+app = FastAPI(title="MorpheusWire Web Gateway", version="0.1.0")
 
 # Pillar 3.1 — Wrap every FastAPI route in an OTel span so the active
 # span context (and therefore traceparent / trace_id / span_id) is
@@ -2256,7 +2256,7 @@ def _gateway_health_dependencies() -> _gateway_health.GatewayHealthDependencies:
     async def _write_client_error(entry: dict[str, Any]) -> Any:
         from web.admin_console_api import _pgrest_write
 
-        return await _pgrest_write("POST", "screenwire_client_errors", body=entry)
+        return await _pgrest_write("POST", "morpheuswire_client_errors", body=entry)
 
     return _gateway_health.GatewayHealthDependencies(
         version_commit=_VERSION_COMMIT,

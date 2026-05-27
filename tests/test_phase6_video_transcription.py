@@ -108,9 +108,9 @@ def test_transcribe_audio_with_replicate_posts_prediction_input(tmp_path) -> Non
     )
     env = {
         "REPLICATE_API_TOKEN": "token",
-        "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_BATCH_SIZE": "7",
-        "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_LANGUAGE": "en",
-        "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_TIMESTAMP": "word",
+        "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_BATCH_SIZE": "7",
+        "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_LANGUAGE": "en",
+        "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_TIMESTAMP": "word",
     }
 
     transcript = transcribe_audio_with_replicate(
@@ -147,7 +147,7 @@ def test_transcribe_audio_with_replicate_posts_prediction_input(tmp_path) -> Non
     ]
 
 
-def test_transcribe_audio_with_replicate_prefers_canonical_env(tmp_path) -> None:
+def test_transcribe_audio_with_replicate_uses_canonical_env(tmp_path) -> None:
     audio = tmp_path / "clip.wav"
     audio.write_bytes(b"audio")
     client = FakeHttpClient(post_responses=[FakeResponse({"status": "succeeded", "output": "ok"})])
@@ -156,9 +156,6 @@ def test_transcribe_audio_with_replicate_prefers_canonical_env(tmp_path) -> None
         "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_BATCH_SIZE": "9",
         "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_LANGUAGE": "es",
         "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_TIMESTAMP": "word",
-        "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_BATCH_SIZE": "3",
-        "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_LANGUAGE": "en",
-        "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_TIMESTAMP": "chunk",
     }
 
     transcribe_audio_with_replicate(

@@ -5,10 +5,10 @@ import re
 from typing import Any
 
 from persistence.grants import Grants
-from persistence.projects import SCREENWIRE_PROJECTS_TABLE, USER_PROJECTS_TABLE
+from persistence.projects import MORPHEUSWIRE_PROJECTS_TABLE, USER_PROJECTS_TABLE
 
-SCREENWIRE_TEAMS_TABLE = "screenwire_teams"
-SCREENWIRE_TEAM_MEMBERS_TABLE = "screenwire_team_members"
+MORPHEUSWIRE_TEAMS_TABLE = "morpheuswire_teams"
+MORPHEUSWIRE_TEAM_MEMBERS_TABLE = "morpheuswire_team_members"
 
 TEAM_COLUMNS = "id,slug,name,tier,owner_user_id,billing_email,metadata,created_at,updated_at"
 TEAM_MEMBER_COLUMNS = "team_id,user_id,role,created_at,updated_at"
@@ -33,7 +33,7 @@ class Teams(Grants):
         if not team_id_clean:
             return None
         rows = await self.select_rows(
-            SCREENWIRE_TEAMS_TABLE,
+            MORPHEUSWIRE_TEAMS_TABLE,
             filters={"id": f"eq.{team_id_clean}", "limit": "1"},
             columns=TEAM_COLUMNS,
         )
@@ -45,7 +45,7 @@ class Teams(Grants):
         if owner_clean:
             filters["owner_user_id"] = f"eq.{owner_clean}"
         return await self.select_rows(
-            SCREENWIRE_TEAMS_TABLE,
+            MORPHEUSWIRE_TEAMS_TABLE,
             filters=filters,
             columns=TEAM_COLUMNS,
         )
@@ -76,7 +76,7 @@ class Teams(Grants):
             "metadata": metadata or {},
         }
         rows = await self.upsert_rows(
-            SCREENWIRE_TEAMS_TABLE,
+            MORPHEUSWIRE_TEAMS_TABLE,
             team_payload,
             on_conflict="slug",
         )
@@ -99,7 +99,7 @@ class Teams(Grants):
             return None
         response = await self._request(
             "PATCH",
-            f"/rest/v1/{SCREENWIRE_TEAMS_TABLE}",
+            f"/rest/v1/{MORPHEUSWIRE_TEAMS_TABLE}",
             params={"id": f"eq.{team_id_clean}"},
             headers=self._headers({"Prefer": "return=representation"}),
             json=patch,
@@ -124,7 +124,7 @@ class Teams(Grants):
             "role": normalize_team_role(role),
         }
         rows = await self.upsert_rows(
-            SCREENWIRE_TEAM_MEMBERS_TABLE,
+            MORPHEUSWIRE_TEAM_MEMBERS_TABLE,
             payload,
             on_conflict="team_id,user_id",
         )
@@ -136,7 +136,7 @@ class Teams(Grants):
         if not team_id_clean or not user_id_clean:
             return None
         rows = await self.select_rows(
-            SCREENWIRE_TEAM_MEMBERS_TABLE,
+            MORPHEUSWIRE_TEAM_MEMBERS_TABLE,
             filters={
                 "team_id": f"eq.{team_id_clean}",
                 "user_id": f"eq.{user_id_clean}",
@@ -151,7 +151,7 @@ class Teams(Grants):
         if not team_id_clean:
             return []
         return await self.select_rows(
-            SCREENWIRE_TEAM_MEMBERS_TABLE,
+            MORPHEUSWIRE_TEAM_MEMBERS_TABLE,
             filters={"team_id": f"eq.{team_id_clean}", "order": "created_at.asc"},
             columns=TEAM_MEMBER_COLUMNS,
         )
@@ -161,7 +161,7 @@ class Teams(Grants):
         if not user_id_clean:
             return None
         rows = await self.select_rows(
-            SCREENWIRE_TEAM_MEMBERS_TABLE,
+            MORPHEUSWIRE_TEAM_MEMBERS_TABLE,
             filters={
                 "user_id": f"eq.{user_id_clean}",
                 "limit": "1",
@@ -177,7 +177,7 @@ class Teams(Grants):
         if not project_id_clean:
             return None
 
-        for table in (SCREENWIRE_PROJECTS_TABLE, USER_PROJECTS_TABLE):
+        for table in (MORPHEUSWIRE_PROJECTS_TABLE, USER_PROJECTS_TABLE):
             try:
                 rows = await self.select_rows(
                     table,
@@ -210,7 +210,7 @@ class Teams(Grants):
         if not team_id_clean or not project_id_clean:
             return None
         rows = await self.upsert_rows(
-            SCREENWIRE_PROJECTS_TABLE,
+            MORPHEUSWIRE_PROJECTS_TABLE,
             {"id": project_id_clean, "team_id": team_id_clean},
             on_conflict="id",
         )
@@ -218,8 +218,8 @@ class Teams(Grants):
 
 
 __all__ = [
-    "SCREENWIRE_TEAMS_TABLE",
-    "SCREENWIRE_TEAM_MEMBERS_TABLE",
+    "MORPHEUSWIRE_TEAMS_TABLE",
+    "MORPHEUSWIRE_TEAM_MEMBERS_TABLE",
     "TEAM_COLUMNS",
     "TEAM_MEMBER_COLUMNS",
     "TEAM_ROLES",

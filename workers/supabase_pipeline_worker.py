@@ -1014,7 +1014,7 @@ def _has_transient_supabase_5xx_text(*parts: object) -> bool:
             "/rest/v1/",
             "/rpc/",
             "morpheuswire_pipeline_jobs",
-            "screenwire_project",
+            "morpheuswire_project",
         )
     )
     if not has_supabase_marker:
@@ -1535,7 +1535,7 @@ def _compute_stderr_signature(lines: list[str], *, width: int = 20) -> str:
 # semantic failure buckets. Pure function — no I/O, no side effects — so it
 # can be unit-tested in isolation (see
 # tests/test_worker_failure_classification.py). The downstream consumers
-# (pipeline_jobs.payload.failure_cause + the screenwire_pipeline_events row
+# (pipeline_jobs.payload.failure_cause + the morpheuswire_pipeline_events row
 # emitted at the failure site) use the bucket name verbatim. See
 # docs/inspections/graph_state_persistence_2026-04-23.md §5 Fix 3 + Fix 4.
 #
@@ -1993,7 +1993,7 @@ async def _wait_for_internal_sidecar(
 # ---------------------------------------------------------------------------
 #
 # The 5-minute reclaim window in `claim_morpheuswire_pipeline_job`
-# (supabase/migrations/20260415180000_screenwire_persistence.sql) has no cap
+# (supabase/migrations/20260415180000_morpheuswire_persistence.sql) has no cap
 # on how many times a single row can be re-issued. A pipeline subprocess that
 # consistently SIGKILLs or OOM-kills mid-execution never reaches the app-side
 # `_classify_failure_cause` / circuit-breaker path, so the breaker's
@@ -2657,7 +2657,7 @@ async def _run_claimed_job_with_usage(
 ) -> None:
     # Activate the usage context for this async task before any tracker
     # calls fire. _track_xai_usage in pipeline/llm/xai_client.py reads project /
-    # user / team from this ContextVar; without it, screenwire_token_usage
+    # user / team from this ContextVar; without it, morpheuswire_token_usage
     # rows land with NULL attribution (what Dana's audit flagged as the
     # biggest data-quality bug). The with-block scopes the context to
     # this job so the next claim starts fresh. team_id is left unset —
@@ -2683,7 +2683,7 @@ async def _run_claimed_job_body(
     # Attribution inputs for every LLM / Replicate call this job will make.
     # owner_user_id lives on the job row (migration
     # 20260422040000_pipeline_owner_attribution); team_id has to be
-    # resolved from screenwire_projects. Missing fields stay None and the
+    # resolved from morpheuswire_projects. Missing fields stay None and the
     # downstream writes will still succeed (with null attribution) rather
     # than blocking job execution.
     owner_user_id = str(job.get("owner_user_id") or "").strip() or None
@@ -2882,7 +2882,7 @@ async def _run_claimed_job_body(
     env.setdefault("PYTHONIOENCODING", "utf-8")
     # Forward attribution into the subprocess so xAI / Replicate calls
     # fired from pipeline/orchestrator.py (and its spawned skills) end up with
-    # project / user / team stamped on every screenwire_token_usage row.
+    # project / user / team stamped on every morpheuswire_token_usage row.
     # ContextVars don't cross process boundaries, so we rely on env vars
     # here; _track_xai_usage falls back to these when the ContextVar is
     # empty (which is the case in ThreadPoolExecutor workers that the
@@ -3913,7 +3913,7 @@ async def _run_claimed_job_body(
                     ),
                 )
             # Pillar 2.4A — mirror the failure into the structured
-            # screenwire_pipeline_events table so the UI's Recent Failures
+            # morpheuswire_pipeline_events table so the UI's Recent Failures
             # strip and operator SQL can see the row without grepping
             # Railway stdout. The Wave-2 log_event shadow stamps
             # (correlation_id, service_origin, timestamp_utc) into `details`
@@ -4211,7 +4211,7 @@ async def main() -> None:
                 },
             )
             # Pillar 2.4A — write a structured error row to
-            # screenwire_pipeline_events so the UI and operator SQL see
+            # morpheuswire_pipeline_events so the UI and operator SQL see
             # supervisor-level crashes (run_claimed_job raised before the
             # subprocess lifecycle even completed) with the same shape as
             # subprocess-level failures. error_type="worker_exception"

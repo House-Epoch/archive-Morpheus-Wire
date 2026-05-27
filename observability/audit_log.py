@@ -19,7 +19,7 @@ from typing import Any
 
 logger = logging.getLogger("observability.audit")
 
-AUDIT_LOG_TABLE = "screenwire_admin_audit_log"
+AUDIT_LOG_TABLE = "morpheuswire_admin_audit_log"
 
 # In-memory buffer for fire-and-forget writes. Entries are drained by a
 # background task every 2 seconds (or when the buffer reaches 50 entries).

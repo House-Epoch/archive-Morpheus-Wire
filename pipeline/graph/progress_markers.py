@@ -1,7 +1,7 @@
 """Structured progress markers emitted on stdout by the graph/* modules.
 
 The worker (`workers/supabase_pipeline_worker.py::_stream_subprocess_output`)
-parses these lines and mirrors them into `screenwire_pipeline_jobs.payload`
+parses these lines and mirrors them into `morpheuswire_pipeline_jobs.payload`
 so the UI can render a live "Currently doing X" label instead of a static
 "Building the narrative graph" headline.
 

@@ -124,11 +124,11 @@ def test_transient_supabase_5xx_detection() -> None:
     assert worker._is_transient_supabase_error(
         RuntimeError(
             "Supabase request failed after 3 attempts: "
-            "POST /rest/v1/screenwire_pipeline_jobs -> 521 Cloudflare"
+            "POST /rest/v1/morpheuswire_pipeline_jobs -> 521 Cloudflare"
         )
     )
     assert worker._has_transient_supabase_5xx_text(
-        "RuntimeError: Supabase request failed: /rpc/claim_screenwire_pipeline_job -> 503"
+        "RuntimeError: Supabase request failed: /rpc/claim_morpheuswire_pipeline_job -> 503"
     )
     assert not worker._is_transient_supabase_error(RuntimeError("Replicate prediction failed with 500"))
     assert not worker._has_transient_supabase_5xx_text("Pipeline job failed with exit 1")
@@ -144,7 +144,7 @@ def test_transient_supabase_retry_eventually_succeeds(monkeypatch) -> None:
         attempts["count"] += 1
         if attempts["count"] < 3:
             raise RuntimeError(
-                "Supabase request failed: POST /rpc/claim_screenwire_pipeline_job -> 521"
+                "Supabase request failed: POST /rpc/claim_morpheuswire_pipeline_job -> 521"
             )
         return {"ok": True}
 

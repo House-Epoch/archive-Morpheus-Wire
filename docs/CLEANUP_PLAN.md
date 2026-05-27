@@ -17,8 +17,8 @@ This plan builds directly on the completed phases in `MORPHEUS_REDESIGN_CHECKLIS
 
 - **Completed:** Schema collapse (Phase 3), coordinator merge (Phase 4), monolith splits (Phase 5 partial), boundary tests (Phase 6), doc consolidation (Phase 7).
 - **Remaining Legacy Surfaces:**
-  - `screenwire_*` env vars, worker names, table references, payload keys, log events (hundreds of occurrences across Python, scripts, docs, frontend).
-  - `team_console*` / `TeamConsole*` (API files, routes, frontend TS, Supabase policies).
+  - `morpheuswire_*` env vars, worker names, table references, payload keys, log events (hundreds of occurrences across Python, scripts, docs, frontend).
+  - `adminconsole*` / `AdminConsole*` (API files, routes, frontend TS, Supabase policies).
   - Historical product-name typo variants in README, docs, diagrams.
   - Retired prompt files still on disk (`creative_coordinator.md`, old manifest prompts).
   - Compatibility shims in `persistence/`, `pipeline/legacy_runner.py` remnants, old schema support modules.
@@ -43,7 +43,7 @@ This plan builds directly on the completed phases in `MORPHEUS_REDESIGN_CHECKLIS
 
 ```bash
 # Run from repo root
-git grep -riE 'screenwire|team_console|Screenwire|TeamConsole|screen_wire' \
+git grep -riE 'morpheuswire|adminconsole|Morpheuswire|AdminConsole|screen_wire' \
   -- '*.py' '*.md' '*.ts' '*.tsx' '*.yaml' '*.yml' '*.sh' '*.toml' '*.json' \
   | tee /tmp/legacy_audit.txt
 
@@ -108,7 +108,7 @@ Phase C (naming standardization) does **not** depend on B.1–B.4 finishing firs
 
 ### Phase C: Naming Standardization (The Big One – Checklist Phase 8)
 
-#### C.1 screenwire → morpheuswire (Python, Scripts, Env, Worker)
+#### C.1 morpheuswire → morpheuswire (Python, Scripts, Env, Worker)
 
 **Files to touch (~25 files):**
 - `workers/supabase_pipeline_worker.py` (worker name, env, log events, payload keys)
@@ -123,10 +123,10 @@ Phase C (naming standardization) does **not** depend on B.1–B.4 finishing firs
 # Callers ALWAYS pass the new canonical (MORPHEUSWIRE_*) name. The alias
 # map points each canonical name to its legacy fallback so the canonical
 # value wins whenever Railway has it set, with the legacy value picked up
-# only during the transition window when Railway still only has SCREENWIRE_*.
+# only during the transition window when Railway still only has MORPHEUSWIRE_*.
 MORPHEUSWIRE_ENV_LEGACY_ALIASES = {
-    "MORPHEUSWIRE_PROJECTS_ROOT": "SCREENWIRE_PROJECTS_ROOT",
-    "MORPHEUSWIRE_LOG_DIR": "SCREENWIRE_LOG_DIR",
+    "MORPHEUSWIRE_PROJECTS_ROOT": "MORPHEUSWIRE_PROJECTS_ROOT",
+    "MORPHEUSWIRE_LOG_DIR": "MORPHEUSWIRE_LOG_DIR",
     # ... all ~107 vars
 }
 
@@ -145,11 +145,11 @@ def get_env(canonical: str, default=None):
 - Write **only** new names going forward (with one exception below).
 - After Railway envs updated and one successful deploy → remove alias layer.
 
-> ⚠️ **`SCREENWIRE_CURRENT_*` dual-WRITE exception.** The correlation/context
-> vars (`SCREENWIRE_CURRENT_PROJECT_ID`, `_RUN_ID`, `_USER_ID`, `_TEAM_ID`,
+> ⚠️ **`MORPHEUSWIRE_CURRENT_*` dual-WRITE exception.** The correlation/context
+> vars (`MORPHEUSWIRE_CURRENT_PROJECT_ID`, `_RUN_ID`, `_USER_ID`, `_TEAM_ID`,
 > `_PHASE`, `_CORRELATION_ID`) cross subprocess boundaries — the parent
 > worker writes them, the spawned phase reads them. During the transition,
-> the parent must export **both** `SCREENWIRE_CURRENT_*` and
+> the parent must export **both** `MORPHEUSWIRE_CURRENT_*` and
 > `MORPHEUSWIRE_CURRENT_*` so children on either version can read what they
 > expect. Drop the dual-write only after every spawned process is on the
 > new code. See `docs/archive/CLEANUP_AUDIT_2026-05-26.md` §10a/§11 for the full
@@ -160,43 +160,43 @@ def get_env(canonical: str, default=None):
 -- Run in Supabase SQL editor (staging first!)
 -- Queue/graph persistence rename is now covered by:
 -- supabase/migrations/20260527100000_morpheuswire_queue_graph_renames.sql
-ALTER TABLE screenwire_project_assets RENAME TO morpheuswire_project_assets;
--- Repeat for all screenwire_* tables
+ALTER TABLE morpheuswire_project_assets RENAME TO morpheuswire_project_assets;
+-- Repeat for all morpheuswire_* tables
 -- Update RLS policies, views, and any direct SQL in code
 ```
 
 **Railway Env Update Order:**
-1. Add `MORPHEUSWIRE_*` vars (copy values from `SCREENWIRE_*`).
+1. Add `MORPHEUSWIRE_*` vars (copy values from `MORPHEUSWIRE_*`).
 2. Deploy.
 3. Update code to prefer new names.
-4. Remove old `SCREENWIRE_*` from Railway dashboard.
+4. Remove old `MORPHEUSWIRE_*` from Railway dashboard.
 5. Final deploy.
 
 ##### Execution status
 
-Railway has far fewer `SCREENWIRE_*` vars set than the codebase reads — only
+Railway has far fewer `MORPHEUSWIRE_*` vars set than the codebase reads — only
 17 distinct keys across the two services (web: 8, worker: 9, dev/prod values
-identical). The other ~96 `SCREENWIRE_*` references the audit found rely on
+identical). The other ~96 `MORPHEUSWIRE_*` references the audit found rely on
 code defaults and never need a Railway entry.
 
 | Step | Env | Date | Result |
 |------|-----|------|--------|
-| 1. Add `MORPHEUSWIRE_*` siblings to all 17 Railway keys | **dev** | 2026-05-26 | ✅ All 17 sets verified; every pair value-identical to its `SCREENWIRE_*` sibling. |
+| 1. Add `MORPHEUSWIRE_*` siblings to all 17 Railway keys | **dev** | 2026-05-26 | ✅ All 17 sets verified; every pair value-identical to its `MORPHEUSWIRE_*` sibling. |
 | 2. Redeploy dev to pick up new vars | **dev** | 2026-05-26 | ✅ `web` + `worker` redeployed on commit `11aa6457` (PR #114 merge). Both `SUCCESS`. |
 | 3. Validate dev (`/health`, `/api/demo/featured`, error scan) | **dev** | 2026-05-26 | ✅ `/health` 200 with all services configured; `/api/demo/featured` 200 returning 19 cast / 11 frames / saved walkthrough config; zero `Traceback` or `ImportError` in fresh logs. |
 | 1. Add `MORPHEUSWIRE_*` siblings | **production** | — | ⏳ Pending explicit go-ahead. |
 | 2. Redeploy production | **production** | — | ⏳ Pending. |
 | 3. Migrate Python callsites file-by-file (Phase C.1.x) | both | — | ⏳ Pending — independent PR(s). |
-| 4. Remove legacy `SCREENWIRE_*` from Railway | both | — | ⏳ Final, only after callsite migration done. |
+| 4. Remove legacy `MORPHEUSWIRE_*` from Railway | both | — | ⏳ Final, only after callsite migration done. |
 | 5. Drop alias layer (`core/env_compat.py`) | both | — | ⏳ Final, after step 4. |
 
-#### C.2 team_console → adminconsole (Admin Console)
+#### C.2 adminconsole → adminconsole (Admin Console)
 
 **Parallel to C.1 but smaller surface:**
 - `web/routes/` and `persistence/teams.py` (already partially done)
-- Frontend: `apps/morpheus-studio/src/lib/teamConsoleApi.ts` → `adminconsoleApi.ts`
+- Frontend: `apps/morpheus-studio/src/lib/adminconsoleApi.ts` → `adminconsoleApi.ts`
 - All legacy console routes → `/adminconsole/*`
-- Supabase policies: `*_team_console_crud_policies` → `*_adminconsole_crud_policies`
+- Supabase policies: `*_adminconsole_crud_policies` → `*_adminconsole_crud_policies`
 - Human-facing label everywhere: **Admin Console**
 
 #### C.3 Historical Typo Fixes
@@ -220,7 +220,7 @@ code defaults and never need a Railway entry.
 ```bash
 # Exclude the legacy-name archive explicitly so the count actually reaches 0
 # when the repo is in its intended clean-except-archive state.
-git grep -riE 'screenwire|team_console|TeamConsole|Screenwire' -- ':!docs/archive/' | wc -l   # Must be 0
+git grep -riE 'morpheuswire|adminconsole|AdminConsole|Morpheuswire' -- ':!docs/archive/' | wc -l   # Must be 0
 pytest -q
 scripts/test_harness.py --smoke   # must produce playable mp4
 curl -s http://localhost:8000/api/health
@@ -239,7 +239,7 @@ belong under `docs/archive/`.
 git grep -nE '#.*(old |previously |used to |before refactor|monolith|retired|deprecated|legacy)' -- '*.py' | head -30
 
 # Comments mentioning legacy env vars or table names
-git grep -nE '#.*SCREENWIRE_|#.*screenwire_' -- '*.py'
+git grep -nE '#.*MORPHEUSWIRE_|#.*morpheuswire_' -- '*.py'
 ```
 
 **Decision Rules for Every Comment**:
@@ -284,7 +284,7 @@ git commit -m "chore: remove retired <name> (Phase 8 cleanup)"
    | Old | New | Reason | Date Removed |
    |-----|-----|--------|--------------|
    | legacy pipeline jobs table | morpheuswire_pipeline_jobs | Naming standardization (morpheuswire) | 2026-05-27 |
-   | team_console_* | adminconsole_* | Naming standardization (Admin Console) | 2026-05-27 |
+   | adminconsole_* | adminconsole_* | Naming standardization (Admin Console) | 2026-05-27 |
 
 4. Update `agent_prompts/README.md` load paths if any changed.
 
@@ -293,7 +293,7 @@ git commit -m "chore: remove retired <name> (Phase 8 cleanup)"
 ### Phase F: Final Global Verification & Freeze
 
 **Checklist (must all pass before merge to main):**
-- [ ] `git grep -riE 'screenwire|team_console|TeamConsole|Screenwire' -- ':!docs/archive/'` returns **zero** results. Historical typo variants are tracked separately against the §C.3 keep-list.
+- [ ] `git grep -riE 'morpheuswire|adminconsole|AdminConsole|Morpheuswire' -- ':!docs/archive/'` returns **zero** results. Historical typo variants are tracked separately against the §C.3 keep-list.
 - [ ] Stale-guidance comment grep is near zero (only clearly marked historical notes remain)
 - [ ] `pytest -q` → 288+ passed, 0 failed
 - [ ] Smoke harness produces valid mp4 (check `tests/projects/*/video/clips/f_*.mp4`)
@@ -319,7 +319,7 @@ git commit -m "chore: remove retired <name> (Phase 8 cleanup)"
 1. `feat(cleanup): audit legacy references (Phase A)`
 2. `chore(cleanup): finish Phase 5/7 tails (Phase B)`
 3. `feat(naming): introduce/lock MORPHEUSWIRE_* as sole env prefix (C.1)`
-4. `feat(naming): rename team_console → adminconsole (Admin Console) (C.2)`
+4. `feat(naming): rename adminconsole → adminconsole (Admin Console) (C.2)`
 5. `chore(naming): clear historical product-name typos`
 6. `chore(cleanup): delete retired prompts & shims (Phase D)`
 7. `docs(cleanup): refresh architecture snapshot + agent docs (Phase E)`

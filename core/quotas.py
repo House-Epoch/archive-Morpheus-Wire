@@ -9,7 +9,7 @@ callers can use to:
 - emit a quota warning alert when utilisation crosses the team's alert
   threshold (soft signal — lets the UI surface a banner);
 - bypass all of the above when the team is on an unlimited plan
-  (enterprise tier or a manual override in screenwire_usage_quotas).
+  (enterprise tier or a manual override in morpheuswire_usage_quotas).
 
 The guard uses the service-role Supabase client, so RLS is not in the
 way. Callers MUST have already authenticated the user via the normal
@@ -41,9 +41,9 @@ from core.alerts import dispatch_alert
 logger = logging.getLogger("core.quotas")
 
 
-TEAMS_TABLE = "screenwire_teams"
-PROJECTS_TABLE = "screenwire_projects"
-TEAM_MEMBERS_TABLE = "screenwire_team_members"
+TEAMS_TABLE = "morpheuswire_teams"
+PROJECTS_TABLE = "morpheuswire_projects"
+TEAM_MEMBERS_TABLE = "morpheuswire_team_members"
 
 
 @dataclass(slots=True)
@@ -142,7 +142,7 @@ async def check_team_quota(
         # defaults row directly.
         try:
             rows = await persistence.select_rows(
-                "screenwire_tier_defaults",
+                "morpheuswire_tier_defaults",
                 filters={"tier": "eq.free"},
                 columns="jobs_limit_monthly,tokens_limit_monthly,cost_limit_monthly_usd,alert_threshold_percent,feature_flags",
             )
@@ -167,14 +167,14 @@ async def check_team_quota(
         )
 
     try:
-        quota_rows = await persistence.rpc("resolve_screenwire_team_quota", payload={"target_team_id": team_id})
+        quota_rows = await persistence.rpc("resolve_morpheuswire_team_quota", payload={"target_team_id": team_id})
     except Exception as exc:
         logger.warning("resolve_team_quota_failed team=%s err=%s", team_id, exc)
         quota_rows = []
     quota = quota_rows[0] if isinstance(quota_rows, list) and quota_rows else (quota_rows or {})
 
     try:
-        usage_rows = await persistence.rpc("screenwire_team_usage_mtd", payload={"target_team_id": team_id})
+        usage_rows = await persistence.rpc("morpheuswire_team_usage_mtd", payload={"target_team_id": team_id})
     except Exception as exc:
         logger.warning("resolve_team_usage_mtd_failed team=%s err=%s", team_id, exc)
         usage_rows = []

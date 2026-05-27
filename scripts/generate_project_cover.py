@@ -21,7 +21,7 @@ from pipeline.project_cover import (
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Generate a project cover image for an existing ScreenWire project.")
+    parser = argparse.ArgumentParser(description="Generate a project cover image for an existing MorpheusWire project.")
     parser.add_argument(
         "--project",
         required=True,

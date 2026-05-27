@@ -2,7 +2,7 @@ import asyncio
 
 from persistence.assets import (
     ASSET_SCAFFOLD_KINDS,
-    SCREENWIRE_PROJECT_ASSETS_TABLE,
+    MORPHEUSWIRE_PROJECT_ASSETS_TABLE,
     Assets,
     guess_asset_kind,
     should_persist_rel_path,
@@ -48,7 +48,7 @@ def test_runtime_persistence_inherits_assets_domain():
     table, filters, columns = captured[0]
     assert isinstance(client, Assets)
     assert rows == [{"logical_path": "graph/narrative_graph.json"}]
-    assert table == SCREENWIRE_PROJECT_ASSETS_TABLE
+    assert table == MORPHEUSWIRE_PROJECT_ASSETS_TABLE
     assert columns == "*"
     assert filters["project_id"] == "eq.project_1"
     assert filters["asset_kind"] == "in.(graph_artifact)"

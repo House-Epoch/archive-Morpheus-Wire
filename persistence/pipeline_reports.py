@@ -4,7 +4,7 @@ from typing import Any
 
 from persistence.pipeline_events import PipelineEvents
 
-SCREENWIRE_PIPELINE_REPORTS_TABLE = "screenwire_pipeline_reports"
+MORPHEUSWIRE_PIPELINE_REPORTS_TABLE = "morpheuswire_pipeline_reports"
 
 
 class PipelineReports(PipelineEvents):
@@ -29,7 +29,7 @@ class PipelineReports(PipelineEvents):
             row["phase_completed"] = phase_completed
         try:
             rows = await self.upsert_rows(
-                SCREENWIRE_PIPELINE_REPORTS_TABLE,
+                MORPHEUSWIRE_PIPELINE_REPORTS_TABLE,
                 row,
                 on_conflict="project_id,job_key",
             )
@@ -38,4 +38,4 @@ class PipelineReports(PipelineEvents):
             return None
 
 
-__all__ = ["PipelineReports", "SCREENWIRE_PIPELINE_REPORTS_TABLE"]
+__all__ = ["PipelineReports", "MORPHEUSWIRE_PIPELINE_REPORTS_TABLE"]

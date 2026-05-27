@@ -31,7 +31,7 @@ ORCHESTRATOR_PATH = Path(__file__).resolve()
 _repo_root_str = str(REPO_ROOT)
 if _repo_root_str not in sys.path:
     sys.path.insert(0, _repo_root_str)
-# The legacy SCREENWIRE_* env-var compat layer (core/env_compat.py) was
+# The legacy MORPHEUSWIRE_* env-var compat layer (core/env_compat.py) was
 # retired in C.1 step 5 of docs/CLEANUP_PLAN.md. All readers now reference
 # the canonical MORPHEUSWIRE_* names directly; the Railway dev env was
 # scrubbed of legacy keys in C.1 step 4.
@@ -349,7 +349,7 @@ from pipeline.runtime.timer import Timer
 #
 # Implementation moved to pipeline/runtime/server.py per B.2 slice 5 of
 # docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md. Env-derived configuration
-# (SW_SERVER_URL, SCREENWIRE_SKIP_SERVER_BOOT, etc.) is resolved inside
+# (SW_SERVER_URL, MORPHEUSWIRE_SKIP_SERVER_BOOT, etc.) is resolved inside
 # the new module; the few runtime values that depend on --project
 # (LOGS_DIR, PROJECT_DIR, PIPELINE_RUN_ID) are passed as kwargs from
 # main() at the start_server / wait_for_server callsites below.
@@ -911,7 +911,7 @@ def main() -> None:
     )
 
     # Admin Console attribution — set the ContextVar from the env vars the
-    # worker planted on this subprocess (SCREENWIRE_CURRENT_*). xAI calls
+    # worker planted on this subprocess (MORPHEUSWIRE_CURRENT_*). xAI calls
     # made from this main thread will read project/user/team from here;
     # ThreadPoolExecutor workers (Phase 3/4 fan-outs) don't inherit the
     # ContextVar and instead rely on the same env vars via the fallback

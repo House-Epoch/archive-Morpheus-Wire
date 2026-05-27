@@ -276,7 +276,7 @@ def _sub_progress(phase_number: int, done: int, expected: int) -> dict[str, Any]
 
 def _pipeline_job_stalled_seconds(status_hint: dict[str, Any]) -> int | None:
     """Return the age in seconds of the `updated_at` field on a
-    `screenwire_pipeline_jobs` row, or None when it can't be parsed.
+    `morpheuswire_pipeline_jobs` row, or None when it can't be parsed.
 
     Used by `_active_phase_detail` to decide whether a running job has
     gone silent for so long that the workspace should render a
@@ -318,7 +318,7 @@ def _active_phase_detail(
     When `pipeline_job_status` is provided (expected shape:
     ``{"status": str, "updated_at": str, "message": str,
     "payload": {"failure_cause": str | None, "circuit_breaker": {...}}}``)
-    the function honours `screenwire_pipeline_jobs.status` per Pillar 2.4B
+    the function honours `morpheuswire_pipeline_jobs.status` per Pillar 2.4B
     of `docs/operational_symmetry_and_observability_plan.md` and Fix 1 of
     `docs/inspections/graph_state_persistence_2026-04-23.md`:
 
@@ -408,7 +408,7 @@ def _compute_active_phase_detail(
     2026-04-23) can wrap this pure on-disk pass without churning the
     existing per-phase early-return ladder. Behaviour must match the
     pre-Fix-1 implementation byte-for-byte when the workspace is not
-    consulting `screenwire_pipeline_jobs`.
+    consulting `morpheuswire_pipeline_jobs`.
     """
     graph_data = graph if graph is not None else _graph_data(project_dir)
 
@@ -614,7 +614,7 @@ def pipeline_runtime_progress(
         `message`.
 
     `pipeline_job_status` is the optional
-    `screenwire_pipeline_jobs` row (or an equivalent dict shape) that
+    `morpheuswire_pipeline_jobs` row (or an equivalent dict shape) that
     matches the active phase. When supplied, `_active_phase_detail`
     will surface failure / stalled sentinels via `subProgress.kind`
     per graph_state_persistence 2026-04-23 Fix 1 (Pillar 2.4B). The
@@ -688,7 +688,7 @@ def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[
     # set). In production, the web pod's scaffold rehydrate can pull a
     # stale `_fs/project_manifest.json` — e.g. the stub written right
     # after create_project, before the worker managed to flush an updated
-    # copy — while the DB graph snapshot and `screenwire_project_assets`
+    # copy — while the DB graph snapshot and `morpheuswire_project_assets`
     # rows already prove every phase has landed. In that window,
     # strictly requiring `manifest.phase_N.status == 'complete'` caused
     # `_next_pipeline_target` to return ("preproduction_build", 3) on

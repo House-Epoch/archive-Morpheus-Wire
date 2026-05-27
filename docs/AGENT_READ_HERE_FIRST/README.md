@@ -58,7 +58,7 @@ from the core pipeline. Cover art belongs to Phase 4 reference-pack generation.
 
 ## Admin Console Reporting
 
-Admin Console cost reporting treats `screenwire_token_usage` as the
+Admin Console cost reporting treats `morpheuswire_token_usage` as the
 authoritative LLM/API/media-generation cost source. Project-level mechanical
 reporting joins those rows with local onboarding/source-file size, pipeline
 events, usage jobs, and infra sessions through `web/admin_console_mechanics.py`.

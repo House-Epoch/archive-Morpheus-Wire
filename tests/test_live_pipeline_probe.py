@@ -132,7 +132,7 @@ def test_graph_analysis_flags_state_media_and_reference_failures(tmp_path: Path)
 
 def test_summarize_costs_counts_media_generations() -> None:
     rows = {
-        "screenwire_token_usage": [
+        "morpheuswire_token_usage": [
             {
                 "provider": "xai",
                 "request_kind": "chat",
@@ -154,7 +154,7 @@ def test_summarize_costs_counts_media_generations() -> None:
                 "metadata": {"media_generation": True, "generation_kind": "video"},
             },
         ],
-        "screenwire_usage_jobs": [{"id": "job_1"}],
+        "morpheuswire_usage_jobs": [{"id": "job_1"}],
     }
 
     summary = summarize_costs(rows)
@@ -168,7 +168,7 @@ def test_summarize_costs_counts_media_generations() -> None:
 
 def test_summarize_assets_counts_storage_frame_images() -> None:
     rows = {
-        "screenwire_project_assets": [
+        "morpheuswire_project_assets": [
             {
                 "logical_path": "frames/composed/f_001_gen.png",
                 "asset_kind": "frame_image",

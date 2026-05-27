@@ -18,7 +18,7 @@ Route overview:
 - GET  /api/team/{team_id}/export.csv           — CSV export (tier-gated)
 
 All reads go through Supabase PostgREST using the authenticated user's JWT,
-so Row-Level Security on the screenwire_* tables enforces scoping. The
+so Row-Level Security on the morpheuswire_* tables enforces scoping. The
 gateway never trusts path params directly — RLS is the authoritative gate.
 """
 
@@ -107,7 +107,7 @@ async def list_teams(request: Request) -> JSONResponse:
         is_admin = ROLE_PRIORITY.get(role, 0) >= ROLE_PRIORITY.get("promoter", 6)
     if not is_admin:
         params["owner_user_id"] = f"eq.{viewer['user_id']}"
-    rows = await _pgrest_service_get("screenwire_teams", params=params)
+    rows = await _pgrest_service_get("morpheuswire_teams", params=params)
     if viewer.get("role") == "promoter":
         rows = [{**row, "billing_email": None} for row in rows]
     return JSONResponse({"teams": rows})
@@ -118,10 +118,10 @@ async def create_team(request: Request) -> JSONResponse:
     """Create a team for the current viewer.
 
     Uses the service-role client (not the viewer's JWT) because:
-      - inserts on screenwire_teams are gated to service_role by the RLS
+      - inserts on morpheuswire_teams are gated to service_role by the RLS
         policies added in 20260421220000_admin_console_usage.sql;
       - we need to atomically insert the ownership membership row so the
-        creator immediately passes `is_screenwire_team_member` on the next
+        creator immediately passes `is_morpheuswire_team_member` on the next
         request.
     """
     viewer = await _require_admin_viewer(request)
@@ -186,21 +186,21 @@ async def team_overview(team_id: str, request: Request) -> JSONResponse:
     team = await _ensure_team_member(team_id, viewer["token"])
 
     mtd_rows = await _pgrest_rpc(
-        "screenwire_team_usage_mtd",
+        "morpheuswire_team_usage_mtd",
         token=viewer["token"],
         payload={"target_team_id": team_id},
     )
     mtd = mtd_rows[0] if isinstance(mtd_rows, list) and mtd_rows else (mtd_rows or {})
 
     quota_rows = await _pgrest_rpc(
-        "resolve_screenwire_team_quota",
+        "resolve_morpheuswire_team_quota",
         token=viewer["token"],
         payload={"target_team_id": team_id},
     )
     quota = quota_rows[0] if isinstance(quota_rows, list) and quota_rows else (quota_rows or {})
 
     open_alerts = await _pgrest_get(
-        "screenwire_usage_alerts",
+        "morpheuswire_usage_alerts",
         token=viewer["token"],
         params={
             "team_id": f"eq.{team_id}",
@@ -279,7 +279,7 @@ async def team_jobs(
         params["project_id"] = f"eq.{project_id}"
     if job_type:
         params["job_type"] = f"eq.{job_type}"
-    rows = await _pgrest_get("screenwire_usage_jobs", token=viewer["token"], params=params)
+    rows = await _pgrest_get("morpheuswire_usage_jobs", token=viewer["token"], params=params)
     return JSONResponse({"jobs": rows, "limit": limit, "offset": offset})
 
 
@@ -304,7 +304,7 @@ async def team_tokens(
         "order": "created_at.desc",
         "limit": "5000",
     }
-    rows = await _pgrest_get("screenwire_token_usage", token=viewer["token"], params=params)
+    rows = await _pgrest_get("morpheuswire_token_usage", token=viewer["token"], params=params)
 
     breakdown: dict[tuple[str, str], dict[str, Any]] = {}
     for row in rows:
@@ -367,7 +367,7 @@ async def team_trends(
 
     since = (datetime.now(timezone.utc) - timedelta(days=days)).date().isoformat()
     rows = await _pgrest_get(
-        "screenwire_project_usage_daily",
+        "morpheuswire_project_usage_daily",
         token=viewer["token"],
         params={
             "team_id": f"eq.{team_id}",
@@ -437,7 +437,7 @@ async def team_quota(team_id: str, request: Request) -> JSONResponse:
     viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
     rows = await _pgrest_rpc(
-        "resolve_screenwire_team_quota",
+        "resolve_morpheuswire_team_quota",
         token=viewer["token"],
         payload={"target_team_id": team_id},
     )
@@ -462,7 +462,7 @@ async def team_alerts(
     }
     if not include_acknowledged:
         params["acknowledged_at"] = "is.null"
-    rows = await _pgrest_get("screenwire_usage_alerts", token=viewer["token"], params=params)
+    rows = await _pgrest_get("morpheuswire_usage_alerts", token=viewer["token"], params=params)
     return JSONResponse({"alerts": rows})
 
 
@@ -482,7 +482,7 @@ async def ack_alert(team_id: str, alert_id: str, request: Request) -> JSONRespon
     }
     async with httpx.AsyncClient(timeout=10.0) as client:
         response = await client.patch(
-            f"{url_base}/rest/v1/screenwire_usage_alerts",
+            f"{url_base}/rest/v1/morpheuswire_usage_alerts",
             params={"id": f"eq.{alert_id}", "team_id": f"eq.{team_id}"},
             headers=headers,
             json=payload,
@@ -500,7 +500,7 @@ async def team_pricing(team_id: str, request: Request) -> JSONResponse:
     viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
     rows = await _pgrest_get(
-        "screenwire_model_pricing",
+        "morpheuswire_model_pricing",
         token=viewer["token"],
         params={
             "select": "provider,model,input_per_1m_usd,output_per_1m_usd,reasoning_per_1m_usd,cached_input_per_1m_usd,per_call_usd,unit,notes,effective_at",
@@ -527,7 +527,7 @@ async def team_export_csv(
 
     # Tier gate: only Team + Enterprise can export.
     quota_rows = await _pgrest_rpc(
-        "resolve_screenwire_team_quota",
+        "resolve_morpheuswire_team_quota",
         token=viewer["token"],
         payload={"target_team_id": team_id},
     )
@@ -538,7 +538,7 @@ async def team_export_csv(
 
     since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
     jobs = await _pgrest_get(
-        "screenwire_usage_jobs",
+        "morpheuswire_usage_jobs",
         token=viewer["token"],
         params={
             "team_id": f"eq.{team_id}",
@@ -602,7 +602,7 @@ async def team_pipeline_reports(
     # than 4xx-ing the whole Reports tab.
     try:
         reports = await _pgrest_get(
-            "screenwire_pipeline_reports",
+            "morpheuswire_pipeline_reports",
             token=viewer["token"],
             params={
                 "select": "id,project_id,job_key,phase_completed,report_path,report_kind,findings_summary,created_at",
@@ -615,7 +615,7 @@ async def team_pipeline_reports(
         logger.warning("team_pipeline_reports_list_failed: %s", exc)
         reports = []
 
-    # Enrich with project titles from screenwire_projects (also RLS-gated).
+    # Enrich with project titles from morpheuswire_projects (also RLS-gated).
     # The schema uses `name` as the human-readable title (no `title`
     # column). Querying for `title` returns PostgREST 42703 → 400 to the
     # client. Wrap the lookup in try/except so a schema drift on the
@@ -627,7 +627,7 @@ async def team_pipeline_reports(
         try:
             id_filter = "in.(" + ",".join(project_ids) + ")"
             projects = await _pgrest_get(
-                "screenwire_projects",
+                "morpheuswire_projects",
                 token=viewer["token"],
                 params={
                     "id": id_filter,
@@ -679,11 +679,11 @@ async def team_operations_snapshot(
         return JSONResponse({"snapshot": payload, "cached": True})
 
     # 1. Projects visible to the viewer (RLS-scoped), then filter to this team.
-    # We do NOT filter by team_id in PostgREST because screenwire_projects RLS
+    # We do NOT filter by team_id in PostgREST because morpheuswire_projects RLS
     # only checks project membership, not team membership. A user can be a team
     # member without being a direct project member.
     projects = await _pgrest_get(
-        "screenwire_projects",
+        "morpheuswire_projects",
         token=viewer["token"],
         params={
             "select": "id,name,status,created_at,updated_at,team_id",
@@ -708,7 +708,7 @@ async def team_operations_snapshot(
             job_params["updated_at"] = f"gt.{since}"
         try:
             recent_jobs = await _pgrest_get(
-                "screenwire_pipeline_jobs",
+                "morpheuswire_pipeline_jobs",
                 token=viewer["token"],
                 params=job_params,
             )
@@ -731,7 +731,7 @@ async def team_operations_snapshot(
             event_params["created_at"] = f"gt.{since}"
         try:
             recent_events = await _pgrest_get(
-                "screenwire_pipeline_events",
+                "morpheuswire_pipeline_events",
                 token=viewer["token"],
                 params=event_params,
             )
@@ -837,7 +837,7 @@ async def download_pipeline_report(
     await _ensure_team_member(team_id, viewer["token"])
 
     rows = await _pgrest_get(
-        "screenwire_pipeline_reports",
+        "morpheuswire_pipeline_reports",
         token=viewer["token"],
         params={
             "id": f"eq.{report_id}",
@@ -1194,7 +1194,7 @@ async def team_error_report(
     # Fetch all events in the window for this team's projects.
     # First, get team projects via service role.
     projects = await _pgrest_service_get(
-        "screenwire_projects",
+        "morpheuswire_projects",
         params={
             "team_id": f"eq.{team_id}",
             "select": "id",
@@ -1210,7 +1210,7 @@ async def team_error_report(
         # Fetch all events (for total count / error rate)
         try:
             all_events = await _pgrest_service_get(
-                "screenwire_pipeline_events",
+                "morpheuswire_pipeline_events",
                 params={
                     "project_id": id_filter,
                     "created_at": f"gte.{since}",
@@ -1238,7 +1238,7 @@ async def team_error_report(
             error_params["resolved_at"] = "is.null"
         try:
             error_events = await _pgrest_service_get(
-                "screenwire_pipeline_events",
+                "morpheuswire_pipeline_events",
                 params=error_params,
             )
         except HTTPException:
@@ -1356,7 +1356,7 @@ async def _ensure_event_in_team(event_id: str, team_id: str) -> dict[str, Any]:
     team-owned project_ids; this is the equivalent guard for writes.
     """
     rows = await _pgrest_service_get(
-        "screenwire_pipeline_events",
+        "morpheuswire_pipeline_events",
         params={
             "id": f"eq.{event_id}",
             "select": "id,project_id,resolved_at,resolved_by,resolution_note",
@@ -1370,7 +1370,7 @@ async def _ensure_event_in_team(event_id: str, team_id: str) -> dict[str, Any]:
     if not project_id:
         raise HTTPException(status_code=404, detail="event_project_missing")
     project_rows = await _pgrest_service_get(
-        "screenwire_projects",
+        "morpheuswire_projects",
         params={
             "id": f"eq.{project_id}",
             "team_id": f"eq.{team_id}",
@@ -1413,7 +1413,7 @@ async def resolve_pipeline_event(
     }
     rows = await _pgrest_write(
         "PATCH",
-        "screenwire_pipeline_events",
+        "morpheuswire_pipeline_events",
         body=patch_payload,
         params={"id": f"eq.{event_id}"},
     )
@@ -1438,7 +1438,7 @@ async def reopen_pipeline_event(
 
     rows = await _pgrest_write(
         "PATCH",
-        "screenwire_pipeline_events",
+        "morpheuswire_pipeline_events",
         body={"resolved_at": None, "resolved_by": None, "resolution_note": None},
         params={"id": f"eq.{event_id}"},
     )
@@ -1472,7 +1472,7 @@ async def annotate_pipeline_event(
 
     rows = await _pgrest_write(
         "PATCH",
-        "screenwire_pipeline_events",
+        "morpheuswire_pipeline_events",
         body={"resolution_note": note},
         params={"id": f"eq.{event_id}"},
     )
@@ -1510,7 +1510,7 @@ async def generate_diagnostic_link(
     expires_days = max(1, min(30, expires_days))
 
     source_rows = await _pgrest_service_get(
-        "screenwire_pipeline_events",
+        "morpheuswire_pipeline_events",
         params={
             "id": f"eq.{event_id}",
             "select": "id,project_id,event,level,phase,message,error_type",
@@ -1525,7 +1525,7 @@ async def generate_diagnostic_link(
     # Gather this team's projects, then the recent error events across them so we
     # can collapse every occurrence sharing the signature into one report.
     projects = await _pgrest_service_get(
-        "screenwire_projects",
+        "morpheuswire_projects",
         params={"team_id": f"eq.{team_id}", "select": "id"},
     )
     project_ids = [p["id"] for p in projects if p.get("id")]
@@ -1535,7 +1535,7 @@ async def generate_diagnostic_link(
         since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
         try:
             candidates = await _pgrest_service_get(
-                "screenwire_pipeline_events",
+                "morpheuswire_pipeline_events",
                 params={
                     "project_id": "in.(" + ",".join(project_ids) + ")",
                     "created_at": f"gte.{since}",
@@ -1659,7 +1659,7 @@ async def list_expense_reports(
         params["team_id"] = f"eq.{team_id}"
 
     try:
-        rows = await _pgrest_service_get("screenwire_expense_reports", params=params)
+        rows = await _pgrest_service_get("morpheuswire_expense_reports", params=params)
     except HTTPException:
         rows = []
 
@@ -1683,7 +1683,7 @@ async def download_expense_report(
         await _ensure_team_member(team_id, viewer["token"])
 
     rows = await _pgrest_service_get(
-        "screenwire_expense_reports",
+        "morpheuswire_expense_reports",
         params={
             "select": "id,team_id,pdf_storage_path",
             "id": f"eq.{report_id}",
@@ -1814,7 +1814,7 @@ async def log_explorer(
 ) -> JSONResponse:
     """Structured log explorer with full-text search and multi-axis filters.
 
-    Admin-only — surfaces the full screenwire_pipeline_events table with
+    Admin-only — surfaces the full morpheuswire_pipeline_events table with
     pagination, level/event/project filtering, and free-text search across
     message and error_type fields.
     """
@@ -1824,7 +1824,7 @@ async def log_explorer(
     since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
 
     projects = await _pgrest_service_get(
-        "screenwire_pipeline_events",
+        "morpheuswire_pipeline_events",
         params={
             "select": "id",
             "created_at": f"gte.{since}",
@@ -1862,7 +1862,7 @@ async def log_explorer(
 
     try:
         rows = await _pgrest_service_get(
-            "screenwire_pipeline_events",
+            "morpheuswire_pipeline_events",
             params=params,
         )
     except HTTPException:
@@ -1884,7 +1884,7 @@ async def log_explorer(
     }
     try:
         facet_rows = await _pgrest_service_get(
-            "screenwire_pipeline_events",
+            "morpheuswire_pipeline_events",
             params=facet_params,
         )
     except HTTPException:
@@ -1971,7 +1971,7 @@ async def health_score_endpoint(
     # 4. Active alerts
     try:
         alerts = await _pgrest_service_get(
-            "screenwire_usage_alerts",
+            "morpheuswire_usage_alerts",
             params={
                 "team_id": f"eq.{team_id}",
                 "acknowledged_at": "is.null",
@@ -2047,14 +2047,14 @@ async def anomaly_detection_endpoint(
     historical_daily_costs: list[float] = []
     try:
         projects = await _pgrest_service_get(
-            "screenwire_projects",
+            "morpheuswire_projects",
             params={"team_id": f"eq.{team_id}", "select": "id"},
         )
         project_ids = [p["id"] for p in projects if p.get("id")]
         if project_ids:
             since_7d = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
             usage_rows = await _pgrest_service_get(
-                "screenwire_usage_jobs",
+                "morpheuswire_usage_jobs",
                 params={
                     "team_id": f"eq.{team_id}",
                     "created_at": f"gte.{since_7d}",
@@ -2080,7 +2080,7 @@ async def anomaly_detection_endpoint(
     try:
         since_1h = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
         error_rows = await _pgrest_service_get(
-            "screenwire_pipeline_events",
+            "morpheuswire_pipeline_events",
             params={
                 "created_at": f"gte.{since_1h}",
                 "level": "in.(error,critical)",
@@ -2192,7 +2192,7 @@ async def cost_recommendations_endpoint(
     try:
         since_30d = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
         usage_rows = await _pgrest_service_get(
-            "screenwire_usage_jobs",
+            "morpheuswire_usage_jobs",
             params={
                 "team_id": f"eq.{team_id}",
                 "created_at": f"gte.{since_30d}",
@@ -2258,7 +2258,7 @@ async def cost_recommendations_endpoint(
     # Infra cost analysis
     try:
         infra_rows = await _pgrest_service_get(
-            "screenwire_infra_costs",
+            "morpheuswire_infra_costs",
             params={
                 "select": "service_kind,duration_ms,compute_cost_usd,ended_at,started_at",
                 "order": "created_at.desc",
@@ -2340,7 +2340,7 @@ async def diagnostics_endpoint(
     try:
         since_1h = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
         errors = await _pgrest_service_get(
-            "screenwire_pipeline_events",
+            "morpheuswire_pipeline_events",
             params={
                 "created_at": f"gte.{since_1h}",
                 "level": "in.(error,critical)",
@@ -2380,7 +2380,7 @@ async def diagnostics_endpoint(
     # Active alerts
     try:
         alerts = await _pgrest_service_get(
-            "screenwire_usage_alerts",
+            "morpheuswire_usage_alerts",
             params={
                 "team_id": f"eq.{team_id}",
                 "acknowledged_at": "is.null",
@@ -2417,7 +2417,7 @@ async def list_client_errors(
 
     try:
         rows = await _pgrest_service_get(
-            "screenwire_client_errors",
+            "morpheuswire_client_errors",
             params={
                 "created_at": f"gte.{since}",
                 "select": (
@@ -2485,7 +2485,7 @@ async def operations_log(
 
     # Resolve team projects for scope
     team_projects = await _pgrest_service_get(
-        "screenwire_projects",
+        "morpheuswire_projects",
         params={"team_id": f"eq.{team_id}", "select": "id"},
     )
     team_project_ids = {p["id"] for p in team_projects if p.get("id")}
@@ -2517,7 +2517,7 @@ async def operations_log(
             job_params["or"] = f"(job_key.ilike.*{safe}*,message.ilike.*{safe}*)"
 
         try:
-            job_rows = await _pgrest_service_get("screenwire_pipeline_jobs", params=job_params)
+            job_rows = await _pgrest_service_get("morpheuswire_pipeline_jobs", params=job_params)
         except HTTPException:
             job_rows = []
 
@@ -2565,7 +2565,7 @@ async def operations_log(
             evt_params["or"] = f"(message.ilike.*{safe}*,error_type.ilike.*{safe}*,event.ilike.*{safe}*)"
 
         try:
-            evt_rows = await _pgrest_service_get("screenwire_pipeline_events", params=evt_params)
+            evt_rows = await _pgrest_service_get("morpheuswire_pipeline_events", params=evt_params)
         except HTTPException:
             evt_rows = []
 
@@ -2726,7 +2726,7 @@ async def agent_query(
 
     # Resolve team projects
     team_projects = await _pgrest_service_get(
-        "screenwire_projects",
+        "morpheuswire_projects",
         params={"team_id": f"eq.{team_id}", "select": "id,name"},
     )
     team_project_ids = {p["id"] for p in team_projects if p.get("id")}
@@ -2752,7 +2752,7 @@ async def agent_query(
             job_params["or"] = f"(job_key.ilike.*{safe}*,message.ilike.*{safe}*)"
 
         try:
-            rows = await _pgrest_service_get("screenwire_pipeline_jobs", params=job_params)
+            rows = await _pgrest_service_get("morpheuswire_pipeline_jobs", params=job_params)
         except HTTPException:
             rows = []
 
@@ -2791,7 +2791,7 @@ async def agent_query(
             evt_params["or"] = f"(message.ilike.*{safe}*,error_type.ilike.*{safe}*,event.ilike.*{safe}*)"
 
         try:
-            rows = await _pgrest_service_get("screenwire_pipeline_events", params=evt_params)
+            rows = await _pgrest_service_get("morpheuswire_pipeline_events", params=evt_params)
         except HTTPException:
             rows = []
 
@@ -2854,7 +2854,7 @@ async def agent_query(
             prj_params["or"] = f"(name.ilike.*{safe}*,id.ilike.*{safe}*)"
 
         try:
-            rows = await _pgrest_service_get("screenwire_projects", params=prj_params)
+            rows = await _pgrest_service_get("morpheuswire_projects", params=prj_params)
         except HTTPException:
             rows = []
 
@@ -2917,7 +2917,7 @@ async def agent_query(
             cost_params["or"] = f"(job_type.ilike.*{safe}*,handler.ilike.*{safe}*)"
 
         try:
-            rows = await _pgrest_service_get("screenwire_usage_jobs", params=cost_params)
+            rows = await _pgrest_service_get("morpheuswire_usage_jobs", params=cost_params)
         except HTTPException:
             rows = []
 
@@ -3001,7 +3001,7 @@ async def _cost_reporting_rows(
     if not project_rows:
         try:
             project_rows = await _pgrest_service_get(
-                "screenwire_projects",
+                "morpheuswire_projects",
                 params={
                     "team_id": f"eq.{team_id}",
                     "select": "id,name,owner_user_id,status,team_id,created_at,updated_at",
@@ -3024,7 +3024,7 @@ async def _cost_reporting_rows(
         "limit": "50000",
     }
     try:
-        token_rows = await _pgrest_service_get("screenwire_token_usage", params=token_params)
+        token_rows = await _pgrest_service_get("morpheuswire_token_usage", params=token_params)
     except HTTPException:
         token_rows = []
 
@@ -3037,7 +3037,7 @@ async def _cost_reporting_rows(
         "limit": "50000",
     }
     try:
-        job_rows = await _pgrest_service_get("screenwire_usage_jobs", params=job_params)
+        job_rows = await _pgrest_service_get("morpheuswire_usage_jobs", params=job_params)
     except HTTPException:
         job_rows = []
 
@@ -3049,7 +3049,7 @@ async def _cost_reporting_rows(
         "order": "day.desc",
     }
     try:
-        infra_daily_rows = await _pgrest_service_get("screenwire_infra_cost_daily", params=infra_daily_params)
+        infra_daily_rows = await _pgrest_service_get("morpheuswire_infra_cost_daily", params=infra_daily_params)
     except HTTPException:
         infra_daily_rows = []
 
@@ -3062,7 +3062,7 @@ async def _cost_reporting_rows(
         "limit": "50000",
     }
     try:
-        infra_rows = await _pgrest_service_get("screenwire_infra_costs", params=infra_session_params)
+        infra_rows = await _pgrest_service_get("morpheuswire_infra_costs", params=infra_session_params)
     except HTTPException:
         infra_rows = []
 
@@ -3075,7 +3075,7 @@ async def _cost_reporting_rows(
         "limit": "50000",
     }
     try:
-        event_rows = await _pgrest_service_get("screenwire_pipeline_events", params=event_params)
+        event_rows = await _pgrest_service_get("morpheuswire_pipeline_events", params=event_params)
     except HTTPException:
         event_rows = []
 
@@ -3404,7 +3404,7 @@ async def worker_fleet(team_id: str, request: Request) -> JSONResponse:
     # Queue summary
     try:
         job_rows = await _pgrest_service_get(
-            "screenwire_pipeline_jobs",
+            "morpheuswire_pipeline_jobs",
             params={
                 "select": "status,project_id,job_key,active_phase,progress,worker_name,updated_at",
                 "order": "updated_at.desc",
@@ -3457,7 +3457,7 @@ async def list_deployments(
 ) -> JSONResponse:
     """Deployment events: Railway deploys, service restarts, migrations.
 
-    Reads from a screenwire_deployments table if present; falls back to
+    Reads from a morpheuswire_deployments table if present; falls back to
     inference from worker_health_signals version changes.
     """
     viewer = await _require_admin_viewer(request)
@@ -3466,7 +3466,7 @@ async def list_deployments(
     # Try dedicated deployments table
     try:
         rows = await _pgrest_service_get(
-            "screenwire_deployments",
+            "morpheuswire_deployments",
             params={
                 "select": "id,service_name,version,commit_sha,deployed_by,status,metadata,created_at",
                 "order": "created_at.desc",

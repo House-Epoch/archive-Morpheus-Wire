@@ -386,7 +386,7 @@ def _fill_stage1_cast_frame_state_maps(
 # invalid response), we don't drop the contract — we synthesize a deterministic
 # stub from the marker + scene metadata so count parity holds at the
 # quality gate, and Phase 3 has something to graph against. This mirrors
-# the deprecated screenwire pipeline's success pattern: one list (markers)
+# the deprecated morpheuswire pipeline's success pattern: one list (markers)
 # is the source of truth, and structural fields are derived in Python.
 
 

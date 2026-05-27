@@ -32,19 +32,19 @@ from persistence.pipeline_jobs import (
     _pipeline_payload_revision,
     _preserve_pipeline_payload_metadata,
 )
-from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
-from persistence.pipeline_reports import PipelineReports, SCREENWIRE_PIPELINE_REPORTS_TABLE
+from persistence.pipeline_events import MORPHEUSWIRE_PIPELINE_EVENTS_TABLE
+from persistence.pipeline_reports import PipelineReports, MORPHEUSWIRE_PIPELINE_REPORTS_TABLE
 from persistence.projects import (
-    SCREENWIRE_PROJECTS_TABLE,
+    MORPHEUSWIRE_PROJECTS_TABLE,
     USER_PROJECTS_TABLE,
     USER_PROJECT_APPROVAL_COLUMNS,
-    is_screenwire_project_slug_conflict,
+    is_morpheuswire_project_slug_conflict,
     project_metadata_from_dir,
     stable_project_slug,
 )
 from persistence.teams import (
-    SCREENWIRE_TEAM_MEMBERS_TABLE,
-    SCREENWIRE_TEAMS_TABLE,
+    MORPHEUSWIRE_TEAM_MEMBERS_TABLE,
+    MORPHEUSWIRE_TEAMS_TABLE,
     TEAM_COLUMNS,
     TEAM_MEMBER_COLUMNS,
     TEAM_ROLES,
@@ -54,8 +54,8 @@ from persistence.teams import (
 )
 from persistence.assets import (
     ASSET_SCAFFOLD_KINDS,
-    SCREENWIRE_PROJECT_ASSETS_TABLE,
-    SCREENWIRE_PROJECT_EXPORTS_TABLE,
+    MORPHEUSWIRE_PROJECT_ASSETS_TABLE,
+    MORPHEUSWIRE_PROJECT_EXPORTS_TABLE,
     AssetCacheCorruption,
     Assets,
     _normalize_rel_path,
@@ -80,13 +80,13 @@ from persistence.alpha import (
 )
 from persistence.usage import (
     MODEL_PRICING_COLUMNS,
-    SCREENWIRE_MODEL_PRICING_TABLE,
-    SCREENWIRE_RESOLVE_TEAM_QUOTA_RPC,
-    SCREENWIRE_TEAM_USAGE_MTD_RPC,
-    SCREENWIRE_TOKEN_USAGE_TABLE,
-    SCREENWIRE_USAGE_ALERTS_TABLE,
-    SCREENWIRE_USAGE_JOBS_TABLE,
-    SCREENWIRE_USAGE_QUOTAS_TABLE,
+    MORPHEUSWIRE_MODEL_PRICING_TABLE,
+    MORPHEUSWIRE_RESOLVE_TEAM_QUOTA_RPC,
+    MORPHEUSWIRE_TEAM_USAGE_MTD_RPC,
+    MORPHEUSWIRE_TOKEN_USAGE_TABLE,
+    MORPHEUSWIRE_USAGE_ALERTS_TABLE,
+    MORPHEUSWIRE_USAGE_JOBS_TABLE,
+    MORPHEUSWIRE_USAGE_QUOTAS_TABLE,
     TOKEN_REQUEST_KINDS,
     TOKEN_USAGE_COLUMNS,
     USAGE_ALERT_COLUMNS,
@@ -104,10 +104,10 @@ from core.logging import configure_logging, log_event, log_exception
 LOGGER = configure_logging("morpheuswire-runtime")
 
 # Sentinel project_id for system-scoped events (boot failures, auth errors,
-# gateway-wide issues) so they remain queryable in screenwire_pipeline_events
+# gateway-wide issues) so they remain queryable in morpheuswire_pipeline_events
 # instead of being silently dropped by the sink drain.
 SYSTEM_SCOPE_PROJECT_ID = "__system__"
-SCREENWIRE_PROJECT_MEMBERSHIPS_TABLE = "screenwire_project_memberships"
+MORPHEUSWIRE_PROJECT_MEMBERSHIPS_TABLE = "morpheuswire_project_memberships"
 DEFAULT_GRAPH_SYNC_TTL_SECONDS = max(0, int(os.getenv("MORPHEUSWIRE_GRAPH_SYNC_TTL_SECONDS") or "5"))
 _GRAPH_SYNC_CACHE: dict[str, dict[str, Any]] = {}
 
@@ -194,7 +194,7 @@ async def _event_sink_drain(persistence: SupabasePersistence, queue: asyncio.Que
                 # System-scoped events (boot failures, auth errors, config
                 # problems, gateway-wide issues) carry no project_id. Persist
                 # them under a sentinel so they remain queryable from the
-                # `screenwire_pipeline_events` table — operators can filter
+                # `morpheuswire_pipeline_events` table — operators can filter
                 # via `WHERE project_id = '__system__'`. The previous behavior
                 # silently dropped them, leaving Railway stdout as the only
                 # surface (no SQL search, no Worker Overlay deep-link).

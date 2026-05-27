@@ -179,7 +179,7 @@ class WorldContext(BaseModel):
 
 class VisualDirection(BaseModel):
     """Project-level visual direction.
-    Sourced from ScreenWire scene_coordinator visual_analysis."""
+    Sourced from MorpheusWire scene_coordinator visual_analysis."""
 
     media_style: str = "live_clear"
     style_direction: list[str] = Field(default_factory=list, exclude=True)

@@ -40,7 +40,7 @@ def test_cancel_project_jobs_verifies_owner_and_patches_cancellable_rows() -> No
     assert calls["writes"] == [
         (
             "PATCH",
-            "screenwire_pipeline_jobs",
+            "morpheuswire_pipeline_jobs",
             {
                 "params": {
                     "project_id": "eq.project-a",

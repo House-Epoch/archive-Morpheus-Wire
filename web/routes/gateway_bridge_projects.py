@@ -554,7 +554,7 @@ async def cancel_and_drain_project_jobs(
     try:
         queued_rows = await deps.supabase_rest_write(
             "PATCH",
-            "screenwire_pipeline_jobs",
+            "morpheuswire_pipeline_jobs",
             params={
                 "project_id": f"eq.{project_id}",
                 "status": "eq.queued",
@@ -577,7 +577,7 @@ async def cancel_and_drain_project_jobs(
     try:
         running_rows = await deps.supabase_rest_write(
             "PATCH",
-            "screenwire_pipeline_jobs",
+            "morpheuswire_pipeline_jobs",
             params={
                 "project_id": f"eq.{project_id}",
                 "status": "eq.running",
@@ -607,7 +607,7 @@ async def cancel_and_drain_project_jobs(
     while time.monotonic() - start < timeout_seconds:
         try:
             running = await deps.supabase_rest_select(
-                "screenwire_pipeline_jobs",
+                "morpheuswire_pipeline_jobs",
                 params={
                     "project_id": f"eq.{project_id}",
                     "status": "eq.running",
@@ -728,14 +728,14 @@ async def cascade_delete_project_state(
                 result["storage_objects_cleared"][bucket] += deleted
 
     tables_to_clear = [
-        ("screenwire_pipeline_events", "project_id"),
-        ("screenwire_pipeline_jobs", "project_id"),
-        ("screenwire_project_graph_ops", "project_id"),
-        ("screenwire_project_graph_snapshots", "project_id"),
-        ("screenwire_project_exports", "project_id"),
-        ("screenwire_project_memberships", "project_id"),
-        ("screenwire_project_assets", "project_id"),
-        ("screenwire_projects", "id"),
+        ("morpheuswire_pipeline_events", "project_id"),
+        ("morpheuswire_pipeline_jobs", "project_id"),
+        ("morpheuswire_project_graph_ops", "project_id"),
+        ("morpheuswire_project_graph_snapshots", "project_id"),
+        ("morpheuswire_project_exports", "project_id"),
+        ("morpheuswire_project_memberships", "project_id"),
+        ("morpheuswire_project_assets", "project_id"),
+        ("morpheuswire_projects", "id"),
     ]
     for table, key_col in tables_to_clear:
         try:
@@ -815,14 +815,14 @@ async def bridge_cleanup_orphan_projects(
 
     orphan_ids: set[str] = set()
     for table, key_col in [
-        ("screenwire_projects", "id"),
-        ("screenwire_project_assets", "project_id"),
-        ("screenwire_project_graph_snapshots", "project_id"),
-        ("screenwire_project_graph_ops", "project_id"),
-        ("screenwire_pipeline_jobs", "project_id"),
-        ("screenwire_pipeline_events", "project_id"),
-        ("screenwire_project_exports", "project_id"),
-        ("screenwire_project_memberships", "project_id"),
+        ("morpheuswire_projects", "id"),
+        ("morpheuswire_project_assets", "project_id"),
+        ("morpheuswire_project_graph_snapshots", "project_id"),
+        ("morpheuswire_project_graph_ops", "project_id"),
+        ("morpheuswire_pipeline_jobs", "project_id"),
+        ("morpheuswire_pipeline_events", "project_id"),
+        ("morpheuswire_project_exports", "project_id"),
+        ("morpheuswire_project_memberships", "project_id"),
     ]:
         try:
             rows = await deps.supabase_rest_select(

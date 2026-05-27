@@ -193,7 +193,7 @@ def bind_correlation_id(
     # explicitly enabled AND a non-empty value was provided. The ``trusted``
     # kwarg is the server-internal escape hatch the worker uses when
     # re-binding from a job payload that was previously written to
-    # screenwire_pipeline_jobs by the gateway — that value is server-owned
+    # morpheuswire_pipeline_jobs by the gateway — that value is server-owned
     # by construction (it never crossed an untrusted boundary), so honoring
     # it here preserves the cross-service trace chain.
     if (TRUST_CLIENT_CORRELATION_ID or trusted) and raw:

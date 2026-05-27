@@ -488,7 +488,7 @@ export interface WorkerLastCompleted {
 //
 // graph_state_persistence 2026-04-23 Fix 1 — the same `subProgress`
 // slot now also carries terminal-state sentinels from the backend
-// (kind="failure" when `screenwire_pipeline_jobs.status` is `error`
+// (kind="failure" when `morpheuswire_pipeline_jobs.status` is `error`
 // and kind="stalled" when a running job hasn't posted an update in
 // >60 s). These two kinds omit `done`/`expected` and carry their own
 // shape — `WorkerActivity.tsx` narrows on `kind` before rendering.
