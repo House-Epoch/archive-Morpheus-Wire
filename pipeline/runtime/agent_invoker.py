@@ -51,7 +51,7 @@ AGENT_RUNNER_CMD = [sys.executable, "-m", "pipeline.agent.runner"]
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
 PHASE_TIMEOUT = None  # No timeout — agents run until complete
 
-_PIPELINE_LOGGER = logging.getLogger("run_pipeline")
+_PIPELINE_LOGGER = logging.getLogger("morpheuswire-pipeline")
 
 _active_project_dir: Path | None = None
 

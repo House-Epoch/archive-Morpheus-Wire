@@ -9,7 +9,7 @@ from typing import Any
 from persistence.pipeline_jobs import PipelineJobs
 from core.logging import configure_logging
 
-LOGGER = configure_logging("screenwire-runtime")
+LOGGER = configure_logging("morpheuswire-runtime")
 
 SCREENWIRE_PIPELINE_EVENTS_TABLE = "screenwire_pipeline_events"
 

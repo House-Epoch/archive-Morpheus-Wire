@@ -56,7 +56,7 @@ SKIP_SERVER_BOOT = str(os.getenv("MORPHEUSWIRE_SKIP_SERVER_BOOT") or "").strip()
 SERVER_START_TIMEOUT = 30  # seconds to wait for server to come up
 SERVER_POLL_INTERVAL = 1   # seconds between /health polls
 
-_PIPELINE_LOGGER = logging.getLogger("run_pipeline")
+_PIPELINE_LOGGER = logging.getLogger("morpheuswire-pipeline")
 
 _server_proc: subprocess.Popen | None = None
 _server_log_fh = None  # file handle kept open for server lifetime

@@ -104,7 +104,7 @@ from persistence.usage import (
 )
 from core.logging import configure_logging, log_event, log_exception
 
-LOGGER = configure_logging("screenwire-runtime")
+LOGGER = configure_logging("morpheuswire-runtime")
 
 # Sentinel project_id for system-scoped events (boot failures, auth errors,
 # gateway-wide issues) so they remain queryable in screenwire_pipeline_events

@@ -244,7 +244,7 @@ WORKER_BUILD_REVISION = (
     ).strip()[:12]
     or "dev"
 )
-LOGGER = configure_logging("screenwire-worker")
+LOGGER = configure_logging("morpheuswire-worker")
 _T = TypeVar("_T")
 _TRANSIENT_SUPABASE_STATUS_CODES = {500, 502, 503, 504, 520, 521, 522, 523, 524}
 _TRANSIENT_SUPABASE_STATUS_RE = re.compile(

@@ -343,7 +343,7 @@ def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict[str, Any]
             skills_dir=cfg.skills_dir,
             pipeline_run_id=cfg.pipeline_run_id,
             phase_timers=phase_timers,
-            pipeline_logger=logging.getLogger("run_pipeline"),
+            pipeline_logger=logging.getLogger("morpheuswire-pipeline"),
             timer_factory=Timer,
             stream_subprocess=_stream_subprocess,
             run_project_report=cfg.run_project_report_fn,

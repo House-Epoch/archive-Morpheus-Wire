@@ -31,7 +31,7 @@ from persistence.graph_snapshots import _lift_world_lock_pre_persist
 from persistence.usage import Usage
 from core.logging import configure_logging, log_event
 
-LOGGER = configure_logging("screenwire-runtime")
+LOGGER = configure_logging("morpheuswire-runtime")
 
 SCREENWIRE_PROJECT_ASSETS_TABLE = "screenwire_project_assets"
 SCREENWIRE_PROJECT_EXPORTS_TABLE = "screenwire_project_exports"

@@ -10,7 +10,7 @@ from typing import Any
 from persistence.client import SupabaseClient
 from core.logging import configure_logging, log_event
 
-LOGGER = configure_logging("screenwire-runtime")
+LOGGER = configure_logging("morpheuswire-runtime")
 
 SCREENWIRE_PROJECTS_TABLE = "screenwire_projects"
 USER_PROJECTS_TABLE = "user_projects"

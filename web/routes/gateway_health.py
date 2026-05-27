@@ -29,7 +29,7 @@ def version_payload(deps: GatewayHealthDependencies) -> dict[str, str]:
     return {
         "commit": deps.version_commit,
         "builtAt": deps.version_built_at,
-        "service": "screenwire-gateway",
+        "service": "morpheuswire-gateway",
         "apiVersion": deps.api_version,
     }
 
@@ -39,7 +39,7 @@ def health_base_payload(deps: GatewayHealthDependencies) -> dict[str, Any]:
     inline_worker_enabled = False
     running_project_count = deps.runtime_running_count()
     return {
-        "mode": "screenwire-web-gateway",
+        "mode": "morpheuswire-web-gateway",
         "serviceRole": service_role,
         "executionMode": "queue",
         "supabaseConfigured": bool(deps.supabase_url and deps.supabase_service_role_key),

@@ -115,7 +115,7 @@ APP_DIR = _APP_DIR_FOR_ENV
 # .env / .env.local are already loaded above — before `import media_mirror`
 # so that module-level env reads (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 # see the real values on local dev.
-LOGGER = configure_logging("screenwire-gateway")
+LOGGER = configure_logging("morpheuswire-gateway")
 
 USER_PROJECT_APPROVAL_COLUMNS = {
     "skeletonApprovedAt": "skeleton_approved_at",

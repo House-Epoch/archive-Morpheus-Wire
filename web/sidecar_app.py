@@ -216,7 +216,7 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
 # The legacy SCREENWIRE_* env-var compat layer was retired in C.1 step 5.
 # Downstream sidecar imports read canonical MORPHEUSWIRE_* names directly.
 
-LOGGER = configure_logging("screenwire-web")
+LOGGER = configure_logging("morpheuswire-web")
 
 # Pillar 1.3 — Cross-service tracing. The filter stamps every stdout record
 # with [cid=<uuid>] whenever a request/job has bound a correlation_id via
@@ -241,8 +241,8 @@ WEB_DIST_DIR = Path(os.getenv("MORPHEUSWIRE_WEB_DIST_DIR") or (APP_DIR / "apps" 
 #   1 = 7-round cap, 2 = 12-round cap, 3 = 22-round cap (current)
 CURRENT_REP_ROUND_CAP_VERSION = 3
 
-_request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("screenwire_request_id", default=None)
-_project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("screenwire_project_dir", default=SINGLE_PROJECT_DIR)
+_request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("morpheuswire_request_id", default=None)
+_project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("morpheuswire_project_dir", default=SINGLE_PROJECT_DIR)
 
 
 def _sanitize_project_id(project_id: str) -> str:

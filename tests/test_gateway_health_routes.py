@@ -41,11 +41,11 @@ def test_gateway_health_and_version_routes() -> None:
     assert version == {
         "commit": "abc123",
         "builtAt": "deploy-1",
-        "service": "screenwire-gateway",
+        "service": "morpheuswire-gateway",
         "apiVersion": "1",
     }
     assert health["ok"] is True
-    assert health["mode"] == "screenwire-web-gateway"
+    assert health["mode"] == "morpheuswire-web-gateway"
     assert health["running"] is True
     assert health["runningProjectCount"] == 2
     assert health["activeProjectId"] == "project-a"

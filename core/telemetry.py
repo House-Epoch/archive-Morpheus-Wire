@@ -13,8 +13,8 @@ from typing import Any
 RUN_ID_ENV = "SCREENWIRE_RUN_ID"
 PHASE_ENV = "SCREENWIRE_PHASE"
 
-_RUN_ID_CONTEXT: ContextVar[str] = ContextVar("screenwire_run_id", default="")
-_PHASE_CONTEXT: ContextVar[str] = ContextVar("screenwire_phase", default="")
+_RUN_ID_CONTEXT: ContextVar[str] = ContextVar("morpheuswire_run_id", default="")
+_PHASE_CONTEXT: ContextVar[str] = ContextVar("morpheuswire_phase", default="")
 
 
 def generate_run_id() -> str:

@@ -290,7 +290,7 @@ PHASE_NAMES = {
 # progress lines (log(), log_header(), etc.) stay as plain print() calls
 # because they are dev-only interactive output, not log aggregator targets.
 import logging as _logging
-_PIPELINE_LOGGER = _logging.getLogger("run_pipeline")
+_PIPELINE_LOGGER = _logging.getLogger("morpheuswire-pipeline")
 
 # Logging helpers + ANSI color constants + worker-stdout markers moved
 # to pipeline/runtime/log.py per B.2 slice 2 of docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md.
