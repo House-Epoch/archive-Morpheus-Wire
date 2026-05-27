@@ -337,6 +337,48 @@ def _parse_utc_datetime(value: Any) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
+def _queue_heartbeat_stats(
+    rows: list[dict[str, Any]],
+    *,
+    now: datetime,
+    slots_active: int,
+) -> dict[str, Any]:
+    queued_rows = [row for row in rows if str(row.get("status") or "").lower() == "queued"]
+    runnable_rows: list[dict[str, Any]] = []
+    backoff_count = 0
+    wait_seconds: list[float] = []
+    for row in queued_rows:
+        next_eligible = _parse_utc_datetime(row.get("next_eligible_at"))
+        if next_eligible is not None and next_eligible > now:
+            backoff_count += 1
+        else:
+            runnable_rows.append(row)
+        created_or_updated = _parse_utc_datetime(row.get("created_at")) or _parse_utc_datetime(row.get("updated_at"))
+        if created_or_updated is not None:
+            wait_seconds.append(max(0.0, (now - created_or_updated).total_seconds()))
+
+    slots_free = max(0, MAX_CONCURRENT_JOBS - max(0, int(slots_active or 0)))
+    runnable_depth = len(runnable_rows)
+    avg_wait = sum(wait_seconds) / len(wait_seconds) if wait_seconds else 0.0
+    # This is an intentionally rough queue-health gauge. It gives the Admin
+    # Console a directional ETA without treating DB polling as a scheduler.
+    eta_slots = max(0, runnable_depth - slots_free)
+    eta_seconds = (eta_slots / max(1, MAX_CONCURRENT_JOBS)) * max(POLL_INTERVAL_SECONDS, 1.0)
+    return {
+        "slots_active": max(0, int(slots_active or 0)),
+        "slots_free": slots_free,
+        "slots_backoff": backoff_count,
+        "queue_depth": len(queued_rows),
+        "avg_wait_seconds": round(avg_wait, 2),
+        "eta_seconds": round(eta_seconds, 2),
+        "heartbeat_metadata": {
+            "worker_origin": WORKER_ORIGIN,
+            "worker_revision": WORKER_BUILD_REVISION,
+            "runnable_queue_depth": runnable_depth,
+        },
+    }
+
+
 def _job_worker_origin(job: dict[str, Any]) -> str:
     payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
     origin = str(payload.get("worker_origin") or payload.get("workerOrigin") or "").strip()
@@ -598,6 +640,7 @@ from core.usage_tracking import (
     get_usage_tracker,
     install_usage_tracker,
 )
+from observability.api_call_logger import activate_full_pipeline_observability
 from web.workspace_api import pipeline_runtime_progress
 
 
@@ -2663,13 +2706,97 @@ async def _run_claimed_job_with_usage(
     # this job so the next claim starts fresh. team_id is left unset —
     # UsageTracker.record_token_usage resolves it from project_id via
     # _team_for_project at write time.
+    raw_payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    full_observability = await _job_full_observability_enabled(
+        persistence,
+        project_id=project_id,
+        payload=raw_payload,
+    )
     with activate_usage_context(
         project_id=project_id,
         user_id=(str(job.get("owner_user_id") or "").strip() or None),
         run_id=job_key,
         phase=f"phase_{target_phase}",
+    ), activate_full_pipeline_observability(
+        full_observability,
+        project_id=project_id,
+        job_key=job_key,
+        run_id=job_key,
+        user_id=(str(job.get("owner_user_id") or "").strip() or None),
     ):
-        await _run_claimed_job_body(job, persistence, project_id, job_key, target_phase)
+        await _run_claimed_job_body(
+            job,
+            persistence,
+            project_id,
+            job_key,
+            target_phase,
+            full_observability_enabled=full_observability,
+        )
+
+
+def _payload_requests_full_observability(payload: dict[str, Any]) -> bool:
+    truthy = {"1", "true", "yes", "on", "enabled"}
+    for key in (
+        "full_pipeline_observability",
+        "fullPipelineObservability",
+        "beta_observability_enabled",
+        "betaObservabilityEnabled",
+    ):
+        value = payload.get(key)
+        if value is True:
+            return True
+        if isinstance(value, str) and value.strip().lower() in truthy:
+            return True
+    return False
+
+
+def _beta_observability_row_active(row: dict[str, Any]) -> bool:
+    if not row.get("beta_observability_enabled"):
+        return False
+    expires_at = str(row.get("beta_observability_expires_at") or "").strip()
+    if not expires_at:
+        return True
+    try:
+        normalized = expires_at.replace("Z", "+00:00")
+        parsed = datetime.fromisoformat(normalized)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc) > datetime.now(timezone.utc)
+    except Exception:
+        return False
+
+
+async def _job_full_observability_enabled(
+    persistence,
+    *,
+    project_id: str,
+    payload: dict[str, Any],
+) -> bool:
+    if os.getenv("MORPHEUSWIRE_FULL_PIPELINE_OBSERVABILITY", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+        "enabled",
+    }:
+        return True
+    if _payload_requests_full_observability(payload):
+        return True
+    for table in ("user_projects", "morpheuswire_projects"):
+        try:
+            rows = await persistence.select_rows(
+                table,
+                filters={"id": f"eq.{project_id}", "limit": "1"},
+                columns=(
+                    "id,beta_observability_enabled,"
+                    "beta_observability_expires_at"
+                ),
+            )
+        except Exception:
+            rows = []
+        if rows and _beta_observability_row_active(rows[0]):
+            return True
+    return False
 
 
 async def _run_claimed_job_body(
@@ -2678,6 +2805,8 @@ async def _run_claimed_job_body(
     project_id: str,
     job_key: str,
     target_phase: int,
+    *,
+    full_observability_enabled: bool = False,
 ) -> None:
 
     # Attribution inputs for every LLM / Replicate call this job will make.
@@ -2742,6 +2871,36 @@ async def _run_claimed_job_body(
             distinct_signatures=distinct_sigs,
             signature=signature,
         )
+        try:
+            await persistence.append_pipeline_event(
+                project_id=project_id,
+                event="circuit_breaker_quarantined",
+                level="error",
+                job_key=job_key,
+                phase=f"phase_{target_phase}",
+                error_type="circuit_breaker_quarantined",
+                message=(
+                    f"Circuit breaker quarantined job after {quarantine_reason} "
+                    f"(last signature {signature})."
+                ),
+                details={
+                    "quarantine_reason": quarantine_reason,
+                    "same_count": same_count,
+                    "total_count": total_count,
+                    "distinct_signatures": distinct_sigs,
+                    "signature": signature,
+                    "worker_name": WORKER_NAME,
+                    "target_phase": target_phase,
+                },
+            )
+        except Exception as event_exc:  # pragma: no cover - observability best-effort
+            log_exception(
+                LOGGER,
+                "circuit_breaker_quarantine_event_emit_failed",
+                event_exc,
+                project_id=project_id,
+                job_key=job_key,
+            )
         return
 
     # Admin Console: open an overarching usage_job for this pipeline run so
@@ -2893,6 +3052,7 @@ async def _run_claimed_job_body(
     env["MORPHEUSWIRE_CURRENT_PROJECT_ID"] = project_id
     env["MORPHEUSWIRE_CURRENT_RUN_ID"] = job_key
     env["MORPHEUSWIRE_CURRENT_PHASE"] = f"phase_{target_phase}"
+    env["MORPHEUSWIRE_FULL_PIPELINE_OBSERVABILITY"] = "1" if full_observability_enabled else "0"
     if target_phase == 6 and (
         payload.get("forcePhase6Regeneration")
         or payload.get("force_phase6_regeneration")
@@ -3597,6 +3757,7 @@ async def _run_claimed_job_body(
                     report_path=str(report_path.relative_to(project_dir)),
                     report_kind="phase_translation_audit",
                     findings_summary=findings_summary,
+                    local_pdf_path=report_path if pdf_status == "ok" and report_path.exists() else None,
                 )
             except Exception as _row_exc:  # pragma: no cover — best-effort
                 log_event(
@@ -3607,6 +3768,134 @@ async def _run_claimed_job_body(
                     job_key=job_key,
                     error=str(_row_exc),
                 )
+
+            if full_observability_enabled:
+                full_report_filename = f"full_pipeline_outputs_log_{job_key}_{_utc_iso()}.pdf"
+                full_report_path = report_dir / full_report_filename
+                full_findings_summary: dict[str, Any] = {
+                    "beta_observability_enabled": True,
+                }
+                full_pdf_status = "skipped"
+                full_pdf_stderr_tail: str | None = None
+                events_json_path = report_dir / f"full_pipeline_outputs_{job_key}_events.json"
+                api_json_path = report_dir / f"full_pipeline_outputs_{job_key}_api_calls.json"
+                try:
+                    event_rows = await persistence.select_rows(
+                        "morpheuswire_pipeline_events",
+                        filters={
+                            "project_id": f"eq.{project_id}",
+                            "job_key": f"eq.{job_key}",
+                            "order": "created_at.asc",
+                            "limit": "1000",
+                        },
+                        columns="id,project_id,job_key,event,level,phase,message,error_type,details,agent_context,created_at",
+                    )
+                except Exception:
+                    event_rows = []
+                try:
+                    api_rows = await persistence.select_rows(
+                        "morpheuswire_api_call_logs",
+                        filters={
+                            "project_id": f"eq.{project_id}",
+                            "job_key": f"eq.{job_key}",
+                            "order": "created_at.asc",
+                            "limit": "1000",
+                        },
+                        columns=(
+                            "id,project_id,job_key,provider,api_name,method,endpoint,"
+                            "status_code,success,latency_ms,request_id,error_type,"
+                            "error_message,raw_payload_captured,created_at"
+                        ),
+                    )
+                except Exception:
+                    api_rows = []
+                try:
+                    events_json_path.write_text(json.dumps(event_rows, default=str), encoding="utf-8")
+                    api_json_path.write_text(json.dumps(api_rows, default=str), encoding="utf-8")
+                    full_pdf_cmd = [
+                        sys.executable,
+                        str(APP_DIR / "scripts" / "generate_full_pipeline_outputs_log_report.py"),
+                        "--project", str(project_dir),
+                        "--project-id", project_id,
+                        "--job-key", job_key,
+                        "--events-json", str(events_json_path),
+                        "--api-logs-json", str(api_json_path),
+                        "--output", str(full_report_path),
+                    ]
+                    proc_full_pdf = subprocess.run(
+                        full_pdf_cmd,
+                        capture_output=True,
+                        text=True,
+                        timeout=300,
+                    )
+                    if proc_full_pdf.returncode == 0 and full_report_path.exists():
+                        full_pdf_status = "ok"
+                        with suppress(Exception):
+                            parsed = json.loads((proc_full_pdf.stdout or "{}").strip() or "{}")
+                            if isinstance(parsed, dict):
+                                full_findings_summary.update(parsed)
+                        log_event(
+                            LOGGER,
+                            logging.INFO,
+                            "worker_full_pipeline_outputs_report_generated",
+                            project_id=project_id,
+                            job_key=job_key,
+                            report_path=str(full_report_path),
+                        )
+                    else:
+                        full_pdf_status = "failed"
+                        full_pdf_stderr_tail = (proc_full_pdf.stderr or "")[-500:] or None
+                        log_event(
+                            LOGGER,
+                            logging.WARNING,
+                            "worker_full_pipeline_outputs_report_failed",
+                            project_id=project_id,
+                            job_key=job_key,
+                            returncode=proc_full_pdf.returncode,
+                            stderr=full_pdf_stderr_tail,
+                        )
+                except subprocess.TimeoutExpired:
+                    full_pdf_status = "timeout"
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "worker_full_pipeline_outputs_report_timeout",
+                        project_id=project_id,
+                        job_key=job_key,
+                    )
+                except Exception as _full_pdf_exc:
+                    full_pdf_status = "exception"
+                    full_pdf_stderr_tail = str(_full_pdf_exc)[:500]
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "worker_full_pipeline_outputs_report_exception",
+                        project_id=project_id,
+                        job_key=job_key,
+                        error=str(_full_pdf_exc),
+                    )
+                full_findings_summary["pdf_status"] = full_pdf_status
+                if full_pdf_stderr_tail:
+                    full_findings_summary["pdf_stderr_tail"] = full_pdf_stderr_tail
+                try:
+                    await persistence.insert_pipeline_report(
+                        project_id=project_id,
+                        job_key=job_key,
+                        phase_completed=target_phase,
+                        report_path=str(full_report_path.relative_to(project_dir)),
+                        report_kind="full_pipeline_outputs_log",
+                        findings_summary=full_findings_summary,
+                        local_pdf_path=full_report_path if full_pdf_status == "ok" and full_report_path.exists() else None,
+                    )
+                except Exception as _full_row_exc:  # pragma: no cover - best-effort
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "worker_full_pipeline_outputs_report_row_write_failed",
+                        project_id=project_id,
+                        job_key=job_key,
+                        error=str(_full_row_exc),
+                    )
 
             if usage_handle is not None and tracker is not None:
                 try:
@@ -4088,10 +4377,39 @@ async def main() -> None:
             return
         last_worker_heartbeat = now
         try:
+            slots_active = len(active_tasks)
+            queue_stats = _queue_heartbeat_stats(
+                await persistence.select_rows(
+                    MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+                    columns="status,next_eligible_at,created_at,updated_at",
+                    filters={
+                        "status": "in.(queued,running)",
+                        "order": "created_at.asc",
+                        "limit": "500",
+                    },
+                ),
+                now=datetime.now(timezone.utc),
+                slots_active=slots_active,
+            )
+        except Exception as exc:  # pragma: no cover - observability best-effort
+            log_exception(
+                LOGGER,
+                "worker_heartbeat_queue_stats_failed",
+                exc,
+                level=logging.WARNING,
+                worker_name=WORKER_NAME,
+            )
+            queue_stats = _queue_heartbeat_stats(
+                [],
+                now=datetime.now(timezone.utc),
+                slots_active=len(active_tasks),
+            )
+        try:
             stats = {
                 "avg_latency_ms": 0.0,
                 "p99_latency_ms": 0.0,
                 "error_rate_60s": 0.0,
+                **queue_stats,
             }
             await publish_health_signal(
                 persistence,

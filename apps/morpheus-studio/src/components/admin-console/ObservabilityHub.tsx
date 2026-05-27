@@ -2,14 +2,21 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  BarChart3,
   CheckCircle,
+  Database,
   Eye,
-  FileSearch,
+  FileText,
+  GitBranch,
   Info,
   Inbox,
+  KeyRound,
   Lightbulb,
+  Network,
+  RadioTower,
   RefreshCw,
   Search,
+  ShieldCheck,
   XCircle,
   Zap,
 } from 'lucide-react';
@@ -20,6 +27,11 @@ import {
   fetchCostRecommendations,
   fetchDiagnostics,
   fetchClientErrors,
+  fetchAgentRuns,
+  fetchApiCallLogs,
+  fetchBetaObservabilityProjects,
+  grantBetaObservability,
+  revokeBetaObservability,
   listTeams,
   type LogExplorerResponse,
   type HealthScoreResponse,
@@ -27,19 +39,28 @@ import {
   type CostRecommendationsResponse,
   type DiagnosticsResponse,
   type ClientErrorsResponse,
+  type AgentRunsResponse,
+  type ApiCallLogsResponse,
+  type BetaObservabilityProject,
 } from '../../lib/adminConsoleApi';
 
 interface ObservabilityHubProps {
   accessToken: string | null;
+  onNavigate?: (tabId: AdminConsoleDestination) => void;
 }
 
-type ObsTabId = 'command_center' | 'log_explorer' | 'anomalies' | 'cost_insights' | 'client_errors';
+type ObsTabId = 'command_center' | 'log_explorer' | 'agent_runs' | 'api_calls' | 'beta_observability' | 'anomalies' | 'cost_insights' | 'client_errors';
+type AdminConsoleDestination = 'operations' | 'system_health' | 'usage' | 'projects' | 'reports' | 'members';
+type StationStatus = 'live' | 'partial' | 'planned';
 
 const TABS: { id: ObsTabId; label: string; icon: typeof Eye }[] = [
-  { id: 'command_center', label: 'Command Center', icon: Zap },
-  { id: 'log_explorer', label: 'Log Explorer', icon: FileSearch },
-  { id: 'anomalies', label: 'Anomalies', icon: AlertTriangle },
-  { id: 'cost_insights', label: 'Cost Insights', icon: Lightbulb },
+  { id: 'command_center', label: 'Control Tower', icon: RadioTower },
+  { id: 'log_explorer', label: 'Pipeline Flow', icon: GitBranch },
+  { id: 'agent_runs', label: 'Agent Runs', icon: Zap },
+  { id: 'api_calls', label: 'API Calls', icon: Database },
+  { id: 'beta_observability', label: 'Beta Opt-In', icon: KeyRound },
+  { id: 'anomalies', label: 'RCA', icon: AlertTriangle },
+  { id: 'cost_insights', label: 'Cost Signals', icon: BarChart3 },
   { id: 'client_errors', label: 'Client Errors', icon: XCircle },
 ];
 
@@ -63,6 +84,28 @@ function severityColor(severity: string): string {
   }
 }
 
+function stationStatusLabel(status: StationStatus): string {
+  switch (status) {
+    case 'live':
+      return 'Live';
+    case 'partial':
+      return 'Partial';
+    case 'planned':
+      return 'Planned';
+  }
+}
+
+function stationStatusColor(status: StationStatus): string {
+  switch (status) {
+    case 'live':
+      return '#15803d';
+    case 'partial':
+      return '#b45309';
+    case 'planned':
+      return '#475569';
+  }
+}
+
 function levelColor(level: string): string {
   switch (level) {
     case 'critical': return '#dc2626';
@@ -83,7 +126,7 @@ function formatTime(iso: string): string {
   }
 }
 
-export function ObservabilityHub({ accessToken }: ObservabilityHubProps) {
+export function ObservabilityHub({ accessToken, onNavigate }: ObservabilityHubProps) {
   const [teamId, setTeamId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ObsTabId>('command_center');
   const [loading, setLoading] = useState(true);
@@ -107,6 +150,9 @@ export function ObservabilityHub({ accessToken }: ObservabilityHubProps) {
 
   // Client Errors state
   const [clientErrors, setClientErrors] = useState<ClientErrorsResponse | null>(null);
+  const [agentRuns, setAgentRuns] = useState<AgentRunsResponse | null>(null);
+  const [apiCallLogs, setApiCallLogs] = useState<ApiCallLogsResponse | null>(null);
+  const [betaProjects, setBetaProjects] = useState<{ projects: BetaObservabilityProject[]; enabled_count: number } | null>(null);
 
   useEffect(() => {
     if (!accessToken) return;
@@ -132,6 +178,14 @@ export function ObservabilityHub({ accessToken }: ObservabilityHubProps) {
       ]);
       setHealthScore(hs);
       setDiagnostics(diag);
+      const [agents, calls, beta] = await Promise.all([
+        fetchAgentRuns(teamId, { accessToken, hours: 24, limit: 25 }),
+        fetchApiCallLogs(teamId, { accessToken, hours: 24, limit: 25 }),
+        fetchBetaObservabilityProjects(teamId, { accessToken, limit: 100 }),
+      ]);
+      setAgentRuns(agents);
+      setApiCallLogs(calls);
+      setBetaProjects(beta);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -183,6 +237,33 @@ export function ObservabilityHub({ accessToken }: ObservabilityHubProps) {
     }
   }, [accessToken, teamId]);
 
+  const loadAgentRuns = useCallback(async () => {
+    if (!accessToken || !teamId) return;
+    try {
+      setAgentRuns(await fetchAgentRuns(teamId, { accessToken, hours: 24, limit: 100 }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [accessToken, teamId]);
+
+  const loadApiCalls = useCallback(async () => {
+    if (!accessToken || !teamId) return;
+    try {
+      setApiCallLogs(await fetchApiCallLogs(teamId, { accessToken, hours: 24, limit: 100 }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [accessToken, teamId]);
+
+  const loadBetaProjects = useCallback(async () => {
+    if (!accessToken || !teamId) return;
+    try {
+      setBetaProjects(await fetchBetaObservabilityProjects(teamId, { accessToken, limit: 200 }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [accessToken, teamId]);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -203,11 +284,20 @@ export function ObservabilityHub({ accessToken }: ObservabilityHubProps) {
         case 'client_errors':
           await loadClientErrors();
           break;
+        case 'agent_runs':
+          await loadAgentRuns();
+          break;
+        case 'api_calls':
+          await loadApiCalls();
+          break;
+        case 'beta_observability':
+          await loadBetaProjects();
+          break;
       }
     } finally {
       setLoading(false);
     }
-  }, [activeTab, loadCommandCenter, loadLogExplorer, loadAnomalies, loadCostInsights, loadClientErrors]);
+  }, [activeTab, loadCommandCenter, loadLogExplorer, loadAnomalies, loadCostInsights, loadClientErrors, loadAgentRuns, loadApiCalls, loadBetaProjects]);
 
   useEffect(() => {
     if (teamId) loadData();
@@ -236,9 +326,9 @@ export function ObservabilityHub({ accessToken }: ObservabilityHubProps) {
       {/* Header */}
       <div className="admin-console-usage-header">
         <div>
-          <p className="admin-console-eyebrow">Deep observability</p>
-          <h3>Observability Hub</h3>
-          <p>Health scoring, log exploration, anomaly detection, cost optimisation, and client error capture.</p>
+          <p className="admin-console-eyebrow">Observability control tower</p>
+          <h3>Pipeline, agent, API, and report visibility</h3>
+          <p>Full-site operational visibility for pipeline flow, worker health, agent telemetry, beta logging, and report access.</p>
         </div>
         <div className="admin-console-usage-header-controls">
           <button onClick={loadData} disabled={loading} className="admin-console-refresh-btn">
@@ -280,7 +370,17 @@ export function ObservabilityHub({ accessToken }: ObservabilityHubProps) {
 
       {/* Command Center */}
       {activeTab === 'command_center' && (
-        <CommandCenterView healthScore={healthScore} diagnostics={diagnostics} loading={loading} />
+        <CommandCenterView
+          healthScore={healthScore}
+          diagnostics={diagnostics}
+          loading={loading}
+          agentRuns={agentRuns}
+          apiCallLogs={apiCallLogs}
+          betaProjects={betaProjects}
+          endpointError={error}
+          onNavigate={onNavigate}
+          onSelectTab={setActiveTab}
+        />
       )}
 
       {/* Log Explorer */}
@@ -301,6 +401,32 @@ export function ObservabilityHub({ accessToken }: ObservabilityHubProps) {
       {/* Anomalies */}
       {activeTab === 'anomalies' && (
         <AnomaliesView anomalies={anomalies} loading={loading} />
+      )}
+
+      {activeTab === 'agent_runs' && (
+        <AgentRunsView agentRuns={agentRuns} loading={loading} endpointError={error} />
+      )}
+
+      {activeTab === 'api_calls' && (
+        <ApiCallsView apiCallLogs={apiCallLogs} loading={loading} endpointError={error} />
+      )}
+
+      {activeTab === 'beta_observability' && (
+        <BetaObservabilityView
+          betaProjects={betaProjects}
+          loading={loading}
+          endpointError={error}
+          onGrant={async (projectId) => {
+            if (!accessToken || !teamId) return;
+            await grantBetaObservability(teamId, projectId, { accessToken, days: 30 });
+            await loadBetaProjects();
+          }}
+          onRevoke={async (projectId) => {
+            if (!accessToken || !teamId) return;
+            await revokeBetaObservability(teamId, projectId, { accessToken });
+            await loadBetaProjects();
+          }}
+        />
       )}
 
       {/* Cost Insights */}
@@ -324,26 +450,139 @@ function CommandCenterView({
   healthScore,
   diagnostics,
   loading,
+  agentRuns,
+  apiCallLogs,
+  betaProjects,
+  endpointError,
+  onNavigate,
+  onSelectTab,
 }: {
   healthScore: HealthScoreResponse | null;
   diagnostics: DiagnosticsResponse | null;
   loading: boolean;
+  agentRuns: AgentRunsResponse | null;
+  apiCallLogs: ApiCallLogsResponse | null;
+  betaProjects: { projects: BetaObservabilityProject[]; enabled_count: number } | null;
+  endpointError: string | null;
+  onNavigate?: (tabId: AdminConsoleDestination) => void;
+  onSelectTab: (tabId: ObsTabId) => void;
 }) {
   if (loading && !healthScore) {
-    return <div style={{ padding: 24, color: '#94a3b8' }}>Loading command center...</div>;
+    return <div style={{ padding: 24, color: '#64748b' }}>Loading control tower...</div>;
   }
 
   const score = healthScore?.health?.score ?? 0;
   const grade = healthScore?.health?.grade ?? '?';
   const breakdown = healthScore?.health?.breakdown ?? {};
+  const workerCount = diagnostics?.workers?.length ?? 0;
+  const activeAlertCount = diagnostics?.active_alerts?.length ?? 0;
+  const recentErrorCount = diagnostics?.recent_errors?.length ?? 0;
+  const agentRunCount = agentRuns?.summary?.total ?? 0;
+  const apiCallCount = apiCallLogs?.summary?.total ?? 0;
+  const betaEnabledCount = betaProjects?.enabled_count ?? 0;
+  const agentRunsDisconnected = Boolean(endpointError && !agentRuns);
+  const apiCallsDisconnected = Boolean(endpointError && !apiCallLogs);
+  const betaDisconnected = Boolean(endpointError && !betaProjects);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div className="admin-console-control-station-grid">
+        <StationCard
+          icon={Activity}
+          title="System Health & Breakers"
+          status="live"
+          metric={`${score || '—'} / ${grade}`}
+          detail={`${workerCount} worker signals, ${activeAlertCount} active alerts`}
+          source="Operations and System Health"
+          actionLabel="Open Operations"
+          onAction={() => onNavigate?.('operations')}
+        />
+        <StationCard
+          icon={Network}
+          title="Pipeline Flow Trace Explorer"
+          status="live"
+          metric={`${recentErrorCount} recent errors`}
+          detail="Timeline from pipeline events with job, phase, project, and trace fields."
+          source="morpheuswire_pipeline_events"
+          actionLabel="Open Flow"
+          onAction={() => onSelectTab('log_explorer')}
+        />
+        <StationCard
+          icon={Zap}
+          title="AI Agent Performance"
+          status={agentRunsDisconnected ? 'partial' : 'live'}
+          metric={agentRunsDisconnected ? 'Disconnected' : `${agentRunCount} runs / 24h`}
+          detail={
+            agentRunsDisconnected
+              ? 'The agent-run endpoint did not return JSON. Restart or redeploy the gateway before trusting this station.'
+              : 'Agent runs, prompt hashes, parse success, self-check scores, and token attribution.'
+          }
+          source="morpheuswire_agent_runs"
+          actionLabel="Open Agents"
+          onAction={() => onSelectTab('agent_runs')}
+        />
+        <StationCard
+          icon={Database}
+          title="API Call Log"
+          status={apiCallsDisconnected ? 'partial' : 'live'}
+          metric={apiCallsDisconnected ? 'Disconnected' : `${apiCallCount} calls / 24h`}
+          detail={
+            apiCallsDisconnected
+              ? 'The API-call endpoint did not return JSON. Empty rows are hidden until the connection is real.'
+              : 'Sanitized request and response payloads with TTL, visible to admins only.'
+          }
+          source="morpheuswire_api_call_logs"
+          actionLabel="Open API Calls"
+          onAction={() => onSelectTab('api_calls')}
+        />
+        <StationCard
+          icon={KeyRound}
+          title="Beta Observability"
+          status={betaDisconnected ? 'partial' : 'live'}
+          metric={betaDisconnected ? 'Disconnected' : `${betaEnabledCount} active grants`}
+          detail={
+            betaDisconnected
+              ? 'The beta observability endpoint did not return JSON. Grant controls are withheld until it reconnects.'
+              : 'Project opt-in, full pipeline observability permission, and revocation controls.'
+          }
+          source="Members and Projects"
+          actionLabel="Open Beta"
+          onAction={() => onSelectTab('beta_observability')}
+        />
+        <StationCard
+          icon={FileText}
+          title="Full Pipeline Reports"
+          status="live"
+          metric="phase + full-log PDFs"
+          detail="Report hub includes phase audits and beta text-only full pipeline output logs."
+          source="Reports"
+          actionLabel="Open Reports"
+          onAction={() => onNavigate?.('reports')}
+        />
+        <StationCard
+          icon={ShieldCheck}
+          title="Error RCA Station"
+          status="partial"
+          metric={`${recentErrorCount} signals`}
+          detail="Diagnostic links, anomaly scan, error Pareto, and future agent-context RCA."
+          source="Diagnostics and Anomalies"
+          actionLabel="Open RCA"
+          onAction={() => onSelectTab('anomalies')}
+        />
+        <StationCard
+          icon={BarChart3}
+          title="Cost & Token Attribution"
+          status="live"
+          metric="usage live"
+          detail="Full-site cost, token usage, and agent-context attribution from instrumented calls."
+          source="Usage & Costs"
+          actionLabel="Open Usage"
+          onAction={() => onNavigate?.('usage')}
+        />
+      </div>
+
       {/* Health Score Gauge */}
-      <div style={{
-        display: 'flex', alignItems: 'center', gap: 24, padding: 20,
-        background: 'rgba(255,255,255,0.03)', borderRadius: 10, border: '1px solid rgba(255,255,255,0.08)',
-      }}>
+      <div className="admin-console-control-health">
         <div style={{
           width: 80, height: 80, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
           border: `4px solid ${gradeColor(grade)}`, flexShrink: 0,
@@ -354,8 +593,8 @@ function CommandCenterView({
           </div>
         </div>
         <div style={{ flex: 1 }}>
-          <h4 style={{ margin: 0, color: '#e2e8f0', fontSize: 15 }}>System Health Score</h4>
-          <p style={{ margin: '4px 0 0', color: '#94a3b8', fontSize: 13 }}>
+          <h4 style={{ margin: 0, color: '#0f172a', fontSize: 15 }}>System Health Score</h4>
+          <p style={{ margin: '4px 0 0', color: '#475569', fontSize: 13 }}>
             Weighted composite of latency, error rate, database, workers, alerts, and circuit breakers.
           </p>
         </div>
@@ -364,17 +603,14 @@ function CommandCenterView({
       {/* Breakdown Grid */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 10 }}>
         {Object.entries(breakdown).map(([key, val]) => (
-          <div key={key} style={{
-            padding: '10px 14px', background: 'rgba(255,255,255,0.03)', borderRadius: 8,
-            border: '1px solid rgba(255,255,255,0.06)',
-          }}>
+          <div key={key} className="admin-console-control-breakdown">
             <div style={{ fontSize: 11, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.5 }}>
               {key.replace(/_/g, ' ')}
             </div>
             <div style={{ fontSize: 20, fontWeight: 600, color: val.score >= 80 ? '#22c55e' : val.score >= 50 ? '#d97706' : '#dc2626' }}>
               {val.score}
             </div>
-            <div style={{ fontSize: 11, color: '#94a3b8' }}>
+            <div style={{ fontSize: 11, color: '#64748b' }}>
               weight {(val.weight * 100).toFixed(0)}% &middot; contrib {val.weighted.toFixed(1)}
             </div>
           </div>
@@ -383,11 +619,8 @@ function CommandCenterView({
 
       {/* Diagnostics Summary */}
       {diagnostics && (
-        <div style={{
-          padding: 16, background: 'rgba(255,255,255,0.03)', borderRadius: 10,
-          border: '1px solid rgba(255,255,255,0.08)',
-        }}>
-          <h4 style={{ margin: '0 0 12px', color: '#e2e8f0', fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div className="admin-console-control-diagnostic">
+          <h4 style={{ margin: '0 0 12px', color: '#0f172a', fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
             <Activity size={14} /> Diagnostic Snapshot
           </h4>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 10 }}>
@@ -415,11 +648,72 @@ function CommandCenterView({
   );
 }
 
+function StationCard({
+  icon: Icon,
+  title,
+  status,
+  metric,
+  detail,
+  source,
+  actionLabel,
+  onAction,
+}: {
+  icon: typeof Eye;
+  title: string;
+  status: StationStatus;
+  metric: string;
+  detail: string;
+  source: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
+  return (
+    <article className="admin-console-control-station">
+      <div className="admin-console-control-station-head">
+        <span className="admin-console-control-station-icon">
+          <Icon size={17} />
+        </span>
+        <span
+          className="admin-console-control-status"
+          style={{ background: `${stationStatusColor(status)}18`, color: stationStatusColor(status) }}
+        >
+          {stationStatusLabel(status)}
+        </span>
+      </div>
+      <div>
+        <h4>{title}</h4>
+        <strong>{metric}</strong>
+      </div>
+      <p>{detail}</p>
+      <div className="admin-console-control-station-foot">
+        <span>{source}</span>
+        {actionLabel && onAction ? (
+          <button type="button" onClick={onAction}>
+            {actionLabel}
+          </button>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
 function StatCard({ label, value, color }: { label: string; value: string; color: string }) {
   return (
-    <div style={{ padding: '8px 12px', background: 'rgba(255,255,255,0.02)', borderRadius: 6 }}>
+    <div style={{ padding: '8px 12px', background: 'rgba(15,23,42,0.03)', borderRadius: 6 }}>
       <div style={{ fontSize: 11, color: '#64748b' }}>{label}</div>
       <div style={{ fontSize: 18, fontWeight: 600, color }}>{value}</div>
+    </div>
+  );
+}
+
+function DisconnectedState({ label, error }: { label: string; error: string }) {
+  return (
+    <div style={{ padding: 32, textAlign: 'center', color: '#b91c1c' }}>
+      <AlertTriangle size={24} style={{ marginBottom: 8 }} />
+      <p style={{ margin: 0, fontWeight: 700 }}>{label} is disconnected.</p>
+      <p style={{ margin: '6px auto 0', maxWidth: 680, color: '#7f1d1d', fontSize: 13 }}>
+        {error}
+      </p>
     </div>
   );
 }
@@ -551,6 +845,193 @@ function LogExplorerView({
               </div>
             ))
           )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Agent Runs — LLM/agent ledger
+// ---------------------------------------------------------------------------
+
+function AgentRunsView({
+  agentRuns,
+  loading,
+  endpointError,
+}: {
+  agentRuns: AgentRunsResponse | null;
+  loading: boolean;
+  endpointError: string | null;
+}) {
+  if (loading && !agentRuns) {
+    return <div style={{ padding: 24, color: '#94a3b8' }}>Loading agent runs...</div>;
+  }
+  if (endpointError && !agentRuns) {
+    return <DisconnectedState label="Agent Runs" error={endpointError} />;
+  }
+  const rows = agentRuns?.agent_runs ?? [];
+  const summary = agentRuns?.summary;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}>
+        <StatCard label="Runs" value={String(summary?.total ?? 0)} color="#3b82f6" />
+        <StatCard label="Failures" value={String(summary?.failed ?? 0)} color={(summary?.failed ?? 0) > 0 ? '#dc2626' : '#22c55e'} />
+        <StatCard label="Parsed" value={String(summary?.parse_success ?? 0)} color="#22c55e" />
+      </div>
+      {rows.length === 0 ? (
+        <div style={{ padding: 32, textAlign: 'center', color: '#64748b' }}>
+          <Inbox size={24} style={{ marginBottom: 8 }} />
+          <p>No agent runs captured in the current window.</p>
+        </div>
+      ) : (
+        <div style={{ maxHeight: 560, overflowY: 'auto', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 8 }}>
+          {rows.map((row) => (
+            <div key={row.id} style={{ padding: '10px 12px', borderBottom: '1px solid rgba(255,255,255,0.04)', fontSize: 12 }}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 4 }}>
+                <span style={{ color: '#e2e8f0', fontWeight: 600 }}>{row.agent_name}</span>
+                <span style={{ color: row.status === 'failed' ? '#dc2626' : '#22c55e' }}>{row.status}</span>
+                {row.phase && <span style={{ color: '#64748b' }}>{row.phase}</span>}
+                {row.model && <span style={{ color: '#94a3b8' }}>{row.model}</span>}
+                <span style={{ color: '#64748b' }}>{formatTime(row.created_at)}</span>
+              </div>
+              <div style={{ color: '#94a3b8' }}>
+                prompt {row.prompt_chars ?? 0} chars &middot; response {row.response_chars ?? 0} chars
+                {row.latency_ms != null ? ` · ${row.latency_ms}ms` : ''}
+                {row.prompt_version_hash ? ` · ${row.prompt_version_hash}` : ''}
+              </div>
+              {row.error_message && <div style={{ color: '#f87171', marginTop: 4 }}>{row.error_type}: {row.error_message}</div>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// API Calls — sanitized provider call ledger
+// ---------------------------------------------------------------------------
+
+function ApiCallsView({
+  apiCallLogs,
+  loading,
+  endpointError,
+}: {
+  apiCallLogs: ApiCallLogsResponse | null;
+  loading: boolean;
+  endpointError: string | null;
+}) {
+  if (loading && !apiCallLogs) {
+    return <div style={{ padding: 24, color: '#94a3b8' }}>Loading API calls...</div>;
+  }
+  if (endpointError && !apiCallLogs) {
+    return <DisconnectedState label="API Calls" error={endpointError} />;
+  }
+  const rows = apiCallLogs?.api_call_logs ?? [];
+  const summary = apiCallLogs?.summary;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}>
+        <StatCard label="Calls" value={String(summary?.total ?? 0)} color="#3b82f6" />
+        <StatCard label="Failures" value={String(summary?.failed ?? 0)} color={(summary?.failed ?? 0) > 0 ? '#dc2626' : '#22c55e'} />
+        <StatCard label="Raw captures" value={String(summary?.raw_payloads ?? 0)} color="#a855f7" />
+      </div>
+      {rows.length === 0 ? (
+        <div style={{ padding: 32, textAlign: 'center', color: '#64748b' }}>
+          <Inbox size={24} style={{ marginBottom: 8 }} />
+          <p>No API calls captured in the current window.</p>
+        </div>
+      ) : (
+        <div style={{ maxHeight: 560, overflowY: 'auto', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 8 }}>
+          {rows.map((row) => (
+            <div key={row.id} style={{ padding: '10px 12px', borderBottom: '1px solid rgba(255,255,255,0.04)', fontSize: 12 }}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 4 }}>
+                <span style={{ color: '#e2e8f0', fontWeight: 600 }}>{row.provider}</span>
+                <span style={{ color: '#a5b4fc' }}>{row.api_name || row.endpoint || 'api call'}</span>
+                <span style={{ color: row.success ? '#22c55e' : '#dc2626' }}>{row.status_code ?? 'n/a'}</span>
+                <span style={{ color: '#64748b' }}>{formatTime(row.created_at)}</span>
+              </div>
+              <div style={{ color: '#94a3b8' }}>
+                {row.method} {row.endpoint} {row.latency_ms != null ? ` · ${row.latency_ms}ms` : ''}
+                {row.raw_payload_captured ? ' · raw captured' : ''}
+              </div>
+              {row.error_message && <div style={{ color: '#f87171', marginTop: 4 }}>{row.error_type}: {row.error_message}</div>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Beta Observability — project grants
+// ---------------------------------------------------------------------------
+
+function BetaObservabilityView({
+  betaProjects,
+  loading,
+  endpointError,
+  onGrant,
+  onRevoke,
+}: {
+  betaProjects: { projects: BetaObservabilityProject[]; enabled_count: number } | null;
+  loading: boolean;
+  endpointError: string | null;
+  onGrant: (projectId: string) => Promise<void>;
+  onRevoke: (projectId: string) => Promise<void>;
+}) {
+  const [busyProject, setBusyProject] = useState<string | null>(null);
+  if (loading && !betaProjects) {
+    return <div style={{ padding: 24, color: '#94a3b8' }}>Loading beta projects...</div>;
+  }
+  if (endpointError && !betaProjects) {
+    return <DisconnectedState label="Beta Observability" error={endpointError} />;
+  }
+  const rows = betaProjects?.projects ?? [];
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}>
+        <StatCard label="Projects" value={String(rows.length)} color="#3b82f6" />
+        <StatCard label="Active grants" value={String(betaProjects?.enabled_count ?? 0)} color="#22c55e" />
+      </div>
+      {rows.length === 0 ? (
+        <div style={{ padding: 32, textAlign: 'center', color: '#64748b' }}>
+          <Inbox size={24} style={{ marginBottom: 8 }} />
+          <p>No projects found for beta observability management.</p>
+        </div>
+      ) : (
+        <div style={{ maxHeight: 560, overflowY: 'auto', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 8 }}>
+          {rows.map((project) => (
+            <div key={project.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '10px 12px', borderBottom: '1px solid rgba(255,255,255,0.04)', fontSize: 12 }}>
+              <div>
+                <div style={{ color: '#e2e8f0', fontWeight: 600 }}>{project.name || project.id}</div>
+                <div style={{ color: '#94a3b8', marginTop: 3 }}>
+                  {project.owner_email || project.owner_user_id || 'unassigned'} &middot; expires {project.beta_observability_expires_at ? formatTime(project.beta_observability_expires_at) : 'not set'}
+                </div>
+              </div>
+              <button
+                disabled={busyProject === project.id}
+                onClick={async () => {
+                  setBusyProject(project.id);
+                  try {
+                    if (project.beta_observability_active) {
+                      await onRevoke(project.id);
+                    } else {
+                      await onGrant(project.id);
+                    }
+                  } finally {
+                    setBusyProject(null);
+                  }
+                }}
+                className="admin-console-refresh-btn"
+                style={{ alignSelf: 'center' }}
+              >
+                {busyProject === project.id ? 'Saving...' : project.beta_observability_active ? 'Revoke' : 'Grant 30d'}
+              </button>
+            </div>
+          ))}
         </div>
       )}
     </div>

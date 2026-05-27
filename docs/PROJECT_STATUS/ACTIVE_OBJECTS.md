@@ -3,7 +3,21 @@
 > Open work items being tracked. When an item is completed, it is
 > recorded with a commit reference and removed from this list.
 
-Last refreshed: 2026-05-02.
+Last refreshed: 2026-05-27.
+
+## OBJ-OPS-2026-05-27 — Admin Console operations panel, Redis metrics, and live observability
+
+Full checklist: `docs/PROJECT_STATUS/OPS_PANEL_REDIS_METRICS_CHECKLIST.md`.
+
+| Phase | Focus | Status |
+|---|---|---|
+| 0 | Admin Console ops baseline, diagnostic contracts, health cards, feature flags, and test uplift | IN PROGRESS |
+| 1 | Optional Redis control plane for cache, rate limits, leases, gauges, and pub/sub | OPEN |
+| 2 | Supabase Realtime live status adoption and polling reduction | OPEN |
+| 3 | Durable deep metrics, frame runs, cost velocity, failure rollups, and dashboards | OPEN |
+| 4 | Performance tuning, multi-replica validation, SLOs, rollback docs, and architecture refresh | OPEN |
+
+Naming guardrail: new work uses Admin Console for UI/API/docs, `morpheuswire_*` for runtime data, and `adminconsole_*` only for Admin Console-owned projections or control-plane tables. Compatibility routes stay compatibility-only.
 
 ## OBJ-AUDIT-2026-05-02 — fine-tuning fixes from yesterday's project audit
 

@@ -63,6 +63,30 @@ function roleColor(role: string): string {
   }
 }
 
+function formatMemberDateTime(value: string | null | undefined, emptyLabel = 'No data'): string {
+  if (!value) return emptyLabel;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Unknown';
+  return date.toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+function formatMemberCurrency(value: number | null | undefined): string {
+  const amount = Number(value || 0);
+  const fractionDigits = amount > 0 && amount < 1 ? 4 : 2;
+  return new Intl.NumberFormat(undefined, {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  }).format(amount);
+}
+
 export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
   const [, setTeams] = useState<TeamSummary[]>([]);
   const [teamId, setTeamId] = useState<string | null>(null);
@@ -219,10 +243,10 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
     <div className="admin-console-usage-hub">
       <div className="admin-console-usage-header">
         <div>
-          <p className="admin-console-eyebrow">Platform whitelist</p>
+          <p className="admin-console-eyebrow">Full-site access</p>
           <h3>Member Access Grants</h3>
           <p>
-            Email-based whitelist for morpheuswire.io. Admins assign member tiers and whitelist permissions;
+            Email-based access for morpheuswire.io. Admins assign member tiers and control panel permissions;
             super admins assign promoter/admin staff roles.
           </p>
         </div>
@@ -417,7 +441,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
                   </div>
                 ) : (
                   <>
-                    <div>
+                    <div className="admin-console-member-summary">
                       <strong>{member.email}</strong>
                       <span className="block text-sm text-gray-500">
                         Granted by {member.granted_by_email} · {new Date(member.created_at).toLocaleDateString()}
@@ -440,6 +464,24 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
                           ))}
                         </div>
                       )}
+                      <div className="admin-console-member-metrics">
+                        <span className="admin-console-member-metric">
+                          <b>Last activity</b>
+                          <em>{formatMemberDateTime(member.last_activity_at, 'No activity')}</em>
+                        </span>
+                        <span className="admin-console-member-metric">
+                          <b>Last sign in</b>
+                          <em>{formatMemberDateTime(member.last_sign_in_at, 'No sign-in')}</em>
+                        </span>
+                        <span className="admin-console-member-metric">
+                          <b>Total spent</b>
+                          <em>{formatMemberCurrency(member.total_spent_usd)}</em>
+                        </span>
+                        <span className="admin-console-member-metric">
+                          <b>Total cost</b>
+                          <em>{formatMemberCurrency(member.total_cost_usd)}</em>
+                        </span>
+                      </div>
                     </div>
                     <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                       <span

@@ -44,6 +44,7 @@ ROLE_PERMISSIONS = {
         "manage_projects",
         "review_requests",
         "advertising_trials",
+        "full_pipeline_observability",
     ],
 }
 
@@ -77,6 +78,9 @@ def resolve_viewer_capabilities(role: str, permissions: list[str]) -> dict[str, 
     can_review_requests = role == "super_admin" or "review_requests" in resolved_permissions
     can_grant_trial_access = role == "super_admin" or "advertising_trials" in resolved_permissions
     can_whitelist_member_tiers = role == "super_admin" or "front_house" in resolved_permissions
+    can_use_full_pipeline_observability = (
+        role == "super_admin" or "full_pipeline_observability" in resolved_permissions
+    )
     can_see_admin_panel = role in {"super_admin", "admin", "promoter"} and (
         can_manage_members
         or can_manage_projects
@@ -92,6 +96,7 @@ def resolve_viewer_capabilities(role: str, permissions: list[str]) -> dict[str, 
         "canReviewRequests": can_review_requests,
         "canGrantTrialAccess": can_grant_trial_access,
         "canWhitelistMemberTiers": can_whitelist_member_tiers,
+        "canUseFullPipelineObservability": can_use_full_pipeline_observability,
         "canSeeAdminPanel": can_see_admin_panel,
         "canEditPermissions": role == "super_admin",
     }

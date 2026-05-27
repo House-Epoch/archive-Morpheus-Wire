@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { FileText, AlertTriangle, CheckCircle, Info, Download, Receipt, RefreshCw } from 'lucide-react';
 import {
+  downloadPipelineReportPdf,
   fetchExpenseReportDownloadUrl,
   fetchExpenseReports,
   fetchTeamReports,
@@ -32,12 +33,24 @@ function severityLabel(summary: Record<string, unknown>) {
   return 'Clean';
 }
 
+function pipelinePdfStatus(report: PipelineReport): string {
+  const status = String(report.findings_summary?.pdf_status ?? '').trim();
+  if (report.storage_object_path) return 'PDF captured';
+  if (status === 'ok' && report.local_pdf_available) return 'PDF captured locally';
+  if (status === 'ok') return 'PDF missing locally';
+  if (status === 'failed') return 'PDF failed';
+  if (status === 'timeout') return 'PDF timed out';
+  if (status === 'exception') return 'PDF error';
+  return 'PDF pending';
+}
+
 export function ReportsHub({ accessToken }: ReportsHubProps) {
   const [reports, setReports] = useState<PipelineReport[]>([]);
   const [expenseReports, setExpenseReports] = useState<ExpenseReport[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [downloadingPipelineReportId, setDownloadingPipelineReportId] = useState<string | null>(null);
 
   const [teamId, setTeamId] = useState<string | null>(null);
 
@@ -124,6 +137,31 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
       setError(err instanceof Error ? err.message : String(err));
     }
   }, [accessToken, teamId]);
+
+  const handlePipelineDownload = useCallback(async (report: PipelineReport) => {
+    if (!accessToken || !teamId || downloadingPipelineReportId) return;
+    setDownloadingPipelineReportId(report.id);
+    setError(null);
+    try {
+      const blob = await downloadPipelineReportPdf(teamId, report.id, { accessToken });
+      const objectUrl = URL.createObjectURL(blob);
+      const filename = String(report.report_path || `${report.report_kind || 'pipeline-report'}.pdf`)
+        .split(/[\\/]/)
+        .pop()
+        || 'pipeline-report.pdf';
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDownloadingPipelineReportId(null);
+    }
+  }, [accessToken, teamId, downloadingPipelineReportId]);
 
   if (!accessToken) {
     return (
@@ -254,18 +292,31 @@ export function ReportsHub({ accessToken }: ReportsHubProps) {
                     <span className="inline-flex items-center gap-1 text-xs text-gray-500 mt-1">
                       {severityLabel(report.findings_summary)}
                       {report.report_kind ? ` · ${report.report_kind}` : ''}
+                      {` · ${pipelinePdfStatus(report)}`}
                     </span>
                   </div>
                 </div>
-                <a
-                  className="admin-console-badge is-enabled inline-flex items-center gap-1"
-                  href={teamId ? `/api/team/${encodeURIComponent(teamId)}/reports/${encodeURIComponent(report.id)}/download` : '#'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <Download size={12} />
-                  PDF
-                </a>
+                {report.pdf_available ? (
+                  <button
+                    type="button"
+                    className="admin-console-badge is-enabled inline-flex items-center gap-1"
+                    onClick={() => void handlePipelineDownload(report)}
+                    disabled={downloadingPipelineReportId === report.id}
+                    title="Download PDF"
+                    style={{ cursor: 'pointer', border: 'none' }}
+                  >
+                    <Download size={12} />
+                    {downloadingPipelineReportId === report.id ? 'Downloading...' : 'PDF'}
+                  </button>
+                ) : (
+                  <span
+                    className="admin-console-badge is-disabled inline-flex items-center gap-1"
+                    title={pipelinePdfStatus(report)}
+                  >
+                    <Download size={12} />
+                    PDF
+                  </span>
+                )}
               </div>
             ))}
           </div>

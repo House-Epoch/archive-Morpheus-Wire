@@ -32,6 +32,7 @@ import sys
 import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from pathlib import Path
@@ -39,9 +40,9 @@ from fastapi import HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from core.project_paths import default_projects_root
-from web.admin_console_mechanics import build_mechanical_breakdown
+from web.admin_console_mechanics import build_mechanical_breakdown, resolve_local_project_dir
 
-from web.admin_console.api import router
+from web.admin_console.api import admin_router, router
 from web.admin_console.auth import (
     _assert_member_grant_write_allowed,
     _fetch_viewer,
@@ -605,7 +606,10 @@ async def team_pipeline_reports(
             "morpheuswire_pipeline_reports",
             token=viewer["token"],
             params={
-                "select": "id,project_id,job_key,phase_completed,report_path,report_kind,findings_summary,created_at",
+                "select": (
+                    "id,project_id,job_key,phase_completed,report_path,report_kind,"
+                    "findings_summary,storage_bucket,storage_object_path,pdf_size_bytes,uploaded_at,created_at"
+                ),
                 "order": "created_at.desc",
                 "limit": str(limit),
                 "offset": str(offset),
@@ -640,7 +644,22 @@ async def team_pipeline_reports(
             project_map = {pid: pid for pid in project_ids}
 
     enriched = []
+    projects_root = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT") or default_projects_root()).resolve()
+    project_context_cache: dict[str, dict[str, Any]] = {}
     for r in reports:
+        storage_available = bool(r.get("storage_bucket") and r.get("storage_object_path"))
+        pdf_status_ok = (r.get("findings_summary") or {}).get("pdf_status") == "ok"
+        local_pdf_available = False
+        if pdf_status_ok and not storage_available:
+            project_id = str(r.get("project_id") or "")
+            if project_id not in project_context_cache:
+                project_context_cache[project_id] = await _pipeline_report_project_context(project_id)
+            local_pdf, _ = _resolve_pipeline_report_local_pdf(
+                project_context_cache[project_id],
+                str(r.get("report_path") or ""),
+                projects_root=projects_root,
+            )
+            local_pdf_available = bool(local_pdf and local_pdf.exists() and local_pdf.is_file())
         enriched.append({
             "id": r.get("id"),
             "project_id": r.get("project_id"),
@@ -650,6 +669,12 @@ async def team_pipeline_reports(
             "report_path": r.get("report_path"),
             "report_kind": r.get("report_kind"),
             "findings_summary": r.get("findings_summary") or {},
+            "storage_bucket": r.get("storage_bucket"),
+            "storage_object_path": r.get("storage_object_path"),
+            "pdf_size_bytes": r.get("pdf_size_bytes"),
+            "uploaded_at": r.get("uploaded_at"),
+            "local_pdf_available": local_pdf_available,
+            "pdf_available": storage_available or local_pdf_available,
             "created_at": r.get("created_at"),
         })
 
@@ -826,12 +851,95 @@ async def team_operations_snapshot(
     return JSONResponse({"snapshot": snapshot, "cached": False})
 
 
+async def _download_pipeline_report_storage_pdf(
+    *,
+    bucket: str,
+    object_path: str,
+    filename: str,
+) -> Response | None:
+    bucket = str(bucket or "").strip()
+    object_path = str(object_path or "").strip().lstrip("/")
+    if not bucket or not object_path:
+        return None
+    base_url, _ = _service_role_config()
+    encoded = quote(object_path, safe="/")
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        response = await client.get(
+            f"{base_url}/storage/v1/object/authenticated/{bucket}/{encoded}",
+            headers=_service_headers(),
+        )
+    if response.status_code == 404:
+        return None
+    if response.status_code >= 400:
+        logger.warning(
+            "pipeline_report_storage_download_failed status=%s bucket=%s object_path=%s body=%s",
+            response.status_code,
+            bucket,
+            object_path,
+            response.text[:300],
+        )
+        raise HTTPException(status_code=502, detail="storage_download_failed")
+    safe_filename = Path(filename or object_path).name or "pipeline-report.pdf"
+    return Response(
+        content=response.content,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_filename}"',
+            "Content-Length": str(len(response.content)),
+        },
+    )
+
+
+async def _pipeline_report_project_context(project_id: str) -> dict[str, Any]:
+    """Return enough project metadata to resolve local owner-scoped paths."""
+    context: dict[str, Any] = {"id": project_id, "project_id": project_id}
+    if not project_id:
+        return context
+    for table, select in (
+        ("user_projects", "id,owner_user_id,owner_email,storage_prefix"),
+        ("morpheuswire_projects", "id,owner_user_id,storage_prefix"),
+    ):
+        try:
+            rows = await _pgrest_service_get(
+                table,
+                params={
+                    "id": f"eq.{project_id}",
+                    "select": select,
+                    "limit": "1",
+                },
+            )
+        except HTTPException:
+            continue
+        if rows:
+            context.update(rows[0])
+            break
+    return context
+
+
+def _resolve_pipeline_report_local_pdf(
+    project_context: dict[str, Any],
+    rel_path: str,
+    *,
+    projects_root: Path,
+) -> tuple[Path | None, str | None]:
+    project_dir = resolve_local_project_dir(project_context, projects_root=projects_root)
+    if project_dir is None:
+        return None, "project_dir_not_found"
+
+    safe_rel_path = str(rel_path or "").replace("\\", "/").lstrip("/")
+    pdf_path = (project_dir / safe_rel_path).resolve()
+    project_dir_resolved = project_dir.resolve()
+    if pdf_path != project_dir_resolved and project_dir_resolved not in pdf_path.parents:
+        return None, "invalid_report_path"
+    return pdf_path, None
+
+
 @router.get("/{team_id}/reports/{report_id}/download")
 async def download_pipeline_report(
     team_id: str,
     report_id: str,
     request: Request,
-) -> FileResponse:
+) -> Response:
     """Download a pipeline audit report PDF."""
     viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
@@ -841,7 +949,7 @@ async def download_pipeline_report(
         token=viewer["token"],
         params={
             "id": f"eq.{report_id}",
-            "select": "project_id,report_path,report_kind",
+            "select": "project_id,report_path,report_kind,storage_bucket,storage_object_path,pdf_size_bytes",
             "limit": "1",
         },
     )
@@ -851,20 +959,27 @@ async def download_pipeline_report(
     report = rows[0]
     project_id = report.get("project_id", "")
     rel_path = report.get("report_path", "")
+    storage_response = await _download_pipeline_report_storage_pdf(
+        bucket=str(report.get("storage_bucket") or ""),
+        object_path=str(report.get("storage_object_path") or ""),
+        filename=Path(str(rel_path or "")).name,
+    )
+    if storage_response is not None:
+        return storage_response
 
     projects_root = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT") or default_projects_root()).resolve()
-    candidates = list(projects_root.glob(f"{project_id}*"))
-    if not candidates:
+    project_context = await _pipeline_report_project_context(str(project_id or ""))
+    pdf_path, local_error = _resolve_pipeline_report_local_pdf(
+        project_context,
+        str(rel_path or ""),
+        projects_root=projects_root,
+    )
+    if local_error == "project_dir_not_found":
         raise HTTPException(status_code=404, detail="project_dir_not_found")
-    project_dir = candidates[0]
-
-    pdf_path = project_dir / rel_path
-    pdf_path = pdf_path.resolve()
-    # Security: ensure resolved path stays inside project_dir
-    if not str(pdf_path).startswith(str(project_dir.resolve())):
+    if local_error == "invalid_report_path":
         raise HTTPException(status_code=400, detail="invalid_report_path")
 
-    if not pdf_path.exists():
+    if pdf_path is None or not pdf_path.exists():
         raise HTTPException(status_code=404, detail="pdf_not_found")
 
     filename = pdf_path.name
@@ -1800,6 +1915,38 @@ async def trigger_expense_report_generation(
 # ---------------------------------------------------------------------------
 
 
+async def _team_project_ids(team_id: str, *, limit: int = 5000) -> list[str]:
+    rows: list[dict[str, Any]] = []
+    try:
+        rows = await _pgrest_service_get(
+            "user_projects",
+            params={
+                "team_id": f"eq.{team_id}",
+                "select": "id",
+                "limit": str(limit),
+            },
+        )
+    except HTTPException:
+        rows = []
+    if not rows:
+        try:
+            rows = await _pgrest_service_get(
+                "morpheuswire_projects",
+                params={
+                    "team_id": f"eq.{team_id}",
+                    "select": "id",
+                    "limit": str(limit),
+                },
+            )
+        except HTTPException:
+            rows = []
+    return [str(row.get("id") or "") for row in rows if row.get("id")]
+
+
+def _in_filter(values: list[str]) -> str:
+    return "in.(" + ",".join(values) + ")"
+
+
 @router.get("/{team_id}/observability/log-explorer")
 async def log_explorer(
     team_id: str,
@@ -1904,6 +2051,269 @@ async def log_explorer(
         },
         "generated_at": datetime.now(timezone.utc).isoformat(),
     })
+
+
+@router.get("/{team_id}/observability/agent-runs")
+async def observability_agent_runs(
+    team_id: str,
+    request: Request,
+    hours: int = Query(24, ge=1, le=168),
+    project_id: str | None = Query(None),
+    agent_name: str | None = Query(None),
+    status: str | None = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    params: dict[str, str] = {
+        "select": (
+            "id,project_id,team_id,user_id,job_key,run_id,correlation_id,"
+            "agent_name,agent_role,provider,model,prompt_version_hash,"
+            "prompt_chars,response_chars,beat_id,frame_id,phase,"
+            "creative_freedom_tier,parse_success,parse_success_rate,"
+            "self_check_score,status,error_type,error_message,latency_ms,"
+            "token_usage,metadata,created_at,completed_at"
+        ),
+        "created_at": f"gte.{since}",
+        "order": "created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if project_id:
+        params["project_id"] = f"eq.{project_id}"
+    else:
+        project_ids = await _team_project_ids(team_id)
+        if project_ids:
+            params["project_id"] = _in_filter(project_ids)
+        else:
+            params["team_id"] = f"eq.{team_id}"
+    if agent_name:
+        params["agent_name"] = f"ilike.*{agent_name.replace('%', '').replace('*', '')[:100]}*"
+    if status:
+        params["status"] = f"eq.{status}"
+
+    try:
+        rows = await _pgrest_service_get("morpheuswire_agent_runs", params=params)
+    except HTTPException:
+        rows = []
+
+    summary: dict[str, Any] = {
+        "total": len(rows),
+        "failed": sum(1 for row in rows if row.get("status") == "failed"),
+        "parse_success": sum(1 for row in rows if row.get("parse_success") is True),
+        "agents": sorted({str(row.get("agent_name") or "") for row in rows if row.get("agent_name")})[:100],
+    }
+    return JSONResponse({
+        "agent_runs": rows,
+        "summary": summary,
+        "limit": limit,
+        "offset": offset,
+        "window_hours": hours,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/observability/api-call-logs")
+async def observability_api_call_logs(
+    team_id: str,
+    request: Request,
+    hours: int = Query(24, ge=1, le=168),
+    project_id: str | None = Query(None),
+    provider: str | None = Query(None),
+    success: bool | None = Query(None),
+    include_payloads: bool = Query(False),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+) -> JSONResponse:
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    if include_payloads and not _viewer_is_super_admin(viewer):
+        raise HTTPException(status_code=403, detail="super_admin_required_for_raw_payloads")
+
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    payload_columns = ",request_payload_sanitized,response_payload_sanitized" if include_payloads else ""
+    params: dict[str, str] = {
+        "select": (
+            "id,project_id,team_id,user_id,job_key,run_id,correlation_id,"
+            "provider,api_name,method,endpoint,status_code,success,latency_ms,"
+            "request_id,error_type,error_message,raw_payload_captured,metadata,"
+            f"expires_at,created_at{payload_columns}"
+        ),
+        "created_at": f"gte.{since}",
+        "order": "created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if project_id:
+        params["project_id"] = f"eq.{project_id}"
+    else:
+        project_ids = await _team_project_ids(team_id)
+        if project_ids:
+            params["project_id"] = _in_filter(project_ids)
+        else:
+            params["team_id"] = f"eq.{team_id}"
+    if provider:
+        params["provider"] = f"eq.{provider}"
+    if success is not None:
+        params["success"] = f"eq.{str(bool(success)).lower()}"
+
+    try:
+        rows = await _pgrest_service_get("morpheuswire_api_call_logs", params=params)
+    except HTTPException:
+        rows = []
+
+    providers: dict[str, int] = {}
+    for row in rows:
+        key = str(row.get("provider") or "unknown")
+        providers[key] = providers.get(key, 0) + 1
+    summary = {
+        "total": len(rows),
+        "failed": sum(1 for row in rows if row.get("success") is False),
+        "raw_payloads": sum(1 for row in rows if row.get("raw_payload_captured")),
+        "providers": providers,
+    }
+    return JSONResponse({
+        "api_call_logs": rows,
+        "summary": summary,
+        "limit": limit,
+        "offset": offset,
+        "window_hours": hours,
+        "payloads_included": include_payloads,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/observability/beta-projects")
+async def observability_beta_projects(
+    team_id: str,
+    request: Request,
+    limit: int = Query(200, ge=1, le=500),
+) -> JSONResponse:
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    select = (
+        "id,name,owner_user_id,owner_email,status,updated_at,"
+        "beta_observability_enabled,beta_observability_granted_at,"
+        "beta_observability_expires_at,beta_observability_granted_by"
+    )
+    try:
+        rows = await _pgrest_service_get(
+            "user_projects",
+            params={
+                "team_id": f"eq.{team_id}",
+                "select": select,
+                "order": "updated_at.desc",
+                "limit": str(limit),
+            },
+        )
+    except HTTPException:
+        rows = []
+    if not rows:
+        try:
+            rows = await _pgrest_service_get(
+                "morpheuswire_projects",
+                params={
+                    "team_id": f"eq.{team_id}",
+                    "select": (
+                        "id,name,owner_user_id,status,updated_at,"
+                        "beta_observability_enabled,beta_observability_granted_at,"
+                        "beta_observability_expires_at,beta_observability_granted_by"
+                    ),
+                    "order": "updated_at.desc",
+                    "limit": str(limit),
+                },
+            )
+        except HTTPException:
+            rows = []
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    for row in rows:
+        expires_at = str(row.get("beta_observability_expires_at") or "")
+        row["beta_observability_active"] = bool(
+            row.get("beta_observability_enabled")
+            and (not expires_at or expires_at > now_iso)
+        )
+    return JSONResponse({
+        "projects": rows,
+        "enabled_count": sum(1 for row in rows if row.get("beta_observability_active")),
+        "generated_at": now_iso,
+    })
+
+
+@router.post("/{team_id}/observability/beta-projects/{project_id}/grant")
+async def grant_project_observability(
+    team_id: str,
+    project_id: str,
+    request: Request,
+) -> JSONResponse:
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    if not _viewer_is_super_admin(viewer):
+        raise HTTPException(status_code=403, detail="super_admin_required")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    days = max(1, min(int((body or {}).get("days") or 30), 90))
+    now = datetime.now(timezone.utc)
+    patch = {
+        "beta_observability_enabled": True,
+        "beta_observability_granted_at": now.isoformat(),
+        "beta_observability_expires_at": (now + timedelta(days=days)).isoformat(),
+        "beta_observability_granted_by": viewer["user_id"],
+    }
+    wrote = False
+    for table in ("user_projects", "morpheuswire_projects"):
+        try:
+            result = await _pgrest_write(
+                "PATCH",
+                table,
+                params={"id": f"eq.{project_id}"},
+                body=patch,
+                prefer="return=representation",
+            )
+            wrote = wrote or bool(result)
+        except HTTPException:
+            continue
+    if not wrote:
+        raise HTTPException(status_code=404, detail="project_not_found")
+    return JSONResponse({"status": "granted", "project_id": project_id, **patch})
+
+
+@router.delete("/{team_id}/observability/beta-projects/{project_id}/grant")
+async def revoke_project_observability(
+    team_id: str,
+    project_id: str,
+    request: Request,
+) -> JSONResponse:
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    if not _viewer_is_super_admin(viewer):
+        raise HTTPException(status_code=403, detail="super_admin_required")
+    patch = {
+        "beta_observability_enabled": False,
+        "beta_observability_expires_at": datetime.now(timezone.utc).isoformat(),
+    }
+    wrote = False
+    for table in ("user_projects", "morpheuswire_projects"):
+        try:
+            result = await _pgrest_write(
+                "PATCH",
+                table,
+                params={"id": f"eq.{project_id}"},
+                body=patch,
+                prefer="return=representation",
+            )
+            wrote = wrote or bool(result)
+        except HTTPException:
+            continue
+    if not wrote:
+        raise HTTPException(status_code=404, detail="project_not_found")
+    return JSONResponse({"status": "revoked", "project_id": project_id})
 
 
 @router.get("/{team_id}/observability/health-score")
@@ -3202,6 +3612,8 @@ async def costs_overview(
 
     # Grand total
     grand_total = round(total_external + infra_total, 4)
+    project_attributed_infra = round(float((mechanical.get("totals") or {}).get("infra_cost") or 0), 4)
+    unattributed_infra = round(max(0.0, infra_total - project_attributed_infra), 4)
 
     return JSONResponse({
         "period": period_label,
@@ -3216,7 +3628,17 @@ async def costs_overview(
         "totals": {
             "external_api": round(total_external, 4),
             "infra": round(infra_total, 4),
+            "project_attributed_infra": project_attributed_infra,
+            "unattributed_infra": unattributed_infra,
             "grand_total": grand_total,
+        },
+        "cost_reconciliation": {
+            "project_attributed_infra": project_attributed_infra,
+            "unattributed_infra": unattributed_infra,
+            "note": (
+                "Infrastructure totals use service-level Railway rollups. Project rows only include sessions "
+                "with a project_id, so unattributed infrastructure is shown separately instead of being hidden."
+            ),
         },
         "generated_at": datetime.now(timezone.utc).isoformat(),
     })
@@ -3361,7 +3783,11 @@ async def worker_fleet(team_id: str, request: Request) -> JSONResponse:
         rows = await _pgrest_service_get(
             "worker_health_signals",
             params={
-                "select": "worker_name,service_name,host_id,version,breaker_state,error_rate_60s,avg_latency_ms,p99_latency_ms,concurrency_level,sensitivity_text,updated_at",
+                "select": (
+                    "worker_name,service_name,host_id,version,breaker_state,error_rate_60s,"
+                    "avg_latency_ms,p99_latency_ms,concurrency_level,sensitivity_text,"
+                    "slots_active,slots_free,slots_backoff,queue_depth,avg_wait_seconds,eta_seconds,updated_at"
+                ),
                 "order": "updated_at.desc",
                 "limit": "100",
             },
@@ -3396,6 +3822,12 @@ async def worker_fleet(team_id: str, request: Request) -> JSONResponse:
             "avg_latency_ms": float(row.get("avg_latency_ms") or 0),
             "p99_latency_ms": float(row.get("p99_latency_ms") or 0),
             "concurrency_level": int(row.get("concurrency_level") or 4),
+            "slots_active": int(row.get("slots_active") or 0),
+            "slots_free": int(row.get("slots_free") or 0),
+            "slots_backoff": int(row.get("slots_backoff") or 0),
+            "queue_depth": int(row.get("queue_depth") or 0),
+            "avg_wait_seconds": float(row.get("avg_wait_seconds") or 0),
+            "eta_seconds": float(row.get("eta_seconds") or 0),
             "sensitivity_text": row.get("sensitivity_text"),
             "updated_at": updated_at_str,
             "is_stale": is_stale,
@@ -3522,5 +3954,6 @@ from web.admin_console import infra as _infra  # noqa: E402,F401
 from web.admin_console import members as _members  # noqa: E402,F401
 from web.admin_console import news_more as _news_more  # noqa: E402,F401
 from web.admin_console import news_posts as _news_posts  # noqa: E402,F401
+from web.admin_console import ops as _ops  # noqa: E402,F401
 from web.admin_console import projects as _projects  # noqa: E402,F401
 from web.admin_console import trials as _trials  # noqa: E402,F401

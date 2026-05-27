@@ -29,6 +29,8 @@ interface ProjectsHubProps {
   isSuperAdmin: boolean;
 }
 
+type ProjectSortMode = 'created_desc' | 'updated_desc' | 'name_asc' | 'progress_desc';
+
 function statusBadge(status: string) {
   const colors: Record<string, { bg: string; fg: string }> = {
     active: { bg: 'rgba(34,197,94,0.12)', fg: '#15803d' },
@@ -73,6 +75,11 @@ function timeAgo(iso: string): string {
   return `${mo}mo ago`;
 }
 
+function timestampValue(iso: string | null | undefined): number {
+  const value = iso ? new Date(iso).getTime() : 0;
+  return Number.isFinite(value) ? value : 0;
+}
+
 export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
   const [teamId, setTeamId] = useState<string | null>(null);
   const [projects, setProjects] = useState<AdminProject[]>([]);
@@ -80,6 +87,7 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
   const [demoProject, setDemoProject] = useState<DemoProjectSetting | null>(null);
   const [ownerFilter, setOwnerFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
+  const [projectSort, setProjectSort] = useState<ProjectSortMode>('created_desc');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [settingDemoProjectId, setSettingDemoProjectId] = useState<string | null>(null);
@@ -137,13 +145,27 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
     }
   }, [accessToken, teamId]);
 
-  const filteredPlatformProjects = platformProjects.filter((p) => {
-    if (statusFilter && p.status !== statusFilter) return false;
-    if (ownerFilter && !(p.owner_email || '').toLowerCase().includes(ownerFilter.toLowerCase())) {
-      return false;
-    }
-    return true;
-  });
+  const filteredPlatformProjects = platformProjects
+    .filter((p) => {
+      if (statusFilter && p.status !== statusFilter) return false;
+      if (ownerFilter && !(p.owner_email || '').toLowerCase().includes(ownerFilter.toLowerCase())) {
+        return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      switch (projectSort) {
+        case 'updated_desc':
+          return timestampValue(b.updated_at) - timestampValue(a.updated_at);
+        case 'name_asc':
+          return (a.name || a.id).localeCompare(b.name || b.id);
+        case 'progress_desc':
+          return (b.progress || 0) - (a.progress || 0);
+        case 'created_desc':
+        default:
+          return timestampValue(b.created_at) - timestampValue(a.created_at);
+      }
+    });
 
   const distinctStatuses = Array.from(
     new Set(platformProjects.map((p) => p.status).filter(Boolean)),
@@ -340,6 +362,17 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
               {distinctStatuses.map((s) => (
                 <option key={s} value={s}>{s}</option>
               ))}
+            </select>
+            <select
+              value={projectSort}
+              onChange={(e) => setProjectSort(e.target.value as ProjectSortMode)}
+              aria-label="Sort projects"
+              style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)', fontSize: 13 }}
+            >
+              <option value="created_desc">Latest projects</option>
+              <option value="updated_desc">Recently updated</option>
+              <option value="name_asc">Name A-Z</option>
+              <option value="progress_desc">Progress high-low</option>
             </select>
           </div>
         </div>

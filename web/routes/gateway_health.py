@@ -160,6 +160,7 @@ def register_gateway_health_routes(
     async def ingest_client_error_route(request: Request) -> JSONResponse:
         return await ingest_client_error(request, deps=deps_factory())
 
+    @app.get("/metrics")
     @app.get("/ops/metrics")
     async def ops_metrics_route() -> Response:
         return ops_metrics_response()

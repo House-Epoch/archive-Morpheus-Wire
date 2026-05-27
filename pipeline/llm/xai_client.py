@@ -273,6 +273,34 @@ def _request_usage_metadata(
         metadata["max_output_tokens"] = max_tokens
     return metadata
 
+
+def _api_response_summary(response: Any) -> dict[str, Any]:
+    usage: dict[str, Any] = {}
+    if extract_usage_from_response is not None:
+        try:
+            usage = extract_usage_from_response(response)
+        except Exception:
+            usage = {}
+    return {
+        "id": getattr(response, "id", None),
+        "model": getattr(response, "model", None),
+        "usage": usage,
+        "choice_count": len(getattr(response, "choices", []) or []),
+    }
+
+
+def _agent_prompt_identity(
+    messages: list[dict[str, Any]],
+    *,
+    schema_name: str,
+    structured_output: bool,
+) -> dict[str, Any]:
+    return {
+        "schema_name": schema_name,
+        "structured_output": structured_output,
+        "messages": messages,
+    }
+
 def build_prompt_cache_key(namespace: str, *parts: str) -> str:
     """Build a stable prompt-cache key for repeated prompt prefixes."""
     digest = hashlib.sha256()
@@ -508,19 +536,45 @@ class XAIClient(_BaseXAIClient):
         propagates so callers can distinguish "xAI rejected this call"
         from "xAI is in cooldown, fail fast and retry later".
         """
-        try:
-            from core.circuit_breaker import get_breaker
-            breaker = get_breaker(
-                "xai.chat",
-                failure_threshold=10,
-                window_seconds=60.0,
-                open_seconds=30.0,
+        async def _call_provider() -> Any:
+            try:
+                from core.circuit_breaker import get_breaker
+                breaker = get_breaker(
+                    "xai.chat",
+                    failure_threshold=10,
+                    window_seconds=60.0,
+                    open_seconds=30.0,
+                )
+            except Exception:
+                return await self.client.chat.completions.create(**request)
+            return await breaker.guard(
+                lambda: self.client.chat.completions.create(**request)
             )
+
+        try:
+            from observability.api_call_logger import record_api_call_async
         except Exception:
-            return await self.client.chat.completions.create(**request)
-        return await breaker.guard(
-            lambda: self.client.chat.completions.create(**request)
-        )
+            return await _call_provider()
+
+        async with record_api_call_async(
+            provider="xai",
+            api_name="chat.completions",
+            method="POST",
+            endpoint="/chat/completions",
+            request_payload=request,
+            metadata={
+                "model": request.get("model"),
+                "message_count": len(request.get("messages") or []),
+                "structured_output": bool(request.get("response_format")),
+            },
+        ) as api_call:
+            response = await _call_provider()
+            api_call.set_response(
+                _api_response_summary(response),
+                status_code=200,
+                request_id=getattr(response, "id", None),
+            )
+            return response
 
     async def generate_text(
         self,
@@ -554,24 +608,58 @@ class XAIClient(_BaseXAIClient):
             request["max_tokens"] = max_tokens
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
-        response = await self._chat_create(**request)
-        _track_xai_usage(
-            response,
+        usage_metadata = _request_usage_metadata(
+            messages_payload,
+            schema_name=schema_name,
+            schema=STRUCTURED_TEXT_SCHEMA if structured_text else None,
+            structured_output=structured_text,
+            max_tokens=max_tokens,
+        )
+        try:
+            from observability.agent_telemetry import record_agent_run_async
+        except Exception:
+            response = await self._chat_create(**request)
+            _track_xai_usage(
+                response,
+                model=resolved_model,
+                request_kind="chat",
+                cache_key=cache_key,
+                metadata=usage_metadata,
+            )
+            raw_text = _extract_chat_text(response)
+            if structured_text:
+                return _extract_structured_text(raw_text, schema_name=schema_name)
+            return raw_text
+
+        async with record_agent_run_async(
+            agent_name=schema_name,
+            agent_role=task_hint or "xai_text",
+            provider="xai",
             model=resolved_model,
-            request_kind="chat",
-            cache_key=cache_key,
-            metadata=_request_usage_metadata(
+            prompt=_agent_prompt_identity(
                 messages_payload,
                 schema_name=schema_name,
-                schema=STRUCTURED_TEXT_SCHEMA if structured_text else None,
                 structured_output=structured_text,
-                max_tokens=max_tokens,
             ),
-        )
-        raw_text = _extract_chat_text(response)
-        if structured_text:
-            return _extract_structured_text(raw_text, schema_name=schema_name)
-        return raw_text
+            metadata=usage_metadata,
+        ) as agent_run:
+            response = await self._chat_create(**request)
+            if extract_usage_from_response is not None:
+                agent_run.set_token_usage(extract_usage_from_response(response))
+            _track_xai_usage(
+                response,
+                model=resolved_model,
+                request_kind="chat",
+                cache_key=cache_key,
+                metadata=usage_metadata,
+            )
+            raw_text = _extract_chat_text(response)
+            agent_run.set_response(raw_text)
+            if structured_text:
+                text = _extract_structured_text(raw_text, schema_name=schema_name)
+                agent_run.set_parse_result(success=True, success_rate=1.0)
+                return text
+            return raw_text
 
     async def generate_json(
         self,
@@ -609,21 +697,53 @@ class XAIClient(_BaseXAIClient):
             request["max_tokens"] = max_tokens
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
-        response = await self._chat_create(**request)
-        _track_xai_usage(
-            response,
+        usage_metadata = _request_usage_metadata(
+            messages_payload,
+            schema_name=schema_name,
+            schema=schema,
+            structured_output=True,
+            max_tokens=max_tokens,
+        )
+        try:
+            from observability.agent_telemetry import record_agent_run_async
+        except Exception:
+            response = await self._chat_create(**request)
+            _track_xai_usage(
+                response,
+                model=resolved_model,
+                request_kind="chat",
+                cache_key=cache_key,
+                metadata=usage_metadata,
+            )
+            return _parse_json_response(_extract_chat_text(response), context=schema_name)
+
+        async with record_agent_run_async(
+            agent_name=schema_name,
+            agent_role=task_hint or "xai_json",
+            provider="xai",
             model=resolved_model,
-            request_kind="chat",
-            cache_key=cache_key,
-            metadata=_request_usage_metadata(
+            prompt=_agent_prompt_identity(
                 messages_payload,
                 schema_name=schema_name,
-                schema=schema,
                 structured_output=True,
-                max_tokens=max_tokens,
             ),
-        )
-        return _parse_json_response(_extract_chat_text(response), context=schema_name)
+            metadata=usage_metadata,
+        ) as agent_run:
+            response = await self._chat_create(**request)
+            if extract_usage_from_response is not None:
+                agent_run.set_token_usage(extract_usage_from_response(response))
+            _track_xai_usage(
+                response,
+                model=resolved_model,
+                request_kind="chat",
+                cache_key=cache_key,
+                metadata=usage_metadata,
+            )
+            raw_text = _extract_chat_text(response)
+            agent_run.set_response(raw_text)
+            payload = _parse_json_response(raw_text, context=schema_name)
+            agent_run.set_parse_result(success=True, success_rate=1.0)
+            return payload
 
     async def generate_json_with_image(
         self,
@@ -735,6 +855,31 @@ class SyncXAIClient(_BaseXAIClient):
         from pipeline.llm._prompt_trace import install_xai_trace
         install_xai_trace(self.client, is_async=False)
 
+    def _chat_create(self, **request: Any) -> Any:
+        try:
+            from observability.api_call_logger import record_api_call
+        except Exception:
+            return self.client.chat.completions.create(**request)
+        with record_api_call(
+            provider="xai",
+            api_name="chat.completions",
+            method="POST",
+            endpoint="/chat/completions",
+            request_payload=request,
+            metadata={
+                "model": request.get("model"),
+                "message_count": len(request.get("messages") or []),
+                "structured_output": bool(request.get("response_format")),
+            },
+        ) as api_call:
+            response = self.client.chat.completions.create(**request)
+            api_call.set_response(
+                _api_response_summary(response),
+                status_code=200,
+                request_id=getattr(response, "id", None),
+            )
+            return response
+
     def generate_text(
         self,
         *,
@@ -767,24 +912,58 @@ class SyncXAIClient(_BaseXAIClient):
             request["max_tokens"] = max_tokens
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
-        response = self.client.chat.completions.create(**request)
-        _track_xai_usage(
-            response,
+        usage_metadata = _request_usage_metadata(
+            messages_payload,
+            schema_name=schema_name,
+            schema=STRUCTURED_TEXT_SCHEMA if structured_text else None,
+            structured_output=structured_text,
+            max_tokens=max_tokens,
+        )
+        try:
+            from observability.agent_telemetry import record_agent_run
+        except Exception:
+            response = self._chat_create(**request)
+            _track_xai_usage(
+                response,
+                model=resolved_model,
+                request_kind="chat",
+                cache_key=cache_key,
+                metadata=usage_metadata,
+            )
+            raw_text = _extract_chat_text(response)
+            if structured_text:
+                return _extract_structured_text(raw_text, schema_name=schema_name)
+            return raw_text
+
+        with record_agent_run(
+            agent_name=schema_name,
+            agent_role=task_hint or "xai_text",
+            provider="xai",
             model=resolved_model,
-            request_kind="chat",
-            cache_key=cache_key,
-            metadata=_request_usage_metadata(
+            prompt=_agent_prompt_identity(
                 messages_payload,
                 schema_name=schema_name,
-                schema=STRUCTURED_TEXT_SCHEMA if structured_text else None,
                 structured_output=structured_text,
-                max_tokens=max_tokens,
             ),
-        )
-        raw_text = _extract_chat_text(response)
-        if structured_text:
-            return _extract_structured_text(raw_text, schema_name=schema_name)
-        return raw_text
+            metadata=usage_metadata,
+        ) as agent_run:
+            response = self._chat_create(**request)
+            if extract_usage_from_response is not None:
+                agent_run.set_token_usage(extract_usage_from_response(response))
+            _track_xai_usage(
+                response,
+                model=resolved_model,
+                request_kind="chat",
+                cache_key=cache_key,
+                metadata=usage_metadata,
+            )
+            raw_text = _extract_chat_text(response)
+            agent_run.set_response(raw_text)
+            if structured_text:
+                text = _extract_structured_text(raw_text, schema_name=schema_name)
+                agent_run.set_parse_result(success=True, success_rate=1.0)
+                return text
+            return raw_text
 
     def generate_json(
         self,
@@ -822,21 +1001,53 @@ class SyncXAIClient(_BaseXAIClient):
             request["max_tokens"] = max_tokens
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
-        response = self.client.chat.completions.create(**request)
-        _track_xai_usage(
-            response,
+        usage_metadata = _request_usage_metadata(
+            messages_payload,
+            schema_name=schema_name,
+            schema=schema,
+            structured_output=True,
+            max_tokens=max_tokens,
+        )
+        try:
+            from observability.agent_telemetry import record_agent_run
+        except Exception:
+            response = self._chat_create(**request)
+            _track_xai_usage(
+                response,
+                model=resolved_model,
+                request_kind="chat",
+                cache_key=cache_key,
+                metadata=usage_metadata,
+            )
+            return _parse_json_response(_extract_chat_text(response), context=schema_name)
+
+        with record_agent_run(
+            agent_name=schema_name,
+            agent_role=task_hint or "xai_json",
+            provider="xai",
             model=resolved_model,
-            request_kind="chat",
-            cache_key=cache_key,
-            metadata=_request_usage_metadata(
+            prompt=_agent_prompt_identity(
                 messages_payload,
                 schema_name=schema_name,
-                schema=schema,
                 structured_output=True,
-                max_tokens=max_tokens,
             ),
-        )
-        return _parse_json_response(_extract_chat_text(response), context=schema_name)
+            metadata=usage_metadata,
+        ) as agent_run:
+            response = self._chat_create(**request)
+            if extract_usage_from_response is not None:
+                agent_run.set_token_usage(extract_usage_from_response(response))
+            _track_xai_usage(
+                response,
+                model=resolved_model,
+                request_kind="chat",
+                cache_key=cache_key,
+                metadata=usage_metadata,
+            )
+            raw_text = _extract_chat_text(response)
+            agent_run.set_response(raw_text)
+            payload = _parse_json_response(raw_text, context=schema_name)
+            agent_run.set_parse_result(success=True, success_rate=1.0)
+            return payload
 
     def generate_with_action_plan(
         self,

@@ -39,6 +39,13 @@ def retryable_status(exc: BaseException) -> bool:
     return False
 
 
+def _safe_response_json(response: httpx.Response) -> Any:
+    try:
+        return response.json()
+    except Exception:
+        return {"text": response.text[:1200]}
+
+
 gateway_retry = retry(
     retry=retry_if_exception(retryable_status),
     wait=wait_exponential(min=2, max=30),
@@ -513,11 +520,33 @@ async def replicate_predict(
         **deps.replicate_trace_fields(headers),
     )
     try:
-        resp = await client.post(
-            f"https://api.replicate.com/v1/models/{model}/predictions",
-            json={"input": pred_input},
-            headers=headers,
-        )
+        try:
+            from observability.api_call_logger import record_api_call_async
+        except Exception:
+            resp = await client.post(
+                f"https://api.replicate.com/v1/models/{model}/predictions",
+                json={"input": pred_input},
+                headers=headers,
+            )
+        else:
+            async with record_api_call_async(
+                provider="replicate",
+                api_name="sidecar.predictions.create",
+                method="POST",
+                endpoint=f"/v1/models/{model}/predictions",
+                request_payload={"input": pred_input},
+                metadata={
+                    "model": model,
+                    "input_keys": sorted(str(key) for key in pred_input.keys()),
+                    **deps.replicate_trace_fields(headers),
+                },
+            ) as api_call:
+                resp = await client.post(
+                    f"https://api.replicate.com/v1/models/{model}/predictions",
+                    json={"input": pred_input},
+                    headers=headers,
+                )
+                api_call.set_response(_safe_response_json(resp), status_code=resp.status_code)
         if resp.status_code in (429, 500, 503):
             resp.raise_for_status()
         elif resp.status_code >= 400:
@@ -596,9 +625,29 @@ async def poll_replicate_prediction(
     for attempt in range(1, 121):
         await asyncio.sleep(5)
         try:
-            resp = await client.get(url, headers=headers)
-            resp.raise_for_status()
-            data = resp.json()
+            try:
+                from observability.api_call_logger import record_api_call_async
+            except Exception:
+                resp = await client.get(url, headers=headers)
+                resp.raise_for_status()
+                data = resp.json()
+            else:
+                async with record_api_call_async(
+                    provider="replicate",
+                    api_name="sidecar.predictions.poll",
+                    method="GET",
+                    endpoint=f"/v1/predictions/{prediction_id}",
+                    request_payload={"prediction_id": prediction_id, "attempt": attempt},
+                    metadata={
+                        "prediction_id": prediction_id,
+                        "attempt": attempt,
+                        **deps.replicate_trace_fields(headers),
+                    },
+                ) as api_call:
+                    resp = await client.get(url, headers=headers)
+                    api_call.set_response(_safe_response_json(resp), status_code=resp.status_code)
+                    resp.raise_for_status()
+                    data = resp.json()
         except Exception as exc:
             response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
             deps.log_exception(

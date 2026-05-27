@@ -29,6 +29,7 @@ _VALID_PERMISSIONS = {
     "manage_projects",
     "review_requests",
     "advertising_trials",
+    "full_pipeline_observability",
 }
 
 _TRIAL_INVITE_TOKEN_PREFIX = "mw-trial-"
@@ -38,4 +39,3 @@ _DIAGNOSTIC_TOKEN_PREFIX = "dr_"
 # Safe for single-replica Railway deployments; swap for Redis when scaling.
 _snapshot_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _SNAPSHOT_TTL_SECONDS = 3.0
-

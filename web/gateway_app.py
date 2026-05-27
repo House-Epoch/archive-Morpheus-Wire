@@ -1719,8 +1719,11 @@ except Exception as _idempotency_exc:  # pragma: no cover - defensive import gua
 # gateway uses. Import is lazy-safe — the router module only imports from
 # web_gateway inside its helpers, so this is a one-way dependency.
 try:
+    from web.admin_console_api import admin_router as _admin_console_admin_router
     from web.admin_console_api import router as _admin_console_router
+
     app.include_router(_admin_console_router)
+    app.include_router(_admin_console_admin_router)
 except Exception as _tc_exc:  # pragma: no cover - defensive import guard
     logging.getLogger("gateway").warning(
         "admin_console_router_import_failed: %s", _tc_exc

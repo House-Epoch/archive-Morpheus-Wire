@@ -150,12 +150,17 @@ async function request<T>(
       'Content-Type': 'application/json',
     },
   });
+  const contentType = response.headers.get('content-type') || '';
   if (!response.ok) {
     let detail: unknown = null;
     try {
       detail = await response.json();
     } catch {
-      detail = null;
+      try {
+        detail = await response.text();
+      } catch {
+        detail = null;
+      }
     }
     const rawDetail =
       detail != null && typeof detail === 'object' && 'detail' in detail
@@ -173,7 +178,22 @@ async function request<T>(
     );
     throw error;
   }
-  return (await response.json()) as T;
+  if (!contentType.toLowerCase().includes('application/json')) {
+    const body = await response.text().catch(() => '');
+    const bodyHint = body.trim().slice(0, 80);
+    throw new Error(
+      `Admin Console API returned ${contentType || 'non-JSON'} for ${path}; expected JSON${
+        bodyHint ? ` (${bodyHint})` : ''
+      }`,
+    );
+  }
+  try {
+    return (await response.json()) as T;
+  } catch (err) {
+    throw new Error(
+      `Admin Console API returned invalid JSON for ${path}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 }
 
 export async function listTeams(opts: AdminConsoleApiOptions): Promise<TeamSummary[]> {
@@ -274,6 +294,12 @@ export interface PipelineReport {
   report_path: string;
   report_kind: string;
   findings_summary: Record<string, unknown>;
+  storage_bucket: string | null;
+  storage_object_path: string | null;
+  pdf_size_bytes: number | null;
+  uploaded_at: string | null;
+  local_pdf_available?: boolean;
+  pdf_available: boolean;
   created_at: string;
 }
 
@@ -286,6 +312,47 @@ export async function fetchTeamReports(
   if (opts.offset != null) params.set('offset', String(opts.offset));
   const query = params.toString() ? `?${params.toString()}` : '';
   return request(`/api/team/${encodeURIComponent(teamId)}/reports${query}`, opts);
+}
+
+export async function downloadPipelineReportPdf(
+  teamId: string,
+  reportId: string,
+  opts: AdminConsoleApiOptions,
+): Promise<Blob> {
+  const response = await fetch(
+    `/api/team/${encodeURIComponent(teamId)}/reports/${encodeURIComponent(reportId)}/download`,
+    {
+      signal: opts.signal,
+      headers: {
+        Authorization: `Bearer ${opts.accessToken}`,
+      },
+    },
+  );
+  const contentType = response.headers.get('content-type') || '';
+  if (!response.ok) {
+    let detail: unknown = null;
+    try {
+      detail = await response.json();
+    } catch {
+      detail = await response.text().catch(() => null);
+    }
+    const detailMessage =
+      detail && typeof detail === 'object' && 'detail' in detail
+        ? String((detail as Record<string, unknown>).detail)
+        : typeof detail === 'string' && detail.trim()
+          ? detail.trim().slice(0, 200)
+          : response.statusText;
+    throw new Error(`Pipeline report PDF ${response.status}: ${detailMessage}`);
+  }
+  if (!contentType.toLowerCase().includes('application/pdf')) {
+    const body = await response.text().catch(() => '');
+    throw new Error(
+      `Pipeline report download returned ${contentType || 'non-PDF'} instead of a PDF${
+        body.trim() ? ` (${body.trim().slice(0, 80)})` : ''
+      }`,
+    );
+  }
+  return response.blob();
 }
 
 export function teamExportCsvUrl(teamId: string, days: number): string {
@@ -388,6 +455,68 @@ export async function fetchOperationsSnapshot(
   return request(`/api/team/${encodeURIComponent(teamId)}/operations/snapshot${query}`, opts);
 }
 
+export type OpsHealthStatus = 'healthy' | 'warning' | 'degraded' | 'critical' | 'stale' | 'unknown' | string;
+
+export interface OpsServiceHealthCard {
+  id: string;
+  label: string;
+  status: OpsHealthStatus;
+  summary: Record<string, unknown>;
+}
+
+export interface OpsErrorTicket {
+  signature: string;
+  event: string | null;
+  phase: string | null;
+  error_type: string | null;
+  occurrences: number;
+  affected_project_count: number;
+  last_seen_at: string | null;
+  sample_message: string | null;
+}
+
+export interface OpsErrorTicketSummary {
+  status: OpsHealthStatus;
+  open_ticket_count: number;
+  total_occurrences: number;
+  top_tickets: OpsErrorTicket[];
+}
+
+export interface OpsAgentBudgetEntry {
+  agent_identity: string;
+  estimated_cost_usd: number;
+  calls: number;
+  models: Record<string, number>;
+}
+
+export interface OpsAgentSharedBudget {
+  status: OpsHealthStatus;
+  monthly_cap_usd: number | null;
+  estimated_spend_usd: number;
+  percent_used: number | null;
+  unattributed_cost_usd: number;
+  agent_count: number;
+  agents: OpsAgentBudgetEntry[];
+}
+
+export interface OpsOverviewResponse {
+  enabled: boolean;
+  scope: { team_id: string; mode: string };
+  generated_at: string;
+  service_health_cards: OpsServiceHealthCard[];
+  global_error_tickets: OpsErrorTicketSummary;
+  ai_agent_shared_budget: OpsAgentSharedBudget;
+  data_sources: Record<string, string>;
+  errors: { source: string; error: string }[];
+}
+
+export async function fetchOpsOverview(
+  teamId: string,
+  opts: AdminConsoleApiOptions,
+): Promise<OpsOverviewResponse> {
+  return request(`/api/admin/${encodeURIComponent(teamId)}/ops/overview`, opts);
+}
+
 // ---------------------------------------------------------------------------
 // Member Management
 // ---------------------------------------------------------------------------
@@ -403,6 +532,10 @@ export interface MemberGrant {
   revoked_at: string | null;
   created_at: string;
   updated_at: string;
+  last_activity_at: string | null;
+  last_sign_in_at: string | null;
+  total_spent_usd: number;
+  total_cost_usd: number;
 }
 
 export async function fetchMembers(
@@ -1432,6 +1565,166 @@ export async function fetchClientErrors(
   return request(`/api/team/${encodeURIComponent(teamId)}/observability/client-errors${query}`, opts);
 }
 
+export interface AgentRunRow {
+  id: string;
+  project_id: string | null;
+  job_key: string | null;
+  run_id: string | null;
+  correlation_id: string | null;
+  agent_name: string;
+  agent_role: string | null;
+  provider: string | null;
+  model: string | null;
+  prompt_version_hash: string;
+  prompt_chars: number;
+  response_chars: number;
+  beat_id: string | null;
+  frame_id: string | null;
+  phase: string | null;
+  creative_freedom_tier: string | null;
+  parse_success: boolean | null;
+  parse_success_rate: number | null;
+  self_check_score: number | null;
+  status: string;
+  error_type: string | null;
+  error_message: string | null;
+  latency_ms: number | null;
+  token_usage: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface AgentRunsResponse {
+  agent_runs: AgentRunRow[];
+  summary: {
+    total: number;
+    failed: number;
+    parse_success: number;
+    agents: string[];
+  };
+  limit: number;
+  offset: number;
+  window_hours: number;
+  generated_at: string;
+}
+
+export async function fetchAgentRuns(
+  teamId: string,
+  opts: AdminConsoleApiOptions & { hours?: number; projectId?: string; agentName?: string; status?: string; limit?: number; offset?: number },
+): Promise<AgentRunsResponse> {
+  const params = new URLSearchParams();
+  if (opts.hours != null) params.set('hours', String(opts.hours));
+  if (opts.projectId) params.set('project_id', opts.projectId);
+  if (opts.agentName) params.set('agent_name', opts.agentName);
+  if (opts.status) params.set('status', opts.status);
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/observability/agent-runs${query}`, opts);
+}
+
+export interface ApiCallLogRow {
+  id: string;
+  project_id: string | null;
+  job_key: string | null;
+  run_id: string | null;
+  correlation_id: string | null;
+  provider: string;
+  api_name: string | null;
+  method: string | null;
+  endpoint: string | null;
+  status_code: number | null;
+  success: boolean;
+  latency_ms: number | null;
+  request_id: string | null;
+  error_type: string | null;
+  error_message: string | null;
+  raw_payload_captured: boolean;
+  metadata: Record<string, unknown> | null;
+  expires_at: string;
+  created_at: string;
+}
+
+export interface ApiCallLogsResponse {
+  api_call_logs: ApiCallLogRow[];
+  summary: {
+    total: number;
+    failed: number;
+    raw_payloads: number;
+    providers: Record<string, number>;
+  };
+  limit: number;
+  offset: number;
+  window_hours: number;
+  payloads_included: boolean;
+  generated_at: string;
+}
+
+export async function fetchApiCallLogs(
+  teamId: string,
+  opts: AdminConsoleApiOptions & { hours?: number; projectId?: string; provider?: string; success?: boolean; includePayloads?: boolean; limit?: number; offset?: number },
+): Promise<ApiCallLogsResponse> {
+  const params = new URLSearchParams();
+  if (opts.hours != null) params.set('hours', String(opts.hours));
+  if (opts.projectId) params.set('project_id', opts.projectId);
+  if (opts.provider) params.set('provider', opts.provider);
+  if (opts.success != null) params.set('success', String(opts.success));
+  if (opts.includePayloads) params.set('include_payloads', 'true');
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/observability/api-call-logs${query}`, opts);
+}
+
+export interface BetaObservabilityProject {
+  id: string;
+  name: string | null;
+  owner_user_id: string | null;
+  owner_email?: string | null;
+  status: string | null;
+  updated_at: string | null;
+  beta_observability_enabled: boolean;
+  beta_observability_active: boolean;
+  beta_observability_granted_at: string | null;
+  beta_observability_expires_at: string | null;
+  beta_observability_granted_by: string | null;
+}
+
+export async function fetchBetaObservabilityProjects(
+  teamId: string,
+  opts: AdminConsoleApiOptions & { limit?: number },
+): Promise<{ projects: BetaObservabilityProject[]; enabled_count: number; generated_at: string }> {
+  const params = new URLSearchParams();
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/observability/beta-projects${query}`, opts);
+}
+
+export async function grantBetaObservability(
+  teamId: string,
+  projectId: string,
+  opts: AdminConsoleApiOptions & { days?: number },
+): Promise<Record<string, unknown>> {
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/observability/beta-projects/${encodeURIComponent(projectId)}/grant`,
+    opts,
+    { method: 'POST', body: JSON.stringify({ days: opts.days ?? 30 }) },
+  );
+}
+
+export async function revokeBetaObservability(
+  teamId: string,
+  projectId: string,
+  opts: AdminConsoleApiOptions,
+): Promise<Record<string, unknown>> {
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/observability/beta-projects/${encodeURIComponent(projectId)}/grant`,
+    opts,
+    { method: 'DELETE' },
+  );
+}
+
 export async function reportClientError(error: {
   error_message: string;
   error_stack?: string;
@@ -1717,7 +2010,14 @@ export interface CostsOverviewResponse {
   totals: {
     external_api: number;
     infra: number;
+    project_attributed_infra?: number;
+    unattributed_infra?: number;
     grand_total: number;
+  };
+  cost_reconciliation?: {
+    project_attributed_infra: number;
+    unattributed_infra: number;
+    note: string;
   };
   generated_at: string;
 }
