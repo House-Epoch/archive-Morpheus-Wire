@@ -166,7 +166,7 @@ def sidecar_launch_command(port: int) -> list[str]:
 try:
     from observability.otel_setup import configure_otel as _configure_otel
     _service_version = (
-        os.getenv("SCREENWIRE_BUILD_REVISION")
+        os.getenv("MORPHEUSWIRE_BUILD_REVISION")
         or os.getenv("RAILWAY_GIT_COMMIT_SHA")
         or os.getenv("MORPHEUSWIRE_GATEWAY_VERSION")
         or os.getenv("RAILWAY_DEPLOYMENT_ID")
@@ -185,8 +185,8 @@ except Exception as _otel_exc:  # pragma: no cover - defensive boot guard
 # docs/AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3.
 install_correlation_log_filter(logging.getLogger())
 DEFAULT_PROJECTS_ROOT = default_projects_root()
-PROJECTS_ROOT = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", str(DEFAULT_PROJECTS_ROOT))).resolve()
-TEMPLATE_ROOT = Path(os.getenv("SCREENWIRE_TEMPLATE_ROOT", project_template_root(APP_DIR))).resolve()
+PROJECTS_ROOT = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT", str(DEFAULT_PROJECTS_ROOT))).resolve()
+TEMPLATE_ROOT = Path(os.getenv("MORPHEUSWIRE_TEMPLATE_ROOT", project_template_root(APP_DIR))).resolve()
 FRONTEND_DIST = APP_DIR / "apps" / "morpheus-studio" / "dist"
 SIDECAR_APP_MODULE = os.getenv("MORPHEUSWIRE_SIDECAR_APP_MODULE", "web.sidecar:app")
 CREATE_PROJECT_SCRIPT = APP_DIR / "scripts" / "create_project.py"
@@ -222,7 +222,7 @@ http_client: httpx.AsyncClient | None = None
 
 
 def _parse_allowed_origins() -> list[str]:
-    raw = str(os.getenv("SCREENWIRE_ALLOWED_ORIGINS") or "").strip()
+    raw = str(os.getenv("MORPHEUSWIRE_ALLOWED_ORIGINS") or "").strip()
     if raw:
         return [item.strip() for item in raw.split(",") if item.strip()]
     return [
@@ -1300,11 +1300,11 @@ _HYDRATE_LAST_RUN_MAX_SIZE = 200
 _hydrate_last_run: dict[str, float] = {}
 _RUNTIME_IDLE_TTL_SECONDS = max(
     60.0,
-    float(os.getenv("SCREENWIRE_RUNTIME_IDLE_TTL_SECONDS", "900") or 900.0),
+    float(os.getenv("MORPHEUSWIRE_RUNTIME_IDLE_TTL_SECONDS", "900") or 900.0),
 )
 _RUNTIME_MAX_BACKENDS = max(
     1,
-    int(os.getenv("SCREENWIRE_RUNTIME_MAX_BACKENDS", "3") or 3),
+    int(os.getenv("MORPHEUSWIRE_RUNTIME_MAX_BACKENDS", "3") or 3),
 )
 
 
@@ -2239,7 +2239,7 @@ async def public_news_more_posts(limit: int = 20) -> dict[str, Any]:
 # without grepping logs. `built_at` falls back to process start time
 # if the env didn't carry it.
 _VERSION_COMMIT = (
-    os.getenv("SCREENWIRE_BUILD_REVISION")
+    os.getenv("MORPHEUSWIRE_BUILD_REVISION")
     or os.getenv("RAILWAY_GIT_COMMIT_SHA")
     or os.getenv("GIT_COMMIT_SHA")
     or os.getenv("SOURCE_COMMIT")

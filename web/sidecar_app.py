@@ -230,10 +230,10 @@ install_correlation_log_filter(logging.getLogger())
 
 _project_dir_env = str(os.getenv("PROJECT_DIR") or "").strip()
 SINGLE_PROJECT_DIR = Path(_project_dir_env).resolve() if _project_dir_env else None
-PROJECTS_ROOT = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT") or default_projects_root()).resolve()
-DEFAULT_PROJECT_ID = str(os.getenv("SCREENWIRE_DEFAULT_PROJECT_ID") or "").strip()
+PROJECTS_ROOT = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT") or default_projects_root()).resolve()
+DEFAULT_PROJECT_ID = str(os.getenv("MORPHEUSWIRE_DEFAULT_PROJECT_ID") or "").strip()
 HOSTED_MODE = SINGLE_PROJECT_DIR is None
-WEB_DIST_DIR = Path(os.getenv("SCREENWIRE_WEB_DIST_DIR") or (APP_DIR / "apps" / "morpheus-studio" / "dist")).resolve()
+WEB_DIST_DIR = Path(os.getenv("MORPHEUSWIRE_WEB_DIST_DIR") or (APP_DIR / "apps" / "morpheus-studio" / "dist")).resolve()
 
 # REP-round cap version stamped onto Phase 2 manifests. Bumped each time the
 # Phase-2 integrated creative/schema REP ceiling is raised. The
@@ -281,12 +281,12 @@ PROJECT_DIR = ProjectDirProxy(_current_project_dir)
 
 REPLICATE_API_TOKEN = os.getenv("REPLICATE_API_TOKEN", "")
 XAI_API_KEY = os.getenv("XAI_API_KEY", "")
-ENABLE_MANIFEST_QUEUE = os.getenv("SCREENWIRE_ENABLE_MANIFEST_QUEUE", "").strip().lower() in {"1", "true", "yes", "on"}
+ENABLE_MANIFEST_QUEUE = os.getenv("MORPHEUSWIRE_ENABLE_MANIFEST_QUEUE", "").strip().lower() in {"1", "true", "yes", "on"}
 QUEUE_EXECUTION_MODE_LABEL = "queue"
 
 
 def _parse_allowed_origins() -> list[str]:
-    raw = str(os.getenv("SCREENWIRE_ALLOWED_ORIGINS") or "").strip()
+    raw = str(os.getenv("MORPHEUSWIRE_ALLOWED_ORIGINS") or "").strip()
     if raw:
         return [item.strip() for item in raw.split(",") if item.strip()]
     return [

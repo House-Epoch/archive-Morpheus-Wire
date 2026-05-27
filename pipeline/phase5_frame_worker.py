@@ -171,8 +171,8 @@ def run_final_frame_worker(
         or os.environ.get("SW_SERVER_URL")
         or "http://localhost:8000"
     )
-    run_id = context.env.get("SCREENWIRE_RUN_ID") or os.environ.get("SCREENWIRE_RUN_ID", "")
-    phase = context.env.get("SCREENWIRE_PHASE") or os.environ.get("SCREENWIRE_PHASE", "")
+    run_id = context.env.get("SCREENWIRE_RUN_ID") or os.environ.get("MORPHEUSWIRE_RUN_ID", "")
+    phase = context.env.get("SCREENWIRE_PHASE") or os.environ.get("MORPHEUSWIRE_PHASE", "")
 
     compose_ctx = FrameComposeContext(
         project_dir=project_dir,

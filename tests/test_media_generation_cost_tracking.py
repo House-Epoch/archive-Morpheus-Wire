@@ -52,9 +52,9 @@ def test_track_replicate_cost_records_video_generation_metadata(monkeypatch) -> 
         cost_tracking.CostTracker(tracker_factory=lambda: Tracker()),
     )
     try:
-        monkeypatch.setenv("SCREENWIRE_CURRENT_PROJECT_ID", "project-a")
-        monkeypatch.setenv("SCREENWIRE_CURRENT_TEAM_ID", "team-a")
-        monkeypatch.setenv("SCREENWIRE_CURRENT_USER_ID", "user-a")
+        monkeypatch.setenv("MORPHEUSWIRE_CURRENT_PROJECT_ID", "project-a")
+        monkeypatch.setenv("MORPHEUSWIRE_CURRENT_TEAM_ID", "team-a")
+        monkeypatch.setenv("MORPHEUSWIRE_CURRENT_USER_ID", "user-a")
         # The handler still imports get_cost_tracker() at module load time,
         # so the testing hook must be in place before instantiation. We
         # repoint the handler's cached reference to honor the override.

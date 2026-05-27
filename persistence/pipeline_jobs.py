@@ -15,7 +15,7 @@ SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
 def _current_service_build_revision() -> str:
     return (
         str(
-            os.getenv("SCREENWIRE_BUILD_REVISION")
+            os.getenv("MORPHEUSWIRE_BUILD_REVISION")
             or os.getenv("RAILWAY_GIT_COMMIT_SHA")
             or os.getenv("GIT_COMMIT_SHA")
             or os.getenv("SOURCE_COMMIT")

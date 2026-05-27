@@ -1644,10 +1644,10 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.projects_root is not None:
             projects_root = args.projects_root
-        elif str(os.environ.get("SCREENWIRE_PROJECTS_ROOT") or "").strip():
-            projects_root = Path(str(os.environ["SCREENWIRE_PROJECTS_ROOT"]))
+        elif str(os.environ.get("MORPHEUSWIRE_PROJECTS_ROOT") or "").strip():
+            projects_root = Path(str(os.environ["MORPHEUSWIRE_PROJECTS_ROOT"]))
         else:
-            projects_root = Path(os.environ.get("SCREENWIRE_LOCAL_DATA_DIR", "/data")) / "projects"
+            projects_root = Path(os.environ.get("MORPHEUSWIRE_LOCAL_DATA_DIR", "/data")) / "projects"
         project_dir = find_project_dir(projects_root.expanduser(), owner_user_id, project_id, contacts)
         report["project_dir"] = str(project_dir) if project_dir else None
 

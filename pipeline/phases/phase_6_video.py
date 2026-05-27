@@ -45,9 +45,9 @@ from pipeline.runtime.streaming import _stream_subprocess
 from pipeline.runtime.timer import Timer
 from pipeline.video_prompt_projection import build_video_request_projection
 
-VIDEO_GEN_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_CONCURRENCY", "2")))
-VIDEO_REFINE_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_REFINE_CONCURRENCY", "5")))
-VIDEO_GEN_RETRIES = max(1, int(os.getenv("SCREENWIRE_VIDEO_RETRIES", "3")))
+VIDEO_GEN_CONCURRENCY = max(1, int(os.getenv("MORPHEUSWIRE_VIDEO_CONCURRENCY", "2")))
+VIDEO_REFINE_CONCURRENCY = max(1, int(os.getenv("MORPHEUSWIRE_VIDEO_REFINE_CONCURRENCY", "5")))
+VIDEO_GEN_RETRIES = max(1, int(os.getenv("MORPHEUSWIRE_VIDEO_RETRIES", "3")))
 
 _VIDEO_EXTENSION_TAIL_SECONDS = _whisper_check.VIDEO_EXTENSION_TAIL_SECONDS
 _VIDEO_EXTENSION_SEGMENT_SECONDS = _whisper_check.VIDEO_EXTENSION_SEGMENT_SECONDS

@@ -18,7 +18,7 @@ _FORWARDED_USER_EMAIL_HEADER = "x-screenwire-user-email"
 # Env-var fallback: the gateway sets SCREENWIRE_OWNER_USER_ID on the sidecar
 # process at spawn time. Direct worker invocations and tests can still rely on
 # this even when no gateway headers are present.
-_SPAWN_OWNER_USER_ID = str(os.getenv("SCREENWIRE_OWNER_USER_ID") or "").strip()
+_SPAWN_OWNER_USER_ID = str(os.getenv("MORPHEUSWIRE_OWNER_USER_ID") or "").strip()
 
 
 def current_request_user_ctx() -> dict[str, str]:

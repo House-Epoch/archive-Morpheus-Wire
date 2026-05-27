@@ -271,15 +271,15 @@ class XAIImageHandler(BaseHandler):
         team_id = getattr(context, "team_id", None) if context else None
         user_id = getattr(context, "user_id", None) if context else None
         if not project_id:
-            project_id = os.getenv("SCREENWIRE_CURRENT_PROJECT_ID") or None
+            project_id = os.getenv("MORPHEUSWIRE_CURRENT_PROJECT_ID") or None
         if not user_id:
             user_id = (
-                os.getenv("SCREENWIRE_CURRENT_USER_ID")
-                or os.getenv("SCREENWIRE_OWNER_USER_ID")
+                os.getenv("MORPHEUSWIRE_CURRENT_USER_ID")
+                or os.getenv("MORPHEUSWIRE_OWNER_USER_ID")
                 or None
             )
         if not team_id:
-            team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
+            team_id = os.getenv("MORPHEUSWIRE_CURRENT_TEAM_ID") or None
         trace = _trace_fields(extra_headers)
         metadata: dict[str, Any] = {
             "handler": self.handler_name,

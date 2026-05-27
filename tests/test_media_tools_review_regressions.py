@@ -4,8 +4,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-os.environ["SCREENWIRE_LOG_DIR"] = str(Path.cwd() / ".test-artifacts/runtime/logs")
-os.environ["SCREENWIRE_PROJECTS_ROOT"] = str(Path.cwd() / ".test-artifacts/runtime/projects")
+os.environ["MORPHEUSWIRE_LOG_DIR"] = str(Path.cwd() / ".test-artifacts/runtime/logs")
+os.environ["MORPHEUSWIRE_PROJECTS_ROOT"] = str(Path.cwd() / ".test-artifacts/runtime/projects")
 os.environ["TMPDIR"] = str(Path.cwd() / ".test-artifacts/runtime/tmp")
 os.environ["TMP"] = str(Path.cwd() / ".test-artifacts/runtime/tmp")
 os.environ["TEMP"] = str(Path.cwd() / ".test-artifacts/runtime/tmp")

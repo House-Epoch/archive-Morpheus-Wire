@@ -58,7 +58,7 @@ def _breaker_state(breaker: Any) -> str:
 def _service_build_revision() -> str:
     return (
         str(
-            os.getenv("SCREENWIRE_BUILD_REVISION")
+            os.getenv("MORPHEUSWIRE_BUILD_REVISION")
             or os.getenv("RAILWAY_GIT_COMMIT_SHA")
             or os.getenv("GIT_COMMIT_SHA")
             or os.getenv("SOURCE_COMMIT")
@@ -85,7 +85,7 @@ def _worker_host_id() -> str:
 def _sensitivity_text(service_name: str, stats: dict[str, Any], breaker: Any) -> str:
     p99 = _float(stats.get("p99_latency_ms"))
     error_rate = _float(stats.get("error_rate_60s"))
-    concurrency = _int(os.getenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS"), 4)
+    concurrency = _int(os.getenv("MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS"), 4)
     if error_rate >= 0.25:
         recommendation = max(1, concurrency // 2)
     elif p99 >= 5000:
@@ -110,7 +110,7 @@ async def publish_health_signal(
     if persistence is None or not getattr(persistence, "enabled", True):
         return
     stats = latency_stats or {}
-    concurrency = _int(os.getenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS"), 4)
+    concurrency = _int(os.getenv("MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS"), 4)
     payload = {
         "worker_name": worker_name,
         "service_name": service_name,

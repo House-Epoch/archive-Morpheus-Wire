@@ -75,8 +75,8 @@ def _load_local_env_defaults() -> None:
 
 _load_local_env_defaults()
 
-SERVER_URL = (os.getenv("SCREENWIRE_PIPELINE_SMOKE_SIDECAR_URL") or "http://127.0.0.1:8000").rstrip("/")
-GATEWAY_URL = (os.getenv("SCREENWIRE_PIPELINE_SMOKE_GATEWAY_URL") or "http://127.0.0.1:3000").rstrip("/")
+SERVER_URL = (os.getenv("MORPHEUSWIRE_PIPELINE_SMOKE_SIDECAR_URL") or "http://127.0.0.1:8000").rstrip("/")
+GATEWAY_URL = (os.getenv("MORPHEUSWIRE_PIPELINE_SMOKE_GATEWAY_URL") or "http://127.0.0.1:3000").rstrip("/")
 IMAGE_TIMEOUT_SECONDS = 600
 VIDEO_TIMEOUT_SECONDS = 900
 MIN_IMAGE_BYTES = 10_000
@@ -127,7 +127,7 @@ def _require_env() -> None:
     ]
     if missing:
         raise RuntimeError(f"Live smoke requires env vars: {', '.join(missing)}")
-    if os.getenv("SCREENWIRE_PIPELINE_SMOKE_PROJECT_DIR"):
+    if os.getenv("MORPHEUSWIRE_PIPELINE_SMOKE_PROJECT_DIR"):
         raise RuntimeError("SCREENWIRE_PIPELINE_SMOKE_PROJECT_DIR fixture reuse is no longer supported")
 
 

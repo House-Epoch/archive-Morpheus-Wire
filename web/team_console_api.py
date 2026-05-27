@@ -845,7 +845,7 @@ async def download_pipeline_report(
     project_id = report.get("project_id", "")
     rel_path = report.get("report_path", "")
 
-    projects_root = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT") or default_projects_root()).resolve()
+    projects_root = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT") or default_projects_root()).resolve()
     candidates = list(projects_root.glob(f"{project_id}*"))
     if not candidates:
         raise HTTPException(status_code=404, detail="project_dir_not_found")

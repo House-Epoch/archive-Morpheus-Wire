@@ -100,34 +100,34 @@ def log_exception(logger, event, exc, /, *, level=logging.ERROR, **fields):  # t
         **_inject_worker_trace_fields(dict(fields)),
     )
 
-PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
-POLL_INTERVAL_SECONDS = float(os.getenv("SCREENWIRE_WORKER_POLL_SECONDS", "2"))
+PROJECTS_DIR = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
+POLL_INTERVAL_SECONDS = float(os.getenv("MORPHEUSWIRE_WORKER_POLL_SECONDS", "2"))
 # Back off after a job raises so the same broken job can't hot-loop the
 # worker. Before this, a persistently-failing job (e.g. a tree-sync race
 # that leaves `onboarding_config.json` missing on disk) would be
 # re-claimed every ~2s and burn the worker's Replicate/xAI budgets
 # without making progress — 15 retries in 60s on the 2026‑04‑23 incident.
 WORKER_FAILURE_BACKOFF_SECONDS = float(
-    os.getenv("SCREENWIRE_WORKER_FAILURE_BACKOFF_SECONDS") or "10"
+    os.getenv("MORPHEUSWIRE_WORKER_FAILURE_BACKOFF_SECONDS") or "10"
 )
 # How many times to retry the terminal `update_pipeline_job(status=error)`
 # write when Supabase is transiently 5xx-ing. If the error-status write
 # silently fails, the claim RPC can re-issue the same job, producing the
 # exact retry loop we're guarding against.
 WORKER_ERROR_MARK_RETRIES = int(
-    os.getenv("SCREENWIRE_WORKER_ERROR_MARK_RETRIES") or "3"
+    os.getenv("MORPHEUSWIRE_WORKER_ERROR_MARK_RETRIES") or "3"
 )
 WORKER_SUPABASE_TRANSIENT_RETRIES = max(
     1,
-    int(os.getenv("SCREENWIRE_WORKER_SUPABASE_TRANSIENT_RETRIES") or "3"),
+    int(os.getenv("MORPHEUSWIRE_WORKER_SUPABASE_TRANSIENT_RETRIES") or "3"),
 )
 WORKER_SUPABASE_TRANSIENT_BASE_DELAY_SECONDS = max(
     0.0,
-    float(os.getenv("SCREENWIRE_WORKER_SUPABASE_TRANSIENT_BASE_DELAY_SECONDS") or "1"),
+    float(os.getenv("MORPHEUSWIRE_WORKER_SUPABASE_TRANSIENT_BASE_DELAY_SECONDS") or "1"),
 )
 WORKER_SUPABASE_TRANSIENT_MAX_DELAY_SECONDS = max(
     0.0,
-    float(os.getenv("SCREENWIRE_WORKER_SUPABASE_TRANSIENT_MAX_DELAY_SECONDS") or "15"),
+    float(os.getenv("MORPHEUSWIRE_WORKER_SUPABASE_TRANSIENT_MAX_DELAY_SECONDS") or "15"),
 )
 # Push partial work to Supabase Storage on this cadence so a worker crash never
 # loses more than ~30s of generated assets. The previous behaviour (sync only
@@ -135,11 +135,11 @@ WORKER_SUPABASE_TRANSIENT_MAX_DELAY_SECONDS = max(
 # already-finished cast/location image because the next claim hydrated from
 # the last successful sync, not from in-flight progress.
 MID_PHASE_SYNC_INTERVAL_SECONDS = float(
-    os.getenv("SCREENWIRE_WORKER_SYNC_INTERVAL_SECONDS") or "30"
+    os.getenv("MORPHEUSWIRE_WORKER_SYNC_INTERVAL_SECONDS") or "30"
 )
 # Cap the size of completedItems we keep in payload so the JSONB row stays
 # under Supabase's 1 MiB row limit on long projects (hundreds of frames).
-MAX_COMPLETED_ITEMS = int(os.getenv("SCREENWIRE_WORKER_CHECKPOINT_HISTORY") or "200")
+MAX_COMPLETED_ITEMS = int(os.getenv("MORPHEUSWIRE_WORKER_CHECKPOINT_HISTORY") or "200")
 
 
 def _parse_int_set_csv(raw: str, *, default: set[int]) -> set[int]:
@@ -162,25 +162,25 @@ def _parse_int_set_csv(raw: str, *, default: set[int]) -> set[int]:
 # raise when moving to bigger containers, lower when chasing rate-limit
 # 429s. Each in-flight job spawns a pipeline/orchestrator.py subprocess so RAM
 # and CPU scale linearly.
-MAX_CONCURRENT_JOBS = max(1, int(os.getenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS") or "4"))
+MAX_CONCURRENT_JOBS = max(1, int(os.getenv("MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS") or "4"))
 STALE_RUNNING_REQUEUE_SECONDS = max(
     0.0,
-    float(os.getenv("SCREENWIRE_WORKER_STALE_RUNNING_REQUEUE_SECONDS") or "600"),
+    float(os.getenv("MORPHEUSWIRE_WORKER_STALE_RUNNING_REQUEUE_SECONDS") or "600"),
 )
 STALE_RUNNING_REPAIR_INTERVAL_SECONDS = max(
     10.0,
-    float(os.getenv("SCREENWIRE_WORKER_STALE_RUNNING_REPAIR_INTERVAL_SECONDS") or "60"),
+    float(os.getenv("MORPHEUSWIRE_WORKER_STALE_RUNNING_REPAIR_INTERVAL_SECONDS") or "60"),
 )
 STALE_RUNNING_REPAIR_LIMIT = max(
     1,
-    int(os.getenv("SCREENWIRE_WORKER_STALE_RUNNING_REPAIR_LIMIT") or "3"),
+    int(os.getenv("MORPHEUSWIRE_WORKER_STALE_RUNNING_REPAIR_LIMIT") or "3"),
 )
 STUCK_PROGRESS_REQUEUE_SECONDS = max(
     0.0,
-    float(os.getenv("SCREENWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS") or "600"),
+    float(os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS") or "600"),
 )
 STUCK_PROGRESS_PHASES = _parse_int_set_csv(
-    os.getenv("SCREENWIRE_WORKER_STUCK_PROGRESS_PHASES") or "3,4,5,6",
+    os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_PHASES") or "3,4,5,6",
     default={3, 4, 5, 6},
 )
 
@@ -197,7 +197,7 @@ def _build_worker_name() -> str:
     a Railway replica id (when present), the hostname, and the pid so each
     pod's identity is globally unique within the cluster.
     """
-    base = (os.getenv("SCREENWIRE_WORKER_NAME") or "").strip()
+    base = (os.getenv("MORPHEUSWIRE_WORKER_NAME") or "").strip()
     if base and ":" in base:
         return base
     if not base:
@@ -226,17 +226,17 @@ _REPLICATE_BREAKER = get_breaker(
     open_seconds=30.0,
 )
 WORKER_ORIGIN = str(
-    os.getenv("SCREENWIRE_WORKER_ORIGIN")
+    os.getenv("MORPHEUSWIRE_WORKER_ORIGIN")
     or (
         "local-dev"
-        if str(os.getenv("SCREENWIRE_LOCAL_DEV") or "").strip().lower()
+        if str(os.getenv("MORPHEUSWIRE_LOCAL_DEV") or "").strip().lower()
         in {"1", "true", "yes", "on"}
         else "deploy-hermetic-v2"
     )
 )
 WORKER_BUILD_REVISION = (
     str(
-        os.getenv("SCREENWIRE_BUILD_REVISION")
+        os.getenv("MORPHEUSWIRE_BUILD_REVISION")
         or os.getenv("RAILWAY_GIT_COMMIT_SHA")
         or os.getenv("GIT_COMMIT_SHA")
         or os.getenv("SOURCE_COMMIT")
@@ -297,13 +297,13 @@ def _hosted_worker_runtime_detected() -> bool:
 
 
 def _queue_claims_explicitly_allowed() -> bool:
-    return _env_flag("SCREENWIRE_ALLOW_QUEUE_CLAIMS") or _env_flag("SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS")
+    return _env_flag("MORPHEUSWIRE_ALLOW_QUEUE_CLAIMS") or _env_flag("MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS")
 
 
 def _queue_claim_block_reason() -> str | None:
     if _queue_claims_explicitly_allowed():
         return None
-    if _env_flag("SCREENWIRE_LOCAL_DEV"):
+    if _env_flag("MORPHEUSWIRE_LOCAL_DEV"):
         return "local_dev_requires_explicit_queue_claims"
     if not _hosted_worker_runtime_detected():
         return "non_hosted_runtime_requires_explicit_queue_claims"
@@ -700,7 +700,7 @@ async def sync_graph_snapshot_to_local(
 
 
 def _worker_health_enabled() -> bool:
-    return str(os.getenv("SCREENWIRE_WORKER_HEALTH_ENABLED") or "1").strip().lower() in {
+    return str(os.getenv("MORPHEUSWIRE_WORKER_HEALTH_ENABLED") or "1").strip().lower() in {
         "1",
         "true",
         "yes",
@@ -709,11 +709,11 @@ def _worker_health_enabled() -> bool:
 
 
 def _worker_health_host() -> str:
-    return str(os.getenv("SCREENWIRE_WORKER_HEALTH_HOST") or "0.0.0.0").strip() or "0.0.0.0"
+    return str(os.getenv("MORPHEUSWIRE_WORKER_HEALTH_HOST") or "0.0.0.0").strip() or "0.0.0.0"
 
 
 def _worker_health_port() -> int:
-    raw = str(os.getenv("SCREENWIRE_WORKER_HEALTH_PORT") or os.getenv("PORT") or "8080").strip()
+    raw = str(os.getenv("MORPHEUSWIRE_WORKER_HEALTH_PORT") or os.getenv("PORT") or "8080").strip()
     try:
         port = int(raw)
     except ValueError:
@@ -1462,21 +1462,21 @@ _SIDECAR_UNREACHABLE_EVENT = "worker_sidecar_unreachable"
 # survives worker restarts. Reset the moment a different error shape or
 # a success shows up, so transient hiccups don't quarantine healthy jobs.
 CIRCUIT_BREAKER_MAX_SAME_FAILURES = int(
-    os.getenv("SCREENWIRE_WORKER_MAX_SAME_FAILURES") or "3"
+    os.getenv("MORPHEUSWIRE_WORKER_MAX_SAME_FAILURES") or "3"
 )
 # Extended breaker: some bugs (e.g. MISSING_APPEARS_IN) produce a *different*
 # stderr signature on every retry, so the same-signature breaker never trips.
 # Quarantine also when total failures or distinct signatures cross a threshold
 # within a single job session.
 CIRCUIT_BREAKER_MAX_TOTAL_FAILURES = int(
-    os.getenv("SCREENWIRE_WORKER_MAX_TOTAL_FAILURES") or "10"
+    os.getenv("MORPHEUSWIRE_WORKER_MAX_TOTAL_FAILURES") or "10"
 )
 CIRCUIT_BREAKER_MAX_DISTINCT_SIGNATURES = int(
-    os.getenv("SCREENWIRE_WORKER_MAX_DISTINCT_SIGNATURES") or "5"
+    os.getenv("MORPHEUSWIRE_WORKER_MAX_DISTINCT_SIGNATURES") or "5"
 )
 REPEATED_FAILURE_ALERT_MIN_COUNT = max(
     2,
-    int(os.getenv("SCREENWIRE_WORKER_REPEATED_FAILURE_ALERT_MIN_COUNT") or "2"),
+    int(os.getenv("MORPHEUSWIRE_WORKER_REPEATED_FAILURE_ALERT_MIN_COUNT") or "2"),
 )
 
 

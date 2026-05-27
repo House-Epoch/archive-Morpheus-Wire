@@ -25,7 +25,7 @@ def demo_overrides_dir() -> Path:
     cover image admins set in the Team Console) never touch the project's own
     asset tree.
     """
-    base = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", str(default_projects_root()))).resolve()
+    base = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT", str(default_projects_root()))).resolve()
     return (base.parent / "demo_overrides").resolve()
 
 

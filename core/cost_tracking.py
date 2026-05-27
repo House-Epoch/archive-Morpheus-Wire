@@ -52,7 +52,7 @@ logger = logging.getLogger(__name__)
 def _env_attribution_project_id() -> str | None:
     return (
         os.environ.get("MORPHEUSWIRE_CURRENT_PROJECT_ID")
-        or os.environ.get("SCREENWIRE_CURRENT_PROJECT_ID")
+        or os.environ.get("MORPHEUSWIRE_CURRENT_PROJECT_ID")
         or None
     )
 
@@ -60,9 +60,9 @@ def _env_attribution_project_id() -> str | None:
 def _env_attribution_user_id() -> str | None:
     return (
         os.environ.get("MORPHEUSWIRE_CURRENT_USER_ID")
-        or os.environ.get("SCREENWIRE_CURRENT_USER_ID")
+        or os.environ.get("MORPHEUSWIRE_CURRENT_USER_ID")
         or os.environ.get("MORPHEUSWIRE_OWNER_USER_ID")
-        or os.environ.get("SCREENWIRE_OWNER_USER_ID")
+        or os.environ.get("MORPHEUSWIRE_OWNER_USER_ID")
         or None
     )
 
@@ -70,7 +70,7 @@ def _env_attribution_user_id() -> str | None:
 def _env_attribution_team_id() -> str | None:
     return (
         os.environ.get("MORPHEUSWIRE_CURRENT_TEAM_ID")
-        or os.environ.get("SCREENWIRE_CURRENT_TEAM_ID")
+        or os.environ.get("MORPHEUSWIRE_CURRENT_TEAM_ID")
         or None
     )
 

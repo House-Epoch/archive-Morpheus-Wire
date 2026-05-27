@@ -43,11 +43,11 @@ from pipeline.runtime.processes import (
 )
 
 APP_DIR = Path(
-    os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents[2])
+    os.getenv("MORPHEUSWIRE_APP_ROOT", Path(__file__).resolve().parents[2])
 ).resolve()
 SERVER_URL = os.getenv("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
 SERVER_SCRIPT = APP_DIR / "web" / "sidecar_app.py"
-SKIP_SERVER_BOOT = str(os.getenv("SCREENWIRE_SKIP_SERVER_BOOT") or "").strip().lower() in {
+SKIP_SERVER_BOOT = str(os.getenv("MORPHEUSWIRE_SKIP_SERVER_BOOT") or "").strip().lower() in {
     "1",
     "true",
     "yes",

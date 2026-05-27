@@ -44,7 +44,7 @@ from pipeline.runtime.streaming import _stream_subprocess
 from pipeline.runtime.timer import Timer
 
 APP_DIR = Path(
-    os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents[2])
+    os.getenv("MORPHEUSWIRE_APP_ROOT", Path(__file__).resolve().parents[2])
 ).resolve()
 SKILLS_DIR = APP_DIR / "pipeline" / "agent" / "skills"
 AGENT_RUNNER_CMD = [sys.executable, "-m", "pipeline.agent.runner"]

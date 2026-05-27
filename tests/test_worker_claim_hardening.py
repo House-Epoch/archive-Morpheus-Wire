@@ -17,9 +17,9 @@ from web.workspace_api import (
 def _clear_claim_env(monkeypatch) -> None:
     for name in worker._HOSTED_WORKER_ENV_MARKERS:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.delenv("SCREENWIRE_LOCAL_DEV", raising=False)
-    monkeypatch.delenv("SCREENWIRE_ALLOW_QUEUE_CLAIMS", raising=False)
-    monkeypatch.delenv("SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_ALLOW_QUEUE_CLAIMS", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS", raising=False)
 
 
 def test_non_hosted_worker_claims_blocked_without_explicit_override(monkeypatch) -> None:
@@ -39,7 +39,7 @@ def test_hosted_worker_claims_allowed_without_local_override(monkeypatch) -> Non
 
 def test_explicit_queue_claim_override_allows_non_hosted_worker(monkeypatch) -> None:
     _clear_claim_env(monkeypatch)
-    monkeypatch.setenv("SCREENWIRE_ALLOW_QUEUE_CLAIMS", "1")
+    monkeypatch.setenv("MORPHEUSWIRE_ALLOW_QUEUE_CLAIMS", "1")
 
     assert worker._queue_claim_block_reason() is None
     assert not worker._local_queue_claims_blocked()
@@ -47,8 +47,8 @@ def test_explicit_queue_claim_override_allows_non_hosted_worker(monkeypatch) -> 
 
 def test_local_queue_claim_override_remains_supported(monkeypatch) -> None:
     _clear_claim_env(monkeypatch)
-    monkeypatch.setenv("SCREENWIRE_LOCAL_DEV", "1")
-    monkeypatch.setenv("SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS", "1")
+    monkeypatch.setenv("MORPHEUSWIRE_LOCAL_DEV", "1")
+    monkeypatch.setenv("MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS", "1")
 
     assert worker._queue_claim_block_reason() is None
     assert not worker._local_queue_claims_blocked()

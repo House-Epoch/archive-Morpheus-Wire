@@ -111,7 +111,7 @@ LOGGER = configure_logging("screenwire-runtime")
 # instead of being silently dropped by the sink drain.
 SYSTEM_SCOPE_PROJECT_ID = "__system__"
 SCREENWIRE_PROJECT_MEMBERSHIPS_TABLE = "screenwire_project_memberships"
-DEFAULT_GRAPH_SYNC_TTL_SECONDS = max(0, int(os.getenv("SCREENWIRE_GRAPH_SYNC_TTL_SECONDS") or "5"))
+DEFAULT_GRAPH_SYNC_TTL_SECONDS = max(0, int(os.getenv("MORPHEUSWIRE_GRAPH_SYNC_TTL_SECONDS") or "5"))
 _GRAPH_SYNC_CACHE: dict[str, dict[str, Any]] = {}
 
 
@@ -120,7 +120,7 @@ def _utc_now() -> str:
 
 
 def prefer_remote_graph_source() -> bool:
-    mode = str(os.getenv("SCREENWIRE_GRAPH_SOURCE") or "auto").strip().lower()
+    mode = str(os.getenv("MORPHEUSWIRE_GRAPH_SOURCE") or "auto").strip().lower()
     if mode in {"local", "filesystem"}:
         return False
     if mode in {"remote", "supabase", "sql"}:
@@ -137,7 +137,7 @@ def prefer_remote_graph_source() -> bool:
     # that never reflects worker Phase N output (the UI symptom:
     # frames compose successfully in Supabase but stay "Click to
     # upload" on the timeline).
-    return bool(str(os.getenv("SCREENWIRE_OWNER_USER_ID") or "").strip())
+    return bool(str(os.getenv("MORPHEUSWIRE_OWNER_USER_ID") or "").strip())
 
 
 class SupabasePersistence(Alpha):

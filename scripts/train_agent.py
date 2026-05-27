@@ -32,7 +32,7 @@ from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, resolve_model_alias
 
 PROMPTS_DIR = APP_DIR / "agent_prompts"
 SKILLS_DIR = APP_DIR / "pipeline" / "agent" / "skills"
-PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
+PROJECTS_DIR = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
 
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
 

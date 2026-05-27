@@ -8,9 +8,9 @@ class _Breaker:
 
 
 def test_publish_health_signal_includes_host_and_version(monkeypatch) -> None:
-    monkeypatch.setenv("SCREENWIRE_BUILD_REVISION", "abcdef1234567890")
+    monkeypatch.setenv("MORPHEUSWIRE_BUILD_REVISION", "abcdef1234567890")
     monkeypatch.setenv("RAILWAY_REPLICA_ID", "replica-1")
-    monkeypatch.setenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS", "7")
+    monkeypatch.setenv("MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS", "7")
 
     class FakePersistence:
         enabled = True

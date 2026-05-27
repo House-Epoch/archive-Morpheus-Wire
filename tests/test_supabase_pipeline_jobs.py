@@ -75,7 +75,7 @@ def test_terminal_job_update_writes_explicit_cancel_state():
 
 def test_queued_job_stamps_current_dispatch_revision(monkeypatch):
     client, captured = _client_with_captured_upserts()
-    monkeypatch.setenv("SCREENWIRE_BUILD_REVISION", "abcdef1234567890")
+    monkeypatch.setenv("MORPHEUSWIRE_BUILD_REVISION", "abcdef1234567890")
 
     asyncio.run(
         client.update_pipeline_job(
@@ -107,7 +107,7 @@ def test_service_build_revision_falls_back_to_railway_deployment(monkeypatch):
 
 def test_queued_job_preserves_explicit_dispatch_revision(monkeypatch):
     client, captured = _client_with_captured_upserts()
-    monkeypatch.setenv("SCREENWIRE_BUILD_REVISION", "abcdef1234567890")
+    monkeypatch.setenv("MORPHEUSWIRE_BUILD_REVISION", "abcdef1234567890")
 
     asyncio.run(
         client.update_pipeline_job(

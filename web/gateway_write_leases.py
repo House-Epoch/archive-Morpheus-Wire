@@ -17,12 +17,12 @@ from fastapi.responses import JSONResponse
 SCREENWIRE_SESSION_ID_HEADER = "x-screenwire-session-id"
 WRITE_LEASE_TTL_SECONDS = max(
     15.0,
-    float(os.getenv("SCREENWIRE_WRITE_LEASE_TTL_SECONDS", "60") or 60.0),
+    float(os.getenv("MORPHEUSWIRE_WRITE_LEASE_TTL_SECONDS", "60") or 60.0),
 )
 # Jitter range added to each lease renewal to prevent thundering herd when
 # multiple blocked writers retry simultaneously on expiry.
 WRITE_LEASE_JITTER_MAX_SECONDS = float(
-    os.getenv("SCREENWIRE_WRITE_LEASE_JITTER_MAX_SECONDS", "5") or 5.0
+    os.getenv("MORPHEUSWIRE_WRITE_LEASE_JITTER_MAX_SECONDS", "5") or 5.0
 )
 WRITE_LEASE_MAX_SIZE = 500
 

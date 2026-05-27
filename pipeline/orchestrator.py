@@ -57,7 +57,7 @@ from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
-APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
+APP_DIR = Path(os.getenv("MORPHEUSWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 # Skip dotenv loading when a parent process already handled it — otherwise
@@ -199,13 +199,13 @@ signal.signal(signal.SIGTERM, _shutdown_handler)
 # Configuration
 # ---------------------------------------------------------------------------
 
-PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
+PROJECTS_DIR = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
 PROJECT_DIR: Path | None = None  # Set in main() via --project
 PROMPTS_DIR = APP_DIR / "agent_prompts"
 SKILLS_DIR = APP_DIR / "pipeline" / "agent" / "skills"
 SERVER_URL = os.getenv("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
 SERVER_SCRIPT = APP_DIR / "web" / "sidecar_app.py"
-SKIP_SERVER_BOOT = str(os.getenv("SCREENWIRE_SKIP_SERVER_BOOT") or "").strip().lower() in {
+SKIP_SERVER_BOOT = str(os.getenv("MORPHEUSWIRE_SKIP_SERVER_BOOT") or "").strip().lower() in {
     "1",
     "true",
     "yes",
@@ -243,9 +243,9 @@ MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
 _manifest_agent_generate = _manifest_language._manifest_agent_generate
 
-VIDEO_GEN_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_CONCURRENCY", "2")))
-VIDEO_REFINE_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_REFINE_CONCURRENCY", "5")))
-VIDEO_GEN_RETRIES = max(1, int(os.getenv("SCREENWIRE_VIDEO_RETRIES", "3")))
+VIDEO_GEN_CONCURRENCY = max(1, int(os.getenv("MORPHEUSWIRE_VIDEO_CONCURRENCY", "2")))
+VIDEO_REFINE_CONCURRENCY = max(1, int(os.getenv("MORPHEUSWIRE_VIDEO_REFINE_CONCURRENCY", "5")))
+VIDEO_GEN_RETRIES = max(1, int(os.getenv("MORPHEUSWIRE_VIDEO_RETRIES", "3")))
 
 # Phase 3 "Building the narrative graph" Grok call concurrency. This
 # knob fans out every per-frame Grok-4-1-fast request — frame
@@ -919,11 +919,11 @@ def main() -> None:
     try:
         from core.usage_tracking import set_current_context
         set_current_context(
-            project_id=(os.environ.get("SCREENWIRE_CURRENT_PROJECT_ID") or args.project) or None,
-            user_id=(os.environ.get("SCREENWIRE_CURRENT_USER_ID") or os.environ.get("SCREENWIRE_OWNER_USER_ID")) or None,
-            team_id=os.environ.get("SCREENWIRE_CURRENT_TEAM_ID") or None,
-            run_id=os.environ.get("SCREENWIRE_CURRENT_RUN_ID") or PIPELINE_RUN_ID,
-            phase=os.environ.get("SCREENWIRE_CURRENT_PHASE") or "pipeline_boot",
+            project_id=(os.environ.get("MORPHEUSWIRE_CURRENT_PROJECT_ID") or args.project) or None,
+            user_id=(os.environ.get("MORPHEUSWIRE_CURRENT_USER_ID") or os.environ.get("MORPHEUSWIRE_OWNER_USER_ID")) or None,
+            team_id=os.environ.get("MORPHEUSWIRE_CURRENT_TEAM_ID") or None,
+            run_id=os.environ.get("MORPHEUSWIRE_CURRENT_RUN_ID") or PIPELINE_RUN_ID,
+            phase=os.environ.get("MORPHEUSWIRE_CURRENT_PHASE") or "pipeline_boot",
         )
     except Exception as _exc:
         _PIPELINE_LOGGER.debug("Usage tracking context setup failed: %s", _exc, exc_info=True)

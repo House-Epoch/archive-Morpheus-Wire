@@ -35,7 +35,7 @@ def version_payload(deps: GatewayHealthDependencies) -> dict[str, str]:
 
 
 def health_base_payload(deps: GatewayHealthDependencies) -> dict[str, Any]:
-    service_role = str(os.getenv("SCREENWIRE_SERVICE_ROLE") or "web").strip().lower() or "web"
+    service_role = str(os.getenv("MORPHEUSWIRE_SERVICE_ROLE") or "web").strip().lower() or "web"
     inline_worker_enabled = False
     running_project_count = deps.runtime_running_count()
     return {

@@ -62,8 +62,8 @@ def fake_tracker_factory(monkeypatch: pytest.MonkeyPatch) -> _FakeTracker:
 
 def test_resolve_attribution_prefers_context(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_CURRENT_PROJECT_ID", raising=False)
-    monkeypatch.delenv("SCREENWIRE_CURRENT_PROJECT_ID", raising=False)
-    monkeypatch.setenv("SCREENWIRE_CURRENT_PROJECT_ID", "from-env")
+    monkeypatch.delenv("MORPHEUSWIRE_CURRENT_PROJECT_ID", raising=False)
+    monkeypatch.setenv("MORPHEUSWIRE_CURRENT_PROJECT_ID", "from-env")
     ctx = _FakeContext(project_id="from-context", team_id="t1", user_id="u1", tier="pro")
     p, t, u, tier = cost_tracking.resolve_attribution(ctx)
     assert (p, t, u, tier) == ("from-context", "t1", "u1", "pro")
@@ -87,7 +87,7 @@ def test_resolve_attribution_user_falls_through_to_owner_alias(monkeypatch: pyte
         "MORPHEUSWIRE_OWNER_USER_ID",
     ):
         monkeypatch.delenv(k, raising=False)
-    monkeypatch.setenv("SCREENWIRE_OWNER_USER_ID", "owner-fallback")
+    monkeypatch.setenv("MORPHEUSWIRE_OWNER_USER_ID", "owner-fallback")
     _, _, u, _ = cost_tracking.resolve_attribution(None)
     assert u == "owner-fallback"
 

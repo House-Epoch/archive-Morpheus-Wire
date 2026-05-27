@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import sys
 
-repo_root = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
+repo_root = Path(os.getenv("MORPHEUSWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
 if str(repo_root) not in sys.path:
     sys.path.insert(0, str(repo_root))
 
@@ -32,7 +32,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    projects_root = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
+    projects_root = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
     project_dir = projects_root / args.project
     if not project_dir.exists():
         print(f"Project not found: {project_dir}", file=sys.stderr)

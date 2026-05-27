@@ -16,7 +16,7 @@ from pipeline import manifest_language
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import quality_gates
 
-PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
+PROJECTS_DIR = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
 _SCENE_DRAFT_RE = re.compile(r"scene_(\d+)_draft\.md$")
 
 

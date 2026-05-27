@@ -79,7 +79,7 @@ def _with_repo_pythonpath(env: dict[str, str]) -> dict[str, str]:
     helper is safe to call from any module on the import tree.
     """
     repo_root = str(
-        Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents[2])).resolve()
+        Path(os.getenv("MORPHEUSWIRE_APP_ROOT", Path(__file__).resolve().parents[2])).resolve()
     )
     existing = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = repo_root if not existing else f"{repo_root}{os.pathsep}{existing}"

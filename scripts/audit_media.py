@@ -489,7 +489,7 @@ def main() -> int:
     parser.add_argument("--strict", action="store_true", help="Exit 2 if any fail-severity findings")
     args = parser.parse_args()
 
-    projects_root = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT") or default_projects_root()).resolve()
+    projects_root = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT") or default_projects_root()).resolve()
     project_dir = projects_root / args.project
     if not project_dir.exists():
         print(f"ERROR: project not found: {project_dir}", file=sys.stderr)
