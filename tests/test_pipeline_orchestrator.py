@@ -17,13 +17,8 @@ def test_orchestrator_main_is_the_entrypoint() -> None:
     """After B.2 slice 20, orchestrator.main is the real workhorse — the
     pre-slice-20 contract was that orchestrator.main(argv) delegated to
     legacy_runner.main via sys.argv projection. That delegation is now
-    inverted (legacy_runner is a re-import shim from orchestrator), so the
-    new assertion is just: orchestrator.main is callable and matches the
-    one re-exported through legacy_runner."""
-    from pipeline import legacy_runner
-
+    inverted; legacy_runner.py was deleted in slice 21."""
     assert callable(orchestrator.main)
-    assert legacy_runner.main is orchestrator.main
 
 
 def test_dispatch_phase_zero_uses_verify_signature() -> None:

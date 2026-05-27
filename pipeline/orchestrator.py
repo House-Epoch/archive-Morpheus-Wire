@@ -25,8 +25,6 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ORCHESTRATOR_PATH = Path(__file__).resolve()
-LEGACY_RUNNER_MODULE = "pipeline.legacy_runner"
-LEGACY_RUNNER_PATH = REPO_ROOT / "pipeline" / "legacy_runner.py"
 
 # Apply the env-var compat layer FIRST so any downstream SCREENWIRE_* read
 # during module import sees the canonical value too. Idempotent — safe
