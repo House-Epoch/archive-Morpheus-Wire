@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import csv
 import io
+import mimetypes
 import os
 import sys
 import time
@@ -84,6 +85,7 @@ from web.admin_console.state import (
     _snapshot_cache,
     logger,
 )
+from web.admin_console.structural_health import summarize_structural_health
 
 
 # ---------------------------------------------------------------------------
@@ -648,18 +650,24 @@ async def team_pipeline_reports(
     project_context_cache: dict[str, dict[str, Any]] = {}
     for r in reports:
         storage_available = bool(r.get("storage_bucket") and r.get("storage_object_path"))
-        pdf_status_ok = (r.get("findings_summary") or {}).get("pdf_status") == "ok"
+        artifact_content_type = _report_artifact_content_type(
+            str(r.get("report_path") or ""),
+            report_kind=str(r.get("report_kind") or ""),
+        )
+        is_pdf = artifact_content_type == "application/pdf"
+        local_artifact_available = False
         local_pdf_available = False
-        if pdf_status_ok and not storage_available:
+        if not storage_available:
             project_id = str(r.get("project_id") or "")
             if project_id not in project_context_cache:
                 project_context_cache[project_id] = await _pipeline_report_project_context(project_id)
-            local_pdf, _ = _resolve_pipeline_report_local_pdf(
+            local_artifact, _ = _resolve_pipeline_report_local_artifact(
                 project_context_cache[project_id],
                 str(r.get("report_path") or ""),
                 projects_root=projects_root,
             )
-            local_pdf_available = bool(local_pdf and local_pdf.exists() and local_pdf.is_file())
+            local_artifact_available = bool(local_artifact and local_artifact.exists() and local_artifact.is_file())
+            local_pdf_available = bool(is_pdf and local_artifact_available)
         enriched.append({
             "id": r.get("id"),
             "project_id": r.get("project_id"),
@@ -673,8 +681,11 @@ async def team_pipeline_reports(
             "storage_object_path": r.get("storage_object_path"),
             "pdf_size_bytes": r.get("pdf_size_bytes"),
             "uploaded_at": r.get("uploaded_at"),
+            "artifact_content_type": artifact_content_type,
+            "artifact_available": storage_available or local_artifact_available,
+            "local_artifact_available": local_artifact_available,
             "local_pdf_available": local_pdf_available,
-            "pdf_available": storage_available or local_pdf_available,
+            "pdf_available": is_pdf and (storage_available or local_pdf_available),
             "created_at": r.get("created_at"),
         })
 
@@ -851,11 +862,23 @@ async def team_operations_snapshot(
     return JSONResponse({"snapshot": snapshot, "cached": False})
 
 
-async def _download_pipeline_report_storage_pdf(
+def _report_artifact_content_type(report_path: str, *, report_kind: str | None = None) -> str:
+    normalized_kind = str(report_kind or "").strip().lower()
+    suffix = Path(str(report_path or "")).suffix.lower()
+    if suffix == ".json" or normalized_kind == "phase_boundary_validation":
+        return "application/json"
+    if suffix == ".pdf":
+        return "application/pdf"
+    guessed_type, _ = mimetypes.guess_type(str(report_path or ""))
+    return guessed_type or "application/octet-stream"
+
+
+async def _download_pipeline_report_storage_artifact(
     *,
     bucket: str,
     object_path: str,
     filename: str,
+    content_type: str,
 ) -> Response | None:
     bucket = str(bucket or "").strip()
     object_path = str(object_path or "").strip().lstrip("/")
@@ -879,14 +902,28 @@ async def _download_pipeline_report_storage_pdf(
             response.text[:300],
         )
         raise HTTPException(status_code=502, detail="storage_download_failed")
-    safe_filename = Path(filename or object_path).name or "pipeline-report.pdf"
+    safe_filename = Path(filename or object_path).name or "pipeline-report"
     return Response(
         content=response.content,
-        media_type="application/pdf",
+        media_type=content_type,
         headers={
             "Content-Disposition": f'attachment; filename="{safe_filename}"',
             "Content-Length": str(len(response.content)),
         },
+    )
+
+
+async def _download_pipeline_report_storage_pdf(
+    *,
+    bucket: str,
+    object_path: str,
+    filename: str,
+) -> Response | None:
+    return await _download_pipeline_report_storage_artifact(
+        bucket=bucket,
+        object_path=object_path,
+        filename=filename,
+        content_type="application/pdf",
     )
 
 
@@ -916,7 +953,7 @@ async def _pipeline_report_project_context(project_id: str) -> dict[str, Any]:
     return context
 
 
-def _resolve_pipeline_report_local_pdf(
+def _resolve_pipeline_report_local_artifact(
     project_context: dict[str, Any],
     rel_path: str,
     *,
@@ -934,13 +971,26 @@ def _resolve_pipeline_report_local_pdf(
     return pdf_path, None
 
 
+def _resolve_pipeline_report_local_pdf(
+    project_context: dict[str, Any],
+    rel_path: str,
+    *,
+    projects_root: Path,
+) -> tuple[Path | None, str | None]:
+    return _resolve_pipeline_report_local_artifact(
+        project_context,
+        rel_path,
+        projects_root=projects_root,
+    )
+
+
 @router.get("/{team_id}/reports/{report_id}/download")
 async def download_pipeline_report(
     team_id: str,
     report_id: str,
     request: Request,
 ) -> Response:
-    """Download a pipeline audit report PDF."""
+    """Download a pipeline audit report artifact."""
     viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
 
@@ -959,17 +1009,29 @@ async def download_pipeline_report(
     report = rows[0]
     project_id = report.get("project_id", "")
     rel_path = report.get("report_path", "")
-    storage_response = await _download_pipeline_report_storage_pdf(
-        bucket=str(report.get("storage_bucket") or ""),
-        object_path=str(report.get("storage_object_path") or ""),
-        filename=Path(str(rel_path or "")).name,
+    content_type = _report_artifact_content_type(
+        str(rel_path or ""),
+        report_kind=str(report.get("report_kind") or ""),
     )
+    if content_type == "application/pdf":
+        storage_response = await _download_pipeline_report_storage_pdf(
+            bucket=str(report.get("storage_bucket") or ""),
+            object_path=str(report.get("storage_object_path") or ""),
+            filename=Path(str(rel_path or "")).name,
+        )
+    else:
+        storage_response = await _download_pipeline_report_storage_artifact(
+            bucket=str(report.get("storage_bucket") or ""),
+            object_path=str(report.get("storage_object_path") or ""),
+            filename=Path(str(rel_path or "")).name,
+            content_type=content_type,
+        )
     if storage_response is not None:
         return storage_response
 
     projects_root = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT") or default_projects_root()).resolve()
     project_context = await _pipeline_report_project_context(str(project_id or ""))
-    pdf_path, local_error = _resolve_pipeline_report_local_pdf(
+    artifact_path, local_error = _resolve_pipeline_report_local_artifact(
         project_context,
         str(rel_path or ""),
         projects_root=projects_root,
@@ -979,13 +1041,14 @@ async def download_pipeline_report(
     if local_error == "invalid_report_path":
         raise HTTPException(status_code=400, detail="invalid_report_path")
 
-    if pdf_path is None or not pdf_path.exists():
-        raise HTTPException(status_code=404, detail="pdf_not_found")
+    if artifact_path is None or not artifact_path.exists():
+        detail = "pdf_not_found" if content_type == "application/pdf" else "artifact_not_found"
+        raise HTTPException(status_code=404, detail=detail)
 
-    filename = pdf_path.name
+    filename = artifact_path.name
     return FileResponse(
-        path=str(pdf_path),
-        media_type="application/pdf",
+        path=str(artifact_path),
+        media_type=content_type,
         filename=filename,
     )
 
@@ -1149,6 +1212,66 @@ async def resolve_request(
 # Admin-gated observability endpoints for permitted members (admin+).
 # ---------------------------------------------------------------------------
 
+
+async def _build_structural_health_snapshot(team_id: str, *, days: int = 7) -> dict[str, Any]:
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    project_ids = await _team_project_ids(team_id)
+    if not project_ids:
+        return summarize_structural_health([], [], [], window_days=days)
+
+    id_filter = "in.(" + ",".join(project_ids) + ")"
+    reports: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
+    jobs: list[dict[str, Any]] = []
+
+    try:
+        reports = await _pgrest_service_get(
+            "morpheuswire_pipeline_reports",
+            params={
+                "project_id": id_filter,
+                "created_at": f"gte.{since}",
+                "select": (
+                    "id,project_id,job_key,phase_completed,report_path,report_kind,"
+                    "findings_summary,created_at"
+                ),
+                "order": "created_at.desc",
+                "limit": "2000",
+            },
+        )
+    except HTTPException:
+        reports = []
+
+    try:
+        events = await _pgrest_service_get(
+            "morpheuswire_pipeline_events",
+            params={
+                "project_id": id_filter,
+                "created_at": f"gte.{since}",
+                "select": "id,project_id,event,level,phase,details,created_at",
+                "order": "created_at.desc",
+                "limit": "5000",
+            },
+        )
+    except HTTPException:
+        events = []
+
+    try:
+        jobs = await _pgrest_service_get(
+            "morpheuswire_pipeline_jobs",
+            params={
+                "project_id": id_filter,
+                "created_at": f"gte.{since}",
+                "select": "id,project_id,status,created_at,started_at,completed_at",
+                "order": "created_at.desc",
+                "limit": "2000",
+            },
+        )
+    except HTTPException:
+        jobs = []
+
+    return summarize_structural_health(reports, events, jobs, window_days=days)
+
+
 @router.get("/{team_id}/system-health")
 async def team_system_health(team_id: str, request: Request) -> JSONResponse:
     """Aggregated system health: gateway, workers, Supabase, runtimes.
@@ -1241,7 +1364,10 @@ async def team_system_health(team_id: str, request: Request) -> JSONResponse:
             entry["avg_error_rate"] = round(entry["avg_error_rate"] / wc, 4)
         entry["max_p99_latency_ms"] = round(entry["max_p99_latency_ms"], 2)
 
-    # 4. Overall system status
+    # 4. Structural health from cross-bracing inspection certificates.
+    structural_health = await _build_structural_health_snapshot(team_id)
+
+    # 5. Overall system status
     all_ok = supabase_status == "ok"
     any_breaker_open = any(
         s["open_count"] > 0 for s in service_health.values()
@@ -1255,12 +1381,18 @@ async def team_system_health(team_id: str, request: Request) -> JSONResponse:
         overall_status = "warning"
     else:
         overall_status = "healthy"
+    structural_status = str(structural_health.get("status") or "")
+    if structural_status == "degraded":
+        overall_status = "degraded"
+    elif structural_status == "warning" and overall_status == "healthy":
+        overall_status = "warning"
 
     return JSONResponse({
         "overall_status": overall_status,
         "gateway": gateway_health,
         "supabase_status": supabase_status,
         "services": list(service_health.values()),
+        "structural_health": structural_health,
         "generated_at": datetime.now(timezone.utc).isoformat(),
     })
 

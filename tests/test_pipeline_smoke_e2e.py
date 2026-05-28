@@ -7,7 +7,8 @@ inspection fixture to:
     tests/projects/test-<timestamp>/
 
 It intentionally has no fixture-reuse, mock API, no-Supabase mode, or local
-opt-out gate. A missing live stack is a failing smoke test.
+fallback mode. It is opt-in because it makes real image/video generation calls
+and requires a running gateway + sidecar.
 
 It intentionally exercises the current graph-driven path:
     graph -> materialize -> prompt assembly -> reference asset generation ->
@@ -90,6 +91,12 @@ STYLE_PREFIX = (
     "live action, clinical midnight thriller photography with hard edge practicals "
     "and cool city spill carving subjects out of shadow. "
 )
+LIVE_SMOKE_FLAG = "MORPHEUSWIRE_RUN_LIVE_PIPELINE_SMOKE"
+TRUE_VALUES = {"1", "true", "yes", "on"}
+
+
+def _live_smoke_requested() -> bool:
+    return str(os.getenv(LIVE_SMOKE_FLAG) or "").strip().lower() in TRUE_VALUES
 
 
 def _prov(chunk: str, generated_by: str = "pipeline_smoke_live") -> Provenance:
@@ -518,6 +525,11 @@ def _write_summary(
 class PipelineSmokeE2ETest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        if not _live_smoke_requested():
+            raise unittest.SkipTest(
+                f"Live pipeline smoke requires {LIVE_SMOKE_FLAG}=1 plus gateway {GATEWAY_URL} "
+                f"and sidecar {SERVER_URL}."
+            )
         _require_env()
         _require_live_stack()
 

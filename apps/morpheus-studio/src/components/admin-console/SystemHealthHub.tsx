@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Server,
   ShieldAlert,
+  ShieldCheck,
   XCircle,
 } from 'lucide-react';
 import {
@@ -93,6 +94,26 @@ function formatMs(ms: number): string {
 
 function formatRate(rate: number): string {
   return `${(rate * 100).toFixed(2)}%`;
+}
+
+function formatOptionalRate(rate: number | null | undefined): string {
+  if (rate == null) return '—';
+  return formatRate(rate);
+}
+
+function structuralStatusLabel(status: string): string {
+  switch (status) {
+    case 'rigid_frame':
+      return 'Rigid frame';
+    case 'minor_drift':
+      return 'Minor drift';
+    case 'missing_brace':
+      return 'Missing brace';
+    case 'no_certificates':
+      return 'No certificates';
+    default:
+      return status ? status.replace(/_/g, ' ') : 'Unknown';
+  }
 }
 
 export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
@@ -288,6 +309,57 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
                 </div>
               )}
             </article>
+            {health.structural_health && (
+              <article className="admin-console-card">
+                <p className="admin-console-eyebrow">Cross-Bracing</p>
+                <h3 style={{ color: statusColor(health.structural_health.status) }}>
+                  {structuralStatusLabel(health.structural_health.building_status)}
+                </h3>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                  <MetricRow
+                    label="Pass rate"
+                    value={formatOptionalRate(health.structural_health.metrics.cross_brace_pass_rate)}
+                    warn={(health.structural_health.metrics.cross_brace_pass_rate ?? 1) < 0.98}
+                  />
+                  <MetricRow
+                    label="Ledger drift"
+                    value={String(health.structural_health.metrics.ledger_drift_count)}
+                    warn={health.structural_health.metrics.ledger_drift_count > 0}
+                  />
+                  <MetricRow
+                    label="Silent failures"
+                    value={formatRate(health.structural_health.metrics.silent_failure_rate)}
+                    warn={health.structural_health.metrics.silent_failure_events > 0}
+                  />
+                  <MetricRow
+                    label="Claim to spawn"
+                    value={
+                      health.structural_health.metrics.avg_claim_to_spawn_latency_ms == null
+                        ? '—'
+                        : formatMs(health.structural_health.metrics.avg_claim_to_spawn_latency_ms)
+                    }
+                    warn={(health.structural_health.metrics.avg_claim_to_spawn_latency_ms ?? 0) > 30000}
+                  />
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+                  <span
+                    className="admin-console-pill"
+                    style={{
+                      background: statusBg(health.structural_health.status),
+                      color: statusColor(health.structural_health.status),
+                    }}
+                  >
+                    <ShieldCheck size={10} />
+                    {health.structural_health.metrics.validation_report_count} certificate{health.structural_health.metrics.validation_report_count === 1 ? '' : 's'}
+                  </span>
+                  {health.structural_health.metrics.blocking_issue_count > 0 && (
+                    <span className="admin-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c' }}>
+                      {health.structural_health.metrics.blocking_issue_count} blocking
+                    </span>
+                  )}
+                </div>
+              </article>
+            )}
           </div>
 
           {/* Service detail table */}

@@ -298,6 +298,9 @@ export interface PipelineReport {
   storage_object_path: string | null;
   pdf_size_bytes: number | null;
   uploaded_at: string | null;
+  artifact_content_type?: string;
+  artifact_available?: boolean;
+  local_artifact_available?: boolean;
   local_pdf_available?: boolean;
   pdf_available: boolean;
   created_at: string;
@@ -351,6 +354,38 @@ export async function downloadPipelineReportPdf(
         body.trim() ? ` (${body.trim().slice(0, 80)})` : ''
       }`,
     );
+  }
+  return response.blob();
+}
+
+export async function downloadPipelineReportArtifact(
+  teamId: string,
+  reportId: string,
+  opts: AdminConsoleApiOptions,
+): Promise<Blob> {
+  const response = await fetch(
+    `/api/team/${encodeURIComponent(teamId)}/reports/${encodeURIComponent(reportId)}/download`,
+    {
+      signal: opts.signal,
+      headers: {
+        Authorization: `Bearer ${opts.accessToken}`,
+      },
+    },
+  );
+  if (!response.ok) {
+    let detail: unknown = null;
+    try {
+      detail = await response.json();
+    } catch {
+      detail = await response.text().catch(() => null);
+    }
+    const detailMessage =
+      detail && typeof detail === 'object' && 'detail' in detail
+        ? String((detail as Record<string, unknown>).detail)
+        : typeof detail === 'string' && detail.trim()
+          ? detail.trim().slice(0, 200)
+          : response.statusText;
+    throw new Error(`Pipeline report artifact ${response.status}: ${detailMessage}`);
   }
   return response.blob();
 }
@@ -1151,11 +1186,50 @@ export interface GatewayHealth {
   supabaseStatus: string;
 }
 
+export interface StructuralHealthMetrics {
+  silent_failure_rate: number;
+  silent_failure_events: number;
+  ledger_drift_count: number;
+  avg_claim_to_spawn_latency_ms: number | null;
+  cross_brace_pass_rate: number | null;
+  validation_report_count: number;
+  validation_pass_count: number;
+  validation_warning_count: number;
+  validation_fail_count: number;
+  validation_unknown_count: number;
+  validation_failed_event_count: number;
+  blocking_issue_count: number;
+  missing_field_count: number;
+  completed_job_count: number;
+}
+
+export interface StructuralHealthCertificate {
+  id: string | null;
+  project_id: string | null;
+  job_key: string | null;
+  phase: number | string | null;
+  status: string;
+  report_path: string | null;
+  created_at: string | null;
+  blocking_issues: number;
+}
+
+export interface StructuralHealth {
+  window_days: number;
+  status: 'healthy' | 'warning' | 'degraded' | 'unknown' | string;
+  building_status: 'rigid_frame' | 'minor_drift' | 'missing_brace' | 'no_certificates' | string;
+  generated_at: string;
+  latest_certificate: StructuralHealthCertificate | null;
+  recommendations: string[];
+  metrics: StructuralHealthMetrics;
+}
+
 export interface SystemHealthResponse {
   overall_status: 'healthy' | 'warning' | 'degraded' | string;
   gateway: GatewayHealth;
   supabase_status: string;
   services: ServiceHealth[];
+  structural_health?: StructuralHealth;
   generated_at: string;
 }
 
