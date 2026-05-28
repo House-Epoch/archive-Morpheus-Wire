@@ -125,40 +125,34 @@ export function NewsMorePage({ viewer, supportEmail, onBack, onOpenLanding }: Ne
       <section className="news-more-content">
         {featured ? (
           <article className="news-more-featured">
-            {featured.cover_image_url ? (
-              <div className="news-more-featured-cover">
-                <img src={featured.cover_image_url} alt="" loading="lazy" />
-              </div>
-            ) : null}
-            <div className="news-more-featured-copy">
-              <span className="news-more-kicker">{featured.eyebrow}</span>
-              <h2>{featured.title}</h2>
-              {featured.summary ? <p>{featured.summary}</p> : null}
-              <span className="news-more-date">{formatNewsPostDate(featured)}</span>
-            </div>
-            <div className="news-more-featured-body">
-              <NewsPostRenderer post={featured} variant="full" />
-            </div>
+            <div className="news-more-featured-date">{formatNewsPostDate(featured)}</div>
+            <NewsPostRenderer post={featured} variant="full" />
           </article>
         ) : null}
 
-        <div className="news-more-grid">
-          {rest.map((post) => (
-            <article className="news-more-post-card" key={post.id}>
-              {post.cover_image_url ? (
-                <div className="news-more-post-card-cover">
-                  <img src={post.cover_image_url} alt="" loading="lazy" />
+        {rest.length > 0 ? (
+          <div className="news-more-grid">
+            {rest.map((post) => (
+              <article className="news-more-post-card" key={post.id}>
+                {post.cover_image_url ? (
+                  <div className="news-more-post-card-cover">
+                    <img src={post.cover_image_url} alt="" loading="lazy" />
+                  </div>
+                ) : (
+                  <div className="news-more-post-card-cover news-more-post-card-cover-empty" aria-hidden="true" />
+                )}
+                <div className="news-more-post-card-body">
+                  <div className="news-more-post-card-head">
+                    <span>{post.eyebrow}</span>
+                    <em>{formatNewsPostDate(post)}</em>
+                  </div>
+                  <h3>{post.title}</h3>
+                  {post.summary ? <p>{post.summary}</p> : null}
                 </div>
-              ) : null}
-              <div className="news-more-post-card-head">
-                <span>{post.eyebrow}</span>
-                <em>{formatNewsPostDate(post)}</em>
-              </div>
-              <h3>{post.title}</h3>
-              {post.summary ? <p>{post.summary}</p> : null}
-            </article>
-          ))}
-        </div>
+              </article>
+            ))}
+          </div>
+        ) : null}
 
         {loading ? <p className="news-more-loading">Loading latest posts…</p> : null}
       </section>

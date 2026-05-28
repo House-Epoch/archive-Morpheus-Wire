@@ -298,6 +298,12 @@ function StudioRuntime({
   const showNavigation = true;
 
   useEffect(() => {
+    const handler = () => onOpenNewsMore();
+    window.addEventListener('morpheus:open-news-more', handler);
+    return () => window.removeEventListener('morpheus:open-news-more', handler);
+  }, [onOpenNewsMore]);
+
+  useEffect(() => {
     if (!bridgeService.isAvailable()) {
       return;
     }
