@@ -23,7 +23,6 @@ from urllib.parse import quote
 import httpx
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 
-from persistence.client import SupabaseSettings
 from web.admin_console.postgrest import _pgrest_service_get, _pgrest_write
 
 
@@ -40,6 +39,20 @@ AVATAR_ALLOWED_TYPES = {
     "image/webp": "webp",
     "image/gif": "gif",
 }
+
+
+@dataclass
+class _StorageSettings:
+    url: str
+    service_role_key: str
+
+    @classmethod
+    def from_env(cls) -> "_StorageSettings | None":
+        url = str(os.getenv("SUPABASE_URL") or "").strip().rstrip("/")
+        key = str(os.getenv("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
+        if not url or not key:
+            return None
+        return cls(url=url, service_role_key=key)
 
 
 @dataclass
@@ -148,7 +161,7 @@ async def patch_profile(request: Request, *, deps: GatewayProfileDependencies) -
 
 
 async def _supabase_storage_put(
-    settings: SupabaseSettings,
+    settings: _StorageSettings,
     *,
     bucket: str,
     object_path: str,
@@ -176,7 +189,7 @@ async def _supabase_storage_put(
         )
 
 
-def _avatar_public_url(settings: SupabaseSettings, object_path: str) -> str:
+def _avatar_public_url(settings: _StorageSettings, object_path: str) -> str:
     encoded = quote(object_path, safe="/")
     return f"{settings.url}/storage/v1/object/public/{AVATAR_BUCKET}/{encoded}"
 
@@ -201,7 +214,7 @@ async def upload_avatar(
     if len(data) > AVATAR_MAX_BYTES:
         raise HTTPException(status_code=413, detail="file_too_large")
 
-    settings = SupabaseSettings.from_env()
+    settings = _StorageSettings.from_env()
     if settings is None:
         raise HTTPException(status_code=503, detail="storage_not_configured")
 
@@ -255,7 +268,7 @@ async def delete_avatar(
     user = await _resolve_user_or_401(request, deps)
     user_id = str(user["id"])
 
-    settings = SupabaseSettings.from_env()
+    settings = _StorageSettings.from_env()
     if settings is not None:
         # Best-effort delete — if the object never existed, the storage
         # 404 is fine; the row update is what matters.
