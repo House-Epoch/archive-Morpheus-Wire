@@ -16949,3 +16949,449 @@ button.outline-section-item {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+/* =====================================================================
+ * Admin Console restyle (PR F)
+ *
+ * The admin shell ships with bespoke light-themed styles (`.admin-console-*`
+ * defined ~3091+). To bring it in line with the studio surface without
+ * touching every tab's internal markup, we override the high-traffic shell
+ * + card rules below with the studio dark palette + token system. The
+ * existing layout / grid rules stay intact; only color/background/border
+ * change.
+ *
+ * Group navigation (.admin-console-nav-group*) is new in this PR.
+ * =================================================================== */
+
+.admin-console-shell {
+  background: var(--bg-primary, #060b12);
+  color: var(--text-primary, #eff6ff);
+}
+
+.admin-console-sidebar {
+  background: linear-gradient(180deg, rgba(11, 18, 28, 0.92), rgba(8, 13, 22, 0.95));
+  border-right: 1px solid var(--border-subtle, rgba(215, 234, 255, 0.08));
+  backdrop-filter: blur(20px);
+  color: var(--text-primary, #eff6ff);
+}
+
+.admin-console-brand-mark {
+  background: linear-gradient(135deg, #7B5CFF, #4DC9FF);
+  color: #ecf2ff;
+  box-shadow: 0 14px 32px rgba(77, 201, 255, 0.22);
+}
+
+.admin-console-brand h1 {
+  color: var(--text-primary, #eff6ff);
+}
+
+.admin-console-brand-button:hover h1 {
+  color: var(--accent-strong, #a8eeff);
+}
+
+.admin-console-eyebrow {
+  color: rgba(164, 181, 200, 0.78);
+}
+
+.admin-console-back,
+.admin-console-signout {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: var(--border-subtle, rgba(215, 234, 255, 0.08));
+  color: var(--text-primary, #eff6ff);
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.admin-console-back:hover,
+.admin-console-signout:hover {
+  background: rgba(101, 211, 255, 0.1);
+  border-color: var(--accent-border, rgba(101, 211, 255, 0.34));
+  color: var(--accent-strong, #a8eeff);
+}
+
+.admin-console-signout {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.22);
+}
+
+.admin-console-signout:hover {
+  background: rgba(248, 113, 113, 0.1);
+  border-color: rgba(248, 113, 113, 0.4);
+  color: #fecaca;
+}
+
+/* ---- Group nav (new) ---- */
+
+.admin-console-nav {
+  gap: 14px;
+}
+
+.admin-console-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.admin-console-nav-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 4px 10px;
+  background: transparent;
+  border: none;
+  color: rgba(164, 181, 200, 0.7);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.admin-console-nav-group-header:hover {
+  color: var(--accent-strong, #a8eeff);
+}
+
+.admin-console-nav-group-chevron {
+  transition: transform 180ms ease;
+}
+
+.admin-console-nav-group.is-collapsed .admin-console-nav-group-chevron {
+  transform: rotate(-90deg);
+}
+
+.admin-console-nav-group-items {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.admin-console-nav-item {
+  color: var(--text-secondary, #a4b5c8);
+  border: 1px solid transparent;
+}
+
+.admin-console-nav-item:hover {
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary, #eff6ff);
+}
+
+.admin-console-nav-item.is-active {
+  background: var(--accent-dim, rgba(101, 211, 255, 0.14));
+  color: var(--accent-strong, #a8eeff);
+  border-color: var(--accent-border, rgba(101, 211, 255, 0.34));
+}
+
+.admin-console-role-card {
+  background: rgba(15, 23, 35, 0.7);
+  border: 1px solid var(--border-subtle, rgba(215, 234, 255, 0.08));
+  color: var(--text-primary, #eff6ff);
+}
+
+.admin-console-role-card strong {
+  color: var(--accent-strong, #a8eeff);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  font-size: 12px;
+}
+
+.admin-console-role-card span {
+  color: var(--text-secondary, #a4b5c8);
+}
+
+.admin-console-main {
+  background: transparent;
+}
+
+.admin-console-header h2 {
+  color: var(--text-primary, #eff6ff);
+}
+
+.admin-console-header p {
+  color: var(--text-secondary, #a4b5c8);
+}
+
+.admin-console-pill {
+  background: rgba(15, 23, 35, 0.7);
+  border-color: var(--border-subtle, rgba(215, 234, 255, 0.08));
+  color: var(--text-primary, #eff6ff);
+}
+
+/* ---- Cards / panels ---- */
+
+.admin-console-card {
+  background: linear-gradient(180deg, rgba(13, 21, 33, 0.82), rgba(8, 13, 22, 0.92));
+  border: 1px solid var(--border-subtle, rgba(215, 234, 255, 0.08));
+  color: var(--text-primary, #eff6ff);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.34);
+  backdrop-filter: blur(18px);
+}
+
+.admin-console-card h3,
+.admin-console-card h4 {
+  color: var(--text-primary, #eff6ff);
+}
+
+.admin-console-card p {
+  color: var(--text-secondary, #a4b5c8);
+}
+
+.admin-console-card-error {
+  border-color: rgba(248, 113, 113, 0.32);
+  background: rgba(127, 29, 29, 0.18);
+  color: #fecaca;
+}
+
+.admin-console-capability {
+  background: rgba(15, 23, 35, 0.6);
+  border-color: var(--border-subtle, rgba(215, 234, 255, 0.08));
+  color: var(--text-primary, #eff6ff);
+}
+
+/* =====================================================================
+ * Reusable status pills + branding-tab kitchen sink
+ * =================================================================== */
+
+.mw-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border: 1px solid transparent;
+}
+
+.mw-pill-active {
+  color: #34d399;
+  background: rgba(52, 211, 153, 0.12);
+  border-color: rgba(52, 211, 153, 0.32);
+}
+
+.mw-pill-warning {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.12);
+  border-color: rgba(251, 191, 36, 0.32);
+}
+
+.mw-pill-info {
+  color: #9de7ff;
+  background: rgba(157, 231, 255, 0.12);
+  border-color: rgba(157, 231, 255, 0.32);
+}
+
+.mw-pill-accent {
+  color: #c4b5fd;
+  background: rgba(196, 181, 253, 0.12);
+  border-color: rgba(196, 181, 253, 0.32);
+}
+
+/* Branding tab layout */
+
+.branding-tab {
+  display: grid;
+  gap: 18px;
+}
+
+.branding-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.branding-section-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.branding-section-head h3 {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text-primary, #eff6ff);
+}
+
+.branding-section-sub {
+  color: var(--text-secondary, #a4b5c8);
+  font-size: 13px;
+  line-height: 1.55;
+  max-width: 64ch;
+}
+
+.branding-section-sub code {
+  background: rgba(255, 255, 255, 0.06);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  color: #ecf2ff;
+}
+
+.branding-logo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.branding-logo-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.branding-logo-preview {
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  padding: 28px;
+  border: 1px solid var(--border-subtle, rgba(215, 234, 255, 0.08));
+  min-height: 120px;
+}
+
+.branding-logo-preview[data-bg='dark'] {
+  background: #0B0E14;
+}
+
+.branding-logo-preview[data-bg='light'] {
+  background: #F4F6FA;
+}
+
+.branding-logo-tile > span {
+  font-size: 11px;
+  color: var(--text-secondary, #a4b5c8);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.branding-color-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.branding-color-swatch {
+  display: grid;
+  grid-template-columns: 48px 1fr 18px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle, rgba(215, 234, 255, 0.08));
+  background: rgba(15, 23, 35, 0.6);
+  cursor: pointer;
+  text-align: left;
+  color: var(--text-primary, #eff6ff);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.branding-color-swatch:hover {
+  border-color: var(--accent-border, rgba(101, 211, 255, 0.34));
+  background: rgba(15, 23, 35, 0.8);
+}
+
+.branding-color-fill {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.branding-color-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.branding-color-meta strong {
+  font-size: 13px;
+}
+
+.branding-color-meta code {
+  font-size: 11px;
+  color: var(--text-secondary, #a4b5c8);
+}
+
+.branding-color-copy {
+  color: var(--text-secondary, #a4b5c8);
+}
+
+.branding-type-grid {
+  display: grid;
+  gap: 14px;
+}
+
+.branding-type-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle, rgba(215, 234, 255, 0.08));
+}
+
+.branding-type-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.branding-type-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-secondary, #a4b5c8);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.branding-type-meta code {
+  font-size: 11px;
+  color: rgba(236, 242, 255, 0.6);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.branding-type-sample {
+  color: var(--text-primary, #eff6ff);
+}
+
+.branding-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.branding-renderer-frame {
+  padding: 24px;
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle, rgba(215, 234, 255, 0.08));
+  background: #f4f6fa;
+  color: #1f2937;
+}
+
+.branding-support-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(157, 231, 255, 0.1);
+  border: 1px solid rgba(157, 231, 255, 0.28);
+  color: #9de7ff;
+  font-size: 13px;
+  font-weight: 700;
+  width: fit-content;
+}
+
+.branding-support-pill a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.branding-support-pill a:hover {
+  text-decoration: underline;
+}

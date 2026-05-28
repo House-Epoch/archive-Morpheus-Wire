@@ -90,9 +90,9 @@ export function NewsPostsTab({ teamId, accessToken }: { teamId: string; accessTo
                 </span>
                 {post.featured && <span style={{ fontSize: 11, fontWeight: 800, color: '#d97706', background: 'rgba(217,119,6,0.12)', padding: '2px 10px', borderRadius: 999 }}>Featured</span>}
               </div>
-              <h4 style={{ fontSize: 16, fontWeight: 700, color: '#0f172a' }}>{post.title}</h4>
-              <p style={{ color: '#5f6b7a', fontSize: 13 }}>{post.summary || post.blocks.map(b => b.content).join(' ').slice(0, 120) + '…'}</p>
-              <span style={{ color: '#94a3b8', fontSize: 11 }}>
+              <h4 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>{post.title}</h4>
+              <p style={{ color: 'var(--text-secondary)', fontSize: 13 }}>{post.summary || post.blocks.map(b => b.content).join(' ').slice(0, 120) + '…'}</p>
+              <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>
                 {post.created_by_email} · {post.published_at ? new Date(post.published_at).toLocaleDateString() : new Date(post.created_at).toLocaleDateString()}
               </span>
             </div>
@@ -102,7 +102,7 @@ export function NewsPostsTab({ teamId, accessToken }: { teamId: string; accessTo
           </div>
         ))}
         {posts.length === 0 && !loading && (
-          <div className="admin-console-card" style={{ textAlign: 'center', color: '#94a3b8' }}>No posts yet.</div>
+          <div className="admin-console-card" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>No posts yet.</div>
         )}
       </div>
     </div>
@@ -306,7 +306,7 @@ function PostEditor({
                 />
               ))}
               {blocks.length === 0 ? (
-                <p style={{ color: '#94a3b8', fontSize: 13 }}>Add a block above to get started.</p>
+                <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Add a block above to get started.</p>
               ) : null}
             </div>
           </div>
@@ -381,9 +381,9 @@ function BlockRow({
 }) {
   const embedKind = String(block.attrs?.kind || 'image');
   return (
-    <div style={{ display: 'grid', gap: 6, padding: 10, border: '1px solid rgba(15,23,42,0.08)', borderRadius: 10, background: '#fafbfd' }}>
+    <div style={{ display: 'grid', gap: 6, padding: 10, border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'rgba(15,23,35,0.5)' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <span style={{ fontSize: 11, fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+        <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
           {block.type}
           {block.type === 'embed' ? ` · ${embedKind}` : ''}
         </span>
@@ -477,7 +477,7 @@ function ToolbarButton({ icon, label, onClick }: { icon: React.ReactNode; label:
     <button
       type="button"
       onClick={onClick}
-      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8, border: '1px solid rgba(15,23,42,0.1)', background: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'rgba(255,255,255,0.04)', color: 'var(--text-primary)', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
     >
       {icon}
       {label}
@@ -524,10 +524,11 @@ function ViewportToggle({
 const inputStyle: React.CSSProperties = {
   padding: '10px 14px',
   borderRadius: 10,
-  border: '1px solid rgba(15, 23, 42, 0.1)',
+  border: '1px solid var(--border-subtle)',
   fontSize: 13,
   outline: 'none',
-  background: '#fff',
+  background: 'rgba(6, 11, 18, 0.7)',
+  color: 'var(--text-primary)',
 };
 
 const labelStyle: React.CSSProperties = { display: 'grid', gap: 4, fontSize: 13, fontWeight: 600 };

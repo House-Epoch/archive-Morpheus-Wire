@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
   BriefcaseBusiness,
+  ChevronDown,
   ClipboardList,
   DollarSign,
   Eye,
@@ -12,6 +13,7 @@ import {
   Inbox,
   LogOut,
   Newspaper,
+  Palette,
   ShieldCheck,
   Users,
 } from 'lucide-react';
@@ -28,21 +30,23 @@ import { ReportsHub } from './admin-console/ReportsHub';
 import { TrialsHub } from './admin-console/TrialsHub';
 import { NewsPostsTab } from './admin-console/NewsPostsTab';
 import { WalkthroughMediaTab } from './admin-console/WalkthroughMediaTab';
+import { BrandingTab } from './admin-console/BrandingTab';
 import { listTeams } from '../lib/adminConsoleApi';
 
 type ConsoleTabId =
   | 'operations'
   | 'system_health'
   | 'observability'
-  | 'usage'
-  | 'projects'
   | 'requests'
+  | 'usage'
   | 'reports'
   | 'trials'
   | 'members'
-  | 'walkthrough_media'
+  | 'staff'
+  | 'projects'
   | 'news_more'
-  | 'staff';
+  | 'walkthrough_media'
+  | 'branding';
 
 interface ConsoleTabDef {
   id: ConsoleTabId;
@@ -50,20 +54,79 @@ interface ConsoleTabDef {
   icon: typeof Activity;
 }
 
-const TABS: ConsoleTabDef[] = [
-  { id: 'operations', label: 'Operations', icon: Activity },
-  { id: 'system_health', label: 'System Health', icon: Heart },
-  { id: 'observability', label: 'Observability', icon: Eye },
-  { id: 'usage', label: 'Usage & Costs', icon: DollarSign },
-  { id: 'projects', label: 'Projects', icon: BriefcaseBusiness },
-  { id: 'requests', label: 'Requests', icon: Inbox },
-  { id: 'reports', label: 'Reports', icon: FileText },
-  { id: 'trials', label: 'Trial Invites', icon: ClipboardList },
-  { id: 'members', label: 'Members', icon: Users },
-  { id: 'walkthrough_media', label: 'Walkthrough Media', icon: Film },
-  { id: 'news_more', label: 'News & More', icon: Newspaper },
-  { id: 'staff', label: 'Staff', icon: ShieldCheck },
+interface ConsoleGroupDef {
+  id: 'live_ops' | 'business' | 'people' | 'content';
+  label: string;
+  tabs: ConsoleTabDef[];
+}
+
+const GROUPS: ConsoleGroupDef[] = [
+  {
+    id: 'live_ops',
+    label: 'Live ops',
+    tabs: [
+      { id: 'operations', label: 'Operations', icon: Activity },
+      { id: 'system_health', label: 'System Health', icon: Heart },
+      { id: 'observability', label: 'Observability', icon: Eye },
+      { id: 'requests', label: 'Requests', icon: Inbox },
+    ],
+  },
+  {
+    id: 'business',
+    label: 'Business',
+    tabs: [
+      { id: 'usage', label: 'Usage & Costs', icon: DollarSign },
+      { id: 'reports', label: 'Reports', icon: FileText },
+      { id: 'trials', label: 'Trial Invites', icon: ClipboardList },
+    ],
+  },
+  {
+    id: 'people',
+    label: 'People',
+    tabs: [
+      { id: 'members', label: 'Members', icon: Users },
+      { id: 'staff', label: 'Staff', icon: ShieldCheck },
+      { id: 'projects', label: 'Projects', icon: BriefcaseBusiness },
+    ],
+  },
+  {
+    id: 'content',
+    label: 'Content',
+    tabs: [
+      { id: 'news_more', label: 'News & More', icon: Newspaper },
+      { id: 'walkthrough_media', label: 'Walkthrough Media', icon: Film },
+      { id: 'branding', label: 'Branding', icon: Palette },
+    ],
+  },
 ];
+
+const ALL_TABS: ConsoleTabDef[] = GROUPS.flatMap((group) => group.tabs);
+
+const GROUP_COLLAPSE_KEY = 'morpheus.admin.collapsed-groups.v1';
+
+function loadCollapsedGroups(): Set<ConsoleGroupDef['id']> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = window.localStorage.getItem(GROUP_COLLAPSE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((value): value is ConsoleGroupDef['id'] =>
+      typeof value === 'string' && GROUPS.some((group) => group.id === value),
+    ));
+  } catch {
+    return new Set();
+  }
+}
+
+function persistCollapsedGroups(collapsed: Set<ConsoleGroupDef['id']>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(GROUP_COLLAPSE_KEY, JSON.stringify([...collapsed]));
+  } catch {
+    // best-effort
+  }
+}
 
 interface AdminConsoleWorkspaceProps {
   viewer: AuthViewerState;
@@ -76,6 +139,7 @@ interface AdminConsoleWorkspaceProps {
 
 export function AdminConsoleWorkspace({
   viewer,
+  supportEmail,
   accessToken = null,
   onBack,
   onOpenLanding,
@@ -84,6 +148,9 @@ export function AdminConsoleWorkspace({
   const [activeTab, setActiveTab] = useState<ConsoleTabId>('operations');
   const [teamId, setTeamId] = useState<string | null>(null);
   const [teamError, setTeamError] = useState<string | null>(null);
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<ConsoleGroupDef['id']>>(() =>
+    loadCollapsedGroups(),
+  );
 
   useEffect(() => {
     if (!accessToken) return;
@@ -100,8 +167,23 @@ export function AdminConsoleWorkspace({
     };
   }, [accessToken]);
 
-  const currentTab = TABS.find((t) => t.id === activeTab) ?? TABS[0];
-  
+  const currentTab = useMemo(
+    () => ALL_TABS.find((tab) => tab.id === activeTab) ?? ALL_TABS[0],
+    [activeTab],
+  );
+
+  const toggleGroup = (groupId: ConsoleGroupDef['id']) => {
+    setCollapsedGroups((current) => {
+      const next = new Set(current);
+      if (next.has(groupId)) {
+        next.delete(groupId);
+      } else {
+        next.add(groupId);
+      }
+      persistCollapsedGroups(next);
+      return next;
+    });
+  };
 
   return (
     <section className="admin-console-shell">
@@ -125,20 +207,44 @@ export function AdminConsoleWorkspace({
           </button>
         </div>
 
-        <nav className="admin-console-nav">
-          {TABS.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = tab.id === activeTab;
+        <nav className="admin-console-nav" aria-label="Admin console sections">
+          {GROUPS.map((group) => {
+            const isCollapsed = collapsedGroups.has(group.id);
+            const hasActive = group.tabs.some((tab) => tab.id === activeTab);
             return (
-              <button
-                key={tab.id}
-                className={`admin-console-nav-item ${isActive ? 'is-active' : ''}`.trim()}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
+              <div
+                key={group.id}
+                className={`admin-console-nav-group ${isCollapsed && !hasActive ? 'is-collapsed' : ''}`.trim()}
               >
-                <Icon size={16} />
-                <span>{tab.label}</span>
-              </button>
+                <button
+                  type="button"
+                  className="admin-console-nav-group-header"
+                  onClick={() => toggleGroup(group.id)}
+                  aria-expanded={!isCollapsed || hasActive}
+                >
+                  <span>{group.label}</span>
+                  <ChevronDown size={14} className="admin-console-nav-group-chevron" />
+                </button>
+                {(!isCollapsed || hasActive) ? (
+                  <div className="admin-console-nav-group-items">
+                    {group.tabs.map((tab) => {
+                      const Icon = tab.icon;
+                      const isActive = tab.id === activeTab;
+                      return (
+                        <button
+                          key={tab.id}
+                          className={`admin-console-nav-item ${isActive ? 'is-active' : ''}`.trim()}
+                          type="button"
+                          onClick={() => setActiveTab(tab.id)}
+                        >
+                          <Icon size={16} />
+                          <span>{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
             );
           })}
         </nav>
@@ -172,11 +278,11 @@ export function AdminConsoleWorkspace({
 
         <main className="admin-console-content">
           {teamError && (
-            <div className="admin-console-card" style={{ color: '#b91c1c', fontSize: 14 }}>
+            <div className="admin-console-card admin-console-card-error">
               {teamError}
             </div>
           )}
-          {!teamId && !teamError ? (
+          {!teamId && !teamError && activeTab !== 'branding' ? (
             <div className="admin-console-card">Loading team context…</div>
           ) : (
             <TabContent
@@ -185,6 +291,7 @@ export function AdminConsoleWorkspace({
               accessToken={accessToken}
               isSuperAdmin={viewer.isSuperAdmin}
               viewer={viewer}
+              supportEmail={supportEmail}
               onNavigate={setActiveTab}
             />
           )}
@@ -200,6 +307,7 @@ function TabContent({
   accessToken,
   isSuperAdmin,
   viewer,
+  supportEmail,
   onNavigate,
 }: {
   tab: ConsoleTabId;
@@ -207,8 +315,13 @@ function TabContent({
   accessToken: string | null;
   isSuperAdmin: boolean;
   viewer: AuthViewerState;
+  supportEmail: string;
   onNavigate: (tabId: ConsoleTabId) => void;
 }) {
+  if (tab === 'branding') {
+    return <BrandingTab supportEmail={supportEmail} />;
+  }
+
   if (!teamId || !accessToken) {
     return <div className="admin-console-card">Waiting for team context…</div>;
   }
