@@ -736,14 +736,18 @@ def _checkpoint_safe_key(value: str) -> str:
 
 
 def _spawn_checkpoint_namespace(spawn: dict[str, Any]) -> str:
+    from agent_prompts import creative_freedom_charter_text
     payload = {
-        "version": 5,
+        "version": 6,
         "scenes": spawn.get("scenes") or [],
         "cast_roster": spawn.get("cast_roster") or [],
         "prop_roster": spawn.get("prop_roster") or [],
         "world_lock": spawn.get("world_lock") or {},
         "dialogue_policy": spawn.get("dialogue_policy") or {},
         "context_files": _context_file_fingerprints(spawn.get("context_files") or []),
+        "charter": hashlib.sha256(
+            creative_freedom_charter_text().encode("utf-8")
+        ).hexdigest()[:16],
     }
     encoded = json.dumps(payload, sort_keys=True, default=str, ensure_ascii=False)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:16]
@@ -1000,14 +1004,14 @@ def _creative_freedom_prompt_block(dialogue_policy: dict[str, Any]) -> str:
     """
     from agent_prompts import creative_freedom_charter_text
     return (
-        "\n## Creative Freedom Charter\n"
+        "\n"
         + creative_freedom_charter_text()
         + "\n\n## Dialogue Policy (active tier values)\n"
-        + f"creative_freedom: {dialogue_policy.get('creative_freedom','balanced')}\n"
+        + f"creativeFreedom: {dialogue_policy.get('creative_freedom','balanced')}\n"
         + f"can_create_dialogue: {bool(dialogue_policy.get('can_create_dialogue'))}\n"
-        + f"policy: {dialogue_policy.get('dialogue_policy','')}\n"
-        + f"permission: {dialogue_policy.get('creative_freedom_permission','')}\n"
-        + f"failure_modes: {dialogue_policy.get('creative_freedom_failure_modes','')}\n"
+        + f"dialoguePolicy: {dialogue_policy.get('dialogue_policy','')}\n"
+        + f"creativeFreedomPermission: {dialogue_policy.get('creative_freedom_permission','')}\n"
+        + f"creativeFreedomFailureModes: {dialogue_policy.get('creative_freedom_failure_modes','')}\n"
         + f"rule: {dialogue_policy.get('rule','')}\n"
     )
 
