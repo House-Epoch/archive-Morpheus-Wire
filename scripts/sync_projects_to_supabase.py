@@ -8,14 +8,14 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
+APP_DIR = Path(os.getenv("MORPHEUSWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 from persistence import get_assets_persistence
 from core.project_paths import default_projects_root
 
-PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
+PROJECTS_DIR = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
 
 
 async def main() -> None:

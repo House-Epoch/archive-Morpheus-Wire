@@ -133,7 +133,7 @@ def _split_prompt_for_image(prompt_text: str) -> tuple[str, str]:
 
 
 def prompt_image_retry_threshold() -> int:
-    raw = os.getenv("SCREENWIRE_PROMPT_IMAGE_TRIGGER_CHARS", "").strip()
+    raw = os.getenv("MORPHEUSWIRE_PROMPT_IMAGE_TRIGGER_CHARS", "").strip()
     try:
         return max(1, int(raw))
     except ValueError:
@@ -150,7 +150,7 @@ def build_reference_pack(
 ) -> PackedReferenceSet:
     pack_dir.mkdir(parents=True, exist_ok=True)
 
-    always_include_prompt_image = os.getenv("SCREENWIRE_ENABLE_PROMPT_IMAGE", "").strip().lower() in {
+    always_include_prompt_image = os.getenv("MORPHEUSWIRE_ENABLE_PROMPT_IMAGE", "").strip().lower() in {
         "1",
         "true",
         "yes",
@@ -278,9 +278,9 @@ def build_reference_pack(
     # location → prop → misc → prompt sheets.
     #
     # Operators can disable the preamble by setting
-    # SCREENWIRE_FRAME_REF_PROTOCOL_PREAMBLE=0 to compare quality.
+    # MORPHEUSWIRE_FRAME_REF_PROTOCOL_PREAMBLE=0 to compare quality.
     preamble_enabled = os.getenv(
-        "SCREENWIRE_FRAME_REF_PROTOCOL_PREAMBLE", "1"
+        "MORPHEUSWIRE_FRAME_REF_PROTOCOL_PREAMBLE", "1"
     ).strip().lower() not in {"0", "false", "no", "off"}
     if preamble_enabled and packed_refs:
         protocol_lines: list[str] = ["Reference protocol (in order):"]

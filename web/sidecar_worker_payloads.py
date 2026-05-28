@@ -29,7 +29,7 @@ class ProjectWorkerPayloadDependencies:
 def service_build_revision() -> str:
     return (
         str(
-            os.getenv("SCREENWIRE_BUILD_REVISION")
+            os.getenv("MORPHEUSWIRE_BUILD_REVISION")
             or os.getenv("RAILWAY_GIT_COMMIT_SHA")
             or os.getenv("GIT_COMMIT_SHA")
             or os.getenv("SOURCE_COMMIT")
@@ -42,10 +42,10 @@ def service_build_revision() -> str:
 
 def resolve_worker_origin() -> str:
     """Return the worker origin stamped onto freshly queued pipeline jobs."""
-    explicit = str(os.getenv("SCREENWIRE_WORKER_ORIGIN") or "").strip()
+    explicit = str(os.getenv("MORPHEUSWIRE_WORKER_ORIGIN") or "").strip()
     if explicit:
         return explicit
-    if str(os.getenv("SCREENWIRE_LOCAL_DEV") or "").strip().lower() in {"1", "true", "yes", "on"}:
+    if str(os.getenv("MORPHEUSWIRE_LOCAL_DEV") or "").strip().lower() in {"1", "true", "yes", "on"}:
         return "local-dev"
     return "deploy-hermetic-v2"
 
@@ -79,8 +79,9 @@ def positive_int_env(*names: str, default: int) -> int:
 
 def configured_worker_queue_capacity() -> int:
     return positive_int_env(
-        "SCREENWIRE_QUEUE_VISIBLE_WORKER_SLOTS",
-        "SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS",
+        "MORPHEUSWIRE_QUEUE_VISIBLE_WORKER_SLOTS",
+        "MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS",
+        "MORPHEUSWIRE_QUEUE_VISIBLE_WORKER_SLOTS",
         "MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS",
         default=4,
     )
@@ -92,7 +93,11 @@ async def current_worker_queue_capacity(
     log_exception: Callable[..., None],
 ) -> int:
     configured = configured_worker_queue_capacity()
-    stale_seconds = positive_int_env("SCREENWIRE_WORKER_HEALTH_STALE_SECONDS", default=90)
+    stale_seconds = positive_int_env(
+        "MORPHEUSWIRE_WORKER_HEALTH_STALE_SECONDS",
+        "MORPHEUSWIRE_WORKER_HEALTH_STALE_SECONDS",
+        default=90,
+    )
     threshold = (datetime.now(timezone.utc) - timedelta(seconds=stale_seconds)).isoformat()
     try:
         rows = await persistence.select_rows(

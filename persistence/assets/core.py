@@ -31,10 +31,10 @@ from persistence.graph_snapshots import _lift_world_lock_pre_persist
 from persistence.usage import Usage
 from core.logging import configure_logging, log_event
 
-LOGGER = configure_logging("screenwire-runtime")
+LOGGER = configure_logging("morpheuswire-runtime")
 
-SCREENWIRE_PROJECT_ASSETS_TABLE = "screenwire_project_assets"
-SCREENWIRE_PROJECT_EXPORTS_TABLE = "screenwire_project_exports"
+MORPHEUSWIRE_PROJECT_ASSETS_TABLE = "morpheuswire_project_assets"
+MORPHEUSWIRE_PROJECT_EXPORTS_TABLE = "morpheuswire_project_exports"
 
 _HYDRATE_LOCKS_MAX_SIZE = 200
 _HYDRATE_LOCKS_TTL_SECONDS = 120.0
@@ -236,7 +236,7 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
 class Assets(Usage):
     async def get_asset_by_rel_path(self, project_id: str, rel_path: str) -> dict[str, Any] | None:
         rows = await self.select_rows(
-            SCREENWIRE_PROJECT_ASSETS_TABLE,
+            MORPHEUSWIRE_PROJECT_ASSETS_TABLE,
             filters={
                 "project_id": f"eq.{project_id}",
                 "logical_path": f"eq.{_normalize_rel_path(rel_path)}",
@@ -256,7 +256,7 @@ class Assets(Usage):
         normalized = _normalize_rel_path(rel_path)
         response = await self._request(
             "DELETE",
-            f"/rest/v1/{SCREENWIRE_PROJECT_ASSETS_TABLE}",
+            f"/rest/v1/{MORPHEUSWIRE_PROJECT_ASSETS_TABLE}",
             params={
                 "project_id": f"eq.{project_id}",
                 "logical_path": f"eq.{normalized}",
@@ -285,7 +285,7 @@ class Assets(Usage):
             joined = ",".join(kind.strip() for kind in asset_kinds if kind.strip())
             if joined:
                 filters["asset_kind"] = f"in.({joined})"
-        return await self.select_rows(SCREENWIRE_PROJECT_ASSETS_TABLE, filters=filters)
+        return await self.select_rows(MORPHEUSWIRE_PROJECT_ASSETS_TABLE, filters=filters)
 
     # Asset kinds whose bytes never change once written. Frames are keyed by
     # frame_id, video clips by frame_id, cast/prop/location composites by
@@ -621,7 +621,7 @@ class Assets(Usage):
             "metadata": metadata or {},
             "updated_at": _utc_now(),
         }
-        rows = await self.upsert_rows(SCREENWIRE_PROJECT_ASSETS_TABLE, asset_payload, on_conflict="project_id,logical_path")
+        rows = await self.upsert_rows(MORPHEUSWIRE_PROJECT_ASSETS_TABLE, asset_payload, on_conflict="project_id,logical_path")
         asset_row = rows[0] if rows else asset_payload
 
         if asset_kind == "video_export":
@@ -637,7 +637,7 @@ class Assets(Usage):
                 "metadata": metadata or {},
                 "updated_at": _utc_now(),
             }
-            await self.upsert_rows(SCREENWIRE_PROJECT_EXPORTS_TABLE, export_payload, on_conflict="project_id,logical_path")
+            await self.upsert_rows(MORPHEUSWIRE_PROJECT_EXPORTS_TABLE, export_payload, on_conflict="project_id,logical_path")
 
         return asset_row
 
@@ -1108,12 +1108,12 @@ class Assets(Usage):
         (defaults to MORPHEUSWIRE_SYNC_CONCURRENCY or 16) so the tree finishes
         in tens of seconds instead of minutes. Sequential uploads were a
         live bug on Railway: 400+ files × ~200 ms each overran the 5-minute
-        claim_screenwire_pipeline_job reclaim window, so the RPC reclaimed
+        claim_morpheuswire_pipeline_job reclaim window, so the RPC reclaimed
         the job mid-sync and a fresh subprocess ran the pipeline again.
 
         Pass `heartbeat` to receive an interim progress dict every
         `heartbeat_interval_seconds` while the walk is in flight. Workers
-        use this to bump `screenwire_pipeline_jobs.updated_at` so the
+        use this to bump `morpheuswire_pipeline_jobs.updated_at` so the
         reclaim window can't fire while the tree is draining.
         """
         await self.ensure_project(project_dir, include_graph_snapshot=True)
@@ -1122,7 +1122,7 @@ class Assets(Usage):
             # Default 8 (was 16): Supabase shared-pooler tiers (free,
             # small) hit DatabaseConnectionLimit at ~12+ parallel storage
             # PUTs because each upload chains a metadata insert into
-            # screenwire_project_assets through the pgbouncer pool.
+            # morpheuswire_project_assets through the pgbouncer pool.
             # Live evidence: InterKnotted-REP-TEST Phase 4 fan-out at
             # concurrency=16 burned through the connection slots and
             # surfaced as 400-wrapped 503s on a single variant PUT.
@@ -1284,7 +1284,7 @@ class Assets(Usage):
         )
 
         # Re-upload `graph/narrative_graph.json` as a storage object so the
-        # raw file in `screenwire_project_assets` matches the snapshot table
+        # raw file in `morpheuswire_project_assets` matches the snapshot table
         # we just pushed. The fan-out above uploaded the file alongside other
         # assets — but with `concurrency=16` ordering is non-deterministic,
         # so the storage-object copy may have been uploaded BEFORE the
@@ -1330,7 +1330,7 @@ class Assets(Usage):
         asset_kinds: tuple[str, ...] | list[str] | None = None,
         force_refresh: bool = False,
     ) -> Path:
-        """Mirror Supabase `screenwire_project_assets` rows into a local dir.
+        """Mirror Supabase `morpheuswire_project_assets` rows into a local dir.
 
         When `scaffold_only=True`, narrows the DB read (and therefore the
         download set) to small coordination files only. Bulk media —
@@ -1590,7 +1590,7 @@ class Assets(Usage):
         normalized = _normalize_rel_path(rel)
         try:
             rows = await self.select_rows(
-                SCREENWIRE_PROJECT_ASSETS_TABLE,
+                MORPHEUSWIRE_PROJECT_ASSETS_TABLE,
                 filters={
                     "project_id": f"eq.{project_id}",
                     "logical_path": f"eq.{normalized}",
@@ -1641,8 +1641,8 @@ __all__ = [
     "ASSET_SCAFFOLD_KINDS",
     "AssetCacheCorruption",
     "Assets",
-    "SCREENWIRE_PROJECT_ASSETS_TABLE",
-    "SCREENWIRE_PROJECT_EXPORTS_TABLE",
+    "MORPHEUSWIRE_PROJECT_ASSETS_TABLE",
+    "MORPHEUSWIRE_PROJECT_EXPORTS_TABLE",
     "guess_asset_kind",
     "should_persist_rel_path",
     "_normalize_rel_path",

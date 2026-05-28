@@ -19,7 +19,7 @@ def test_gateway_app_reexports_write_lease_helpers() -> None:
 
 
 def test_session_id_from_request_sanitizes_and_bounds_header() -> None:
-    request = SimpleNamespace(headers={"x-screenwire-session-id": "abc$%^:def" * 40})
+    request = SimpleNamespace(headers={"x-morpheuswire-session-id": "abc$%^:def" * 40})
 
     session_id = gateway_write_leases.session_id_from_request(request)
 

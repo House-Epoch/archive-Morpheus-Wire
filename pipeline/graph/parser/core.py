@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from pipeline.graph.api import get_frame_cast_records
+from pipeline.graph.directional import normalize_camera_facing
 from pipeline.graph.frame_dialogue import dialogue_records_by_id
 try:
     from pipeline.graph.manifest_parser_v3 import parse_manifest_v3 as _parse_manifest_v3
@@ -3571,10 +3572,8 @@ def extract_frame_markers(
                 time_of_day=current_time_of_day,
                 cast_visible=frame_cast_states,
                 cast_ids=list(cast_ids),
-                background_visual_description=_join_prompt_parts(
-                    f"camera facing {cam}" if cam else "",
-                    marker_fields.get('background_action', '').strip(),
-                ),
+                camera_facing=normalize_camera_facing(cam),
+                background_visual_description=marker_fields.get('background_action', '').strip(),
                 sfx_description=marker_fields.get('background_sound', '').strip(),
                 provenance=_make_provenance(
                     source_text[:200] if source_text else marker_content or "(cc_parser)"

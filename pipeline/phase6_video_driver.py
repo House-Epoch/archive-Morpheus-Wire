@@ -8,8 +8,9 @@ from pathlib import Path
 from typing import Any, Callable, NoReturn
 
 from pipeline import phase6_frame_worklist
+from pipeline import phase6_transitions
 from pipeline import phase6_video_finalize
-from pipeline import phase6_video_planning  # noqa: F401 — accessed via module attr in legacy_runner
+from pipeline import phase6_video_planning  # noqa: F401 — accessed via module attr from pipeline.phases.phase_6_video
 from pipeline import phase6_video_queue
 
 
@@ -45,7 +46,10 @@ class Phase6VideoDriverContext:
     build_video_request_projection: Callable[[dict[str, Any]], dict[str, Any]]
     refine_status_kind: Callable[[str], str]
     generate_video_clip: Callable[..., Any]
+    generate_transition_clip: Callable[..., Any]
     generate_frame_extension_image: Callable[..., Any]
+    extract_video_tail: Callable[..., Any]
+    extract_video_head: Callable[..., Any]
     dialogue_transcription_can_track: Callable[..., bool]
     build_transcript_dialogue_extension_plan: Callable[..., dict[str, Any] | None]
     extend_dialogue_clip_from_remaining_text: Callable[..., Any]
@@ -78,7 +82,7 @@ def run_phase6_video_generation_pipeline(
 ) -> None:
     """Run the populated Phase 6 video generation path."""
     context.log_header("PHASE 6 -- Video Generation (Pipelined REP Prompt -> Generate)")
-    context.emit_substage(phase=6, stage="6", label="Rendering video")
+    context.emit_substage(phase=6, stage="6a", label="Rendering video clips")
     timer = context.timer_factory()
     context.phase_timers["phase_6"] = timer
     base = context.project_dir
@@ -187,6 +191,30 @@ def run_phase6_video_generation_pipeline(
         ),
     )
     video_updates.update(queue_result.video_updates)
+
+    transition_stats = phase6_transitions.run_phase6_clip_transitions(
+        frame_ids=frame_ids,
+        video_updates=video_updates,
+        force_regenerate=force_regenerate_existing_clips,
+        context=phase6_transitions.Phase6TransitionContext(
+            project_dir=base,
+            dry_run=dry_run,
+            pipeline_run_id=context.pipeline_run_id,
+            phase_env=context.phase_env,
+            extract_video_tail=context.extract_video_tail,
+            extract_video_head=context.extract_video_head,
+            generate_transition_clip=context.generate_transition_clip,
+            project_relative_path=context.project_relative_path,
+            progress_eta_suffix=context.progress_eta_suffix,
+            emit_substage=context.emit_substage,
+            log=context.log,
+            log_ok=context.log_ok,
+            log_warn=context.log_warn,
+            log_err=context.log_err,
+            live_log=context.live_log,
+        ),
+    )
+    queue_result.stats.update({f"transition_{key}": value for key, value in transition_stats.items()})
 
     context.finalize_phase6_video_generation(
         project_dir=base,

@@ -1,5 +1,5 @@
 """
-ScreenWire AI — FastAPI Core Engine (MVP single-file server)
+MorpheusWire AI — FastAPI Core Engine (MVP single-file server)
 Headless pipeline backend: manifest reconciliation, file sentinel,
 agent process management, and Layer 1 programmatic gateways.
 """
@@ -116,8 +116,8 @@ from persistence import (
     get_projects_persistence,
 )
 from persistence.assets import should_persist_rel_path
-from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
-from persistence.pipeline_jobs import SCREENWIRE_PIPELINE_JOBS_TABLE
+from persistence.pipeline_events import MORPHEUSWIRE_PIPELINE_EVENTS_TABLE
+from persistence.pipeline_jobs import MORPHEUSWIRE_PIPELINE_JOBS_TABLE
 from persistence.runtime import (
     prefer_remote_graph_source,
     schedule_manifest_sync,
@@ -151,6 +151,7 @@ from web.routes.internal import (
     GenerateFrameRequest,
     GenerateImageRequest,
     GenerateLocationGridRequest,
+    GenerateVideoTransitionRequest,
     GenerateVideoRequest,
     InternalGenerationRouteDependencies,
     RefineVideoPromptsRequest,
@@ -204,7 +205,7 @@ APP_DIR = Path(__file__).resolve().parents[1]
 SKILLS_DIR = APP_DIR / "pipeline" / "agent" / "skills"
 # Only load .env(.local) when the parent process hasn't already done it.
 # The gateway spawns this sidecar with a fully-populated env (including
-# per-request overrides like SCREENWIRE_PROJECTS_ROOT pointing at the
+# per-request overrides like MORPHEUSWIRE_PROJECTS_ROOT pointing at the
 # owner-scoped subtree), and a second override=True load here would
 # clobber those overrides back to the repo-wide defaults.
 if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
@@ -212,7 +213,10 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(APP_DIR / ".env.local", override=True)
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 
-LOGGER = configure_logging("screenwire-web")
+# The legacy MORPHEUSWIRE_* env-var compat layer was retired in C.1 step 5.
+# Downstream sidecar imports read canonical MORPHEUSWIRE_* names directly.
+
+LOGGER = configure_logging("morpheuswire-web")
 
 # Pillar 1.3 — Cross-service tracing. The filter stamps every stdout record
 # with [cid=<uuid>] whenever a request/job has bound a correlation_id via
@@ -223,12 +227,12 @@ install_correlation_log_filter(logging.getLogger())
 
 _project_dir_env = str(os.getenv("PROJECT_DIR") or "").strip()
 SINGLE_PROJECT_DIR = Path(_project_dir_env).resolve() if _project_dir_env else None
-PROJECTS_ROOT = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT") or default_projects_root()).resolve()
-DEFAULT_PROJECT_ID = str(os.getenv("SCREENWIRE_DEFAULT_PROJECT_ID") or "").strip()
+PROJECTS_ROOT = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT") or default_projects_root()).resolve()
+DEFAULT_PROJECT_ID = str(os.getenv("MORPHEUSWIRE_DEFAULT_PROJECT_ID") or "").strip()
 HOSTED_MODE = SINGLE_PROJECT_DIR is None
-WEB_DIST_DIR = Path(os.getenv("SCREENWIRE_WEB_DIST_DIR") or (APP_DIR / "apps" / "morpheus-studio" / "dist")).resolve()
+WEB_DIST_DIR = Path(os.getenv("MORPHEUSWIRE_WEB_DIST_DIR") or (APP_DIR / "apps" / "morpheus-studio" / "dist")).resolve()
 
-# Mirrors run_pipeline.REP_ROUND_CAP_VERSION. Bumped each time the
+# REP-round cap version stamped onto Phase 2 manifests. Bumped each time the
 # Phase-2 integrated creative/schema REP ceiling is raised. The
 # server-side catch-up self-heal compares this against the
 # `rep_round_cap_version` stamped into a stale `rep_did_not_converge`
@@ -237,8 +241,8 @@ WEB_DIST_DIR = Path(os.getenv("SCREENWIRE_WEB_DIST_DIR") or (APP_DIR / "apps" / 
 #   1 = 7-round cap, 2 = 12-round cap, 3 = 22-round cap (current)
 CURRENT_REP_ROUND_CAP_VERSION = 3
 
-_request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("screenwire_request_id", default=None)
-_project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("screenwire_project_dir", default=SINGLE_PROJECT_DIR)
+_request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("morpheuswire_request_id", default=None)
+_project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("morpheuswire_project_dir", default=SINGLE_PROJECT_DIR)
 
 
 def _sanitize_project_id(project_id: str) -> str:
@@ -274,12 +278,12 @@ PROJECT_DIR = ProjectDirProxy(_current_project_dir)
 
 REPLICATE_API_TOKEN = os.getenv("REPLICATE_API_TOKEN", "")
 XAI_API_KEY = os.getenv("XAI_API_KEY", "")
-ENABLE_MANIFEST_QUEUE = os.getenv("SCREENWIRE_ENABLE_MANIFEST_QUEUE", "").strip().lower() in {"1", "true", "yes", "on"}
+ENABLE_MANIFEST_QUEUE = os.getenv("MORPHEUSWIRE_ENABLE_MANIFEST_QUEUE", "").strip().lower() in {"1", "true", "yes", "on"}
 QUEUE_EXECUTION_MODE_LABEL = "queue"
 
 
 def _parse_allowed_origins() -> list[str]:
-    raw = str(os.getenv("SCREENWIRE_ALLOWED_ORIGINS") or "").strip()
+    raw = str(os.getenv("MORPHEUSWIRE_ALLOWED_ORIGINS") or "").strip()
     if raw:
         return [item.strip() for item in raw.split(",") if item.strip()]
     return [
@@ -505,7 +509,7 @@ async def lifespan(app: FastAPI):
     server_loop = asyncio.get_running_loop()
     persistence = get_projects_persistence(http_client)
     # Forward every WARNING+ log_event from pipeline/handlers/base, web gateway,
-    # server.py, and the pipeline into screenwire_pipeline_events so the
+    # server.py, and the pipeline into morpheuswire_pipeline_events so the
     # UI's Recent Failures panel and SQL queries see them all.
     try:
         from persistence.runtime import install_pipeline_event_sink
@@ -514,7 +518,7 @@ async def lifespan(app: FastAPI):
     except Exception:  # pragma: no cover - defensive, should never block boot  # noqa: bare-except-ok
         pass
 
-    # Team Console usage tracker: drains usage_jobs + token_usage writes
+    # Admin Console usage tracker: drains usage_jobs + token_usage writes
     # on this event loop so /internal/generate-* endpoints and downstream
     # xAI / Replicate calls can fire cost rows without blocking.
     try:
@@ -527,7 +531,7 @@ async def lifespan(app: FastAPI):
     PROJECTS_ROOT.mkdir(parents=True, exist_ok=True)
     log(
         "Engine",
-        "ScreenWire AI engine starting",
+        "MorpheusWire AI engine starting",
         hosted_mode=HOSTED_MODE,
         projects_root=str(PROJECTS_ROOT),
         single_project_dir=str(SINGLE_PROJECT_DIR) if SINGLE_PROJECT_DIR is not None else None,
@@ -570,7 +574,7 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             logging.getLogger("Engine").exception("Supabase persistence bootstrap failed", extra={"event": "supabase_bootstrap_failed"})
 
-    log("Engine", "ScreenWire AI engine started")
+    log("Engine", "MorpheusWire AI engine started")
 
     yield
 
@@ -595,7 +599,7 @@ async def lifespan(app: FastAPI):
     log("Engine", "Engine shut down cleanly")
 
 
-app = FastAPI(title="ScreenWire AI Engine", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="MorpheusWire AI Engine", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
@@ -608,7 +612,7 @@ app.include_router(
         HealthRouteDependencies(
             get_pipeline_jobs_persistence=get_pipeline_jobs_persistence,
             get_http_client=lambda: http_client,
-            pipeline_jobs_table=SCREENWIRE_PIPELINE_JOBS_TABLE,
+            pipeline_jobs_table=MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
             hosted_mode=HOSTED_MODE,
             execution_mode_label=QUEUE_EXECUTION_MODE_LABEL,
             replicate_configured=bool(REPLICATE_API_TOKEN),
@@ -1223,7 +1227,7 @@ _worker_runtime = _sidecar_worker_runtime.SidecarWorkerRuntime(
     pipeline_job_status_from_row=_pipeline_job_status_from_row,
     job_sub_progress=_job_sub_progress,
     log_exception=log_exception_with_context,
-    pipeline_jobs_table=SCREENWIRE_PIPELINE_JOBS_TABLE,
+    pipeline_jobs_table=MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
     assert_project=_assert_project,
     current_request_user_ctx=current_request_user_ctx,
     current_correlation_id=current_correlation_id,
@@ -1641,7 +1645,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     # patches storage pointers on every fresh sync, but existing live
     # projects whose worker ran before that fix shipped still need a
     # back-fill pass. The asset-index overlay reconciles the on-disk graph
-    # from `screenwire_project_assets`; running it here means a stale web
+    # from `morpheuswire_project_assets`; running it here means a stale web
     # pod no longer needs a phase rerun or scaffold-refresh hit to recover.
     # Cheap when the graph is fresh (overlay only patches missing fields).
     phase_status_map = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
@@ -1651,7 +1655,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     # 0 composed frames or Phase-6 with 0 clips). The UI already surfaces
     # this via `WorkspaceSnapshot.pipelineBlocked`, so re-running the
     # asset-index overlay every poll just wastes a Supabase round-trip and
-    # fires a WARNING into `screenwire_pipeline_events` once per minute for
+    # fires a WARNING into `morpheuswire_pipeline_events` once per minute for
     # the lifetime of the stuck project.
     #
     # `derive_pipeline_blocked` returns only the *highest* inferred-blocked
@@ -1681,7 +1685,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         and n not in inferred_blocked_phases
     )
     # Persist self-heal entry/exit at WARNING so it lands in
-    # `screenwire_pipeline_events` (`core.logging.log_event` only writes
+    # `morpheuswire_pipeline_events` (`core.logging.log_event` only writes
     # to the persistent sink at WARNING+). Telemetry-only — no behavior
     # change. Lets us confirm exactly which branch fires for a given run
     # without parsing Railway stdout. Reverted to INFO once Phase A+B+C
@@ -2052,14 +2056,14 @@ async def _spawn_pipeline_phase_job(
     # update_pipeline_job call below stamps the same identity. Reads
     # from the per-request contextvar bound by ui_route_audit_middleware
     # — which itself sources from the gateway's forwarded
-    # X-Screenwire-User-Id/Email headers. Without this, every job lands
+    # X-Morpheuswire-User-Id/Email headers. Without this, every job lands
     # with owner_user_id=null, breaking RLS, multi-tenant isolation, and
     # any per-user worker routing.
     _owner_ctx = current_request_user_ctx()
     _owner_user_id = _owner_ctx.get("id") or None
     _owner_email = _owner_ctx.get("email") or None
 
-    # Team Console quota gate: refuse to spawn a phase job if the owning
+    # Admin Console quota gate: refuse to spawn a phase job if the owning
     # team is already over its monthly jobs / tokens / cost ceiling. The
     # guard returns allowed=True for un-teamed projects, disabled Supabase
     # environments, and enterprise (null-limit) tiers — so this is safe
@@ -2470,14 +2474,15 @@ async def _spawn_pipeline_phase_job(
             cmd = _build_pipeline_job_command(target_phase, skeleton_only=skeleton_only)
             child_env = dict(os.environ)
             current_port = str(os.environ.get("SW_PORT", "8000")).strip() or "8000"
-            child_env["SCREENWIRE_SKIP_SERVER_BOOT"] = "1"
+            # All readers are on canonical names after C.1 step 3.
+            child_env["MORPHEUSWIRE_SKIP_SERVER_BOOT"] = "1"
+            child_env["MORPHEUSWIRE_PROJECTS_ROOT"] = str(PROJECT_DIR.parent)
             child_env["SW_SERVER_URL"] = f"http://127.0.0.1:{current_port}"
-            child_env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECT_DIR.parent)
             # Force UTF-8 stdout/stderr so the subprocess can print Unicode
             # glyphs (arrows, emojis, box-drawing chars used in banners) even
             # when the host console is cp1252 (Windows default). Without this
-            # the pipeline crashes in run_pipeline.log_header on a Unicode
-            # character the console codec can't encode.
+            # the pipeline crashes in pipeline.runtime.log.log_header on a
+            # Unicode character the console codec can't encode.
             child_env.setdefault("PYTHONIOENCODING", "utf-8")
             child_env.setdefault("PYTHONUTF8", "1")
             log("UIJob", "Launching local pipeline job", project_id=project_id, job_name=job_name, target_phase=target_phase, command=cmd)
@@ -2825,7 +2830,7 @@ app.include_router(
             project_workers_payload=_project_workers_payload_async,
             get_pipeline_events_persistence=lambda: get_pipeline_events_persistence(http_client),
             get_pipeline_jobs_persistence=lambda: get_pipeline_jobs_persistence(http_client),
-            pipeline_events_table=SCREENWIRE_PIPELINE_EVENTS_TABLE,
+            pipeline_events_table=MORPHEUSWIRE_PIPELINE_EVENTS_TABLE,
             log_exception=log_exception_with_context,
             queue_execution_enabled=_queue_execution_enabled,
             active_queue_jobs=_active_queue_jobs,
@@ -3009,6 +3014,17 @@ async def generate_video(req: GenerateVideoRequest):
 
 
 # ---------------------------------------------------------------------------
+# Layer 1: POST /internal/generate-video-transition
+# ---------------------------------------------------------------------------
+
+async def generate_video_transition(req: GenerateVideoTransitionRequest):
+    return await _sidecar_internal_generation.generate_video_transition(
+        req,
+        deps=_internal_generation_handler_deps(),
+    )
+
+
+# ---------------------------------------------------------------------------
 # Layer 1: POST /internal/extend-video
 # ---------------------------------------------------------------------------
 
@@ -3101,6 +3117,7 @@ app.include_router(
             fresh_generation=fresh_generation,
             generate_image_xai=generate_image_xai,
             generate_video=generate_video,
+            generate_video_transition=generate_video_transition,
             extend_video=extend_video,
             generate_location_grid=generate_location_grid,
             batch_generate_image=batch_generate_image,

@@ -283,7 +283,7 @@ def test_process_generation_item_chunks_long_dialogue_before_original_generation
 
 
 def test_process_generation_item_moves_overflow_dialogue_to_frame_extension(tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("SCREENWIRE_VIDEO_GENERATION_STEP_AUDIT", "1")
+    monkeypatch.setenv("MORPHEUSWIRE_VIDEO_GENERATION_STEP_AUDIT", "1")
     out_path = tmp_path / "video" / "clips" / "f_001.mp4"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     generated: list[dict] = []

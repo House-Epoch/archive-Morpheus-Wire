@@ -17,6 +17,7 @@ helps downstream refiners/generators prioritize the right beat.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import re
 from pathlib import Path
@@ -37,9 +38,12 @@ from pipeline.graph.frame_dialogue import (
 from pipeline.graph.reference_collector import (
     ReferenceImageCollector,
     cast_bible_snapshot_for_frame,
+    resolve_cast_state_reference_path,
 )
+from pipeline.graph.directional import resolve_directional_view
 
 from pipeline.graph.store import GraphStore
+from core.morpheuswire_contracts import normalize_creative_freedom_tier
 from core.telemetry import current_run_id
 from media.paths import (
     cast_age_identity_path,
@@ -49,6 +53,8 @@ from media.paths import (
     prop_image_path,
     prop_variant_path,
 )
+
+logger = logging.getLogger("graph.prompt_assembler")
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -685,7 +691,7 @@ def _is_single_subject_dialogue_coverage(packet, mode: str) -> bool:
 
 
 def _is_group_cast_frame(packet, mode: str) -> bool:
-    return mode == "standard" and _effective_subject_count(packet, mode) >= 3
+    return mode == "standard" and _effective_subject_count(packet, mode) > 5
 
 
 def _cast_name_tokens(graph: NarrativeGraph) -> set[str]:
@@ -771,7 +777,7 @@ def _image_location_lines(packet, *, mode: str, single_subject_dialogue: bool) -
 
 
 def _is_large_group_cast_frame(packet, mode: str) -> bool:
-    return _is_group_cast_frame(packet, mode) and _effective_subject_count(packet, mode) >= 6
+    return _is_group_cast_frame(packet, mode)
 
 
 def _image_cast_lines(packet, *, mode: str) -> list[str]:
@@ -2270,6 +2276,7 @@ def _frame_visible_cast_lines(
         for item in getattr(frame, "cast_visible", []) or []
         if str(getattr(item, "cast_id", "") or "")
     }
+    camera_facing = str(getattr(frame, "camera_facing", "") or "").strip()
     lines: list[str] = []
     for cast_id in visible_cast_ids:
         cast_node = graph.cast.get(cast_id)
@@ -2327,6 +2334,15 @@ def _frame_visible_cast_lines(
                 cleaned = _compact_prompt_value(value)
                 if cleaned:
                     details.append(f"{label_name}: {cleaned}")
+            # Deterministic world-space anchor: combine the frame's camera
+            # facing with this subject's screen side so the renderer knows
+            # which cardinal wall/vista they stand against, keeping subjects
+            # consistent across angle changes within the same location.
+            world_position = _resolve_world_position(
+                camera_facing, getattr(item, "position", "")
+            )
+            if world_position:
+                details.append(f"world_position: {world_position} side")
             props_held = [
                 _compact_text(str(value))
                 for value in (getattr(item, "props_held", []) or [])
@@ -2397,9 +2413,11 @@ def _frame_reference_images(
             None,
         )
         before = len(reference_images)
-        cast_ref = (
-            ((prompt_node.cast_media_paths or {}).get(cast_id) if prompt_node else "")
-            or getattr(visible_item, "media_path", "")
+        cast_ref = resolve_cast_state_reference_path(
+            graph.cast.get(cast_id),
+            visible_item,
+            prompt_media_path=((prompt_node.cast_media_paths or {}).get(cast_id) if prompt_node else ""),
+            project_dir=project_dir,
         )
         if not _prompt_is_cast_state_reference(cast_ref, cast_id):
             continue
@@ -2416,8 +2434,9 @@ def _frame_reference_images(
         str(getattr(frame, "location_id", "") or (getattr(prompt_node, "location_id", "") if prompt_node else ""))
     )
     sublocations = getattr(graph, "sublocations", {}) or {}
-    if location_id and location_id in sublocations:
-        location = sublocations.get(location_id)
+    locations = getattr(graph, "locations", {}) or {}
+    if location_id and (location_id in sublocations or location_id in locations):
+        location = sublocations.get(location_id) or locations.get(location_id)
         location_candidates = [
             ((prompt_node.location_media_paths or {}).get(location_id) if prompt_node else ""),
             getattr(location, "media_path", ""),
@@ -2562,6 +2581,34 @@ def _frame_prompt_node_sheet_text(
     return "\n\n".join(sections).strip()
 
 
+def _frame_directional_view_lines(graph: NarrativeGraph, frame: FrameNode) -> list[str]:
+    """Deterministic camera-facing location view for a frame.
+
+    Selects the location's authored directional description
+    (northfacing/southfacing/…) that matches the frame's ``camera_facing``
+    and emits it as a locked anchor so the renderer reproduces the
+    established view instead of inventing a fresh wall/vista per frame.
+    """
+    camera_facing = str(getattr(frame, "camera_facing", "") or "").strip()
+    location_id = str(getattr(frame, "location_id", "") or "").strip()
+    if not location_id:
+        return []
+    loc = (getattr(graph, "sublocations", {}) or {}).get(location_id) or graph.locations.get(location_id)
+    resolved = resolve_directional_view(loc, camera_facing)
+    facing = resolved["camera_facing"]
+    if not facing:
+        return []
+    lines = [f"Camera faces {facing} relative to scene geography."]
+    view_text = resolved["view_text"]
+    if view_text:
+        lines.append(
+            f"Established {facing}-facing view in this location: {view_text}. "
+            "Reproduce this as the background; do not invent a different "
+            "wall, vista, or orientation for this location."
+        )
+    return lines
+
+
 def _assemble_image_prompt_from_frame_prompt_node(
     graph: NarrativeGraph,
     frame_id: str,
@@ -2645,6 +2692,7 @@ def _assemble_image_prompt_from_frame_prompt_node(
     frame_fields = [
         _format_section("DRIVING SHOT DESCRIPTION", [getattr(frame, "shot_description", "")]),
         _format_section("BACKGROUND", [getattr(frame, "background_visual_description", "")]),
+        _format_section("CAMERA FACING + LOCATION VIEW (locked)", _frame_directional_view_lines(graph, frame)),
         _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
         _format_section("VISIBLE CAST", visible_cast_lines),
         _format_section("CAST-TO-CAST RELATIONS (advisory)", cast_to_cast_lines),
@@ -2679,6 +2727,10 @@ def _assemble_image_prompt_from_frame_prompt_node(
         "style_prefix_used": style_prefix,
         "dialogue_present": _frame_dialogue_present(frame),
         "dialogue_coverage_roles": _frame_dialogue_coordinates(frame),
+        "creative_freedom": normalize_creative_freedom_tier(
+            getattr(graph.project, "creative_freedom", "")
+        ),
+        "dialogue_policy": str(getattr(graph.project, "dialogue_policy", "") or ""),
         "directing": {},
         "assembled_from": "frame_prompt_node",
     }
@@ -3149,6 +3201,10 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "camera_motion": camera_movement,
         "dialogue_present": dialogue_present,
         "dialogue_coverage_roles": _frame_dialogue_coordinates(frame),
+        "creative_freedom": normalize_creative_freedom_tier(
+            getattr(graph.project, "creative_freedom", "")
+        ),
+        "dialogue_policy": str(getattr(graph.project, "dialogue_policy", "") or ""),
         "duration_allocation_details": duration_allocation_details,
         "duration_model_min_seconds": MIN_VIDEO_DURATION_SECONDS,
         "duration_model_max_seconds": MAX_VIDEO_DURATION_SECONDS,
@@ -3619,7 +3675,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             sequence_id=getattr(graph.project, "project_id", ""),
         )
     except Exception as exc:
-        print(f"WARNING: Failed to sync cast bible before prompt assembly: {exc}")
+        logger.warning("Failed to sync cast bible before prompt assembly: %s", exc)
 
     # Frame prompts — each sub-step runs in its own try-block so a failure
     # in image-prompt assembly doesn't silently skip the downstream video prompt.
@@ -3631,7 +3687,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             )
             counts["image_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble image prompt for {frame_id}: {e}")
+            logger.warning("Failed to assemble image prompt for %s: %s", frame_id, e)
 
         try:
             vid = assemble_video_prompt(graph, frame_id, project_dir=project_dir)
@@ -3640,7 +3696,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             )
             counts["video_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble video prompt for {frame_id}: {e}")
+            logger.warning("Failed to assemble video prompt for %s: %s", frame_id, e)
 
     # Cast composite prompts
     for cast_id in graph.cast:
@@ -3651,7 +3707,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             )
             counts["composite_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble composite for {cast_id}: {e}")
+            logger.warning("Failed to assemble composite for %s: %s", cast_id, e)
 
     # Location prompts — root and sublocation primary references
     location_ids = list(graph.locations.keys()) + list((getattr(graph, "sublocations", {}) or {}).keys())
@@ -3663,7 +3719,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             )
             counts["location_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble location for {loc_id}: {e}")
+            logger.warning("Failed to assemble location for %s: %s", loc_id, e)
 
     # Prop prompts
     for prop_id in graph.props:
@@ -3674,7 +3730,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             )
             counts["prop_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble prop for {prop_id}: {e}")
+            logger.warning("Failed to assemble prop for %s: %s", prop_id, e)
 
     return counts
 

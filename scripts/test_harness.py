@@ -251,6 +251,7 @@ def run_live_probe(report: HarnessReport) -> None:
             SIDECAR_URL,
             "--out-dir",
             str(PROBE_OUT_DIR),
+            "--redis-absent-degradation",
         ],
     )
 

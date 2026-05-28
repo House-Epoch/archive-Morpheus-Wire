@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from core.screenwire_contracts import minimum_scene_count_for_frame_budget
+from core.morpheuswire_contracts import minimum_scene_count_for_frame_budget
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline.cast_identity_quality import is_aggregate_cast_identifier as _cast_is_aggregate_cast_identifier
 from pipeline.llm.xai_client import SyncXAIClient, build_prompt_cache_key, resolve_model_alias

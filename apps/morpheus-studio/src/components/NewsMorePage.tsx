@@ -75,7 +75,7 @@ function classifyDigestItem(text: string): string {
   if (lower.includes('pipeline') || lower.includes('stage') || lower.includes('parser') || lower.includes('graph')) return 'Pipeline';
   if (lower.includes('prompt') || lower.includes('cast') || lower.includes('reference')) return 'References';
   if (lower.includes('cover') || lower.includes('media') || lower.includes('image')) return 'Media';
-  if (lower.includes('console') || lower.includes('report') || lower.includes('migration')) return 'Team console';
+  if (lower.includes('console') || lower.includes('report') || lower.includes('migration')) return 'Admin console';
   return 'Update';
 }
 

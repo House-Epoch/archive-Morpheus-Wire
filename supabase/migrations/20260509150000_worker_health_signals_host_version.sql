@@ -1,4 +1,4 @@
--- Add host_id and version columns to worker_health_signals for Team Console v2
+-- Add host_id and version columns to worker_health_signals for Admin Console v2
 -- Worker Fleet and Deployments tabs.
 
 alter table public.worker_health_signals

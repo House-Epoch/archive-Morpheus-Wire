@@ -29,17 +29,17 @@ def version_payload(deps: GatewayHealthDependencies) -> dict[str, str]:
     return {
         "commit": deps.version_commit,
         "builtAt": deps.version_built_at,
-        "service": "screenwire-gateway",
+        "service": "morpheuswire-gateway",
         "apiVersion": deps.api_version,
     }
 
 
 def health_base_payload(deps: GatewayHealthDependencies) -> dict[str, Any]:
-    service_role = str(os.getenv("SCREENWIRE_SERVICE_ROLE") or "web").strip().lower() or "web"
+    service_role = str(os.getenv("MORPHEUSWIRE_SERVICE_ROLE") or "web").strip().lower() or "web"
     inline_worker_enabled = False
     running_project_count = deps.runtime_running_count()
     return {
-        "mode": "screenwire-web-gateway",
+        "mode": "morpheuswire-web-gateway",
         "serviceRole": service_role,
         "executionMode": "queue",
         "supabaseConfigured": bool(deps.supabase_url and deps.supabase_service_role_key),
@@ -160,6 +160,7 @@ def register_gateway_health_routes(
     async def ingest_client_error_route(request: Request) -> JSONResponse:
         return await ingest_client_error(request, deps=deps_factory())
 
+    @app.get("/metrics")
     @app.get("/ops/metrics")
     async def ops_metrics_route() -> Response:
         return ops_metrics_response()

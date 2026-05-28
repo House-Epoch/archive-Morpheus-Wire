@@ -59,7 +59,7 @@ if not KEY:
 HEADERS = {
     "apikey": KEY,
     "Authorization": f"Bearer {KEY}",
-    "User-Agent": "morpheuse-wire-tooling/1.0",
+    "User-Agent": "morpheus-wire-tooling/1.0",
 }
 
 

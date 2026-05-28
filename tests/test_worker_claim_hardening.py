@@ -17,9 +17,9 @@ from web.workspace_api import (
 def _clear_claim_env(monkeypatch) -> None:
     for name in worker._HOSTED_WORKER_ENV_MARKERS:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.delenv("SCREENWIRE_LOCAL_DEV", raising=False)
-    monkeypatch.delenv("SCREENWIRE_ALLOW_QUEUE_CLAIMS", raising=False)
-    monkeypatch.delenv("SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_ALLOW_QUEUE_CLAIMS", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS", raising=False)
 
 
 def test_non_hosted_worker_claims_blocked_without_explicit_override(monkeypatch) -> None:
@@ -39,7 +39,7 @@ def test_hosted_worker_claims_allowed_without_local_override(monkeypatch) -> Non
 
 def test_explicit_queue_claim_override_allows_non_hosted_worker(monkeypatch) -> None:
     _clear_claim_env(monkeypatch)
-    monkeypatch.setenv("SCREENWIRE_ALLOW_QUEUE_CLAIMS", "1")
+    monkeypatch.setenv("MORPHEUSWIRE_ALLOW_QUEUE_CLAIMS", "1")
 
     assert worker._queue_claim_block_reason() is None
     assert not worker._local_queue_claims_blocked()
@@ -47,8 +47,8 @@ def test_explicit_queue_claim_override_allows_non_hosted_worker(monkeypatch) -> 
 
 def test_local_queue_claim_override_remains_supported(monkeypatch) -> None:
     _clear_claim_env(monkeypatch)
-    monkeypatch.setenv("SCREENWIRE_LOCAL_DEV", "1")
-    monkeypatch.setenv("SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS", "1")
+    monkeypatch.setenv("MORPHEUSWIRE_LOCAL_DEV", "1")
+    monkeypatch.setenv("MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS", "1")
 
     assert worker._queue_claim_block_reason() is None
     assert not worker._local_queue_claims_blocked()
@@ -124,11 +124,11 @@ def test_transient_supabase_5xx_detection() -> None:
     assert worker._is_transient_supabase_error(
         RuntimeError(
             "Supabase request failed after 3 attempts: "
-            "POST /rest/v1/screenwire_pipeline_jobs -> 521 Cloudflare"
+            "POST /rest/v1/morpheuswire_pipeline_jobs -> 521 Cloudflare"
         )
     )
     assert worker._has_transient_supabase_5xx_text(
-        "RuntimeError: Supabase request failed: /rpc/claim_screenwire_pipeline_job -> 503"
+        "RuntimeError: Supabase request failed: /rpc/claim_morpheuswire_pipeline_job -> 503"
     )
     assert not worker._is_transient_supabase_error(RuntimeError("Replicate prediction failed with 500"))
     assert not worker._has_transient_supabase_5xx_text("Pipeline job failed with exit 1")
@@ -144,7 +144,7 @@ def test_transient_supabase_retry_eventually_succeeds(monkeypatch) -> None:
         attempts["count"] += 1
         if attempts["count"] < 3:
             raise RuntimeError(
-                "Supabase request failed: POST /rpc/claim_screenwire_pipeline_job -> 521"
+                "Supabase request failed: POST /rpc/claim_morpheuswire_pipeline_job -> 521"
             )
         return {"ok": True}
 

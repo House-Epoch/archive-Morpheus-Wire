@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pipeline import legacy_runner
 from pipeline.phase6_video_extension import (
     build_transcript_dialogue_extension_plan,
     dialogue_extension_family_count,
     final_dialogue_extension_clip_path,
 )
+from pipeline.phases.phase_6_video import _build_transcript_dialogue_extension_plan
 
 
 def test_canonical_extension_plan_accepts_worker_timing_keywords() -> None:
@@ -24,7 +24,9 @@ def test_canonical_extension_plan_accepts_worker_timing_keywords() -> None:
 
 
 def test_legacy_phase6_context_plan_wrapper_accepts_worker_timing_keywords() -> None:
-    plan = legacy_runner._build_transcript_dialogue_extension_plan(
+    # Phase 6 context-level wrapper (moved from legacy_runner to
+    # pipeline.phases.phase_6_video per B.2 slice 18 part 2).
+    plan = _build_transcript_dialogue_extension_plan(
         dialogue_text="Carmen: one two three four five six",
         fallback_prompt="motion",
         segment_seconds=7.0,

@@ -3,8 +3,8 @@ import json
 
 from persistence.graph_snapshots import (
     GraphSnapshots,
-    SCREENWIRE_GRAPH_OPS_TABLE,
-    SCREENWIRE_GRAPH_SNAPSHOTS_TABLE,
+    MORPHEUSWIRE_GRAPH_OPS_TABLE,
+    MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE,
 )
 from persistence import SupabasePersistence, SupabaseSettings
 
@@ -42,7 +42,7 @@ def test_upsert_graph_snapshot_uses_graph_snapshots_domain(tmp_path):
 
     assert isinstance(client, GraphSnapshots)
     table, payload, on_conflict = captured[0]
-    assert table == SCREENWIRE_GRAPH_SNAPSHOTS_TABLE
+    assert table == MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE
     assert on_conflict == "project_id,snapshot_kind"
     assert payload["project_id"] == "project_123"
     assert payload["graph"] == {"title": "AB", "items": ["CD"]}
@@ -77,5 +77,5 @@ def test_record_graph_op_posts_graph_op_row():
     method, path, kwargs = calls[0]
     assert result == {"id": "op_1"}
     assert method == "POST"
-    assert path == f"/rest/v1/{SCREENWIRE_GRAPH_OPS_TABLE}"
+    assert path == f"/rest/v1/{MORPHEUSWIRE_GRAPH_OPS_TABLE}"
     assert kwargs["json"]["payload"] == {"field": "value"}

@@ -210,7 +210,7 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
               </div>
               <textarea
                 className="help-menu-note-input"
-                placeholder="What's confusing, broken, or missing? The internal team sees this in the Team Console."
+                placeholder="What's confusing, broken, or missing? The internal team sees this in the Admin Console."
                 value={noteBody}
                 onChange={(e) => setNoteBody(e.target.value)}
                 rows={5}

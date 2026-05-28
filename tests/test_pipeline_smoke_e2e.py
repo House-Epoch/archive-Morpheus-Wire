@@ -1,13 +1,14 @@
 """
 Live pipeline smoke test.
 
-This test makes real generation calls through the running ScreenWire sidecar
+This test makes real generation calls through the running MorpheusWire sidecar
 only after proving the gateway is connected to Supabase. It writes a fresh
 inspection fixture to:
     tests/projects/test-<timestamp>/
 
 It intentionally has no fixture-reuse, mock API, no-Supabase mode, or local
-opt-out gate. A missing live stack is a failing smoke test.
+fallback mode. It is opt-in because it makes real image/video generation calls
+and requires a running gateway + sidecar.
 
 It intentionally exercises the current graph-driven path:
     graph -> materialize -> prompt assembly -> reference asset generation ->
@@ -75,8 +76,8 @@ def _load_local_env_defaults() -> None:
 
 _load_local_env_defaults()
 
-SERVER_URL = (os.getenv("SCREENWIRE_PIPELINE_SMOKE_SIDECAR_URL") or "http://127.0.0.1:8000").rstrip("/")
-GATEWAY_URL = (os.getenv("SCREENWIRE_PIPELINE_SMOKE_GATEWAY_URL") or "http://127.0.0.1:3000").rstrip("/")
+SERVER_URL = (os.getenv("MORPHEUSWIRE_PIPELINE_SMOKE_SIDECAR_URL") or "http://127.0.0.1:8000").rstrip("/")
+GATEWAY_URL = (os.getenv("MORPHEUSWIRE_PIPELINE_SMOKE_GATEWAY_URL") or "http://127.0.0.1:3000").rstrip("/")
 IMAGE_TIMEOUT_SECONDS = 600
 VIDEO_TIMEOUT_SECONDS = 900
 MIN_IMAGE_BYTES = 10_000
@@ -90,6 +91,12 @@ STYLE_PREFIX = (
     "live action, clinical midnight thriller photography with hard edge practicals "
     "and cool city spill carving subjects out of shadow. "
 )
+LIVE_SMOKE_FLAG = "MORPHEUSWIRE_RUN_LIVE_PIPELINE_SMOKE"
+TRUE_VALUES = {"1", "true", "yes", "on"}
+
+
+def _live_smoke_requested() -> bool:
+    return str(os.getenv(LIVE_SMOKE_FLAG) or "").strip().lower() in TRUE_VALUES
 
 
 def _prov(chunk: str, generated_by: str = "pipeline_smoke_live") -> Provenance:
@@ -127,8 +134,8 @@ def _require_env() -> None:
     ]
     if missing:
         raise RuntimeError(f"Live smoke requires env vars: {', '.join(missing)}")
-    if os.getenv("SCREENWIRE_PIPELINE_SMOKE_PROJECT_DIR"):
-        raise RuntimeError("SCREENWIRE_PIPELINE_SMOKE_PROJECT_DIR fixture reuse is no longer supported")
+    if os.getenv("MORPHEUSWIRE_PIPELINE_SMOKE_PROJECT_DIR"):
+        raise RuntimeError("MORPHEUSWIRE_PIPELINE_SMOKE_PROJECT_DIR fixture reuse is no longer supported")
 
 
 def _require_live_stack() -> None:
@@ -518,6 +525,11 @@ def _write_summary(
 class PipelineSmokeE2ETest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        if not _live_smoke_requested():
+            raise unittest.SkipTest(
+                f"Live pipeline smoke requires {LIVE_SMOKE_FLAG}=1 plus gateway {GATEWAY_URL} "
+                f"and sidecar {SERVER_URL}."
+            )
         _require_env()
         _require_live_stack()
 

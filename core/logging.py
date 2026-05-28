@@ -37,8 +37,8 @@ def set_persistent_event_sink(sink: Callable[[dict[str, Any]], None] | None) -> 
 # truly long-running noisy condition still produces one row per window instead
 # of one row per emission. Pulled from env so noisy environments can shorten or
 # disable it (set to 0 to bypass dedup entirely).
-_LOG_DEDUP_WINDOW_SECONDS = max(0, int(os.getenv("SCREENWIRE_LOG_DEDUP_WINDOW", "30") or 0))
-_LOG_DEDUP_MAX_BURST = max(1, int(os.getenv("SCREENWIRE_LOG_DEDUP_MAX_BURST", "200") or 1))
+_LOG_DEDUP_WINDOW_SECONDS = max(0, int(os.getenv("MORPHEUSWIRE_LOG_DEDUP_WINDOW", "30") or 0))
+_LOG_DEDUP_MAX_BURST = max(1, int(os.getenv("MORPHEUSWIRE_LOG_DEDUP_MAX_BURST", "200") or 1))
 
 _DEDUP_LOCK = threading.Lock()
 _DEDUP_BUCKETS: dict[str, dict[str, Any]] = {}
@@ -170,7 +170,7 @@ def _persist_event_safely(payload: dict[str, Any]) -> None:
         # Log at DEBUG via the stdlib logger directly. Going through log_event /
         # log_exception here would re-enter this sink (level >= WARNING) and
         # can recurse if the sink itself is the failure source. DEBUG bypasses
-        # that path and still surfaces the failure when SCREENWIRE_LOG_LEVEL=DEBUG.
+        # that path and still surfaces the failure when MORPHEUSWIRE_LOG_LEVEL=DEBUG.
         logging.getLogger(__name__).debug(
             "persist_event_sink_failed",
             extra={
@@ -286,11 +286,11 @@ def configure_logging(service_name: str) -> logging.Logger:
         _CONFIGURED.add(service_name)
         return logging.getLogger(service_name)
 
-    level_name = str(os.getenv("SCREENWIRE_LOG_LEVEL") or "INFO").strip().upper()
+    level_name = str(os.getenv("MORPHEUSWIRE_LOG_LEVEL") or "INFO").strip().upper()
     level = getattr(logging, level_name, logging.INFO)
     root.setLevel(level)
 
-    as_json = str(os.getenv("SCREENWIRE_LOG_JSON") or "1").strip().lower() not in {"0", "false", "no", "off"}
+    as_json = str(os.getenv("MORPHEUSWIRE_LOG_JSON") or "1").strip().lower() not in {"0", "false", "no", "off"}
     formatter = StructuredFormatter(service_name=service_name, as_json=as_json)
 
     root.handlers.clear()
@@ -318,7 +318,7 @@ def configure_logging(service_name: str) -> logging.Logger:
                 _ship_exc,
             )
 
-    log_dir_value = str(os.getenv("SCREENWIRE_LOG_DIR") or "").strip()
+    log_dir_value = str(os.getenv("MORPHEUSWIRE_LOG_DIR") or "").strip()
     if log_dir_value:
         log_dir = Path(log_dir_value).expanduser().resolve()
         log_dir.mkdir(parents=True, exist_ok=True)

@@ -85,6 +85,33 @@ def extract_video_tail(
     )
 
 
+def extract_video_head(
+    source_path: Path,
+    head_path: Path,
+    *,
+    context: VideoMediaContext,
+    head_seconds: float,
+    dry_run: bool = False,
+) -> subprocess.CompletedProcess:
+    head_path.parent.mkdir(parents=True, exist_ok=True)
+    return context.run_ffmpeg(
+        [
+            "-y",
+            "-i",
+            str(source_path),
+            "-t",
+            f"{head_seconds:.3f}",
+            *_ACCURATE_MP4_ENCODE_ARGS,
+            "-avoid_negative_ts",
+            "make_zero",
+            str(head_path),
+        ],
+        step_label="extract video head for transition",
+        timeout=120,
+        dry_run=dry_run,
+    )
+
+
 def extract_video_audio(
     source_path: Path,
     audio_path: Path,

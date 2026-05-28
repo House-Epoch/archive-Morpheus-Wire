@@ -29,7 +29,8 @@ from starlette.types import ASGIApp
 # ---------------------------------------------------------------------------
 
 _ROUTE_CATEGORIES = [
-    ("/api/team/", "team_console"),
+    ("/api/team/", "admin_console"),
+    ("/api/admin/", "admin_console"),
     ("/api/projects/", "project_api"),
     ("/api/health", "health"),
     ("/health", "health"),

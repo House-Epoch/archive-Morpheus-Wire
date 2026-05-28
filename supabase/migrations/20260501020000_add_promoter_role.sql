@@ -1,17 +1,17 @@
--- Add 'promoter' to the app_role enum so internal-staff Team Console
+-- Add 'promoter' to the app_role enum so internal-staff Admin Console
 -- access can be granted to operators who aren't full admins but still
 -- need to see usage / costs / requests for community + outreach work.
 --
 -- Per the architectural clarification on 2026-05-01:
---   - The Morpheuse Dev Team is the SOLE owning team / internal org.
---   - All studio + Team Console features are role-gated.
+--   - The Morpheus Wire Dev Team is the SOLE owning team / internal org.
+--   - All studio + Admin Console features are role-gated.
 --   - Internal staff roles: super_admin, admin, promoter.
 --   - External user roles: premium, basic, member, beta_user, trial,
 --     locked — these get news + updates + build visibility only,
---     NEVER Team Console access.
+--     NEVER Admin Console access.
 --
 -- This migration is the SCHEMA side of that policy. The runtime gate
--- in team_console_api.py:_fetch_viewer reads from this enum via the
+-- in admin_console/api.py:_fetch_viewer reads from this enum via the
 -- access_grants table.
 --
 -- Non-destructive: ADD VALUE IF NOT EXISTS is a no-op when re-applied,

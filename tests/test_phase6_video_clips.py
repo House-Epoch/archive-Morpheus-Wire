@@ -5,6 +5,7 @@ import subprocess
 from pipeline.phase6_video_clips import (
     VideoClipContext,
     extend_video_clip,
+    generate_transition_clip,
     generate_video_clip,
 )
 
@@ -98,6 +99,47 @@ def test_generate_video_clip_dry_run_returns_command_without_streaming(tmp_path)
     assert result is not None
     assert result.returncode == 0
     assert "--dialogue-text" not in result.args
+
+
+def test_generate_transition_clip_builds_seedance_command(tmp_path) -> None:
+    context, calls, _sleeps = _context(tmp_path)
+
+    result = generate_transition_clip(
+        "f_001__f_002",
+        tmp_path / "video" / "transitions" / "sources" / "f_001__f_002_tail.mp4",
+        tmp_path / "video" / "transitions" / "sources" / "f_001__f_002_head.mp4",
+        "transition prompt",
+        tmp_path / "video" / "transitions" / "f_001__f_002.mp4",
+        context=context,
+        duration=-1,
+        resolution="480p",
+        generate_audio=True,
+    )
+
+    assert calls[0]["label"] == "transition_f_001__f_002"
+    assert calls[0]["cmd"] == [
+        "python",
+        str(tmp_path / "skills" / "sw_generate_transition"),
+        "--prompt",
+        "transition prompt",
+        "--prev-video",
+        str(tmp_path / "video" / "transitions" / "sources" / "f_001__f_002_tail.mp4"),
+        "--next-video",
+        str(tmp_path / "video" / "transitions" / "sources" / "f_001__f_002_head.mp4"),
+        "--out",
+        str(tmp_path / "video" / "transitions" / "f_001__f_002.mp4"),
+        "--transition-id",
+        "f_001__f_002",
+        "--duration",
+        "-1",
+        "--resolution",
+        "480p",
+        "--model",
+        "bytedance/seedance-2.0-fast",
+        "--generate-audio",
+    ]
+    assert result is not None
+    assert result.returncode == 0
 
 
 def test_extend_video_clip_clamps_duration_and_streams_command(tmp_path) -> None:

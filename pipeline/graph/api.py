@@ -193,7 +193,7 @@ def bind_correlation_id(
     # explicitly enabled AND a non-empty value was provided. The ``trusted``
     # kwarg is the server-internal escape hatch the worker uses when
     # re-binding from a job payload that was previously written to
-    # screenwire_pipeline_jobs by the gateway — that value is server-owned
+    # morpheuswire_pipeline_jobs by the gateway — that value is server-owned
     # by construction (it never crossed an untrusted boundary), so honoring
     # it here preserves the cross-service trace chain.
     if (TRUST_CLIENT_CORRELATION_ID or trusted) and raw:
@@ -245,6 +245,10 @@ def reset_correlation_id(
         service_origin_var.reset(origin_token)
     except (ValueError, LookupError):
         pass
+    try:
+        client_cid_claim_var.set("")
+    except Exception as _exc:
+        logging.getLogger("graph.api").debug("CID claim ContextVar reset failed: %s", _exc, exc_info=True)
 
 
 def trace_fields() -> dict[str, str]:

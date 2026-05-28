@@ -34,6 +34,12 @@ from pipeline.video_api_audit import (
 )
 
 
+NANO_BANANA_MEDIA_TOOL_MODEL_CHAIN = [
+    "google/nano-banana-2",
+    "google/nano-banana-pro",
+]
+
+
 @dataclass(frozen=True)
 class InternalGenerationUtilityDependencies:
     project_dir: Callable[[], Path]
@@ -81,6 +87,7 @@ ASPECT_RATIO_BY_SIZE = {
 }
 
 VIDEO_EXTENSION_MODEL = "xai/grok-imagine-video-extension"
+VIDEO_TRANSITION_MODEL = "bytedance/seedance-2.0-fast"
 
 
 def _aspect_ratio_for_size(size: str) -> str:
@@ -330,10 +337,25 @@ async def edit_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -
         raise HTTPException(status_code=400, detail=f"Source image not found: {input_path}")
 
     source_uri = await deps.upload_to_replicate(input_path)
+
+    # Reference images (slice E-8). Optional alignment inputs that ride
+    # in the same image_input list. Some upstream image-edit models
+    # (e.g. nano-banana-2) accept multi-input for compositional context;
+    # if the model rejects, the user sees a clear Replicate error on
+    # first call rather than a silent drop.
+    reference_uris: list[str] = []
+    for raw in getattr(req, "reference_images", None) or []:
+        ref_path = Path(raw)
+        if not ref_path.is_absolute():
+            ref_path = project_dir / ref_path
+        if not ref_path.exists():
+            raise HTTPException(status_code=400, detail=f"reference image not found: {ref_path}")
+        reference_uris.append(await deps.upload_to_replicate(ref_path))
+
     aspect_ratio = _aspect_ratio_for_size(req.size)
     pred_input: dict[str, Any] = {
         "prompt": req.prompt,
-        "image_input": [source_uri],
+        "image_input": [source_uri, *reference_uris],
         "aspect_ratio": aspect_ratio,
         "resolution": "1K",
         "output_format": req.output_format if req.output_format in ("jpg", "png") else "png",
@@ -360,6 +382,7 @@ async def edit_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -
             [],
             aspect_ratio,
             t0,
+            model_chain=NANO_BANANA_MEDIA_TOOL_MODEL_CHAIN,
         )
 
     grounding = []
@@ -414,7 +437,7 @@ async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependenc
             pred_input["image_input"] = image_input
 
     requested_model = str(getattr(req, "model", "") or "").strip()
-    model_chain = [requested_model] if requested_model else None
+    model_chain = [requested_model] if requested_model else NANO_BANANA_MEDIA_TOOL_MODEL_CHAIN
 
     headers = {
         "Authorization": f"Bearer {deps.replicate_api_token()}",
@@ -456,10 +479,6 @@ async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependenc
         if audit_path:
             deps.log("VideoApiInputAudit", f"replicate_fresh_generation_prediction_input -> {audit_path}")
 
-    fallback_kwargs: dict[str, Any] = {}
-    if model_chain:
-        fallback_kwargs["model_chain"] = model_chain
-
     with activate_run_context(run_id=req.run_id or "", phase=req.phase):
         result = await deps.generate_with_fallback(
             pred_input,
@@ -469,7 +488,7 @@ async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependenc
             reference_images,
             aspect_ratio,
             t0,
-            **fallback_kwargs,
+            model_chain=model_chain,
         )
 
     grounding = []
@@ -688,6 +707,179 @@ async def generate_video(req: Any, *, deps: InternalGenerationHandlerDependencie
         "prediction_id": "",
         "model": result.model_used,
         "duration": result.duration or duration,
+    }
+
+
+def _normalize_transition_duration(value: float | int | None) -> int:
+    try:
+        duration = int(value) if value is not None else -1
+    except (TypeError, ValueError):
+        return -1
+    if duration == -1:
+        return -1
+    return max(1, min(15, duration))
+
+
+async def generate_video_transition(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    transition_id = str(getattr(req, "transition_id", "") or "").strip() or output.stem
+
+    previous_video = Path(req.previous_video_path)
+    if not previous_video.is_absolute():
+        previous_video = project_dir / previous_video
+    next_video = Path(req.next_video_path)
+    if not next_video.is_absolute():
+        next_video = project_dir / next_video
+
+    duration = _normalize_transition_duration(req.duration)
+    resolution = str(getattr(req, "resolution", "") or "480p").strip() or "480p"
+    if resolution not in {"480p", "720p"}:
+        resolution = "480p"
+    model = str(getattr(req, "model", "") or VIDEO_TRANSITION_MODEL).strip() or VIDEO_TRANSITION_MODEL
+    generate_audio = bool(getattr(req, "generate_audio", True))
+
+    audit_path = write_video_api_input_audit(
+        project_dir,
+        event="sidecar_generate_video_transition_request",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=transition_id,
+        model=model,
+        payload={
+            "api": "sidecar./internal/generate-video-transition",
+            "request_body": request_model_to_dict(req),
+            "resolved": {
+                "project_dir": str(project_dir),
+                "output_path": str(output),
+                "transition_id": transition_id,
+                "previous_video": file_metadata(previous_video),
+                "next_video": file_metadata(next_video),
+                "duration_requested": req.duration,
+                "duration_normalized": duration,
+                "resolution": resolution,
+                "generate_audio": generate_audio,
+            },
+        },
+    )
+    if audit_path:
+        deps.log("VideoApiInputAudit", f"sidecar_generate_video_transition_request -> {audit_path}")
+
+    if not previous_video.exists() or not next_video.exists():
+        raise HTTPException(
+            status_code=400,
+            detail="previous_video_path and next_video_path are required and must exist for transition generation",
+        )
+
+    try:
+        previous_uri = await deps.upload_to_replicate(previous_video)
+        next_uri = await deps.upload_to_replicate(next_video)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to upload transition videos: {exc}") from exc
+
+    pred_input: dict[str, Any] = {
+        "prompt": str(req.prompt or "").strip(),
+        "reference_videos": [previous_uri, next_uri],
+        "duration": duration,
+        "resolution": resolution,
+        "aspect_ratio": "16:9",
+        "generate_audio": generate_audio,
+    }
+    extra_params = getattr(req, "extra_params", {})
+    if isinstance(extra_params, dict):
+        pred_input.update(extra_params)
+        pred_input["duration"] = duration
+        pred_input["resolution"] = resolution
+        pred_input["generate_audio"] = generate_audio
+        pred_input["reference_videos"] = [previous_uri, next_uri]
+
+    headers = {
+        "Authorization": f"Bearer {deps.replicate_api_token()}",
+        "Content-Type": "application/json",
+        "Prefer": "wait",
+    }
+
+    audit_path = write_video_api_input_audit(
+        project_dir,
+        event="replicate_video_transition_prediction_input",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=transition_id,
+        model=model,
+        payload={
+            "api": "replicate.predictions.create",
+            "endpoint": f"https://api.replicate.com/v1/models/{model}/predictions",
+            "model": model,
+            "headers": headers,
+            "json_body": {"input": pred_input},
+            "input": pred_input,
+            "request_components": {
+                "prompt": req.prompt or "",
+                "duration_requested": req.duration,
+                "duration_normalized": duration,
+                "resolution": resolution,
+                "generate_audio": generate_audio,
+                "transition_id": transition_id,
+                "previous_video_path": str(previous_video),
+                "next_video_path": str(next_video),
+                "output_path": str(output),
+            },
+            "files": {
+                "previous_video": file_metadata(previous_video),
+                "next_video": file_metadata(next_video),
+            },
+        },
+    )
+    if audit_path:
+        deps.log("VideoApiInputAudit", f"replicate_video_transition_prediction_input -> {audit_path}")
+
+    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+        try:
+            pred_data = await deps.replicate_predict(model, pred_input, headers)
+            prediction_id = pred_data.get("id")
+            if pred_data.get("status") not in ("succeeded", "failed", "canceled"):
+                pred_data = await deps.poll_replicate_prediction(prediction_id, headers)
+        except httpx.HTTPError as exc:
+            detail = exc.response.text if getattr(exc, "response", None) is not None else str(exc)
+            raise HTTPException(status_code=502, detail=detail) from exc
+
+    if pred_data.get("status") != "succeeded":
+        detail = pred_data.get("error") or pred_data
+        raise HTTPException(status_code=502, detail=detail)
+
+    out = pred_data.get("output")
+    if isinstance(out, list):
+        output_url = next((item for item in out if isinstance(item, str)), "")
+    else:
+        output_url = out if isinstance(out, str) else ""
+    if not output_url:
+        raise HTTPException(status_code=502, detail="Transition generation returned no output URL")
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    await deps.download_file(output_url, output)
+
+    deps.emit_event(
+        project_dir,
+        event="video_transition_generated",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        handler="video_transition",
+        details={
+            "path": str(output),
+            "model": model,
+            "duration": duration,
+            "resolution": resolution,
+            "source_count": 2,
+        },
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "prediction_id": pred_data.get("id", ""),
+        "model": model,
+        "duration": duration,
+        "resolution": resolution,
+        "generate_audio": generate_audio,
     }
 
 

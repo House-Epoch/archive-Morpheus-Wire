@@ -13,19 +13,12 @@ def test_orchestrator_path_points_to_package_entrypoint() -> None:
     assert orchestrator.ORCHESTRATOR_PATH.parent.name == "pipeline"
 
 
-def test_orchestrator_delegates_explicit_argv(monkeypatch) -> None:
-    calls: list[list[str]] = []
-
-    def fake_main() -> None:
-        calls.append(sys.argv[:])
-
-    monkeypatch.setitem(sys.modules, orchestrator.LEGACY_RUNNER_MODULE, SimpleNamespace(main=fake_main))
-    original_argv = sys.argv[:]
-
-    orchestrator.main(["--project", "project-test", "--phase", "3"])
-
-    assert calls == [[str(orchestrator.ORCHESTRATOR_PATH), "--project", "project-test", "--phase", "3"]]
-    assert sys.argv == original_argv
+def test_orchestrator_main_is_the_entrypoint() -> None:
+    """After B.2 slice 20, orchestrator.main is the real workhorse — the
+    pre-slice-20 contract was that orchestrator.main(argv) delegated to
+    legacy_runner.main via sys.argv projection. That delegation is now
+    inverted; legacy_runner.py was deleted in slice 21."""
+    assert callable(orchestrator.main)
 
 
 def test_dispatch_phase_zero_uses_verify_signature() -> None:

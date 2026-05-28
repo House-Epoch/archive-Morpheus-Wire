@@ -641,7 +641,7 @@ def write_project_cover_fallback(project_dir: Path, payload: dict[str, Any], cov
 
     draw.text(
         (180, height - 190),
-        "SCREENWIRE PROJECT COVER",
+        "MORPHEUSWIRE PROJECT COVER",
         font=small_font,
         fill=(116, 132, 150),
     )

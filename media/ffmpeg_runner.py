@@ -5,7 +5,7 @@ import logging
 import subprocess
 from typing import Any
 
-LOGGER = logging.getLogger("screenwire-media")
+LOGGER = logging.getLogger("morpheuswire-media")
 
 # Kwargs that callers pass for logging / dry-run semantics but which are NOT
 # valid ``subprocess.run`` parameters. We consume them locally and refuse to

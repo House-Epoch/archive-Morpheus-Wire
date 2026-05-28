@@ -1661,7 +1661,7 @@ export const WorkersAPI = {
 
   // GET /api/projects/:id/events - Recent structured pipeline events
   // (errors, warnings, checkpoints, substages) backed by the
-  // screenwire_pipeline_events table. Returns { supported: false } while
+  // morpheuswire_pipeline_events table. Returns { supported: false } while
   // the migration is pending; callers should hide the panel in that case.
   getEvents: (
     projectId: string,

@@ -13,7 +13,7 @@ from typing import Any
 
 SCAFFOLD_REFRESH_TTL_SECONDS = max(
     0.5,
-    float(os.environ.get("SCREENWIRE_SCAFFOLD_REFRESH_TTL_SECONDS", "3") or 3),
+    float(os.environ.get("MORPHEUSWIRE_SCAFFOLD_REFRESH_TTL_SECONDS", "3") or 3),
 )
 
 

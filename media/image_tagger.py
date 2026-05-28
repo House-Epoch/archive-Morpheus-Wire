@@ -19,7 +19,17 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from media.paths import cast_composites_dir, frame_composed_dir, location_primary_dir, prop_generated_dir
+from media.paths import (
+    cast_composites_dir,
+    cast_variant_path,
+    cast_variants_dir,
+    frame_composed_dir,
+    location_primary_dir,
+    location_primary_path,
+    prop_generated_dir,
+    prop_variant_path,
+    prop_variants_dir,
+)
 
 _logger = logging.getLogger("image_tagger")
 
@@ -42,11 +52,17 @@ PANEL_FILL = (15, 24, 36, 132)
 PANEL_GLOSS = (255, 255, 255, 26)
 PANEL_BORDER = (255, 255, 255, 72)
 
-# Directories to watch — ONLY reference images get tagged
+# Directories to watch — ONLY reference images get tagged.
+# State/variant reference images live in their own subdirectories
+# (cast/variants, props/variants) and must be tagged too. Sublocation
+# references are written into locations/primary alongside root locations,
+# so location_primary_dir() already covers them.
 TAGGED_DIRS = {
     cast_composites_dir(): "cast",
+    cast_variants_dir(): "cast_variant",
     location_primary_dir(): "location",
     prop_generated_dir(): "prop",
+    prop_variants_dir(): "prop_variant",
     "assets/active/mood": "mood",
 }
 
@@ -261,9 +277,146 @@ def tag_image(
 # Label resolution from filename and project data
 # ---------------------------------------------------------------------------
 
+# Cache the graph-derived label map keyed by graph path, invalidated on mtime
+# change. Building it walks the whole narrative graph, so we avoid re-reading
+# it for every image in a batch run.
+_GRAPH_LABEL_CACHE: dict[str, tuple[float, dict[str, str]]] = {}
+
+
+def _humanize_tag(tag: str) -> str:
+    """Turn a state/age tag like 'teenage_wounded' into 'Teenage Wounded'."""
+    cleaned = re.sub(r"[_\-]+", " ", str(tag or "").strip())
+    return " ".join(word.capitalize() for word in cleaned.split() if word)
+
+
+def _norm_rel(path_value: str) -> str:
+    return str(path_value or "").replace("\\", "/").lstrip("/")
+
+
+def _build_graph_label_map(project_dir: Path) -> dict[str, str]:
+    """Map project-relative media paths to labels for state variants and sublocations.
+
+    The narrative graph is the authoritative source for entity names, state
+    tags, and the canonical media path each variant is written to. Cast state
+    variants live under ``cast.age_variants[age].states[state]`` (with a legacy
+    ``cast.state_variants`` fallback), prop states under
+    ``prop.state_variants``, and sublocations as top-level ``sublocations``
+    nodes whose references are written into ``locations/primary``.
+    """
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    try:
+        data = json.loads(graph_path.read_text(encoding="utf-8"))
+    except Exception as _exc:
+        _logger.debug("Failed to load narrative graph for labels: %s", _exc, exc_info=True)
+        return {}
+
+    labels: dict[str, str] = {}
+
+    def _put(rel_path: str, label: str) -> None:
+        rel = _norm_rel(rel_path)
+        if rel and label:
+            labels[rel] = label
+
+    for cast_id, cast in (data.get("cast") or {}).items():
+        name = str(cast.get("name") or cast.get("display_name") or cast_id).strip() or cast_id
+        for age_tag, age_variant in (cast.get("age_variants") or {}).items():
+            for state_tag, variant in (age_variant.get("states") or {}).items():
+                tag = str(state_tag or variant.get("state_tag") or "").strip()
+                if not tag:
+                    continue
+                aged = age_tag and age_tag != "default"
+                state_label = _humanize_tag(f"{age_tag}_{tag}" if aged else tag)
+                label = f"{name} — {state_label}" if state_label else name
+                _put(cast_variant_path(cast_id, tag, age_tag=age_tag), label)
+                _put(str(variant.get("media_path") or ""), label)
+        for state_tag, variant in (cast.get("state_variants") or {}).items():
+            tag = str(state_tag or variant.get("state_tag") or "").strip()
+            if not tag:
+                continue
+            state_label = _humanize_tag(tag)
+            label = f"{name} — {state_label}" if state_label else name
+            _put(cast_variant_path(cast_id, tag), label)
+            _put(str(variant.get("media_path") or ""), label)
+
+    for prop_id, prop in (data.get("props") or {}).items():
+        name = str(prop.get("name") or prop_id).strip() or prop_id
+        for state_tag, variant in (prop.get("state_variants") or {}).items():
+            tag = str(state_tag or variant.get("state_tag") or "").strip()
+            if not tag or tag == "base":
+                continue
+            state_label = str(variant.get("name") or "").strip() or _humanize_tag(tag)
+            label = f"{name} — {state_label}" if state_label else name
+            _put(prop_variant_path(prop_id, tag), label)
+            _put(str(variant.get("media_path") or ""), label)
+
+    for subloc_id, subloc in (data.get("sublocations") or {}).items():
+        name = str(subloc.get("name") or subloc_id).strip() or subloc_id
+        _put(location_primary_path(subloc_id), name)
+        _put(str(subloc.get("media_path") or ""), name)
+        _put(str(subloc.get("primary_image_path") or ""), name)
+
+    return labels
+
+
+def _graph_label_for_path(image_path: Path, project_dir: Path) -> str | None:
+    """Return the graph-derived label for a variant/sublocation image, if any."""
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    try:
+        mtime = graph_path.stat().st_mtime
+    except OSError:
+        return None
+    key = str(graph_path)
+    cached = _GRAPH_LABEL_CACHE.get(key)
+    if cached is None or cached[0] != mtime:
+        label_map = _build_graph_label_map(project_dir)
+        _GRAPH_LABEL_CACHE[key] = (mtime, label_map)
+    else:
+        label_map = cached[1]
+    try:
+        rel = image_path.relative_to(project_dir).as_posix()
+    except ValueError:
+        rel = image_path.name
+    return label_map.get(_norm_rel(rel))
+
+
+def _resolve_variant_label_fallback(image_path: Path, entity_type: str, project_dir: Path) -> str:
+    """Fallback label for a state variant when the graph is unavailable.
+
+    Recovers the base entity id by matching the longest base-profile filename
+    that prefixes the variant stem (cast/prop ids themselves contain
+    underscores, so the trailing tokens are the age/state portion)."""
+    stem = image_path.stem
+    base_dir = project_dir / ("cast" if entity_type == "cast_variant" else "props")
+    base_id = ""
+    if base_dir.is_dir():
+        for profile in base_dir.glob("*.json"):
+            pid = profile.stem
+            if (stem == pid or stem.startswith(f"{pid}_")) and len(pid) > len(base_id):
+                base_id = pid
+    if not base_id:
+        return _humanize_id(stem) or stem
+    name = base_id
+    try:
+        profile = json.loads((base_dir / f"{base_id}.json").read_text())
+        name = str(profile.get("name") or base_id).strip() or base_id
+    except Exception as _exc:
+        _logger.debug("Failed to load base profile %s: %s", base_id, _exc, exc_info=True)
+    state_label = _humanize_tag(stem[len(base_id):])
+    return f"{name} — {state_label}" if state_label else name
+
+
 def resolve_label(image_path: Path, entity_type: str, project_dir: Path) -> str:
     """Derive a human-readable label from the image filename and project profiles."""
     stem = image_path.stem  # e.g., "cast_001_prather_ref" or "loc_001_blackhawk_interior"
+
+    # State variants and sublocations carry their authoritative name + state in
+    # the narrative graph; prefer it so the burned-in tag matches the entity.
+    graph_label = _graph_label_for_path(image_path, project_dir)
+    if graph_label:
+        return graph_label
+
+    if entity_type in ("cast_variant", "prop_variant"):
+        return _resolve_variant_label_fallback(image_path, entity_type, project_dir)
 
     if entity_type == "cast":
         # Try to read cast profile for character name

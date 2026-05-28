@@ -5,7 +5,8 @@ export type PermissionId =
   | 'front_house'
   | 'manage_projects'
   | 'review_requests'
-  | 'advertising_trials';
+  | 'advertising_trials'
+  | 'full_pipeline_observability';
 
 export interface PermissionDefinition {
   id: PermissionId;
@@ -48,6 +49,11 @@ export const permissionCatalog: PermissionDefinition[] = [
     id: 'advertising_trials',
     label: 'Trial invite creation',
     description: 'Create short-lived trial invites; does not grant metrics, projects, members, or requests visibility.',
+  },
+  {
+    id: 'full_pipeline_observability',
+    label: 'Full pipeline observability',
+    description: 'Allow beta project opt-in for verbose flow logs, sanitized API payload capture, and text-only output reports.',
   },
 ];
 

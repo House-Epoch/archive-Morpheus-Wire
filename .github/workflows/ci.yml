@@ -25,8 +25,8 @@ jobs:
         run: pip install -r requirements-dev.txt
       - name: Run tests
         env:
-          SCREENWIRE_PROJECTS_ROOT: /tmp/projects
-          SCREENWIRE_LOG_DIR: /tmp/logs
+          MORPHEUSWIRE_PROJECTS_ROOT: /tmp/projects
+          MORPHEUSWIRE_LOG_DIR: /tmp/logs
         run: |
           mkdir -p /tmp/projects /tmp/logs
           python -m pytest tests/ --tb=short -q \

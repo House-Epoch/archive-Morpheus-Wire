@@ -38,7 +38,7 @@ def create_ui_route_audit_middleware(deps: SidecarAuditMiddlewareDependencies):
         request_token = deps.request_id_var.set(request_id)
         inbound_cid = (
             request.headers.get("x-correlation-id")
-            or request.headers.get("x-screenwire-correlation-id")
+            or request.headers.get("x-morpheuswire-correlation-id")
             or request_id
         )
         correlation_tokens = deps.bind_correlation_id(inbound_cid, "web")

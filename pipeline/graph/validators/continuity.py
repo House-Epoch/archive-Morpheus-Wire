@@ -1,5 +1,5 @@
 """
-ScreenWire — Continuity Validator
+MorpheusWire — Continuity Validator
 ===================================
 
 Deterministic graph integrity checks. No LLM calls.

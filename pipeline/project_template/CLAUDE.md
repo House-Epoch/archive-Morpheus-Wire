@@ -1,4 +1,4 @@
-# ScreenWire AI — Shared Agent Conventions
+# Morpheus Wire — Shared Agent Conventions
 
 This file is auto-deployed as CLAUDE.md into every project directory. All agents inherit these conventions.
 

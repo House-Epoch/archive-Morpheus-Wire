@@ -2,11 +2,11 @@
   "name": "morpheus-studio",
   "private": true,
   "version": "0.4.13",
-  "description": "ScreenWire Morpheus web studio",
-  "homepage": "https://github.com/houseepoch/screenwire-cleanup",
+  "description": "Morpheus Wire web studio",
+  "homepage": "https://github.com/houseepoch/Morpheus-Wire-IO",
   "repository": {
     "type": "git",
-    "url": "https://github.com/houseepoch/screenwire-cleanup.git"
+    "url": "https://github.com/houseepoch/Morpheus-Wire-IO.git"
   },
   "author": {
     "name": "houseepoch",

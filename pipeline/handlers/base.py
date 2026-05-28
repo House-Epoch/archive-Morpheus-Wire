@@ -72,7 +72,7 @@ except Exception:  # noqa: bare-except-ok  # pragma: no cover - defensive in cas
     modulate_local_breaker = None  # type: ignore[assignment]
     get_persistence_client = None  # type: ignore[assignment]
 
-# Team Console cost tracking. Optional — None in local dev without Supabase.
+# Admin Console cost tracking. Optional — None in local dev without Supabase.
 try:  # pragma: no cover - exercised via integration
     from core.usage_tracking import (
         estimate_per_call_cost,
@@ -83,6 +83,11 @@ except Exception:  # noqa: BLE001 bare-except-ok
     estimate_per_call_cost = None  # type: ignore[assignment]
     get_current_context = None  # type: ignore[assignment]
     get_usage_tracker = None  # type: ignore[assignment]
+
+# Phase B.3 consolidation entrypoint — owns attribution + fire-and-forget
+# scheduling so this module only composes provider-specific metadata.
+from core.cost_tracking import get_cost_tracker  # noqa: E402
+_COST_TRACKER = get_cost_tracker()
 
 logger = logging.getLogger("handlers")
 _LAST_REP_HEALTH_MODULATION_TS = 0.0
@@ -105,6 +110,13 @@ def _tail_text(value: Any, *, limit: int = 1200) -> str:
     if len(text) <= limit:
         return text
     return f"{text[:limit]}...<truncated {len(text) - limit} chars>"
+
+
+def _safe_response_json(response: httpx.Response) -> Any:
+    try:
+        return response.json()
+    except Exception:
+        return {"text": _tail_text(getattr(response, "text", ""))}
 
 
 def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[float, str]:
@@ -234,10 +246,10 @@ async def _maybe_modulate_replicate_breaker() -> None:
 def _trace_fields(extra_headers: dict[str, str] | None = None, **fields: Any) -> dict[str, Any]:
     payload = dict(fields)
     headers = extra_headers or {}
-    run_id = str(headers.get("X-ScreenWire-Run-Id") or "").strip()
-    phase = str(headers.get("X-ScreenWire-Phase") or "").strip()
-    frame_id = str(headers.get("X-ScreenWire-Frame-Id") or "").strip()
-    asset_id = str(headers.get("X-ScreenWire-Asset-Id") or "").strip()
+    run_id = str(headers.get("X-MorpheusWire-Run-Id") or "").strip()
+    phase = str(headers.get("X-MorpheusWire-Phase") or "").strip()
+    frame_id = str(headers.get("X-MorpheusWire-Frame-Id") or "").strip()
+    asset_id = str(headers.get("X-MorpheusWire-Asset-Id") or "").strip()
     if run_id:
         payload["run_id"] = run_id
     if phase:
@@ -473,7 +485,7 @@ class BaseHandler(ABC):
         """Generate media from a typed input. Override in each handler."""
         ...
 
-    # ── Team Console cost tracking ─────────────────────────────
+    # ── Admin Console cost tracking ─────────────────────────────
 
     def _track_replicate_cost(
         self,
@@ -488,38 +500,12 @@ class BaseHandler(ABC):
     ) -> None:
         """Fire-and-forget cost row for a successful Replicate prediction.
 
-        Reads project / team / user from the active UsageContext (set by
-        the web gateway request handler or the pipeline worker) so the
-        handler signatures don't have to change. Guarded against missing
-        Supabase credentials in local dev.
+        Provider-specific metadata is composed here (handler name, prediction
+        id/status, trace fields, billing-relevant request shape) and handed to
+        :class:`core.cost_tracking.CostTracker` which owns attribution
+        resolution + fire-and-forget scheduling. Phase B.3 consolidation —
+        see ``core/cost_tracking.py``.
         """
-        if get_usage_tracker is None:
-            return
-        tracker = get_usage_tracker()
-        if tracker is None:
-            return
-        context = get_current_context() if get_current_context is not None else None
-        project_id = getattr(context, "project_id", None) if context else None
-        team_id = getattr(context, "team_id", None) if context else None
-        user_id = getattr(context, "user_id", None) if context else None
-        # Subprocess fallback: when the worker spawns run_pipeline.py and
-        # that subprocess calls Replicate, ContextVars don't survive the
-        # fork. The worker plants SCREENWIRE_CURRENT_* env vars on the
-        # subprocess env precisely so per-project / per-user attribution
-        # can be reconstructed here. Without this fallback every Replicate
-        # row landed with project_id=team_id=user_id=NULL and the Team
-        # Console couldn't roll Phase-4 image-gen spend up to anyone.
-        # Mirrors the same pattern already in pipeline.llm.xai_client._track_xai_usage.
-        if not project_id:
-            project_id = os.getenv("SCREENWIRE_CURRENT_PROJECT_ID") or None
-        if not user_id:
-            user_id = (
-                os.getenv("SCREENWIRE_CURRENT_USER_ID")
-                or os.getenv("SCREENWIRE_OWNER_USER_ID")
-                or None
-            )
-        if not team_id:
-            team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
         trace = _trace_fields(extra_headers)
         metadata: dict[str, Any] = _media_generation_metadata(
             handler_name=self.handler_name,
@@ -532,21 +518,15 @@ class BaseHandler(ABC):
             "status": str(prediction.get("status") or ""),
             "handler": self.handler_name,
         })
-        if trace.get("run_id"):
-            metadata["run_id"] = trace["run_id"]
-        if trace.get("phase"):
-            metadata["phase"] = trace["phase"]
-        if trace.get("frame_id"):
-            metadata["frame_id"] = trace["frame_id"]
-        if trace.get("asset_id"):
-            metadata["asset_id"] = trace["asset_id"]
-        # Stamp the billing-relevant request shape so downstream
-        # analytics (Team Console UsageHub, monthly expense reports)
-        # can split per-model spend by resolution / megapixels /
-        # duration without re-deriving from the prediction blob.
-        # User direction (post-facto from 2026-05-02): track 1K vs 2K
-        # vs 4K nano-banana cost separately so the per-resolution
-        # tier mix shows up in reports.
+        for key in ("run_id", "phase", "frame_id", "asset_id"):
+            if trace.get(key):
+                metadata[key] = trace[key]
+        # Stamp the billing-relevant request shape so downstream analytics
+        # (Admin Console UsageHub, monthly expense reports) can split
+        # per-model spend by resolution / megapixels / duration without
+        # re-deriving from the prediction blob. User direction (post-facto
+        # from 2026-05-02): track 1K vs 2K vs 4K nano-banana cost
+        # separately so the per-resolution tier mix shows up in reports.
         if billing_input:
             resolution = billing_input.get("resolution")
             if resolution:
@@ -566,29 +546,16 @@ class BaseHandler(ABC):
                     metadata["duration_seconds"] = float(duration)
                 except (TypeError, ValueError):
                     pass
-            metadata["per_call_multiplier"] = per_call_multiplier
-        else:
-            metadata["per_call_multiplier"] = per_call_multiplier
-        try:
-            coro = tracker.record_flat_rate_call(
-                provider="replicate",
-                model=model,
-                project_id=project_id,
-                team_id=team_id,
-                user_id=user_id,
-                request_kind=request_kind,
-                per_call_multiplier=per_call_multiplier,
-                metadata=metadata,
-            )
-            try:
-                loop = asyncio.get_running_loop()
-                loop.create_task(coro)
-            except RuntimeError:
-                from core.usage_tracking import _submit_coroutine  # noqa: WPS433
-                _submit_coroutine(coro)
-        except Exception:  # noqa: bare-except-ok
-            # Cost tracking is advisory; never let it break a generation.
-            pass
+        metadata["per_call_multiplier"] = per_call_multiplier
+
+        context = get_current_context() if get_current_context is not None else None
+        _COST_TRACKER.record_replicate(
+            model=model,
+            request_kind=request_kind,
+            per_call_multiplier=per_call_multiplier,
+            metadata=metadata,
+            context=context,
+        )
 
     # ── Replicate API ──────────────────────────────────────────
 
@@ -664,13 +631,40 @@ class BaseHandler(ABC):
         )
 
         async def _do_call() -> dict:
-            resp = await self.client.post(
-                f"{REPLICATE_API_BASE}/models/{model}/predictions",
-                json={"input": pred_input},
-                headers=headers,
-            )
-            resp.raise_for_status()
-            return resp.json()
+            try:
+                from observability.api_call_logger import record_api_call_async
+            except Exception:
+                resp = await self.client.post(
+                    f"{REPLICATE_API_BASE}/models/{model}/predictions",
+                    json={"input": pred_input},
+                    headers=headers,
+                )
+                resp.raise_for_status()
+                return resp.json()
+            async with record_api_call_async(
+                provider="replicate",
+                api_name="predictions.create",
+                method="POST",
+                endpoint=f"/v1/models/{model}/predictions",
+                request_payload={"input": pred_input},
+                metadata={
+                    "model": model,
+                    "handler": self.handler_name,
+                    "input_keys": sorted(str(key) for key in pred_input.keys()),
+                    **_trace_fields(extra_headers),
+                },
+            ) as api_call:
+                resp = await self.client.post(
+                    f"{REPLICATE_API_BASE}/models/{model}/predictions",
+                    json={"input": pred_input},
+                    headers=headers,
+                )
+                api_call.set_response(
+                    _safe_response_json(resp),
+                    status_code=resp.status_code,
+                )
+                resp.raise_for_status()
+                return resp.json()
 
         from pipeline.llm import _prompt_trace
 
@@ -733,9 +727,33 @@ class BaseHandler(ABC):
             await asyncio.sleep(interval)
             interval = min(interval * POLL_BACKOFF_FACTOR, POLL_MAX_INTERVAL_S)
             try:
-                resp = await self.client.get(url, headers=headers)
-                resp.raise_for_status()
-                data = resp.json()
+                try:
+                    from observability.api_call_logger import record_api_call_async
+                except Exception:
+                    resp = await self.client.get(url, headers=headers)
+                    resp.raise_for_status()
+                    data = resp.json()
+                else:
+                    async with record_api_call_async(
+                        provider="replicate",
+                        api_name="predictions.poll",
+                        method="GET",
+                        endpoint=f"/v1/predictions/{prediction_id}",
+                        request_payload={"prediction_id": prediction_id, "attempt": attempt},
+                        metadata={
+                            "handler": self.handler_name,
+                            "prediction_id": prediction_id,
+                            "attempt": attempt,
+                            **_trace_fields(extra_headers),
+                        },
+                    ) as api_call:
+                        resp = await self.client.get(url, headers=headers)
+                        api_call.set_response(
+                            _safe_response_json(resp),
+                            status_code=resp.status_code,
+                        )
+                        resp.raise_for_status()
+                        data = resp.json()
             except Exception as exc:
                 response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
                 log_exception(

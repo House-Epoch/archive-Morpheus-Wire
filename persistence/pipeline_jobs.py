@@ -8,14 +8,14 @@ from typing import Any
 from persistence.graph_snapshots import GraphSnapshots
 from persistence.projects import USER_PROJECTS_TABLE
 
-SCREENWIRE_PIPELINE_JOBS_TABLE = "screenwire_pipeline_jobs"
-SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
+MORPHEUSWIRE_PIPELINE_JOBS_TABLE = "morpheuswire_pipeline_jobs"
+MORPHEUSWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_morpheuswire_pipeline_job"
 
 
 def _current_service_build_revision() -> str:
     return (
         str(
-            os.getenv("SCREENWIRE_BUILD_REVISION")
+            os.getenv("MORPHEUSWIRE_BUILD_REVISION")
             or os.getenv("RAILWAY_GIT_COMMIT_SHA")
             or os.getenv("GIT_COMMIT_SHA")
             or os.getenv("SOURCE_COMMIT")
@@ -102,7 +102,7 @@ class PipelineJobs(GraphSnapshots):
             args["p_worker_origin"] = worker_origin
         if worker_revision is not None:
             args["p_worker_revision"] = str(worker_revision or "").strip()[:12]
-        data = await self.rpc(SCREENWIRE_CLAIM_PIPELINE_JOB_RPC, args)
+        data = await self.rpc(MORPHEUSWIRE_CLAIM_PIPELINE_JOB_RPC, args)
         if isinstance(data, list):
             return data[0] if data else None
         return data or None
@@ -118,7 +118,7 @@ class PipelineJobs(GraphSnapshots):
         else:
             status_filter = "in.(queued,running)"
         return await self.select_rows(
-            SCREENWIRE_PIPELINE_JOBS_TABLE,
+            MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
             filters={
                 "project_id": f"eq.{project_id}",
                 "status": status_filter,
@@ -128,7 +128,7 @@ class PipelineJobs(GraphSnapshots):
 
     async def get_pipeline_job(self, project_id: str, job_key: str) -> dict[str, Any] | None:
         rows = await self.select_rows(
-            SCREENWIRE_PIPELINE_JOBS_TABLE,
+            MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
             filters={
                 "project_id": f"eq.{project_id}",
                 "job_key": f"eq.{job_key}",
@@ -139,7 +139,7 @@ class PipelineJobs(GraphSnapshots):
 
     async def find_pipeline_job_by_key(self, job_key: str) -> dict[str, Any] | None:
         rows = await self.select_rows(
-            SCREENWIRE_PIPELINE_JOBS_TABLE,
+            MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
             filters={
                 "job_key": f"eq.{job_key}",
                 "limit": "1",
@@ -179,7 +179,7 @@ class PipelineJobs(GraphSnapshots):
         elif payload is not None:
             try:
                 existing_rows = await self.select_rows(
-                    SCREENWIRE_PIPELINE_JOBS_TABLE,
+                    MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
                     columns="payload",
                     filters={
                         "project_id": f"eq.{project_id}",
@@ -231,7 +231,7 @@ class PipelineJobs(GraphSnapshots):
             row["owner_user_id"] = owner_user_id_clean
         if owner_email_clean:
             row["owner_email"] = owner_email_clean
-        rows = await self.upsert_rows(SCREENWIRE_PIPELINE_JOBS_TABLE, row, on_conflict="project_id,job_key")
+        rows = await self.upsert_rows(MORPHEUSWIRE_PIPELINE_JOBS_TABLE, row, on_conflict="project_id,job_key")
         return rows[0] if rows else row
 
     _PROJECT_OWNER_CACHE_TTL_SECONDS = 300.0
@@ -272,8 +272,8 @@ class PipelineJobs(GraphSnapshots):
 
 __all__ = [
     "PipelineJobs",
-    "SCREENWIRE_PIPELINE_JOBS_TABLE",
-    "SCREENWIRE_CLAIM_PIPELINE_JOB_RPC",
+    "MORPHEUSWIRE_PIPELINE_JOBS_TABLE",
+    "MORPHEUSWIRE_CLAIM_PIPELINE_JOB_RPC",
     "_UNSET",
     "_Unset",
     "_current_service_build_revision",

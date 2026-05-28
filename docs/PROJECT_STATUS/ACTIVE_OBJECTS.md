@@ -3,7 +3,21 @@
 > Open work items being tracked. When an item is completed, it is
 > recorded with a commit reference and removed from this list.
 
-Last refreshed: 2026-05-02.
+Last refreshed: 2026-05-27.
+
+## OBJ-OPS-2026-05-27 — Admin Console operations panel, Redis metrics, and live observability
+
+Full checklist: `docs/PROJECT_STATUS/OPS_PANEL_REDIS_METRICS_CHECKLIST.md`.
+
+| Phase | Focus | Status |
+|---|---|---|
+| 0 | Admin Console ops baseline, diagnostic contracts, health cards, feature flags, and test uplift | IN PROGRESS |
+| 1 | Optional Redis control plane for cache, rate limits, leases, gauges, and pub/sub | OPEN |
+| 2 | Supabase Realtime live status adoption and polling reduction | OPEN |
+| 3 | Durable deep metrics, frame runs, cost velocity, failure rollups, and dashboards | OPEN |
+| 4 | Performance tuning, multi-replica validation, SLOs, rollback docs, and architecture refresh | OPEN |
+
+Naming guardrail: new work uses Admin Console for UI/API/docs, `morpheuswire_*` for runtime data, and `adminconsole_*` only for Admin Console-owned projections or control-plane tables. Compatibility routes stay compatibility-only.
 
 ## OBJ-AUDIT-2026-05-02 — fine-tuning fixes from yesterday's project audit
 
@@ -37,7 +51,7 @@ on `main` and verified live via Chrome MCP against `app.morpheuswire.io`.
 |---|---|---|
 | A1 | `0696b91` | Orchids Gambit phase-4 loop fix in `server.py::_next_pipeline_target` (drop `frames_incomplete` from re-queue OR). Supersedes OBJ-012. |
 | A2 | `0696b91` | Idempotency-Key middleware reimplemented as pure ASGI (`IdempotencyASGIMiddleware`); GETs pass through with zero wrapping; eligible mutations cache + replay. Re-enabled in `web_gateway.py`. |
-| A3 | `0696b91` | New migration `20260422040000_pipeline_owner_attribution.sql` adds `owner_user_id` / `owner_email` columns to `screenwire_pipeline_jobs` + `screenwire_pipeline_events`; `update_pipeline_job` + `append_pipeline_event` accept the fields; `_cancel_queue_job` stamps them via `current_request_user(request)`. |
+| A3 | `0696b91` | New migration `20260422040000_pipeline_owner_attribution.sql` adds `owner_user_id` / `owner_email` columns to `morpheuswire_pipeline_jobs` + `morpheuswire_pipeline_events`; `update_pipeline_job` + `append_pipeline_event` accept the fields; `_cancel_queue_job` stamps them via `current_request_user(request)`. |
 | B1 | `70841e5` | Cache-Control on Supabase Storage uploads — content-addressed kinds (frames/clips/cast/locations/props) get `public, max-age=31536000, immutable`; mutable kinds keep 1h. Both `upload_media_file` and `_storage_upload_raw` paths covered. |
 | B2 | `70841e5` | Per-surface image transform sizes — `MEDIA_THUMBNAIL_TRANSFORM` 320x180 (16:9), new `MEDIA_ENTITY_*_TRANSFORM` 320/640 square for cast/location/prop, `MEDIA_PREVIEW_TRANSFORM` 960x540. |
 | A4 | `70841e5` | Sidecar scaffold-only boot in `server.py::_ensure_project_dir_async` — first-access workspace GET no longer pulls every frame composite + clip from Supabase Storage. Cold-start dropped from 38s to 22s and 3-6s warm. |

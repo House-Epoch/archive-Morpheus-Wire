@@ -68,11 +68,11 @@ async def proxy_runtime_http(
         if key.lower() not in context.hop_by_hop_headers
     }
     if owner_user_id:
-        headers["X-Screenwire-User-Id"] = owner_user_id
+        headers["X-Morpheuswire-User-Id"] = owner_user_id
     if owner_email:
-        headers["X-Screenwire-User-Email"] = owner_email
+        headers["X-Morpheuswire-User-Email"] = owner_email
     if session_id:
-        headers["X-Screenwire-Session-Id"] = session_id
+        headers["X-Morpheuswire-Session-Id"] = session_id
 
     correlation_id = context.current_correlation_id()
     if correlation_id:

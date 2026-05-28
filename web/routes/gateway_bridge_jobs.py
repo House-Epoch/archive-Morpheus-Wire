@@ -25,7 +25,7 @@ async def bridge_cancel_project_jobs(
 
     rows = await deps.supabase_rest_write(
         "PATCH",
-        "screenwire_pipeline_jobs",
+        "morpheuswire_pipeline_jobs",
         params={
             "project_id": f"eq.{project_id}",
             "status": "in.(queued,running)",

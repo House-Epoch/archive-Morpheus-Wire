@@ -1,13 +1,13 @@
 """Generate a monthly itemized expense report PDF and upload it to Supabase.
 
 Runs as a Railway scheduled job on the 1st of each calendar month at
-06:00 UTC. Pools the previous month's screenwire_token_usage and
-screenwire_infra_costs rows, rolls them up by canonical model (Grok 4.2,
+06:00 UTC. Pools the previous month's morpheuswire_token_usage and
+morpheuswire_infra_costs rows, rolls them up by canonical model (Grok 4.2,
 Grok 4.1 Fast, R2V, Nano-Banana 2/Pro, P-Image) plus Railway compute /
 network / storage, renders a one-page PDF, and:
 
   1. Uploads PDF to Supabase storage `expense-reports/<period>.pdf`
-  2. Upserts a row into public.screenwire_expense_reports with the
+  2. Upserts a row into public.morpheuswire_expense_reports with the
      itemized line_items + totals + storage path
 
 Idempotent - re-running for the same month replaces the previous row
@@ -187,7 +187,7 @@ def pool_period(
     token_rows = _supabase_get(
         base_url=base_url,
         service_key=service_key,
-        table="screenwire_token_usage",
+        table="morpheuswire_token_usage",
         params=params,
     )
 
@@ -263,7 +263,7 @@ def pool_period(
     line_items.extend(sorted_children)
     line_items.extend(other_models.values())
 
-    # Infra costs from screenwire_infra_costs.
+    # Infra costs from morpheuswire_infra_costs.
     infra_params = {
         "select": "service_kind,compute_cost_usd,network_cost_usd,storage_cost_usd,total_cost_usd,duration_ms",
         "and": f"(started_at.gte.{iso_start},started_at.lt.{iso_end})",
@@ -275,7 +275,7 @@ def pool_period(
         infra_rows = _supabase_get(
             base_url=base_url,
             service_key=service_key,
-            table="screenwire_infra_costs",
+            table="morpheuswire_infra_costs",
             params=infra_params,
         )
     except httpx.HTTPError:
@@ -377,7 +377,7 @@ def render_pdf(report: ReportData) -> bytes:
     pdf.set_font("Helvetica", "I", 8)
     pdf.set_text_color(128, 128, 128)
     pdf.cell(0, 4, "Estimated costs based on per-call and per-token pricing tables.", ln=True)
-    pdf.cell(0, 4, "AI costs from screenwire_token_usage; infrastructure costs from screenwire_infra_costs.", ln=True)
+    pdf.cell(0, 4, "AI costs from morpheuswire_token_usage; infrastructure costs from morpheuswire_infra_costs.", ln=True)
     pdf.cell(0, 4, "Source data is retained in Supabase for re-generation if pricing tables are updated.", ln=True)
 
     out = pdf.output(dest="S")
@@ -464,7 +464,7 @@ def upsert_report_row(
         else:
             delete_params["team_id"] = "is.null"
         r = client.delete(
-            f"{base_url}/rest/v1/screenwire_expense_reports",
+            f"{base_url}/rest/v1/morpheuswire_expense_reports",
             headers=headers,
             params=delete_params,
         )
@@ -473,7 +473,7 @@ def upsert_report_row(
             raise RuntimeError(f"Delete-existing failed {r.status_code}: {r.text[:300]}")
 
         r = client.post(
-            f"{base_url}/rest/v1/screenwire_expense_reports",
+            f"{base_url}/rest/v1/morpheuswire_expense_reports",
             headers=headers,
             content=json.dumps(payload),
         )

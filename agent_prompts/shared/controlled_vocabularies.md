@@ -119,9 +119,8 @@ visible but not focal. `partial` = partly visible (OTS back of
 head, hand, cropped body). `referenced` = mentioned or heard but
 not physically present.
 
-Spoken dialogue is represented by `dialogue.coverage` and
-`DialogueNode`, not by inventing `speaking` or `reacting`
-frame_role values.
+Spoken dialogue is represented by `FrameNode.dialogue` coverage fields,
+not by inventing `speaking` or `reacting` frame_role values.
 
 ---
 
