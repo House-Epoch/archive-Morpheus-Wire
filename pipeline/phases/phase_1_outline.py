@@ -292,9 +292,13 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
                 "states, sublocations, and other declaration fields named above. "
                 "Do not include frames.\n"
             )
+        from agent_prompts import creative_freedom_charter_text
         prompt = (
             "SOURCE DOCUMENT -- emit only the Manifest skeleton JSON construction block. Do not include frames.\n"
             f"GLOBAL FRAME BUDGET: {frame_budget_label}\n"
+            "\n## Creative Freedom Charter\n"
+            + creative_freedom_charter_text()
+            + "\n\n## Active Tier Values\n"
             f"CREATIVE FREEDOM: {creative_freedom}\n"
             f"DIALOGUE POLICY: {dialogue_policy}\n"
             "Each beat object must include one source_anchor copied verbatim from the source.\n"
@@ -346,6 +350,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
                 f"{previous_count} frame block(s), but the required count is {target_count}. "
                 "Rewrite only this beat's frames[] JSON with the exact target count.\n"
             )
+        from agent_prompts import creative_freedom_charter_text
         prompt = (
             "MANIFEST SKELETON (fixed entity ledger -- use these ids exactly):\n"
             "---BEGIN SKELETON---\n"
@@ -353,6 +358,9 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
             + "\n---END SKELETON---\n\n"
             f"TARGET BEAT ID: {beat_id}\n"
             f"TARGET FRAME COUNT FOR THIS BEAT: {target_count}\n"
+            "\n## Creative Freedom Charter\n"
+            + creative_freedom_charter_text()
+            + "\n\n## Active Tier Values\n"
             f"CREATIVE FREEDOM: {creative_freedom}\n"
             f"DIALOGUE POLICY: {dialogue_policy}\n"
             "TARGET BEAT HEADER CONTEXT (do not re-emit):\n"

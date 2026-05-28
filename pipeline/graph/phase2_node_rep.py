@@ -991,6 +991,27 @@ def _node_rep_frame_budget_total(onboarding: dict[str, Any], scene_count: int) -
     return max(1, scene_count) * 5
 
 
+def _creative_freedom_prompt_block(dialogue_policy: dict[str, Any]) -> str:
+    """Charter + resolved-tier values, injected verbatim into agent prompts.
+
+    Restores the per-tier behavioral mandate that lived in the deleted
+    creative_coordinator.md. All four tier rows are kept visible so the
+    LLM can see what its tier is and what it is NOT allowed to do.
+    """
+    from agent_prompts import creative_freedom_charter_text
+    return (
+        "\n## Creative Freedom Charter\n"
+        + creative_freedom_charter_text()
+        + "\n\n## Dialogue Policy (active tier values)\n"
+        + f"creative_freedom: {dialogue_policy.get('creative_freedom','balanced')}\n"
+        + f"can_create_dialogue: {bool(dialogue_policy.get('can_create_dialogue'))}\n"
+        + f"policy: {dialogue_policy.get('dialogue_policy','')}\n"
+        + f"permission: {dialogue_policy.get('creative_freedom_permission','')}\n"
+        + f"failure_modes: {dialogue_policy.get('creative_freedom_failure_modes','')}\n"
+        + f"rule: {dialogue_policy.get('rule','')}\n"
+    )
+
+
 def _dialogue_policy_from_onboarding(onboarding: dict[str, Any]) -> dict[str, Any]:
     tier = normalize_creative_freedom_tier(
         onboarding.get("creativeFreedom") or onboarding.get("creative_freedom")
@@ -2374,8 +2395,10 @@ async def _run_scene_stager(
     world_lock: dict[str, str],
     sem: asyncio.Semaphore,
     system_prompt: str,
+    dialogue_policy: dict[str, Any] | None = None,
     context_files: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
+    dialogue_policy = dialogue_policy or {}
     sid = scene["scene_id"]
     blueprint_markers = _markers_from_stage1_frame_blueprints(scene)
     if blueprint_markers:
@@ -2406,7 +2429,8 @@ async def _run_scene_stager(
         f"\n## Stage 1 Staging Beats\n{_json_excerpt(scene_pack.get('staging_beats'), 1200)}\n"
         f"\n## Stage 1 Frame Blueprints\n{_json_excerpt(frame_blueprints, 1800)}\n"
         f"\n## World Lock\nera: {world_lock.get('era','')}\n"
-        f"\nReturn EXACTLY {scene['frame_count']} markers. If Stage 1 Frame Blueprints are present, "
+        + _creative_freedom_prompt_block(dialogue_policy)
+        + f"\nReturn EXACTLY {scene['frame_count']} markers. If Stage 1 Frame Blueprints are present, "
         f"preserve their local_frame order, cast, props, camera direction, dialogue intent, and action description; enrich only missing eyeline/facing details."
     )
     async with sem:
@@ -2493,14 +2517,8 @@ async def _run_prose_writer(
         f"\n## Stage 1 Frame Blueprints\n{_json_excerpt(frame_blueprints, 2200)}\n"
         f"\n## World Lock\nera: {world_lock.get('era','')}\n"
         f"cultural_envelope: {(world_lock.get('cultural_envelope') or '')[:400]}\n"
-        f"\n## Dialogue Policy\n"
-        f"creative_freedom: {dialogue_policy.get('creative_freedom','balanced')}\n"
-        f"can_create_dialogue: {bool(dialogue_policy.get('can_create_dialogue'))}\n"
-        f"policy: {dialogue_policy.get('dialogue_policy','')}\n"
-        f"permission: {dialogue_policy.get('creative_freedom_permission','')}\n"
-        f"failure_modes: {dialogue_policy.get('creative_freedom_failure_modes','')}\n"
-        f"rule: {dialogue_policy.get('rule','')}\n"
-        f"\nDialogue discipline: assign each spoken turn to exactly one local_frame "
+        + _creative_freedom_prompt_block(dialogue_policy)
+        + f"\nDialogue discipline: assign each spoken turn to exactly one local_frame "
         f"from 1..{frame_count}. Do not assign two speakers to the same local_frame; "
         f"use an empty dialogue_lines array when the scene is silent. When Stage 1 Frame Blueprints "
         f"include a dialogue_lines item, copy its full line to the matching local_frame. "
@@ -2936,14 +2954,8 @@ async def _run_frame_contract_writer(
         f"Every field_sensitivities item must include relation_axis and rhythm_role; use namespaced field paths such as cast.cast_nova.screen_position, never bare cast_nova.screen_position.\n"
         f"suggested_duration is the direct video generation duration for this frame's authored rise/resolve motion, clamped 1-10 seconds. "
         f"Choose it from physical timing: a small turn or door close can be 1-2s, standing or crossing a short room 2-4s, dialogue/reaction holds as long as the spoken or visible action needs.\n"
-        f"\n## Dialogue Policy\n"
-        f"creative_freedom: {dialogue_policy.get('creative_freedom','balanced')}\n"
-        f"can_create_dialogue: {bool(dialogue_policy.get('can_create_dialogue'))}\n"
-        f"policy: {dialogue_policy.get('dialogue_policy','')}\n"
-        f"permission: {dialogue_policy.get('creative_freedom_permission','')}\n"
-        f"failure_modes: {dialogue_policy.get('creative_freedom_failure_modes','')}\n"
-        f"rule: {dialogue_policy.get('rule','')}\n"
-        f"Honor this tier when setting the dialogue.coverage field: at strict/balanced never invent spoken lines, "
+        + _creative_freedom_prompt_block(dialogue_policy)
+        + f"Honor this tier when setting the dialogue.coverage field: at strict/balanced never invent spoken lines, "
         f"only reflect Stage 1 dialogue the marker already carries; at creative/unbounded you may mark coverage for "
         f"newly warranted lines that respect the permission and avoid the listed failure_modes.\n"
         f"\n## Prose context (atmosphere only — do not narrate)\n"
@@ -5274,7 +5286,9 @@ async def run_phase2_node_rep(
                 f"scene_stager:{sid}",
                 lambda scene=scene: _run_scene_stager(
                     llm, scene, spawn["cast_roster"], spawn["prop_roster"],
-                    spawn["world_lock"], sem, sp_stager, context_files,
+                    spawn["world_lock"], sem, sp_stager,
+                    spawn.get("dialogue_policy") or {},
+                    context_files,
                 ),
                 lambda payload, sid=sid: (
                     isinstance(payload, dict)
