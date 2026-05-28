@@ -1,9 +1,5 @@
 # Terms of Service
 
-> **DRAFT — for qualified-attorney review. This is not legal advice.** These
-> Terms are a starting template tailored to Morpheus Wire and must be reviewed
-> and adapted by a lawyer before you rely on them.
-
 **Effective date:** [EFFECTIVE DATE]
 **Last updated:** [EFFECTIVE DATE]
 

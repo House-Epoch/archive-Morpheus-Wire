@@ -1,10 +1,10 @@
 # Data Processing Addendum (Template)
 
-> **DRAFT TEMPLATE — for qualified-attorney review. This is not legal advice.**
-> Use this where a business/team customer ("**Customer**") is the controller of
-> personal data and **[LEGAL ENTITY]** ("**Processor**") processes that data on the
-> Customer's behalf (e.g., a team's end-user data). It is **not** needed for
-> ordinary individual users, who are covered by the [Privacy Policy](./privacy-policy.md).
+> Use this Addendum where a business or team customer ("**Customer**") is the
+> controller of personal data and **[LEGAL ENTITY]** ("**Processor**") processes
+> that data on the Customer's behalf (e.g., a team's end-user data). It is not
+> required for individual users, whose data is covered by the
+> [Privacy Policy](./privacy-policy.md).
 
 **Effective date:** the date the Customer accepts the Terms or signs below.
 

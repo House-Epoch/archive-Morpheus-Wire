@@ -1,11 +1,7 @@
 # Billing Terms
 
-> **DRAFT — for qualified-attorney review. This is not legal advice.**
->
-> These terms describe the **credit economy as designed in PR #98** and take
-> effect when paid features are enabled. Figures below mirror the seeded catalog
-> at the time of writing and **may change**; the price and credit amount shown at
-> checkout govern your purchase.
+> These terms apply when paid features are enabled. Figures and plans may
+> change; **the price and credit amount shown at checkout govern your purchase.**
 
 **Effective date:** [EFFECTIVE DATE]
 

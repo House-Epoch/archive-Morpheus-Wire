@@ -1,10 +1,5 @@
 # Privacy Policy
 
-> **DRAFT — for qualified-attorney review. This is not legal advice.** This
-> policy is a starting template tailored to Morpheus Wire and must be reviewed
-> and adapted by a lawyer (including localization for the EU/UK and US states)
-> before you rely on it.
-
 **Effective date:** [EFFECTIVE DATE]
 **Last updated:** [EFFECTIVE DATE]
 

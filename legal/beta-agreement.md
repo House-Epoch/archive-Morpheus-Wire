@@ -1,7 +1,5 @@
 # Beta Agreement
 
-> **DRAFT — for qualified-attorney review. This is not legal advice.**
-
 **Effective date:** [EFFECTIVE DATE]
 
 Morpheus Wire is currently offered as a **beta** (pre-release) service. This Beta

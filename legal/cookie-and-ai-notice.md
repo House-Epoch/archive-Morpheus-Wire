@@ -1,7 +1,5 @@
 # Cookie & AI Notice
 
-> **DRAFT — for qualified-attorney review. This is not legal advice.**
-
 **Effective date:** [EFFECTIVE DATE]
 
 This short notice supplements our [Privacy Policy](./privacy-policy.md).

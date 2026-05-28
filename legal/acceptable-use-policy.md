@@ -1,7 +1,5 @@
 # Acceptable Use Policy
 
-> **DRAFT — for qualified-attorney review. This is not legal advice.**
-
 **Effective date:** [EFFECTIVE DATE]
 
 This Acceptable Use Policy ("**AUP**") governs what you may and may not do with

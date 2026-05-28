@@ -1,9 +1,5 @@
 # Refund Policy
 
-> **DRAFT — for qualified-attorney review. This is not legal advice.** This policy
-> must be localized for the EU/UK and US states. It describes the credit economy
-> designed in PR #98 and applies when paid features are enabled.
-
 **Effective date:** [EFFECTIVE DATE]
 
 This Refund Policy is part of the [Terms of Service](./terms-of-service.md) and
@@ -79,10 +75,3 @@ directly. Chargebacks filed in bad faith may lead to suspension.
 
 Email **[BILLING EMAIL]** with your account email, the transaction, and the reason.
 We will respond within the time required by law.
-
-> **Implementation note (remove before publishing):** PR #98 currently implements
-> credit-hold release but **no monetary refund or subscription-proration code
-> path, and no Stripe refund/dispute webhook handling**. Until those exist,
-> statutory refunds/withdrawals must be honored **manually** via Stripe. This gap
-> is tracked in the [compliance assessment](./compliance-assessment.md) and should
-> be closed before EU/UK sales.
