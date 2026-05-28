@@ -21,6 +21,7 @@ import {
 import { WorkerNavStrip } from './WorkerActivity';
 import { Wordmark } from './MorpheusLogo';
 import { HelpMenu } from './HelpMenu';
+import { CreditsBadge } from './CreditsBadge';
 import type { AuthViewerState } from '../types/auth';
 import {
   GENERATING_PROJECT_STATUSES,
@@ -299,7 +300,7 @@ export function Navigation({ viewer, onOpenAdminConsole, onOpenLanding, onOpenNe
 
       <div className="nav-actions">
         <div className="nav-actions-row">
-          {viewer?.email && !showProjectChrome ? (
+          {viewer?.email ? (
             <div className="nav-profile-menu" ref={profileRef}>
               <button
                 className="nav-profile-trigger"
@@ -312,6 +313,7 @@ export function Navigation({ viewer, onOpenAdminConsole, onOpenLanding, onOpenNe
               >
                 <UserCircle size={20} />
               </button>
+              <CreditsBadge />
               {profileOpen ? (
                 <div className="nav-profile-dropdown" role="menu">
                   <div className="nav-profile-card">
@@ -325,7 +327,7 @@ export function Navigation({ viewer, onOpenAdminConsole, onOpenLanding, onOpenNe
                     <Settings size={14} />
                     <span>Account Settings</span>
                   </button>
-                  {onOpenNewsMore && currentView === 'home' ? (
+                  {onOpenNewsMore ? (
                     <button
                       type="button"
                       className="nav-profile-row"
@@ -339,7 +341,7 @@ export function Navigation({ viewer, onOpenAdminConsole, onOpenLanding, onOpenNe
                       <span>News &amp; More</span>
                     </button>
                   ) : null}
-                  {viewer?.canSeeAdminPanel && onOpenAdminConsole && currentView === 'home' ? (
+                  {viewer?.canSeeAdminPanel && onOpenAdminConsole ? (
                     <button
                       type="button"
                       className="nav-profile-row"
