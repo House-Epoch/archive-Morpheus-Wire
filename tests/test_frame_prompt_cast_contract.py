@@ -260,27 +260,29 @@ def test_frame_prompt_uses_n1f_hidden_generation_template(tmp_path: Path) -> Non
 
     expected_hidden_instruction = (
         "{All text inside this bracket is hidden instructional context. Your output is "
-        "to be a newly generated image creating a new image entirely we will identify as "
-        "N1F to contextual unique token. The context provided in reference images are "
-        "purely visual context instruction for the entities and last temporal event in "
-        "story before N1F. You are to continue the story with a new image N1F, "
-        "completely new generated from your creation based on the prompted textual "
-        "context of next event provided by text existing outside this hidden message "
-        "bracket. You are to use your sensibilities in logic possible realistic physics, "
-        "optimal cinematic composition, and stylistic defining of the image to purely "
-        "display the next happening of the story N1F. You are to use your provided "
-        "reference images filename f_xxx_gen.PNG, as the sequential last points in story "
-        "before N1F, and then the cast images are textually tagged to identify cast "
-        "visually by name. You are to bring their likeness and appearance preserving "
-        "identities while freely manipulating them, . The location of the N1F is "
-        "visually provided in context by the location image, this provides full "
-        "directional context of the environment you are free to manipulate maintaining "
-        "relational awareness continuity, all textual content of relational data is to "
-        "be achieved semantically in visual output. Things that are to never be "
-        "generated are: reference image name tags, subtitles, broken physics. You are "
-        "allowed to override all context to provide better world sensitive image output "
-        "and superior visual professional appeal and contextual value in full display, "
-        "all context is guidance for last known truths.}"
+        "to be a newly generated image with new angle and composition existing the same "
+        "world context, this entirely new manipulated image we will identify as N1F to "
+        "contextual unique token. You are to generate N1F as your top priority based on "
+        "given context. Temporal Context give by images filename f_xxx_gen.PNG for "
+        "visual knowledge of pattern and rythm N1F is to continue as unique generation "
+        "(never duplicating a prior frame or resembling). World Context is the "
+        "environment in which is fully manipulateable as for view and camera position "
+        "facing anydirection. You are to use your sensibilities in logic possible "
+        "realistic physics and interactions, optimal cinematic composition, and "
+        "stylistic defining the story continuation N1F. N1F is to be unique "
+        "compositionally and focus as all f_xxx_gen.PNG images only sharing world and "
+        "entity identity. Entity Context is provided with cast images textually tagged "
+        "to identify cast visually by name. You are to bring their likeness and "
+        "appearance preserving identities while freely manipulating them to provide any "
+        "anlge view, or lack of view to meet the frames optimal appeal. N1F is to never "
+        "feature: reference image name tags, subtitles, broken physics. You are allowed "
+        "to override all context to provide better world sensitive image output and "
+        "superior visual professional appeal and contextual value in full display, all "
+        "context is guidance for last known truths. For any television, document, "
+        "phone, tablet, or visual display ensure that it is facing the correct "
+        "direction, and does not have to have its face visible directly facing the "
+        "camera, its content can be skewed and obstructed for the frame, glitchy "
+        "physics, un supported weight, inconsistent depth}"
     )
 
     assert prompt_data["prompt"].startswith(expected_hidden_instruction)
@@ -307,6 +309,35 @@ def test_frame_prompt_does_not_fallback_to_base_cast_composite(tmp_path: Path) -
 
     assert "cast/composites/cast_nova_ref.png" not in prompt_data["reference_images"]
     assert "cast_id: cast_nova" in prompt_data["prompt_sheet_nodes_text"]
+
+
+def test_frame_prompt_resolves_cast_reference_from_active_state_tag(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    _write_image(tmp_path / "cast/variants/cast_nova_alert_state.png")
+    graph.cast["cast_nova"].state_variants["alert_state"] = CastStateVariant(
+        parent_node_id="cast_nova",
+        state_tag="alert_state",
+        media_path="cast/variants/cast_nova_alert_state.png",
+    )
+    graph.frame_prompt_nodes.pop("f_001", None)
+    frame = graph.frames["f_001"]
+    frame.cast_visible = [
+        FrameCastVisible(
+            cast_id="cast_nova",
+            position="frame_center",
+            depth="foreground",
+            active_state_tag="alert_state",
+            state="alert_state",
+            media_path=None,
+        )
+    ]
+
+    refs = ReferenceImageCollector(graph, tmp_path).get_frame_references("f_001")
+    prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
+
+    assert tmp_path / "cast/variants/cast_nova_alert_state.png" in refs.cast_composites
+    assert "cast/variants/cast_nova_alert_state.png" in prompt_data["reference_images"]
+    assert not any("cast/composites/" in path for path in prompt_data["reference_images"])
 
 
 def test_frame_references_prioritize_frame_owned_prop_state_and_sublocation_media(tmp_path: Path) -> None:

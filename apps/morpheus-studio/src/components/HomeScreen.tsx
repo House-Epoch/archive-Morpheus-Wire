@@ -26,6 +26,7 @@ const LAST_OPENED_PROJECT_KEY = 'morpheus-last-opened-project-id';
 const RECENT_PROJECT_LIMIT = 4;
 const HOME_PROJECT_REFRESH_VISIBLE_MS = 20000;
 const HOME_PROJECT_REFRESH_HIDDEN_MS = 60000;
+const HOME_PROJECT_PAGE_LIMIT = 100;
 
 function getStoredProjectId(key: string): string | null {
   if (typeof window === 'undefined') {
@@ -285,7 +286,7 @@ export function HomeScreen() {
         return;
       }
       try {
-        const page = await bridgeService.listProjects();
+        const page = await bridgeService.listProjects({ limit: HOME_PROJECT_PAGE_LIMIT });
         if (!cancelled) {
           setDisplayProjects(page.items);
           setIsInitialProjectListLoading(false);
@@ -296,7 +297,7 @@ export function HomeScreen() {
           if (surfaceErrors) {
             setActionError('Failed to load web projects.');
           }
-          setDisplayProjects(projects);
+          setDisplayProjects(bridgeService.isAvailable() ? [] : projects);
           setIsInitialProjectListLoading(false);
         }
       }

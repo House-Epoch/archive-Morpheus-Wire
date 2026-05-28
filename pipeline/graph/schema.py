@@ -70,6 +70,7 @@ from pipeline.graph.schema_support import (
     SpeciesRecord,
     VideoPromptDialogueTurn,
     canonical_edge_id,
+    resolve_cast_state_tag,
 )
 
 
@@ -178,7 +179,7 @@ class WorldContext(BaseModel):
 
 class VisualDirection(BaseModel):
     """Project-level visual direction.
-    Sourced from ScreenWire scene_coordinator visual_analysis."""
+    Sourced from MorpheusWire scene_coordinator visual_analysis."""
 
     media_style: str = "live_clear"
     style_direction: list[str] = Field(default_factory=list, exclude=True)
@@ -748,6 +749,12 @@ class FrameNode(BaseModel):
     tone_delivery: str = ""
     dialogue_environment: FrameDialogueEnvironment = Field(default_factory=FrameDialogueEnvironment)
     background_visual_description: str = ""
+    # Camera facing relative to scene geography (one of CAM_DIRECTION_VOCAB:
+    # north/south/east/west/above/low). Set deterministically from the Scene
+    # Stager's cam_direction. Drives location directional-view selection
+    # (northfacing/…) and world-space subject anchoring. See
+    # pipeline.graph.directional.
+    camera_facing: str = ""
     sfx_description: str = ""
     atmospheric_sound_description: str = ""
     shot_description: str = ""

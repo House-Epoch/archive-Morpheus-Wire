@@ -80,7 +80,7 @@ configuration, not a prompt. Move it to the project's
 |----------------------------------------|---------------------------------------|
 | project/world/cast/location/prop/beat schema language | `manifest_hermetic_skeleton.md` + `graph/schema.py` + `pipeline/graph/parser/core.py` |
 | per-frame visible cast, dialogue, props, sound, and driving shot-description language | `manifest_hermetic_frame.md` + `pipeline/manifest_language.py` + `pipeline/graph/parser/core.py` |
-| parser canonical spelling or rejected retired fields | `run_pipeline.py` manifest gate + `pipeline/graph/parser/core.py` |
+| parser canonical spelling or rejected retired fields | `pipeline/orchestrator.py` manifest gate + `pipeline/graph/parser/core.py` |
 | prompt nodes used by asset/frame generation | `pipeline/graph/prompt_assembler/core.py` and prompt-node materialization in `pipeline/graph/parser/core.py` |
 | Stage 2 node-REP frame-contract behavior | `stage2/phase2/<name>.md` + `pipeline/graph/phase2_node_rep.py` |
 

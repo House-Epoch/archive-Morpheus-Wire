@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROLE="${SCREENWIRE_SERVICE_ROLE:-web}"
+ROLE="${MORPHEUSWIRE_SERVICE_ROLE:-${SCREENWIRE_SERVICE_ROLE:-web}}"
 case "${ROLE}" in
   web|worker) ;;
   *)
-    printf 'Invalid SCREENWIRE_SERVICE_ROLE: %s (expected "web" or "worker")\n' "${ROLE}" >&2
+    printf 'Invalid MORPHEUSWIRE_SERVICE_ROLE/SCREENWIRE_SERVICE_ROLE: %s (expected "web" or "worker")\n' "${ROLE}" >&2
     exit 64
     ;;
 esac
+export MORPHEUSWIRE_SERVICE_ROLE="${ROLE}"
+export SCREENWIRE_SERVICE_ROLE="${SCREENWIRE_SERVICE_ROLE:-${ROLE}}"
 
 export PYTHONUNBUFFERED=1
 export PYTHONDONTWRITEBYTECODE=1
@@ -18,18 +20,20 @@ export PYTHONDONTWRITEBYTECODE=1
 # Volumeless architecture: /data is ephemeral container disk only.
 # All durable state syncs to Supabase DB and Supabase Storage.
 # Do NOT assume /data persists across container restarts.
-export SCREENWIRE_PROJECTS_ROOT="${SCREENWIRE_PROJECTS_ROOT:-/data/projects}"
-export SCREENWIRE_LOG_DIR="${SCREENWIRE_LOG_DIR:-/data/logs}"
-export SCREENWIRE_BUILD_REVISION="${SCREENWIRE_BUILD_REVISION:-${RAILWAY_GIT_COMMIT_SHA:-${GIT_COMMIT_SHA:-${SOURCE_COMMIT:-${RAILWAY_DEPLOYMENT_ID:-dev}}}}}"
+export MORPHEUSWIRE_PROJECTS_ROOT="${MORPHEUSWIRE_PROJECTS_ROOT:-${SCREENWIRE_PROJECTS_ROOT:-/data/projects}}"
+export SCREENWIRE_PROJECTS_ROOT="${SCREENWIRE_PROJECTS_ROOT:-${MORPHEUSWIRE_PROJECTS_ROOT}}"
+export MORPHEUSWIRE_LOG_DIR="${MORPHEUSWIRE_LOG_DIR:-${SCREENWIRE_LOG_DIR:-/data/logs}}"
+export SCREENWIRE_LOG_DIR="${SCREENWIRE_LOG_DIR:-${MORPHEUSWIRE_LOG_DIR}}"
+export MORPHEUSWIRE_BUILD_REVISION="${MORPHEUSWIRE_BUILD_REVISION:-${RAILWAY_GIT_COMMIT_SHA:-${GIT_COMMIT_SHA:-${SOURCE_COMMIT:-${RAILWAY_DEPLOYMENT_ID:-dev}}}}}"
 export SUPABASE_SCAFFOLD_HYDRATE_CONCURRENCY="${SUPABASE_SCAFFOLD_HYDRATE_CONCURRENCY:-4}"
 export SUPABASE_HYDRATE_CONCURRENCY="${SUPABASE_HYDRATE_CONCURRENCY:-8}"
-mkdir -p "${SCREENWIRE_PROJECTS_ROOT}" "${SCREENWIRE_LOG_DIR}" /data/tmp
+mkdir -p "${MORPHEUSWIRE_PROJECTS_ROOT}" "${MORPHEUSWIRE_LOG_DIR}" /data/tmp
 export TMPDIR="${TMPDIR:-/data/tmp}"
 export TMP="${TMP:-/data/tmp}"
 export TEMP="${TEMP:-/data/tmp}"
-SCREENWIRE_LOG_RETENTION_DAYS="${SCREENWIRE_LOG_RETENTION_DAYS:-7}"
-SCREENWIRE_TMP_RETENTION_DAYS="${SCREENWIRE_TMP_RETENTION_DAYS:-2}"
-SCREENWIRE_MAINTENANCE_INTERVAL_SECONDS="${SCREENWIRE_MAINTENANCE_INTERVAL_SECONDS:-3600}"
+MORPHEUSWIRE_LOG_RETENTION_DAYS="${MORPHEUSWIRE_LOG_RETENTION_DAYS:-7}"
+MORPHEUSWIRE_TMP_RETENTION_DAYS="${MORPHEUSWIRE_TMP_RETENTION_DAYS:-2}"
+MORPHEUSWIRE_MAINTENANCE_INTERVAL_SECONDS="${MORPHEUSWIRE_MAINTENANCE_INTERVAL_SECONDS:-3600}"
 MAINTENANCE_PID=""
 
 log_jsonl() {
@@ -101,21 +105,21 @@ cancel_boot_watchdog() {
 cleanup_runtime_files() {
   local deleted_logs=0
   local deleted_tmp=0
-  if [[ -d "${SCREENWIRE_PROJECTS_ROOT}" ]]; then
-    deleted_logs="$(find "${SCREENWIRE_PROJECTS_ROOT}" -type f \( -path "*/logs/*.jsonl" -o -path "*/logs/*/*.jsonl" -o -path "*/logs/*.log" -o -path "*/logs/*/*.log" \) -mtime +"${SCREENWIRE_LOG_RETENTION_DAYS}" -print -delete 2>/dev/null | wc -l | tr -d ' ')"
+  if [[ -d "${MORPHEUSWIRE_PROJECTS_ROOT}" ]]; then
+    deleted_logs="$(find "${MORPHEUSWIRE_PROJECTS_ROOT}" -type f \( -path "*/logs/*.jsonl" -o -path "*/logs/*/*.jsonl" -o -path "*/logs/*.log" -o -path "*/logs/*/*.log" \) -mtime +"${MORPHEUSWIRE_LOG_RETENTION_DAYS}" -print -delete 2>/dev/null | wc -l | tr -d ' ')"
   fi
   if [[ -d /data/tmp ]]; then
-    deleted_tmp="$(find /data/tmp -type f -mtime +"${SCREENWIRE_TMP_RETENTION_DAYS}" -print -delete 2>/dev/null | wc -l | tr -d ' ')"
+    deleted_tmp="$(find /data/tmp -type f -mtime +"${MORPHEUSWIRE_TMP_RETENTION_DAYS}" -print -delete 2>/dev/null | wc -l | tr -d ' ')"
     find /data/tmp -mindepth 1 -type d -empty -delete 2>/dev/null || true
   fi
-  log_jsonl info runtime_maintenance "log_retention_days=${SCREENWIRE_LOG_RETENTION_DAYS} deleted_logs=${deleted_logs} tmp_retention_days=${SCREENWIRE_TMP_RETENTION_DAYS} deleted_tmp=${deleted_tmp}"
+  log_jsonl info runtime_maintenance "log_retention_days=${MORPHEUSWIRE_LOG_RETENTION_DAYS} deleted_logs=${deleted_logs} tmp_retention_days=${MORPHEUSWIRE_TMP_RETENTION_DAYS} deleted_tmp=${deleted_tmp}"
 }
 
 start_maintenance_loop() {
   cleanup_runtime_files
   (
     while true; do
-      sleep "${SCREENWIRE_MAINTENANCE_INTERVAL_SECONDS}"
+      sleep "${MORPHEUSWIRE_MAINTENANCE_INTERVAL_SECONDS}"
       cleanup_runtime_files
     done
   ) &
@@ -138,8 +142,8 @@ if [[ "${ROLE}" == "worker" ]]; then
   start_boot_watchdog
 
   # Worker mode must still expose the sidecar's /internal/generate-* endpoints
-  # so the pipeline subprocess chain (run_pipeline.py -> pipeline/agent/skills/graph_generate_assets
-  # -> POST /internal/generate-image) can reach Replicate. Without this the
+  # so the pipeline subprocess chain can reach Replicate through
+  # POST /internal/generate-image. Without this the
   # worker claims jobs but every asset generation call fails with connection refused.
   export SW_PORT="${SW_PORT:-8000}"
   export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"

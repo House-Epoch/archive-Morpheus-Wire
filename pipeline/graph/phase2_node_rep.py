@@ -68,7 +68,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional, Protocol
 
-from core.screenwire_contracts import normalize_frame_budget
+from core.morpheuswire_contracts import (
+    creative_freedom_contract,
+    normalize_creative_freedom_tier,
+    normalize_frame_budget,
+)
+from pipeline.graph.directional import resolve_directional_view
 from pipeline.graph.progress_markers import (
     emit_activity,
     emit_checkpoint,
@@ -381,7 +386,7 @@ def _fill_stage1_cast_frame_state_maps(
 # invalid response), we don't drop the contract — we synthesize a deterministic
 # stub from the marker + scene metadata so count parity holds at the
 # quality gate, and Phase 3 has something to graph against. This mirrors
-# the deprecated screenwire pipeline's success pattern: one list (markers)
+# the deprecated morpheuswire pipeline's success pattern: one list (markers)
 # is the source of truth, and structural fields are derived in Python.
 
 
@@ -987,16 +992,28 @@ def _node_rep_frame_budget_total(onboarding: dict[str, Any], scene_count: int) -
 
 
 def _dialogue_policy_from_onboarding(onboarding: dict[str, Any]) -> dict[str, Any]:
-    tier = str(onboarding.get("creativeFreedom") or onboarding.get("creative_freedom") or "balanced").strip().lower()
-    if tier == "unbound":
-        tier = "unbounded"
-    if tier not in {"strict", "balanced", "creative", "unbounded"}:
-        tier = "balanced"
+    tier = normalize_creative_freedom_tier(
+        onboarding.get("creativeFreedom") or onboarding.get("creative_freedom")
+    )
+    contract = creative_freedom_contract(tier)
     can_create = tier in {"creative", "unbounded"}
     return {
         "creative_freedom": tier,
-        "dialogue_policy": str(onboarding.get("dialoguePolicy") or onboarding.get("dialogue_policy") or "").strip(),
-        "creative_freedom_permission": str(onboarding.get("creativeFreedomPermission") or onboarding.get("creative_freedom_permission") or "").strip(),
+        "dialogue_policy": str(
+            onboarding.get("dialoguePolicy")
+            or onboarding.get("dialogue_policy")
+            or contract["dialogue_policy"]
+        ).strip(),
+        "creative_freedom_permission": str(
+            onboarding.get("creativeFreedomPermission")
+            or onboarding.get("creative_freedom_permission")
+            or contract["permission"]
+        ).strip(),
+        "creative_freedom_failure_modes": str(
+            onboarding.get("creativeFreedomFailureModes")
+            or onboarding.get("creative_freedom_failure_modes")
+            or contract["failure_modes"]
+        ).strip(),
         "can_create_dialogue": can_create,
         "rule": (
             "Creative/unbounded tier: new dialogue may be created directly from story context, scene subtext, and frame intent. Do not rely on source-line coordinates or gist handoff; every spoken turn must be emitted as full dialogue text on exactly one frame."
@@ -1181,6 +1198,7 @@ def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
         if cid not in aggregate_cast_ids
     }
     prop_seeds = _parse_prop_seeds(skeleton)
+    location_seeds = _parse_location_seeds(skeleton)
 
     # Story sections — parse ///BEAT blocks, with ///SCENE retained as input compatibility.
     scenes = _parse_scene_blocks(parse_source, manifest, onboarding, scene_map)
@@ -1296,6 +1314,7 @@ def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
             pid: prop_seeds.get(pid, {})
             for pid in (scene.get("prop_in_scene") or prop_roster)
         }
+        scene["location_seeds"] = location_seeds
     frame_budget_total = _node_rep_frame_budget_total(onboarding, len(scenes))
 
     world_lock = (manifest.get("worldGrounding") or {}) if isinstance(manifest, dict) else {}
@@ -1307,6 +1326,7 @@ def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
         "context_files": context_files,
         "cast_seeds": cast_seeds,
         "prop_seeds": prop_seeds,
+        "location_seeds": location_seeds,
         "frame_budget_total": frame_budget_total,
         "dialogue_policy": dialogue_policy,
         "cast_roster_repairs": {
@@ -1550,6 +1570,55 @@ def _parse_prop_seeds(skeleton: str) -> dict[str, dict[str, str]]:
     return out
 
 
+def _landmark_seed_text(landmark: Any) -> str:
+    """Render a LandmarkRecord into a seed string for the LOCKED prompt.
+
+    Reads the record's actual fields (``tag`` / ``visual_description``); the
+    earlier ``name`` / ``description`` lookup silently dropped every landmark.
+    """
+    tag = str(getattr(landmark, "tag", "") or "").strip()
+    desc = str(getattr(landmark, "visual_description", "") or "").strip()
+    if tag and desc:
+        return f"{tag}: {desc}"
+    return desc or tag
+
+
+def _parse_location_seeds(skeleton: str) -> dict[str, dict[str, Any]]:
+    """Directional-view + landmark seeds per location/sublocation id.
+
+    Reuses the canonical location parser so Stage 2 hands the Frame
+    Contract Writer the SAME authored directional views the prompt
+    assembler will later select, keeping camera-facing anchoring
+    consistent across the pipeline.
+    """
+    from pipeline.graph.parser.core import extract_location_tags
+
+    seeds: dict[str, dict[str, Any]] = {}
+    try:
+        loc_nodes, subloc_nodes = extract_location_tags(skeleton, [])
+    except Exception:  # pragma: no cover - defensive; seeds stay empty
+        logger.warning("location seed parse failed; directional views unavailable", exc_info=True)
+        return seeds
+    for node in list(loc_nodes) + list(subloc_nodes):
+        lid = str(getattr(node, "location_id", "") or "")
+        if not lid:
+            continue
+        seeds[lid] = {
+            "name": str(getattr(node, "name", "") or ""),
+            "northfacing": str(getattr(node, "northfacing", "") or ""),
+            "southfacing": str(getattr(node, "southfacing", "") or ""),
+            "eastfacing": str(getattr(node, "eastfacing", "") or ""),
+            "westfacing": str(getattr(node, "westfacing", "") or ""),
+            "exterior_view": str(getattr(node, "exterior_view", "") or ""),
+            "landmarks": [
+                text
+                for lm in (getattr(node, "landmarks", []) or [])
+                if (text := _landmark_seed_text(lm))
+            ],
+        }
+    return seeds
+
+
 def _split_csv(value: Any) -> list[str]:
     return [part.strip() for part in str(value or "").split(",") if part.strip()]
 
@@ -1578,6 +1647,45 @@ def _normalize_cam_direction(value: Any, fallback_index: int = 0) -> str:
         if candidate in CAM_DIRECTION_VOCAB:
             return candidate
     return CAM_DIRECTION_VOCAB[fallback_index % len(CAM_DIRECTION_VOCAB)]
+
+
+def _enforce_camera_movement(markers: list[dict[str, Any]]) -> int:
+    """Guarantee the camera moves on every frame within a scene.
+
+    Walks the scene's markers in local_frame order; whenever a frame repeats
+    the previous frame's cam_direction it is rotated to the next distinct
+    cardinal so no two consecutive frames share a camera facing. Returns the
+    number of cam_directions adjusted. Mutates markers in place.
+    """
+    ordered = sorted(markers, key=lambda m: m.get("local_frame", 0))
+    adjusted = 0
+    prev: Optional[str] = None
+    for marker in ordered:
+        cam = _normalize_cam_direction(
+            marker.get("cam_direction"), int(marker.get("local_frame") or 1) - 1
+        )
+        rotated = False
+        if prev is not None and cam == prev:
+            start = CAM_DIRECTION_VOCAB.index(cam)
+            for step in range(1, len(CAM_DIRECTION_VOCAB) + 1):
+                candidate = CAM_DIRECTION_VOCAB[(start + step) % len(CAM_DIRECTION_VOCAB)]
+                if candidate != prev:
+                    cam = candidate
+                    break
+            adjusted += 1
+            rotated = True
+        if cam != marker.get("cam_direction"):
+            marker["cam_direction"] = cam
+        if rotated and marker.get("screen_position_map"):
+            # An authored screen_position resolves to a world cardinal via
+            # (cam_direction, screen_position); it was chosen for the original
+            # facing, so under a rotated camera it would invert the subject's
+            # world side and break the very continuity this engine protects.
+            # Drop it so placement is re-derived for the new angle. The
+            # facing/eye/looking maps are camera-relative and remain valid.
+            marker["screen_position_map"] = {}
+        prev = cam
+    return adjusted
 
 
 def _parse_assignment_map(raw: Any) -> dict[str, str]:
@@ -2390,6 +2498,7 @@ async def _run_prose_writer(
         f"can_create_dialogue: {bool(dialogue_policy.get('can_create_dialogue'))}\n"
         f"policy: {dialogue_policy.get('dialogue_policy','')}\n"
         f"permission: {dialogue_policy.get('creative_freedom_permission','')}\n"
+        f"failure_modes: {dialogue_policy.get('creative_freedom_failure_modes','')}\n"
         f"rule: {dialogue_policy.get('rule','')}\n"
         f"\nDialogue discipline: assign each spoken turn to exactly one local_frame "
         f"from 1..{frame_count}. Do not assign two speakers to the same local_frame; "
@@ -2738,8 +2847,10 @@ async def _run_frame_contract_writer(
     sem: asyncio.Semaphore,
     system_prompt: str,
     context_files: list[dict[str, str]] | None = None,
+    dialogue_policy: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     schema = _frame_contract_schema()
+    dialogue_policy = dialogue_policy or {}
     prev_block = ""
     if previous_contract:
         prev_block = "\n## Previous frame contract (for match-cut/smash-cut decisions)\n" + json.dumps(previous_contract, indent=2)[:1500]
@@ -2762,6 +2873,28 @@ async def _run_frame_contract_writer(
         }
         for pid in (marker.get("prop_in_frame") or [])
     }
+    # Deterministic camera-facing location view — the LOCKED background
+    # source. The resolver selects the authored directional view that
+    # matches the marker's cam_direction so the writer composes the
+    # background from real location truth instead of inventing one.
+    location_seeds = scene.get("location_seeds") or {}
+    effective_loc_id = str(marker.get("location") or scene.get("location") or "").strip()
+    loc_seed = location_seeds.get(effective_loc_id) or {}
+    resolved_view = resolve_directional_view(loc_seed, marker.get("cam_direction"))
+    location_landmarks = ", ".join(str(item) for item in (loc_seed.get("landmarks") or []))[:300]
+    directional_block = ""
+    if resolved_view["camera_facing"]:
+        directional_block = (
+            "\n## Camera-facing location view (LOCKED — compose background from this)\n"
+            f"camera_facing: {resolved_view['camera_facing']}\n"
+            f"location_view: {str(resolved_view['view_text'])[:400]}\n"
+            f"location_landmarks: {location_landmarks}\n"
+            "Compose background.visible_description from this established view. Do NOT "
+            "invent a different wall, vista, or orientation — describe what is actually "
+            f"seen when the camera faces {resolved_view['camera_facing']} in this location. "
+            "When the view text is blank, stay consistent with the location's geography "
+            "and keep the background continuous with adjacent camera angles.\n"
+        )
     prompt = (
         (context_block + "\n\n" if context_block else "")
         +
@@ -2776,6 +2909,7 @@ async def _run_frame_contract_writer(
         f"time_of_day: {scene.get('time_of_day','')}\n"
         f"\n## Marker\n"
         f"cam_direction: {marker.get('cam_direction','')}\n"
+        + directional_block +
         f"cast_in_frame: {marker.get('cast_in_frame', [])}\n"
         f"prop_in_frame: {marker.get('prop_in_frame', [])}\n"
         f"has_dialogue: {marker.get('has_dialogue')}\n"
@@ -2802,6 +2936,16 @@ async def _run_frame_contract_writer(
         f"Every field_sensitivities item must include relation_axis and rhythm_role; use namespaced field paths such as cast.cast_nova.screen_position, never bare cast_nova.screen_position.\n"
         f"suggested_duration is the direct video generation duration for this frame's authored rise/resolve motion, clamped 1-10 seconds. "
         f"Choose it from physical timing: a small turn or door close can be 1-2s, standing or crossing a short room 2-4s, dialogue/reaction holds as long as the spoken or visible action needs.\n"
+        f"\n## Dialogue Policy\n"
+        f"creative_freedom: {dialogue_policy.get('creative_freedom','balanced')}\n"
+        f"can_create_dialogue: {bool(dialogue_policy.get('can_create_dialogue'))}\n"
+        f"policy: {dialogue_policy.get('dialogue_policy','')}\n"
+        f"permission: {dialogue_policy.get('creative_freedom_permission','')}\n"
+        f"failure_modes: {dialogue_policy.get('creative_freedom_failure_modes','')}\n"
+        f"rule: {dialogue_policy.get('rule','')}\n"
+        f"Honor this tier when setting the dialogue.coverage field: at strict/balanced never invent spoken lines, "
+        f"only reflect Stage 1 dialogue the marker already carries; at creative/unbounded you may mark coverage for "
+        f"newly warranted lines that respect the permission and avoid the listed failure_modes.\n"
         f"\n## Prose context (atmosphere only — do not narrate)\n"
         f"{prose_excerpt}\n"
         f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:900]}\n"
@@ -5206,6 +5350,14 @@ async def run_phase2_node_rep(
     dialogue_turns_bound = _apply_dialogue_plan_to_stagers(spawn, prose_results, stager_results)
     summary["dialogue_turns_bound"] = dialogue_turns_bound
 
+    # Force camera movement: no two consecutive frames within a scene may
+    # share a cam_direction. The stager LLM is only instructed to vary, so a
+    # degenerate/locked sequence would otherwise pass straight through.
+    cams_adjusted = 0
+    for s_result in stager_results:
+        cams_adjusted += _enforce_camera_movement(s_result.get("markers") or [])
+    summary["camera_moves_enforced"] = cams_adjusted
+
     # ── TIER 2: Per-frame contract shells ────────────────────────────
     # Walk stager outputs in scene order to build the frame spawn list
     frame_spawn: list[tuple[dict[str, Any], dict[str, Any], str]] = []
@@ -5254,6 +5406,7 @@ async def run_phase2_node_rep(
                     prose_by_scene.get(scene["scene_id"], []),
                     previous_contract_hint,
                     spawn["world_lock"], sem, sp_contract, context_files,
+                    dialogue_policy=spawn.get("dialogue_policy"),
                 ),
                 lambda payload, frame_id=frame_id: (
                     isinstance(payload, dict)

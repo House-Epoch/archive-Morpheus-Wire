@@ -114,7 +114,7 @@ def _resolve_frame_image_display_rel(
     """Return a signable display path, even while completion is still pending.
 
     The web file endpoint can resolve declared logical paths through
-    `screenwire_project_assets` even before the graph snapshot has a storage
+    `morpheuswire_project_assets` even before the graph snapshot has a storage
     pointer. Completion/status code must stay stricter and use
     `_resolve_frame_image_rel`; display code uses this helper so frame-review and
     timeline cards do not blank during asset-index/graph sync races.
@@ -202,7 +202,7 @@ def _resolve_entity_image_display_rel(
 
     Completion checks stay stricter via _resolve_entity_image_rel. Display can
     safely emit a declared logical path because /api/projects/{id}/file signs
-    through screenwire_project_assets and fails closed when no Storage row
+    through morpheuswire_project_assets and fails closed when no Storage row
     exists. This preserves web-only behavior without blanking cards during
     graph/storage-pointer sync races.
     """

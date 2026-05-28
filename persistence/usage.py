@@ -5,14 +5,14 @@ from typing import Any
 
 from persistence.teams import Teams
 
-SCREENWIRE_USAGE_JOBS_TABLE = "screenwire_usage_jobs"
-SCREENWIRE_TOKEN_USAGE_TABLE = "screenwire_token_usage"
-SCREENWIRE_USAGE_ALERTS_TABLE = "screenwire_usage_alerts"
-SCREENWIRE_USAGE_QUOTAS_TABLE = "screenwire_usage_quotas"
-SCREENWIRE_MODEL_PRICING_TABLE = "screenwire_model_pricing"
+MORPHEUSWIRE_USAGE_JOBS_TABLE = "morpheuswire_usage_jobs"
+MORPHEUSWIRE_TOKEN_USAGE_TABLE = "morpheuswire_token_usage"
+MORPHEUSWIRE_USAGE_ALERTS_TABLE = "morpheuswire_usage_alerts"
+MORPHEUSWIRE_USAGE_QUOTAS_TABLE = "morpheuswire_usage_quotas"
+MORPHEUSWIRE_MODEL_PRICING_TABLE = "morpheuswire_model_pricing"
 
-SCREENWIRE_RESOLVE_TEAM_QUOTA_RPC = "resolve_screenwire_team_quota"
-SCREENWIRE_TEAM_USAGE_MTD_RPC = "screenwire_team_usage_mtd"
+MORPHEUSWIRE_RESOLVE_TEAM_QUOTA_RPC = "resolve_morpheuswire_team_quota"
+MORPHEUSWIRE_TEAM_USAGE_MTD_RPC = "morpheuswire_team_usage_mtd"
 
 USAGE_JOB_STATUSES = frozenset({"queued", "running", "succeeded", "failed", "canceled"})
 TOKEN_REQUEST_KINDS = frozenset({
@@ -110,7 +110,7 @@ class Usage(Teams):
         row["job_type"] = str(row.get("job_type") or "other").strip() or "other"
         row["metadata"] = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
         rows = await self.upsert_rows(
-            SCREENWIRE_USAGE_JOBS_TABLE,
+            MORPHEUSWIRE_USAGE_JOBS_TABLE,
             row,
             on_conflict="id",
         )
@@ -142,7 +142,7 @@ class Usage(Teams):
         if job_type:
             filters["job_type"] = f"eq.{str(job_type).strip()}"
         return await self.select_rows(
-            SCREENWIRE_USAGE_JOBS_TABLE,
+            MORPHEUSWIRE_USAGE_JOBS_TABLE,
             filters=filters,
             columns=USAGE_JOB_COLUMNS,
         )
@@ -172,7 +172,7 @@ class Usage(Teams):
             patch["metadata"] = metadata if isinstance(metadata, dict) else {}
         response = await self._request(
             "PATCH",
-            f"/rest/v1/{SCREENWIRE_USAGE_JOBS_TABLE}",
+            f"/rest/v1/{MORPHEUSWIRE_USAGE_JOBS_TABLE}",
             params={"id": f"eq.{usage_job_id_clean}"},
             headers=self._headers({"Prefer": "return=representation"}),
             json=patch,
@@ -230,7 +230,7 @@ class Usage(Teams):
         if per_call_cost_usd is not None:
             row["per_call_cost_usd"] = round(_clean_float(per_call_cost_usd), 6)
         rows = await self.upsert_rows(
-            SCREENWIRE_TOKEN_USAGE_TABLE,
+            MORPHEUSWIRE_TOKEN_USAGE_TABLE,
             row,
             on_conflict="id",
         )
@@ -260,7 +260,7 @@ class Usage(Teams):
         if model:
             filters["model"] = f"eq.{str(model).strip()}"
         return await self.select_rows(
-            SCREENWIRE_TOKEN_USAGE_TABLE,
+            MORPHEUSWIRE_TOKEN_USAGE_TABLE,
             filters=filters,
             columns=TOKEN_USAGE_COLUMNS,
         )
@@ -291,7 +291,7 @@ class Usage(Teams):
             "details": details if isinstance(details, dict) else {},
         }
         rows = await self.upsert_rows(
-            SCREENWIRE_USAGE_ALERTS_TABLE,
+            MORPHEUSWIRE_USAGE_ALERTS_TABLE,
             row,
             on_conflict="id",
         )
@@ -315,7 +315,7 @@ class Usage(Teams):
         if not include_acknowledged:
             filters["acknowledged_at"] = "is.null"
         return await self.select_rows(
-            SCREENWIRE_USAGE_ALERTS_TABLE,
+            MORPHEUSWIRE_USAGE_ALERTS_TABLE,
             filters=filters,
             columns=USAGE_ALERT_COLUMNS,
         )
@@ -338,7 +338,7 @@ class Usage(Teams):
         }
         response = await self._request(
             "PATCH",
-            f"/rest/v1/{SCREENWIRE_USAGE_ALERTS_TABLE}",
+            f"/rest/v1/{MORPHEUSWIRE_USAGE_ALERTS_TABLE}",
             params={"id": f"eq.{alert_id_clean}", "team_id": f"eq.{team_id_clean}"},
             headers=self._headers({"Prefer": "return=representation"}),
             json=patch,
@@ -351,7 +351,7 @@ class Usage(Teams):
         if not team_id_clean:
             return {}
         rows = await self.rpc(
-            SCREENWIRE_RESOLVE_TEAM_QUOTA_RPC,
+            MORPHEUSWIRE_RESOLVE_TEAM_QUOTA_RPC,
             payload={"target_team_id": team_id_clean},
         )
         if isinstance(rows, list):
@@ -363,7 +363,7 @@ class Usage(Teams):
         if not team_id_clean:
             return {}
         rows = await self.rpc(
-            SCREENWIRE_TEAM_USAGE_MTD_RPC,
+            MORPHEUSWIRE_TEAM_USAGE_MTD_RPC,
             payload={"target_team_id": team_id_clean},
         )
         if isinstance(rows, list):
@@ -375,7 +375,7 @@ class Usage(Teams):
         if not team_id_clean:
             return None
         rows = await self.select_rows(
-            SCREENWIRE_USAGE_QUOTAS_TABLE,
+            MORPHEUSWIRE_USAGE_QUOTAS_TABLE,
             filters={"team_id": f"eq.{team_id_clean}", "limit": "1"},
             columns=USAGE_QUOTA_COLUMNS,
         )
@@ -390,7 +390,7 @@ class Usage(Teams):
         if not isinstance(row.get("feature_flags"), dict):
             row.pop("feature_flags", None)
         rows = await self.upsert_rows(
-            SCREENWIRE_USAGE_QUOTAS_TABLE,
+            MORPHEUSWIRE_USAGE_QUOTAS_TABLE,
             row,
             on_conflict="team_id",
         )
@@ -398,7 +398,7 @@ class Usage(Teams):
 
     async def list_model_pricing(self, *, latest_only: bool = True) -> list[dict[str, Any]]:
         rows = await self.select_rows(
-            SCREENWIRE_MODEL_PRICING_TABLE,
+            MORPHEUSWIRE_MODEL_PRICING_TABLE,
             filters={"order": "provider.asc,model.asc,effective_at.desc"},
             columns=MODEL_PRICING_COLUMNS,
         )
@@ -414,13 +414,13 @@ class Usage(Teams):
 
 __all__ = [
     "MODEL_PRICING_COLUMNS",
-    "SCREENWIRE_MODEL_PRICING_TABLE",
-    "SCREENWIRE_RESOLVE_TEAM_QUOTA_RPC",
-    "SCREENWIRE_TEAM_USAGE_MTD_RPC",
-    "SCREENWIRE_TOKEN_USAGE_TABLE",
-    "SCREENWIRE_USAGE_ALERTS_TABLE",
-    "SCREENWIRE_USAGE_JOBS_TABLE",
-    "SCREENWIRE_USAGE_QUOTAS_TABLE",
+    "MORPHEUSWIRE_MODEL_PRICING_TABLE",
+    "MORPHEUSWIRE_RESOLVE_TEAM_QUOTA_RPC",
+    "MORPHEUSWIRE_TEAM_USAGE_MTD_RPC",
+    "MORPHEUSWIRE_TOKEN_USAGE_TABLE",
+    "MORPHEUSWIRE_USAGE_ALERTS_TABLE",
+    "MORPHEUSWIRE_USAGE_JOBS_TABLE",
+    "MORPHEUSWIRE_USAGE_QUOTAS_TABLE",
     "TOKEN_REQUEST_KINDS",
     "TOKEN_USAGE_COLUMNS",
     "USAGE_ALERT_COLUMNS",

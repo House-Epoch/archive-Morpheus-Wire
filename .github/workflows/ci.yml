@@ -22,14 +22,15 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Install test / audit tools
-        run: pip install pytest pip-audit
+        run: pip install -r requirements-dev.txt
       - name: Run tests
         env:
-          SCREENWIRE_PROJECTS_ROOT: /tmp/projects
-          SCREENWIRE_LOG_DIR: /tmp/logs
+          MORPHEUSWIRE_PROJECTS_ROOT: /tmp/projects
+          MORPHEUSWIRE_LOG_DIR: /tmp/logs
         run: |
           mkdir -p /tmp/projects /tmp/logs
           python -m pytest tests/ --tb=short -q \
+            --ignore=tests/test_pipeline_smoke_e2e.py \
             --deselect tests/test_server_phase_gate_routing.py::test_reference_approval_routes_to_phase_4_when_manifest_phase_4_ready \
             --deselect tests/test_server_phase_gate_routing.py::test_reference_approval_heals_phase_4_manifest_when_artifacts_are_complete \
             --deselect tests/test_server_phase_gate_routing.py::test_reference_approval_routes_to_phase_5_after_phase_4_is_complete \

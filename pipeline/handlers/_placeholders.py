@@ -7,7 +7,7 @@ from typing import Any
 
 from PIL import Image, ImageDraw
 
-LOGGER = logging.getLogger("screenwire-handlers")
+LOGGER = logging.getLogger("morpheuswire-handlers")
 
 
 def log_missing_reference(

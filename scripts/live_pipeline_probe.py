@@ -588,37 +588,37 @@ def collect_supabase_rows(
 ) -> dict[str, list[dict[str, Any]]]:
     rows: dict[str, list[dict[str, Any]]] = {}
     table_queries = {
-        "screenwire_pipeline_jobs": {
+        "morpheuswire_pipeline_jobs": {
             "select": "id,project_id,job_key,status,progress,message,active_phase,target_phase,attempt_count,worker_name,payload,created_at,updated_at",
             "project_id": f"eq.{project_id}",
             "order": "created_at.desc",
             "limit": "100",
         },
-        "screenwire_pipeline_events": {
-            "select": "id,project_id,level,event,message,details,created_at",
+        "morpheuswire_pipeline_events": {
+            "select": "id,project_id,level,event,message,run_id,details,created_at",
             "project_id": f"eq.{project_id}",
             "order": "created_at.desc",
             "limit": "300",
         },
-        "screenwire_usage_jobs": {
+        "morpheuswire_usage_jobs": {
             "select": "id,project_id,team_id,job_type,phase,frame_id,asset_id,handler,status,duration_ms,estimated_cost_usd,metadata,created_at,updated_at",
             "project_id": f"eq.{project_id}",
             "order": "created_at.desc",
             "limit": "500",
         },
-        "screenwire_token_usage": {
-            "select": "id,project_id,team_id,provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,estimated_cost_usd,metadata,created_at",
+        "morpheuswire_token_usage": {
+            "select": "id,project_id,team_id,user_id,usage_job_id,provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,estimated_cost_usd,request_id,metadata,created_at",
             "project_id": f"eq.{project_id}",
             "order": "created_at.desc",
             "limit": "1000",
         },
-        "screenwire_project_assets": {
+        "morpheuswire_project_assets": {
             "select": "project_id,logical_path,storage_bucket,storage_object_path,asset_kind,file_name,content_type,byte_size,metadata,created_at,updated_at",
             "project_id": f"eq.{project_id}",
             "order": "logical_path.asc",
             "limit": "1000",
         },
-        "screenwire_projects": {
+        "morpheuswire_projects": {
             "select": "id,manifest_project_id,name,status,team_id,owner_user_id,created_at,updated_at",
             "id": f"eq.{project_id}",
             "limit": "1",
@@ -642,8 +642,8 @@ def collect_supabase_rows(
 
 
 def summarize_costs(rows: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
-    token_rows = rows.get("screenwire_token_usage", [])
-    usage_jobs = rows.get("screenwire_usage_jobs", [])
+    token_rows = rows.get("morpheuswire_token_usage", [])
+    usage_jobs = rows.get("morpheuswire_usage_jobs", [])
     by_provider: dict[str, dict[str, Any]] = {}
     by_kind: dict[str, dict[str, Any]] = {}
     totals = {
@@ -684,8 +684,82 @@ def summarize_costs(rows: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
     return {"totals": totals, "by_provider": by_provider, "by_kind": by_kind}
 
 
+def summarize_trace_coverage(rows: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    event_rows = rows.get("morpheuswire_pipeline_events", [])
+    token_rows = rows.get("morpheuswire_token_usage", [])
+    event_with_correlation = 0
+    event_with_trace = 0
+    event_with_run = 0
+    event_with_trace_context = 0
+    for row in event_rows:
+        row_dict = as_dict(row)
+        details = as_dict(row_dict.get("details"))
+        has_correlation = bool(details.get("correlation_id"))
+        has_trace = bool(details.get("trace_id") or details.get("traceparent"))
+        has_run = bool(row_dict.get("run_id") or details.get("run_id"))
+        if has_correlation:
+            event_with_correlation += 1
+        if has_trace:
+            event_with_trace += 1
+        if has_run:
+            event_with_run += 1
+        if has_correlation or has_trace or has_run:
+            event_with_trace_context += 1
+
+    token_with_correlation = 0
+    token_with_trace = 0
+    token_with_run = 0
+    token_with_request = 0
+    token_with_usage_job = 0
+    token_with_attribution = 0
+    token_with_trace_context = 0
+    for row in token_rows:
+        row_dict = as_dict(row)
+        metadata = as_dict(row_dict.get("metadata"))
+        has_correlation = bool(metadata.get("correlation_id"))
+        has_trace = bool(metadata.get("trace_id") or metadata.get("traceparent"))
+        has_run = bool(metadata.get("run_id"))
+        has_request = bool(row_dict.get("request_id"))
+        has_usage_job = bool(row_dict.get("usage_job_id"))
+        has_attribution = bool(row_dict.get("project_id") or row_dict.get("team_id") or row_dict.get("user_id"))
+        if has_correlation:
+            token_with_correlation += 1
+        if has_trace:
+            token_with_trace += 1
+        if has_run:
+            token_with_run += 1
+        if has_request:
+            token_with_request += 1
+        if has_usage_job:
+            token_with_usage_job += 1
+        if has_attribution:
+            token_with_attribution += 1
+        if has_correlation or has_trace or has_run or has_request or has_usage_job:
+            token_with_trace_context += 1
+
+    return {
+        "events": {
+            "sampled_rows": len(event_rows),
+            "with_correlation_id": event_with_correlation,
+            "with_otel_trace": event_with_trace,
+            "with_run_id": event_with_run,
+            "with_trace_context": event_with_trace_context,
+        },
+        "token_usage": {
+            "sampled_rows": len(token_rows),
+            "with_correlation_id": token_with_correlation,
+            "with_otel_trace": token_with_trace,
+            "with_run_id": token_with_run,
+            "with_request_id": token_with_request,
+            "with_usage_job_id": token_with_usage_job,
+            "with_attribution": token_with_attribution,
+            "with_trace_context": token_with_trace_context,
+        },
+    }
+
+
 def summarize_assets(rows: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
-    asset_rows = rows.get("screenwire_project_assets", [])
+    asset_rows = rows.get("morpheuswire_project_assets", [])
     by_kind: dict[str, dict[str, Any]] = {}
     by_root: dict[str, dict[str, Any]] = {}
     frame_images: list[dict[str, Any]] = []
@@ -761,7 +835,10 @@ def derive_observability_failures(report: dict[str, Any]) -> list[str]:
     assets = report.get("asset_breakdown") or {}
     graph = report.get("graph_analysis") or {}
     render = graph.get("rendering_breakdown") or {}
-    usage_jobs = ((report.get("supabase_samples") or {}).get("screenwire_usage_jobs") or [])
+    usage_jobs = ((report.get("supabase_samples") or {}).get("morpheuswire_usage_jobs") or [])
+    trace = report.get("trace_coverage") or {}
+    trace_events = trace.get("events") or {}
+    trace_usage = trace.get("token_usage") or {}
     repbox = report.get("repbox") or {}
     browser_logs = repbox.get("browser_logs") or {}
 
@@ -778,6 +855,18 @@ def derive_observability_failures(report: dict[str, Any]) -> list[str]:
         unlinked += int(metadata.get("local_files_unlinked") or 0)
     if unlinked:
         failures.append(f"worker_cleanup_unlinked_local_artifacts:{unlinked}")
+    if int(trace_events.get("sampled_rows") or 0) > 0 and int(
+        trace_events.get("with_trace_context") or trace_events.get("with_correlation_id") or 0
+    ) == 0:
+        failures.append("trace_observability_events_missing_trace_context")
+    if int(trace_usage.get("sampled_rows") or 0) > 0 and int(
+        trace_usage.get("with_trace_context")
+        or max(
+            int(trace_usage.get("with_correlation_id") or 0),
+            int(trace_usage.get("with_run_id") or 0),
+        )
+    ) == 0:
+        failures.append("trace_observability_token_usage_missing_trace_context")
     if int(browser_logs.get("error_count") or 0) > 0:
         failures.append(f"repbox_browser_console_errors:{browser_logs.get('error_count')}")
     return failures
@@ -1435,7 +1524,7 @@ def supabase_project_ref(url: str) -> str:
     return host.split(".", 1)[0]
 
 
-def maybe_query_team_console(
+def maybe_query_admin_console(
     http: ProbeHTTP,
     *,
     gateway_url: str,
@@ -1446,7 +1535,7 @@ def maybe_query_team_console(
     status, teams_payload, _ = http.request(
         "GET",
         f"{gateway_url}/api/team/teams",
-        label="gateway.team_console.teams",
+        label="gateway.admin_console.teams",
         headers=auth_headers(token),
         timeout=45,
         store_response_sample=True,
@@ -1463,7 +1552,7 @@ def maybe_query_team_console(
         status, costs, _ = http.request(
             "GET",
             f"{gateway_url}/api/team/{team_id}/costs/overview",
-            label="gateway.team_console.costs_overview",
+            label="gateway.admin_console.costs_overview",
             headers=auth_headers(token),
             timeout=90,
             store_response_sample=True,
@@ -1488,6 +1577,24 @@ def write_report(out_dir: Path, run_id: str, report: dict[str, Any]) -> tuple[Pa
     return json_path, md_path
 
 
+def redis_degradation_profile(*, requested: bool = False) -> dict[str, Any]:
+    redis_url = str(os.getenv("REDIS_URL") or os.getenv("VALKEY_URL") or "").strip()
+    feature_flag = str(os.getenv("MORPHEUSWIRE_FEATURE_REDIS_CONTROL_PLANE") or "").strip()
+    configured = bool(redis_url)
+    profile = "redis_absent" if requested or not configured else "redis_configured"
+    return {
+        "profile": profile,
+        "requested": bool(requested),
+        "redis_configured": configured,
+        "feature_flag": feature_flag or None,
+        "expected_behavior": (
+            "Redis-backed paths must fall back to in-process behavior without failing the live probe."
+            if profile == "redis_absent"
+            else "Redis-backed paths may be exercised by the deployed service."
+        ),
+    }
+
+
 def render_markdown_summary(report: dict[str, Any]) -> str:
     project_id = report.get("project_id") or ""
     phase_results = report.get("phase_results") or {}
@@ -1495,12 +1602,16 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
     costs = (report.get("costs") or {}).get("totals") or {}
     assets = report.get("asset_breakdown") or {}
     onboarding = report.get("onboarding_input") or {}
+    trace = report.get("trace_coverage") or {}
+    trace_events = trace.get("events") or {}
+    trace_usage = trace.get("token_usage") or {}
     failures = report.get("failure_points") or graph.get("failure_points") or []
     lines = [
         f"# Live Pipeline Probe: {project_id}",
         "",
         f"- Run id: `{report.get('run_id')}`",
         f"- Target phase: `{report.get('target_phase')}`",
+        f"- Redis degradation profile: `{((report.get('degradation_profiles') or {}).get('redis') or {}).get('profile', 'not_recorded')}`",
         f"- Phase results: `{phase_results}`",
         f"- Estimated API cost: `${float(costs.get('estimated_cost_usd') or 0):.6f}`",
         f"- LLM calls/token rows: `{costs.get('token_rows', 0)}`",
@@ -1508,6 +1619,13 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
         f"- Video generations: `{costs.get('video_generations', 0)}`",
         f"- Storage media assets: `{assets.get('media_asset_count', 0)}`",
         f"- Storage frame images: `{assets.get('frame_image_count', 0)}`",
+        (
+            "- Trace coverage: "
+            f"`events {trace_events.get('with_trace_context', trace_events.get('with_correlation_id', 0))}/"
+            f"{trace_events.get('sampled_rows', 0)} contextualized, usage "
+            f"{trace_usage.get('with_trace_context', max(trace_usage.get('with_correlation_id', 0), trace_usage.get('with_run_id', 0)))}/"
+            f"{trace_usage.get('sampled_rows', 0)} contextualized`"
+        ),
         f"- Onboarding input chars: `{onboarding.get('submitted_description_chars') or onboarding.get('stored_concept_json_chars') or onboarding.get('stored_description_chars') or 0}`",
         "",
         "## Failure Points",
@@ -1559,6 +1677,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--poll-interval", type=float, default=10.0)
     parser.add_argument("--skip-repbox", action="store_true")
     parser.add_argument("--cleanup", action="store_true")
+    parser.add_argument(
+        "--redis-absent-degradation",
+        action="store_true",
+        help="Record a Redis-absent degradation profile for hybrid-path validation.",
+    )
     args = parser.parse_args(argv)
 
     contacts = ContactLog()
@@ -1568,8 +1691,13 @@ def main(argv: list[str] | None = None) -> int:
         "started_at": datetime.now(timezone.utc).isoformat(),
         "target_phase": args.target_phase,
         "frame_budget": args.frame_budget,
+        "degradation_profiles": {
+            "redis": redis_degradation_profile(requested=args.redis_absent_degradation),
+        },
         "failure_points": [],
     }
+    if args.redis_absent_degradation and report["degradation_profiles"]["redis"]["redis_configured"]:
+        report["failure_points"].append("redis_absent_degradation_requested_but_redis_url_present")
     project_id = ""
     token = ""
     seed_description: str | None = None
@@ -1644,10 +1772,10 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.projects_root is not None:
             projects_root = args.projects_root
-        elif str(os.environ.get("SCREENWIRE_PROJECTS_ROOT") or "").strip():
-            projects_root = Path(str(os.environ["SCREENWIRE_PROJECTS_ROOT"]))
+        elif str(os.environ.get("MORPHEUSWIRE_PROJECTS_ROOT") or "").strip():
+            projects_root = Path(str(os.environ["MORPHEUSWIRE_PROJECTS_ROOT"]))
         else:
-            projects_root = Path(os.environ.get("SCREENWIRE_LOCAL_DATA_DIR", "/data")) / "projects"
+            projects_root = Path(os.environ.get("MORPHEUSWIRE_LOCAL_DATA_DIR", "/data")) / "projects"
         project_dir = find_project_dir(projects_root.expanduser(), owner_user_id, project_id, contacts)
         report["project_dir"] = str(project_dir) if project_dir else None
 
@@ -1674,6 +1802,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         report["supabase_row_counts"] = {table: len(rows) for table, rows in supabase_rows.items()}
         report["costs"] = summarize_costs(supabase_rows)
+        report["trace_coverage"] = summarize_trace_coverage(supabase_rows)
         report["asset_breakdown"] = summarize_assets(supabase_rows)
         report["onboarding_input"] = {
             **as_dict(report.get("onboarding_input")),
@@ -1681,7 +1810,7 @@ def main(argv: list[str] | None = None) -> int:
         }
         report["supabase_samples"] = redact_for_report({table: rows[:10] for table, rows in supabase_rows.items()})
 
-        report["team_console"] = maybe_query_team_console(
+        report["admin_console"] = maybe_query_admin_console(
             http,
             gateway_url=gateway_url,
             token=token,
@@ -1690,7 +1819,7 @@ def main(argv: list[str] | None = None) -> int:
 
         storage_asset_paths = {
             str(row.get("logical_path") or "")
-            for row in supabase_rows.get("screenwire_project_assets", [])
+            for row in supabase_rows.get("morpheuswire_project_assets", [])
             if str(row.get("logical_path") or "")
         }
         report["graph_analysis"] = analyze_project_graph(project_dir, contacts, storage_asset_paths)

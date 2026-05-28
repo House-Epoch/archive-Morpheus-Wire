@@ -165,7 +165,7 @@ def test_public_featured_demo_project_reads_selected_platform_project(tmp_path: 
     assert payload["timeline"][0]["videoUrl"] == "/api/demo/featured/file/video/clips/f_001.mp4"
 
 
-def test_public_featured_demo_project_skips_generated_placeholder_cover(tmp_path: Path) -> None:
+def test_public_featured_demo_project_includes_fallback_cover(tmp_path: Path) -> None:
     owner_id = "00000000-0000-0000-0000-000000000001"
     project_id = "staff_project_fallback_cover"
     project_dir = tmp_path / owner_id / project_id
@@ -195,9 +195,10 @@ def test_public_featured_demo_project_skips_generated_placeholder_cover(tmp_path
     async def project_asset_urls(selected_project_id: str, logical_paths: list[str] | None = None) -> dict[str, str]:
         assert selected_project_id == project_id
         assert logical_paths is not None
-        assert "reports/project_cover.png" not in logical_paths
+        assert "reports/project_cover.png" in logical_paths
         assert "frames/composed/f_001_gen.png" in logical_paths
         return {
+            "reports/project_cover.png#cover": "https://cdn.example.test/cover-fallback.webp",
             "frames/composed/f_001_gen.png#frame": "https://cdn.example.test/frame-large.webp",
             "frames/composed/f_001_gen.png#thumb": "https://cdn.example.test/frame-thumb.webp",
         }
@@ -221,9 +222,86 @@ def test_public_featured_demo_project_skips_generated_placeholder_cover(tmp_path
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["coverImageUrl"] is None
+    assert payload["coverImageUrl"] == "https://cdn.example.test/cover-fallback.webp"
     assert payload["posterUrl"] == "https://cdn.example.test/frame-large.webp"
     assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/frame-large.webp"
+
+
+def test_public_featured_demo_project_keeps_cover_override_url_without_local_file(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_cover_override"
+    project_dir = tmp_path / owner_id / project_id
+    reports_dir = project_dir / "reports"
+    reports_dir.mkdir(parents=True)
+    (reports_dir / "project_cover.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    frame_dir = project_dir / "frames" / "composed"
+    frame_dir.mkdir(parents=True)
+    (frame_dir / "f_001_gen.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Cover Override Demo",
+                "frames": [
+                    {
+                        "frameId": "f_001",
+                        "sequenceIndex": 1,
+                        "generatedImagePath": "frames/composed/f_001_gen.png",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "owner_user_id": owner_id,
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "Cover Override Demo",
+                "metadata": {
+                    "walkthrough_config": {
+                        "coverImageOverride": "cover_01kabc.png",
+                    }
+                },
+            }
+        ],
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["coverImageUrl"] == "/api/demo/featured/override/cover/cover_01kabc.png"
+    assert payload["coverImageOverrideUrl"] == "/api/demo/featured/override/cover/cover_01kabc.png"
+    assert payload["projectCoverImageUrl"] == "/api/demo/featured/file/reports/project_cover.png"
+
+
+def test_public_featured_demo_cover_override_serves_storage_when_local_file_missing(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_PROJECTS_ROOT", str(tmp_path / "projects"))
+
+    async def fake_download(filename: str) -> bytes | None:
+        assert filename == "cover_storage.png"
+        return b"\x89PNG\r\n\x1a\nstored"
+
+    monkeypatch.setattr(
+        "web.routes.gateway_public.download_cover_override_storage",
+        fake_download,
+    )
+    client = _client_for()
+
+    response = client.get("/api/demo/featured/override/cover/cover_storage.png")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/png")
+    assert response.content == b"\x89PNG\r\n\x1a\nstored"
 
 
 def test_public_featured_demo_project_uses_graph_frames_when_manifest_frames_empty(tmp_path: Path) -> None:
@@ -523,3 +601,79 @@ def test_public_featured_demo_uses_signed_remote_graph_frame_media(tmp_path: Pat
     assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/graph-frame-large.webp"
     assert payload["timeline"][0]["thumbnailUrl"] == "https://cdn.example.test/graph-frame-thumb.webp"
     assert payload["timeline"][0]["videoUrl"] == "https://cdn.example.test/graph-clip.mp4"
+
+
+def test_public_featured_demo_applies_walkthrough_media_config(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_walkthrough_config"
+    project_dir = tmp_path / owner_id / project_id
+    frame_dir = project_dir / "frames" / "composed"
+    frame_dir.mkdir(parents=True)
+    video_dir = project_dir / "video" / "clips"
+    video_dir.mkdir(parents=True)
+    for frame_id in ("f_001", "f_002", "f_003"):
+        (frame_dir / f"{frame_id}_gen.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        (video_dir / f"{frame_id}.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42")
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Configurable Walkthrough",
+                "frames": [
+                    {
+                        "frameId": "f_001",
+                        "sequenceIndex": 1,
+                        "generatedImagePath": "frames/composed/f_001_gen.png",
+                        "videoPath": "video/clips/f_001.mp4",
+                    },
+                    {
+                        "frameId": "f_002",
+                        "sequenceIndex": 2,
+                        "generatedImagePath": "frames/composed/f_002_gen.png",
+                        "videoPath": "video/clips/f_002.mp4",
+                    },
+                    {
+                        "frameId": "f_003",
+                        "sequenceIndex": 3,
+                        "generatedImagePath": "frames/composed/f_003_gen.png",
+                        "videoPath": "video/clips/f_003.mp4",
+                    },
+                ],
+                "cast": [
+                    {"castId": "cast_ava", "name": "Ava"},
+                    {"castId": "cast_ben", "name": "Ben"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "owner_user_id": owner_id,
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "Configurable Walkthrough",
+                "metadata": {
+                    "walkthrough_config": {
+                        "timelineFrameIds": ["f_002", "f_003"],
+                        "clipFrameIds": ["f_003"],
+                        "referenceCastIds": ["cast_ben", "cast_ava"],
+                    }
+                },
+            }
+        ],
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert [frame["id"] for frame in payload["timeline"]] == ["f_002", "f_003"]
+    assert [frame["sequence"] for frame in payload["timeline"]] == [1, 2]
+    assert [frame["id"] for frame in payload["walkthrough"]["clips"]] == ["f_003"]
+    assert payload["walkthrough"]["referenceCastIds"] == ["cast_ben", "cast_ava"]
+    assert [entity["id"] for entity in payload["walkthrough"]["referenceCast"]] == ["cast_ben", "cast_ava"]

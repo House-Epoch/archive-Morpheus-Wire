@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from core.morpheuswire_contracts import normalize_creative_freedom_tier
 from persistence.runtime import schedule_graph_persistence, sync_graph_snapshot_to_local
 from web.workspace_state import (
     invalidate_workspace_snapshot_cache,
@@ -187,7 +188,9 @@ def _load_or_initialize_graph(store: Any, project_dir: Path) -> Any:
         project_dir.name,
         title=str(project_name or project_dir.name),
         pipeline=str(onboarding.get("pipeline") or "story_upload"),
-        creative_freedom=str(onboarding.get("creativeFreedom") or onboarding.get("creativeFreedomLevel") or "balanced"),
+        creative_freedom=normalize_creative_freedom_tier(
+            onboarding.get("creativeFreedom") or onboarding.get("creativeFreedomLevel")
+        ),
         extra_details=str(onboarding.get("extraDetails") or ""),
         source_files=[
             str(item)

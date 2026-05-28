@@ -32,6 +32,7 @@ def _client_for(calls: list[tuple[str, str, dict[str, Any]]]) -> TestClient:
                 fresh_generation=handler("fresh_generation"),
                 generate_image_xai=handler("generate_image_xai"),
                 generate_video=handler("generate_video"),
+                generate_video_transition=handler("generate_video_transition"),
                 extend_video=handler("extend_video"),
                 generate_location_grid=handler("generate_location_grid"),
                 batch_generate_image=handler("batch_generate_image"),
@@ -60,6 +61,16 @@ def test_internal_generation_router_mounts_all_bridge_routes() -> None:
         ("/internal/fresh-generation", {"prompt": "p", "output_path": "assets/hero.png"}, "fresh_generation"),
         ("/internal/generate-image-xai", {"prompt": "p", "output_path": "frames/f_001.png"}, "generate_image_xai"),
         ("/internal/generate-video", {"prompt": "p", "output_path": "video/f_001.mp4"}, "generate_video"),
+        (
+            "/internal/generate-video-transition",
+            {
+                "prompt": "p",
+                "previous_video_path": "video/f_001_tail.mp4",
+                "next_video_path": "video/f_002_head.mp4",
+                "output_path": "video/transitions/f_001__f_002.mp4",
+            },
+            "generate_video_transition",
+        ),
         ("/internal/extend-video", {"video_path": "video/f_001.mp4", "output_path": "video/f_001_ext.mp4"}, "extend_video"),
         (
             "/internal/generate-location-grid",

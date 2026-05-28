@@ -3,7 +3,7 @@ Graph Materializer — Export graph to flat files
 =================================================
 
 Exports the NarrativeGraph into the flat file format that existing
-ScreenWire skills and downstream agents expect:
+MorpheusWire skills and downstream agents expect:
   - cast/{cast_id}.json
   - locations/{location_id}.json
   - props/{prop_id}.json

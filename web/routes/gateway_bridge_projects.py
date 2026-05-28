@@ -151,6 +151,56 @@ def summary_from_row(
     }
 
 
+def _nullable_text(value: Any) -> str | None:
+    text = str(value or "").strip()
+    return text or None
+
+
+def _int_value(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _summary_checkpoint_patch(row: dict[str, Any], summary: dict[str, Any]) -> dict[str, Any]:
+    """Return only checkpoint/listing fields that changed.
+
+    Project list polling is read-path behavior. The previous implementation
+    patched every visible row on every poll, and DB updated_at triggers made all
+    projects look recently touched even when only the dashboard refreshed.
+    """
+    existing_manifest = row.get("manifest_summary") if isinstance(row.get("manifest_summary"), dict) else {}
+    next_manifest = {
+        **existing_manifest,
+        "description": str(summary.get("description") or ""),
+    }
+    if summary.get("coverSummary") is not None:
+        next_manifest["coverSummary"] = summary["coverSummary"]
+
+    patch: dict[str, Any] = {}
+    next_description = str(summary.get("description") or "")
+    if str(row.get("description") or "") != next_description:
+        patch["description"] = next_description
+
+    next_status = str(summary.get("status") or "onboarding")
+    if str(row.get("status") or "") != next_status:
+        patch["status"] = next_status
+
+    next_progress = _int_value(summary.get("progress"))
+    if _int_value(row.get("progress")) != next_progress:
+        patch["progress"] = next_progress
+
+    next_gate = _nullable_text(summary.get("currentGate"))
+    if _nullable_text(row.get("current_gate")) != next_gate:
+        patch["current_gate"] = next_gate
+
+    if existing_manifest != next_manifest:
+        patch["manifest_summary"] = next_manifest
+
+    return patch
+
+
 async def bridge_create_project(
     payload: BridgeCreateProjectRequest,
     request: Request,
@@ -192,9 +242,9 @@ async def bridge_create_project(
         cwd=str(deps.app_dir),
         env={
             **os.environ,
-            "SCREENWIRE_APP_ROOT": str(deps.app_dir),
-            "SCREENWIRE_PROJECTS_ROOT": str(owner_root),
-            "SCREENWIRE_TEMPLATE_ROOT": str(deps.template_root),
+            "MORPHEUSWIRE_APP_ROOT": str(deps.app_dir),
+            "MORPHEUSWIRE_PROJECTS_ROOT": str(owner_root),
+            "MORPHEUSWIRE_TEMPLATE_ROOT": str(deps.template_root),
             "PYTHONPATH": os.pathsep.join(
                 value for value in [str(deps.app_dir), os.environ.get("PYTHONPATH", "")] if value
             ),
@@ -358,19 +408,22 @@ async def bridge_list_projects(
             summary = summary_from_row(row, deps=deps)
         summaries.append(summary)
         if project_dir.exists() and project_dir.is_dir():
+            checkpoint_patch = _summary_checkpoint_patch(row, summary)
+            if not checkpoint_patch:
+                continue
             try:
+                touch_kwargs: dict[str, Any] = {
+                    "description": checkpoint_patch.get("description"),
+                    "status": checkpoint_patch.get("status"),
+                    "progress": checkpoint_patch.get("progress"),
+                    "manifest_summary": checkpoint_patch.get("manifest_summary"),
+                }
+                if "current_gate" in checkpoint_patch:
+                    touch_kwargs["current_gate"] = checkpoint_patch["current_gate"]
                 await deps.touch_user_project_row(
                     owner_user_id,
                     project_id,
-                    description=str(summary.get("description") or ""),
-                    status=str(summary.get("status") or "onboarding"),
-                    progress=int(summary.get("progress") or 0),
-                    current_gate=summary.get("currentGate"),
-                    manifest_summary={
-                        **((row.get("manifest_summary") or {}) if isinstance(row.get("manifest_summary"), dict) else {}),
-                        "description": str(summary.get("description") or ""),
-                        "coverSummary": summary.get("coverSummary"),
-                    },
+                    **touch_kwargs,
                 )
             except Exception as exc:
                 deps.gateway_log(
@@ -554,7 +607,7 @@ async def cancel_and_drain_project_jobs(
     try:
         queued_rows = await deps.supabase_rest_write(
             "PATCH",
-            "screenwire_pipeline_jobs",
+            "morpheuswire_pipeline_jobs",
             params={
                 "project_id": f"eq.{project_id}",
                 "status": "eq.queued",
@@ -577,7 +630,7 @@ async def cancel_and_drain_project_jobs(
     try:
         running_rows = await deps.supabase_rest_write(
             "PATCH",
-            "screenwire_pipeline_jobs",
+            "morpheuswire_pipeline_jobs",
             params={
                 "project_id": f"eq.{project_id}",
                 "status": "eq.running",
@@ -607,7 +660,7 @@ async def cancel_and_drain_project_jobs(
     while time.monotonic() - start < timeout_seconds:
         try:
             running = await deps.supabase_rest_select(
-                "screenwire_pipeline_jobs",
+                "morpheuswire_pipeline_jobs",
                 params={
                     "project_id": f"eq.{project_id}",
                     "status": "eq.running",
@@ -728,14 +781,14 @@ async def cascade_delete_project_state(
                 result["storage_objects_cleared"][bucket] += deleted
 
     tables_to_clear = [
-        ("screenwire_pipeline_events", "project_id"),
-        ("screenwire_pipeline_jobs", "project_id"),
-        ("screenwire_project_graph_ops", "project_id"),
-        ("screenwire_project_graph_snapshots", "project_id"),
-        ("screenwire_project_exports", "project_id"),
-        ("screenwire_project_memberships", "project_id"),
-        ("screenwire_project_assets", "project_id"),
-        ("screenwire_projects", "id"),
+        ("morpheuswire_pipeline_events", "project_id"),
+        ("morpheuswire_pipeline_jobs", "project_id"),
+        ("morpheuswire_project_graph_ops", "project_id"),
+        ("morpheuswire_project_graph_snapshots", "project_id"),
+        ("morpheuswire_project_exports", "project_id"),
+        ("morpheuswire_project_memberships", "project_id"),
+        ("morpheuswire_project_assets", "project_id"),
+        ("morpheuswire_projects", "id"),
     ]
     for table, key_col in tables_to_clear:
         try:
@@ -815,14 +868,14 @@ async def bridge_cleanup_orphan_projects(
 
     orphan_ids: set[str] = set()
     for table, key_col in [
-        ("screenwire_projects", "id"),
-        ("screenwire_project_assets", "project_id"),
-        ("screenwire_project_graph_snapshots", "project_id"),
-        ("screenwire_project_graph_ops", "project_id"),
-        ("screenwire_pipeline_jobs", "project_id"),
-        ("screenwire_pipeline_events", "project_id"),
-        ("screenwire_project_exports", "project_id"),
-        ("screenwire_project_memberships", "project_id"),
+        ("morpheuswire_projects", "id"),
+        ("morpheuswire_project_assets", "project_id"),
+        ("morpheuswire_project_graph_snapshots", "project_id"),
+        ("morpheuswire_project_graph_ops", "project_id"),
+        ("morpheuswire_pipeline_jobs", "project_id"),
+        ("morpheuswire_pipeline_events", "project_id"),
+        ("morpheuswire_project_exports", "project_id"),
+        ("morpheuswire_project_memberships", "project_id"),
     ]:
         try:
             rows = await deps.supabase_rest_select(

@@ -19,7 +19,7 @@ from media.paths import (
 
 _WORKSPACE_SNAPSHOT_TTL_SECONDS = max(
     0.5,
-    float(os.environ.get("SCREENWIRE_WORKSPACE_SNAPSHOT_TTL_SECONDS", "5") or 5.0),
+    float(os.environ.get("MORPHEUSWIRE_WORKSPACE_SNAPSHOT_TTL_SECONDS", "5") or 5.0),
 )
 _WORKSPACE_SNAPSHOT_CACHE_MAX_SIZE = 200
 _WORKSPACE_SNAPSHOT_CACHE: dict[str, tuple[float, tuple[tuple[str, int, int, int], ...], dict[str, Any]]] = {}

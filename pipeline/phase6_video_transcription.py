@@ -32,6 +32,15 @@ def _env(context: VideoTranscriptionContext, name: str, default: str = "") -> st
     return str(value)
 
 
+def _env_any(context: VideoTranscriptionContext, name: str, legacy_name: str, default: str = "") -> str:
+    value = context.env_get(name)
+    if value is None:
+        value = context.env_get(legacy_name)
+    if value is None:
+        return default
+    return str(value)
+
+
 def _http_client(context: VideoTranscriptionContext, *, timeout: int) -> Any:
     if context.http_client_factory is not None:
         return context.http_client_factory(timeout=timeout)
@@ -117,14 +126,31 @@ def transcribe_audio_with_replicate(
     try:
         pred_input["batch_size"] = max(
             1,
-            int(_env(context, "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_BATCH_SIZE", "24") or "24"),
+            int(
+                _env_any(
+                    context,
+                    "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_BATCH_SIZE",
+                    "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_BATCH_SIZE",
+                    "24",
+                )
+                or "24"
+            ),
         )
     except (TypeError, ValueError):
         pred_input["batch_size"] = 24
-    language = _env(context, "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_LANGUAGE").strip()
+    language = _env_any(
+        context,
+        "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_LANGUAGE",
+        "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_LANGUAGE",
+    ).strip()
     if language:
         pred_input["language"] = language
-    timestamp = _env(context, "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_TIMESTAMP", "chunk").strip()
+    timestamp = _env_any(
+        context,
+        "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_TIMESTAMP",
+        "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_TIMESTAMP",
+        "chunk",
+    ).strip()
     if timestamp:
         pred_input["timestamp"] = timestamp
 

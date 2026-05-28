@@ -64,6 +64,22 @@ def _frame_sequence(graph: NarrativeGraph) -> list[tuple[str, FrameNode]]:
     return [(frame_id, graph.frames[frame_id]) for frame_id in ordered_ids]
 
 
+def _frame_span_index(graph: NarrativeGraph) -> dict[str, int]:
+    """Map every frame to its global position for span checks.
+
+    Ordered by ``FrameNode.sequence_index`` (the canonical global ordering,
+    enforced monotonic with ``frame_order``) so span coverage stays correct
+    even when ``graph.frame_order`` is incomplete. Built once per
+    ``frame_dialogue_records`` call and reused for O(1) membership tests on the
+    per-frame prompt-assembly hot path.
+    """
+    ordered = sorted(
+        graph.frames,
+        key=lambda fid: getattr(graph.frames[fid], "sequence_index", 0) or 0,
+    )
+    return {fid: idx for idx, fid in enumerate(ordered)}
+
+
 def _legacy_dialogue_sequence(graph: NarrativeGraph) -> Iterable[tuple[str, Any]]:
     seen: set[str] = set()
     for dialogue_id in graph.dialogue_order:
@@ -216,6 +232,31 @@ def iter_frame_dialogue_records(
         yield legacy_dialogue_record(dialogue_id, dialogue)
 
 
+def _frame_in_span(
+    frame_index: dict[str, int],
+    frame_id: str,
+    start_frame: str,
+    end_frame: str,
+) -> bool:
+    """True if ``frame_id`` falls within the inclusive [start, end] frame span.
+
+    ``frame_index`` is a precomputed ``frame_id -> position`` map built from the
+    complete frame ordering (see ``_ordered_frame_ids``). Using a shared map
+    keeps the check O(1) on the per-frame prompt-assembly hot path and avoids
+    silently dropping coverage when ``graph.frame_order`` is incomplete.
+    """
+    if not start_frame or not end_frame:
+        return False
+    if frame_id in (start_frame, end_frame):
+        return True
+    fi = frame_index.get(frame_id)
+    si = frame_index.get(start_frame)
+    ei = frame_index.get(end_frame)
+    if fi is None or si is None or ei is None:
+        return False
+    return si <= fi <= ei
+
+
 def frame_dialogue_records(
     graph: NarrativeGraph,
     frame_id: str,
@@ -224,6 +265,7 @@ def frame_dialogue_records(
 ) -> list[dict[str, Any]]:
     frame = graph.frames.get(frame_id)
     linked_dialogue_ids = set(frame_dialogue_ids(frame)) if frame is not None else set()
+    frame_index = _frame_span_index(graph)
     return [
         record
         for record in iter_frame_dialogue_records(
@@ -234,6 +276,12 @@ def frame_dialogue_records(
         or record.get("frame_id") == frame_id
         or record.get("primary_visual_frame") == frame_id
         or frame_id in set(record.get("reaction_frame_ids") or [])
+        or _frame_in_span(
+            frame_index,
+            frame_id,
+            str(record.get("start_frame") or ""),
+            str(record.get("end_frame") or ""),
+        )
     ]
 
 
@@ -243,3 +291,84 @@ def dialogue_records_by_id(graph: NarrativeGraph) -> dict[str, dict[str, Any]]:
         for record in iter_frame_dialogue_records(graph)
         if record.get("dialogue_id")
     }
+
+
+def _norm_name(value: Any) -> str:
+    return _compact(str(value or "")).casefold()
+
+
+def backfill_frame_dialogue_cast_ids(graph: NarrativeGraph) -> int:
+    """Resolve a dialogue turn's `cast_id` from its `speaker_tag`.
+
+    `speaker_tag` (a display name) and `cast_id` (an id) both default to "", and
+    writers often author only the name. Downstream consumers disagree on the
+    result: coverage keys the speaker on `cast_id` (so an empty id makes the
+    speaker count as not-visible and every cast a listener), while the prompt
+    prose prints the name. Filling `cast_id` from an unambiguous case-insensitive
+    name match (or a `speaker_tag` that is already a cast id) keeps both readers
+    in agreement. Ambiguous or unmatched names are left untouched.
+    """
+    cast = getattr(graph, "cast", {}) or {}
+    by_name: dict[str, str] = {}
+    ambiguous: set[str] = set()
+    for cast_id, node in cast.items():
+        name = _norm_name(getattr(node, "name", "") or "")
+        if not name:
+            continue
+        if name in by_name and by_name[name] != cast_id:
+            ambiguous.add(name)
+        else:
+            by_name[name] = cast_id
+    for name in ambiguous:
+        by_name.pop(name, None)
+
+    changed = 0
+    for frame in (getattr(graph, "frames", {}) or {}).values():
+        for turn in getattr(frame, "dialogue", []) or []:
+            if _compact(_value(turn, "cast_id", "")):
+                continue
+            tag = _compact(_value(turn, "speaker_tag", ""))
+            if not tag:
+                continue
+            resolved = tag if tag in cast else by_name.get(_norm_name(tag), "")
+            if resolved and hasattr(turn, "cast_id"):
+                turn.cast_id = resolved
+                changed += 1
+    return changed
+
+
+def propagate_dialogue_environment_continuity(graph: NarrativeGraph) -> int:
+    """Forward-fill dialogue-environment medium/intensity across a scene.
+
+    `FrameDialogueEnvironment.medium`/`intensity` default to None and are only
+    authored on the frame where the medium (phone, radio, intercom) begins.
+    Later same-scene frames that carry dialogue but omit the medium otherwise
+    revert to a neutral delivery — the same omission->default reversion the cast
+    and prop state passes correct. Scope is per-scene, matching those passes.
+    """
+    changed = 0
+    last_medium = ""
+    last_intensity = ""
+    current_scene: object = object()  # sentinel: differs from any real scene_id
+    for _frame_id, frame in _frame_sequence(graph):
+        scene_id = str(getattr(frame, "scene_id", "") or "")
+        if scene_id != current_scene:
+            current_scene = scene_id
+            last_medium = ""
+            last_intensity = ""
+        env = getattr(frame, "dialogue_environment", None)
+        if env is None or not (getattr(frame, "dialogue", []) or []):
+            continue
+        medium = _compact(getattr(env, "medium", "") or "")
+        if medium:
+            last_medium = medium
+        elif last_medium:
+            env.medium = last_medium
+            changed += 1
+        intensity = _compact(getattr(env, "intensity", "") or "")
+        if intensity:
+            last_intensity = intensity
+        elif last_intensity:
+            env.intensity = last_intensity
+            changed += 1
+    return changed

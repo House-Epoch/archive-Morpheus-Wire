@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, NoReturn
 
+from pipeline import phase6_transitions
+
 
 @dataclass(frozen=True)
 class Phase6VideoFinalizeContext:
@@ -76,6 +78,7 @@ def finalize_phase6_video_generation(
         project_dir=project_dir,
         clips_dir=clips_dir,
         frame_ids=frame_ids,
+        video_updates=video_updates,
         stats=stats,
         dry_run=dry_run,
         context=context,
@@ -92,19 +95,52 @@ def enforce_phase6_video_clip_gate(
     stats: dict[str, int],
     dry_run: bool,
     context: Phase6VideoFinalizeContext,
+    video_updates: dict[str, str] | None = None,
 ) -> None:
     if dry_run:
         return
     try:
+        video_updates = video_updates or {}
         expected_clip_count = len(frame_ids)
-        produced_clip_count = len(list(clips_dir.rglob("*.mp4")))
-        if expected_clip_count > 0 and produced_clip_count == 0:
+
+        def _clip_exists_for_frame(frame_id: str) -> bool:
+            rel_or_abs = str(video_updates.get(frame_id) or "").strip()
+            candidates: list[Path] = []
+            if rel_or_abs:
+                path = Path(rel_or_abs)
+                candidates.append(path if path.is_absolute() else project_dir / path)
+            candidates.extend(
+                [
+                    clips_dir / f"{frame_id}.mp4",
+                    clips_dir / f"{frame_id}.mov",
+                    clips_dir / f"{frame_id}.webm",
+                ]
+            )
+            return any(path.exists() and path.is_file() for path in candidates)
+
+        missing_clip_frame_ids = [frame_id for frame_id in frame_ids if not _clip_exists_for_frame(frame_id)]
+        produced_clip_count = expected_clip_count - len(missing_clip_frame_ids)
+        missing_transition_pair_ids = (
+            phase6_transitions.missing_untracked_transition_pair_ids(project_dir, frame_ids)
+            if expected_clip_count > 1
+            else []
+        )
+        if missing_clip_frame_ids or missing_transition_pair_ids:
+            reason = (
+                "video_clips_incomplete"
+                if missing_clip_frame_ids
+                else "video_transitions_unattempted"
+            )
             blocked_details = {
                 "expected_clips": expected_clip_count,
                 "produced_clips": produced_clip_count,
+                "missing_clip_frame_ids": missing_clip_frame_ids[:20],
+                "expected_transition_pairs": max(0, expected_clip_count - 1),
+                "missing_transition_pair_ids": missing_transition_pair_ids[:20],
                 "gen_failed": int(stats.get("gen_failed", 0) or 0),
                 "refine_failed": int(stats.get("refine_failed", 0) or 0),
                 "extension_failed": int(stats.get("extension_failed", 0) or 0),
+                "transition_skipped_failed": int(stats.get("transition_skipped_failed", 0) or 0),
             }
             context.emit_event(
                 project_dir,
@@ -113,22 +149,30 @@ def enforce_phase6_video_clip_gate(
                 run_id=context.pipeline_run_id,
                 phase="phase_6",
                 details={
-                    "reason": "video_clips_incomplete",
+                    "reason": reason,
                     **blocked_details,
                 },
             )
             context.block_phase(
                 6,
-                "video_clips_incomplete",
+                reason,
                 blocked_details,
                 dry_run,
             )
-            context.log_warn(
-                f"Phase 6 checkpointed as blocked: "
-                f"{produced_clip_count}/{expected_clip_count} clips generated. "
-                "Operator must heal video generation and retry; "
-                "pipeline will NOT auto-advance to Phase 7."
-            )
+            if missing_clip_frame_ids:
+                context.log_warn(
+                    f"Phase 6 checkpointed as blocked: "
+                    f"{produced_clip_count}/{expected_clip_count} clips generated. "
+                    "Operator must heal video generation and retry; "
+                    "pipeline will NOT auto-advance to Phase 7."
+                )
+            else:
+                context.log_warn(
+                    f"Phase 6 checkpointed as blocked: "
+                    f"{len(missing_transition_pair_ids)} transition pair(s) were never attempted. "
+                    "Operator must heal transition generation and retry; "
+                    "pipeline will NOT auto-advance to Phase 7."
+                )
             context.exit_pipeline(43)
     except SystemExit:
         raise

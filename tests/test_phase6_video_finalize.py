@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
 import pytest
@@ -60,6 +61,22 @@ def test_finalize_applies_graph_updates_reports_and_advances(tmp_path, monkeypat
     clips_dir.mkdir(parents=True)
     clip_path = clips_dir / "f_001.mp4"
     clip_path.write_bytes(b"video")
+    transition_dir = tmp_path / "video" / "transitions"
+    transition_dir.mkdir(parents=True)
+    (transition_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "transitions": [
+                    {
+                        "pairId": "f_001__f_002",
+                        "status": "skipped_failed",
+                        "attemptCount": 3,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
     graph = FakeGraph()
     marked: list[dict] = []
     saved: list[tuple] = []
@@ -136,9 +153,13 @@ def test_enforce_clip_gate_blocks_when_no_expected_clips_land(tmp_path) -> None:
         "reason": "video_clips_incomplete",
         "expected_clips": 2,
         "produced_clips": 0,
+        "missing_clip_frame_ids": ["f_001", "f_002"],
+        "expected_transition_pairs": 1,
+        "missing_transition_pair_ids": ["f_001__f_002"],
         "gen_failed": 2,
         "refine_failed": 1,
         "extension_failed": 3,
+        "transition_skipped_failed": 0,
     }
     assert blocks == [
         (
@@ -147,9 +168,13 @@ def test_enforce_clip_gate_blocks_when_no_expected_clips_land(tmp_path) -> None:
             {
                 "expected_clips": 2,
                 "produced_clips": 0,
+                "missing_clip_frame_ids": ["f_001", "f_002"],
+                "expected_transition_pairs": 1,
+                "missing_transition_pair_ids": ["f_001__f_002"],
                 "gen_failed": 2,
                 "refine_failed": 1,
                 "extension_failed": 3,
+                "transition_skipped_failed": 0,
             },
             False,
         )
@@ -157,6 +182,39 @@ def test_enforce_clip_gate_blocks_when_no_expected_clips_land(tmp_path) -> None:
     assert warnings == [
         "Phase 6 checkpointed as blocked: 0/2 clips generated. "
         "Operator must heal video generation and retry; pipeline will NOT auto-advance to Phase 7."
+    ]
+
+
+def test_enforce_clip_gate_blocks_when_transition_pair_was_never_attempted(tmp_path) -> None:
+    clips_dir = tmp_path / "video" / "clips"
+    clips_dir.mkdir(parents=True)
+    (clips_dir / "f_001.mp4").write_bytes(b"video")
+    (clips_dir / "f_002.mp4").write_bytes(b"video")
+    events: list[dict] = []
+    blocks: list[tuple] = []
+    warnings: list[str] = []
+
+    with pytest.raises(SystemExit) as exc:
+        enforce_phase6_video_clip_gate(
+            project_dir=tmp_path,
+            clips_dir=clips_dir,
+            frame_ids=["f_001", "f_002"],
+            video_updates={},
+            stats=_stats(),
+            dry_run=False,
+            context=_context(
+                emit_event=lambda project_dir, **kwargs: events.append({"project_dir": project_dir, **kwargs}),
+                block_phase=lambda *args, **kwargs: blocks.append(args) or {},
+                log_warn=warnings.append,
+            ),
+        )
+
+    assert exc.value.code == 43
+    assert events[0]["details"]["reason"] == "video_transitions_unattempted"
+    assert blocks[0][1] == "video_transitions_unattempted"
+    assert warnings == [
+        "Phase 6 checkpointed as blocked: 1 transition pair(s) were never attempted. "
+        "Operator must heal transition generation and retry; pipeline will NOT auto-advance to Phase 7."
     ]
 
 

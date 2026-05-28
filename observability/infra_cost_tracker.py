@@ -5,13 +5,13 @@ background drain task, self-healing on missing tables, fire-and-forget sync
 adapters.
 
 Each runtime sidecar session (``server.py`` process spawned by the gateway)
-and pipeline worker run records one row into ``screenwire_infra_costs``.
+and pipeline worker run records one row into ``morpheuswire_infra_costs``.
 The row opens when the process starts and closes when it exits, with the
 duration and resource dimensions filled in so the DB trigger can compute
-costs from the ``screenwire_infra_pricing`` rate card.
+costs from the ``morpheuswire_infra_pricing`` rate card.
 
 The daily rollup trigger on the table maintains
-``screenwire_infra_cost_daily`` for the Team Console dashboard.
+``morpheuswire_infra_cost_daily`` for the Admin Console dashboard.
 
 Table shape lives in
 ``supabase/migrations/20260430000000_infra_cost_tracking.sql``.
@@ -33,8 +33,8 @@ from persistence import SupabaseClient, get_persistence_client
 
 logger = logging.getLogger("infra_cost_tracker")
 
-INFRA_COSTS_TABLE = "screenwire_infra_costs"
-INFRA_PRICING_TABLE = "screenwire_infra_pricing"
+INFRA_COSTS_TABLE = "morpheuswire_infra_costs"
+INFRA_PRICING_TABLE = "morpheuswire_infra_pricing"
 
 _INFRA_DISABLED_UNTIL: float = 0.0
 _INFRA_COOLDOWN_SECONDS = 300
@@ -189,7 +189,7 @@ class InfraCostTracker:
             return cached
         try:
             rows = await self._persistence.select_rows(
-                "screenwire_projects",
+                "morpheuswire_projects",
                 filters={"id": f"eq.{project_id}", "select": "team_id"},
                 columns="team_id",
             )

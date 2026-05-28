@@ -10,7 +10,7 @@ import httpx
 
 from core.logging import configure_logging, log_event, log_exception
 
-LOGGER = configure_logging("screenwire-runtime")
+LOGGER = configure_logging("morpheuswire-runtime")
 
 
 @dataclass(slots=True)

@@ -57,7 +57,7 @@ async def bridge_media_signed_url(
     }
 
     # DB-first branch: cast / locations / props / frames / covers / clips / exports
-    # are stored in screenwire_project_assets + project-assets bucket, not user-media.
+    # are stored in morpheuswire_project_assets + project-assets bucket, not user-media.
     # 'misc' has no indexed project-asset kind and falls through to user-media.
     indexed_asset_kind = indexed_asset_kind_for_media_kind(kind_norm)
     indexed_candidates = relative_media_path_candidates(kind_norm, safe_filename)
@@ -97,25 +97,44 @@ async def bridge_media_signed_url(
                         "ttlSeconds": ttl_seconds,
                     }
                 except Exception as exc:
+                    cid = deps.current_correlation_id()
                     deps.gateway_log(
-                        logging.WARNING,
+                        logging.ERROR,
                         "media_signed_url_db_sign_failed",
                         project_id=project_id,
                         kind=kind_norm,
                         filename=safe_filename,
                         logical_path=row.get("logical_path"),
                         error=str(exc)[:500],
+                        correlation_id=cid,
                     )
-                    # fall through to 404 — these kinds don't live in user-media
+                    raise HTTPException(
+                        status_code=502,
+                        detail="Media sign failed.",
+                        headers={"x-correlation-id": cid},
+                    )
+            # A DB miss for generated project media is usually an indexing race:
+            # the UI can ask for a cover/frame as soon as phase progress moves,
+            # while the worker is still uploading or upserting the asset row.
+            # Return a pending payload so the client can keep its local fallback
+            # without recording a false warning/error in pipeline_events.
             deps.gateway_log(
-                logging.WARNING,
-                "media_signed_url_db_not_found",
+                logging.INFO,
+                "media_signed_url_db_pending",
                 project_id=project_id,
                 kind=kind_norm,
                 filename=safe_filename,
                 candidates=indexed_candidates,
             )
-            raise HTTPException(status_code=404, detail="Media asset not found.")
+            return {
+                "url": None,
+                "signedUrl": None,
+                "object_key": None,
+                "objectKey": None,
+                "bucket": None,
+                "ttlSeconds": ttl_seconds,
+                "pending": True,
+            }
 
     object_key = deps.media_mirror.object_path(owner_user_id, project_id, kind_norm, safe_filename)
     local_path = deps.media_mirror.local_media_path(project_dir, kind_norm, safe_filename)

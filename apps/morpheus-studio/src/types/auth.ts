@@ -50,6 +50,7 @@ export interface AuthViewerState {
   canReviewRequests: boolean;
   canGrantTrialAccess: boolean;
   canWhitelistMemberTiers: boolean;
+  canUseFullPipelineObservability: boolean;
   canSeeAdminPanel: boolean;
   canEditPermissions: boolean;
 }

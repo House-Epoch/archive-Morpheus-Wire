@@ -71,10 +71,10 @@ def test_tail_text_and_replicate_trace_fields() -> None:
 
     fields = replicate_trace_fields(
         {
-            "X-ScreenWire-Run-Id": " run-1 ",
-            "X-ScreenWire-Phase": "5",
-            "X-ScreenWire-Frame-Id": " f1 ",
-            "X-ScreenWire-Asset-Id": " asset1 ",
+            "X-MorpheusWire-Run-Id": " run-1 ",
+            "X-MorpheusWire-Phase": "5",
+            "X-MorpheusWire-Frame-Id": " f1 ",
+            "X-MorpheusWire-Asset-Id": " asset1 ",
         },
         existing=True,
     )

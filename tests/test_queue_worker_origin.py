@@ -6,8 +6,8 @@ import web.sidecar_app as server
 
 
 def test_untagged_queue_rows_match_deploy_hermetic_worker(monkeypatch) -> None:
-    monkeypatch.delenv("SCREENWIRE_WORKER_ORIGIN", raising=False)
-    monkeypatch.delenv("SCREENWIRE_LOCAL_DEV", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
 
     assert server._resolve_worker_origin() == "deploy-hermetic-v2"
     assert server._queue_job_matches_current_worker_origin({"payload": {}})
@@ -19,7 +19,7 @@ def test_untagged_queue_rows_match_deploy_hermetic_worker(monkeypatch) -> None:
 
 
 def test_local_dev_queue_origin_stays_isolated(monkeypatch) -> None:
-    monkeypatch.setenv("SCREENWIRE_WORKER_ORIGIN", "local-dev")
+    monkeypatch.setenv("MORPHEUSWIRE_WORKER_ORIGIN", "local-dev")
 
     assert server._queue_job_matches_current_worker_origin({"payload": {"worker_origin": "local-dev"}})
     assert server._queue_job_matches_current_worker_origin({"payload": {"workerOrigin": "local-dev"}})
@@ -28,8 +28,8 @@ def test_local_dev_queue_origin_stays_isolated(monkeypatch) -> None:
 
 
 def test_project_worker_payload_filters_foreign_origin_rows(monkeypatch) -> None:
-    monkeypatch.delenv("SCREENWIRE_WORKER_ORIGIN", raising=False)
-    monkeypatch.delenv("SCREENWIRE_LOCAL_DEV", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
     monkeypatch.setattr(server, "_local_project_workers_payload", lambda: [])
 
     class FakePersistence:
@@ -60,7 +60,7 @@ def test_project_worker_payload_filters_foreign_origin_rows(monkeypatch) -> None
             ]
 
         async def select_rows(self, table, *, filters, columns="*"):
-            assert table in {server.SCREENWIRE_PIPELINE_JOBS_TABLE, server.WORKER_HEALTH_TABLE}
+            assert table in {server.MORPHEUSWIRE_PIPELINE_JOBS_TABLE, server.WORKER_HEALTH_TABLE}
             if table == server.WORKER_HEALTH_TABLE:
                 return []
             if filters.get("status") == "eq.running":
@@ -128,9 +128,9 @@ def test_queued_worker_payload_uses_slot_available_copy() -> None:
 
 
 def test_project_worker_payload_marks_claimable_queued_rows(monkeypatch) -> None:
-    monkeypatch.delenv("SCREENWIRE_WORKER_ORIGIN", raising=False)
-    monkeypatch.delenv("SCREENWIRE_LOCAL_DEV", raising=False)
-    monkeypatch.setenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS", "4")
+    monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
+    monkeypatch.setenv("MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS", "4")
     monkeypatch.setattr(server, "_local_project_workers_payload", lambda: [])
 
     class FakePersistence:
@@ -149,7 +149,7 @@ def test_project_worker_payload_marks_claimable_queued_rows(monkeypatch) -> None
             ]
 
         async def select_rows(self, table, *, filters, columns="*"):
-            assert table in {server.SCREENWIRE_PIPELINE_JOBS_TABLE, server.WORKER_HEALTH_TABLE}
+            assert table in {server.MORPHEUSWIRE_PIPELINE_JOBS_TABLE, server.WORKER_HEALTH_TABLE}
             if table == server.WORKER_HEALTH_TABLE:
                 return []
             if filters.get("status") == "eq.running":

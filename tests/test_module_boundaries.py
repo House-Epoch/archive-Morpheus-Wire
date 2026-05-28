@@ -17,7 +17,7 @@ COMPOSITION_OR_LEGACY_ROOTS = {
     "web.gateway_app",
     "web.sidecar",
     "web.sidecar_app",
-    "web.team_console_api",
+    "web.admin_console_api",
     "web.workspace_api",
 }
 

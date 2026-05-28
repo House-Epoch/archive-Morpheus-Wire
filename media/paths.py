@@ -125,6 +125,10 @@ def prop_generated_dir() -> str:
     return "props/generated"
 
 
+def prop_variants_dir() -> str:
+    return "props/variants"
+
+
 def frame_composed_dir() -> str:
     return "frames/composed"
 
@@ -221,7 +225,7 @@ def prop_id_from_generated_path(path_value: str | Path) -> str:
     return Path(str(path_value or "")).stem
 
 
-# asset_kind values mirror `screenwire_project_assets.asset_kind`. Keep this
+# asset_kind values mirror `morpheuswire_project_assets.asset_kind`. Keep this
 # table aligned with `INDEXED_ASSET_KIND_BY_MEDIA_KIND` above and with the
 # graph collection names in `graph/schema.py`.
 _GRAPH_COLLECTION_BY_ASSET_KIND: dict[str, str] = {
@@ -241,7 +245,7 @@ def graph_collection_for_asset_kind(asset_kind: str) -> str | None:
 def entity_descriptor_from_relative_path(path_value: str | Path) -> tuple[str, str] | None:
     """Parse a project-relative media path into (asset_kind, entity_id).
 
-    Returns the canonical `screenwire_project_assets.asset_kind` and the
+    Returns the canonical `morpheuswire_project_assets.asset_kind` and the
     graph-node id (with `_ref` / `_gen` decorations stripped). Returns
     None for paths that do not map to a graph-bearing asset — source
     files, creative_output drafts, exports, scaffold metadata, etc.
@@ -448,7 +452,7 @@ def relative_media_path_candidates(kind: str, filename: str) -> list[str]:
     elif kind_norm == "locations":
         candidates = [f"locations/primary/{safe}"]
     elif kind_norm == "props":
-        candidates = [f"props/generated/{safe}"]
+        candidates = [f"props/generated/{safe}", f"props/variants/{safe}"]
     elif kind_norm == "frames":
         candidates = [f"frames/composed/{safe}"]
         if not stem.endswith("_gen"):

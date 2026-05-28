@@ -36,6 +36,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from core.morpheuswire_contracts import (
+    creative_freedom_contract,
+    normalize_creative_freedom_tier,
+)
 from pipeline.graph.narrative_graph import NarrativeGraph
 from pipeline.graph.schema import BeatNode, CastNode, FrameNode, LocationNode, PropNode, SubLocationNode, WorldContext
 from pipeline.graph.schema_support import (
@@ -45,6 +49,7 @@ from pipeline.graph.schema_support import (
     cast_state_composite_id,
     landmark_composite_id,
     prop_state_composite_id,
+    resolve_cast_state_tag,
     sublocation_composite_id,
 )
 
@@ -103,9 +108,9 @@ def _resolve_active_state_for_cast(
     summary = ""
 
     if frame_cv is not None:
-        state_tag = (
-            (getattr(frame_cv, "active_state_tag", None) or "").strip()
-            or (getattr(frame_cv, "state", None) or "").strip()
+        state_tag = resolve_cast_state_tag(
+            getattr(frame_cv, "active_state_tag", None) or "",
+            getattr(frame_cv, "state", None) or "",
         )
         explicit_age = (getattr(frame_cv, "active_age", None) or "").strip()
         if explicit_age:
@@ -263,6 +268,35 @@ def build_scene_context_pack(
 # ─── Frame Context Pack (§4.5.5) ─────────────────────────────────────────────
 
 
+def _creative_freedom_policy(graph: NarrativeGraph) -> dict[str, Any]:
+    """Canonical creative-freedom policy carried to every context pack.
+
+    Mirrors the legacy "Creative Freedom (Extracted)" block so frame/video
+    agents always see the tier, permission, and (critically) the failure
+    modes that tell them how to avoid drift. Blanks fall back to the tier
+    contract so the policy is never empty.
+    """
+    project = graph.project
+    tier = normalize_creative_freedom_tier(getattr(project, "creative_freedom", ""))
+    contract = creative_freedom_contract(tier)
+    return {
+        "creative_freedom": tier,
+        "permission": (
+            str(getattr(project, "creative_freedom_permission", "") or "").strip()
+            or contract["permission"]
+        ),
+        "failure_modes": (
+            str(getattr(project, "creative_freedom_failure_modes", "") or "").strip()
+            or contract["failure_modes"]
+        ),
+        "dialogue_policy": (
+            str(getattr(project, "dialogue_policy", "") or "").strip()
+            or contract["dialogue_policy"]
+        ),
+        "can_create_dialogue": tier in {"creative", "unbounded"},
+    }
+
+
 def build_frame_context_pack(
     graph: NarrativeGraph,
     frame_id: str,
@@ -289,6 +323,7 @@ def build_frame_context_pack(
             "spatial_relations": [],
             "cast_to_cast_relations": [],
             "sensitivity_hints": None,
+            "creative_freedom_policy": _creative_freedom_policy(graph),
         }
 
     beat_id = (
@@ -443,6 +478,7 @@ def build_frame_context_pack(
             if frame.sensitivity_hints is not None
             else None
         ),
+        "creative_freedom_policy": _creative_freedom_policy(graph),
     }
 
 

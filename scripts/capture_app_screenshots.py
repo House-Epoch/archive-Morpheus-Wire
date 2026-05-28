@@ -18,7 +18,7 @@ USAGE
                                             [--out screenshots]
                                             [--width 1440] [--height 900]
                                             [--full-page]
-                                            [--include team_console:usage,...]
+                                            [--include admin_console:usage,...]
 
 ENV
 ---
@@ -76,18 +76,18 @@ ROUTES: list[tuple[str, str, bool, int]] = [
     ("17_studio_timeline",                "/projects/{project_id}/timeline",         True,  3000),
     ("18_studio_chat",                    "/projects/{project_id}/chat",             True,  2000),
 
-    # Team Console — operator surfaces
-    ("20_console_overview",               "/team-console#overview",                  True,  2000),
-    ("21_console_usage",                  "/team-console#usage",                     True,  2500),
-    ("22_console_operations",             "/team-console#reports",                   True,  2500),
-    ("23_console_health",                 "/team-console#health",                    True,  2000),
-    ("24_console_members",                "/team-console#members",                   True,  2000),
-    ("25_console_projects",               "/team-console#projects",                  True,  2500),
-    ("26_console_requests",               "/team-console#requests",                  True,  2000),
-    ("27_console_trials",                 "/team-console#trials",                    True,  2000),
-    ("28_console_permissions",            "/team-console#permissions",               True,  1500),
-    ("29_console_security",               "/team-console#security",                  True,  1500),
-    ("30_console_web_exposure",           "/team-console#web",                       True,  1500),
+    # Admin Console — operator surfaces
+    ("20_console_overview",               "/admin-console#overview",                  True,  2000),
+    ("21_console_usage",                  "/admin-console#usage",                     True,  2500),
+    ("22_console_operations",             "/admin-console#reports",                   True,  2500),
+    ("23_console_health",                 "/admin-console#health",                    True,  2000),
+    ("24_console_members",                "/admin-console#members",                   True,  2000),
+    ("25_console_projects",               "/admin-console#projects",                  True,  2500),
+    ("26_console_requests",               "/admin-console#requests",                  True,  2000),
+    ("27_console_trials",                 "/admin-console#trials",                    True,  2000),
+    ("28_console_permissions",            "/admin-console#permissions",               True,  1500),
+    ("29_console_security",               "/admin-console#security",                  True,  1500),
+    ("30_console_web_exposure",           "/admin-console#web",                       True,  1500),
 ]
 
 

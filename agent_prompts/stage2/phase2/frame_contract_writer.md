@@ -30,6 +30,15 @@ You receive:
 - the scene's `mood` + `pacing`
 - this frame's `cast_in_frame` + `prop_in_frame` (from Scene Stager)
 - this frame's `cam_direction` (from Scene Stager)
+- the **Camera-facing location view (LOCKED)** block when present. A
+  deterministic resolver selects the authored directional view
+  (`northfacing`/`southfacing`/`eastfacing`/`westfacing`/`exterior_view`)
+  that matches this frame's `cam_direction`, plus the location's pinned
+  landmarks. When this block is present, `background.visible_description`
+  MUST be composed from it — describe what is actually seen when the
+  camera faces that direction. Do not invent a different wall, vista, or
+  orientation. When the view text is blank, keep the background
+  continuous with adjacent camera angles in the same location.
 - this frame's Stage 1 blueprint description, shot tag, location
   override, blocking, and dialogue hint when present. These are the
   frame's authored intent; enrich them rather than replacing them.

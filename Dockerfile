@@ -20,10 +20,10 @@ FROM python:3.11-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    SCREENWIRE_WEB_DIST_DIR=/app/apps/morpheus-studio/dist \
-    SCREENWIRE_PROJECTS_ROOT=/data/projects \
-    SCREENWIRE_LOG_DIR=/data/logs \
-    SCREENWIRE_SERVICE_ROLE=web \
+    MORPHEUSWIRE_WEB_DIST_DIR=/app/apps/morpheus-studio/dist \
+    MORPHEUSWIRE_PROJECTS_ROOT=/data/projects \
+    MORPHEUSWIRE_LOG_DIR=/data/logs \
+    MORPHEUSWIRE_SERVICE_ROLE=web \
     PORT=8000
 
 WORKDIR /app

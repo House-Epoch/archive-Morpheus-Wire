@@ -5,13 +5,12 @@ import {
   ChevronDown, 
   Scissors, 
   Plus, 
-  Trash2, 
-  RefreshCw,
   Image,
   FileText,
   Play
 } from 'lucide-react';
 import { dialogueCaptionEntriesForFrame } from '../lib/dialogueDisplay';
+import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 
 export function TimelinePanel() {
   const { 
@@ -23,22 +22,33 @@ export function TimelinePanel() {
     setIsTimelineExpanded,
     mediaView,
     setMediaView,
-    regenerateFrame,
-    removeFrame,
-    expandFrame,
     updateFrameDuration,
   } = useMorpheusStore();
 
-  const [showFrameMenu, setShowFrameMenu] = useState<string | null>(null);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState(0);
 
   const totalDuration = timelineFrames.reduce((acc, f) => acc + f.duration, 0);
+  const lightboxItems: LightboxItem[] = timelineFrames
+    .map((frame) => ({
+      id: frame.id,
+      name: `Frame ${frame.sequence ?? frame.id}`,
+      imageUrl: frame.imageUrl || frame.thumbnailUrl || null,
+      subtitle: frame.prompt || frame.status || '',
+    }))
+    .filter((item) => Boolean(item.imageUrl));
 
   const handleFrameClick = (frameId: string) => {
     setSelectedFrameId(frameId);
   };
 
   const handleFrameDoubleClick = (frameId: string) => {
-    setShowFrameMenu(showFrameMenu === frameId ? null : frameId);
+    setSelectedFrameId(frameId);
+    const index = lightboxItems.findIndex((item) => item.id === frameId);
+    if (index >= 0) {
+      setLightboxIndex(index);
+      setLightboxOpen(true);
+    }
   };
 
   const renderDialogueForFrame = (frame: typeof timelineFrames[0]) => {
@@ -281,123 +291,6 @@ export function TimelinePanel() {
                 style={{ position: 'relative' }}
               >
                 {renderMediaContent(frame)}
-                
-                {/* Frame Menu */}
-                {showFrameMenu === frame.id && (
-                  <div 
-                    style={{
-                      position: 'absolute',
-                      top: '100%',
-                      left: '50%',
-                      transform: 'translateX(-50%)',
-                      marginTop: '8px',
-                      background: 'var(--bg-secondary)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '8px',
-                      padding: '8px',
-                      zIndex: 100,
-                      minWidth: '140px',
-                      boxShadow: '0 4px 20px rgba(0, 0, 0, 0.3)'
-                    }}
-                  >
-                    <button 
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        regenerateFrame(frame.id);
-                        setShowFrameMenu(null);
-                      }}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        padding: '8px 12px',
-                        width: '100%',
-                        background: 'none',
-                        border: 'none',
-                        color: 'var(--text-primary)',
-                        fontSize: '12px',
-                        cursor: 'pointer',
-                        borderRadius: '4px',
-                        textAlign: 'left'
-                      }}
-                    >
-                      <RefreshCw size={14} />
-                      Regenerate
-                    </button>
-                    <button 
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        expandFrame(frame.id, 'before');
-                        setShowFrameMenu(null);
-                      }}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        padding: '8px 12px',
-                        width: '100%',
-                        background: 'none',
-                        border: 'none',
-                        color: 'var(--text-primary)',
-                        fontSize: '12px',
-                        cursor: 'pointer',
-                        borderRadius: '4px',
-                        textAlign: 'left'
-                      }}
-                    >
-                      <Plus size={14} />
-                      Add Before
-                    </button>
-                    <button 
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        expandFrame(frame.id, 'after');
-                        setShowFrameMenu(null);
-                      }}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        padding: '8px 12px',
-                        width: '100%',
-                        background: 'none',
-                        border: 'none',
-                        color: 'var(--text-primary)',
-                        fontSize: '12px',
-                        cursor: 'pointer',
-                        borderRadius: '4px',
-                        textAlign: 'left'
-                      }}
-                    >
-                      <Plus size={14} />
-                      Add After
-                    </button>
-                    <button 
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        removeFrame(frame.id);
-                        setShowFrameMenu(null);
-                      }}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        padding: '8px 12px',
-                        width: '100%',
-                        background: 'none',
-                        border: 'none',
-                        color: 'var(--error)',
-                        fontSize: '12px',
-                        cursor: 'pointer',
-                        borderRadius: '4px',
-                        textAlign: 'left'
-                      }}
-                    >
-                      <Trash2 size={14} />
-                      Remove
-                    </button>
-                  </div>
-                )}
               </div>
               
               <div className="timeline-frame-meta">
@@ -430,6 +323,12 @@ export function TimelinePanel() {
           <div className="trim-handle" style={{ position: 'absolute', right: 0, top: 0, bottom: 0 }} />
         </div>
       </div>
+      <MediaLightbox
+        items={lightboxItems}
+        startIndex={lightboxIndex}
+        isOpen={lightboxOpen}
+        onClose={() => setLightboxOpen(false)}
+      />
     </div>
   );
 }

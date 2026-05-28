@@ -25,7 +25,7 @@ def test_check_team_quota_blocks_and_emits_alerts(monkeypatch) -> None:
             payload: dict[str, Any],
         ) -> list[dict[str, Any]]:
             assert payload == {"target_team_id": "team-a"}
-            if name == "resolve_screenwire_team_quota":
+            if name == "resolve_morpheuswire_team_quota":
                 return [
                     {
                         "tier": "pro",
@@ -36,7 +36,7 @@ def test_check_team_quota_blocks_and_emits_alerts(monkeypatch) -> None:
                         "feature_flags": {"can_export_csv": True},
                     }
                 ]
-            if name == "screenwire_team_usage_mtd":
+            if name == "morpheuswire_team_usage_mtd":
                 return [{"jobs_count": 2, "total_tokens": 0, "total_cost_usd": 0.0}]
             raise AssertionError(f"unexpected rpc {name}")
 

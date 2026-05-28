@@ -152,6 +152,26 @@ POSTs to `/internal/extend-video` using Grok video extension on Replicate.
 
 ---
 
+## `sw_generate_transition`
+
+POSTs to `/internal/generate-video-transition` using Seedance clip-to-clip
+video references.
+
+```
+./sw_generate_transition --prev-video video/transitions/sources/f_001__f_002_tail.mp4 --next-video video/transitions/sources/f_001__f_002_head.mp4 --prompt "bridge the motion without new dialogue" --out video/transitions/f_001__f_002.mp4
+```
+
+| Arg | Required | Description |
+|---|---|---|
+| `--prev-video` | yes | Previous clip tail reference |
+| `--next-video` | yes | Next clip head reference |
+| `--prompt` | yes | Transition prompt |
+| `--out` | yes | Project-relative output video artifact path |
+| `--duration` | no | Duration in seconds, or `-1` for model-chosen |
+| `--resolution` | no | Seedance output resolution |
+
+---
+
 ## `skill_extract_last_frame`
 
 Extracts the last frame of a video using `ffmpeg`.

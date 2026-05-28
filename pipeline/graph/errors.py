@@ -22,7 +22,7 @@ class GraphSchemaDriftError(Exception):
     """Raised when a graph model fails pydantic validation on load/save.
 
     Carries structured diagnostics so callers (and the worker classifier)
-    can route the failure into ``screenwire_pipeline_events.details``
+    can route the failure into ``morpheuswire_pipeline_events.details``
     without re-parsing a raw stack trace.
     """
 
@@ -52,7 +52,7 @@ class GraphValidationError(Exception):
     """Raised when narrative-graph continuity checks fail in strict mode.
 
     Carries the raw issue list so callers (pipeline workers, CLI)
-    can route the failure into ``screenwire_pipeline_events.details``
+    can route the failure into ``morpheuswire_pipeline_events.details``
     without re-parsing stderr.
     """
 

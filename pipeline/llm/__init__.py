@@ -1,4 +1,4 @@
-"""Shared xAI transport layer for ScreenWire."""
+"""Shared xAI transport layer for MorpheusWire."""
 
 from .xai_client import (
     DEFAULT_MODEL,

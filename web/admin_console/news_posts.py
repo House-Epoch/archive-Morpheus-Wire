@@ -1,4 +1,4 @@
-"""Team Console News & More v2 post routes."""
+"""Admin Console News & More v2 post routes."""
 
 from __future__ import annotations
 

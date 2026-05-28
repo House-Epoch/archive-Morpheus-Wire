@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from pipeline.graph.api import get_frame_cast_records
+from pipeline.graph.directional import normalize_camera_facing
 from pipeline.graph.frame_dialogue import dialogue_records_by_id
 try:
     from pipeline.graph.manifest_parser_v3 import parse_manifest_v3 as _parse_manifest_v3
@@ -3571,10 +3572,8 @@ def extract_frame_markers(
                 time_of_day=current_time_of_day,
                 cast_visible=frame_cast_states,
                 cast_ids=list(cast_ids),
-                background_visual_description=_join_prompt_parts(
-                    f"camera facing {cam}" if cam else "",
-                    marker_fields.get('background_action', '').strip(),
-                ),
+                camera_facing=normalize_camera_facing(cam),
+                background_visual_description=marker_fields.get('background_action', '').strip(),
                 sfx_description=marker_fields.get('background_sound', '').strip(),
                 provenance=_make_provenance(
                     source_text[:200] if source_text else marker_content or "(cc_parser)"
@@ -3825,9 +3824,14 @@ def _prompt_style_fields(graph: "NarrativeGraph") -> dict[str, str]:
         "media_style": _scalar_text(
             getattr(project, "media_style", "") or getattr(visual, "media_style", "")
         ),
-        "style_prefix": _scalar_text(
-            getattr(project, "media_style_prefix", "") or getattr(visual, "style_prefix", "")
-        ),
+        # Only the onboarding-supplied ProjectNode.media_style_prefix is
+        # authoritative. VisualDirection.style_prefix is LLM-authored and the
+        # renderer's _resolve_style_prefix deliberately never reads it (it has
+        # historically produced wrong prefixes), so we must not fall through to
+        # it here either — doing so let the two consumers disagree. When the
+        # onboarding prefix is empty the renderer derives it from the
+        # media_style slug table.
+        "style_prefix": _scalar_text(getattr(project, "media_style_prefix", "")),
     }
 
 
@@ -4699,6 +4703,12 @@ def _apply_frame_contracts(
                             prop_id, _, relation = item.partition("=")
                             relations[prop_id.strip()] = relation.strip()
                     state.prop_relations = relations
+                elif field in {"active_state_tag", "state"}:
+                    # The contract carries the visual state only as
+                    # active_state_tag; mirror to both so the two carriers
+                    # never diverge (a bare setattr skips the model validator).
+                    state.active_state_tag = value
+                    state.state = value
                 elif hasattr(state, field):
                     setattr(state, field, value)
                 continue

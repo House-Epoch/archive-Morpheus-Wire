@@ -21,7 +21,7 @@ runs through a Python sidecar, gateway, and worker split.
 - Agent onboarding: `docs/AGENT_READ_HERE_FIRST/README.md`
 - Current work tracking: `docs/PROJECT_STATUS/ACTIVE_OBJECTS.md`
 - API model/provider reference: `docs/API_REFERENCE.md`
-- Build specs: `docs/build_specs/`
+- Historical build specs: `docs/archive/build_specs/`
 
 After substantial code or architecture changes, refresh the architecture snapshot:
 
@@ -46,10 +46,10 @@ Copy `.env.example` to `.env` and fill in the required values:
 
 Recommended production values:
 
-- `SCREENWIRE_SERVICE_ROLE=web` on the web service
-- `SCREENWIRE_SERVICE_ROLE=worker` on the worker service
-- `SCREENWIRE_LOG_JSON=1`
-- `SCREENWIRE_LOG_LEVEL=INFO`
+- `MORPHEUSWIRE_SERVICE_ROLE=web` on the web service
+- `MORPHEUSWIRE_SERVICE_ROLE=worker` on the worker service
+- `MORPHEUSWIRE_LOG_JSON=1`
+- `MORPHEUSWIRE_LOG_LEVEL=INFO`
 - `SUPABASE_ASSET_PUBLIC_URLS=false`
 - `SUPABASE_ASSET_SIGNED_URL_TTL_SECONDS=3600`
 
@@ -89,10 +89,10 @@ Other modes:
 - `bin/local-dev.sh worker` - worker only
 - `bin/local-dev.sh gateway` - gateway only
 - `bin/local-dev.sh studio` - studio Vite server only
-- `SCREENWIRE_LOCAL_SKIP_STUDIO=1 bin/local-dev.sh` - Python-only harness
+- `MORPHEUSWIRE_LOCAL_SKIP_STUDIO=1 bin/local-dev.sh` - Python-only harness
 
 Local workers do not claim Supabase queue jobs by default. Set
-`SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1` only for intentional live queue-claim
+`MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1` only for intentional live queue-claim
 testing.
 
 ## Supabase Setup
@@ -109,15 +109,15 @@ testing.
 
 ## Railway Deploy
 
-1. Create a `web` service from this repo with `SCREENWIRE_SERVICE_ROLE=web`.
+1. Create a `web` service from this repo with `MORPHEUSWIRE_SERVICE_ROLE=web`.
 2. Create a `worker` service from this repo with
-   `SCREENWIRE_SERVICE_ROLE=worker` and `PORT=8080`.
+   `MORPHEUSWIRE_SERVICE_ROLE=worker` and `PORT=8080`.
 3. Share Supabase and access-control variables across both services.
 4. Point Supabase Auth redirects at the Railway web domain.
 5. Run pending Supabase migrations before or during first deploy.
 
 When debugging production incidents, temporarily raise
-`SCREENWIRE_LOG_LEVEL=DEBUG`, reproduce once, then inspect structured logs for
+`MORPHEUSWIRE_LOG_LEVEL=DEBUG`, reproduce once, then inspect structured logs for
 queue, Supabase, Replicate, xAI, worker, and local pipeline events.
 
 ## Access Model

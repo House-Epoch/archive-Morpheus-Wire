@@ -11,7 +11,7 @@ moment Phase 5 issued the request).
 
 The deterministic alternative lives in `pipeline/frame_compose.py`:
 honor the reference set the graph declared, hydrate misses on demand
-from `screenwire_project_assets`, raise on contract violation. This
+from `morpheuswire_project_assets`, raise on contract violation. This
 file is the thin worker-facing shim that wires the worker's
 persistence client and event log into the library and translates the
 result back into the dict shape `legacy_runner` already expects so the
@@ -37,7 +37,8 @@ from pipeline.frame_compose import (
 
 
 # Re-export the sensitive-token list under the historical name so
-# legacy_runner's existing imports keep working. The canonical set lives
+# downstream imports (originally from pipeline.legacy_runner, now from
+# pipeline.phases.phase_5_frames) keep working. The canonical set lives
 # in `pipeline/frame_compose.py`.
 SENSITIVE_FRAME_TOKENS = tuple(sorted(_COMPOSE_SENSITIVE_TOKENS))
 
@@ -47,10 +48,11 @@ class FinalFrameWorkerContext:
     project_dir: Path
     skills_dir: Path
     env: dict[str, str]
-    # `stream_subprocess` is no longer used on the happy path, but
-    # legacy_runner constructs the context once and threads it through
-    # every frame. Keep the field for shape compatibility — a future
-    # cleanup can drop it once no caller needs the skill subprocess.
+    # `stream_subprocess` is no longer used on the happy path, but the
+    # phase-5 driver in pipeline.phases.phase_5_frames constructs the
+    # context once and threads it through every frame. Keep the field
+    # for shape compatibility — a future cleanup can drop it once no
+    # caller needs the skill subprocess.
     stream_subprocess: Callable[..., Any] | None = None
     python_executable: str | None = None
     # Optional persistence client (`AssetsPersistence`-shaped) the shim
@@ -60,7 +62,7 @@ class FinalFrameWorkerContext:
     # sidecar.
     persistence: Any | None = None
     # Event sink — receives `(event_type, fields)` tuples for ACTIVITY /
-    # CHECKPOINT events the library emits. legacy_runner passes None
+    # CHECKPOINT events the library emits. The phase-5 driver passes None
     # today; the worker process surfaces these to the UI through its
     # own marker stream when wired.
     emit_event: Callable[[str, dict[str, Any]], None] | None = None
@@ -169,8 +171,18 @@ def run_final_frame_worker(
         or os.environ.get("SW_SERVER_URL")
         or "http://localhost:8000"
     )
-    run_id = context.env.get("SCREENWIRE_RUN_ID") or os.environ.get("SCREENWIRE_RUN_ID", "")
-    phase = context.env.get("SCREENWIRE_PHASE") or os.environ.get("SCREENWIRE_PHASE", "")
+    run_id = (
+        context.env.get("MORPHEUSWIRE_RUN_ID")
+        or context.env.get("MORPHEUSWIRE_RUN_ID")
+        or os.environ.get("MORPHEUSWIRE_RUN_ID", "")
+        or os.environ.get("MORPHEUSWIRE_RUN_ID", "")
+    )
+    phase = (
+        context.env.get("MORPHEUSWIRE_PHASE")
+        or context.env.get("MORPHEUSWIRE_PHASE")
+        or os.environ.get("MORPHEUSWIRE_PHASE", "")
+        or os.environ.get("MORPHEUSWIRE_PHASE", "")
+    )
 
     compose_ctx = FrameComposeContext(
         project_dir=project_dir,

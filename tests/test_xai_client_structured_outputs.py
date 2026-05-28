@@ -54,7 +54,7 @@ def test_generate_text_uses_strict_json_schema_and_extracts_text() -> None:
     assert request["response_format"] == {
         "type": "json_schema",
         "json_schema": {
-            "name": "screenwire_text_response",
+            "name": "morpheuswire_text_response",
             "schema": STRUCTURED_TEXT_SCHEMA,
             "strict": True,
         },

@@ -65,11 +65,42 @@ def test_pipeline_artifact_progress_counts_local_media(tmp_path):
         "expectedFrameCount": 1,
         "composedFrameCount": 1,
         "clipCount": 1,
+        "expectedTransitionCount": 0,
+        "transitionCount": 0,
         "hasAnyComposedFrames": True,
         "hasAnyClips": True,
         "allComposedFramesReady": True,
         "allClipsReady": True,
+        "allTransitionsTracked": True,
     }
+
+
+def test_phase6_progress_counts_clips_before_transitions(tmp_path):
+    manifest = {
+        "frames": [
+            {"frameId": "f_001", "videoPath": "video/clips/f_001.mp4"},
+            {"frameId": "f_002"},
+        ]
+    }
+    _touch(tmp_path / "video/clips/f_001.mp4")
+
+    progress, message, sub = workspace_phase_status._compute_active_phase_detail(tmp_path, manifest, 6)
+
+    assert message == "Rendering video clips (1 of 2)..."
+    assert sub == {"kind": "clips_rendered", "done": 1, "expected": 2}
+
+    _touch(tmp_path / "video/clips/f_002.mp4")
+    transition_manifest = tmp_path / "video/transitions/manifest.json"
+    transition_manifest.parent.mkdir(parents=True)
+    transition_manifest.write_text(
+        '{"transitions":[{"pairId":"f_001__f_002","status":"skipped_failed","attemptCount":3}]}',
+        encoding="utf-8",
+    )
+
+    progress, message, sub = workspace_phase_status._compute_active_phase_detail(tmp_path, manifest, 6)
+
+    assert message == "Rendering clip transitions (1 of 1)..."
+    assert sub == {"kind": "clip_transitions_rendered", "done": 1, "expected": 1}
 
 
 def test_phase_status_resolvers_and_blocked_inference():

@@ -85,6 +85,17 @@ interface FeaturedDemoManifest {
     props: FeaturedDemoEntity[];
   };
   timeline: FeaturedDemoFrame[];
+  walkthrough?: {
+    timelineFrameIds?: string[];
+    clipFrameIds?: string[];
+    referenceCastIds?: string[];
+    referenceLocationIds?: string[];
+    referencePropIds?: string[];
+    referenceCast?: FeaturedDemoEntity[];
+    referenceLocations?: FeaturedDemoEntity[];
+    referenceProps?: FeaturedDemoEntity[];
+    clips?: FeaturedDemoFrame[];
+  };
   overviewVideoUrl?: string | null;
   coverImageUrl?: string | null;
   posterUrl?: string | null;
@@ -99,7 +110,14 @@ interface TabItem {
 
 interface FeaturedDemoPreviewProps {
   mode?: 'timeline' | 'tabs' | 'tour' | 'cover';
+  // When provided, skip the network fetch and render against this manifest.
+  // Used by Admin Console > Walkthrough Media to live-preview unsaved config.
+  manifestOverride?: FeaturedDemoManifest;
 }
+
+export type FeaturedDemoPreviewManifest = FeaturedDemoManifest;
+export type FeaturedDemoPreviewEntity = FeaturedDemoEntity;
+export type FeaturedDemoPreviewFrame = FeaturedDemoFrame;
 
 interface DemoVideoClip {
   key: string;
@@ -416,15 +434,23 @@ export function FeaturedDemoPreview(props: FeaturedDemoPreviewProps) {
   return <FeaturedDemoProjectShowcase {...props} />;
 }
 
-export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPreviewProps) {
-  const [demo, setDemo] = useState<FeaturedDemoManifest | null>(null);
+function FeaturedDemoProjectShowcase({ mode = 'tabs', manifestOverride }: FeaturedDemoPreviewProps) {
+  const [demo, setDemo] = useState<FeaturedDemoManifest | null>(manifestOverride ?? null);
   const [activeTab, setActiveTab] = useState<DemoTab>(mode === 'tabs' ? 'cast' : 'timeline');
-  const [activeFrameId, setActiveFrameId] = useState<string | null>(null);
+  const [activeFrameId, setActiveFrameId] = useState<string | null>(
+    manifestOverride?.timeline?.[0]?.id ?? null,
+  );
   const [loadFailed, setLoadFailed] = useState(false);
   const previewMotionRef = useScrollResponsiveDemoGlow<HTMLDivElement>();
   const timelineRailRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (manifestOverride) {
+      setDemo(manifestOverride);
+      setActiveFrameId(manifestOverride.timeline?.[0]?.id ?? null);
+      setLoadFailed(false);
+      return;
+    }
     let cancelled = false;
     async function loadDemo() {
       try {
@@ -462,7 +488,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [manifestOverride]);
 
   const handleTimelineHoverScroll = useCallback((event: MouseEvent<HTMLDivElement>) => {
     const rail = timelineRailRef.current;
@@ -483,16 +509,21 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
     }
   }, []);
 
-  const frames = demo?.timeline ?? [];
-  const cast = demo?.entities.cast ?? [];
-  const locations = demo?.entities.locations ?? [];
-  const props = demo?.entities.props ?? [];
+  const frames = useMemo(() => demo?.timeline ?? [], [demo]);
+  const walkthroughClipFrames = useMemo(() => demo?.walkthrough?.clips ?? [], [demo]);
+  const cast = useMemo(() => demo?.entities.cast ?? [], [demo]);
+  const locations = useMemo(() => demo?.entities.locations ?? [], [demo]);
+  const props = useMemo(() => demo?.entities.props ?? [], [demo]);
   const activeFrame =
     frames.find((frame) => frame.id === activeFrameId) ?? frames[0] ?? null;
   const activeImageUrl = activeFrame?.imageUrl || demo?.posterUrl || frames[0]?.imageUrl || null;
   const previewVideoClips = useMemo(
-    () => (demo ? demoVideoClips(demo, frames, activeImageUrl) : []),
-    [activeImageUrl, demo, frames],
+    () => (demo ? demoVideoClips(
+      demo,
+      walkthroughClipFrames.length ? walkthroughClipFrames : frames,
+      activeImageUrl,
+    ) : []),
+    [activeImageUrl, demo, frames, walkthroughClipFrames],
   );
 
   const castNameById = useMemo(() => new Map(cast.map((item) => [item.id, item.name])), [cast]);
@@ -580,8 +611,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
         demo={demo}
         frames={frames}
         cast={cast}
-        locations={locations}
-        props={props}
+        referenceCast={demo.walkthrough?.referenceCast ?? []}
         activeFrame={activeFrame}
         activeImageUrl={activeImageUrl}
         onFrameActivate={setActiveFrameId}
@@ -830,8 +860,7 @@ interface FeaturedDemoTourProps {
   demo: FeaturedDemoManifest;
   frames: FeaturedDemoFrame[];
   cast: FeaturedDemoEntity[];
-  locations: FeaturedDemoEntity[];
-  props: FeaturedDemoEntity[];
+  referenceCast: FeaturedDemoEntity[];
   activeFrame: FeaturedDemoFrame | null;
   activeImageUrl: string | null;
   onFrameActivate(frameId: string): void;
@@ -848,9 +877,11 @@ function FeaturedDemoCoverBlock({
 }) {
   const coverMotionRef = useScrollResponsiveDemoGlow<HTMLDivElement>();
   const [coverImageFailed, setCoverImageFailed] = useState(false);
-  useEffect(() => {
+  const [prevCoverImageUrl, setPrevCoverImageUrl] = useState(demo.coverImageUrl);
+  if (prevCoverImageUrl !== demo.coverImageUrl) {
+    setPrevCoverImageUrl(demo.coverImageUrl);
     setCoverImageFailed(false);
-  }, [demo.coverImageUrl]);
+  }
   const preferredCoverArtUrl = !coverImageFailed ? demo.coverImageUrl : null;
   const coverArtUrl = preferredCoverArtUrl || demo.posterUrl || activeImageUrl || frames[0]?.imageUrl || null;
 
@@ -899,6 +930,7 @@ function FeaturedDemoTour({
   demo,
   frames,
   cast,
+  referenceCast,
   activeFrame,
   activeImageUrl,
   onFrameActivate,
@@ -913,13 +945,14 @@ function FeaturedDemoTour({
     ...MEDIA_STYLES.filter((style) => style.id !== selectedStyle.id),
   ].slice(0, 4);
   const visibleFrames = frames.slice(0, 6);
-  const incomingCast = cast[0] ?? null;
-  const generatedCast = cast.slice(1, 4);
+  const selectedReferenceCast = referenceCast.length ? referenceCast : cast;
+  const incomingCast = selectedReferenceCast[0] ?? null;
+  const generatedCast = selectedReferenceCast.slice(1, 4);
   const selectedStoryFrame = visibleFrames.find((frame) => frame.id === activeFrame?.id) ?? visibleFrames[0] ?? null;
   const dialogue = selectedStoryFrame?.dialogue?.[0] ?? null;
   const videoPoster = demo.posterUrl || activeImageUrl || visibleFrames[0]?.imageUrl || undefined;
   const clips = useMemo(
-    () => demoVideoClips(demo, frames, videoPoster || null),
+    () => demoVideoClips(demo, demo.walkthrough?.clips?.length ? demo.walkthrough.clips : frames, videoPoster || null),
     [demo, frames, videoPoster],
   );
 
@@ -1108,11 +1141,12 @@ function DemoVideoPlaythrough({
   const [activeClipIndex, setActiveClipIndex] = useState(0);
   const [videoRef, shouldLoadVideo] = useInViewport<HTMLVideoElement>({ rootMargin: '520px' });
   const clipSignature = clips.map((clip) => clip.key).join('|');
-  const activeClip = clips[activeClipIndex] ?? clips[0] ?? null;
-
-  useEffect(() => {
+  const [prevClipSignature, setPrevClipSignature] = useState(clipSignature);
+  if (prevClipSignature !== clipSignature) {
+    setPrevClipSignature(clipSignature);
     setActiveClipIndex(0);
-  }, [clipSignature]);
+  }
+  const activeClip = clips[activeClipIndex] ?? clips[0] ?? null;
 
   useEffect(() => {
     const video = videoRef.current;
@@ -1360,19 +1394,24 @@ function DemoTimelineStrip({
     setEdgeDirection(null);
   }, [unlockTimelineVerticalScroll]);
 
-  const runTimelineHoverScroll = useCallback((timestamp: number) => {
+  const handleTimelineHoverTick = useCallback((timestamp: number) => {
     const state = edgeScrollRef.current;
     const scroller = timelineScrollRef.current;
     if (!state.direction || !scroller) {
-      stopTimelineHoverScroll();
+      if (state.frame) {
+        cancelAnimationFrame(state.frame);
+      }
+      state.direction = null;
+      state.speed = 0;
+      state.frame = 0;
+      state.lastTimestamp = 0;
       return;
     }
     const deltaTime = state.lastTimestamp ? Math.min(48, timestamp - state.lastTimestamp) : 16;
     state.lastTimestamp = timestamp;
     const directionMultiplier = state.direction === 'right' ? 1 : -1;
     scroller.scrollLeft += directionMultiplier * state.speed * (deltaTime / 1000);
-    state.frame = requestAnimationFrame(runTimelineHoverScroll);
-  }, [stopTimelineHoverScroll]);
+  }, []);
 
   const handleTimelineHoverMove = useCallback((event: MouseEvent<HTMLDivElement> | PointerEvent<HTMLDivElement>) => {
     const scroller = timelineScrollRef.current;
@@ -1403,9 +1442,9 @@ function DemoTimelineStrip({
     setEdgeDirection(direction);
     if (!state.frame) {
       state.lastTimestamp = performance.now();
-      state.frame = requestAnimationFrame(runTimelineHoverScroll);
+      state.frame = requestAnimationFrame(handleTimelineHoverTick);
     }
-  }, [lockTimelineVerticalScroll, runTimelineHoverScroll, stopTimelineHoverScroll]);
+  }, [handleTimelineHoverTick, lockTimelineVerticalScroll, stopTimelineHoverScroll]);
 
   const handleTimelineWheel = useCallback((event: WheelEvent<HTMLDivElement>) => {
     if (edgeScrollRef.current.direction) {

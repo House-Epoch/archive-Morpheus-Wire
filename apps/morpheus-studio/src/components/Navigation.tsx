@@ -49,7 +49,7 @@ function getContinueGate(status?: string | null): Extract<WorkflowGate, 'skeleto
 
 interface NavigationProps {
   viewer?: AuthViewerState | null;
-  onOpenTeamConsole?(): void;
+  onOpenAdminConsole?(): void;
   onOpenLanding?(): void;
   onOpenNewsMore?(): void;
   /** Boots the studio onboarding tour overlay (TutorialOverlay in App). */
@@ -86,7 +86,7 @@ function formatBlockedReason(reason: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNewsMore, onStartTour, onSignOut }: NavigationProps) {
+export function Navigation({ viewer, onOpenAdminConsole, onOpenLanding, onOpenNewsMore, onStartTour, onSignOut }: NavigationProps) {
   const {
     currentView,
     setCurrentView,
@@ -339,18 +339,18 @@ export function Navigation({ viewer, onOpenTeamConsole, onOpenLanding, onOpenNew
                       <span>News &amp; More</span>
                     </button>
                   ) : null}
-                  {viewer?.canSeeAdminPanel && onOpenTeamConsole && currentView === 'home' ? (
+                  {viewer?.canSeeAdminPanel && onOpenAdminConsole && currentView === 'home' ? (
                     <button
                       type="button"
                       className="nav-profile-row"
                       role="menuitem"
                       onClick={() => {
                         setProfileOpen(false);
-                        onOpenTeamConsole();
+                        onOpenAdminConsole();
                       }}
                     >
                       <Shield size={14} />
-                      <span>Team Console</span>
+                      <span>Admin Console</span>
                     </button>
                   ) : null}
                   <button type="button" className="nav-profile-row" role="menuitem">

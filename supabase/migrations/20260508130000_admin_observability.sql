@@ -1,7 +1,7 @@
 -- Admin observability tables: audit log + client error capture.
 --
 -- screenwire_admin_audit_log: tamper-evident record of every staff action
--- in the Team Console. Used by the Observability Hub audit trail view and
+-- in the Admin Console. Used by the Observability Hub audit trail view and
 -- compliance reporting. Every row is immutable after insert.
 --
 -- screenwire_client_errors: browser-side errors captured by the studio

@@ -1,5 +1,5 @@
 -- Server-side one-time tokens for promoter-created trial invites.
--- The visible token is returned once by the Team Console API; only its
+-- The visible token is returned once by the Admin Console API; only its
 -- SHA-256 hash is persisted here. Public redemption marks the row used
 -- before the invited user continues through the normal auth/whitelist flow.
 
