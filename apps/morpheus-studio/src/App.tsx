@@ -68,7 +68,7 @@ import {
   registerAuthFailure,
 } from './lib/authSecurity';
 import { emitTabEvent, onTabEvent } from './lib/tabSync';
-import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthViewerState } from './types/auth';
+import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthViewerState, UserProfile } from './types/auth';
 import './App.css';
 
 type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
@@ -278,6 +278,7 @@ function AccessLoadingScreen({ message }: { message: string }) {
 
 function StudioRuntime({
   viewer,
+  profile,
   onOpenAdminConsole,
   onOpenLanding,
   onOpenNewsMore,
@@ -285,6 +286,7 @@ function StudioRuntime({
   onSignOut,
 }: {
   viewer: AuthViewerState;
+  profile: UserProfile | null;
   onOpenAdminConsole(): void;
   onOpenLanding(): void;
   onOpenNewsMore(): void;
@@ -499,6 +501,7 @@ function StudioRuntime({
       {showNavigation ? (
         <Navigation
           viewer={viewer}
+          profile={profile}
           onOpenAdminConsole={onOpenAdminConsole}
           onOpenLanding={onOpenLanding}
           onOpenNewsMore={onOpenNewsMore}
@@ -583,6 +586,20 @@ function App() {
     configureEconomyApi(() => session?.access_token ?? null);
   }, [session?.access_token]);
 
+  // Profile updates broadcast a morpheus:profile-updated event so any
+  // surface that renders the avatar (navigation, profile page) picks
+  // up the new value without prop drilling or refetching.
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<UserProfile>).detail;
+      if (detail && typeof detail === 'object') {
+        setProfileOverride(detail);
+      }
+    };
+    window.addEventListener('morpheus:profile-updated', handler);
+    return () => window.removeEventListener('morpheus:profile-updated', handler);
+  }, []);
+
   // Install a token-refresh bridge for the HTTP clients. When fetchApi /
   // bridgeFetch see a 401 they invoke this to pull a fresh session from
   // Supabase and retry the request once — without it, a tab that races
@@ -611,6 +628,7 @@ function App() {
     };
   }, [supabaseClient]);
   const [bootstrap, setBootstrap] = useState<AuthBootstrapPayload | null>(null);
+  const [profileOverride, setProfileOverride] = useState<UserProfile | null>(null);
   const [email, setEmail] = useState('');
   const [lookup, setLookup] = useState<AuthEmailLookup | null>(null);
   const [accessMode, setAccessMode] = useState<AccessMode>('lookup');
@@ -1304,7 +1322,7 @@ function App() {
           <ProfilePage
             viewer={bootstrap.viewer}
             supportEmail={supportEmail}
-            initialProfile={bootstrap.profile ?? null}
+            initialProfile={profileOverride ?? bootstrap.profile ?? null}
             onBack={() => moveToSurface('studio')}
           />
         </Suspense>
@@ -1331,6 +1349,7 @@ function App() {
     return (
       <StudioRuntime
         viewer={bootstrap.viewer}
+        profile={profileOverride ?? bootstrap.profile ?? null}
         onOpenAdminConsole={() => moveToSurface('admin_console')}
         onOpenLanding={() => moveToSurface('landing')}
         onOpenNewsMore={() => moveToSurface('news_more')}

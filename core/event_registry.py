@@ -37,6 +37,8 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "auth_bootstrap_profile_fetch_failed",
     "auth_bootstrap_transient",
     "auto_healed_rep_converge_block",
+    "avatar_delete_object_failed",
+    "avatar_upload_failed",
     "backend_capacity_reap",
     "backend_idle_reap",
     "backend_process_exited",

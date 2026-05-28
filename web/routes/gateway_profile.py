@@ -14,11 +14,16 @@ The avatar upload itself lives in PR E; this PR ships the column.
 from __future__ import annotations
 
 import logging
+import os
+import re
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
+from urllib.parse import quote
 
-from fastapi import FastAPI, HTTPException, Request
+import httpx
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 
+from persistence.client import SupabaseSettings
 from web.admin_console.postgrest import _pgrest_service_get, _pgrest_write
 
 
@@ -26,6 +31,15 @@ PROFILE_SELECT = (
     "user_id,display_name,social_handle,avatar_url,"
     "newsletter_opt_in,data_share_opt_in,created_at,updated_at"
 )
+
+AVATAR_BUCKET = "avatars"
+AVATAR_MAX_BYTES = 5 * 1024 * 1024  # 5 MB
+AVATAR_ALLOWED_TYPES = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/webp": "webp",
+    "image/gif": "gif",
+}
 
 
 @dataclass
@@ -133,6 +147,151 @@ async def patch_profile(request: Request, *, deps: GatewayProfileDependencies) -
     return {"profile": _serialize_profile(row, user_id=user_id)}
 
 
+async def _supabase_storage_put(
+    settings: SupabaseSettings,
+    *,
+    bucket: str,
+    object_path: str,
+    data: bytes,
+    content_type: str,
+) -> None:
+    encoded = quote(object_path, safe="/")
+    headers = {
+        "apikey": settings.service_role_key,
+        "Authorization": f"Bearer {settings.service_role_key}",
+        "x-upsert": "true",
+        "content-type": content_type,
+        "cache-control": "3600",
+    }
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        response = await client.put(
+            f"{settings.url}/storage/v1/object/{bucket}/{encoded}",
+            headers=headers,
+            content=data,
+        )
+    if response.status_code >= 400:
+        raise RuntimeError(
+            "Supabase avatar upload failed: "
+            f"{bucket}/{object_path} -> {response.status_code} {response.text[:200]}"
+        )
+
+
+def _avatar_public_url(settings: SupabaseSettings, object_path: str) -> str:
+    encoded = quote(object_path, safe="/")
+    return f"{settings.url}/storage/v1/object/public/{AVATAR_BUCKET}/{encoded}"
+
+
+async def upload_avatar(
+    request: Request,
+    file: UploadFile,
+    *,
+    deps: GatewayProfileDependencies,
+) -> dict[str, Any]:
+    user = await _resolve_user_or_401(request, deps)
+    user_id = str(user["id"])
+
+    content_type = (file.content_type or "").lower().split(";")[0].strip()
+    extension = AVATAR_ALLOWED_TYPES.get(content_type)
+    if not extension:
+        raise HTTPException(status_code=415, detail="unsupported_image_type")
+
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="empty_file")
+    if len(data) > AVATAR_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="file_too_large")
+
+    settings = SupabaseSettings.from_env()
+    if settings is None:
+        raise HTTPException(status_code=503, detail="storage_not_configured")
+
+    # One canonical object per user so re-uploads overwrite cleanly. The
+    # ?v= query string in the returned URL busts the CDN cache so the
+    # avatar updates immediately in the user's UI.
+    object_path = f"{user_id}/avatar.{extension}"
+    try:
+        await _supabase_storage_put(
+            settings,
+            bucket=AVATAR_BUCKET,
+            object_path=object_path,
+            data=data,
+            content_type=content_type,
+        )
+    except RuntimeError as exc:
+        deps.gateway_log(logging.WARNING, "avatar_upload_failed", user_id=user_id, error=str(exc)[:300])
+        raise HTTPException(status_code=502, detail="avatar_upload_failed") from exc
+
+    # Cache-buster derived from the file content + arrival time so the
+    # browser fetches the new image even if the URL would otherwise look
+    # identical to the prior one.
+    cache_key = re.sub(r"\D", "", os.urandom(4).hex()) or "v"
+    public_url = f"{_avatar_public_url(settings, object_path)}?v={cache_key[:10]}"
+
+    existing = await _fetch_profile_row(user_id)
+    patch = {"avatar_url": public_url}
+    if existing is None:
+        payload = {"user_id": user_id, **patch}
+        rows = await _pgrest_write("POST", "user_profiles", body=payload, prefer="return=representation")
+    else:
+        rows = await _pgrest_write(
+            "PATCH",
+            "user_profiles",
+            body=patch,
+            params={"user_id": f"eq.{user_id}"},
+        )
+
+    row = rows[0] if isinstance(rows, list) and rows else None
+    if row is None:
+        row = await _fetch_profile_row(user_id)
+
+    return {"profile": _serialize_profile(row, user_id=user_id), "avatar_url": public_url}
+
+
+async def delete_avatar(
+    request: Request,
+    *,
+    deps: GatewayProfileDependencies,
+) -> dict[str, Any]:
+    user = await _resolve_user_or_401(request, deps)
+    user_id = str(user["id"])
+
+    settings = SupabaseSettings.from_env()
+    if settings is not None:
+        # Best-effort delete — if the object never existed, the storage
+        # 404 is fine; the row update is what matters.
+        for extension in set(AVATAR_ALLOWED_TYPES.values()):
+            object_path = f"{user_id}/avatar.{extension}"
+            encoded = quote(object_path, safe="/")
+            headers = {
+                "apikey": settings.service_role_key,
+                "Authorization": f"Bearer {settings.service_role_key}",
+            }
+            try:
+                async with httpx.AsyncClient(timeout=15.0) as client:
+                    await client.delete(
+                        f"{settings.url}/storage/v1/object/{AVATAR_BUCKET}/{encoded}",
+                        headers=headers,
+                    )
+            except Exception as exc:  # noqa: bare-except-ok — best-effort cleanup
+                deps.gateway_log(
+                    logging.INFO,
+                    "avatar_delete_object_failed",
+                    user_id=user_id,
+                    error=str(exc)[:200],
+                )
+
+    rows = await _pgrest_write(
+        "PATCH",
+        "user_profiles",
+        body={"avatar_url": None},
+        params={"user_id": f"eq.{user_id}"},
+    )
+    row = rows[0] if isinstance(rows, list) and rows else None
+    if row is None:
+        row = await _fetch_profile_row(user_id)
+    return {"profile": _serialize_profile(row, user_id=user_id)}
+
+
 def register_gateway_profile_routes(
     app: FastAPI,
     deps_factory: Callable[[], GatewayProfileDependencies],
@@ -144,3 +303,14 @@ def register_gateway_profile_routes(
     @app.patch("/api/profile")
     async def patch_profile_route(request: Request) -> dict[str, Any]:
         return await patch_profile(request, deps=deps_factory())
+
+    @app.post("/api/profile/avatar")
+    async def upload_avatar_route(
+        request: Request,
+        file: UploadFile = File(...),
+    ) -> dict[str, Any]:
+        return await upload_avatar(request, file, deps=deps_factory())
+
+    @app.delete("/api/profile/avatar")
+    async def delete_avatar_route(request: Request) -> dict[str, Any]:
+        return await delete_avatar(request, deps=deps_factory())

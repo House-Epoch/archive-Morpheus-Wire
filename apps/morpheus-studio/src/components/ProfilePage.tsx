@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react';
-import { ArrowLeft, AtSign, Loader2, Mail, Save, UserCircle } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, AtSign, Loader2, Mail, Save, Trash2, Upload, UserCircle } from 'lucide-react';
 import type { AuthViewerState, UserProfile } from '../types/auth';
-import { fetchProfile, updateProfile } from '../lib/profileApi';
+import { deleteAvatar, fetchProfile, updateProfile, uploadAvatar } from '../lib/profileApi';
 import { formatRoleLabel } from '../lib/permissions';
+
+const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
+const AVATAR_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
 
 interface ProfilePageProps {
   viewer: AuthViewerState;
@@ -21,6 +24,41 @@ export function ProfilePage({ viewer, supportEmail, initialProfile = null, onBac
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleAvatarSelected = async (file: File | null) => {
+    if (!file) return;
+    setAvatarError(null);
+    if (file.size > AVATAR_MAX_BYTES) {
+      setAvatarError('Image must be 5 MB or smaller.');
+      return;
+    }
+    setAvatarUploading(true);
+    try {
+      const next = await uploadAvatar(file);
+      if (next) setProfile(next);
+    } catch (error) {
+      setAvatarError(error instanceof Error ? error.message : 'Could not upload avatar.');
+    } finally {
+      setAvatarUploading(false);
+      if (avatarInputRef.current) avatarInputRef.current.value = '';
+    }
+  };
+
+  const handleAvatarRemove = async () => {
+    setAvatarError(null);
+    setAvatarUploading(true);
+    try {
+      const next = await deleteAvatar();
+      if (next) setProfile(next);
+    } catch (error) {
+      setAvatarError(error instanceof Error ? error.message : 'Could not remove avatar.');
+    } finally {
+      setAvatarUploading(false);
+    }
+  };
 
   useEffect(() => {
     if (initialProfile) return;
@@ -92,13 +130,59 @@ export function ProfilePage({ viewer, supportEmail, initialProfile = null, onBac
 
       <section className="profile-grid">
         <aside className="profile-identity-card glass-panel">
-          <div className="profile-avatar" aria-hidden="true">
+          <div className="profile-avatar">
             {profile?.avatar_url ? (
-              <img src={profile.avatar_url} alt="" />
+              <img src={profile.avatar_url} alt="Your avatar" />
             ) : (
-              <span className="profile-avatar-initials">{initials || <UserCircle size={48} />}</span>
+              <span className="profile-avatar-initials" aria-hidden="true">
+                {initials || <UserCircle size={48} />}
+              </span>
             )}
+            {avatarUploading ? (
+              <span className="profile-avatar-uploading" aria-hidden="true">
+                <Loader2 size={28} className="btn-spinner" />
+              </span>
+            ) : null}
           </div>
+
+          <input
+            ref={avatarInputRef}
+            type="file"
+            accept={AVATAR_ACCEPT}
+            style={{ display: 'none' }}
+            onChange={(event) => {
+              const file = event.target.files?.[0] ?? null;
+              void handleAvatarSelected(file);
+            }}
+          />
+          <div className="profile-avatar-actions">
+            <button
+              type="button"
+              className="profile-avatar-btn"
+              onClick={() => avatarInputRef.current?.click()}
+              disabled={avatarUploading}
+            >
+              <Upload size={12} />
+              {profile?.avatar_url ? 'Change' : 'Upload'}
+            </button>
+            {profile?.avatar_url ? (
+              <button
+                type="button"
+                className="profile-avatar-btn profile-avatar-btn-danger"
+                onClick={() => void handleAvatarRemove()}
+                disabled={avatarUploading}
+              >
+                <Trash2 size={12} />
+                Remove
+              </button>
+            ) : null}
+          </div>
+          {avatarError ? (
+            <span className="profile-avatar-error" role="alert">{avatarError}</span>
+          ) : (
+            <span className="profile-avatar-hint">PNG, JPG, WEBP or GIF. Up to 5 MB.</span>
+          )}
+
           <strong className="profile-identity-name">
             {displayName || viewer.email}
           </strong>

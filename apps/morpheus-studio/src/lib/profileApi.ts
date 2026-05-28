@@ -40,5 +40,52 @@ export async function updateProfile(patch: ProfileUpdate): Promise<UserProfile |
     throw new Error(message || `Profile update failed (${response.status})`);
   }
   const payload = (await response.json()) as { profile?: UserProfile };
-  return payload.profile ?? null;
+  const next = payload.profile ?? null;
+  if (next) broadcastProfile(next);
+  return next;
+}
+
+function uploadHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  const token = authHeader?.();
+  if (token) headers.Authorization = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
+  return headers;
+}
+
+export async function uploadAvatar(file: File): Promise<UserProfile | null> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const response = await fetch('/api/profile/avatar', {
+    method: 'POST',
+    headers: uploadHeaders(),
+    body: formData,
+  });
+  if (!response.ok) {
+    const message = await response.text().catch(() => '');
+    throw new Error(message || `Avatar upload failed (${response.status})`);
+  }
+  const payload = (await response.json()) as { profile?: UserProfile };
+  const next = payload.profile ?? null;
+  if (next) broadcastProfile(next);
+  return next;
+}
+
+export async function deleteAvatar(): Promise<UserProfile | null> {
+  const response = await fetch('/api/profile/avatar', {
+    method: 'DELETE',
+    headers: authHeaders(),
+  });
+  if (!response.ok) {
+    const message = await response.text().catch(() => '');
+    throw new Error(message || `Avatar delete failed (${response.status})`);
+  }
+  const payload = (await response.json()) as { profile?: UserProfile };
+  const next = payload.profile ?? null;
+  if (next) broadcastProfile(next);
+  return next;
+}
+
+function broadcastProfile(profile: UserProfile): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent<UserProfile>('morpheus:profile-updated', { detail: profile }));
 }
