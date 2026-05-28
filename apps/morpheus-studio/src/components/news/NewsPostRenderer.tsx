@@ -71,12 +71,14 @@ function renderBlock(block: NewsPostBlock, idx: number) {
   switch (block.type) {
     case 'heading': {
       const level = clampHeadingLevel(block.attrs?.level);
-      const Tag = (`h${level}` as unknown) as keyof JSX.IntrinsicElements;
-      return (
-        <Tag key={idx} className={`news-post-heading news-post-heading-${level}`}>
-          {block.content}
-        </Tag>
-      );
+      const className = `news-post-heading news-post-heading-${level}`;
+      if (level === 3) {
+        return <h3 key={idx} className={className}>{block.content}</h3>;
+      }
+      if (level === 4) {
+        return <h4 key={idx} className={className}>{block.content}</h4>;
+      }
+      return <h2 key={idx} className={className}>{block.content}</h2>;
     }
     case 'embed':
       return <EmbedBlock key={idx} block={block} />;
