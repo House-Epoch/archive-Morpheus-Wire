@@ -19,16 +19,22 @@ from __future__ import annotations
 
 import logging
 import json
+import mimetypes
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import quote
 
+import httpx
 from fastapi import HTTPException
 
 from core.project_paths import demo_overrides_dir
+from persistence.client import SupabaseSettings
 from web.workspace_timeline import _materialized_manifest_frames
+
+
+LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -53,6 +59,7 @@ DEMO_VIDEO_PREFIXES = ("reports/demo/", "video/demo/", "demo/")
 DEMO_CLIP_VIDEO_PREFIXES = ("video/clips/",)
 REMOTE_ASSET_PROFILE_SEPARATOR = "#"
 FALLBACK_COVER_STATUSES = {"fallback", "healed_fallback", "regenerate_fallback"}
+COVER_OVERRIDE_STORAGE_PREFIX = "demo_overrides"
 
 
 def remote_asset_profile_key(rel: str, profile: str | None = None) -> str:
@@ -441,12 +448,107 @@ def cover_override_path(filename: str) -> Path | None:
     return target
 
 
-def _cover_override_public_url(filename: str | None) -> str | None:
+def cover_override_storage_object_path(filename: str) -> str | None:
     cleaned = _clean_cover_override_filename(filename)
     if cleaned is None:
         return None
-    target = cover_override_path(cleaned)
-    if target is None or not target.is_file():
+    return f"{COVER_OVERRIDE_STORAGE_PREFIX}/{cleaned}"
+
+
+def cover_override_content_type(filename: str) -> str:
+    cleaned = _clean_cover_override_filename(filename) or filename
+    guessed, _ = mimetypes.guess_type(cleaned)
+    return guessed if guessed and guessed.startswith("image/") else "image/png"
+
+
+async def upload_cover_override_storage(
+    filename: str,
+    data: bytes,
+    *,
+    content_type: str | None = None,
+) -> dict[str, str] | None:
+    """Persist a demo cover override to the configured Supabase asset bucket.
+
+    Returns None when Supabase storage is not configured, which keeps local
+    development and unit tests on the existing filesystem fallback. A configured
+    but failing bucket raises so production uploads do not silently degrade to
+    non-durable local files.
+    """
+    settings = SupabaseSettings.from_env()
+    if settings is None:
+        return None
+    object_path = cover_override_storage_object_path(filename)
+    if object_path is None:
+        raise ValueError("invalid cover override filename")
+    encoded = quote(object_path, safe="/")
+    media_type = content_type if content_type and content_type.startswith("image/") else cover_override_content_type(filename)
+    headers = {
+        "apikey": settings.service_role_key,
+        "Authorization": f"Bearer {settings.service_role_key}",
+        "x-upsert": "true",
+        "content-type": media_type,
+        "cache-control": "31536000",
+    }
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        response = await client.put(
+            f"{settings.url}/storage/v1/object/{settings.asset_bucket}/{encoded}",
+            headers=headers,
+            content=data,
+        )
+    if response.status_code >= 400:
+        raise RuntimeError(
+            "Supabase cover override upload failed: "
+            f"{settings.asset_bucket}/{object_path} -> {response.status_code} {response.text[:200]}"
+        )
+    return {
+        "storage_bucket": settings.asset_bucket,
+        "storage_object_path": object_path,
+    }
+
+
+async def download_cover_override_storage(filename: str) -> bytes | None:
+    settings = SupabaseSettings.from_env()
+    if settings is None:
+        return None
+    object_path = cover_override_storage_object_path(filename)
+    if object_path is None:
+        return None
+    encoded = quote(object_path, safe="/")
+    headers = {
+        "apikey": settings.service_role_key,
+        "Authorization": f"Bearer {settings.service_role_key}",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.get(
+                f"{settings.url}/storage/v1/object/authenticated/{settings.asset_bucket}/{encoded}",
+                headers=headers,
+            )
+    except httpx.HTTPError as exc:
+        LOGGER.warning(
+            "cover_override_storage_download_failed bucket=%s path=%s error=%s",
+            settings.asset_bucket,
+            object_path,
+            str(exc)[:200],
+        )
+        return None
+    if response.status_code == 404:
+        return None
+    if response.status_code >= 400:
+        LOGGER.warning(
+            "cover_override_storage_download_failed bucket=%s path=%s status=%s body=%s",
+            settings.asset_bucket,
+            object_path,
+            response.status_code,
+            response.text[:200],
+        )
+        return None
+    return response.content or None
+
+
+def _cover_override_public_url(filename: str | None) -> str | None:
+    cleaned = _clean_cover_override_filename(filename)
+    if cleaned is None:
         return None
     return f"/api/demo/featured/override/cover/{quote(cleaned, safe='')}"
 
@@ -1056,4 +1158,3 @@ async def _build_public_demo_manifest(
         "coverImageOverrideUrl": override_url,
         "posterUrl": timeline[0].get("imageUrl") if timeline else None,
     }
-

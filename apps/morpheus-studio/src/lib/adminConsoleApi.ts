@@ -798,7 +798,15 @@ export async function uploadDemoProjectCoverOverride(
   teamId: string,
   file: File,
   opts: AdminConsoleApiOptions,
-): Promise<{ filename: string; url: string; bytes: number }> {
+): Promise<{
+  filename: string;
+  url: string;
+  bytes: number;
+  storage_persisted?: boolean;
+  storage_bucket?: string | null;
+  storage_object_path?: string | null;
+  local_persisted?: boolean;
+}> {
   // Multipart upload — can't use request() because it pins Content-Type to
   // application/json. Browser sets the multipart boundary automatically when
   // we omit Content-Type.
@@ -826,7 +834,15 @@ export async function uploadDemoProjectCoverOverride(
         : response.statusText;
     throw new Error(`Cover upload failed (${response.status}): ${detailMessage}`);
   }
-  return (await response.json()) as { filename: string; url: string; bytes: number };
+  return (await response.json()) as {
+    filename: string;
+    url: string;
+    bytes: number;
+    storage_persisted?: boolean;
+    storage_bucket?: string | null;
+    storage_object_path?: string | null;
+    local_persisted?: boolean;
+  };
 }
 
 export async function setExternalDemoProject(

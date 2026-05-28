@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from web.admin_console.structural_health import summarize_structural_health
 
 
-def test_structural_health_reports_missing_brace_when_jobs_complete_without_certificates() -> None:
+def test_structural_health_reports_no_certificates_as_unknown_during_partial_rollout() -> None:
     payload = summarize_structural_health(
         reports=[],
         events=[],
@@ -19,8 +19,8 @@ def test_structural_health_reports_missing_brace_when_jobs_complete_without_cert
         now=datetime(2026, 5, 27, 12, 5, tzinfo=timezone.utc),
     )
 
-    assert payload["status"] == "degraded"
-    assert payload["building_status"] == "missing_brace"
+    assert payload["status"] == "unknown"
+    assert payload["building_status"] == "no_certificates"
     assert payload["metrics"]["validation_report_count"] == 0
     assert payload["metrics"]["completed_job_count"] == 1
     assert payload["metrics"]["avg_claim_to_spawn_latency_ms"] == 3000.0

@@ -30,6 +30,8 @@ from web.demo_manifest_service import (
     _selected_demo_project_dir,
     _target_under_project,
     cover_override_path,
+    cover_override_content_type,
+    download_cover_override_storage,
     remote_asset_profile_key,
     serialize_public_news_more_post,
 )
@@ -89,7 +91,7 @@ async def public_featured_demo_file(
     return FileResponse(target)
 
 
-async def public_featured_demo_cover_override(filename: str) -> FileResponse:
+async def public_featured_demo_cover_override(filename: str) -> Response:
     """Serve a single admin-uploaded cover override image.
 
     Lives outside any project tree (under demo_overrides/) so the admin's
@@ -101,11 +103,19 @@ async def public_featured_demo_cover_override(filename: str) -> FileResponse:
     target = cover_override_path(filename)
     if target is None:
         raise HTTPException(status_code=400, detail="invalid_cover_override_filename")
-    if not target.is_file():
-        raise HTTPException(status_code=404, detail="cover_override_not_found")
     if target.suffix.lower() not in IMAGE_SUFFIXES:
         raise HTTPException(status_code=403, detail="cover_override_type_not_allowed")
-    return FileResponse(target)
+    headers = {"Cache-Control": "public, max-age=300, stale-while-revalidate=300"}
+    if target.is_file():
+        return FileResponse(target, headers=headers)
+    stored = await download_cover_override_storage(filename)
+    if stored is None:
+        raise HTTPException(status_code=404, detail="cover_override_not_found")
+    return Response(
+        content=stored,
+        media_type=cover_override_content_type(filename),
+        headers=headers,
+    )
 
 
 async def public_news_more_posts(
@@ -155,8 +165,5 @@ def register_gateway_public_routes(
         return await public_featured_demo_file(requested_path, deps=deps_factory())
 
     @app.get("/api/demo/featured/override/cover/{filename}")
-    async def public_featured_demo_cover_override_route(
-        filename: str, response: Response
-    ) -> FileResponse:
-        response.headers["Cache-Control"] = "public, max-age=300, stale-while-revalidate=300"
+    async def public_featured_demo_cover_override_route(filename: str) -> Response:
         return await public_featured_demo_cover_override(filename)

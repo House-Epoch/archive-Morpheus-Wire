@@ -12,6 +12,7 @@ from web.admin_console.api import router
 from web.admin_console.auth import _require_admin_viewer
 from web.admin_console.postgrest import _ensure_team_member, _pgrest_service_get, _pgrest_write
 from web.admin_console.state import _INTERNAL_GRANT_ROLES, logger
+from web.demo_manifest_service import upload_cover_override_storage
 
 
 FEATURED_DEMO_SELECT = (
@@ -307,7 +308,9 @@ async def upload_demo_project_cover_override(
     Returns the sanitized filename and the public serving URL. The caller
     follows up with a PATCH to /walkthrough to set walkthrough_config
     .coverImageOverride to this filename. The underlying project is never
-    touched (file lands outside the projects root, by design).
+    touched. Production uploads are also persisted to the project-assets
+    storage bucket so the override survives redeploys and multi-instance
+    gateways.
     """
     viewer = await _require_admin_viewer(request)
     await _ensure_team_member(team_id, viewer["token"])
@@ -342,23 +345,62 @@ async def upload_demo_project_cover_override(
     if not suffix:
         suffix = ".png"
 
+    filename = f"cover_{new_ulid().lower()}{suffix}"
+    try:
+        storage = await upload_cover_override_storage(
+            filename,
+            data,
+            content_type=file.content_type,
+        )
+    except Exception as exc:
+        logger.warning(
+            "demo_cover_override_storage_upload_failed team=%s by=%s filename=%s error=%s",
+            team_id,
+            viewer.get("email"),
+            filename,
+            str(exc)[:300],
+        )
+        raise HTTPException(status_code=503, detail="cover_storage_upload_failed") from exc
+
     from core.project_paths import demo_overrides_dir
 
-    overrides_dir = demo_overrides_dir()
-    overrides_dir.mkdir(parents=True, exist_ok=True)
-    filename = f"cover_{new_ulid().lower()}{suffix}"
-    target = overrides_dir / filename
-    target.write_bytes(data)
+    local_persisted = True
+    try:
+        overrides_dir = demo_overrides_dir()
+        overrides_dir.mkdir(parents=True, exist_ok=True)
+        target = overrides_dir / filename
+        target.write_bytes(data)
+    except Exception as exc:  # noqa: bare-except-ok
+        local_persisted = False
+        logger.warning(
+            "demo_cover_override_local_write_failed team=%s by=%s filename=%s error=%s",
+            team_id,
+            viewer.get("email"),
+            filename,
+            str(exc)[:300],
+        )
+    if storage is None and not local_persisted:
+        raise HTTPException(status_code=500, detail="cover_upload_persistence_failed")
 
     public_url = f"/api/demo/featured/override/cover/{filename}"
     logger.info(
-        "demo_cover_override_uploaded team=%s by=%s bytes=%d filename=%s",
+        "demo_cover_override_uploaded team=%s by=%s bytes=%d filename=%s storage_persisted=%s local_persisted=%s",
         team_id,
         viewer.get("email"),
         len(data),
         filename,
+        bool(storage),
+        local_persisted,
     )
-    return JSONResponse({"filename": filename, "url": public_url, "bytes": len(data)})
+    return JSONResponse({
+        "filename": filename,
+        "url": public_url,
+        "bytes": len(data),
+        "storage_persisted": bool(storage),
+        "storage_bucket": (storage or {}).get("storage_bucket"),
+        "storage_object_path": (storage or {}).get("storage_object_path"),
+        "local_persisted": local_persisted,
+    })
 
 
 @router.patch("/{team_id}/admin/demo-project/walkthrough")

@@ -186,6 +186,28 @@ export function WalkthroughMediaTab({
     }
   }, [accessToken, config, teamId]);
 
+  const handleCoverImageChange = useCallback(
+    async (filename: string | null) => {
+      const next: DemoWalkthroughConfig = { ...config, coverImageOverride: filename };
+      setConfig(next);
+      setSaving(true);
+      setError(null);
+      setSavedMessage(null);
+      try {
+        const result = await updateDemoProjectWalkthroughConfig(teamId, next, { accessToken });
+        setDemoProject(result.demo_project);
+        setSavedConfig(next);
+        setSavedMessage(filename ? 'Cover image uploaded and saved.' : 'Project cover restored.');
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to save cover image selection');
+        throw err;
+      } finally {
+        setSaving(false);
+      }
+    },
+    [accessToken, config, teamId],
+  );
+
   const dirty = !configsEqual(config, savedConfig);
 
   const framePool = useMemo<PoolItem[]>(() => (pool ? framesToPool(pool.timeline) : []), [pool]);
@@ -282,10 +304,8 @@ export function WalkthroughMediaTab({
         accessToken={accessToken}
         projectCoverImageUrl={pool?.projectCoverImageUrl ?? null}
         coverImageOverride={config.coverImageOverride}
-        onChange={(filename) => {
-          setConfig((current) => ({ ...current, coverImageOverride: filename }));
-          setSavedMessage(null);
-        }}
+        saving={saving}
+        onChange={handleCoverImageChange}
       />
 
       <BlockEditor
@@ -645,13 +665,15 @@ function CoverImageEditor({
   accessToken,
   projectCoverImageUrl,
   coverImageOverride,
+  saving,
   onChange,
 }: {
   teamId: string;
   accessToken: string;
   projectCoverImageUrl: string | null;
   coverImageOverride: string | null;
-  onChange(filename: string | null): void;
+  saving?: boolean;
+  onChange(filename: string | null): void | Promise<void>;
 }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -671,7 +693,7 @@ function CoverImageEditor({
       setUploadError(null);
       try {
         const result = await uploadDemoProjectCoverOverride(teamId, file, { accessToken });
-        onChange(result.filename);
+        await onChange(result.filename);
       } catch (err) {
         setUploadError(err instanceof Error ? err.message : 'Cover upload failed');
       } finally {
@@ -726,17 +748,17 @@ function CoverImageEditor({
           <button
             type="button"
             className="admin-console-usage-refresh is-primary"
-            disabled={uploading}
+            disabled={uploading || saving}
             onClick={() => fileInputRef.current?.click()}
           >
             <Upload size={14} />
-            {uploading ? 'Uploading…' : 'Upload new cover'}
+            {uploading ? 'Uploading…' : saving ? 'Saving…' : 'Upload new cover'}
           </button>
           <button
             type="button"
             className="admin-console-usage-refresh"
-            disabled={uploading || !isOverrideActive}
-            onClick={() => onChange(null)}
+            disabled={uploading || saving || !isOverrideActive}
+            onClick={() => void onChange(null)}
             title={
               !projectCoverImageUrl
                 ? 'Project has no cover image; landing will fall back to first frame.'
@@ -760,8 +782,7 @@ function CoverImageEditor({
           ) : null}
           {isOverrideActive ? (
             <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-              Current override: <code>{coverImageOverride}</code>. Click <strong>Save selections</strong>
-              above to apply this to the public landing.
+              Current override: <code>{coverImageOverride}</code>. Cover changes are saved immediately.
             </p>
           ) : null}
         </div>

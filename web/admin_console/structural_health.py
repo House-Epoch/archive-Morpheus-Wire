@@ -98,8 +98,8 @@ def summarize_structural_health(
 
     The validator writes inspection certificates as report artifacts. This
     summary is deliberately tolerant of partial rollout: it can read completed
-    jobs before certificates exist and will mark that as a missing brace rather
-    than failing the health endpoint.
+    jobs before certificates exist without turning historical pre-validator
+    rows into active failures.
     """
     generated_at = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
     certificates = [row for row in reports if _is_phase_boundary_report(row)]
@@ -156,10 +156,7 @@ def summarize_structural_health(
     pass_rate = round(pass_count / total_certificates, 4) if total_certificates else None
     ledger_drift_count = report_drift_count + len(validation_failed_events)
 
-    if completed_jobs and total_certificates == 0:
-        status = "degraded"
-        building_status = "missing_brace"
-    elif fail_count > 0 or blocking_issue_count > 0:
+    if fail_count > 0 or blocking_issue_count > 0:
         status = "degraded"
         building_status = "missing_brace"
     elif warning_count > 0 or ledger_drift_count > 0 or unknown_count > 0:

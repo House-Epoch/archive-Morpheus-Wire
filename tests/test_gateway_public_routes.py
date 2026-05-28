@@ -227,6 +227,83 @@ def test_public_featured_demo_project_includes_fallback_cover(tmp_path: Path) ->
     assert payload["timeline"][0]["imageUrl"] == "https://cdn.example.test/frame-large.webp"
 
 
+def test_public_featured_demo_project_keeps_cover_override_url_without_local_file(tmp_path: Path) -> None:
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_cover_override"
+    project_dir = tmp_path / owner_id / project_id
+    reports_dir = project_dir / "reports"
+    reports_dir.mkdir(parents=True)
+    (reports_dir / "project_cover.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    frame_dir = project_dir / "frames" / "composed"
+    frame_dir.mkdir(parents=True)
+    (frame_dir / "f_001_gen.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Cover Override Demo",
+                "frames": [
+                    {
+                        "frameId": "f_001",
+                        "sequenceIndex": 1,
+                        "generatedImagePath": "frames/composed/f_001_gen.png",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "owner_user_id": owner_id,
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "Cover Override Demo",
+                "metadata": {
+                    "walkthrough_config": {
+                        "coverImageOverride": "cover_01kabc.png",
+                    }
+                },
+            }
+        ],
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+    )
+
+    response = client.get("/api/demo/featured")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["coverImageUrl"] == "/api/demo/featured/override/cover/cover_01kabc.png"
+    assert payload["coverImageOverrideUrl"] == "/api/demo/featured/override/cover/cover_01kabc.png"
+    assert payload["projectCoverImageUrl"] == "/api/demo/featured/file/reports/project_cover.png"
+
+
+def test_public_featured_demo_cover_override_serves_storage_when_local_file_missing(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_PROJECTS_ROOT", str(tmp_path / "projects"))
+
+    async def fake_download(filename: str) -> bytes | None:
+        assert filename == "cover_storage.png"
+        return b"\x89PNG\r\n\x1a\nstored"
+
+    monkeypatch.setattr(
+        "web.routes.gateway_public.download_cover_override_storage",
+        fake_download,
+    )
+    client = _client_for()
+
+    response = client.get("/api/demo/featured/override/cover/cover_storage.png")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/png")
+    assert response.content == b"\x89PNG\r\n\x1a\nstored"
+
+
 def test_public_featured_demo_project_uses_graph_frames_when_manifest_frames_empty(tmp_path: Path) -> None:
     owner_id = "00000000-0000-0000-0000-000000000001"
     project_id = "staff_project_graph_frames"
