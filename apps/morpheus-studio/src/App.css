@@ -16362,6 +16362,254 @@ button.outline-section-item {
   50% { opacity: 0.55; }
 }
 
+/* ----------------------------------------------------------------------
+ * Profile surface (?surface=profile) — full-page account settings.
+ * -------------------------------------------------------------------- */
+.profile-shell {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 48px 32px 80px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  color: var(--text-primary);
+}
+
+.profile-header {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.profile-back {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.profile-header-meta h1 {
+  font-size: 32px;
+  font-weight: 800;
+  margin: 6px 0 4px;
+}
+
+.profile-header-meta p {
+  color: rgba(236, 242, 255, 0.66);
+  font-size: 14px;
+  max-width: 56ch;
+}
+
+.profile-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9de7ff;
+}
+
+.profile-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 320px) 1fr;
+  gap: 22px;
+  align-items: start;
+}
+
+@media (max-width: 880px) {
+  .profile-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.profile-identity-card {
+  padding: 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.profile-avatar {
+  width: 96px;
+  height: 96px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(125, 140, 255, 0.32), rgba(157, 231, 255, 0.32));
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  margin-bottom: 8px;
+  color: rgba(236, 242, 255, 0.86);
+}
+
+.profile-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.profile-avatar-initials {
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.profile-identity-name {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.profile-identity-email {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: rgba(236, 242, 255, 0.6);
+}
+
+.profile-identity-role {
+  margin-top: 6px;
+  display: inline-flex;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(157, 231, 255, 0.14);
+  color: #9de7ff;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.profile-identity-support {
+  margin-top: 14px;
+  font-size: 12px;
+  color: rgba(236, 242, 255, 0.62);
+}
+
+.profile-form {
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.profile-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(236, 242, 255, 0.6);
+  font-size: 13px;
+}
+
+.profile-fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.profile-fieldset legend {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9de7ff;
+  padding: 0;
+  margin-bottom: 4px;
+}
+
+.profile-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.profile-field > span {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.profile-field input {
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-size: 14px;
+  outline: none;
+}
+
+.profile-field input:focus {
+  border-color: var(--accent-border);
+}
+
+.profile-field small {
+  color: rgba(236, 242, 255, 0.5);
+  font-size: 12px;
+}
+
+.profile-toggle {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  gap: 10px;
+  align-items: start;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.03);
+  cursor: pointer;
+}
+
+.profile-toggle input {
+  margin-top: 4px;
+}
+
+.profile-toggle strong {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+
+.profile-toggle em {
+  display: block;
+  font-style: normal;
+  font-size: 12px;
+  color: rgba(236, 242, 255, 0.6);
+  line-height: 1.45;
+}
+
+.profile-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.profile-error {
+  color: #f87171;
+  font-size: 12px;
+}
+
+.profile-saved-toast {
+  color: #34d399;
+  font-size: 12px;
+  font-weight: 700;
+}
+
 /* Open-upward context menus: anchor switches from top to bottom, so add
    a touch of margin-bottom so they don't sit flush against the clicked
    point — the cursor lands inside the menu's footprint otherwise. */

@@ -53,6 +53,7 @@ interface NavigationProps {
   onOpenAdminConsole?(): void;
   onOpenLanding?(): void;
   onOpenNewsMore?(): void;
+  onOpenProfile?(): void;
   /** Boots the studio onboarding tour overlay (TutorialOverlay in App). */
   onStartTour?(): void;
   /** Sign out + return to landing. Wired to App.resetAccessFlow which
@@ -87,7 +88,7 @@ function formatBlockedReason(reason: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export function Navigation({ viewer, onOpenAdminConsole, onOpenLanding, onOpenNewsMore, onStartTour, onSignOut }: NavigationProps) {
+export function Navigation({ viewer, onOpenAdminConsole, onOpenLanding, onOpenNewsMore, onOpenProfile, onStartTour, onSignOut }: NavigationProps) {
   const {
     currentView,
     setCurrentView,
@@ -323,7 +324,15 @@ export function Navigation({ viewer, onOpenAdminConsole, onOpenLanding, onOpenNe
                       <span>{viewer.effectiveRole}</span>
                     </div>
                   </div>
-                  <button type="button" className="nav-profile-row" role="menuitem">
+                  <button
+                    type="button"
+                    className="nav-profile-row"
+                    role="menuitem"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      onOpenProfile?.();
+                    }}
+                  >
                     <Settings size={14} />
                     <span>Account Settings</span>
                   </button>

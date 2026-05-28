@@ -35,7 +35,12 @@ const TutorialOverlay = lazy(() =>
 const NewsMorePage = lazy(() =>
   import('./components/NewsMorePage').then((m) => ({ default: m.NewsMorePage })),
 );
+const ProfilePage = lazy(() =>
+  import('./components/ProfilePage').then((m) => ({ default: m.ProfilePage })),
+);
 import { bridgeService, setApiAccessToken, setAuthRefreshHandler, setBridgeAccessToken } from './services';
+import { configureProfileApi } from './lib/profileApi';
+import { configureEconomyApi } from './lib/economyApi';
 import {
   AUTH_ACTION_PATH,
   AUTH_CONFIRM_PATH,
@@ -67,7 +72,7 @@ import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthView
 import './App.css';
 
 type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
-type AppSurface = 'studio' | 'admin_console' | 'landing' | 'news_more';
+type AppSurface = 'studio' | 'admin_console' | 'landing' | 'news_more' | 'profile';
 const STUDIO_PROJECT_HISTORY_VIEW = 'project';
 const STUDIO_PROJECT_PAGE_LIMIT = 100;
 
@@ -169,6 +174,9 @@ function readSurfaceFromLocation(): AppSurface {
   if (surface === 'news-more') {
     return 'news_more';
   }
+  if (surface === 'profile') {
+    return 'profile';
+  }
   if (surface === 'studio') {
     return 'studio';
   }
@@ -188,6 +196,8 @@ function writeSurfaceToLocation(surface: AppSurface, replace = false) {
     url.searchParams.set('surface', 'admin-console');
   } else if (surface === 'news_more') {
     url.searchParams.set('surface', 'news-more');
+  } else if (surface === 'profile') {
+    url.searchParams.set('surface', 'profile');
   } else if (surface === 'studio') {
     url.searchParams.set('surface', 'studio');
   } else {
@@ -271,12 +281,14 @@ function StudioRuntime({
   onOpenAdminConsole,
   onOpenLanding,
   onOpenNewsMore,
+  onOpenProfile,
   onSignOut,
 }: {
   viewer: AuthViewerState;
   onOpenAdminConsole(): void;
   onOpenLanding(): void;
   onOpenNewsMore(): void;
+  onOpenProfile(): void;
   onSignOut(): void;
 }) {
   const {
@@ -490,6 +502,7 @@ function StudioRuntime({
           onOpenAdminConsole={onOpenAdminConsole}
           onOpenLanding={onOpenLanding}
           onOpenNewsMore={onOpenNewsMore}
+          onOpenProfile={onOpenProfile}
           onStartTour={handleStartTour}
           onSignOut={onSignOut}
         />
@@ -560,6 +573,14 @@ function App() {
     const accessToken = session?.access_token ?? null;
     setBridgeAccessToken(accessToken);
     setApiAccessToken(accessToken);
+  }, [session?.access_token]);
+
+  // Wire profile + economy API clients to the live session token so
+  // bearer-authenticated /api/profile and /api/economy/* requests work
+  // outside the bridge transport.
+  useEffect(() => {
+    configureProfileApi(() => session?.access_token ?? null);
+    configureEconomyApi(() => session?.access_token ?? null);
   }, [session?.access_token]);
 
   // Install a token-refresh bridge for the HTTP clients. When fetchApi /
@@ -1277,6 +1298,19 @@ function App() {
       );
     }
 
+    if (surface === 'profile') {
+      return (
+        <Suspense fallback={<LoadingScreen message="Loading profile…" />}>
+          <ProfilePage
+            viewer={bootstrap.viewer}
+            supportEmail={supportEmail}
+            initialProfile={bootstrap.profile ?? null}
+            onBack={() => moveToSurface('studio')}
+          />
+        </Suspense>
+      );
+    }
+
     if (surface === 'admin_console' && bootstrap.viewer.canSeeAdminPanel) {
       return (
         <Suspense fallback={<LoadingScreen message="Loading Admin Console…" />}>
@@ -1300,6 +1334,7 @@ function App() {
         onOpenAdminConsole={() => moveToSurface('admin_console')}
         onOpenLanding={() => moveToSurface('landing')}
         onOpenNewsMore={() => moveToSurface('news_more')}
+        onOpenProfile={() => moveToSurface('profile')}
         onSignOut={() => {
           void resetAccessFlow();
         }}
