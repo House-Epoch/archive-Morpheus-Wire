@@ -2,7 +2,6 @@
 // Every call threads the Supabase bearer token so PostgREST RLS can scope
 // the response to the viewer's team membership.
 
-import type { NewsMorePost, NewsMorePostDraft } from './newsMore';
 
 export interface TeamSummary {
   id: string;
@@ -928,33 +927,6 @@ export async function updateAdminProject(
 ): Promise<{ project: AdminProject }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/admin/projects/${encodeURIComponent(projectId)}`, opts, {
     method: 'PATCH',
-    body: JSON.stringify(payload),
-  });
-}
-
-// ---------------------------------------------------------------------------
-// News & More Publishing
-// ---------------------------------------------------------------------------
-
-export async function fetchNewsMorePosts(
-  teamId: string,
-  opts: AdminConsoleApiOptions & { includeDrafts?: boolean; limit?: number; offset?: number },
-): Promise<{ posts: NewsMorePost[]; limit: number; offset: number }> {
-  const params = new URLSearchParams();
-  if (opts.includeDrafts != null) params.set('include_drafts', opts.includeDrafts ? 'true' : 'false');
-  if (opts.limit != null) params.set('limit', String(opts.limit));
-  if (opts.offset != null) params.set('offset', String(opts.offset));
-  const query = params.toString() ? `?${params.toString()}` : '';
-  return request(`/api/team/${encodeURIComponent(teamId)}/news-more-posts${query}`, opts);
-}
-
-export async function createNewsMorePost(
-  teamId: string,
-  payload: NewsMorePostDraft,
-  opts: AdminConsoleApiOptions,
-): Promise<{ post: NewsMorePost }> {
-  return request(`/api/team/${encodeURIComponent(teamId)}/news-more-posts`, opts, {
-    method: 'POST',
     body: JSON.stringify(payload),
   });
 }
@@ -2318,6 +2290,7 @@ export interface NewsPostV2 {
   eyebrow: string;
   summary: string;
   blocks: NewsPostBlock[];
+  cover_image_url: string | null;
   status: 'draft' | 'published' | 'scheduled' | 'archived';
   featured: boolean;
   sort_order: number;
@@ -2353,6 +2326,7 @@ export async function createNewsPostV2(
     eyebrow?: string;
     summary?: string;
     blocks?: NewsPostBlock[];
+    cover_image_url?: string | null;
     status?: string;
     featured?: boolean;
     sort_order?: number;

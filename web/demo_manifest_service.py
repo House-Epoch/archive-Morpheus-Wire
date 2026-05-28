@@ -80,15 +80,18 @@ def _ordered_suffixes(allowed_suffixes: set[str]) -> tuple[str, ...]:
     return (*preferred, *remaining)
 
 
-def serialize_public_news_more_post(row: dict[str, Any]) -> dict[str, Any]:
+def serialize_public_news_post(row: dict[str, Any]) -> dict[str, Any]:
+    blocks = row.get("blocks")
+    if not isinstance(blocks, list):
+        blocks = []
     return {
         "id": row.get("id"),
         "title": row.get("title") or "",
+        "slug": row.get("slug") or "",
         "eyebrow": row.get("eyebrow") or "Update",
         "summary": row.get("summary") or "",
-        "body_html": row.get("body_html") or "",
-        "code_block": row.get("code_block") or "",
-        "code_language": row.get("code_language") or "html",
+        "blocks": blocks,
+        "cover_image_url": row.get("cover_image_url"),
         "featured": bool(row.get("featured")),
         "sort_order": int(row.get("sort_order") or 100),
         "published_at": row.get("published_at"),

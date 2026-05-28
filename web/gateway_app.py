@@ -2228,10 +2228,6 @@ async def auth_config() -> dict[str, Any]:
     return await _gateway_auth.auth_config(deps=_gateway_auth_dependencies())
 
 
-def _serialize_public_news_more_post(row: dict[str, Any]) -> dict[str, Any]:
-    return _gateway_public.serialize_public_news_more_post(row)
-
-
 async def public_news_more_posts(limit: int = 20) -> dict[str, Any]:
     return await _gateway_public.public_news_more_posts(limit, deps=_gateway_public_dependencies())
 

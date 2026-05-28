@@ -26,7 +26,7 @@ import { MembersHub } from './admin-console/MembersHub';
 import { RequestsHub } from './admin-console/RequestsHub';
 import { ReportsHub } from './admin-console/ReportsHub';
 import { TrialsHub } from './admin-console/TrialsHub';
-import { NewsMoreHub } from './admin-console/NewsMoreHub';
+import { NewsPostsTab } from './admin-console/NewsPostsTab';
 import { WalkthroughMediaTab } from './admin-console/WalkthroughMediaTab';
 import { listTeams } from '../lib/adminConsoleApi';
 
@@ -240,7 +240,7 @@ function TabContent({
     case 'walkthrough_media':
       return <WalkthroughMediaTab teamId={teamId} accessToken={accessToken} />;
     case 'news_more':
-      return <NewsMoreHub accessToken={accessToken} />;
+      return <NewsPostsTab teamId={teamId} accessToken={accessToken} />;
     case 'staff':
       return <StaffTab teamId={teamId} accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
     default:

@@ -136,7 +136,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "mirror_rehydrate_complete",
     "mirror_rehydrate_failed",
     "mirror_rehydrate_unavailable",
-    "news_more_posts_unavailable",
+    "news_posts_unavailable",
     "patch_entity_storage_path_entity_not_found",
     "patch_entity_storage_path_failed",
     "patch_entity_storage_path_skip_noncanonical",
