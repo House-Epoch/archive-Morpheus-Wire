@@ -1075,9 +1075,13 @@ def _check_reciprocity(graph: NarrativeGraph) -> list[dict]:
     """
     issues: list[dict] = []
     ordered = _ordered_frames(graph)
+    # Gate on genuinely-authored reciprocal fields only. transition_action is
+    # backfilled from legacy action_summary by FrameNode._sync_reciprocal_action,
+    # so keying on it would opt pre-migration graphs into the model and emit
+    # noisy RECIPROCITY_MISSING_FRAME_STATE warnings. frame_state / anchor_role
+    # have no legacy alias.
     uses_model = any(
-        (getattr(f, "anchor_role", "") or getattr(f, "frame_state", "")
-         or getattr(f, "transition_action", ""))
+        (getattr(f, "anchor_role", "") or getattr(f, "frame_state", ""))
         for f in ordered
     )
     if not uses_model:

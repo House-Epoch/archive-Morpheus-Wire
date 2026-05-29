@@ -3246,7 +3246,9 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "frame_state": frame_scalar("frame_state"),
         "transition_action": frame_scalar("transition_action"),
         "anchor_role": frame_scalar("anchor_role"),
-        "emotional_arc": frame_scalar("emotional_arc"),
+        # emotional_arc is a str-Enum; take .value so the REP context gets
+        # "rising" rather than "EmotionalArc.RISING".
+        "emotional_arc": str(getattr(getattr(frame, "emotional_arc", None), "value", "") or "").strip(),
         "transition_hint": _frame_transition_hint(frame),
         "cast_bible_snapshot": cast_bible_snapshot,
         "position_block_tokens": _position_block_lines(graph, frame_id),
