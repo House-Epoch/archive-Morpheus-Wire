@@ -694,6 +694,48 @@ class BeatNode(BaseModel):
         return None
 
 
+# ─── Frame QC (Phase 5 per-frame correctness gate) ──────────────────────────
+
+# The only defect classes the automated Phase 5 QC pass is allowed to judge.
+# Everything else is intentionally left to the user to define and fix.
+FRAME_QC_PRIORITY0_KINDS: tuple[str, ...] = (
+    "wrong_cast",
+    "wrong_location",
+    "wrong_outfit",
+    "broken_physics",
+)
+
+
+class FrameQCIssue(BaseModel):
+    """One priority-0 defect the QC evaluator flagged on a composed frame."""
+
+    kind: str = ""              # one of FRAME_QC_PRIORITY0_KINDS
+    description: str = ""
+
+
+class FrameQCReport(BaseModel):
+    """Outcome of the Phase 5 per-frame QC + single corrective edit pass.
+
+    Recorded on the FrameNode so the workspace can surface frames that were
+    auto-corrected or are still flagged for the user. The QC pass never
+    fails or blocks a frame — `status` is advisory.
+    """
+
+    # pass | corrected | flagged | skipped
+    #   pass      — no priority-0 issues found
+    #   corrected — issues found, one corrective edit applied
+    #   flagged   — issues found but no edit could be applied
+    #   skipped   — QC did not run (disabled, no key, or an error)
+    status: str = "pass"
+    issues: list[FrameQCIssue] = Field(default_factory=list)
+    fix_tasks: list[str] = Field(default_factory=list)
+    edited: bool = False
+    model: str = ""            # vision evaluator model
+    edit_model: str = ""       # corrective-edit model (when edited)
+    evaluated_at: str = ""     # ISO-8601 UTC
+    detail: str = ""           # freeform note (e.g. skip reason)
+
+
 # ─── Frame (Beat) ───────────────────────────────────────────────────────────
 
 class FrameNode(BaseModel):
@@ -834,6 +876,11 @@ class FrameNode(BaseModel):
     video_path: Optional[str] = None
     status: str = "pending"
     refs_used: Optional[list[str]] = None  # Ref paths sent during frame generation
+
+    # Phase 5 per-frame QC + single corrective-edit pass (priority-0 only).
+    # None until the frame is composed and QC has run. Advisory: a flagged
+    # frame still proceeds; the residual fixes are left to the user.
+    frame_qc: Optional[FrameQCReport] = None
 
     # Supabase Storage pointers — written by sync_project_tree after the local
     # file is unlinked. The web pod (scaffold_only hydration) uses these to

@@ -439,6 +439,7 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
         "status",
         "generatedImagePath",
         "videoPath",
+        "frameQc",
     }
     manifest["frames"] = []
     for fid in graph.frame_order:
@@ -506,6 +507,7 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
             "status": frame.status,
             "generatedImagePath": frame.composed_image_path,
             "videoPath": frame.video_path,
+            "frameQc": frame.frame_qc.model_dump() if frame.frame_qc else None,
         }
         projected_frame.update(runtime_fields)
         manifest["frames"].append(projected_frame)

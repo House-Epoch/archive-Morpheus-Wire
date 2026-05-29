@@ -33,6 +33,11 @@ class EditImageRequest(BaseModel):
     run_id: Optional[str] = None
     phase: str = ""
     reference_images: list[str] = Field(default_factory=list)
+    # Output resolution for the edit. Defaults to "1K" to preserve the
+    # historical behavior of the media-tools edit path; the Phase 5 frame
+    # QC corrector passes the frame's own resolution ("4K"/"2K") so an
+    # in-place corrective edit does not silently downscale a final frame.
+    resolution: str = "1K"
 
 
 class FreshGenerationRequest(BaseModel):

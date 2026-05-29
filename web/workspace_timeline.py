@@ -123,6 +123,7 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
             ):
                 if not materialized.get(key) and graph_frame.get(key):
                     materialized[key] = graph_frame.get(key)
+            materialized.update(_frame_qc_summary(graph_frame))
         manifest_frames.append(materialized)
     scene_registry = _graph_registry(graph, "scenes")
     order = list(graph.get("frame_order") or [])
@@ -165,10 +166,34 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
                 "storage_bucket": frame.get("storage_bucket"),
                 "video_storage_object_path": frame.get("video_storage_object_path"),
                 "video_storage_bucket": frame.get("video_storage_bucket"),
+                **_frame_qc_summary(frame),
             }
         )
 
     return manifest_frames
+
+
+def _frame_qc_summary(frame: Any) -> dict[str, Any]:
+    """Compact Phase 5 QC surface for the timeline (priority-0 only).
+
+    Reads the FrameNode.frame_qc sidecar so the workspace can flag frames the
+    automated QC pass corrected or left flagged for the user. Returns a stable
+    shape (status None when QC never ran).
+    """
+    qc = frame.get("frame_qc") if isinstance(frame, dict) else getattr(frame, "frame_qc", None)
+    if not isinstance(qc, dict):
+        return {"qcStatus": None, "qcIssues": [], "qcFixTasks": [], "qcEdited": False}
+    issues = qc.get("issues") or []
+    return {
+        "qcStatus": qc.get("status"),
+        "qcIssues": [
+            str(item.get("kind"))
+            for item in issues
+            if isinstance(item, dict) and item.get("kind")
+        ],
+        "qcFixTasks": [str(task) for task in (qc.get("fix_tasks") or [])],
+        "qcEdited": bool(qc.get("edited")),
+    }
 
 
 def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
