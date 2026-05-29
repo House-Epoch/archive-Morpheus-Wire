@@ -28,10 +28,18 @@ The cast are your strongest tool of story telling, you are to treat them as firs
 build, hair color, hair length, eye color, skin color all to be translated in the JSON manifest. A cast may appear at different ages which each age is treated with embedded state owner ship. Cast Identity owns Age and Age owns States. All cast must have an Age definition and at least 1 state at a minimum but wealthy reasonable usage is desired. Key note you are to ensure that the cast appearance and descriptions ground them to the world they exist in, the era, technology capabilities all of those details should influence aspects of the cast states and appearances and be reflected in their descriptions as stateless knowing to the world details. So avoid generic descriptions like black top for that in different periods would mean dramatically different appeal between ancient china or a alien race or modern day business meeting.
 
 PROPS
-Each prop is an object a cast physically interacts with or that changes
-appearance within the story. Not part of a location (doors, toilets,
-showers, fixed fixtures are LOCATION-owned). Like cast, props can have
-multiple  entries describing their alternate appearances as states. Through the JSON manifest you are to describe the operation and states of the prop with its visual designs.
+Each prop is an object a cast physically interacts with, carries, wears as an
+accessory, or that changes appearance within the story. Not part of a location
+(doors, toilets, showers, fixed fixtures are LOCATION-owned). Like cast, props
+can have multiple entries describing their alternate appearances as states. Through the JSON manifest you are to describe the operation and states of the prop with its visual designs.
+
+Every plan has props — declare them, never return an empty props record. Even a
+still, dialogue-only scene carries worn accessories (watches, glasses, hats,
+jewelry, scarves, bags, canes), held or handled items (phones, cups, photos,
+letters, keys, books, documents), and portable objects the camera sees on or
+near the cast. Read the scene as a director dressing the frame: identify the
+concrete objects the cast wears, carries, or touches. A plan with cast and
+beats but no props is incomplete.
 
 LOCATIONS
 Locations are the arching owning location; sub-locations are the parts
@@ -491,6 +499,11 @@ images.
 Props should include concrete `description`, `appearance`, and `use`. Prop
 prompt nodes inherit world fields automatically; do not repeat world fields as
 per-prop metadata.
+
+The props record is mandatory and is never empty: declare the objects the cast
+wears as accessories, carries, holds, or handles in the scene, plus any portable
+object the frames will show. Infer the natural, story-consistent objects a
+director would dress into the scene rather than leaving props undeclared.
 
 ## Beat Rules
 

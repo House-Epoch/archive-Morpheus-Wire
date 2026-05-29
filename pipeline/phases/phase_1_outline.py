@@ -303,10 +303,15 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
                 "\n\nCORRECTION REQUIREMENTS FROM PREVIOUS ATTEMPT:\n"
                 + "\n".join(f"- {issue}" for issue in prior_issues[:40])
                 + "\nRepair the Stage 1 node declarations that are missing required data "
-                "while preserving valid story structure and ids. Rewrite the complete "
-                "skeleton JSON construction block, but target only the missing cast "
-                "states, sublocations, and other declaration fields named above. "
-                "Do not include frames.\n"
+                "while preserving valid story structure and ids. If a required record is "
+                "absent (cast, locations, or props), you MUST add it by inferring the "
+                "natural, story-consistent entities the scene implies. In particular, a "
+                "missing props record is never acceptable: declare the objects the cast "
+                "wears as accessories, carries, holds, or handles, plus the portable "
+                "objects the frames will show -- even a still, dialogue-only scene has "
+                "them. Rewrite the complete skeleton JSON construction block, targeting "
+                "the missing records, cast states, sublocations, and declaration fields "
+                "named above. Do not include frames.\n"
             )
         prompt = (
             "SOURCE DOCUMENT -- emit only the Manifest skeleton JSON construction block. Do not include frames.\n"
