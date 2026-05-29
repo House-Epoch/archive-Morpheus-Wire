@@ -1580,6 +1580,12 @@ def _manifest_document_issues(project_dir: Path) -> list[str]:
         issues.append("creative_output/manifest.md missing ///Cast nodes")
     if not re.search(r"^///\s*Locations?(?:\b|_)|^///LOCATION:", text, flags=re.MULTILINE | re.IGNORECASE):
         issues.append("creative_output/manifest.md missing ///Location nodes")
+    # Props are a mandatory plan-level record (parity with the worker's
+    # post-success skeleton contract). Flagging it here lets the Phase 1
+    # retry/correction loop repair a missing props record in-loop instead of
+    # passing Phase 1 and then hard-failing the worker contract.
+    if not re.search(r"^///\s*Props?(?:\b|_)|^///PROP:", text, flags=re.MULTILINE | re.IGNORECASE):
+        issues.append("creative_output/manifest.md missing ///Props nodes")
     if not re.search(r"^///\s*Beats?\b|^--Beat\b|^///BEAT:|^///SCENE:", text, flags=re.MULTILINE | re.IGNORECASE):
         issues.append("creative_output/manifest.md missing ///Beats sections")
     if not re.search(r"^---Frame\b|^//:\s*Frames?\b|^///\s+", text, flags=re.MULTILINE | re.IGNORECASE):

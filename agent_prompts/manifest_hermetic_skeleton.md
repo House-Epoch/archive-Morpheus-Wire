@@ -265,6 +265,11 @@ Location granularity:
 
 ## Required Records
 
+Cast, locations, and props are mandatory plan-level records — every manifest
+MUST declare all three. Which cast, props, or locations appear in any given
+beat or frame is decided per beat; the plan-level declaration of each record is
+not skippable.
+
 `world` record.
 
 `cast[]` object for every named, speaking, visible, referenced, or
@@ -282,10 +287,11 @@ sublocation such as `loc_shop_counter`, `loc_rooftop_ledge`,
 bare root locations for beat or frame placement when a sublocation can own the
 action.
 
-`props[]` object for every hand-carried or scene-anchored object that
-matters to staging, continuity, or narrative meaning. Add `states[]` entries
-for visible prop forms such as intact, broken, open, closed, on, off, clean, or
-damaged.
+`props[]` object for every hand-carried or scene-anchored object the story
+stages, holds, hands off, or relies on. The props record is mandatory — a plan
+always identifies and declares its physical objects; do not omit it. Add
+`states[]` entries for visible prop forms such as intact, broken, open, closed,
+on, off, clean, or damaged.
 
 `beats[]` object per natural event/action beat. A new beat is
 warranted by a location shift, time-of-day shift, major cast-roster shift, or a
