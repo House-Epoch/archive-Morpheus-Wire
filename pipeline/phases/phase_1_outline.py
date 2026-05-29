@@ -291,6 +291,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
     _charter_hash = hashlib.sha256(_charter_text().encode("utf-8")).hexdigest()
 
     def _request_skeleton(*, attempt: str, prior_issues: list[str]) -> str:
+        """Phase 1 inner — call the manifest agent for the skeleton layer under the active creative-freedom tier."""
         log(
             f"Running hermetic skeleton layer on {PHASE_1_MANIFEST_MODEL} "
             f"({attempt}, max_output={PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS}, "
@@ -359,6 +360,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         attempt: str,
         previous_output: str = "",
     ) -> str:
+        """Phase 1 inner — call the manifest agent for one beat's frame layer under the active creative-freedom tier."""
         beat_id = str(beat["id"])
         log(f"Dispatching frame layer for {beat_id} (target={target_count}, {attempt})")
         if target_count <= 0:

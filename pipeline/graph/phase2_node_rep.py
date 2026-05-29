@@ -736,6 +736,7 @@ def _checkpoint_safe_key(value: str) -> str:
 
 
 def _spawn_checkpoint_namespace(spawn: dict[str, Any]) -> str:
+    """Deterministic namespace under which Phase 2 worker outputs are cached; invalidates when any prompt-driving input changes."""
     from agent_prompts import creative_freedom_charter_text
     payload = {
         "version": 6,
@@ -1017,6 +1018,7 @@ def _creative_freedom_prompt_block(dialogue_policy: dict[str, Any]) -> str:
 
 
 def _dialogue_policy_from_onboarding(onboarding: dict[str, Any]) -> dict[str, Any]:
+    """Resolve the onboarding `creativeFreedom` selection into the policy dict every Phase 2 agent reads."""
     tier = normalize_creative_freedom_tier(
         onboarding.get("creativeFreedom") or onboarding.get("creative_freedom")
     )
@@ -2402,6 +2404,7 @@ async def _run_scene_stager(
     dialogue_policy: dict[str, Any] | None = None,
     context_files: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
+    """Phase 2 Tier 1 worker — stage one scene's frame markers under the active creative-freedom tier."""
     dialogue_policy = dialogue_policy or {}
     sid = scene["scene_id"]
     blueprint_markers = _markers_from_stage1_frame_blueprints(scene)
@@ -2494,6 +2497,7 @@ async def _run_prose_writer(
     dialogue_policy: dict[str, Any] | None = None,
     context_files: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
+    """Phase 2 Tier 1 worker — write per-frame prose for one scene under the active creative-freedom tier."""
     sid = scene["scene_id"]
     cast_brief = "\n".join(
         f"  - {cid}: {(cast_seeds.get(cid) or {}).get('name','?')} — {(cast_seeds.get(cid) or {}).get('role','')}"
@@ -2871,6 +2875,7 @@ async def _run_frame_contract_writer(
     context_files: list[dict[str, str]] | None = None,
     dialogue_policy: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """Phase 2 Tier 2 worker — emit one frame's cast/prop/dialogue contract under the active creative-freedom tier."""
     schema = _frame_contract_schema()
     dialogue_policy = dialogue_policy or {}
     prev_block = ""
