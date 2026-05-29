@@ -38,7 +38,9 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from pipeline.agent.operations.edit_ledger import append_ledger_entry
 from pipeline.agent.operations.media_tools.revisions import ensure_media_head_local
+from pipeline.agent.operations.transaction import edited_project
 from pipeline.agent.skills.media_tools._schema import MediaRef
 from pipeline.graph.runtime_state import save_graph_projection
 from pipeline.graph.schema import FrameNode
@@ -67,6 +69,7 @@ class AddFrameInput(BaseModel):
     size: str = "landscape_16_9"
     output_format: str = "png"
     reference_media_refs: list[MediaRef] = Field(default_factory=list)
+    idempotency_key: str | None = None
 
 
 class AddFrameResult(BaseModel):
@@ -320,56 +323,45 @@ async def run_add_frame(
     rolled_back = False
     error: str | None = None
     sequence_index = -1
-    # Snapshot the manifest before mutating so a later graph-splice failure
-    # can roll the manifest back, keeping manifest and graph consistent
-    # (all-or-nothing) instead of leaving them disagreeing.
-    manifest_backup = manifest_path.read_bytes() if manifest_path.exists() else None
     graph_present = GraphStore(project_dir).exists()
 
+    # All-or-nothing: protect the manifest (and graph file when present) with
+    # the shared transaction context so a graph-splice failure after the
+    # manifest commit rolls BOTH back, instead of leaving them disagreeing.
     if manifest_path.exists():
+        protected_paths: list[str] = ["project_manifest.json"]
+        if graph_present:
+            protected_paths.append("graph/narrative_graph.json")
+        stage = "manifest"
         try:
-            sequence_index = _splice_into_manifest(
-                project_dir, new_frame_id, inp.prompt,
-                inp.after_frame_id, inp.before_frame_id,
-            )
+            with edited_project(project_dir, protected_paths):
+                sequence_index = _splice_into_manifest(
+                    project_dir, new_frame_id, inp.prompt,
+                    inp.after_frame_id, inp.before_frame_id,
+                )
+                if graph_present:
+                    stage = "graph"
+                    inserted_in_graph = _splice_into_graph(
+                        project_dir,
+                        new_frame_id=new_frame_id,
+                        sequence_index=sequence_index,
+                        user_prompt=inp.prompt,
+                        composed_image_rel=output_rel_resolved,
+                        after_frame_id=inp.after_frame_id,
+                        before_frame_id=inp.before_frame_id,
+                    )
             inserted = True
         except Exception:
-            logger.exception(
-                "add_frame: manifest splice failed; image was generated at %s",
-                output_abs,
-            )
-            error = "manifest_splice_failed"
-
-    if inserted and sequence_index >= 0 and graph_present:
-        try:
-            inserted_in_graph = _splice_into_graph(
-                project_dir,
-                new_frame_id=new_frame_id,
-                sequence_index=sequence_index,
-                user_prompt=inp.prompt,
-                composed_image_rel=output_rel_resolved,
-                after_frame_id=inp.after_frame_id,
-                before_frame_id=inp.before_frame_id,
-            )
-        except Exception:
-            logger.exception(
-                "add_frame: graph splice failed; rolling the manifest back to stay consistent",
-            )
-            if manifest_backup is not None:
-                try:
-                    rollback_tmp = manifest_path.with_suffix(manifest_path.suffix + ".rollback.tmp")
-                    rollback_tmp.write_bytes(manifest_backup)
-                    os.replace(rollback_tmp, manifest_path)
-                    try:
-                        invalidate_workspace_snapshot_cache(project_dir)
-                    except Exception:
-                        logger.warning("add_frame: cache invalidation after rollback failed")
-                except Exception:
-                    logger.exception("add_frame: manifest rollback failed; project may be inconsistent")
+            logger.exception("add_frame: %s splice failed; manifest/graph rolled back", stage)
             inserted = False
+            inserted_in_graph = False
             sequence_index = -1
-            rolled_back = True
-            error = "graph_splice_failed_rolled_back"
+            rolled_back = stage == "graph"
+            error = "graph_splice_failed_rolled_back" if stage == "graph" else "manifest_splice_failed"
+            try:
+                invalidate_workspace_snapshot_cache(project_dir)
+            except Exception:
+                logger.warning("add_frame: cache invalidation after rollback failed")
 
     # The frame did not land (splice failed or was rolled back): delete the
     # orphaned candidate image so it does not linger unreferenced.
@@ -379,6 +371,20 @@ async def run_add_frame(
                 os.remove(output_path_from_result)
         except OSError:
             logger.warning("add_frame: could not remove orphaned candidate image %s", output_path_from_result)
+
+    append_ledger_entry(
+        project_dir,
+        tool="add_frame",
+        target_ids=[new_frame_id],
+        result={
+            "inserted_in_manifest": inserted,
+            "inserted_in_graph": inserted_in_graph,
+            "rolled_back": rolled_back,
+            "sequence_index": sequence_index,
+            "error": error,
+        },
+        idempotency_key=inp.idempotency_key,
+    )
 
     media_ref = MediaRef(
         project_id=inp.project_id,
