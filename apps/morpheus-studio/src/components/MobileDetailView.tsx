@@ -1,20 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMorpheusStore } from '../store';
 import { useLongPress } from '../hooks/useLongPress';
-import { 
-  FileText, 
-  Scroll, 
-  Users, 
-  MapPin, 
-  Package, 
-  LayoutGrid, 
+import {
+  FileText,
+  Scroll,
+  Users,
+  MapPin,
+  Package,
+  LayoutGrid,
   Play,
   MessageSquare,
+  Upload,
 } from 'lucide-react';
 import type { TabType, Entity, StoryboardFrame } from '../types';
 import { MediaImage } from './MediaImage';
 import { IdeaContextReview } from './IdeaContextReview';
 import { ShotListView } from './ShotListView';
+import { isReferenceUploadCheckpoint, REFERENCE_UPLOAD_TAB_IDS } from '../lib/projectTabs';
 
 type TabPopCtx = {
   skeletonPlan: {
@@ -271,20 +273,25 @@ function StoryboardFocusCard({
 }
 
 export function MobileDetailView() {
-  const { 
-    entities, 
+  const {
+    entities,
     storyboardFrames,
     skeletonPlan,
     scriptText,
     dialogueBlocks,
     timelineFrames,
     reports,
+    currentProject,
     setMobileView,
     injectFocusToChat,
     highlightedItem,
   } = useMorpheusStore();
 
   const [activeTabState, setActiveTabState] = useState<TabType>('outline');
+  // Mirror the desktop DetailPanel: at the reference-upload checkpoint,
+  // green-highlight the Cast / Locations / Props tabs and surface a compact
+  // "Upload references (optional)" nudge.
+  const referenceUploadWindow = isReferenceUploadCheckpoint(currentProject?.status);
   // See LeftPanel.tsx — cast panel includes per-state-tag variant rows.
   const cast = entities.filter(
     (e): e is Entity & { type: 'cast' | 'cast_variant' } =>
@@ -504,25 +511,47 @@ export function MobileDetailView() {
             timelineFrames,
             finalExport: reports?.finalExport ?? null,
           });
+          const isReferenceUploadTarget =
+            referenceUploadWindow && REFERENCE_UPLOAD_TAB_IDS.has(tab.id);
           return (
             <button
               key={tab.id}
               onClick={() => setActiveTabState(tab.id)}
               data-populated={populated ? 'true' : 'false'}
-              title={populated ? tab.label : `${tab.label} — not populated yet`}
+              title={
+                isReferenceUploadTarget
+                  ? `${tab.label} — upload your own references now (optional)`
+                  : populated
+                    ? tab.label
+                    : `${tab.label} — not populated yet`
+              }
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 gap: '4px',
                 padding: '8px 12px',
-                background: isActive ? 'var(--accent)' : 'var(--bg-secondary)',
+                background: isActive
+                  ? 'var(--accent)'
+                  : isReferenceUploadTarget
+                    ? 'rgba(59, 212, 160, 0.14)'
+                    : 'var(--bg-secondary)',
                 border: 'none',
                 borderRadius: '8px',
-                color: isActive ? 'var(--bg-primary)' : 'var(--text-secondary)',
+                // Inset ring (not a real border) so the green highlight
+                // doesn't shift the tab strip's layout by a pixel.
+                boxShadow:
+                  isReferenceUploadTarget && !isActive
+                    ? 'inset 0 0 0 1px rgba(59, 212, 160, 0.6)'
+                    : undefined,
+                color: isActive
+                  ? 'var(--bg-primary)'
+                  : isReferenceUploadTarget
+                    ? 'var(--success)'
+                    : 'var(--text-secondary)',
                 fontSize: '12px',
                 fontWeight: isActive ? 500 : 400,
                 whiteSpace: 'nowrap',
-                opacity: !populated && !isActive ? 0.42 : 1,
+                opacity: isReferenceUploadTarget ? 1 : !populated && !isActive ? 0.42 : 1,
               }}
             >
               <Icon size={14} />
@@ -531,6 +560,33 @@ export function MobileDetailView() {
           );
         })}
       </div>
+
+      {referenceUploadWindow ? (
+        <div
+          data-testid="reference-upload-nudge-mobile"
+          role="status"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            margin: '10px 16px 0',
+            padding: '10px 12px',
+            border: '1px solid rgba(59, 212, 160, 0.45)',
+            borderRadius: '10px',
+            background: 'rgba(59, 212, 160, 0.1)',
+          }}
+        >
+          <Upload size={14} style={{ color: 'var(--success)', flex: '0 0 auto' }} />
+          <div style={{ minWidth: 0 }}>
+            <span style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)' }}>
+              Upload references (optional)
+            </span>
+            <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
+              Tap the green Cast, Locations, or Props tabs to add your own images.
+            </span>
+          </div>
+        </div>
+      ) : null}
 
       {/* Content */}
       <div style={{

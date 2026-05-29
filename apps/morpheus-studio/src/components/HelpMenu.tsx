@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import {
   BookOpen,
   Bug,
+  Clapperboard,
   Lightbulb,
   HelpCircle,
   MessageSquarePlus,
@@ -138,6 +139,25 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
                   <span className="help-menu-row-sub">Walk through the workspace</span>
                 </div>
               </button>
+
+              {currentProject ? (
+                <button
+                  type="button"
+                  className="help-menu-row"
+                  onClick={() => {
+                    setOpen(false);
+                    // App boots the timeline media-tools tour; the timeline
+                    // bar listens too so it expands before the tour anchors.
+                    window.dispatchEvent(new CustomEvent('morpheus:start-timeline-tour'));
+                  }}
+                >
+                  <Clapperboard size={14} />
+                  <div className="help-menu-row-text">
+                    <span className="help-menu-row-title">Tour the timeline tools</span>
+                    <span className="help-menu-row-sub">Edit, extend, transition, upload &amp; more</span>
+                  </div>
+                </button>
+              ) : null}
 
               <button
                 type="button"

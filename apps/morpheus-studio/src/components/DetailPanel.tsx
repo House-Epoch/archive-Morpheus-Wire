@@ -20,12 +20,20 @@ import {
   Clock,
   AlertCircle,
   Upload,
+  X,
 } from 'lucide-react';
 import type {
   Entity,
   SelectedItem,
+  TabType,
 } from '../types';
-import { PROJECT_TABS, isTabPopulated, tabUnlockHint } from '../lib/projectTabs';
+import {
+  PROJECT_TABS,
+  isTabPopulated,
+  tabUnlockHint,
+  isReferenceUploadCheckpoint,
+  REFERENCE_UPLOAD_TAB_IDS,
+} from '../lib/projectTabs';
 
 const TAB_WAIT_TIPS: HeadlineItem[] = [
   { kind: 'snippet', kicker: 'Shift focus', text: 'Click a story card, then ask Morpheus for that exact change.' },
@@ -144,6 +152,7 @@ export function DetailPanel() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoPreviewRefs = useRef<Array<HTMLVideoElement | null>>([null, null]);
   const [uploadTargetEntity, setUploadTargetEntity] = useState<string | null>(null);
+  const [referenceUploadNudgeDismissed, setReferenceUploadNudgeDismissed] = useState(false);
   const [isVideoPreviewPlaying, setIsVideoPreviewPlaying] = useState(false);
   const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');
   const [isDownloadingStoryboardZip, setIsDownloadingStoryboardZip] = useState(false);
@@ -156,6 +165,17 @@ export function DetailPanel() {
   const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
+  // The script/entity-review checkpoint is the window where uploading your
+  // own cast / location / prop references is the active, optional move
+  // (before the pipeline generates the missing ones). Drives the green tab
+  // highlight and the "Upload references (optional)" nudge below.
+  const referenceUploadWindow = isReferenceUploadCheckpoint(currentProject?.status);
+  const showReferenceUploadNudge = referenceUploadWindow && !referenceUploadNudgeDismissed;
+  const referenceUploadTargets: Array<{ tab: TabType; label: string; count: number; Icon: typeof Users }> = [
+    { tab: 'cast', label: 'Cast', count: cast.length, Icon: Users },
+    { tab: 'locations', label: 'Locations', count: locations.length, Icon: MapPin },
+    { tab: 'props', label: 'Props', count: props.length, Icon: Package },
+  ];
   const selectedTimelineFrame = selectedFrameId
     ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
     : null;
@@ -288,6 +308,12 @@ export function DetailPanel() {
   useEffect(() => {
     setIsVideoPreviewPlaying(false);
   }, [previewVideoUrl]);
+
+  // Re-arm the reference-upload nudge per project so a dismissal on one
+  // production doesn't silence it on the next one that enters the window.
+  useEffect(() => {
+    setReferenceUploadNudgeDismissed(false);
+  }, [currentProject?.id]);
 
   useEffect(() => {
     const currentSlot: VideoPlayerSlot = previewVideoUrl
@@ -1265,18 +1291,28 @@ export function DetailPanel() {
           });
           const isActive = activeTab === tab.id;
           const interactive = populated || isActive;
+          // During the reference-upload checkpoint, green-highlight the
+          // tabs that accept user uploads (Cast / Locations / Props) so the
+          // "optional, do it now" window is unmissable.
+          const isReferenceUploadTarget = referenceUploadWindow && REFERENCE_UPLOAD_TAB_IDS.has(tab.id);
           return (
             <button
               key={tab.id}
               type="button"
-              className={`tab ${isActive ? 'active' : ''} ${interactive ? '' : 'is-muted'}`.trim()}
+              className={`tab ${isActive ? 'active' : ''} ${interactive ? '' : 'is-muted'} ${isReferenceUploadTarget ? 'reference-upload-ready' : ''}`.replace(/\s+/g, ' ').trim()}
               onClick={() => {
                 if (interactive) setActiveTab(tab.id);
               }}
               disabled={!interactive}
               aria-disabled={!interactive}
               data-populated={populated ? 'true' : 'false'}
-              title={interactive ? tab.label : tabUnlockHint(tab.id)}
+              title={
+                isReferenceUploadTarget
+                  ? `${tab.label} — upload your own references now (optional)`
+                  : interactive
+                    ? tab.label
+                    : tabUnlockHint(tab.id)
+              }
             >
               <Icon size={12} style={{ marginRight: '4px', display: 'inline' }} />
               {tab.label}
@@ -1284,6 +1320,43 @@ export function DetailPanel() {
           );
         })}
       </div>
+
+      {showReferenceUploadNudge ? (
+        <div className="reference-upload-nudge" data-testid="reference-upload-nudge" role="status">
+          <div className="reference-upload-nudge-icon" aria-hidden="true">
+            <Upload size={16} />
+          </div>
+          <div className="reference-upload-nudge-copy">
+            <span className="reference-upload-nudge-title">Upload references (optional)</span>
+            <p>
+              Now’s the moment to add your own cast, location, or prop images. Open a highlighted
+              tab and drop them in — anything you skip gets generated for you.
+            </p>
+            <div className="reference-upload-nudge-actions">
+              {referenceUploadTargets.map(({ tab, label, count, Icon }) => (
+                <button
+                  key={tab}
+                  type="button"
+                  className="reference-upload-nudge-target"
+                  onClick={() => setActiveTab(tab)}
+                >
+                  <Icon size={13} />
+                  <span>{label}</span>
+                  <strong>{count}</strong>
+                </button>
+              ))}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="reference-upload-nudge-dismiss"
+            aria-label="Dismiss reference upload notice"
+            onClick={() => setReferenceUploadNudgeDismissed(true)}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      ) : null}
 
       <div className={`detail-content ${activeTab === 'video' ? 'detail-content-video' : ''}`.trim()}>
         {renderContent()}

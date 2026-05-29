@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { EmailOtpType, Session, SupabaseClient } from '@supabase/supabase-js';
 import { useMorpheusStore } from './store';
+// Type-only import (erased at build) — keeps react-joyride in its lazy chunk.
+import type { TutorialSurface } from './components/TutorialOverlay';
 import { Navigation } from './components/Navigation';
 import { HomeScreen } from './components/HomeScreen';
 import { GrainOverlay } from './components/GrainOverlay';
@@ -491,9 +493,22 @@ function StudioRuntime({
   // Help / Admin Console / project cards (live audit reproduced it
   // every time), giving operators what looked like a hung studio.
   // Tour now opens only via explicit Help → Tour the studio click.
-  const [tourRunning, setTourRunning] = useState(false);
-  const handleStartTour = () => setTourRunning(true);
-  const handleTourFinish = () => setTourRunning(false);
+  // A single nullable surface drives the tour: null = closed, otherwise the
+  // step set to run. The Help menu's "Tour the studio" picks home/project
+  // from the current view; the timeline media-tools tour is launched from a
+  // custom event so the contextual button on the timeline bar (and the Help
+  // menu) can both boot it without prop-drilling through the workspace.
+  const [tourSurface, setTourSurface] = useState<TutorialSurface | null>(null);
+  const handleStartTour = () =>
+    setTourSurface(currentView === 'project' ? 'project' : 'home');
+  const handleTourFinish = () => setTourSurface(null);
+
+  useEffect(() => {
+    const onStartTimelineTour = () => setTourSurface('timeline');
+    window.addEventListener('morpheus:start-timeline-tour', onStartTimelineTour);
+    return () =>
+      window.removeEventListener('morpheus:start-timeline-tour', onStartTimelineTour);
+  }, []);
 
   return (
     <div className="app">
@@ -512,8 +527,8 @@ function StudioRuntime({
       ) : null}
       <Suspense fallback={null}>
         <TutorialOverlay
-          surface={currentView === 'project' ? 'project' : 'home'}
-          run={tourRunning}
+          surface={tourSurface ?? 'home'}
+          run={tourSurface !== null}
           onFinish={handleTourFinish}
         />
       </Suspense>
