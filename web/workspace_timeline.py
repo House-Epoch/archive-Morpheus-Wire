@@ -156,7 +156,6 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
                 "dialogueRef": dialogue_ids[0] if dialogue_ids else None,
                 "sourceText": frame.get("source_text") or "",
                 "shotDescription": frame.get("shot_description") or "",
-                "backgroundVisualDescription": frame.get("background_visual_description") or "",
                 "sfxDescription": frame.get("sfx_description") or "",
                 "atmosphericSoundDescription": frame.get("atmospheric_sound_description") or "",
                 "lighting": frame.get("lighting") or "",

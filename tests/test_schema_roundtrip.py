@@ -208,7 +208,6 @@ def test_frame_node_roundtrip():
             video_extension_paths=["video/extensions/f_001_ext_001.mp4"],
             video_extension_prompts=["Continue: Hello"],
             shot_description="wide shot",
-            background_visual_description="dark alley",
             lighting="low-key",
             emotion="tense",
         )
@@ -243,7 +242,6 @@ def test_legacy_frame_wrappers_migrate_to_flat_frame_fields():
     assert "cinematic_tag" not in dumped
     assert "close pressure frame" in frame.shot_description
     assert "Nova realizes the trap" in frame.shot_description
-    assert "warning lights sweep" in frame.background_visual_description
     assert "side_right" in frame.lighting
     assert frame.sfx_description == "alarm tone"
     assert "low pulse" in frame.atmospheric_sound_description

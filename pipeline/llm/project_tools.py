@@ -521,7 +521,7 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
                 "for graph rehydration. Use this as Morpheus's primary write path for frame/storyboard "
                 "changes after user confirmation. Each patch targets a /:id frame id and updates or "
                 "removes manifest fields such as location, cast_visible, dialogue, "
-                "background_visual_description, shot_description, lighting, and emotion."
+                "shot_description, lighting, and emotion."
             ),
             "parameters": {
                 "type": "object",
@@ -1497,7 +1497,6 @@ def make_project_tool_executor(
             "frame_reference_images": reference_images,
             "cast_visible": cast_visible,
             "dialogue": dialogue_turns,
-            "background_visual_description": str(getattr(frame, "background_visual_description", "") or ""),
             "sfx_description": str(getattr(frame, "sfx_description", "") or ""),
             "atmospheric_sound_description": str(getattr(frame, "atmospheric_sound_description", "") or ""),
             "shot_description": str(getattr(frame, "shot_description", "") or ""),
@@ -3226,7 +3225,7 @@ def make_project_tool_executor(
     # Frame attributes worth searching, in snippet-preference order.
     _FRAME_SEARCH_ATTRS = (
         "action_summary", "narrative_beat", "source_text", "shot_description",
-        "background_visual_description", "emotion", "lighting",
+        "emotion", "lighting",
         "sfx_description", "atmospheric_sound_description",
     )
 

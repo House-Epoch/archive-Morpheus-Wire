@@ -171,7 +171,6 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
         )
     ]
     frame.shot_description = "medium close frame centered on the listening operator"
-    frame.background_visual_description = "relay lights pulse across the wall"
     frame.sfx_description = "soft relay hum"
     frame.atmospheric_sound_description = "quiet room tone"
     frame.lighting = "cool screen spill"

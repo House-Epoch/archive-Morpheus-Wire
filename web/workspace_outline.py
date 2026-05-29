@@ -474,7 +474,6 @@ def _graph_outline_frames_by_beat(graph: dict[str, Any]) -> dict[str, list[dict[
         dialogue_lines = _frame_dialogue_records_from_graph(frame, graph)
         dialogue_text = _outline_frame_dialogue_text(dialogue_lines)
         shot_description = str(frame.get("shot_description") or "").strip()
-        background_visual = str(frame.get("background_visual_description") or "").strip()
         action_summary = str(frame.get("action_summary") or "").strip()
         narrative_beat = str(frame.get("narrative_beat") or frame.get("source_text") or "").strip()
         shot_summary = shot_description.split("|", 1)[0].strip() if shot_description else ""
@@ -486,11 +485,10 @@ def _graph_outline_frames_by_beat(graph: dict[str, Any]) -> dict[str, list[dict[
         out.setdefault(beat_id, []).append({
             "localFrame": local_frame,
             "frameId": str(frame.get("frame_id") or frame_id),
-            "description": shot_description or action_summary or narrative_beat or background_visual,
+            "description": shot_description or action_summary or narrative_beat,
             "camera": shot_summary,
             "shotTypeTag": shot_description,
             "shotDescription": shot_description,
-            "backgroundVisualDescription": background_visual,
             "sfxDescription": str(frame.get("sfx_description") or "").strip(),
             "atmosphericSoundDescription": str(frame.get("atmospheric_sound_description") or "").strip(),
             "lighting": str(frame.get("lighting") or "").strip(),

@@ -401,8 +401,10 @@ class LocationNode(BaseModel):
       atmosphere, narrative_purpose, story_summary, mood_per_scene,
       material_palette, architecture_keywords, flora, time_of_day_variants,
       location_type
-    Per-frame location mutations live on FrameNode background/location
-    fields, not here.
+    Per-frame location mutations live on FrameNode location fields and the
+    location/sublocation reference images, not here. The frame itself no
+    longer carries a free-text background description — the location
+    reference image is the single source of truth for the background.
     """
 
     location_id: str
@@ -759,7 +761,6 @@ class FrameNode(BaseModel):
     speaker_tag: str = ""
     tone_delivery: str = ""
     dialogue_environment: FrameDialogueEnvironment = Field(default_factory=FrameDialogueEnvironment)
-    background_visual_description: str = ""
     # Camera facing relative to scene geography (one of CAM_DIRECTION_VOCAB:
     # north/south/east/west/above/low). Set deterministically from the Scene
     # Stager's cam_direction. Drives location directional-view selection
@@ -936,7 +937,6 @@ class VideoPromptNode(BaseModel):
     rep_duration: int = 5
     rep_duration_reason: str = ""
     rep_sensitivities: str = ""
-    background_visual_description: str = ""
     sfx_description: str = ""
     atmospheric_sound_description: str = ""
     shot_description: str = ""
@@ -946,7 +946,6 @@ class VideoPromptNode(BaseModel):
         "dialogue",
         "tone_delivery",
         "speaker_id",
-        "background_visual_description",
         "sfx_description",
         "atmospheric_sound_description",
         "shot_description",
