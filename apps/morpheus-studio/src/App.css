@@ -7886,6 +7886,134 @@
   filter: none;
 }
 
+/* Reference-upload checkpoint — the Cast / Locations / Props tabs glow
+   green while uploading your own references is the active, optional move
+   (project status === 'entity_review'). A soft pulse pulls the eye without
+   the "error/required" weight of a solid fill. Only applied to populated,
+   clickable tabs (see DetailPanel), so it never lights up a disabled tab. */
+.tab.reference-upload-ready {
+  color: var(--success);
+  background: rgba(59, 212, 160, 0.12);
+  border-color: rgba(59, 212, 160, 0.55);
+  animation: reference-upload-tab-pulse 2.4s ease-in-out infinite;
+}
+.tab.reference-upload-ready:hover {
+  color: var(--success);
+  background: rgba(59, 212, 160, 0.2);
+}
+.tab.reference-upload-ready.active {
+  background: rgba(59, 212, 160, 0.22);
+  border-color: var(--success);
+}
+@keyframes reference-upload-tab-pulse {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(59, 212, 160, 0.24); }
+  50% { box-shadow: 0 0 0 3px rgba(59, 212, 160, 0.1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab.reference-upload-ready {
+    animation: none;
+    box-shadow: 0 0 0 1px rgba(59, 212, 160, 0.24);
+  }
+}
+
+/* "Upload references (optional)" nudge — sits between the tab strip and
+   the content during the reference-upload checkpoint. Phase-scoped (clears
+   itself when the project advances) and dismissible for the session. */
+.reference-upload-nudge {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 12px 14px 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(59, 212, 160, 0.45);
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(59, 212, 160, 0.12), rgba(59, 212, 160, 0.04));
+  box-shadow: 0 0 0 1px rgba(59, 212, 160, 0.08), 0 12px 28px rgba(0, 0, 0, 0.28);
+}
+.reference-upload-nudge-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  border-radius: 9px;
+  color: var(--success);
+  background: rgba(59, 212, 160, 0.16);
+}
+.reference-upload-nudge-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.reference-upload-nudge-title {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--text-primary);
+}
+.reference-upload-nudge-copy p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.reference-upload-nudge-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.reference-upload-nudge-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(59, 212, 160, 0.4);
+  background: rgba(59, 212, 160, 0.08);
+  color: var(--success);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.reference-upload-nudge-target:hover {
+  background: rgba(59, 212, 160, 0.18);
+  border-color: var(--success);
+}
+.reference-upload-nudge-target strong {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.reference-upload-nudge-dismiss {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.reference-upload-nudge-dismiss:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+}
+
+/* Contextual launcher for the timeline media-tools tour, tinted so it
+   reads as a help affordance next to the plain collapse chevron. */
+.timeline-tour-btn {
+  color: var(--accent);
+}
+.timeline-tour-btn:hover {
+  color: var(--accent-strong);
+}
+
 .detail-content {
   flex: 1;
   overflow-y: auto;
@@ -14927,12 +15055,27 @@ button.outline-section-item {
     grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.72fr);
   }
 
+  /* Compact media cards for the narrower tablet detail panel: pack
+     several per row so at least a couple of rows stay visible at once
+     instead of one or two cards that overflow the panel. Cast portraits
+     are 9:16 (tall), so they get the smallest min track — otherwise a
+     single card ends up taller than the viewport. */
+  .entity-grid {
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 10px;
+  }
+
+  .entity-grid-cast {
+    grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  }
+
   .entity-grid-wide {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
   }
 
   .storyboard-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    gap: 10px;
   }
 
   .video-panel-copy {

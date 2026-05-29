@@ -326,13 +326,6 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
         source_text="Nova holds the roofline and watches the district for movement.",
         location_id=location.location_id,
         time_of_day=TimeOfDay.NIGHT,
-        background_visual_description=(
-            "camera facing east | the surveillance district skyline blinking beyond the ledge | "
-            "distant tower beacons pulsing through haze | vent housing, low concrete ledge | "
-            "Nova posted near the ledge with the city behind her | "
-            "the district skyline dropping away into surveillance towers | "
-            "tower beacons pulse across the skyline"
-        ),
         sfx_description="distant traffic wash",
         atmospheric_sound_description="distant tower beacons pulsing through haze",
         shot_description=(
@@ -362,12 +355,6 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
         time_of_day=TimeOfDay.NIGHT,
         is_dialogue=True,
         dialogue_ids=["dlg_001"],
-        background_visual_description=(
-            "camera facing east | the surveillance district skyline blinking beyond the ledge | "
-            "the pager's alert light strobing against damp concrete | signal pager | "
-            "Nova under the parapet lip with the pager close to camera | the skyline blown into muted bokeh | "
-            "the skyline keeps flashing behind the message"
-        ),
         sfx_description="distant traffic wash",
         atmospheric_sound_description="the pager's alert light strobing against damp concrete",
         shot_description=(

@@ -382,7 +382,6 @@ def build_pdf(project_dir: Path, output_path: Path, include_video: bool = False)
             _field_table(
                 [
                     ("shot_description", _clean(getattr(frame, "shot_description", ""))),
-                    ("background_visual_description", _clean(getattr(frame, "background_visual_description", ""))),
                     ("lighting", _clean(getattr(frame, "lighting", ""))),
                     ("emotion", _clean(getattr(frame, "emotion", ""))),
                 ],

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
 
+from core.feature_flags import is_feature_enabled
 from core.telemetry import PHASE_ENV
 
 from pipeline import phase5_frame_worker as _phase5_frame_worker
@@ -203,6 +204,136 @@ def _run_final_frame_worker(
     )
 
 
+def _frame_qc_expected_summary(graph: Any, frame_id: str) -> str:
+    """Build the priority-0 expectation text fed to the QC evaluator.
+
+    Names what the frame must contain (cast + outfit/state, location, held
+    pose, shot) so the vision evaluator can judge wrong_cast / wrong_location
+    / wrong_outfit / broken_physics against the attached canonical references.
+    """
+    frame = graph.frames.get(frame_id)
+    if frame is None:
+        return ""
+    parts: list[str] = []
+    cast_lines: list[str] = []
+    for cv in getattr(frame, "cast_visible", []) or []:
+        cid = str(getattr(cv, "cast_id", "") or "").strip()
+        if not cid:
+            continue
+        state = str(getattr(cv, "state", "") or "").strip()
+        label = cid
+        if state:
+            label += f" in outfit/state '{state}'"
+        cast_lines.append(label)
+    if not cast_lines:
+        cast_lines = [str(c) for c in (getattr(frame, "cast_ids", []) or [])]
+    if cast_lines:
+        parts.append(
+            "Cast that must be present and match their cast references: "
+            + "; ".join(cast_lines)
+            + "."
+        )
+    else:
+        parts.append("No specific named cast are required in this frame.")
+    location_id = str(getattr(frame, "location_id", "") or "").strip()
+    if location_id:
+        parts.append(f"Location must match reference: {location_id}.")
+    held = str(getattr(frame, "frame_state", "") or "").strip()
+    if held:
+        parts.append(f"Held pose / staging (physics): {held}")
+    shot = str(getattr(frame, "shot_description", "") or "").strip()
+    if shot:
+        parts.append(f"Shot intent: {shot}")
+    return "\n".join(parts)
+
+
+def _frame_qc_references(worker_result: dict) -> list[tuple[str, str]]:
+    """Label the canonical cast/location/prop references for the QC pass."""
+    from pipeline.frame_qc import select_corrective_references
+
+    refs: list[tuple[str, str]] = []
+    for path in select_corrective_references(list(worker_result.get("reference_images") or [])):
+        norm = str(path).replace("\\", "/").lower()
+        stem = Path(path).stem
+        if "/cast/" in norm or norm.startswith("cast/") or "cast" in stem.lower():
+            category = "cast"
+        elif "/locations/" in norm or norm.startswith("locations/"):
+            category = "location"
+        elif "/props/" in norm or norm.startswith("props/"):
+            category = "prop"
+        else:
+            category = "reference"
+        refs.append((f"{category}: {stem}", str(path)))
+    return refs
+
+
+def _run_inline_frame_qc(
+    graph: Any,
+    frame_id: str,
+    worker_result: dict,
+    cfg: "_Phase5ActiveConfig",
+) -> bool:
+    """Catch a freshly composed frame, QC it, and apply up to one edit.
+
+    Records a FrameQCReport on the frame node and writes a forensic
+    `frames/qc/<frame_id>.json`. Returns True when a report was produced (so
+    the caller persists the graph). Never raises into the Phase 5 loop.
+    """
+    from contextlib import suppress
+
+    from pipeline import frame_qc as _frame_qc
+
+    out_path = Path(worker_result["out_path"])
+    if not out_path.exists() or out_path.stat().st_size <= 1000:
+        return False
+
+    references = _frame_qc_references(worker_result)
+    expected = _frame_qc_expected_summary(graph, frame_id)
+    sidecar_url = (
+        os.environ.get("SW_SERVER_URL")
+        or os.environ.get("MORPHEUSWIRE_SIDECAR_URL")
+        or "http://localhost:8000"
+    )
+    context = _frame_qc.FrameQCContext(
+        project_dir=cfg.project_dir,
+        sidecar_url=sidecar_url,
+        run_id=cfg.pipeline_run_id,
+        phase=os.environ.get(PHASE_ENV, ""),
+    )
+    report = _frame_qc.run_frame_qc_sync(
+        frame_id=frame_id,
+        composed_path=out_path,
+        expected_summary=expected,
+        references=references,
+        context=context,
+    )
+
+    frame = graph.frames.get(frame_id)
+    if frame is not None:
+        frame.frame_qc = report
+
+    with suppress(OSError):
+        qc_dir = cfg.project_dir / "frames" / "qc"
+        qc_dir.mkdir(parents=True, exist_ok=True)
+        (qc_dir / f"{frame_id}.json").write_text(
+            report.model_dump_json(indent=2), encoding="utf-8"
+        )
+
+    if report.status == "pass":
+        log_ok(f"  {frame_id}: frame QC passed (no priority-0 issues)")
+    elif report.status == "corrected":
+        kinds = ", ".join(issue.kind for issue in report.issues)
+        log_warn(f"  {frame_id}: frame QC corrected priority-0 issue(s) [{kinds}] via one edit pass")
+    elif report.status == "flagged":
+        kinds = ", ".join(issue.kind for issue in report.issues)
+        log_warn(
+            f"  {frame_id}: frame QC flagged for user (uncorrected) [{kinds}]: {report.detail}"
+        )
+    else:  # skipped
+        log(f"  {frame_id}: frame QC skipped ({report.detail})")
+    return True
+
+
 def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     """Generate final frames from FramePromptNode/FrameNode prompt packets."""
     cfg = _require_active()
@@ -334,11 +465,27 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
         )
 
         before_failed = failed
+        worker_result: dict | None = None
         try:
             worker_result = _run_final_frame_worker(frame_id, prompt_data, out_rel)
             _handle_worker_completion(i, frame_id, worker_result, None)
         except Exception as exc:  # noqa: bare-except-ok
             _handle_worker_completion(i, frame_id, None, exc)
+
+        # Inline per-frame QC + single corrective edit pass (priority-0 only:
+        # wrong cast / location / outfit / broken physics). Runs only on a
+        # frame that actually composed; never blocks the pipeline.
+        if (
+            worker_result is not None
+            and worker_result.get("returncode") == 0
+            and failed == before_failed
+            and is_feature_enabled("frame_qc", default=True)
+        ):
+            try:
+                if _run_inline_frame_qc(graph, frame_id, worker_result, cfg):
+                    graph_dirty = True
+            except Exception as exc:  # noqa: BLE001 - QC must never break Phase 5
+                log_warn(f"  [{i}/{total}] {frame_id}: frame QC skipped after error: {exc}")
 
         if graph_dirty:
             save_graph_projection(graph, cfg.project_dir, store=store)

@@ -13,6 +13,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  HelpCircle,
 } from 'lucide-react';
 import type { TimelineFrame, DialogueBlock } from '../types';
 import { MediaImage } from './MediaImage';
@@ -611,6 +612,17 @@ export function TimelineBar() {
       }
     };
   }, []);
+
+  // The timeline media-tools tour (Joyride, booted in App via this event)
+  // anchors steps on the strip and minimap, which only exist while the
+  // timeline is expanded. Expand it on launch so every step has a target,
+  // whether the tour was started from the bar button or the Help menu.
+  useEffect(() => {
+    const onStartTimelineTour = () => setIsTimelineCollapsed(false);
+    window.addEventListener('morpheus:start-timeline-tour', onStartTimelineTour);
+    return () =>
+      window.removeEventListener('morpheus:start-timeline-tour', onStartTimelineTour);
+  }, [setIsTimelineCollapsed]);
 
   useEffect(() => {
     if (isTimelineCollapsed || resizeState) {
@@ -1921,7 +1933,7 @@ export function TimelineBar() {
       />
 
       <div className="timeline-bar-header">
-        <div className="timeline-bar-side timeline-bar-side-left">
+        <div className="timeline-bar-side timeline-bar-side-left" data-tour="timeline-overview">
           <button
             type="button"
             className="timeline-header-btn"
@@ -1944,9 +1956,21 @@ export function TimelineBar() {
           </button>
           <span className="timeline-bar-title">Timeline</span>
           <span className="timeline-bar-meta">{timelineBarMeta}</span>
+          <button
+            type="button"
+            className="timeline-header-btn timeline-tour-btn"
+            data-testid="timeline-tour-launch"
+            aria-label="Take the timeline tools tour"
+            title="Tour the timeline media tools"
+            onClick={() => {
+              window.dispatchEvent(new CustomEvent('morpheus:start-timeline-tour'));
+            }}
+          >
+            <HelpCircle size={14} />
+          </button>
         </div>
 
-        <div className="timeline-media-toggle">
+        <div className="timeline-media-toggle" data-tour="timeline-media-toggle">
           <TimelineToolbar />
           {(['image', 'prompt', 'video'] as const).map((view) => (
             <button
@@ -1977,6 +2001,7 @@ export function TimelineBar() {
           {timelineFrames.length > 0 ? (
             <div
               className={`timeline-minimap ${isTimelineCollapsed ? 'is-disabled' : ''}`}
+              data-tour="timeline-minimap"
               role="slider"
               tabIndex={0}
               aria-label="Timeline minimap navigation"
@@ -2043,6 +2068,7 @@ export function TimelineBar() {
             ref={linearStripRef}
             className={`timeline-rail timeline-linear-strip ${mediaView === 'video' ? 'is-video-strip' : 'is-frame-strip'} ${timelineToolMode === 'gap' ? 'is-gap-tool' : ''}`}
             data-testid="timeline-linear-strip"
+            data-tour="timeline-strip"
             data-tool-mode={timelineToolMode}
             onMouseMove={handleStripMouseMove}
             onMouseLeave={handleStripMouseLeave}

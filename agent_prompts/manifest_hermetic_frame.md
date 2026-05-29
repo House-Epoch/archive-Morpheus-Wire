@@ -58,7 +58,6 @@ Return exactly one JSON object matching the schema.
           "text": "full spoken text"
         }
       ],
-      "background_visual_description": "scene behind staged action",
       "sfx_description": "specific punctuating sound events",
       "atmospheric_sound_description": "sustained ambient bed",
       "shot_description": "driving visual prompt: the overall composition, what is happening, where the camera is relative to cast/props/location, what is visible, and why this shot was selected"
@@ -218,8 +217,9 @@ belong in `dialogue[].delivery`, not inside `dialogue[].text`.
 
 ## Visual And Audio Fields
 
-`background_visual_description` describes visible environment and background
-action behind the staged foreground in every shot.
+The visible background environment is carried by the location reference image
+and `/:location`, not by a per-frame description. Fold any necessary
+foreground/midground/background staging directly into `shot_description`.
 
 `sfx_description` describes punctuating sound events: door slam, glass clink,
 radio burst, shoe squeak, impact, machinery hit.

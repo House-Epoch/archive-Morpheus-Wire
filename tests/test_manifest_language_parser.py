@@ -193,7 +193,6 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert frame.prop_visible[0].prop_id == "prop_sarah_phone"
     assert frame.dialogue[0].cast_id == "cast_sarah"
     assert "dry cleaning" in frame.dialogue[0].text
-    assert "A busy mall" in frame.background_visual_description
     assert frame.sfx_description == "register beeps, shoe-store music, fountain spray, and overlapping mall footsteps"
     assert frame.atmospheric_sound_description == "warm public mall ambience with shoppers passing close to the fountain court"
     assert "distant wide angle" in frame.shot_description
@@ -1250,7 +1249,9 @@ def test_manifest_language_canonicalizes_case_without_breaking_aliases():
     assert "/:age=24" in canonical
     assert "/:time_of_day=Evening" in canonical
     assert "/:cast_visible::cast_sarah" in canonical
-    assert "/:background_visual_description=The mall hums." in canonical
+    # `background` is no longer an alias for the removed
+    # background_visual_description field; it now just case-folds in place.
+    assert "/:background=The mall hums." in canonical
     assert "/:shot_description=medium shot" in canonical
 
 

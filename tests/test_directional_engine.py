@@ -145,9 +145,8 @@ def test_parser_threads_cam_direction_into_structured_camera_facing() -> None:
     assert len(frames) == 1
     frame = frames[0]
     assert frame.camera_facing == "north"
-    # The free-text "camera facing X" prefix is gone; structured field owns it.
-    assert "camera facing" not in frame.background_visual_description.lower()
-    assert "gulls wheel overhead" in frame.background_visual_description
+    # The per-frame background description has been removed from the schema;
+    # cam_direction now threads only into the structured camera_facing field.
 
 
 def test_legacy_nested_background_promotes_structured_camera_facing() -> None:

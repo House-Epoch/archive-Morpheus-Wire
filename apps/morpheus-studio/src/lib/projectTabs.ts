@@ -74,6 +74,24 @@ export function isReferenceUploadReady(status?: ProjectStatus | null): boolean {
   return Boolean(status && REFERENCE_UPLOAD_READY_STATUSES.has(status));
 }
 
+// The single phase where uploading your own references is the *active,
+// optional* thing to do: the script/entity-review checkpoint, before the
+// pipeline generates the missing cast / location / prop images. This is
+// narrower than `isReferenceUploadReady` (which stays true through later
+// phases so references can still be *referenced*). The workspace uses this
+// to green-highlight the Cast / Locations / Props tabs and surface the
+// "Upload references (optional)" nudge only while it actually helps.
+export function isReferenceUploadCheckpoint(status?: ProjectStatus | null): boolean {
+  return status === 'entity_review';
+}
+
+// Tabs that accept user-supplied reference uploads at the checkpoint above.
+export const REFERENCE_UPLOAD_TAB_IDS: ReadonlySet<TabType> = new Set<TabType>([
+  'cast',
+  'locations',
+  'props',
+]);
+
 export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boolean {
   switch (tabId) {
     case 'outline': {

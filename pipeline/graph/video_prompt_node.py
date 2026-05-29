@@ -202,7 +202,6 @@ def build_video_prompt_node_from_prompt_state(prompt_state: dict[str, Any]) -> V
         rep_duration=rep_duration,
         rep_duration_reason=_compact_text(prompt_state.get("rep_duration_reason")),
         rep_sensitivities=_compact_text(prompt_state.get("rep_sensitivities")),
-        background_visual_description="",
         sfx_description="",
         atmospheric_sound_description="",
         shot_description="",

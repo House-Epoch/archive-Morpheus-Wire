@@ -1109,7 +1109,6 @@ def _build_prompt_sheet_video_text(
     dialogue_coverage_lines: list[str],
     prompt_mode: str,
     ambient_sound: str = "",
-    background_visual_description: str = "",
     sfx_description: str = "",
     atmospheric_sound_description: str = "",
     shot_description: str = "",
@@ -1134,8 +1133,6 @@ def _build_prompt_sheet_video_text(
     atmosphere_lines: list[str] = []
     if ambient_sound:
         atmosphere_lines.append(f"ambient_sound: {ambient_sound}")
-    if background_visual_description:
-        atmosphere_lines.append(f"background_visual_description: {background_visual_description}")
     if sfx_description:
         atmosphere_lines.append(f"sfx_description: {sfx_description}")
     if atmospheric_sound_description:
@@ -2652,7 +2649,6 @@ def _assemble_image_prompt_from_frame_prompt_node(
     style_prefix = _resolve_style_prefix(graph)
     direct_frame_text = _direct_prompt_join(
         getattr(frame, "shot_description", ""),
-        getattr(frame, "background_visual_description", ""),
     )
     visible_cast_ids = _frame_visible_cast_ids(graph, frame, prompt_node)
     visible_prop_ids = _frame_visible_prop_ids(graph, frame, prompt_node)
@@ -2733,7 +2729,6 @@ def _assemble_image_prompt_from_frame_prompt_node(
     frame_fields = [
         _format_section("DRIVING SHOT DESCRIPTION", [getattr(frame, "shot_description", "")]),
         _format_section("HELD POSE (still anchor)", held_pose_lines),
-        _format_section("BACKGROUND", [getattr(frame, "background_visual_description", "")]),
         _format_section("DIALOGUE DELIVERY (visible cue only)", delivery_lines),
         _format_section("CAMERA FACING + LOCATION VIEW (locked)", _frame_directional_view_lines(graph, frame)),
         _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
@@ -2980,7 +2975,6 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         getattr(frame, "action_summary", ""),
     ) or _direct_prompt_join(
         getattr(frame, "shot_description", ""),
-        getattr(frame, "background_visual_description", ""),
     )
     lead_lines = ["Generate a cinematic motion clip with native audio."]
 
@@ -3155,7 +3149,6 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
             _format_section("LOCATION", [frame_scalar("location_id")]),
             _format_section("FRAME VISUAL", [
                 frame_scalar("shot_description"),
-                frame_scalar("background_visual_description"),
             ]),
             _format_section("FRAME AUDIO", [
                 frame_scalar("sfx_description"),
@@ -3226,7 +3219,6 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "dialogue_line": dialogue_text or None,
         "speaker_tag": speaker_tag_text,
         "tone_delivery": tone_delivery_text,
-        "background_visual_description": frame_scalar("background_visual_description"),
         "sfx_description": frame_scalar("sfx_description"),
         "atmospheric_sound_description": frame_scalar("atmospheric_sound_description"),
         "shot_description": frame_scalar("shot_description"),
