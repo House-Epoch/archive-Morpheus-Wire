@@ -50,9 +50,9 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
             type="month"
             value={period}
             onChange={(e) => setPeriod(e.target.value)}
-            style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid rgba(15,23,42,0.1)', fontSize: 13 }}
+            style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))', fontSize: 13 }}
           />
-          <span className="admin-console-badge" style={{ background: 'rgba(15,98,254,0.1)', color: '#0f62fe' }}>
+          <span className="admin-console-badge" style={{ background: 'var(--accent-dim, rgba(101, 211, 255, 0.14))', color: 'var(--accent, #65d3ff)' }}>
             <DollarSign size={12} />
             {formatUsd(overview?.totals.grand_total || 0)}
           </span>
@@ -66,11 +66,11 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
             <p className="admin-console-eyebrow">External API spend by source</p>
             <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
               {overview.source_breakdown.map((s) => (
-                <div key={s.source} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                <div key={s.source} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))' }}>
                   <span style={{ fontSize: 13, fontWeight: 500 }}>{s.source}</span>
                   <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                    <span style={{ fontSize: 12, color: '#94a3b8' }}>{s.calls.toLocaleString()} calls</span>
-                    <span style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>{formatUsd(s.cost)}</span>
+                    <span style={{ fontSize: 12, color: 'var(--text-secondary, #a4b5c8)' }}>{s.calls.toLocaleString()} calls</span>
+                    <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary, #eff6ff)' }}>{formatUsd(s.cost)}</span>
                   </div>
                 </div>
               ))}
@@ -89,7 +89,7 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
               <TotalRow label="Grand total" value={overview.totals.grand_total} highlight />
             </div>
             {overview.cost_reconciliation?.note && (
-              <p style={{ margin: '10px 0 0', fontSize: 11, color: '#64748b', lineHeight: 1.4 }}>
+              <p style={{ margin: '10px 0 0', fontSize: 11, color: 'var(--text-secondary, #a4b5c8)', lineHeight: 1.4 }}>
                 {overview.cost_reconciliation.note}
               </p>
             )}
@@ -112,27 +112,27 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
           <p className="admin-console-eyebrow">Mechanical project breakdown</p>
           <div style={{ display: 'grid', gap: 12, marginTop: 10 }}>
             {mechanicalProjects.slice(0, 12).map((project) => (
-              <div key={project.project_id} style={{ borderBottom: '1px solid rgba(15,23,42,0.05)', paddingBottom: 12 }}>
+              <div key={project.project_id} style={{ borderBottom: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))', paddingBottom: 12 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline', marginBottom: 8 }}>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: 13, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary, #eff6ff)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {project.project_name}
                     </div>
-                    <div style={{ fontSize: 11, color: '#94a3b8', fontFamily: 'monospace' }}>{project.project_id.slice(0, 22)}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary, #a4b5c8)', fontFamily: 'monospace' }}>{project.project_id.slice(0, 22)}</div>
                   </div>
                   <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                    <div style={{ fontWeight: 800, fontSize: 13, color: '#0f172a' }}>{formatUsd(project.cost.total)}</div>
-                    <div style={{ fontSize: 11, color: '#64748b' }}>{formatInt(project.usage.input_tokens)} input tokens</div>
+                    <div style={{ fontWeight: 800, fontSize: 13, color: 'var(--text-primary, #eff6ff)' }}>{formatUsd(project.cost.total)}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary, #a4b5c8)' }}>{formatInt(project.usage.input_tokens)} input tokens</div>
                   </div>
                 </div>
                 <div style={{ display: 'grid', gap: 6 }}>
-                  <BarRow label="Cost" percent={project.bars.cost_percent} value={formatUsd(project.cost.total)} color="#0f62fe" />
-                  <BarRow label="Input" percent={project.bars.input_percent} value={formatBytes(project.mechanics.total_input_text_bytes)} color="#059669" />
+                  <BarRow label="Cost" percent={project.bars.cost_percent} value={formatUsd(project.cost.total)} color="var(--accent, #65d3ff)" />
+                  <BarRow label="Input" percent={project.bars.input_percent} value={formatBytes(project.mechanics.total_input_text_bytes)} color="#34d399" />
                   <BarRow
                     label="Signals"
                     percent={project.bars.observability_percent}
                     value={`${project.observability.error_events}e / ${project.observability.warning_events}w`}
-                    color="#dc2626"
+                    color="#f87171"
                   />
                 </div>
               </div>
@@ -150,7 +150,7 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
               <thead>
-                <tr style={{ color: '#5f6b7a', textAlign: 'left', borderBottom: '1px solid rgba(15,23,42,0.08)', background: '#f7f9fc' }}>
+                <tr style={{ color: 'var(--text-secondary, #a4b5c8)', textAlign: 'left', borderBottom: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))', background: 'var(--bg-elevated, rgba(15, 23, 35, 0.82))' }}>
                   <th style={{ padding: '10px 14px' }}>Model</th>
                   <th style={{ padding: '10px 14px' }}>Source</th>
                   <th style={{ padding: '10px 14px' }}>Calls</th>
@@ -160,11 +160,11 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
               </thead>
               <tbody>
                 {overview.model_breakdown.map((m) => (
-                  <tr key={`${m.provider}:${m.model}`} style={{ borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                  <tr key={`${m.provider}:${m.model}`} style={{ borderBottom: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))' }}>
                     <td style={{ padding: '8px 14px', fontWeight: 600 }}>{m.model}</td>
-                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{m.source}</td>
-                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{m.calls.toLocaleString()}</td>
-                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{formatUsd(m.avg_cost)}</td>
+                    <td style={{ padding: '8px 14px', color: 'var(--text-secondary, #a4b5c8)', fontSize: 12 }}>{m.source}</td>
+                    <td style={{ padding: '8px 14px', color: 'var(--text-secondary, #a4b5c8)', fontSize: 12 }}>{m.calls.toLocaleString()}</td>
+                    <td style={{ padding: '8px 14px', color: 'var(--text-secondary, #a4b5c8)', fontSize: 12 }}>{formatUsd(m.avg_cost)}</td>
                     <td style={{ padding: '8px 14px', fontWeight: 700 }}>{formatUsd(m.total)}</td>
                   </tr>
                 ))}
@@ -183,7 +183,7 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
               <thead>
-                <tr style={{ color: '#5f6b7a', textAlign: 'left', borderBottom: '1px solid rgba(15,23,42,0.08)', background: '#f7f9fc' }}>
+                <tr style={{ color: 'var(--text-secondary, #a4b5c8)', textAlign: 'left', borderBottom: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))', background: 'var(--bg-elevated, rgba(15, 23, 35, 0.82))' }}>
                   <th style={{ padding: '10px 14px' }}>Project</th>
                   <th style={{ padding: '10px 14px' }}>Jobs</th>
                   <th style={{ padding: '10px 14px' }}>Replicate</th>
@@ -195,13 +195,13 @@ export function CostsTab({ teamId, accessToken }: { teamId: string; accessToken:
               </thead>
               <tbody>
                 {overview.project_costs.map((p) => (
-                  <tr key={p.project_id} style={{ borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                  <tr key={p.project_id} style={{ borderBottom: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))' }}>
                     <td style={{ padding: '8px 14px', fontWeight: 600, fontFamily: 'monospace', fontSize: 12 }}>{p.project_id.slice(0, 16)}…</td>
-                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{p.jobs}</td>
-                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{formatUsd(p.replicate)}</td>
-                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{formatUsd(p.xai)}</td>
-                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{formatUsd(p.elevenlabs)}</td>
-                    <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{formatUsd(p.infra)}</td>
+                    <td style={{ padding: '8px 14px', color: 'var(--text-secondary, #a4b5c8)', fontSize: 12 }}>{p.jobs}</td>
+                    <td style={{ padding: '8px 14px', color: 'var(--text-secondary, #a4b5c8)', fontSize: 12 }}>{formatUsd(p.replicate)}</td>
+                    <td style={{ padding: '8px 14px', color: 'var(--text-secondary, #a4b5c8)', fontSize: 12 }}>{formatUsd(p.xai)}</td>
+                    <td style={{ padding: '8px 14px', color: 'var(--text-secondary, #a4b5c8)', fontSize: 12 }}>{formatUsd(p.elevenlabs)}</td>
+                    <td style={{ padding: '8px 14px', color: 'var(--text-secondary, #a4b5c8)', fontSize: 12 }}>{formatUsd(p.infra)}</td>
                     <td style={{ padding: '8px 14px', fontWeight: 700 }}>{formatUsd(p.total)}</td>
                   </tr>
                 ))}
@@ -218,8 +218,8 @@ function MetricCard({ label, value, sub }: { label: string; value: string; sub: 
   return (
     <div className="admin-console-card">
       <p className="admin-console-eyebrow">{label}</p>
-      <div style={{ fontSize: 22, fontWeight: 850, color: '#0f172a', lineHeight: 1.1 }}>{value}</div>
-      <div style={{ fontSize: 12, color: '#64748b', marginTop: 6 }}>{sub}</div>
+      <div style={{ fontSize: 22, fontWeight: 850, color: 'var(--text-primary, #eff6ff)', lineHeight: 1.1 }}>{value}</div>
+      <div style={{ fontSize: 12, color: 'var(--text-secondary, #a4b5c8)', marginTop: 6 }}>{sub}</div>
     </div>
   );
 }
@@ -227,20 +227,20 @@ function MetricCard({ label, value, sub }: { label: string; value: string; sub: 
 function BarRow({ label, percent, value, color }: { label: string; percent: number; value: string; color: string }) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '64px minmax(120px, 1fr) 92px', gap: 10, alignItems: 'center', fontSize: 12 }}>
-      <span style={{ color: '#64748b', fontWeight: 700 }}>{label}</span>
-      <div style={{ height: 8, background: '#e5e7eb', borderRadius: 999, overflow: 'hidden' }}>
+      <span style={{ color: 'var(--text-secondary, #a4b5c8)', fontWeight: 700 }}>{label}</span>
+      <div style={{ height: 8, background: 'rgba(255,255,255,0.05)', borderRadius: 999, overflow: 'hidden' }}>
         <div style={{ width: `${Math.max(0, Math.min(100, percent))}%`, height: '100%', background: color }} />
       </div>
-      <span style={{ color: '#334155', fontWeight: 700, textAlign: 'right' }}>{value}</span>
+      <span style={{ color: 'var(--text-secondary, #a4b5c8)', fontWeight: 700, textAlign: 'right' }}>{value}</span>
     </div>
   );
 }
 
 function TotalRow({ label, value, highlight }: { label: string; value: number; highlight?: boolean }) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
-      <span style={{ fontSize: 13, fontWeight: highlight ? 700 : 500, color: highlight ? '#0f172a' : '#445264' }}>{label}</span>
-      <span style={{ fontSize: 15, fontWeight: 800, color: highlight ? '#0f62fe' : '#0f172a' }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))' }}>
+      <span style={{ fontSize: 13, fontWeight: highlight ? 700 : 500, color: highlight ? 'var(--text-primary, #eff6ff)' : 'var(--text-secondary, #a4b5c8)' }}>{label}</span>
+      <span style={{ fontSize: 15, fontWeight: 800, color: highlight ? 'var(--accent, #65d3ff)' : 'var(--text-primary, #eff6ff)' }}>
         ${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
       </span>
     </div>

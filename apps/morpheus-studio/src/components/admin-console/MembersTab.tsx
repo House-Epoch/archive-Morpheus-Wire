@@ -95,7 +95,7 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
           <h3>Member directory</h3>
         </div>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-          <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid rgba(15,23,42,0.1)', fontSize: 13 }}>
+          <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))', fontSize: 13 }}>
             <option value="">All roles</option>
             <option value="basic">Basic</option>
             <option value="beta_user">Beta</option>
@@ -103,7 +103,7 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
             <option value="member">Member</option>
             <option value="trial">Trial</option>
           </select>
-          <span className="admin-console-badge" style={{ background: 'rgba(15,98,254,0.1)', color: '#0f62fe' }}>
+          <span className="admin-console-badge" style={{ background: 'var(--accent-dim, rgba(101, 211, 255, 0.14))', color: 'var(--accent, #65d3ff)' }}>
             <Users size={12} />
             {members.length} members
           </span>
@@ -112,7 +112,7 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
             style={{
               display: 'flex', alignItems: 'center', gap: 6,
               padding: '8px 14px', borderRadius: 8, border: 'none',
-              background: '#0f62fe', color: '#fff', fontSize: 13,
+              background: 'var(--accent-dim, rgba(101, 211, 255, 0.14))', color: '#fff', fontSize: 13,
               fontWeight: 600, cursor: 'pointer',
             }}
           >
@@ -123,7 +123,7 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
       </div>
 
       {error && (
-        <div className="admin-console-card" style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#b91c1c', fontSize: 13 }}>
+        <div className="admin-console-card" style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#f87171', fontSize: 13 }}>
           <AlertTriangle size={16} />
           <span style={{ flex: 1 }}>{error}</span>
           <button onClick={() => setError(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
@@ -146,12 +146,12 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
               placeholder="user@example.com"
               value={addEmail}
               onChange={(e) => setAddEmail(e.target.value)}
-              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
+              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13 }}
             />
             <select
               value={addRole}
               onChange={(e) => setAddRole(e.target.value)}
-              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
+              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13 }}
             >
               {MEMBER_ROLE_OPTIONS.map((r) => (
                 <option key={r.value} value={r.value}>{r.label}</option>
@@ -174,7 +174,7 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
               placeholder="Note (optional)"
               value={addNote}
               onChange={(e) => setAddNote(e.target.value)}
-              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
+              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13 }}
             />
             <div style={{ display: 'flex', gap: 8 }}>
               <button
@@ -183,7 +183,7 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
                 style={{
                   display: 'flex', alignItems: 'center', gap: 6,
                   padding: '8px 16px', borderRadius: 8, border: 'none',
-                  background: '#0f62fe', color: '#fff', fontSize: 13,
+                  background: 'var(--accent-dim, rgba(101, 211, 255, 0.14))', color: '#fff', fontSize: 13,
                   fontWeight: 600, cursor: 'pointer', opacity: adding ? 0.6 : 1,
                 }}
               >
@@ -193,7 +193,7 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
               <button
                 onClick={() => setShowAddForm(false)}
                 style={{
-                  padding: '8px 16px', borderRadius: 8, border: '1px solid rgba(15,23,42,0.12)',
+                  padding: '8px 16px', borderRadius: 8, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))',
                   background: 'transparent', fontSize: 13, cursor: 'pointer',
                 }}
               >
@@ -208,7 +208,7 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
             <thead>
-              <tr style={{ color: '#5f6b7a', textAlign: 'left', borderBottom: '1px solid rgba(15,23,42,0.08)', background: '#f7f9fc' }}>
+              <tr style={{ color: 'var(--text-secondary, #a4b5c8)', textAlign: 'left', borderBottom: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))', background: 'var(--bg-elevated, rgba(15, 23, 35, 0.82))' }}>
                 <th style={{ padding: '10px 14px' }}>Email</th>
                 <th style={{ padding: '10px 14px' }}>Role</th>
                 <th style={{ padding: '10px 14px' }}>Granted by</th>
@@ -218,24 +218,24 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
             </thead>
             <tbody>
               {members.map((m) => (
-                <tr key={m.id} style={{ borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                <tr key={m.id} style={{ borderBottom: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))' }}>
                   <td style={{ padding: '8px 14px', fontWeight: 600 }}>{m.email}</td>
                   <td style={{ padding: '8px 14px' }}>
                     <RoleBadge role={m.role} />
                   </td>
-                  <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{m.granted_by_email}</td>
-                  <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12, whiteSpace: 'nowrap' }}>
+                  <td style={{ padding: '8px 14px', color: 'var(--text-secondary, #a4b5c8)', fontSize: 12 }}>{m.granted_by_email}</td>
+                  <td style={{ padding: '8px 14px', color: 'var(--text-secondary, #a4b5c8)', fontSize: 12, whiteSpace: 'nowrap' }}>
                     {m.expires_at ? new Date(m.expires_at).toLocaleDateString() : 'Never'}
                   </td>
                   <td style={{ padding: '8px 14px' }}>
-                    <span style={{ fontSize: 11, fontWeight: 800, color: m.revoked_at ? '#dc2626' : '#059669', background: (m.revoked_at ? '#dc2626' : '#059669') + '14', padding: '2px 10px', borderRadius: 999 }}>
+                    <span style={{ fontSize: 11, fontWeight: 800, color: m.revoked_at ? '#f87171' : '#34d399', background: (m.revoked_at ? '#f87171' : '#34d399') + '14', padding: '2px 10px', borderRadius: 999 }}>
                       {m.revoked_at ? 'Revoked' : 'Active'}
                     </span>
                   </td>
                 </tr>
               ))}
               {members.length === 0 && !loading && (
-                <tr><td colSpan={5} style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>No members found.</td></tr>
+                <tr><td colSpan={5} style={{ padding: 24, textAlign: 'center', color: 'var(--text-secondary, #a4b5c8)' }}>No members found.</td></tr>
               )}
             </tbody>
           </table>
@@ -253,14 +253,14 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
           </div>
           <div style={{ display: 'grid', gap: 8 }}>
             {requests.map((r) => (
-              <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+              <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))' }}>
                 <div style={{ display: 'grid', gap: 2 }}>
                   <span style={{ fontWeight: 600, fontSize: 13 }}>{r.requester_email}</span>
-                  <span style={{ color: '#94a3b8', fontSize: 12 }}>{r.name} {'\u00b7'} {r.company} {'\u00b7'} {r.interest}</span>
+                  <span style={{ color: 'var(--text-secondary, #a4b5c8)', fontSize: 12 }}>{r.name} {'\u00b7'} {r.company} {'\u00b7'} {r.interest}</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                   <StatusBadge status={r.status} />
-                  <span style={{ color: '#94a3b8', fontSize: 12, whiteSpace: 'nowrap' }}>{new Date(r.created_at).toLocaleDateString()}</span>
+                  <span style={{ color: 'var(--text-secondary, #a4b5c8)', fontSize: 12, whiteSpace: 'nowrap' }}>{new Date(r.created_at).toLocaleDateString()}</span>
                 </div>
               </div>
             ))}
@@ -273,13 +273,13 @@ export function MembersTab({ teamId, accessToken }: { teamId: string; accessToke
 
 function RoleBadge({ role }: { role: string }) {
   const colors: Record<string, string> = {
-    basic: '#64748b',
-    beta_user: '#0f62fe',
-    premium: '#7c3aed',
-    member: '#059669',
-    trial: '#d97706',
+    basic: 'var(--text-secondary, #a4b5c8)',
+    beta_user: 'var(--accent, #65d3ff)',
+    premium: '#a78bfa',
+    member: '#34d399',
+    trial: '#fbbf24',
   };
-  const color = colors[role] || '#64748b';
+  const color = colors[role] || 'var(--text-secondary, #a4b5c8)';
   return (
     <span style={{ fontSize: 11, fontWeight: 800, color, background: color + '14', padding: '2px 10px', borderRadius: 999, textTransform: 'capitalize' }}>
       {role.replace('_', ' ')}
@@ -288,7 +288,7 @@ function RoleBadge({ role }: { role: string }) {
 }
 
 function StatusBadge({ status }: { status: string }) {
-  const color = status === 'open' ? '#d97706' : '#059669';
+  const color = status === 'open' ? '#fbbf24' : '#34d399';
   return (
     <span style={{ fontSize: 11, fontWeight: 800, color, background: color + '14', padding: '2px 10px', borderRadius: 999, textTransform: 'capitalize' }}>
       {status}

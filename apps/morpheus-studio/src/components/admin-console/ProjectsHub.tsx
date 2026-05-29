@@ -33,23 +33,23 @@ type ProjectSortMode = 'created_desc' | 'updated_desc' | 'name_asc' | 'progress_
 
 function statusBadge(status: string) {
   const colors: Record<string, { bg: string; fg: string }> = {
-    active: { bg: 'rgba(34,197,94,0.12)', fg: '#15803d' },
-    complete: { bg: 'rgba(34,197,94,0.12)', fg: '#15803d' },
-    ready: { bg: 'rgba(14,165,233,0.12)', fg: '#0369a1' },
-    generating_assets: { bg: 'rgba(245,158,11,0.12)', fg: '#a16207' },
-    generating_frames: { bg: 'rgba(245,158,11,0.12)', fg: '#a16207' },
-    generating_references: { bg: 'rgba(245,158,11,0.12)', fg: '#a16207' },
-    entity_review: { bg: 'rgba(99,102,241,0.12)', fg: '#4338ca' },
-    reference_review: { bg: 'rgba(99,102,241,0.12)', fg: '#4338ca' },
-    timeline_review: { bg: 'rgba(99,102,241,0.12)', fg: '#4338ca' },
-    error: { bg: 'rgba(239,68,68,0.12)', fg: '#b91c1c' },
-    failed: { bg: 'rgba(239,68,68,0.12)', fg: '#b91c1c' },
-    paused: { bg: 'rgba(234,179,8,0.16)', fg: '#854d0e' },
-    canceled: { bg: 'rgba(234,179,8,0.16)', fg: '#854d0e' },
-    cancelled: { bg: 'rgba(234,179,8,0.16)', fg: '#854d0e' },
-    cancel_requested: { bg: 'rgba(234,179,8,0.16)', fg: '#854d0e' },
-    draft: { bg: 'rgba(100,116,139,0.12)', fg: '#475569' },
-    archived: { bg: 'rgba(239,68,68,0.12)', fg: '#b91c1c' },
+    active: { bg: 'rgba(34,197,94,0.12)', fg: '#4ade80' },
+    complete: { bg: 'rgba(34,197,94,0.12)', fg: '#4ade80' },
+    ready: { bg: 'rgba(14,165,233,0.12)', fg: '#38bdf8' },
+    generating_assets: { bg: 'rgba(245,158,11,0.12)', fg: '#fbbf24' },
+    generating_frames: { bg: 'rgba(245,158,11,0.12)', fg: '#fbbf24' },
+    generating_references: { bg: 'rgba(245,158,11,0.12)', fg: '#fbbf24' },
+    entity_review: { bg: 'rgba(99,102,241,0.12)', fg: '#a5b4fc' },
+    reference_review: { bg: 'rgba(99,102,241,0.12)', fg: '#a5b4fc' },
+    timeline_review: { bg: 'rgba(99,102,241,0.12)', fg: '#a5b4fc' },
+    error: { bg: 'rgba(239,68,68,0.12)', fg: '#f87171' },
+    failed: { bg: 'rgba(239,68,68,0.12)', fg: '#f87171' },
+    paused: { bg: 'rgba(234,179,8,0.16)', fg: '#fcd34d' },
+    canceled: { bg: 'rgba(234,179,8,0.16)', fg: '#fcd34d' },
+    cancelled: { bg: 'rgba(234,179,8,0.16)', fg: '#fcd34d' },
+    cancel_requested: { bg: 'rgba(234,179,8,0.16)', fg: '#fcd34d' },
+    draft: { bg: 'rgba(100,116,139,0.12)', fg: '#a4b5c8' },
+    archived: { bg: 'rgba(239,68,68,0.12)', fg: '#f87171' },
   };
   const c = colors[status] ?? colors.draft;
   return (
@@ -295,7 +295,7 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
             </p>
           </div>
           {demoProject ? (
-            <span className="admin-console-badge" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
+            <span className="admin-console-badge" style={{ background: 'rgba(14,165,233,0.12)', color: '#38bdf8' }}>
               <CheckCircle2 size={13} />
               Current
             </span>
@@ -307,21 +307,21 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
             value={externalProjectPath}
             onChange={(e) => setExternalProjectPath(e.target.value)}
             placeholder="External database project path"
-            style={{ padding: '7px 10px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)', fontSize: 13, minWidth: 0 }}
+            style={{ padding: '7px 10px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13, minWidth: 0 }}
           />
           <input
             type="text"
             value={externalProjectTitle}
             onChange={(e) => setExternalProjectTitle(e.target.value)}
             placeholder="Display title"
-            style={{ padding: '7px 10px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)', fontSize: 13, minWidth: 0 }}
+            style={{ padding: '7px 10px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13, minWidth: 0 }}
           />
           <button
             onClick={() => void handleSetExternalDemo()}
             disabled={savingExternalDemo}
             style={{
               display: 'flex', alignItems: 'center', gap: 6,
-              padding: '7px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)',
+              padding: '7px 12px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))',
               background: '#111827', color: '#fff', fontSize: 12, cursor: savingExternalDemo ? 'default' : 'pointer',
               whiteSpace: 'nowrap',
             }}
@@ -351,12 +351,12 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
               value={ownerFilter}
               onChange={(e) => setOwnerFilter(e.target.value)}
               placeholder="Filter by owner email"
-              style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)', fontSize: 13, minWidth: 200 }}
+              style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13, minWidth: 200 }}
             />
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)', fontSize: 13 }}
+              style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13 }}
             >
               <option value="">All statuses</option>
               {distinctStatuses.map((s) => (
@@ -367,7 +367,7 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
               value={projectSort}
               onChange={(e) => setProjectSort(e.target.value as ProjectSortMode)}
               aria-label="Sort projects"
-              style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)', fontSize: 13 }}
+              style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13 }}
             >
               <option value="created_desc">Latest projects</option>
               <option value="updated_desc">Recently updated</option>
@@ -413,7 +413,7 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
                       marginTop: 6,
                       height: 6,
                       borderRadius: 3,
-                      background: 'rgba(15,23,42,0.06)',
+                      background: 'rgba(255,255,255,0.05)',
                       overflow: 'hidden',
                       maxWidth: 320,
                     }}
@@ -450,9 +450,9 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
                       title={currentDemoProjectId === project.id ? 'Current demo project' : 'Make demo project'}
                       style={{
                         display: 'flex', alignItems: 'center', gap: 5,
-                        padding: '5px 9px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)',
-                        background: currentDemoProjectId === project.id ? 'rgba(14,165,233,0.1)' : '#fff',
-                        color: currentDemoProjectId === project.id ? '#0369a1' : '#0f172a',
+                        padding: '5px 9px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))',
+                        background: currentDemoProjectId === project.id ? 'rgba(14,165,233,0.1)' : 'var(--bg-elevated, rgba(15, 23, 35, 0.82))',
+                        color: currentDemoProjectId === project.id ? '#38bdf8' : 'var(--text-primary, #eff6ff)',
                         fontSize: 11,
                         cursor: currentDemoProjectId === project.id ? 'default' : 'pointer',
                         whiteSpace: 'nowrap',
@@ -501,21 +501,21 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
                         value={editTitle}
                         onChange={(e) => setEditTitle(e.target.value)}
                         placeholder="Title"
-                        style={{ padding: '6px 10px', borderRadius: 4, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
+                        style={{ padding: '6px 10px', borderRadius: 4, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13 }}
                       />
                       <input
                         type="text"
                         value={editTagline}
                         onChange={(e) => setEditTagline(e.target.value)}
                         placeholder="Tagline"
-                        style={{ padding: '6px 10px', borderRadius: 4, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
+                        style={{ padding: '6px 10px', borderRadius: 4, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13 }}
                       />
                       <textarea
                         value={editSummary}
                         onChange={(e) => setEditSummary(e.target.value)}
                         placeholder="Summary"
                         rows={2}
-                        style={{ padding: '6px 10px', borderRadius: 4, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13, resize: 'vertical' }}
+                        style={{ padding: '6px 10px', borderRadius: 4, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13, resize: 'vertical' }}
                       />
                       <div style={{ display: 'flex', gap: 8 }}>
                         <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -524,7 +524,7 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
                             type="number"
                             value={editRank}
                             onChange={(e) => setEditRank(Number(e.target.value))}
-                            style={{ width: 60, padding: '4px 6px', borderRadius: 4, border: '1px solid rgba(15,23,42,0.15)', fontSize: 12 }}
+                            style={{ width: 60, padding: '4px 6px', borderRadius: 4, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 12 }}
                           />
                         </label>
                         <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -532,7 +532,7 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
                           <select
                             value={editStatus}
                             onChange={(e) => setEditStatus(e.target.value)}
-                            style={{ padding: '4px 6px', borderRadius: 4, border: '1px solid rgba(15,23,42,0.15)', fontSize: 12 }}
+                            style={{ padding: '4px 6px', borderRadius: 4, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 12 }}
                           >
                             <option value="active">Active</option>
                             <option value="draft">Draft</option>
@@ -547,7 +547,7 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
                           style={{
                             display: 'flex', alignItems: 'center', gap: 4,
                             padding: '6px 12px', borderRadius: 6, border: 'none',
-                            background: '#0f62fe', color: '#fff', fontSize: 12, cursor: 'pointer',
+                            background: 'var(--accent-dim, rgba(101, 211, 255, 0.14))', color: '#fff', fontSize: 12, cursor: 'pointer',
                           }}
                         >
                           <Save size={12} />
@@ -556,7 +556,7 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
                         <button
                           onClick={() => setEditingId(null)}
                           style={{
-                            padding: '6px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)',
+                            padding: '6px 12px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))',
                             background: 'transparent', fontSize: 12, cursor: 'pointer',
                           }}
                         >
@@ -587,7 +587,7 @@ export function ProjectsHub({ accessToken, isSuperAdmin }: ProjectsHubProps) {
                           title="Edit"
                           style={{
                             display: 'flex', alignItems: 'center', gap: 4,
-                            padding: '4px 8px', borderRadius: 4, border: '1px solid rgba(15,23,42,0.12)',
+                            padding: '4px 8px', borderRadius: 4, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))',
                             background: 'transparent', fontSize: 11, cursor: 'pointer',
                           }}
                         >

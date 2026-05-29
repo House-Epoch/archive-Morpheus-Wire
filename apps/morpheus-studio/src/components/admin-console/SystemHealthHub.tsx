@@ -42,39 +42,39 @@ const TABS: { id: HealthTabId; label: string; icon: typeof Heart }[] = [
 function statusColor(status: string): string {
   switch (status) {
     case 'healthy':
-      return '#15803d';
+      return '#4ade80';
     case 'warning':
-      return '#d97706';
+      return '#fbbf24';
     case 'degraded':
-      return '#dc2626';
+      return '#f87171';
     default:
-      return '#64748b';
+      return 'var(--text-secondary, #a4b5c8)';
   }
 }
 
 function statusBg(status: string): string {
   switch (status) {
     case 'healthy':
-      return 'rgba(21,128,61,0.10)';
+      return 'rgba(74,222,128,0.10)';
     case 'warning':
-      return 'rgba(217,119,6,0.10)';
+      return 'rgba(251,191,36,0.10)';
     case 'degraded':
-      return 'rgba(220,38,38,0.10)';
+      return 'rgba(248,113,113,0.10)';
     default:
-      return 'rgba(100,116,139,0.10)';
+      return 'rgba(255,255,255,0.05)';
   }
 }
 
 function breakerColor(state: string): string {
   switch (state) {
     case 'closed':
-      return '#15803d';
+      return '#4ade80';
     case 'half_open':
-      return '#d97706';
+      return '#fbbf24';
     case 'open':
-      return '#dc2626';
+      return '#f87171';
     default:
-      return '#64748b';
+      return 'var(--text-secondary, #a4b5c8)';
   }
 }
 
@@ -206,7 +206,7 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
               </span>
             )}
             {traffic?.traffic?.windows?.['1m'] && (
-              <span className="admin-console-pill" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
+              <span className="admin-console-pill" style={{ background: 'rgba(14,165,233,0.12)', color: '#38bdf8' }}>
                 <Activity size={12} />
                 {traffic.traffic.windows['1m'].requests_per_minute.toFixed(1)} req/min
               </span>
@@ -230,7 +230,7 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
           flexWrap: 'wrap',
           gap: 4,
           marginBottom: 16,
-          borderBottom: '1px solid rgba(15,23,42,0.08)',
+          borderBottom: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))',
           paddingBottom: 4,
         }}
       >
@@ -247,8 +247,8 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
               fontSize: 13,
               fontWeight: 600,
               border: 'none',
-              background: activeTab === tab.id ? 'rgba(15,98,254,0.10)' : 'transparent',
-              color: activeTab === tab.id ? '#0f62fe' : '#475569',
+              background: activeTab === tab.id ? 'var(--accent-dim, rgba(101, 211, 255, 0.14))' : 'transparent',
+              color: activeTab === tab.id ? 'var(--accent, #65d3ff)' : 'var(--text-secondary, #a4b5c8)',
               cursor: 'pointer',
             }}
           >
@@ -353,7 +353,7 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
                     {health.structural_health.metrics.validation_report_count} certificate{health.structural_health.metrics.validation_report_count === 1 ? '' : 's'}
                   </span>
                   {health.structural_health.metrics.blocking_issue_count > 0 && (
-                    <span className="admin-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c' }}>
+                    <span className="admin-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#f87171' }}>
                       {health.structural_health.metrics.blocking_issue_count} blocking
                     </span>
                   )}
@@ -469,7 +469,7 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
         <>
           {/* Window selector */}
           <div style={{ display: 'flex', gap: 8, marginBottom: 16, alignItems: 'center' }}>
-            <span style={{ fontSize: 13, fontWeight: 600, color: '#475569' }}>Window:</span>
+            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary, #a4b5c8)' }}>Window:</span>
             {([24, 48, 168] as const).map((h) => (
               <button
                 key={h}
@@ -480,8 +480,8 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
                   fontSize: 12,
                   fontWeight: 600,
                   border: 'none',
-                  background: errorWindow === h ? 'rgba(15,98,254,0.10)' : 'rgba(100,116,139,0.08)',
-                  color: errorWindow === h ? '#0f62fe' : '#475569',
+                  background: errorWindow === h ? 'var(--accent-dim, rgba(101, 211, 255, 0.14))' : 'rgba(255,255,255,0.05)',
+                  color: errorWindow === h ? 'var(--accent, #65d3ff)' : 'var(--text-secondary, #a4b5c8)',
                   cursor: 'pointer',
                 }}
               >
@@ -496,7 +496,7 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
               <div className="admin-console-card-grid">
                 <article className="admin-console-card">
                   <p className="admin-console-eyebrow">Error rate ({errorReport.window_hours}h)</p>
-                  <h3 style={{ color: errorReport.error_rate > 0.1 ? '#dc2626' : errorReport.error_rate > 0.02 ? '#d97706' : '#15803d' }}>
+                  <h3 style={{ color: errorReport.error_rate > 0.1 ? '#f87171' : errorReport.error_rate > 0.02 ? '#fbbf24' : '#4ade80' }}>
                     {formatRate(errorReport.error_rate)}
                   </h3>
                   <p>{errorReport.total_errors} errors / {errorReport.total_events} total events</p>
@@ -505,8 +505,8 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
                   <p className="admin-console-eyebrow">Top error types</p>
                   {errorReport.top_error_types.length === 0 ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
-                      <CheckCircle size={16} color="#15803d" />
-                      <span style={{ color: '#15803d', fontWeight: 600 }}>No errors</span>
+                      <CheckCircle size={16} color="#4ade80" />
+                      <span style={{ color: '#4ade80', fontWeight: 600 }}>No errors</span>
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
@@ -520,8 +520,8 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
                   <p className="admin-console-eyebrow">Errors by project</p>
                   {errorReport.errors_by_project.length === 0 ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
-                      <CheckCircle size={16} color="#15803d" />
-                      <span style={{ color: '#15803d', fontWeight: 600 }}>No project errors</span>
+                      <CheckCircle size={16} color="#4ade80" />
+                      <span style={{ color: '#4ade80', fontWeight: 600 }}>No project errors</span>
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
@@ -555,7 +555,7 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
                             minWidth: 3,
                             maxWidth: 16,
                             height: `${Math.max(pct, 4)}%`,
-                            background: h.error_count > 0 ? '#ef4444' : 'rgba(100,116,139,0.15)',
+                            background: h.error_count > 0 ? '#ef4444' : 'rgba(255,255,255,0.05)',
                             borderRadius: 2,
                           }}
                         />
@@ -580,7 +580,7 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
                         <div>
                           <strong>{e.event}</strong>
                         </div>
-                        <span className="admin-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c' }}>
+                        <span className="admin-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#f87171' }}>
                           {e.count}x
                         </span>
                       </div>
@@ -606,7 +606,7 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
                             <XCircle size={14} color="#ef4444" />
                             <strong>{evt.event}</strong>
                             {evt.error_type && (
-                              <span className="admin-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c', fontSize: 10, padding: '2px 8px' }}>
+                              <span className="admin-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#f87171', fontSize: 10, padding: '2px 8px' }}>
                                 {evt.error_type}
                               </span>
                             )}
@@ -623,7 +623,7 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
                               style={{
                                 marginTop: 6,
                                 padding: 8,
-                                background: 'rgba(15,23,42,0.04)',
+                                background: 'rgba(255,255,255,0.05)',
                                 borderRadius: 6,
                                 fontSize: 11,
                                 overflow: 'auto',
@@ -663,21 +663,21 @@ export function SystemHealthHub({ accessToken }: SystemHealthHubProps) {
                     <h3>{svc.service_name}</h3>
                   </div>
                   <div style={{ display: 'flex', gap: 6 }}>
-                    <span className="admin-console-pill" style={{ background: 'rgba(21,128,61,0.12)', color: '#15803d' }}>
+                    <span className="admin-console-pill" style={{ background: 'rgba(74,222,128,0.12)', color: '#4ade80' }}>
                       <CheckCircle size={10} /> {svc.healthy_count}
                     </span>
                     {svc.degraded_count > 0 && (
-                      <span className="admin-console-pill" style={{ background: 'rgba(217,119,6,0.12)', color: '#92400e' }}>
+                      <span className="admin-console-pill" style={{ background: 'rgba(251,191,36,0.12)', color: '#fbbf24' }}>
                         <AlertTriangle size={10} /> {svc.degraded_count}
                       </span>
                     )}
                     {svc.open_count > 0 && (
-                      <span className="admin-console-pill" style={{ background: 'rgba(220,38,38,0.12)', color: '#991b1b' }}>
+                      <span className="admin-console-pill" style={{ background: 'rgba(248,113,113,0.12)', color: '#f87171' }}>
                         <XCircle size={10} /> {svc.open_count}
                       </span>
                     )}
                     {svc.stale_count > 0 && (
-                      <span className="admin-console-pill" style={{ background: 'rgba(100,116,139,0.12)', color: '#475569' }}>
+                      <span className="admin-console-pill" style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--text-secondary, #a4b5c8)' }}>
                         <Clock size={10} /> {svc.stale_count} stale
                       </span>
                     )}
@@ -711,12 +711,12 @@ function ServiceHealthBadge({ service }: { service: ServiceHealth }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
       {hasIssues ? (
-        <AlertTriangle size={14} color={service.open_count > 0 ? '#dc2626' : '#d97706'} />
+        <AlertTriangle size={14} color={service.open_count > 0 ? '#f87171' : '#fbbf24'} />
       ) : (
-        <CheckCircle size={14} color="#15803d" />
+        <CheckCircle size={14} color="#4ade80" />
       )}
       <span style={{ fontWeight: 600, fontSize: 13 }}>{service.service_name}</span>
-      <span style={{ fontSize: 11, color: '#64748b' }}>
+      <span style={{ fontSize: 11, color: 'var(--text-secondary, #a4b5c8)' }}>
         {service.worker_count} worker{service.worker_count !== 1 ? 's' : ''} ·
         err {formatRate(service.avg_error_rate)} ·
         p99 {formatMs(service.max_p99_latency_ms)}
@@ -735,7 +735,7 @@ function WorkerRow({ service, worker }: { service: string; worker: WorkerHealthS
               width: 8,
               height: 8,
               borderRadius: '50%',
-              background: worker.is_stale ? '#94a3b8' : breakerColor(worker.breaker_state),
+              background: worker.is_stale ? 'var(--text-secondary, #a4b5c8)' : breakerColor(worker.breaker_state),
               display: 'inline-block',
             }}
           />
@@ -743,8 +743,8 @@ function WorkerRow({ service, worker }: { service: string; worker: WorkerHealthS
           <span className="admin-console-pill" style={{
             fontSize: 10,
             padding: '2px 8px',
-            background: worker.is_stale ? 'rgba(100,116,139,0.12)' : `${breakerColor(worker.breaker_state)}1a`,
-            color: worker.is_stale ? '#64748b' : breakerColor(worker.breaker_state),
+            background: worker.is_stale ? 'rgba(255,255,255,0.05)' : `${breakerColor(worker.breaker_state)}1a`,
+            color: worker.is_stale ? 'var(--text-secondary, #a4b5c8)' : breakerColor(worker.breaker_state),
           }}>
             {worker.is_stale ? 'stale' : worker.breaker_state}
           </span>
@@ -763,8 +763,8 @@ function WorkerRow({ service, worker }: { service: string; worker: WorkerHealthS
 function MetricRow({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13 }}>
-      <span style={{ color: '#64748b' }}>{label}</span>
-      <span style={{ fontWeight: 600, color: warn ? '#dc2626' : '#0f172a' }}>{value}</span>
+      <span style={{ color: 'var(--text-secondary, #a4b5c8)' }}>{label}</span>
+      <span style={{ fontWeight: 600, color: warn ? '#f87171' : 'var(--text-primary, #eff6ff)' }}>{value}</span>
     </div>
   );
 }
@@ -782,12 +782,12 @@ function CategoryRow({ category, stats }: { category: string; stats: WindowStats
       </div>
       <div style={{ display: 'flex', gap: 6 }}>
         {stats.error_5xx > 0 && (
-          <span className="admin-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c', fontSize: 10 }}>
+          <span className="admin-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#f87171', fontSize: 10 }}>
             {stats.error_5xx} 5xx
           </span>
         )}
         {stats.error_4xx > 0 && (
-          <span className="admin-console-pill" style={{ background: 'rgba(217,119,6,0.12)', color: '#92400e', fontSize: 10 }}>
+          <span className="admin-console-pill" style={{ background: 'rgba(251,191,36,0.12)', color: '#fbbf24', fontSize: 10 }}>
             {stats.error_4xx} 4xx
           </span>
         )}

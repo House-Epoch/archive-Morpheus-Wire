@@ -51,15 +51,15 @@ const MEMBER_TIER_PERMISSION_IDS = new Set(['view_directory', 'view_beta_news'])
 
 function roleColor(role: string): string {
   switch (role) {
-    case 'super_admin': return '#dc2626';
+    case 'super_admin': return '#f87171';
     case 'admin': return '#f59e0b';
     case 'promoter': return '#a855f7';
     case 'premium': return '#8b5cf6';
     case 'basic': return '#0ea5e9';
     case 'member': return '#22c55e';
     case 'beta_user': return '#14b8a6';
-    case 'trial': return '#64748b';
-    default: return '#64748b';
+    case 'trial': return '#a4b5c8';
+    default: return '#a4b5c8';
   }
 }
 
@@ -254,7 +254,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
           <select
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
-            style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)', fontSize: 13 }}
+            style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13 }}
           >
             <option value="">All roles</option>
             {ROLE_OPTIONS.map((r) => (
@@ -274,7 +274,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
             style={{
               display: 'flex', alignItems: 'center', gap: 6,
               padding: '8px 14px', borderRadius: 8, border: 'none',
-              background: '#0f62fe', color: '#fff', fontSize: 13,
+              background: 'var(--accent-dim, rgba(101, 211, 255, 0.14))', color: '#fff', fontSize: 13,
               fontWeight: 600, cursor: 'pointer',
             }}
           >
@@ -308,12 +308,12 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
               placeholder="user@example.com"
               value={addEmail}
               onChange={(e) => setAddEmail(e.target.value)}
-              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
+              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13 }}
             />
             <select
               value={addRole}
               onChange={(e) => setAddRole(e.target.value)}
-              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
+              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13 }}
             >
               {assignableRoleOptions.map((r) => (
                 <option key={r.value} value={r.value}>{r.label}</option>
@@ -336,7 +336,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
               placeholder="Note (optional)"
               value={addNote}
               onChange={(e) => setAddNote(e.target.value)}
-              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
+              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13 }}
             />
             <div style={{ display: 'flex', gap: 8 }}>
               <button
@@ -345,7 +345,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
                 style={{
                   display: 'flex', alignItems: 'center', gap: 6,
                   padding: '8px 16px', borderRadius: 8, border: 'none',
-                  background: '#0f62fe', color: '#fff', fontSize: 13,
+                  background: 'var(--accent-dim, rgba(101, 211, 255, 0.14))', color: '#fff', fontSize: 13,
                   fontWeight: 600, cursor: 'pointer', opacity: adding ? 0.6 : 1,
                 }}
               >
@@ -355,7 +355,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
               <button
                 onClick={() => setShowAddForm(false)}
                 style={{
-                  padding: '8px 16px', borderRadius: 8, border: '1px solid rgba(15,23,42,0.12)',
+                  padding: '8px 16px', borderRadius: 8, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))',
                   background: 'transparent', fontSize: 13, cursor: 'pointer',
                 }}
               >
@@ -391,7 +391,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
                       <select
                         value={editRole}
                         onChange={(e) => setEditRole(e.target.value)}
-                        style={{ padding: '4px 8px', borderRadius: 4, border: '1px solid rgba(15,23,42,0.15)', fontSize: 12 }}
+                        style={{ padding: '4px 8px', borderRadius: 4, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 12 }}
                       >
                         {assignableRoleOptions.map((r) => (
                           <option key={r.value} value={r.value}>{r.label}</option>
@@ -415,7 +415,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
                       placeholder="Note"
                       value={editNote}
                       onChange={(e) => setEditNote(e.target.value)}
-                      style={{ padding: '4px 8px', borderRadius: 4, border: '1px solid rgba(15,23,42,0.15)', fontSize: 12, width: '100%', marginBottom: 8 }}
+                      style={{ padding: '4px 8px', borderRadius: 4, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 12, width: '100%', marginBottom: 8 }}
                     />
                     <div style={{ display: 'flex', gap: 6 }}>
                       <button
@@ -423,7 +423,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
                         disabled={saving}
                         style={{
                           padding: '6px 12px', borderRadius: 6, border: 'none',
-                          background: '#0f62fe', color: '#fff', fontSize: 12, cursor: 'pointer',
+                          background: 'var(--accent-dim, rgba(101, 211, 255, 0.14))', color: '#fff', fontSize: 12, cursor: 'pointer',
                         }}
                       >
                         {saving ? 'Saving…' : 'Save'}
@@ -431,7 +431,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
                       <button
                         onClick={() => setEditingId(null)}
                         style={{
-                          padding: '6px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)',
+                          padding: '6px 12px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))',
                           background: 'transparent', fontSize: 12, cursor: 'pointer',
                         }}
                       >
@@ -457,7 +457,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
                           {member.permissions.map((p) => (
                             <span key={p} style={{
                               fontSize: 10, padding: '1px 6px', borderRadius: 4,
-                              background: 'rgba(15,23,42,0.06)', color: '#475569',
+                              background: 'rgba(255,255,255,0.05)', color: 'var(--text-secondary, #a4b5c8)',
                             }}>
                               {p.replace(/_/g, ' ')}
                             </span>
@@ -496,7 +496,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
                             onClick={() => startEdit(member)}
                             title="Edit"
                             style={{
-                              padding: '4px 8px', borderRadius: 4, border: '1px solid rgba(15,23,42,0.12)',
+                              padding: '4px 8px', borderRadius: 4, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))',
                               background: 'transparent', fontSize: 11, cursor: 'pointer',
                             }}
                           >
@@ -507,7 +507,7 @@ export function MembersHub({ accessToken, isSuperAdmin }: MembersHubProps) {
                             title="Revoke"
                             style={{
                               padding: '4px', borderRadius: 4, border: 'none',
-                              background: 'rgba(239,68,68,0.1)', color: '#dc2626', cursor: 'pointer',
+                              background: 'rgba(239,68,68,0.1)', color: '#f87171', cursor: 'pointer',
                             }}
                           >
                             <Trash2 size={14} />

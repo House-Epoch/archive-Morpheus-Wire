@@ -158,14 +158,14 @@ export function DiagnosticLinkModal({ teamId, accessToken, event, onClose }: Dia
             type="button"
             onClick={onClose}
             aria-label="Close"
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary, #a4b5c8)' }}
           >
             <X size={18} />
           </button>
         </div>
 
         {loading && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#475569', padding: '12px 0' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary, #a4b5c8)', padding: '12px 0' }}>
             <Loader2 size={16} className="animate-spin" />
             Generating link…
           </div>
@@ -177,7 +177,7 @@ export function DiagnosticLinkModal({ teamId, accessToken, event, onClose }: Dia
             <button
               type="button"
               onClick={() => void generate()}
-              style={{ background: 'none', border: 'none', cursor: 'pointer', fontWeight: 700, color: '#0f172a' }}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', fontWeight: 700, color: 'var(--text-primary, #eff6ff)' }}
             >
               Retry
             </button>
@@ -208,7 +208,7 @@ export function DiagnosticLinkModal({ teamId, accessToken, event, onClose }: Dia
                 role="status"
                 style={{
                   marginTop: 8, fontSize: 12, fontWeight: 700,
-                  color: '#047857',
+                  color: '#34d399',
                 }}
               >
                 {copiedTarget === 'link' ? 'Diagnostic link copied.' : 'AI prompt copied.'}
@@ -220,7 +220,7 @@ export function DiagnosticLinkModal({ teamId, accessToken, event, onClose }: Dia
                 role="alert"
                 style={{
                   marginTop: 8, fontSize: 12, fontWeight: 700,
-                  color: '#b91c1c',
+                  color: '#f87171',
                 }}
               >
                 {copyError}
@@ -234,8 +234,8 @@ export function DiagnosticLinkModal({ teamId, accessToken, event, onClose }: Dia
                 onClick={() => void copy(buildAiPrompt(event, result.link_url), 'AI prompt', 'prompt')}
                 style={{
                   display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px',
-                  borderRadius: 8, border: '1px solid rgba(15,23,42,0.12)', background: '#fff',
-                  color: '#0f172a', fontWeight: 700, fontSize: 13,
+                  borderRadius: 8, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', background: 'var(--bg-elevated, rgba(15, 23, 35, 0.82))',
+                  color: 'var(--text-primary, #eff6ff)', fontWeight: 700, fontSize: 13,
                   cursor: revoked ? 'not-allowed' : 'pointer', opacity: revoked ? 0.5 : 1,
                 }}
               >
@@ -249,8 +249,8 @@ export function DiagnosticLinkModal({ teamId, accessToken, event, onClose }: Dia
                 aria-disabled={revoked}
                 style={{
                   display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px',
-                  borderRadius: 8, border: '1px solid rgba(15,23,42,0.12)', background: '#fff',
-                  color: '#0f172a', fontWeight: 700, fontSize: 13, textDecoration: 'none',
+                  borderRadius: 8, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', background: 'var(--bg-elevated, rgba(15, 23, 35, 0.82))',
+                  color: 'var(--text-primary, #eff6ff)', fontWeight: 700, fontSize: 13, textDecoration: 'none',
                   cursor: revoked ? 'not-allowed' : 'pointer', opacity: revoked ? 0.5 : 1,
                   pointerEvents: revoked ? 'none' : undefined,
                 }}
@@ -265,7 +265,7 @@ export function DiagnosticLinkModal({ teamId, accessToken, event, onClose }: Dia
                 style={{
                   display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px',
                   borderRadius: 8, border: '1px solid rgba(239,68,68,0.4)', background: 'rgba(239,68,68,0.08)',
-                  color: '#b91c1c', fontWeight: 700, fontSize: 13, marginLeft: 'auto',
+                  color: '#f87171', fontWeight: 700, fontSize: 13, marginLeft: 'auto',
                   cursor: revoked || revoking ? 'not-allowed' : 'pointer', opacity: revoked ? 0.5 : 1,
                 }}
               >
@@ -277,7 +277,7 @@ export function DiagnosticLinkModal({ teamId, accessToken, event, onClose }: Dia
             <p
               style={{
                 marginTop: 14, padding: '10px 12px', borderRadius: 8, fontSize: 12,
-                background: '#f0f9ff', border: '1px solid rgba(14,165,233,0.25)', color: '#0369a1',
+                background: 'var(--bg-elevated, rgba(15, 23, 35, 0.82))', border: '1px solid rgba(14,165,233,0.25)', color: '#38bdf8',
               }}
             >
               This link works without login — safe to paste to an external AI agent. Revoke it here when

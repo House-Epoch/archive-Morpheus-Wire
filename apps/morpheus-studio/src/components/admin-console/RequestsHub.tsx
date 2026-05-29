@@ -27,10 +27,10 @@ interface RequestsHubProps {
 }
 
 function typeColor(type: InboundRequestType) {
-  if (type === 'contact') return { bg: 'rgba(14,165,233,0.12)', fg: '#0369a1' };
-  if (type === 'beta') return { bg: 'rgba(139,92,246,0.12)', fg: '#7c3aed' };
+  if (type === 'contact') return { bg: 'rgba(14,165,233,0.12)', fg: '#38bdf8' };
+  if (type === 'beta') return { bg: 'rgba(139,92,246,0.12)', fg: '#a78bfa' };
   // feedback
-  return { bg: 'rgba(245,158,11,0.14)', fg: '#b45309' };
+  return { bg: 'rgba(245,158,11,0.14)', fg: '#fbbf24' };
 }
 
 function typeLabel(type: InboundRequestType) {
@@ -48,26 +48,26 @@ function typeIcon(type: InboundRequestType) {
 function severityChip(severity: InboundRequest['severity']) {
   switch (severity) {
     case 'blocker':
-      return { bg: 'rgba(239,68,68,0.16)', fg: '#b91c1c', label: 'Blocker', Icon: ShieldAlert };
+      return { bg: 'rgba(239,68,68,0.16)', fg: '#f87171', label: 'Blocker', Icon: ShieldAlert };
     case 'bug':
-      return { bg: 'rgba(245,158,11,0.18)', fg: '#b45309', label: 'Bug', Icon: Bug };
+      return { bg: 'rgba(245,158,11,0.18)', fg: '#fbbf24', label: 'Bug', Icon: Bug };
     case 'suggestion':
-      return { bg: 'rgba(14,165,233,0.16)', fg: '#0369a1', label: 'Suggestion', Icon: Lightbulb };
+      return { bg: 'rgba(14,165,233,0.16)', fg: '#38bdf8', label: 'Suggestion', Icon: Lightbulb };
     case 'info':
-      return { bg: 'rgba(139,92,246,0.14)', fg: '#7c3aed', label: 'Info', Icon: Sparkles };
+      return { bg: 'rgba(139,92,246,0.14)', fg: '#a78bfa', label: 'Info', Icon: Sparkles };
     default:
       return null;
   }
 }
 
 function statusBadge(status: string) {
-  if (status === 'new') return { bg: 'rgba(14,165,233,0.12)', fg: '#0369a1', label: 'New' };
-  if (status === 'open') return { bg: 'rgba(14,165,233,0.12)', fg: '#0369a1', label: 'Open' };
-  if (status === 'reviewed') return { bg: 'rgba(34,197,94,0.12)', fg: '#15803d', label: 'Reviewed' };
-  if (status === 'resolved') return { bg: 'rgba(34,197,94,0.12)', fg: '#15803d', label: 'Resolved' };
-  if (status === 'approved') return { bg: 'rgba(34,197,94,0.12)', fg: '#15803d', label: 'Approved' };
-  if (status === 'declined') return { bg: 'rgba(239,68,68,0.12)', fg: '#b91c1c', label: 'Declined' };
-  return { bg: 'rgba(100,116,139,0.12)', fg: '#475569', label: status };
+  if (status === 'new') return { bg: 'rgba(14,165,233,0.12)', fg: '#38bdf8', label: 'New' };
+  if (status === 'open') return { bg: 'rgba(14,165,233,0.12)', fg: '#38bdf8', label: 'Open' };
+  if (status === 'reviewed') return { bg: 'rgba(34,197,94,0.12)', fg: '#4ade80', label: 'Reviewed' };
+  if (status === 'resolved') return { bg: 'rgba(34,197,94,0.12)', fg: '#4ade80', label: 'Resolved' };
+  if (status === 'approved') return { bg: 'rgba(34,197,94,0.12)', fg: '#4ade80', label: 'Approved' };
+  if (status === 'declined') return { bg: 'rgba(239,68,68,0.12)', fg: '#f87171', label: 'Declined' };
+  return { bg: 'rgba(255,255,255,0.05)', fg: 'var(--text-secondary, #a4b5c8)', label: status };
 }
 
 export function RequestsHub({ accessToken }: RequestsHubProps) {
@@ -155,7 +155,7 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.12)', fontSize: 13 }}
+            style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13 }}
           >
             <option value="">All statuses</option>
             <option value="new">New</option>
@@ -228,7 +228,7 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
                       {' · '}
                       {new Date(req.created_at).toLocaleString()}
                     </span>
-                    <p style={{ fontSize: 13, color: '#334155', marginTop: 6, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
+                    <p style={{ fontSize: 13, color: 'var(--text-secondary, #a4b5c8)', marginTop: 6, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
                       {req.message}
                     </p>
                   </div>
@@ -240,7 +240,7 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
                         style={{
                           display: 'flex', alignItems: 'center', gap: 4,
                           padding: '6px 12px', borderRadius: 6, border: 'none',
-                          background: 'rgba(34,197,94,0.12)', color: '#15803d',
+                          background: 'rgba(34,197,94,0.12)', color: '#4ade80',
                           fontSize: 12, fontWeight: 600, cursor: 'pointer',
                         }}
                       >
@@ -255,7 +255,7 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
                           style={{
                             display: 'flex', alignItems: 'center', gap: 4,
                             padding: '6px 12px', borderRadius: 6, border: 'none',
-                            background: 'rgba(34,197,94,0.12)', color: '#15803d',
+                            background: 'rgba(34,197,94,0.12)', color: '#4ade80',
                             fontSize: 12, fontWeight: 600, cursor: 'pointer',
                           }}
                         >
@@ -268,7 +268,7 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
                           style={{
                             display: 'flex', alignItems: 'center', gap: 4,
                             padding: '6px 12px', borderRadius: 6, border: 'none',
-                            background: 'rgba(100,116,139,0.12)', color: '#475569',
+                            background: 'rgba(255,255,255,0.05)', color: 'var(--text-secondary, #a4b5c8)',
                             fontSize: 12, fontWeight: 600, cursor: 'pointer',
                           }}
                         >
@@ -280,7 +280,7 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
                           disabled={resolving === req.id}
                           style={{
                             padding: '6px 12px', borderRadius: 6, border: 'none',
-                            background: 'rgba(239,68,68,0.08)', color: '#b91c1c',
+                            background: 'rgba(239,68,68,0.08)', color: '#f87171',
                             fontSize: 12, fontWeight: 600, cursor: 'pointer',
                           }}
                         >

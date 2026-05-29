@@ -42,8 +42,8 @@ export function SystemHealthTab({ teamId, accessToken }: { teamId: string; acces
   }, [load]);
 
   const overallStatus = health?.overall_status || 'unknown';
-  const statusColor = overallStatus === 'healthy' ? '#059669' : overallStatus === 'warning' ? '#d97706' : '#dc2626';
-  const statusBg = overallStatus === 'healthy' ? 'rgba(5,150,105,0.12)' : overallStatus === 'warning' ? 'rgba(217,119,6,0.14)' : 'rgba(220,38,38,0.12)';
+  const statusColor = overallStatus === 'healthy' ? '#34d399' : overallStatus === 'warning' ? '#fbbf24' : '#f87171';
+  const statusBg = overallStatus === 'healthy' ? 'rgba(52,211,153,0.12)' : overallStatus === 'warning' ? 'rgba(251,191,36,0.14)' : 'rgba(248,113,113,0.12)';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -53,7 +53,7 @@ export function SystemHealthTab({ teamId, accessToken }: { teamId: string; acces
             {overallStatus === 'healthy' ? <CheckCircle size={12} /> : overallStatus === 'warning' ? <AlertTriangle size={12} /> : <XCircle size={12} />}
             {overallStatus}
           </span>
-          <span style={{ color: '#5f6b7a', fontSize: 13 }}>
+          <span style={{ color: 'var(--text-secondary, #a4b5c8)', fontSize: 13 }}>
             {fleet?.queue.running ?? 0} running · {fleet?.queue.queued ?? 0} queued · {fleet?.queue.stuck ?? 0} stuck
           </span>
         </div>
@@ -64,7 +64,7 @@ export function SystemHealthTab({ teamId, accessToken }: { teamId: string; acces
       </div>
 
       {errorMsg && (
-        <div className="admin-console-card" style={{ color: '#b91c1c', fontSize: 13 }}>{errorMsg}</div>
+        <div className="admin-console-card" style={{ color: '#f87171', fontSize: 13 }}>{errorMsg}</div>
       )}
 
       <div className="admin-console-card-grid">
@@ -84,14 +84,14 @@ export function SystemHealthTab({ teamId, accessToken }: { teamId: string; acces
           <p className="admin-console-eyebrow">Queue</p>
           <h3>Pipeline jobs</h3>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginTop: 8 }}>
-            <MetricBox label="Running" value={fleet?.queue.running ?? 0} color="#0f62fe" icon={<Activity size={16} />} />
-            <MetricBox label="Queued" value={fleet?.queue.queued ?? 0} color="#64748b" icon={<Clock size={16} />} />
-            <MetricBox label="Stuck >10m" value={fleet?.queue.stuck ?? 0} color="#dc2626" icon={<AlertTriangle size={16} />} />
+            <MetricBox label="Running" value={fleet?.queue.running ?? 0} color="var(--accent, #65d3ff)" icon={<Activity size={16} />} />
+            <MetricBox label="Queued" value={fleet?.queue.queued ?? 0} color="var(--text-secondary, #a4b5c8)" icon={<Clock size={16} />} />
+            <MetricBox label="Stuck >10m" value={fleet?.queue.stuck ?? 0} color="#f87171" icon={<AlertTriangle size={16} />} />
           </div>
           {fleet && fleet.queue.running_jobs.length > 0 && (
             <div style={{ marginTop: 12, display: 'grid', gap: 6 }}>
               {fleet.queue.running_jobs.slice(0, 5).map((job, i) => (
-                <div key={i} style={{ fontSize: 12, color: '#445264', display: 'flex', justifyContent: 'space-between' }}>
+                <div key={i} style={{ fontSize: 12, color: 'var(--text-secondary, #a4b5c8)', display: 'flex', justifyContent: 'space-between' }}>
                   <span>{job.job_key} · phase {job.phase ?? '?'}</span>
                   <span>{job.progress ?? 0}%</span>
                 </div>
@@ -112,7 +112,7 @@ export function SystemHealthTab({ teamId, accessToken }: { teamId: string; acces
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
             <thead>
-              <tr style={{ color: '#5f6b7a', textAlign: 'left', borderBottom: '1px solid rgba(15,23,42,0.08)' }}>
+              <tr style={{ color: 'var(--text-secondary, #a4b5c8)', textAlign: 'left', borderBottom: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))' }}>
                 <th style={{ padding: '8px 12px' }}>Worker</th>
                 <th style={{ padding: '8px 12px' }}>Service</th>
                 <th style={{ padding: '8px 12px' }}>Host</th>
@@ -124,16 +124,16 @@ export function SystemHealthTab({ teamId, accessToken }: { teamId: string; acces
             </thead>
             <tbody>
               {(fleet?.workers ?? []).map((w) => (
-                <tr key={w.worker_name} style={{ borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                <tr key={w.worker_name} style={{ borderBottom: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))' }}>
                   <td style={{ padding: '8px 12px', fontWeight: 600 }}>{w.worker_name}</td>
-                  <td style={{ padding: '8px 12px', color: '#5f6b7a' }}>{w.service_name}</td>
-                  <td style={{ padding: '8px 12px', color: '#5f6b7a', fontFamily: 'monospace', fontSize: 11 }}>{w.host_id?.slice(0, 8) ?? '—'}</td>
-                  <td style={{ padding: '8px 12px', color: '#5f6b7a', fontFamily: 'monospace', fontSize: 11 }}>{w.version?.slice(0, 7) ?? '—'}</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--text-secondary, #a4b5c8)' }}>{w.service_name}</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--text-secondary, #a4b5c8)', fontFamily: 'monospace', fontSize: 11 }}>{w.host_id?.slice(0, 8) ?? '—'}</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--text-secondary, #a4b5c8)', fontFamily: 'monospace', fontSize: 11 }}>{w.version?.slice(0, 7) ?? '—'}</td>
                   <td style={{ padding: '8px 12px' }}>
                     <StatusDot status={w.status} />
                   </td>
-                  <td style={{ padding: '8px 12px', color: '#5f6b7a' }}>{(w.error_rate_60s * 100).toFixed(1)}%</td>
-                  <td style={{ padding: '8px 12px', color: '#5f6b7a' }}>{w.p99_latency_ms.toFixed(0)}ms</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--text-secondary, #a4b5c8)' }}>{(w.error_rate_60s * 100).toFixed(1)}%</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--text-secondary, #a4b5c8)' }}>{w.p99_latency_ms.toFixed(0)}ms</td>
                 </tr>
               ))}
             </tbody>
@@ -148,23 +148,23 @@ export function SystemHealthTab({ teamId, accessToken }: { teamId: string; acces
             <p className="admin-console-eyebrow">Errors</p>
             <h3>Error rate (last 24h)</h3>
           </div>
-          <span className="admin-console-badge" style={{ background: errors && errors.open_errors > 0 ? 'rgba(220,38,38,0.12)' : 'rgba(5,150,105,0.12)', color: errors && errors.open_errors > 0 ? '#dc2626' : '#059669' }}>
+          <span className="admin-console-badge" style={{ background: errors && errors.open_errors > 0 ? 'rgba(248,113,113,0.12)' : 'rgba(52,211,153,0.12)', color: errors && errors.open_errors > 0 ? '#f87171' : '#34d399' }}>
             {errors?.open_errors ?? 0} open
           </span>
         </div>
         {errors && errors.top_error_types.length > 0 ? (
           <div style={{ display: 'grid', gap: 8 }}>
             {errors.top_error_types.slice(0, 10).map((et) => (
-              <div key={et.error_type} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+              <div key={et.error_type} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))' }}>
                 <span style={{ fontSize: 13, fontWeight: 500 }}>{et.error_type}</span>
-                <span className="admin-console-badge" style={{ background: 'rgba(220,38,38,0.08)', color: '#b91c1c', minWidth: 'auto', padding: '2px 10px' }}>
+                <span className="admin-console-badge" style={{ background: 'rgba(248,113,113,0.08)', color: '#f87171', minWidth: 'auto', padding: '2px 10px' }}>
                   {et.count}
                 </span>
               </div>
             ))}
           </div>
         ) : (
-          <p style={{ color: '#5f6b7a', fontSize: 13 }}>No errors in the last 24 hours.</p>
+          <p style={{ color: 'var(--text-secondary, #a4b5c8)', fontSize: 13 }}>No errors in the last 24 hours.</p>
         )}
       </div>
     </div>
@@ -172,7 +172,7 @@ export function SystemHealthTab({ teamId, accessToken }: { teamId: string; acces
 }
 
 function ServiceRow({ name, status, detail }: { name: string; status: 'green' | 'yellow' | 'red'; detail: string }) {
-  const color = status === 'green' ? '#059669' : status === 'yellow' ? '#d97706' : '#dc2626';
+  const color = status === 'green' ? '#34d399' : status === 'yellow' ? '#fbbf24' : '#f87171';
   return (
     <div className="admin-console-permission-row">
       <div>
@@ -186,18 +186,18 @@ function ServiceRow({ name, status, detail }: { name: string; status: 'green' | 
 
 function MetricBox({ label, value, color, icon }: { label: string; value: number; color: string; icon: React.ReactNode }) {
   return (
-    <div style={{ background: '#f7f9fc', borderRadius: 12, padding: 14, display: 'grid', gap: 4, textAlign: 'center' }}>
+    <div style={{ background: 'var(--bg-elevated, rgba(15, 23, 35, 0.82))', borderRadius: 12, padding: 14, display: 'grid', gap: 4, textAlign: 'center' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, color, fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
         {icon}
         {label}
       </div>
-      <div style={{ fontSize: 28, fontWeight: 800, color: '#0f172a' }}>{value}</div>
+      <div style={{ fontSize: 28, fontWeight: 800, color: 'var(--text-primary, #eff6ff)' }}>{value}</div>
     </div>
   );
 }
 
 function StatusDot({ status }: { status: string }) {
-  const color = status === 'healthy' ? '#059669' : status === 'warning' ? '#d97706' : '#dc2626';
+  const color = status === 'healthy' ? '#34d399' : status === 'warning' ? '#fbbf24' : '#f87171';
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color }}>
       <span style={{ width: 8, height: 8, borderRadius: 999, background: color }} />

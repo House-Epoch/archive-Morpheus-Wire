@@ -85,10 +85,10 @@ export function NewsPostsTab({ teamId, accessToken }: { teamId: string; accessTo
             ) : null}
             <div style={{ display: 'grid', gap: 4, flex: 1 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: post.status === 'published' ? '#059669' : '#64748b', background: (post.status === 'published' ? '#059669' : '#64748b') + '14', padding: '2px 10px', borderRadius: 999 }}>
+                <span style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: post.status === 'published' ? '#34d399' : '#a4b5c8', background: (post.status === 'published' ? '#34d399' : '#a4b5c8') + '14', padding: '2px 10px', borderRadius: 999 }}>
                   {post.status}
                 </span>
-                {post.featured && <span style={{ fontSize: 11, fontWeight: 800, color: '#d97706', background: 'rgba(217,119,6,0.12)', padding: '2px 10px', borderRadius: 999 }}>Featured</span>}
+                {post.featured && <span style={{ fontSize: 11, fontWeight: 800, color: '#fbbf24', background: 'rgba(251,191,36,0.12)', padding: '2px 10px', borderRadius: 999 }}>Featured</span>}
               </div>
               <h4 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>{post.title}</h4>
               <p style={{ color: 'var(--text-secondary)', fontSize: 13 }}>{post.summary || post.blocks.map(b => b.content).join(' ').slice(0, 120) + '…'}</p>
@@ -222,7 +222,7 @@ function PostEditor({
         </button>
         <div style={{ display: 'flex', gap: 8 }}>
           {onDelete && (
-            <button className="admin-console-back" type="button" style={{ borderColor: 'rgba(220,38,38,0.3)', color: '#dc2626' }} onClick={onDelete}>
+            <button className="admin-console-back" type="button" style={{ borderColor: 'rgba(248,113,113,0.3)', color: '#f87171' }} onClick={onDelete}>
               Delete
             </button>
           )}
@@ -318,7 +318,7 @@ function PostEditor({
               <Sparkles size={14} />
               <strong style={{ fontSize: 13 }}>Live preview</strong>
             </div>
-            <div style={{ display: 'inline-flex', borderRadius: 999, border: '1px solid rgba(15,23,42,0.1)', padding: 2 }}>
+            <div style={{ display: 'inline-flex', borderRadius: 999, border: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))', padding: 2 }}>
               <ViewportToggle
                 active={previewWidth === 'desktop'}
                 onClick={() => setPreviewWidth('desktop')}
@@ -509,7 +509,7 @@ function ViewportToggle({
         borderRadius: 999,
         border: 'none',
         background: active ? '#0f172a' : 'transparent',
-        color: active ? '#fff' : '#475569',
+        color: active ? '#fff' : 'var(--text-secondary, #a4b5c8)',
         fontSize: 12,
         fontWeight: 700,
         cursor: 'pointer',
