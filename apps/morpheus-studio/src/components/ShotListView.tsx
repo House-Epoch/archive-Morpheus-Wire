@@ -176,9 +176,6 @@ export function ShotListView({
               const localFrame = textValue(item.localFrame) || String(index + 1);
               const shotDescription = textValue(item.shotDescription);
               const shotTypeTag = textValue(item.shotTypeTag);
-              const shot = shotTypeTag && shotTypeTag !== shotDescription
-                ? shotTypeTag
-                : textValue(item.camera);
               const location = textValue(item.locationId);
               const cast = listValue(item.cast);
               const props = listValue(item.props);
@@ -189,6 +186,14 @@ export function ShotListView({
                 textValue(item.description) ||
                 textValue(item.camera) ||
                 'Frame direction pending.';
+              // The topline carries a short shot-type tag. Graph beats set
+              // shotTypeTag (and the camera fallback) to the full shot
+              // description, so guard against echoing the action line verbatim
+              // as a second, bolder copy directly above it.
+              const shotTag = shotTypeTag && shotTypeTag !== shotDescription
+                ? shotTypeTag
+                : textValue(item.camera);
+              const shot = shotTag && shotTag !== description ? shotTag : '';
               return (
                 <article key={`${group.key}-${localFrame}-${index}`} className="shot-list-card">
                   <div className="shot-list-card-topline">
