@@ -439,7 +439,6 @@ def _stub_frame_contract(
         local_frame=lf,
     )
     background_sound = str(marker.get("background_sound") or "").strip() or _default_background_sound(scene, marker, {})
-    background_action = str(marker.get("background_action") or "").strip() or "ambient"
     ambient_motion = str(marker.get("ambient_motion") or "").strip() or _default_ambient_motion(
         scene,
         marker,
@@ -496,17 +495,10 @@ def _stub_frame_contract(
                 "weather": scene.get("time_of_day") or "indoor",
                 "ambient_motion": ambient_motion,
             },
-            "materials_present": ["scene environment"],
-            "foreground_objects": "subject in foreground",
-            "midground_detail": scene.get("location") or "scene midground",
-            "background_depth": "scene background",
         },
         "background": {
-            "visible_description": scene.get("location") or "scene location",
-            "background_action": background_action,
             "background_sound": background_sound,
             "background_music": "diegetic",
-            "depth_layers": "near, mid, far",
         },
         "directing": {
             "dramatic_purpose": "beat continuation",
@@ -2598,9 +2590,7 @@ def _frame_contract_schema() -> dict[str, Any]:
             "environment": {
                 "type": "object",
                 "additionalProperties": False,
-                "required": ["lighting", "atmosphere", "materials_present",
-                             "foreground_objects", "midground_detail",
-                             "background_depth"],
+                "required": ["lighting", "atmosphere"],
                 "properties": {
                     "lighting": {
                         "type": "object",
@@ -2622,28 +2612,15 @@ def _frame_contract_schema() -> dict[str, Any]:
                             "ambient_motion": {"type": "string", "minLength": 1, "maxLength": 80},
                         },
                     },
-                    "materials_present": {
-                        "type": "array",
-                        "items": {"type": "string", "minLength": 1},
-                        "minItems": 1,
-                    },
-                    "foreground_objects": {"type": "string", "minLength": 1, "maxLength": 200},
-                    "midground_detail": {"type": "string", "minLength": 1, "maxLength": 200},
-                    "background_depth": {"type": "string", "minLength": 1, "maxLength": 200},
                 },
             },
             "background": {
                 "type": "object",
                 "additionalProperties": False,
-                "required": ["visible_description", "background_action",
-                             "background_sound", "background_music",
-                             "depth_layers"],
+                "required": ["background_sound", "background_music"],
                 "properties": {
-                    "visible_description": {"type": "string", "minLength": 1, "maxLength": 200},
-                    "background_action": {"type": "string", "minLength": 1, "maxLength": 200},
                     "background_sound": {"type": "string", "minLength": 1, "maxLength": 80},
                     "background_music": {"type": "string", "minLength": 1, "maxLength": 60},
-                    "depth_layers": {"type": "string", "minLength": 1, "maxLength": 200},
                 },
             },
             "directing": {
@@ -2923,15 +2900,15 @@ async def _run_frame_contract_writer(
     directional_block = ""
     if resolved_view["camera_facing"]:
         directional_block = (
-            "\n## Camera-facing location view (LOCKED — compose background from this)\n"
+            "\n## Camera-facing location view (LOCKED — the location reference is the source of truth)\n"
             f"camera_facing: {resolved_view['camera_facing']}\n"
             f"location_view: {str(resolved_view['view_text'])[:400]}\n"
             f"location_landmarks: {location_landmarks}\n"
-            "Compose background.visible_description from this established view. Do NOT "
-            "invent a different wall, vista, or orientation — describe what is actually "
+            "Stage the shot composition consistent with this established view. Do NOT "
+            "invent a different wall, vista, or orientation — frame what is actually "
             f"seen when the camera faces {resolved_view['camera_facing']} in this location. "
             "When the view text is blank, stay consistent with the location's geography "
-            "and keep the background continuous with adjacent camera angles.\n"
+            "and keep composition continuous with adjacent camera angles.\n"
         )
     prompt = (
         (context_block + "\n\n" if context_block else "")
