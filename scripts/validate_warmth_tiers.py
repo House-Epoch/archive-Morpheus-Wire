@@ -372,7 +372,9 @@ def run_frame_batch(
                 schema_valid=schema_valid,
                 schema_error=schema_error,
                 n_frames=n_produced,
-                target_met=n_produced >= n_frames,
+                # Exact match: a frame-budget pipeline treats over- AND
+                # under-production as a miss, so don't reward overlong batches.
+                target_met=n_produced == n_frames,
                 frames_complete=complete,
                 n_dialogue=n_dialogue,
                 output_chars=len(json.dumps(data, ensure_ascii=False)),
@@ -449,7 +451,7 @@ def _run_frame_mode(args: argparse.Namespace, out_dir: Path, stamp: str) -> int:
 
     print("=" * 100)
     print(
-        f"{'tier':<10}{'temp':<7}{'parse':<8}{'>=' + str(n):<8}{'schema*':<9}"
+        f"{'tier':<10}{'temp':<7}{'parse':<8}{'==' + str(n):<8}{'schema*':<9}"
         f"{'frames':<8}{'complete':<10}{'dlg':<7}{'chars':<8}{'lat':<6}"
     )
     print("-" * 100)
@@ -464,7 +466,7 @@ def _run_frame_mode(args: argparse.Namespace, out_dir: Path, stamp: str) -> int:
         )
     print("=" * 100)
     print(
-        f"parse = valid JSON (no truncation)   >={n} = produced at least {n} frames   "
+        f"parse = valid JSON (no truncation)   =={n} = produced exactly {n} frames   "
         f"complete = frames with background+shot filled\n"
         "schema* = strict jsonschema incl. nested minItems (NOT pipeline-enforced; informational)"
     )
