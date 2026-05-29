@@ -2227,6 +2227,21 @@ def _frame_dialogue_turns(frame: FrameNode) -> list:
     return list(getattr(frame, "dialogue", []) or [])
 
 
+def _frame_transition_hint(frame: FrameNode) -> str:
+    """Advisory inter-frame transition hint from FrameSensitivityHints, surfaced
+    to the Phase 6 REP refiner so the clip's motion respects authored continuity
+    nudges (audit A3). Not authoritative — per-cast blocking on cast_visible[*]
+    remains the only hard control surface."""
+    hints = getattr(frame, "sensitivity_hints", None)
+    if hints is None:
+        return ""
+    parts = [
+        str(getattr(hints, "delta_summary", "") or "").strip(),
+        str(getattr(hints, "suggest_to_next_frame", "") or "").strip(),
+    ]
+    return " | ".join(p for p in parts if p)
+
+
 def _frame_dialogue_present(frame: FrameNode) -> bool:
     return bool(
         _frame_dialogue_turns(frame)
@@ -2689,9 +2704,37 @@ def _assemble_image_prompt_from_frame_prompt_node(
             if str(rel or "").strip()
         ]
 
+    # Reciprocal Keyframe Model: the image is the held anchor pose. Render the
+    # frozen pose (frame_state), never the motion the video clip will carry.
+    held_pose = str(getattr(frame, "frame_state", "") or "").strip()
+    anchor_role = str(getattr(frame, "anchor_role", "") or "").strip()
+    held_pose_lines: list[str] = []
+    if held_pose:
+        prefix = f"({anchor_role} anchor) " if anchor_role else ""
+        held_pose_lines.append(
+            f"{prefix}Render this exact held pose as a still — frozen, no motion blur "
+            f"and no mid-action: {held_pose}"
+        )
+    # B4: dialogue delivery shapes the visible expression/staging (not the
+    # spoken words — the still never renders text).
+    delivery_lines: list[str] = []
+    if _frame_dialogue_present(frame):
+        tone = str(getattr(frame, "tone_delivery", "") or "").strip()
+        env = getattr(frame, "dialogue_environment", None)
+        medium = str(getattr(env, "medium", "") or "").strip() if env is not None else ""
+        intensity = str(getattr(env, "intensity", "") or "").strip() if env is not None else ""
+        if tone:
+            delivery_lines.append(f"delivery/expression: {tone}")
+        if intensity:
+            delivery_lines.append(f"intensity: {intensity}")
+        if medium:
+            delivery_lines.append(f"speaking medium — stage accordingly (e.g. holding a {medium}): {medium}")
+
     frame_fields = [
         _format_section("DRIVING SHOT DESCRIPTION", [getattr(frame, "shot_description", "")]),
+        _format_section("HELD POSE (still anchor)", held_pose_lines),
         _format_section("BACKGROUND", [getattr(frame, "background_visual_description", "")]),
+        _format_section("DIALOGUE DELIVERY (visible cue only)", delivery_lines),
         _format_section("CAMERA FACING + LOCATION VIEW (locked)", _frame_directional_view_lines(graph, frame)),
         _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
         _format_section("VISIBLE CAST", visible_cast_lines),
@@ -2727,6 +2770,8 @@ def _assemble_image_prompt_from_frame_prompt_node(
         "style_prefix_used": style_prefix,
         "dialogue_present": _frame_dialogue_present(frame),
         "dialogue_coverage_roles": _frame_dialogue_coordinates(frame),
+        "frame_state": str(getattr(frame, "frame_state", "") or ""),
+        "anchor_role": str(getattr(frame, "anchor_role", "") or ""),
         "creative_freedom": normalize_creative_freedom_tier(
             getattr(graph.project, "creative_freedom", "")
         ),
@@ -3195,6 +3240,16 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "dialogue_exceeds_model_max": bool(dialogue_timing["exceeds_model_max"]) if dialogue_timing else False,
         "action_summary": frame_scalar("action_summary"),
         "video_optimized_prompt_block": frame_scalar("video_optimized_prompt_block"),
+        # Reciprocal Keyframe Model — carried to the Phase 6 REP refiner so the
+        # clip starts at this pose (frame_state / transition_action) and lands
+        # on the next frame's pose.
+        "frame_state": frame_scalar("frame_state"),
+        "transition_action": frame_scalar("transition_action"),
+        "anchor_role": frame_scalar("anchor_role"),
+        # emotional_arc is a str-Enum; take .value so the REP context gets
+        # "rising" rather than "EmotionalArc.RISING".
+        "emotional_arc": str(getattr(getattr(frame, "emotional_arc", None), "value", "") or "").strip(),
+        "transition_hint": _frame_transition_hint(frame),
         "cast_bible_snapshot": cast_bible_snapshot,
         "position_block_tokens": _position_block_lines(graph, frame_id),
         "shot_type": frame_scalar("shot_description"),

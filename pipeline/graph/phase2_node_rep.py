@@ -217,6 +217,9 @@ LIGHTING_QUAL_VOCAB = ["harsh", "soft", "diffused", "dappled", "volumetric", "fl
 EMOTIONAL_ARC_VOCAB = ["rising", "falling", "static", "peak", "release"]
 DIALOGUE_COVERAGE_VOCAB = ["none", "primary", "reaction", "listener", "under_dialogue"]
 VISUAL_FLOW_VOCAB = ["establishment", "motion", "dialogue", "reaction", "action", "weight"]
+# Reciprocal Keyframe Model: a frame is a held pose that either loads a motion
+# (rise) or settles one (resolve). See agent_prompts/shared/cinematic_grammar.md.
+ANCHOR_ROLE_VOCAB = ["rise", "resolve"]
 CAM_DIRECTION_VOCAB = ["north", "south", "east", "west", "above", "low"]
 
 CAST_FRAME_STATE_MAP_FIELDS = (
@@ -461,6 +464,10 @@ def _stub_frame_contract(
         "suggested_duration": suggested_duration,
         "visual_flow_element": visual_flow,
         "emotional_arc": "static",
+        "frame_state": (stage1_description[:200] or f"Frame {lf} of {sid}: held pose in {scene.get('location') or 'scene'}"),
+        "transition_action": (stage1_description[:200] or f"Frame {lf}: {pacing} motion carrying into the next frame"),
+        "anchor_role": "rise",
+        "rationale": "Deterministic stub (Tier-2 unavailable): held pose plus a single forward transition; reciprocity unverified.",
         "shot_description": (
             f"{shot} {angle} {movement} shot frames {', '.join(cast_in_frame) or 'the scene'}; "
             f"camera-direction {cam}; {stage1_description or f'frame {lf} beat'}"
@@ -2530,6 +2537,8 @@ def _frame_contract_schema() -> dict[str, Any]:
                      "action_summary", "video_optimized_prompt_block",
                      "suggested_duration", "visual_flow_element",
                      "emotional_arc",
+                     "frame_state", "transition_action", "anchor_role",
+                     "rationale",
                      "composition", "environment", "background", "directing",
                      "dialogue", "shot_variation", "shot_type_sensitivities",
                      "cast_bundles", "prop_bundles", "field_sensitivities"],
@@ -2542,6 +2551,11 @@ def _frame_contract_schema() -> dict[str, Any]:
             "suggested_duration": {"type": "integer", "minimum": 1, "maximum": 10},
             "visual_flow_element": {"type": "string", "enum": VISUAL_FLOW_VOCAB},
             "emotional_arc": {"type": "string", "enum": EMOTIONAL_ARC_VOCAB},
+            # Reciprocal Keyframe Model — frame state ⇄ video action.
+            "frame_state": {"type": "string", "minLength": 8, "maxLength": 240},
+            "transition_action": {"type": "string", "minLength": 8, "maxLength": 240},
+            "anchor_role": {"type": "string", "enum": ANCHOR_ROLE_VOCAB},
+            "rationale": {"type": "string", "minLength": 12, "maxLength": 400},
             "composition": {
                 "type": "object",
                 "additionalProperties": False,
@@ -5123,6 +5137,10 @@ def _render_frame_contract(
     lines.append(f"| suggested_duration: {contract.get('suggested_duration','')}")
     lines.append(f"| visual_flow_element: {contract.get('visual_flow_element','')}")
     lines.append(f"| emotional_arc: {contract.get('emotional_arc','')}")
+    lines.append(f"| frame_state: {contract.get('frame_state','')}")
+    lines.append(f"| transition_action: {contract.get('transition_action','')}")
+    lines.append(f"| anchor_role: {contract.get('anchor_role','')}")
+    lines.append(f"| rationale: {contract.get('rationale','')}")
     for field_name in (
         "shot_description",
         "lighting",

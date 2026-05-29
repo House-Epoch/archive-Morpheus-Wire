@@ -200,6 +200,15 @@ Rules for the prompt:
   pose, wardrobe, props, lighting, and location.
 - Use neighbor images as continuity anchors, preserving spatial logic and
   visual flow between frames.
+- The TARGET frame image is the START pose of this clip; the i+1 neighbor
+  image (and its frame_state / action in the neighbor facts) is the END pose.
+  Write the motion so it BEGINS at the target pose and RESOLVES INTO the
+  i+1 pose — that is how the action carries forward to the next frame.
+- Carry only the motion. Do not re-describe the held target pose as if it
+  were a still; describe the change that moves it toward the next frame.
+- If the target frame is a settled/resolved pose (the motion already
+  completed), the clip is the coda — the consequence that follows (a door
+  shutting, dust settling), not a repeat of the completed action.
 - Preserve the story intent from the manifest and deterministic prompt.
 - Preserve spoken dialogue exactly when provided. Include speaker identity and
   tone_delivery as natural prose, not as a formatted field.
@@ -283,6 +292,10 @@ def _rep_video_context_text(video_prompt: dict[str, Any], manifest_context: str)
         "Phase 6 REP video prompt input.",
         f"frame_id: {frame_id}",
         f"sequence_index: {video_prompt.get('sequence_index', '')}",
+        f"anchor_role: {video_prompt.get('anchor_role', '')}",
+        f"frame_state (this frame's held pose — the clip STARTS here): {video_prompt.get('frame_state', '')}",
+        f"transition_action (the motion the clip carries out of this pose): {video_prompt.get('transition_action', '')}",
+        f"transition_hint (advisory continuity nudge): {video_prompt.get('transition_hint', '')}",
         f"shot_type: {video_prompt.get('shot_type', '')}",
         f"camera_motion: {video_prompt.get('camera_motion', '')}",
         f"dialogue: {video_prompt.get('dialogue') or video_prompt.get('dialogue_line') or ''}",
@@ -334,6 +347,12 @@ async def _call_rep_video_prompt_agent(
     for ctx in window_context:
         fid = str(ctx.get("frame_id") or "")
         parts = [f"frame_id={fid}"]
+        if ctx.get("anchor_role"):
+            parts.append(f"anchor_role={ctx['anchor_role']}")
+        if ctx.get("frame_state"):
+            parts.append(f"frame_state(pose)={ctx['frame_state']}")
+        if ctx.get("transition_action"):
+            parts.append(f"transition={ctx['transition_action']}")
         if ctx.get("action_summary"):
             parts.append(f"action={ctx['action_summary']}")
         parts.append(f"dialogue={'yes' if ctx.get('dialogue_present') else 'no'}")
@@ -513,6 +532,9 @@ async def refine_rep_video_prompt(
         window_context.append({
             "frame_id": str(wp.get("frame_id") or ""),
             "action_summary": str(wp.get("action_summary") or wp.get("shot_description") or "").strip(),
+            "frame_state": str(wp.get("frame_state") or "").strip(),
+            "transition_action": str(wp.get("transition_action") or "").strip(),
+            "anchor_role": str(wp.get("anchor_role") or "").strip(),
             "dialogue_present": dialogue_present,
             "cinematic_tag": str(wp.get("cinematic_tag") or wp.get("cinematic_tag_family") or "").strip(),
             "visual_flow_element": str(wp.get("visual_flow_element") or "").strip(),

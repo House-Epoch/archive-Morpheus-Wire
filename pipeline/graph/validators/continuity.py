@@ -1054,7 +1054,102 @@ def _apply_fixes(graph: NarrativeGraph, issues: list[dict]) -> None:
             issue["what"] = issue.get("message", check)
 
 
+# ─── Check g: Reciprocal Keyframe Model ───────────────────────────────────────
+
+_MOTION_VERBS_IN_POSE = (
+    "stands up", "stand up", "sits down", "rises", "walks", "walking",
+    "runs", "running", "opens", "opening", "shuts", "closes", "turns", "reaches",
+    "steps", "lunges", "grabs", "pushes", "pulls", "raises", "lowers", "throws",
+    "swings", "leaps", "spins", "lifts",
+)
+
+
+def _check_reciprocity(graph: NarrativeGraph) -> list[dict]:
+    """g. Reciprocal Keyframe Model (advisory / WARN).
+
+    Frame = a held pose (state); the clip carries the transition that lands on
+    the next frame's pose. These are deterministic, non-blocking signals — a
+    Phase 6 gate can escalate them to blocking. Skipped entirely on
+    pre-migration graphs that don't author the model, so legacy projects are
+    not flooded with warnings.
+    """
+    issues: list[dict] = []
+    ordered = _ordered_frames(graph)
+    # Gate on genuinely-authored reciprocal fields only. transition_action is
+    # backfilled from legacy action_summary by FrameNode._sync_reciprocal_action,
+    # so keying on it would opt pre-migration graphs into the model and emit
+    # noisy RECIPROCITY_MISSING_FRAME_STATE warnings. frame_state / anchor_role
+    # have no legacy alias.
+    uses_model = any(
+        (getattr(f, "anchor_role", "") or getattr(f, "frame_state", ""))
+        for f in ordered
+    )
+    if not uses_model:
+        return issues
+
+    n = len(ordered)
+    for i, frame in enumerate(ordered):
+        fid = frame.frame_id
+        role = str(getattr(frame, "anchor_role", "") or "").strip().lower()
+        frame_state = str(getattr(frame, "frame_state", "") or "").strip()
+        transition = str(
+            getattr(frame, "transition_action", "")
+            or getattr(frame, "action_summary", "")
+            or ""
+        ).strip()
+
+        if role and role not in ("rise", "resolve"):
+            issues.append(_issue(
+                "WARN", fid, "RECIPROCITY_INVALID_ANCHOR_ROLE",
+                f"Frame {fid} anchor_role '{role}' is not 'rise' or 'resolve'.",
+            ))
+
+        if not frame_state:
+            issues.append(_issue(
+                "WARN", fid, "RECIPROCITY_MISSING_FRAME_STATE",
+                f"Frame {fid} has no frame_state — the still has no authored held pose.",
+            ))
+        else:
+            low = frame_state.lower()
+            hit = next((v for v in _MOTION_VERBS_IN_POSE if v in low), None)
+            if hit:
+                issues.append(_issue(
+                    "WARN", fid, "RECIPROCITY_STILL_HAS_MOTION",
+                    f"Frame {fid} frame_state reads as motion ('{hit}'); the still should hold a "
+                    f"pose — the motion belongs to transition_action.",
+                ))
+
+        # Every frame except the last carries a clip that must land on the next
+        # pose; a missing transition means the clip has no authored motion.
+        if i < n - 1 and not transition:
+            issues.append(_issue(
+                "WARN", fid, "RECIPROCITY_MISSING_TRANSITION",
+                f"Frame {fid} has no transition_action — the clip has no authored motion to "
+                f"carry toward the next frame's pose.",
+            ))
+
+    return issues
+
+
 # ─── Public API ───────────────────────────────────────────────────────────────
+
+def validate_reciprocity(graph: NarrativeGraph, *, gate: bool = False) -> list[dict]:
+    """Public entry for the Reciprocal Keyframe Model checks.
+
+    Advisory (WARN) by default — the warn-early half. With ``gate=True`` the
+    structural failures (missing transition on a non-terminal frame, invalid
+    anchor_role) are escalated to ERROR for the Phase 6 gate-at-video half.
+    """
+    issues = _check_reciprocity(graph)
+    if gate:
+        for issue in issues:
+            if issue.get("check_name") in (
+                "RECIPROCITY_MISSING_TRANSITION",
+                "RECIPROCITY_INVALID_ANCHOR_ROLE",
+            ):
+                issue["severity"] = "ERROR"
+    return issues
+
 
 def validate_continuity(
     graph: NarrativeGraph,
@@ -1113,6 +1208,7 @@ def validate_continuity(
         ("edge_completeness", lambda: _check_edge_completeness(graph, idx)),
         ("data_completeness", lambda: _check_data_completeness(graph)),
         ("staging_compliance", lambda: _check_staging_compliance(graph)),
+        ("reciprocity", lambda: _check_reciprocity(graph)),
     ]
     if project_dir is not None:
         checks.append(
