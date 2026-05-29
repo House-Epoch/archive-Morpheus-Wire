@@ -307,6 +307,31 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
         },
         {
             "type": "function",
+            "name": "find_frames_with_cast",
+            "description": (
+                "Mechanically resolve every frame a cast member appears in, ordered by timeline position, "
+                "by scanning each frame's cast_visible roster. This is the canonical way to scope a "
+                "character-appearance change or a presence-driven rerender across stages 5 and 6: call it "
+                "with the cast_id, then feed the returned frame_ids straight into run_mass_edit, edit_frame, "
+                "or regenerate_frame. Each frame entry reports its sequence_index, scene_id, per-frame cast "
+                "state tag, shot_description, image_path, and whether the rendered image exists locally so "
+                "you can plan which frames still need a re-render."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "cast_id": {"type": "string", "description": "Graph cast node id, e.g. cast_mei."},
+                    "scene_id": {
+                        "type": "string",
+                        "description": "Optional beat/scene id to restrict the sweep to one scene.",
+                    },
+                    "max_results": {"type": "integer", "minimum": 1},
+                },
+                "required": ["cast_id"],
+            },
+        },
+        {
+            "type": "function",
             "name": "get_graph_node",
             "description": (
                 "Read a structured graph node by type and id from the project's narrative graph. "
@@ -2408,6 +2433,60 @@ def make_project_tool_executor(
             relations = relations[: max(1, int(max_results))]
         return json.dumps(relations, ensure_ascii=False, indent=2)
 
+    def _find_frames_with_cast(
+        cast_id: str,
+        scene_id: str | None = None,
+        max_results: int | None = None,
+    ) -> str:
+        target = str(cast_id or "").strip()
+        if not target:
+            raise ValueError("cast_id is required")
+        graph = _load_graph_store()
+        frames = getattr(graph, "frames", None) or {}
+        scene_filter = str(scene_id or "").strip()
+        matches: list[dict[str, Any]] = []
+        for frame_id, frame in frames.items():
+            beat_id = str(getattr(frame, "beat_id", "") or "")
+            if scene_filter and beat_id != scene_filter:
+                continue
+            state: str | None = None
+            for item in getattr(frame, "cast_visible", None) or []:
+                if str(getattr(item, "cast_id", "") or "").strip() == target:
+                    state = str(getattr(item, "state", "") or "").strip() or None
+                    break
+            else:
+                continue
+            image_rel = _frame_image_rel(frame, frame_id)
+            image_path = _resolve_optional_project_path(image_rel)
+            video_rel = str(getattr(frame, "video_path", None) or frame_video_path(frame_id) or "").strip()
+            video_path = _resolve_optional_project_path(video_rel)
+            matches.append(
+                {
+                    "frame_id": frame_id,
+                    "sequence_index": int(getattr(frame, "sequence_index", 0) or 0),
+                    "scene_id": beat_id,
+                    "cast_state": state,
+                    "shot_description": _clip_tool_text(getattr(frame, "shot_description", ""), 240),
+                    "image_path": image_rel,
+                    "image_exists": bool(image_path and image_path.exists()),
+                    "video_exists": bool(video_path and video_path.exists()),
+                }
+            )
+        matches.sort(key=lambda entry: (entry["sequence_index"], entry["frame_id"]))
+        if max_results:
+            matches = matches[: max(1, int(max_results))]
+        return json.dumps(
+            {
+                "cast_id": target,
+                "scene_id": scene_filter or None,
+                "frame_count": len(matches),
+                "frame_ids": [entry["frame_id"] for entry in matches],
+                "frames": matches,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
     def _grep_project_research(
         pattern: str,
         path: str = ".",
@@ -2842,6 +2921,11 @@ def make_project_tool_executor(
             kwargs["start_node"],
             edge_type=kwargs.get("edge_type"),
             direction=kwargs.get("direction", "out"),
+            max_results=kwargs.get("max_results"),
+        ),
+        "find_frames_with_cast": lambda **kwargs: _find_frames_with_cast(
+            kwargs["cast_id"],
+            scene_id=kwargs.get("scene_id"),
             max_results=kwargs.get("max_results"),
         ),
         "get_graph_node": lambda **kwargs: _get_graph_node(kwargs["node_type"], kwargs["node_id"]),

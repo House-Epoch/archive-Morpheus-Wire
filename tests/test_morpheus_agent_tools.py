@@ -65,9 +65,33 @@ def test_read_only_tool_list_excludes_mutations() -> None:
     assert "get_graph_node" in names
     assert "read_project_file" in names
     assert "audit_storyboard_continuity" in names
+    assert "find_frames_with_cast" in names
     assert "update_manifest_frame_blocks" not in names
     assert "update_graph_node" not in names
     assert "regenerate_frame_image" not in names
+
+
+def test_find_frames_with_cast_resolves_ordered_presence(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    result = json.loads(executor("find_frames_with_cast", json.dumps({"cast_id": "cast_nova"})))
+
+    assert result["cast_id"] == "cast_nova"
+    assert result["frame_count"] == 2
+    assert result["frame_ids"] == ["f_001", "f_002"]
+    sequence = [frame["sequence_index"] for frame in result["frames"]]
+    assert sequence == sorted(sequence)
+    assert all("image_exists" in frame and "video_exists" in frame for frame in result["frames"])
+
+    empty = json.loads(executor("find_frames_with_cast", json.dumps({"cast_id": "cast_absent"})))
+    assert empty["frame_count"] == 0
+    assert empty["frame_ids"] == []
 
 
 def test_morpheus_agent_uses_grok_latest_for_both_modes() -> None:
