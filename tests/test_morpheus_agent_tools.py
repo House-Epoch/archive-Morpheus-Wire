@@ -230,6 +230,34 @@ def test_verify_edit_flags_missing_frames_and_media(tmp_path: Path, monkeypatch)
     assert "f_001" in failed_ids  # image not rendered in the smoke graph
 
 
+def test_media_tool_idempotency_replay_and_ledger_recording(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    from pipeline.agent.operations.edit_ledger import append_ledger_entry
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    # A keyed retry short-circuits to the prior result WITHOUT running the work
+    # (no sidecar/network call) when a ledger entry with that key exists.
+    append_ledger_entry(
+        tmp_path, tool="edit_frame", target_ids=["f_001"],
+        result={"committed": True, "frame_id": "f_001"}, idempotency_key="rerun-1",
+    )
+    replayed = json.loads(executor("edit_frame", json.dumps({
+        "frame_id": "f_001", "user_prompt": "anything", "idempotency_key": "rerun-1",
+    })))
+    assert replayed.get("idempotent_replay") is True
+    assert replayed.get("committed") is True
+
+    # A filesystem-only mutating tool (revert_frame) records a ledger entry.
+    executor("revert_frame", json.dumps({"frame_id": "f_001"}))
+    ledger = json.loads(executor("read_edit_ledger", json.dumps({"frame_id": "f_001"})))
+    assert "revert_frame" in [entry["tool"] for entry in ledger["entries"]]
+
+
 def test_read_edit_ledger_tool_returns_entries(tmp_path: Path, monkeypatch) -> None:
     _disable_remote_persistence(monkeypatch)
     _seed_graph(tmp_path)

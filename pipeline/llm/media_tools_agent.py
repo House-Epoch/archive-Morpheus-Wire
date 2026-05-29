@@ -42,13 +42,23 @@ from typing import Any, Callable
 
 import httpx
 
+from pipeline.agent.operations.edit_ledger import append_ledger_entry, find_entry_by_key
+
 
 logger = logging.getLogger("pipeline.llm.media_tools_agent")
 
 
+# Mutating media tools that accept an optional idempotency_key: passing the same
+# key on a retry returns the prior recorded result instead of re-running the work.
+_IDEMPOTENT_MEDIA_TOOLS = frozenset({
+    "edit_frame", "regenerate_frame", "extend_clip", "transition_clips",
+    "add_frame", "run_mass_edit", "transform_media",
+})
+
+
 def build_media_tools_agent_tools() -> list[dict[str, Any]]:
     """OpenAI-style tool specs for the chat agent's function-calling surface."""
-    return [
+    tools: list[dict[str, Any]] = [
         {
             "type": "function",
             "name": "read_timeline_state",
@@ -244,6 +254,15 @@ def build_media_tools_agent_tools() -> list[dict[str, Any]]:
             },
         },
     ]
+    # Expose the optional idempotency_key on every mutating media tool so a
+    # retried call can be made safe without re-running the work.
+    for tool in tools:
+        if tool.get("name") in _IDEMPOTENT_MEDIA_TOOLS:
+            tool["parameters"]["properties"]["idempotency_key"] = {
+                "type": "string",
+                "description": "Optional. Reuse the same key on a retry to return the prior result instead of re-running.",
+            }
+    return tools
 
 
 def _owner_user_id_from(project_root: Path) -> str:
@@ -515,6 +534,7 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
     def _add_frame(
         *, prompt: str, after_frame_id: str | None = None,
         before_frame_id: str | None = None, size: str = "landscape_16_9",
+        idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         async def go() -> dict[str, Any]:
             env_url = os.environ.get("SW_SERVER_URL")
@@ -527,6 +547,7 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
                         after_frame_id=after_frame_id,
                         before_frame_id=before_frame_id,
                         size=size,
+                        idempotency_key=idempotency_key,
                     ),
                     project_dir=project_dir,
                     sidecar_url=sidecar_url,
@@ -638,59 +659,114 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
             return _summarize(result)
         return asyncio.run(go())
 
+    def _ledgered(
+        tool_name: str,
+        target_ids: list[str],
+        fn: Callable[[], Any],
+        *,
+        idempotency_key: str | None = None,
+    ) -> Any:
+        """Record every mutating call to the edit ledger; with an idempotency_key,
+        a repeat call returns the prior result instead of re-running."""
+        key = str(idempotency_key or "").strip() or None
+        if key:
+            prior = find_entry_by_key(project_dir, key)
+            if prior is not None:
+                replay = dict(prior.get("result") or {})
+                replay["idempotent_replay"] = True
+                replay["idempotency_key"] = key
+                return replay
+        result = fn()
+        commit_id = result.get("manifest_commit_id") if isinstance(result, dict) else None
+        append_ledger_entry(
+            project_dir,
+            tool=tool_name,
+            target_ids=target_ids,
+            result=result if isinstance(result, dict) else {},
+            idempotency_key=key,
+            commit_id=commit_id,
+        )
+        return result
+
     return {
         "read_timeline_state": lambda **_: _read_timeline(),
         "read_creative_brief": lambda **_: _read_brief(),
         "read_frame_media": lambda **kw: _read_frame_media(frame_id=str(kw["frame_id"])),
         "list_frame_revisions": lambda **kw: _list_frame_revisions(frame_id=str(kw["frame_id"])),
-        "edit_frame": lambda **kw: _edit_frame(
-            frame_id=str(kw["frame_id"]), user_prompt=str(kw["user_prompt"]),
+        "edit_frame": lambda **kw: _ledgered(
+            "edit_frame", [str(kw["frame_id"])],
+            lambda: _edit_frame(frame_id=str(kw["frame_id"]), user_prompt=str(kw["user_prompt"])),
+            idempotency_key=kw.get("idempotency_key"),
         ),
-        "regenerate_frame": lambda **kw: _regenerate_frame(
-            frame_id=str(kw["frame_id"]),
-            prompt=kw.get("prompt"),
-            reuse_seed=bool(kw.get("reuse_seed", False)),
-            seed=kw.get("seed"),
+        "regenerate_frame": lambda **kw: _ledgered(
+            "regenerate_frame", [str(kw["frame_id"])],
+            lambda: _regenerate_frame(
+                frame_id=str(kw["frame_id"]),
+                prompt=kw.get("prompt"),
+                reuse_seed=bool(kw.get("reuse_seed", False)),
+                seed=kw.get("seed"),
+            ),
+            idempotency_key=kw.get("idempotency_key"),
         ),
-        "extend_clip": lambda **kw: _extend_clip(
-            frame_id=str(kw["frame_id"]),
-            extend_seconds=float(kw["extend_seconds"]),
-            prompt=str(kw.get("prompt") or ""),
+        "extend_clip": lambda **kw: _ledgered(
+            "extend_clip", [str(kw["frame_id"])],
+            lambda: _extend_clip(
+                frame_id=str(kw["frame_id"]),
+                extend_seconds=float(kw["extend_seconds"]),
+                prompt=str(kw.get("prompt") or ""),
+            ),
+            idempotency_key=kw.get("idempotency_key"),
         ),
-        "revert_frame": lambda **kw: _revert_frame(frame_id=str(kw["frame_id"])),
-        "restore_frame_revision": lambda **kw: _restore_frame_revision(
-            frame_id=str(kw["frame_id"]),
-            index=int(kw["index"]),
+        "revert_frame": lambda **kw: _ledgered(
+            "revert_frame", [str(kw["frame_id"])],
+            lambda: _revert_frame(frame_id=str(kw["frame_id"])),
         ),
-        "transition_clips": lambda **kw: _transition_clips(
-            left_frame_id=str(kw["left_frame_id"]),
-            right_frame_id=str(kw["right_frame_id"]),
-            duration_seconds=float(kw.get("duration_seconds", -1.0)),
-            user_prompt=str(kw.get("user_prompt") or ""),
+        "restore_frame_revision": lambda **kw: _ledgered(
+            "restore_frame_revision", [str(kw["frame_id"])],
+            lambda: _restore_frame_revision(frame_id=str(kw["frame_id"]), index=int(kw["index"])),
+        ),
+        "transition_clips": lambda **kw: _ledgered(
+            "transition_clips", [str(kw["left_frame_id"]), str(kw["right_frame_id"])],
+            lambda: _transition_clips(
+                left_frame_id=str(kw["left_frame_id"]),
+                right_frame_id=str(kw["right_frame_id"]),
+                duration_seconds=float(kw.get("duration_seconds", -1.0)),
+                user_prompt=str(kw.get("user_prompt") or ""),
+            ),
+            idempotency_key=kw.get("idempotency_key"),
         ),
         "add_frame": lambda **kw: _add_frame(
             prompt=str(kw["prompt"]),
             after_frame_id=kw.get("after_frame_id"),
             before_frame_id=kw.get("before_frame_id"),
             size=str(kw.get("size") or "landscape_16_9"),
+            idempotency_key=kw.get("idempotency_key"),
         ),
-        "run_mass_edit": lambda **kw: _run_mass_edit(
-            frame_ids=kw.get("frame_ids"),
-            chunk_size=int(kw.get("chunk_size", 8)),
+        "run_mass_edit": lambda **kw: _ledgered(
+            "run_mass_edit", [str(f) for f in (kw.get("frame_ids") or [])],
+            lambda: _run_mass_edit(
+                frame_ids=kw.get("frame_ids"),
+                chunk_size=int(kw.get("chunk_size", 8)),
+            ),
+            idempotency_key=kw.get("idempotency_key"),
         ),
-        "transform_media": lambda **kw: _transform_media(
-            frame_id=str(kw["frame_id"]),
-            kind=str(kw["kind"]),
-            media_kind=str(kw.get("media_kind") or "image"),
-            target_aspect=kw.get("target_aspect"),
-            aspect_mode=kw.get("aspect_mode"),
-            pad_color=kw.get("pad_color"),
-            target_video_codec=kw.get("target_video_codec"),
-            keep_audio=kw.get("keep_audio"),
-            target_audio_codec=kw.get("target_audio_codec"),
-            target_image_format=kw.get("target_image_format"),
-            image_quality=kw.get("image_quality"),
-            thumbnail_at_seconds=kw.get("thumbnail_at_seconds"),
-            thumbnail_width=kw.get("thumbnail_width"),
+        "transform_media": lambda **kw: _ledgered(
+            "transform_media", [str(kw["frame_id"])],
+            lambda: _transform_media(
+                frame_id=str(kw["frame_id"]),
+                kind=str(kw["kind"]),
+                media_kind=str(kw.get("media_kind") or "image"),
+                target_aspect=kw.get("target_aspect"),
+                aspect_mode=kw.get("aspect_mode"),
+                pad_color=kw.get("pad_color"),
+                target_video_codec=kw.get("target_video_codec"),
+                keep_audio=kw.get("keep_audio"),
+                target_audio_codec=kw.get("target_audio_codec"),
+                target_image_format=kw.get("target_image_format"),
+                image_quality=kw.get("image_quality"),
+                thumbnail_at_seconds=kw.get("thumbnail_at_seconds"),
+                thumbnail_width=kw.get("thumbnail_width"),
+            ),
+            idempotency_key=kw.get("idempotency_key"),
         ),
     }

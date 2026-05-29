@@ -16,6 +16,7 @@ from typing import Any
 
 import httpx
 
+from pipeline.agent.operations.edit_ledger import append_ledger_entry as _append_ledger_entry
 from pipeline.graph.api import get_frame_context, query_graph
 from pipeline.graph.prompt_assembler import assemble_image_prompt, assemble_video_prompt
 from pipeline.graph.store import GraphStore
@@ -3133,6 +3134,27 @@ def make_project_tool_executor(
         entries = read_ledger(project_root, limit=int(limit or 20), frame_id=frame_id)
         return json.dumps({"count": len(entries), "entries": entries}, ensure_ascii=False, indent=2)
 
+    def _ledger_record(tool_name: str, target_ids: list[str], result_json: str) -> str:
+        """Append a compact ledger entry for a graph/manifest mutation and return
+        the original tool result JSON unchanged."""
+        ok: Any = True
+        commit_id = None
+        try:
+            parsed = json.loads(result_json) if isinstance(result_json, str) else {}
+            if isinstance(parsed, dict):
+                ok = parsed.get("ok", True)
+                commit_id = parsed.get("commit_id") or parsed.get("manifest_commit_id")
+        except (TypeError, ValueError):
+            pass
+        _append_ledger_entry(
+            project_root,
+            tool=tool_name,
+            target_ids=[str(t) for t in target_ids if t],
+            result={"ok": ok},
+            commit_id=commit_id,
+        )
+        return result_json
+
     # Common English filler that adds noise to a "where does X happen" query.
     # Stripping it focuses the search on the words that actually describe the
     # action (e.g. "where does the betrayal happen" -> ["betrayal"]).
@@ -3713,18 +3735,20 @@ def make_project_tool_executor(
             frame_id=kwargs.get("frame_id"),
         ),
         "get_graph_node": lambda **kwargs: _get_graph_node(kwargs["node_type"], kwargs["node_id"]),
-        "update_manifest_frame_blocks": lambda **kwargs: _update_manifest_frame_blocks(
-            kwargs["patches"],
-            verify=bool(kwargs.get("verify", True)),
+        "update_manifest_frame_blocks": lambda **kwargs: _ledger_record(
+            "update_manifest_frame_blocks",
+            [str(p.get("frame_id")) for p in (kwargs.get("patches") or []) if isinstance(p, dict)],
+            _update_manifest_frame_blocks(kwargs["patches"], verify=bool(kwargs.get("verify", True))),
         ),
-        "update_graph_node": lambda **kwargs: _update_graph_node(
-            kwargs["node_type"],
-            kwargs["node_id"],
-            kwargs["updates"],
+        "update_graph_node": lambda **kwargs: _ledger_record(
+            "update_graph_node",
+            [str(kwargs.get("node_id"))],
+            _update_graph_node(kwargs["node_type"], kwargs["node_id"], kwargs["updates"]),
         ),
-        "update_graph_nodes": lambda **kwargs: _update_graph_nodes(
-            kwargs["patches"],
-            verify=bool(kwargs.get("verify", True)),
+        "update_graph_nodes": lambda **kwargs: _ledger_record(
+            "update_graph_nodes",
+            [str(p.get("node_id")) for p in (kwargs.get("patches") or []) if isinstance(p, dict)],
+            _update_graph_nodes(kwargs["patches"], verify=bool(kwargs.get("verify", True))),
         ),
         "create_graph_node": lambda **kwargs: _create_graph_node(
             kwargs["node_type"],
