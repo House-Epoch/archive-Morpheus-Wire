@@ -16,6 +16,7 @@ from typing import Any
 
 import httpx
 
+from pipeline.agent.operations.edit_ledger import append_ledger_entry as _append_ledger_entry
 from pipeline.graph.api import get_frame_context, query_graph
 from pipeline.graph.prompt_assembler import assemble_image_prompt, assemble_video_prompt
 from pipeline.graph.store import GraphStore
@@ -307,6 +308,197 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
         },
         {
             "type": "function",
+            "name": "search_frames",
+            "description": (
+                "Locate which frames an action, event, beat, or moment happens in by keyword-searching every "
+                "frame's text: action_summary, shot/background/lighting/emotion descriptions, dialogue, and the "
+                "parent scene's text. This is the way to answer unfocused 'where does X happen' / 'which frames "
+                "show Y' questions when nothing is selected — pass the user's wording, get back the matching "
+                "frames ranked by relevance and ordered by timeline, each with the matched terms, which fields "
+                "matched, and a snippet, then drill in with get_frame_context or act with the media tools. "
+                "Complements find_frames_with_cast (which scopes by character presence)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Words describing the action/event/moment, e.g. 'the pager warning' or 'rooftop chase'.",
+                    },
+                    "scene_id": {
+                        "type": "string",
+                        "description": "Optional beat/scene id to restrict the search to one scene.",
+                    },
+                    "max_results": {"type": "integer", "minimum": 1},
+                },
+                "required": ["query"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "find_frames_with_cast",
+            "description": (
+                "Mechanically resolve every frame a cast member appears in, ordered by timeline position, "
+                "by scanning each frame's cast_visible roster. This is the canonical way to scope a "
+                "character-appearance change or a presence-driven rerender across stages 5 and 6: call it "
+                "with the cast_id, then feed the returned frame_ids straight into run_mass_edit, edit_frame, "
+                "or regenerate_frame. Each frame entry reports its sequence_index, scene_id, per-frame cast "
+                "state tag, shot_description, image_path, and whether the rendered image exists locally so "
+                "you can plan which frames still need a re-render."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "cast_id": {"type": "string", "description": "Graph cast node id, e.g. cast_mei."},
+                    "scene_id": {
+                        "type": "string",
+                        "description": "Optional beat/scene id to restrict the sweep to one scene.",
+                    },
+                    "max_results": {"type": "integer", "minimum": 1},
+                },
+                "required": ["cast_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "find_frames_with_entity",
+            "description": (
+                "General timeline-ordered presence locator: resolve every frame an entity appears in by kind. "
+                "kind=cast (cast_visible), location (location_id), prop (prop_visible), dialogue_speaker (a "
+                "speaking cast id or speaker tag in the frame's dialogue), or state_tag (any cast appearing in "
+                "that state). Returns frame_ids plus per-frame facts (sequence_index, scene_id, a per-kind "
+                "detail, shot_description, image_exists, video_exists). Feed frame_ids into run_mass_edit / "
+                "edit_frame / regenerate_frame to scope a sweep. Use this instead of dumping the full graph "
+                "when you need the exact frame set for any entity."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "kind": {
+                        "type": "string",
+                        "enum": ["cast", "location", "prop", "dialogue_speaker", "state_tag"],
+                    },
+                    "id": {"type": "string", "description": "Entity id (or state tag when kind=state_tag)."},
+                    "scene_id": {"type": "string", "description": "Optional beat/scene id to restrict the sweep."},
+                    "max_results": {"type": "integer", "minimum": 1},
+                },
+                "required": ["kind", "id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "resolve_reference",
+            "description": (
+                "Map a natural-language reference to canonical graph id(s) before you act, so you never guess "
+                "ids or miss because the user's words differ from graph keys. Handles scene<->beat aliasing "
+                "('scene 2' / 'scene_02' -> the beat id), entity name->id for cast/location/prop "
+                "(case-insensitive), frame-range expansion ('#8-#10' or 'f_008-f_010' -> the frame_ids), and a "
+                "fuzzy 'did you mean' fallback. Returns ranked matches [{id,type,name,score}] and, for ranges, "
+                "expanded_frame_ids. Run this first whenever the user names something in prose."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "The user's phrase, e.g. 'Mei', 'scene 2', '#8-#10'."},
+                    "kind": {
+                        "type": "string",
+                        "description": "Optional filter: cast, location, prop, scene, or frame.",
+                    },
+                },
+                "required": ["text"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "get_project_index",
+            "description": (
+                "Cheap orienting table-of-contents for the project: counts (frames/cast/locations/props/scenes/"
+                "dialogue), the frame_order, id->name maps for cast/locations/props, the scene->frame-range map, "
+                "and a cast->frame-count rollup. Use this to orient before acting instead of pulling the full "
+                "graph snapshot. Read-only."
+            ),
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+        {
+            "type": "function",
+            "name": "plan_edit",
+            "description": (
+                "Read-only PREFLIGHT for a proposed edit. Pass the change you intend (request) and the targets "
+                "as references (target_refs) — ids, prose ('scene 2', 'Mei'), explicit 'kind:id' ('cast:cast_mei'), "
+                "or ranges ('#8-#10'). It mechanically resolves the exact frame set, reports any references that "
+                "did NOT resolve (missing_refs), and returns resolved_frame_ids + a summary describing what would "
+                "be touched. Run this BEFORE asking the user to confirm so the approval plan shows a verified "
+                "frame list, then feed resolved_frame_ids into the edit tools. It never mutates anything."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "request": {"type": "string", "description": "The change you intend to make."},
+                    "target_refs": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "References to resolve: ids, prose, 'kind:id', or ranges.",
+                    },
+                },
+                "required": ["target_refs"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "verify_edit",
+            "description": (
+                "Read-only POST-CONDITION check. After an edit/regeneration, pass the frame_ids you changed and "
+                "verify_edit re-reads them and confirms the expected fields/media are present, returning "
+                "{verified, failed:[{frame_id,reason}], all_ok}. Use it to confirm an edit actually landed "
+                "instead of assuming it did. Optional expect: {image:bool (default true), video:bool, "
+                "shot_description_contains:str}."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_ids": {"type": "array", "items": {"type": "string"}},
+                    "expect": {
+                        "type": "object",
+                        "description": "Optional expectations: image, video, shot_description_contains.",
+                    },
+                },
+                "required": ["frame_ids"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "read_edit_ledger",
+            "description": (
+                "Read the append-only edit ledger (logs/edit_ledger.jsonl) of mutating tool calls so you can "
+                "answer 'did this already happen?' or audit recent changes. Returns the most recent entries "
+                "(newest last), optionally filtered to a frame_id. Each entry has ts, tool, target_ids, "
+                "idempotency_key, commit_id, and result."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "limit": {"type": "integer", "minimum": 1},
+                    "frame_id": {"type": "string", "description": "Optional filter to entries touching this frame."},
+                },
+            },
+        },
+        {
+            "type": "function",
+            "name": "get_operation_status",
+            "description": (
+                "Poll a background operation (e.g. a mass_edit sweep) by job_id and report its "
+                "status/progress/message/result from the job store. Use this to follow a long-running sweep "
+                "instead of blocking, and to tell the user where it stands. Returns found=false when the job "
+                "is unknown or background job persistence is unavailable. Read-only."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {"job_id": {"type": "string"}},
+                "required": ["job_id"],
+            },
+        },
+        {
+            "type": "function",
             "name": "get_graph_node",
             "description": (
                 "Read a structured graph node by type and id from the project's narrative graph. "
@@ -501,6 +693,35 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
                     },
                     "max_frames": {"type": "integer", "minimum": 1, "maximum": 8},
                     "max_issues": {"type": "integer", "minimum": 1},
+                },
+            },
+        },
+        {
+            "type": "function",
+            "name": "audit_project",
+            "description": (
+                "Read-only whole-project QA scan. Runs the deterministic continuity/asset checks across "
+                "EVERY timeline frame (no LLM, no mutation, fast) and returns a ranked report: counts by "
+                "severity (hard/warn/info), by issue type, and by scene, plus the affected frame ids, a "
+                "summary line, and repair hints. Checks frame images, rendered video clips (only once the "
+                "project has clips), shot descriptions, dangling cast/location refs, unknown cast states, "
+                "frame-prompt cast drift, and adjacent cast/location continuity jumps. Use this to answer "
+                "'what needs fixing across the project?' before deciding what to edit; it never changes "
+                "anything. For a deep image-level look at a specific window, follow up with "
+                "audit_storyboard_continuity on the flagged frame ids."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "scene_id": {
+                        "type": "string",
+                        "description": "Optional scene/beat id to limit the scan, e.g. scene_01.",
+                    },
+                    "max_issues": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "Cap on collected issues (default 1000 — effectively whole-project).",
+                    },
                 },
             },
         },
@@ -1486,15 +1707,21 @@ def make_project_tool_executor(
             }
         return out
 
-    def _audit_storyboard_continuity(
-        scene_id: str | None = None,
-        max_issues: int | None = None,
-        frame_ids: list[str] | None = None,
-        user_request: str = "",
-        max_frames: int | None = None,
-    ) -> str:
-        graph = _load_graph_store()
-        max_count = max(1, int(max_issues or 20))
+    def _collect_storyboard_issues(
+        graph: Any,
+        *,
+        scene_id: str | None,
+        max_issues: int,
+        include_video: bool = False,
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        """Deterministic, read-only continuity/asset scan across the timeline.
+
+        Shared by audit_storyboard_continuity (windowed) and audit_project
+        (whole-project). No LLM, no mutation. When include_video is set and the
+        project already has at least one rendered clip, frames missing a clip
+        are flagged too. Returns (issues, checked_frame_ids).
+        """
+        max_count = max(1, int(max_issues))
         issues: list[dict[str, Any]] = []
 
         def _add(issue: dict[str, Any]) -> None:
@@ -1502,6 +1729,23 @@ def make_project_tool_executor(
                 issues.append(issue)
 
         order = _ordered_frame_ids(graph)
+        frames = getattr(graph, "frames", None) or {}
+        project_has_video = False
+        if include_video:
+            for fid in order:
+                fr = frames.get(fid)
+                if fr is None:
+                    continue
+                # Consider both an explicit node video_path and the default
+                # per-frame clip path, so projects that render to the default
+                # location (with video_path unset) still count as having clips.
+                vp = str(getattr(fr, "video_path", None) or frame_video_path(fid) or "").strip()
+                if vp:
+                    va = _resolve_optional_project_path(vp)
+                    if va and va.exists():
+                        project_has_video = True
+                        break
+
         checked_ids: list[str] = []
         previous_frame: Any | None = None
         previous_cast_map: dict[str, dict[str, str]] = {}
@@ -1511,7 +1755,7 @@ def make_project_tool_executor(
         )
 
         for frame_id in order:
-            frame = (getattr(graph, "frames", None) or {}).get(frame_id)
+            frame = frames.get(frame_id)
             if frame is None:
                 continue
             if scene_id and str(getattr(frame, "beat_id", "") or "") != str(scene_id):
@@ -1531,6 +1775,19 @@ def make_project_tool_executor(
                         "detail": f"Frame image status is {image_status}; regenerate_frame_image can rebuild this panel.",
                     }
                 )
+
+            if include_video and project_has_video:
+                video_rel = str(getattr(frame, "video_path", None) or frame_video_path(frame_id) or "").strip()
+                video_abs = _resolve_optional_project_path(video_rel)
+                if not (video_abs and video_abs.exists()):
+                    _add(
+                        {
+                            "severity": "warn",
+                            "frame_id": frame_id,
+                            "type": "frame_video_missing",
+                            "detail": "Frame has no rendered video clip; regenerate_video_clip can produce it.",
+                        }
+                    )
 
             if not str(getattr(frame, "shot_description", "") or "").strip():
                 _add(
@@ -1649,6 +1906,21 @@ def make_project_tool_executor(
             previous_frame = frame
             previous_cast_map = cast_map
 
+        return issues, checked_ids
+
+    def _audit_storyboard_continuity(
+        scene_id: str | None = None,
+        max_issues: int | None = None,
+        frame_ids: list[str] | None = None,
+        user_request: str = "",
+        max_frames: int | None = None,
+    ) -> str:
+        graph = _load_graph_store()
+        max_count = max(1, int(max_issues or 20))
+        issues, checked_ids = _collect_storyboard_issues(
+            graph, scene_id=scene_id, max_issues=max_count
+        )
+        order = _ordered_frame_ids(graph)
         repair_hints = []
         issue_types = {issue.get("type") for issue in issues}
         if "frame_image_missing_or_unresolved" in issue_types:
@@ -1683,6 +1955,79 @@ def make_project_tool_executor(
                 "issues": issues,
                 "repair_hints": repair_hints,
                 "rep_storyboard_audit": rep_audit,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _audit_project(max_issues: int | None = None, scene_id: str | None = None) -> str:
+        graph = _load_graph_store()
+        issues, checked_ids = _collect_storyboard_issues(
+            graph,
+            scene_id=scene_id,
+            max_issues=int(max_issues or 1000),
+            include_video=True,
+        )
+        severity_rank = {"hard": 0, "warn": 1, "info": 2}
+        issues.sort(key=lambda issue: severity_rank.get(str(issue.get("severity")), 3))
+
+        frames = getattr(graph, "frames", None) or {}
+        by_severity: dict[str, int] = {}
+        by_type: dict[str, int] = {}
+        by_scene: dict[str, int] = {}
+        affected: list[str] = []
+        seen: set[str] = set()
+        for issue in issues:
+            severity = str(issue.get("severity") or "warn")
+            by_severity[severity] = by_severity.get(severity, 0) + 1
+            issue_type = str(issue.get("type") or "unknown")
+            by_type[issue_type] = by_type.get(issue_type, 0) + 1
+            frame_id = str(issue.get("frame_id") or "")
+            frame = frames.get(frame_id)
+            scene = str(getattr(frame, "beat_id", "") or "") if frame is not None else ""
+            if scene:
+                by_scene[scene] = by_scene.get(scene, 0) + 1
+            if frame_id and frame_id not in seen:
+                seen.add(frame_id)
+                affected.append(frame_id)
+
+        repair_hints: list[str] = []
+        types = set(by_type)
+        if "frame_image_missing_or_unresolved" in types:
+            repair_hints.append("Regenerate the missing frame images (regenerate_frame_image / regenerate_frame).")
+        if "frame_video_missing" in types:
+            repair_hints.append("Render the missing clips (regenerate_video_clip).")
+        if "adjacent_cast_continuity_jump" in types:
+            repair_hints.append("Patch shot_description / cast_visible interaction text on the flagged frames, then regenerate.")
+        if "unknown_cast_state" in types:
+            repair_hints.append("Add the missing cast state_variant or repoint the frame cast_visible state to an existing tag.")
+        if {"unknown_location", "unknown_cast"} & types:
+            repair_hints.append("Fix the dangling cast/location reference in the manifest, then refresh_manifest_projection.")
+        if "frame_prompt_cast_drift" in types:
+            repair_hints.append("Refresh the manifest projection after patching the canonical frame fields.")
+
+        hard = by_severity.get("hard", 0)
+        warn = by_severity.get("warn", 0)
+        info = by_severity.get("info", 0)
+        summary = (
+            f"Scanned {len(checked_ids)} frames: {len(issues)} issue(s) "
+            f"({hard} hard, {warn} warn, {info} info)."
+            if issues
+            else f"Scanned {len(checked_ids)} frames: no issues found."
+        )
+
+        return json.dumps(
+            {
+                "checked_frames": len(checked_ids),
+                "scene_id": scene_id or "",
+                "issue_count": len(issues),
+                "by_severity": by_severity,
+                "by_type": by_type,
+                "by_scene": by_scene,
+                "affected_frame_ids": affected,
+                "issues": issues,
+                "repair_hints": repair_hints,
+                "summary": summary,
             },
             ensure_ascii=False,
             indent=2,
@@ -2408,6 +2753,625 @@ def make_project_tool_executor(
             relations = relations[: max(1, int(max_results))]
         return json.dumps(relations, ensure_ascii=False, indent=2)
 
+    _ENTITY_KINDS = ("cast", "location", "prop", "dialogue_speaker", "state_tag")
+
+    def _frame_matches_entity(frame: Any, kind: str, entity_id: str) -> tuple[bool, str | None]:
+        """Whether entity_id appears in frame under kind, plus a short detail."""
+        if kind == "cast":
+            for item in getattr(frame, "cast_visible", None) or []:
+                if str(getattr(item, "cast_id", "") or "").strip() == entity_id:
+                    return True, (str(getattr(item, "state", "") or "").strip() or None)
+            return False, None
+        if kind == "location":
+            return (str(getattr(frame, "location_id", "") or "").strip() == entity_id), None
+        if kind == "prop":
+            for item in getattr(frame, "prop_visible", None) or []:
+                if str(getattr(item, "prop_id", "") or "").strip() == entity_id:
+                    detail = (
+                        str(getattr(item, "state", "") or getattr(item, "active_state_tag", "") or "").strip()
+                        or None
+                    )
+                    return True, detail
+            return False, None
+        if kind == "dialogue_speaker":
+            for turn in getattr(frame, "dialogue", None) or []:
+                turn_cast = str(getattr(turn, "cast_id", "") or "").strip()
+                turn_tag = str(getattr(turn, "speaker_tag", "") or "").strip()
+                if entity_id in (turn_cast, turn_tag):
+                    return True, (turn_tag or turn_cast or None)
+            return False, None
+        if kind == "state_tag":
+            for item in getattr(frame, "cast_visible", None) or []:
+                if str(getattr(item, "state", "") or "").strip() == entity_id:
+                    return True, (str(getattr(item, "cast_id", "") or "").strip() or None)
+            return False, None
+        raise ValueError(f"unsupported entity kind: {kind!r}")
+
+    def _find_frames_with_entity(
+        kind: str,
+        entity_id: str,
+        scene_id: str | None = None,
+        max_results: int | None = None,
+    ) -> str:
+        normalized_kind = str(kind or "").strip().lower()
+        if normalized_kind not in _ENTITY_KINDS:
+            raise ValueError(
+                f"unsupported entity kind: {kind!r}; expected one of {', '.join(_ENTITY_KINDS)}"
+            )
+        target = str(entity_id or "").strip()
+        if not target:
+            raise ValueError("entity_id is required")
+        graph = _load_graph_store()
+        frames = getattr(graph, "frames", None) or {}
+        scene_filter = str(scene_id or "").strip()
+        matches: list[dict[str, Any]] = []
+        for frame_id in _ordered_frame_ids(graph):
+            frame = frames.get(frame_id)
+            if frame is None:
+                continue
+            beat_id = str(getattr(frame, "beat_id", "") or "")
+            if scene_filter and beat_id != scene_filter:
+                continue
+            matched, detail = _frame_matches_entity(frame, normalized_kind, target)
+            if not matched:
+                continue
+            image_rel = _frame_image_rel(frame, frame_id)
+            image_path = _resolve_optional_project_path(image_rel)
+            video_rel = str(getattr(frame, "video_path", None) or frame_video_path(frame_id) or "").strip()
+            video_path = _resolve_optional_project_path(video_rel)
+            matches.append(
+                {
+                    "frame_id": frame_id,
+                    "sequence_index": int(getattr(frame, "sequence_index", 0) or 0),
+                    "scene_id": beat_id,
+                    "detail": detail,
+                    "shot_description": _clip_tool_text(getattr(frame, "shot_description", ""), 240),
+                    "image_path": image_rel,
+                    "image_exists": bool(image_path and image_path.exists()),
+                    "video_exists": bool(video_path and video_path.exists()),
+                }
+            )
+        if max_results:
+            matches = matches[: max(1, int(max_results))]
+        return json.dumps(
+            {
+                "kind": normalized_kind,
+                "entity_id": target,
+                "scene_id": scene_filter or None,
+                "frame_count": len(matches),
+                "frame_ids": [entry["frame_id"] for entry in matches],
+                "frames": matches,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _find_frames_with_cast(
+        cast_id: str,
+        scene_id: str | None = None,
+        max_results: int | None = None,
+    ) -> str:
+        # Thin backward-compatible alias over _find_frames_with_entity("cast", ...)
+        # that preserves the original cast_id / cast_state field names.
+        payload = json.loads(
+            _find_frames_with_entity("cast", cast_id, scene_id=scene_id, max_results=max_results)
+        )
+        payload["cast_id"] = payload.pop("entity_id")
+        payload.pop("kind", None)
+        for frame in payload["frames"]:
+            frame["cast_state"] = frame.pop("detail")
+        return json.dumps(payload, ensure_ascii=False, indent=2)
+
+    def _resolve_reference(text: str, kind: str | None = None) -> str:
+        """Map a natural-language reference to canonical graph id(s).
+
+        Handles scene<->beat aliasing, entity name->id (cast/location/prop),
+        frame-range expansion (#8-#10 / f_008-f_010), and a fuzzy
+        "did you mean" fallback. Read-only.
+        """
+        raw = str(text or "").strip()
+        if not raw:
+            raise ValueError("text is required")
+        graph = _load_graph_store()
+        order = _ordered_frame_ids(graph)
+        kind_filter = str(kind or "").strip().lower() or None
+
+        # 1. Frame-range / single-frame expansion: "#8-#10", "f_008-f_010", "8".
+        range_match = re.match(
+            r"^#?\s*(?:f_?)?(\d{1,4})\s*(?:[-–to]+\s*#?\s*(?:f_?)?(\d{1,4}))?\s*$",
+            raw,
+            re.IGNORECASE,
+        )
+        if (kind_filter in (None, "frame")) and range_match:
+            start = int(range_match.group(1))
+            end = int(range_match.group(2)) if range_match.group(2) else start
+            if start > end:
+                start, end = end, start
+            existing = {fid for fid in order}
+            expanded = [f"f_{n:03d}" for n in range(start, end + 1)]
+            present = [fid for fid in expanded if fid in existing]
+            return json.dumps(
+                {
+                    "query": raw,
+                    "kind": "frame",
+                    "matches": [{"id": fid, "type": "frame", "name": fid, "score": 1.0} for fid in present],
+                    "expanded_frame_ids": present,
+                    "missing_frame_ids": [fid for fid in expanded if fid not in existing],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+
+        candidates: list[dict[str, Any]] = []
+        lowered = raw.lower()
+
+        def _consider(node_id: str, node_type: str, name: str) -> None:
+            node_id = str(node_id or "").strip()
+            name = str(name or "").strip()
+            if not node_id:
+                return
+            id_l, name_l = node_id.lower(), name.lower()
+            if lowered == id_l or lowered == name_l:
+                score = 1.0
+            elif lowered in id_l or lowered in name_l or (name_l and name_l in lowered):
+                score = 0.7
+            else:
+                tokens = {t for t in re.split(r"[^a-z0-9]+", lowered) if t}
+                target_tokens = {t for t in re.split(r"[^a-z0-9]+", f"{id_l} {name_l}") if t}
+                overlap = tokens & target_tokens
+                if not overlap:
+                    return
+                score = 0.3 + 0.2 * (len(overlap) / max(1, len(tokens)))
+            candidates.append({"id": node_id, "type": node_type, "name": name or node_id, "score": round(score, 3)})
+
+        # 2. Scene<->beat aliasing. Scenes ARE beats; map "scene 2"/"scene_02".
+        if kind_filter in (None, "scene", "beat"):
+            scene_num = re.match(r"^scene[\s_-]*0*(\d{1,3})$", lowered)
+            beats = getattr(graph, "beats", None) or {}
+            for beat_id in beats:
+                bid_l = str(beat_id).lower()
+                if lowered == bid_l:
+                    candidates.append({"id": beat_id, "type": "scene", "name": beat_id, "score": 1.0})
+                elif scene_num:
+                    num = int(scene_num.group(1))
+                    # Match scene_02 exactly, or an id ending in the number as a
+                    # whole segment (b2) — but not scene_12/scene_22 for "scene 2".
+                    if f"scene_{num:02d}" == bid_l or re.search(rf"(?<!\d){num}$", bid_l):
+                        candidates.append({"id": beat_id, "type": "scene", "name": beat_id, "score": 0.8})
+
+        # 3. Entity name->id for cast/location/prop.
+        registries = (
+            ("cast", getattr(graph, "cast", None) or {}),
+            ("location", getattr(graph, "locations", None) or {}),
+            ("prop", getattr(graph, "props", None) or {}),
+        )
+        for node_type, registry in registries:
+            if kind_filter not in (None, node_type):
+                continue
+            for node_id, node in registry.items():
+                name = getattr(node, "name", "") if not isinstance(node, dict) else node.get("name", "")
+                _consider(node_id, node_type, name)
+
+        # Dedup by id keeping the highest score; rank desc.
+        best: dict[str, dict[str, Any]] = {}
+        for cand in candidates:
+            prev = best.get(cand["id"])
+            if prev is None or cand["score"] > prev["score"]:
+                best[cand["id"]] = cand
+        ranked = sorted(best.values(), key=lambda c: (-c["score"], c["id"]))[:10]
+        return json.dumps(
+            {"query": raw, "kind": kind_filter, "matches": ranked, "expanded_frame_ids": None},
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _get_project_index() -> str:
+        """Cheap orienting table-of-contents read (counts, id lists, rollups)."""
+        graph = _load_graph_store()
+        order = _ordered_frame_ids(graph)
+        frames = getattr(graph, "frames", None) or {}
+        cast = getattr(graph, "cast", None) or {}
+        locations = getattr(graph, "locations", None) or {}
+        props = getattr(graph, "props", None) or {}
+        beats = getattr(graph, "beats", None) or {}
+        dialogue = getattr(graph, "dialogue", None) or {}
+
+        scene_to_frames: dict[str, list[str]] = {}
+        cast_frame_counts: dict[str, int] = {}
+        for frame_id in order:
+            frame = frames.get(frame_id)
+            if frame is None:
+                continue
+            beat_id = str(getattr(frame, "beat_id", "") or "")
+            if beat_id:
+                scene_to_frames.setdefault(beat_id, []).append(frame_id)
+            seen_cast: set[str] = set()
+            for item in getattr(frame, "cast_visible", None) or []:
+                cid = str(getattr(item, "cast_id", "") or "").strip()
+                if cid and cid not in seen_cast:
+                    seen_cast.add(cid)
+                    cast_frame_counts[cid] = cast_frame_counts.get(cid, 0) + 1
+
+        scene_ranges = {
+            scene: {"frame_count": len(fids), "first": fids[0], "last": fids[-1]}
+            for scene, fids in scene_to_frames.items()
+        }
+
+        def _name_map(registry: dict[str, Any]) -> dict[str, str]:
+            out: dict[str, str] = {}
+            for node_id, node in registry.items():
+                name = getattr(node, "name", "") if not isinstance(node, dict) else node.get("name", "")
+                out[str(node_id)] = str(name or node_id)
+            return out
+
+        try:
+            manifest = json.loads((project_root / "project_manifest.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            manifest = {}
+
+        return json.dumps(
+            {
+                "counts": {
+                    "frames": len(order),
+                    "cast": len(cast),
+                    "locations": len(locations),
+                    "props": len(props),
+                    "scenes": len(beats),
+                    "dialogue": len(dialogue),
+                },
+                "status": str(manifest.get("status") or ""),
+                "frame_order": order,
+                "cast": _name_map(cast),
+                "locations": _name_map(locations),
+                "props": _name_map(props),
+                "scenes": sorted(scene_ranges.keys()),
+                "scene_frame_ranges": scene_ranges,
+                "cast_frame_counts": cast_frame_counts,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _frame_ids_for_reference(ref: str) -> tuple[list[str], str]:
+        """Resolve one reference string to ordered frame ids + how it resolved.
+
+        Accepts explicit "kind:id" (cast:cast_mei), frame ids/ranges, scene
+        references, or entity names (via resolve_reference's fuzzy match).
+        """
+        ref = str(ref or "").strip()
+        if not ref:
+            return [], "unresolved"
+        if ":" in ref:
+            kind, _, rid = ref.partition(":")
+            kind, rid = kind.strip().lower(), rid.strip()
+            if kind in _ENTITY_KINDS and rid:
+                payload = json.loads(_find_frames_with_entity(kind, rid))
+                return payload["frame_ids"], f"{kind}:{rid}"
+        resolved = json.loads(_resolve_reference(ref))
+        if resolved.get("kind") == "frame" and resolved.get("expanded_frame_ids") is not None:
+            return list(resolved["expanded_frame_ids"]), "frame_range"
+        matches = resolved.get("matches") or []
+        if not matches:
+            return [], "unresolved"
+        top = matches[0]
+        top_type, top_id = str(top.get("type")), str(top.get("id"))
+        if top_type in ("scene", "beat"):
+            graph = _load_graph_store()
+            beat = (getattr(graph, "beats", None) or {}).get(top_id)
+            frame_ids = list(getattr(beat, "frame_ids", None) or []) if beat is not None else []
+            if not frame_ids:
+                frames = getattr(graph, "frames", None) or {}
+                frame_ids = [
+                    fid for fid in _ordered_frame_ids(graph)
+                    if str(getattr(frames.get(fid), "beat_id", "") or "") == top_id
+                ]
+            return frame_ids, f"scene:{top_id}"
+        if top_type in ("cast", "location", "prop"):
+            payload = json.loads(_find_frames_with_entity(top_type, top_id))
+            return payload["frame_ids"], f"{top_type}:{top_id}"
+        return [], "unresolved"
+
+    def _plan_edit(request: str = "", target_refs: list[str] | None = None) -> str:
+        """Read-only preflight: resolve the target frame set for a proposed edit,
+        confirm the references resolve, and describe exactly what would be touched
+        BEFORE any mutation."""
+        refs = [str(r).strip() for r in (target_refs or []) if str(r).strip()]
+        order = _ordered_frame_ids(_load_graph_store())
+        order_index = {fid: i for i, fid in enumerate(order)}
+        resolved: set[str] = set()
+        per_ref: list[dict[str, Any]] = []
+        missing: list[str] = []
+        for ref in refs:
+            frame_ids, resolved_as = _frame_ids_for_reference(ref)
+            per_ref.append({"ref": ref, "resolved_as": resolved_as, "frame_ids": frame_ids})
+            if frame_ids:
+                resolved.update(frame_ids)
+            else:
+                missing.append(ref)
+        ordered_ids = sorted(resolved, key=lambda fid: order_index.get(fid, len(order_index)))
+        if not refs:
+            summary = (
+                "No target_refs given. Pass the frames or entities to target as ids or prose "
+                "(e.g. 'scene 2', 'Mei', 'cast:cast_mei', '#8-#10') so I can resolve the exact frame set."
+            )
+        else:
+            summary = f"Resolved {len(ordered_ids)} frame(s) from {len(refs)} reference(s)."
+            if missing:
+                summary += f" {len(missing)} did not resolve: {', '.join(missing)}."
+        return json.dumps(
+            {
+                "request": str(request or ""),
+                "target_refs": refs,
+                "resolved_frame_ids": ordered_ids,
+                "missing_refs": missing,
+                "per_ref": per_ref,
+                "summary": summary,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _verify_edit(frame_ids: list[str], expect: dict[str, Any] | None = None) -> str:
+        """Read-only post-condition check: re-read frames and confirm expected
+        fields/media are present after an edit."""
+        ids = [str(f).strip() for f in (frame_ids or []) if str(f).strip()]
+        if not ids:
+            raise ValueError("frame_ids is required")
+        expect = expect if isinstance(expect, dict) else {}
+        contains = str(expect.get("shot_description_contains") or "").strip().lower()
+        graph = _load_graph_store()
+        frames = getattr(graph, "frames", None) or {}
+        verified: list[dict[str, Any]] = []
+        failed: list[dict[str, Any]] = []
+        for fid in ids:
+            frame = frames.get(fid)
+            if frame is None:
+                failed.append({"frame_id": fid, "reason": "frame not found in graph"})
+                continue
+            image_path = _resolve_optional_project_path(_frame_image_rel(frame, fid))
+            image_ok = bool(image_path and image_path.exists())
+            video_rel = str(getattr(frame, "video_path", None) or frame_video_path(fid) or "").strip()
+            video_path = _resolve_optional_project_path(video_rel)
+            video_ok = bool(video_path and video_path.exists())
+            reasons: list[str] = []
+            if expect.get("image", True) and not image_ok:
+                reasons.append("image missing")
+            if expect.get("video") and not video_ok:
+                reasons.append("video missing")
+            if contains and contains not in str(getattr(frame, "shot_description", "") or "").lower():
+                reasons.append(f"shot_description missing {contains!r}")
+            record = {"frame_id": fid, "image_exists": image_ok, "video_exists": video_ok}
+            if reasons:
+                failed.append({**record, "reason": "; ".join(reasons)})
+            else:
+                verified.append(record)
+        return json.dumps(
+            {"verified": verified, "failed": failed, "all_ok": not failed},
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _read_edit_ledger(limit: int | None = None, frame_id: str | None = None) -> str:
+        from pipeline.agent.operations.edit_ledger import read_ledger
+        entries = read_ledger(project_root, limit=int(limit or 20), frame_id=frame_id)
+        return json.dumps({"count": len(entries), "entries": entries}, ensure_ascii=False, indent=2)
+
+    def _get_operation_status(job_id: str) -> str:
+        """Read a background operation (mass_edit) job's status/progress/result
+        from the pipeline_jobs store. Returns found=False when the job is unknown
+        or job persistence is unavailable (graceful, never raises)."""
+        import asyncio
+
+        from pipeline.agent.operations.mass_edit.runner import get_mass_edit_job
+
+        job = str(job_id or "").strip()
+        if not job:
+            raise ValueError("job_id is required")
+        row = asyncio.run(get_mass_edit_job(project_root.name, job))
+        if not row:
+            return json.dumps(
+                {
+                    "job_id": job,
+                    "found": False,
+                    "detail": "No job with that id, or background job persistence is unavailable.",
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        return json.dumps(
+            {
+                "job_id": job,
+                "found": True,
+                "status": row.get("status"),
+                "progress": row.get("progress"),
+                "message": row.get("message"),
+                "result": row.get("result") or {},
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _ledger_record(tool_name: str, target_ids: list[str], result_json: str) -> str:
+        """Append a compact ledger entry for a graph/manifest mutation and return
+        the original tool result JSON unchanged."""
+        ok: Any = True
+        commit_id = None
+        try:
+            parsed = json.loads(result_json) if isinstance(result_json, str) else {}
+            if isinstance(parsed, dict):
+                ok = parsed.get("ok", True)
+                commit_id = parsed.get("commit_id") or parsed.get("manifest_commit_id")
+        except (TypeError, ValueError):
+            pass
+        _append_ledger_entry(
+            project_root,
+            tool=tool_name,
+            target_ids=[str(t) for t in target_ids if t],
+            result={"ok": ok},
+            commit_id=commit_id,
+        )
+        return result_json
+
+    # Common English filler that adds noise to a "where does X happen" query.
+    # Stripping it focuses the search on the words that actually describe the
+    # action (e.g. "where does the betrayal happen" -> ["betrayal"]).
+    _SEARCH_STOPWORDS = frozenset({
+        "the", "a", "an", "in", "on", "of", "and", "or", "to", "is", "are", "was",
+        "were", "be", "been", "does", "do", "did", "where", "which", "what", "who",
+        "when", "how", "why", "show", "shows", "showing", "happen", "happens",
+        "happening", "scene", "scenes", "frame", "frames", "story", "with", "at",
+        "by", "for", "this", "that", "it", "they", "she", "he", "we", "i", "as",
+        "into", "from", "about", "any", "all",
+    })
+    # Frame attributes worth searching, in snippet-preference order.
+    _FRAME_SEARCH_ATTRS = (
+        "action_summary", "narrative_beat", "source_text", "shot_description",
+        "background_visual_description", "emotion", "lighting",
+        "sfx_description", "atmospheric_sound_description",
+    )
+
+    def _search_corpus_path() -> Path:
+        return project_root / "logs" / "search_index.json"
+
+    def _search_signature() -> dict[str, list[int] | None]:
+        signature: dict[str, list[int] | None] = {}
+        for key, rel in (("graph", "graph/narrative_graph.json"), ("manifest", "project_manifest.json")):
+            try:
+                stat = (project_root / rel).stat()
+                signature[key] = [int(stat.st_mtime_ns), int(stat.st_size)]
+            except OSError:
+                signature[key] = None
+        return signature
+
+    def _build_search_corpus(graph: Any) -> dict[str, dict[str, Any]]:
+        frames = getattr(graph, "frames", None) or {}
+        beats = getattr(graph, "beats", None) or {}
+        corpus: dict[str, dict[str, Any]] = {}
+        for frame_id, frame in frames.items():
+            field_texts: dict[str, str] = {}
+            for attr in _FRAME_SEARCH_ATTRS:
+                value = str(getattr(frame, attr, "") or "").strip()
+                if value:
+                    field_texts[attr] = value
+            dialogue = " ".join(
+                str(getattr(turn, "text", "") or "").strip()
+                for turn in (getattr(frame, "dialogue", None) or [])
+            ).strip()
+            if dialogue:
+                field_texts["dialogue"] = dialogue
+            beat = beats.get(str(getattr(frame, "beat_id", "") or ""))
+            if beat is not None:
+                beat_text = " ".join(
+                    str(getattr(beat, attr, "") or "").strip()
+                    for attr in ("title", "summary", "description", "narrative", "narrative_beat")
+                ).strip()
+                if beat_text:
+                    field_texts["scene"] = beat_text
+            corpus[frame_id] = {
+                "sequence_index": int(getattr(frame, "sequence_index", 0) or 0),
+                "scene_id": str(getattr(frame, "beat_id", "") or ""),
+                "image_path": _frame_image_rel(frame, frame_id),
+                "fields": field_texts,
+            }
+        return corpus
+
+    def _load_or_build_search_corpus() -> dict[str, dict[str, Any]]:
+        # Reuse a persisted corpus when the graph + manifest are unchanged so
+        # repeated searches avoid reloading the full graph; rebuild + persist
+        # on any mtime/size change; fall back to a fresh build if the cache is
+        # unreadable.
+        signature = _search_signature()
+        path = _search_corpus_path()
+        try:
+            if path.exists():
+                cached = json.loads(path.read_text(encoding="utf-8"))
+                if (
+                    isinstance(cached, dict)
+                    and cached.get("signature") == signature
+                    and isinstance(cached.get("frames"), dict)
+                ):
+                    return cached["frames"]
+        except (OSError, json.JSONDecodeError):
+            pass
+        corpus = _build_search_corpus(_load_graph_store())
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                json.dumps({"signature": signature, "frames": corpus}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
+        return corpus
+
+    def _search_frames(
+        query: str,
+        scene_id: str | None = None,
+        max_results: int | None = None,
+    ) -> str:
+        raw_query = str(query or "").strip()
+        if not raw_query:
+            raise ValueError("query is required")
+        tokens = [token for token in re.split(r"[^a-z0-9]+", raw_query.lower()) if token]
+        terms = [token for token in tokens if len(token) > 1 and token not in _SEARCH_STOPWORDS]
+        if not terms:
+            # Everything was filler/stopwords — fall back to the raw tokens so
+            # a one-word query like "fire" still searches.
+            terms = [token for token in tokens if token]
+        if not terms:
+            raise ValueError("query has no searchable terms")
+
+        corpus = _load_or_build_search_corpus()
+        scene_filter = str(scene_id or "").strip()
+
+        matches: list[dict[str, Any]] = []
+        for frame_id, entry in corpus.items():
+            beat_id = str(entry.get("scene_id") or "")
+            if scene_filter and beat_id != scene_filter:
+                continue
+            field_texts = entry.get("fields") or {}
+            matched_terms: set[str] = set()
+            matched_fields: list[str] = []
+            for field, text in field_texts.items():
+                lowered = str(text).lower()
+                hits = [term for term in terms if term in lowered]
+                if hits:
+                    matched_fields.append(field)
+                    matched_terms.update(hits)
+            if not matched_terms:
+                continue
+            snippet_field = matched_fields[0]
+            image_rel = str(entry.get("image_path") or "")
+            image_path = _resolve_optional_project_path(image_rel)
+            matches.append(
+                {
+                    "frame_id": frame_id,
+                    "sequence_index": int(entry.get("sequence_index", 0) or 0),
+                    "scene_id": beat_id,
+                    "score": len(matched_terms),
+                    "matched_terms": sorted(matched_terms),
+                    "matched_fields": matched_fields,
+                    "snippet": f"{snippet_field}: {_clip_tool_text(field_texts[snippet_field], 240)}",
+                    "image_path": image_rel,
+                    "image_exists": bool(image_path and image_path.exists()),
+                }
+            )
+        matches.sort(key=lambda entry: (-entry["score"], entry["sequence_index"], entry["frame_id"]))
+        if max_results:
+            matches = matches[: max(1, int(max_results))]
+        return json.dumps(
+            {
+                "query": raw_query,
+                "terms": terms,
+                "scene_id": scene_filter or None,
+                "frame_count": len(matches),
+                "frame_ids": [entry["frame_id"] for entry in matches],
+                "frames": matches,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
     def _grep_project_research(
         pattern: str,
         path: str = ".",
@@ -2844,27 +3808,65 @@ def make_project_tool_executor(
             direction=kwargs.get("direction", "out"),
             max_results=kwargs.get("max_results"),
         ),
+        "search_frames": lambda **kwargs: _search_frames(
+            kwargs["query"],
+            scene_id=kwargs.get("scene_id"),
+            max_results=kwargs.get("max_results"),
+        ),
+        "find_frames_with_cast": lambda **kwargs: _find_frames_with_cast(
+            kwargs["cast_id"],
+            scene_id=kwargs.get("scene_id"),
+            max_results=kwargs.get("max_results"),
+        ),
+        "find_frames_with_entity": lambda **kwargs: _find_frames_with_entity(
+            kwargs["kind"],
+            kwargs["id"],
+            scene_id=kwargs.get("scene_id"),
+            max_results=kwargs.get("max_results"),
+        ),
+        "resolve_reference": lambda **kwargs: _resolve_reference(
+            kwargs["text"],
+            kind=kwargs.get("kind"),
+        ),
+        "get_project_index": lambda **kwargs: _get_project_index(),
+        "plan_edit": lambda **kwargs: _plan_edit(
+            request=kwargs.get("request") or "",
+            target_refs=kwargs.get("target_refs") or [],
+        ),
+        "verify_edit": lambda **kwargs: _verify_edit(
+            kwargs.get("frame_ids") or [],
+            expect=kwargs.get("expect"),
+        ),
+        "read_edit_ledger": lambda **kwargs: _read_edit_ledger(
+            limit=kwargs.get("limit"),
+            frame_id=kwargs.get("frame_id"),
+        ),
+        "get_operation_status": lambda **kwargs: _get_operation_status(kwargs["job_id"]),
         "get_graph_node": lambda **kwargs: _get_graph_node(kwargs["node_type"], kwargs["node_id"]),
-        "update_manifest_frame_blocks": lambda **kwargs: _update_manifest_frame_blocks(
-            kwargs["patches"],
-            verify=bool(kwargs.get("verify", True)),
+        "update_manifest_frame_blocks": lambda **kwargs: _ledger_record(
+            "update_manifest_frame_blocks",
+            [str(p.get("frame_id")) for p in (kwargs.get("patches") or []) if isinstance(p, dict)],
+            _update_manifest_frame_blocks(kwargs["patches"], verify=bool(kwargs.get("verify", True))),
         ),
-        "update_graph_node": lambda **kwargs: _update_graph_node(
-            kwargs["node_type"],
-            kwargs["node_id"],
-            kwargs["updates"],
+        "update_graph_node": lambda **kwargs: _ledger_record(
+            "update_graph_node",
+            [str(kwargs.get("node_id"))],
+            _update_graph_node(kwargs["node_type"], kwargs["node_id"], kwargs["updates"]),
         ),
-        "update_graph_nodes": lambda **kwargs: _update_graph_nodes(
-            kwargs["patches"],
-            verify=bool(kwargs.get("verify", True)),
+        "update_graph_nodes": lambda **kwargs: _ledger_record(
+            "update_graph_nodes",
+            [str(p.get("node_id")) for p in (kwargs.get("patches") or []) if isinstance(p, dict)],
+            _update_graph_nodes(kwargs["patches"], verify=bool(kwargs.get("verify", True))),
         ),
-        "create_graph_node": lambda **kwargs: _create_graph_node(
-            kwargs["node_type"],
-            kwargs["data"],
+        "create_graph_node": lambda **kwargs: _ledger_record(
+            "create_graph_node",
+            [str((kwargs.get("data") or {}).get("id") or "")],
+            _create_graph_node(kwargs["node_type"], kwargs["data"]),
         ),
-        "delete_graph_node": lambda **kwargs: _delete_graph_node(
-            kwargs["node_type"],
-            kwargs["node_id"],
+        "delete_graph_node": lambda **kwargs: _ledger_record(
+            "delete_graph_node",
+            [str(kwargs.get("node_id") or "")],
+            _delete_graph_node(kwargs["node_type"], kwargs["node_id"]),
         ),
         "refresh_manifest_projection": lambda **kwargs: _refresh_manifest_projection(),
         "sync_context_review_from_graph": lambda **kwargs: _sync_context_review_from_graph(),
@@ -2874,6 +3876,10 @@ def make_project_tool_executor(
             frame_ids=kwargs.get("frame_ids") or [],
             user_request=kwargs.get("user_request") or "",
             max_frames=kwargs.get("max_frames"),
+        ),
+        "audit_project": lambda **kwargs: _audit_project(
+            max_issues=kwargs.get("max_issues"),
+            scene_id=kwargs.get("scene_id"),
         ),
         "apply_rep_fix": lambda **kwargs: _apply_rep_fix(
             target_frame_id=kwargs["target_frame_id"],

@@ -114,7 +114,7 @@ def create_chat_router(deps: ChatRouteDependencies) -> APIRouter:
             "morpheus_chat_request_completed project=%s elapsed=%.2fs response_len=%d conv=%s",
             project_id,
             time.monotonic() - chat_start,
-            len(response_text or ""),
+            len(response_text.text or ""),
             conv_id,
         )
         agent_message = {

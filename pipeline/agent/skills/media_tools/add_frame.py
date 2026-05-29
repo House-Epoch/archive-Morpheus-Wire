@@ -38,7 +38,9 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from pipeline.agent.operations.edit_ledger import append_ledger_entry
 from pipeline.agent.operations.media_tools.revisions import ensure_media_head_local
+from pipeline.agent.operations.transaction import edited_project
 from pipeline.agent.skills.media_tools._schema import MediaRef
 from pipeline.graph.runtime_state import save_graph_projection
 from pipeline.graph.schema import FrameNode
@@ -67,6 +69,7 @@ class AddFrameInput(BaseModel):
     size: str = "landscape_16_9"
     output_format: str = "png"
     reference_media_refs: list[MediaRef] = Field(default_factory=list)
+    idempotency_key: str | None = None
 
 
 class AddFrameResult(BaseModel):
@@ -83,6 +86,8 @@ class AddFrameResult(BaseModel):
     before_frame_id: str | None
     inserted_in_manifest: bool
     inserted_in_graph: bool = False
+    rolled_back: bool = False
+    error: str | None = None
 
 
 def _next_frame_id(existing_ids: list[str]) -> str:
@@ -211,12 +216,13 @@ def _splice_into_graph(
 
     store = GraphStore(project_dir)
     if not store.exists():
+        # Manifest-only / legacy project: no graph to keep in sync. Not a
+        # failure — the caller leaves the committed manifest entry in place.
         return False
-    try:
-        graph = store.load()
-    except Exception:
-        logger.exception("add_frame: graph load failed; skipping graph splice")
-        return False
+    # From here the graph store exists, so any failure is a real
+    # inconsistency risk and must propagate so the caller can roll the
+    # manifest back rather than leaving manifest and graph disagreeing.
+    graph = store.load()
 
     # Inherit from neighbor (prefer after_frame_id since the new frame
     # "continues from" it).
@@ -234,33 +240,46 @@ def _splice_into_graph(
         if current >= sequence_index:
             fnode.sequence_index = current + 1
 
-    try:
-        new_node = FrameNode(
-            frame_id=new_frame_id,
-            scene_id=(inherit.beat_id if inherit else ""),
-            sequence_index=sequence_index,
-            parent_beat_id=(inherit.parent_beat_id if inherit else ""),
-            cast_visible=list(inherit.cast_visible) if inherit else [],
-            cast_ids=list(inherit.cast_ids) if inherit else [],
-            prop_visible=list(inherit.prop_visible) if inherit else [],
-            prop_ids=list(inherit.prop_ids) if inherit else [],
-            location_id=(inherit.location_id if inherit else None),
-            time_of_day=(inherit.time_of_day if inherit else None),
-            narrative_beat=user_prompt,
-            shot_description="",
-            composed_image_path=composed_image_rel,
-            status="image_composed",
-        )
-    except Exception:
-        logger.exception("add_frame: FrameNode validation failed")
-        return False
+    new_node = FrameNode(
+        frame_id=new_frame_id,
+        scene_id=(inherit.beat_id if inherit else ""),
+        sequence_index=sequence_index,
+        parent_beat_id=(inherit.parent_beat_id if inherit else ""),
+        cast_visible=list(inherit.cast_visible) if inherit else [],
+        cast_ids=list(inherit.cast_ids) if inherit else [],
+        prop_visible=list(inherit.prop_visible) if inherit else [],
+        prop_ids=list(inherit.prop_ids) if inherit else [],
+        location_id=(inherit.location_id if inherit else None),
+        time_of_day=(inherit.time_of_day if inherit else None),
+        narrative_beat=user_prompt,
+        shot_description="",
+        composed_image_path=composed_image_rel,
+        status="image_composed",
+    )
 
     graph.frames[new_frame_id] = new_node
-    try:
-        save_graph_projection(graph, project_dir, store=store)
-    except Exception:
-        logger.exception("add_frame: save_graph_projection failed")
-        return False
+
+    # The manifest is re-materialized from graph.frame_order, so a new frame
+    # must be inserted into frame_order (and its beat's frame_ids) or it would
+    # be dropped from the refreshed manifest and invisible to ordered reads.
+    order = getattr(graph, "frame_order", None)
+    if isinstance(order, list) and new_frame_id not in order:
+        if after_frame_id and after_frame_id in order:
+            order.insert(order.index(after_frame_id) + 1, new_frame_id)
+        elif before_frame_id and before_frame_id in order:
+            order.insert(order.index(before_frame_id), new_frame_id)
+        else:
+            order.append(new_frame_id)
+    target_beat_id = getattr(new_node, "beat_id", "") or (inherit.beat_id if inherit else "")
+    beat = (getattr(graph, "beats", None) or {}).get(target_beat_id) if target_beat_id else None
+    beat_frame_ids = getattr(beat, "frame_ids", None) if beat is not None else None
+    if isinstance(beat_frame_ids, list) and new_frame_id not in beat_frame_ids:
+        if after_frame_id and after_frame_id in beat_frame_ids:
+            beat_frame_ids.insert(beat_frame_ids.index(after_frame_id) + 1, new_frame_id)
+        else:
+            beat_frame_ids.append(new_frame_id)
+
+    save_graph_projection(graph, project_dir, store=store)
     return True
 
 
@@ -322,33 +341,75 @@ async def run_add_frame(
 
     inserted = False
     inserted_in_graph = False
+    rolled_back = False
+    error: str | None = None
     sequence_index = -1
+    graph_present = GraphStore(project_dir).exists()
+
+    # All-or-nothing: protect the manifest (and graph file when present) with
+    # the shared transaction context so a graph-splice failure after the
+    # manifest commit rolls BOTH back, instead of leaving them disagreeing.
     if manifest_path.exists():
+        protected_paths: list[str] = ["project_manifest.json"]
+        if graph_present:
+            protected_paths.append("graph/narrative_graph.json")
+        stage = "manifest"
         try:
-            sequence_index = _splice_into_manifest(
-                project_dir, new_frame_id, inp.prompt,
-                inp.after_frame_id, inp.before_frame_id,
-            )
+            with edited_project(project_dir, protected_paths):
+                sequence_index = _splice_into_manifest(
+                    project_dir, new_frame_id, inp.prompt,
+                    inp.after_frame_id, inp.before_frame_id,
+                )
+                if graph_present:
+                    stage = "graph"
+                    inserted_in_graph = _splice_into_graph(
+                        project_dir,
+                        new_frame_id=new_frame_id,
+                        sequence_index=sequence_index,
+                        user_prompt=inp.prompt,
+                        composed_image_rel=output_rel_resolved,
+                        after_frame_id=inp.after_frame_id,
+                        before_frame_id=inp.before_frame_id,
+                    )
             inserted = True
         except Exception:
-            logger.exception(
-                "add_frame: manifest splice failed; image was generated at %s",
-                output_abs,
-            )
+            logger.exception("add_frame: %s splice failed; manifest/graph rolled back", stage)
+            inserted = False
+            inserted_in_graph = False
+            sequence_index = -1
+            rolled_back = stage == "graph"
+            error = "graph_splice_failed_rolled_back" if stage == "graph" else "manifest_splice_failed"
+            try:
+                invalidate_workspace_snapshot_cache(project_dir)
+            except Exception:
+                logger.warning("add_frame: cache invalidation after rollback failed")
 
-    if inserted and sequence_index >= 0:
+    # The frame did not land (splice failed or was rolled back): delete the
+    # orphaned candidate image so it does not linger unreferenced.
+    if not inserted:
         try:
-            inserted_in_graph = _splice_into_graph(
-                project_dir,
-                new_frame_id=new_frame_id,
-                sequence_index=sequence_index,
-                user_prompt=inp.prompt,
-                composed_image_rel=output_rel_resolved,
-                after_frame_id=inp.after_frame_id,
-                before_frame_id=inp.before_frame_id,
-            )
-        except Exception:
-            logger.exception("add_frame: graph splice raised; manifest entry already committed")
+            if os.path.exists(output_path_from_result):
+                os.remove(output_path_from_result)
+        except OSError:
+            logger.warning("add_frame: could not remove orphaned candidate image %s", output_path_from_result)
+
+    append_ledger_entry(
+        project_dir,
+        tool="add_frame",
+        target_ids=[new_frame_id],
+        result={
+            "frame_id": new_frame_id,
+            "output_rel_path": output_rel_resolved,
+            "inserted_in_manifest": inserted,
+            "inserted_in_graph": inserted_in_graph,
+            "rolled_back": rolled_back,
+            "sequence_index": sequence_index,
+            "prediction_id": result.get("prediction_id"),
+            "model": result.get("model"),
+            "error": error,
+        },
+        idempotency_key=inp.idempotency_key,
+    )
 
     media_ref = MediaRef(
         project_id=inp.project_id,
@@ -368,4 +429,6 @@ async def run_add_frame(
         before_frame_id=inp.before_frame_id,
         inserted_in_manifest=inserted,
         inserted_in_graph=inserted_in_graph,
+        rolled_back=rolled_back,
+        error=error,
     )

@@ -274,8 +274,24 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
     frame_budget_label = str(onboarding.get("frameBudget") or onboarding.get("frame_budget") or "auto")
     dialogue_policy = str(onboarding.get("dialoguePolicy") or "").strip() or "unspecified"
     creative_freedom = str(onboarding.get("creativeFreedom") or "").strip() or "balanced"
+    from core.morpheuswire_contracts import (
+        creative_freedom_contract,
+        normalize_creative_freedom_tier,
+    )
+    _tier_contract = creative_freedom_contract(
+        normalize_creative_freedom_tier(creative_freedom)
+    )
+    creative_freedom_permission = str(
+        onboarding.get("creativeFreedomPermission") or _tier_contract["permission"]
+    ).strip()
+    creative_freedom_failure_modes = str(
+        onboarding.get("creativeFreedomFailureModes") or _tier_contract["failure_modes"]
+    ).strip()
+    from agent_prompts import creative_freedom_charter_text as _charter_text
+    _charter_hash = hashlib.sha256(_charter_text().encode("utf-8")).hexdigest()
 
     def _request_skeleton(*, attempt: str, prior_issues: list[str]) -> str:
+        """Phase 1 inner — call the manifest agent for the skeleton layer under the active creative-freedom tier."""
         log(
             f"Running hermetic skeleton layer on {PHASE_1_MANIFEST_MODEL} "
             f"({attempt}, max_output={PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS}, "
@@ -295,8 +311,13 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         prompt = (
             "SOURCE DOCUMENT -- emit only the Manifest skeleton JSON construction block. Do not include frames.\n"
             f"GLOBAL FRAME BUDGET: {frame_budget_label}\n"
-            f"CREATIVE FREEDOM: {creative_freedom}\n"
-            f"DIALOGUE POLICY: {dialogue_policy}\n"
+            "\n"
+            + _charter_text()
+            + "\n\n## Active Tier Values\n"
+            f"creativeFreedom: {creative_freedom}\n"
+            f"dialoguePolicy: {dialogue_policy}\n"
+            f"creativeFreedomPermission: {creative_freedom_permission}\n"
+            f"creativeFreedomFailureModes: {creative_freedom_failure_modes}\n"
             "Each beat object must include one source_anchor copied verbatim from the source.\n"
             + correction
             + "\n---BEGIN PROJECT INPUTS---\n"
@@ -309,6 +330,11 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
             PHASE_1_MANIFEST_MODEL,
             skeleton_system_prompt,
             source_inputs,
+            creative_freedom,
+            dialogue_policy,
+            creative_freedom_permission,
+            creative_freedom_failure_modes,
+            _charter_hash,
             hashlib.sha256("\n".join(prior_issues).encode("utf-8")).hexdigest(),
         ]
         if visual_reference_cache_key:
@@ -334,6 +360,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         attempt: str,
         previous_output: str = "",
     ) -> str:
+        """Phase 1 inner — call the manifest agent for one beat's frame layer under the active creative-freedom tier."""
         beat_id = str(beat["id"])
         log(f"Dispatching frame layer for {beat_id} (target={target_count}, {attempt})")
         if target_count <= 0:
@@ -353,8 +380,13 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
             + "\n---END SKELETON---\n\n"
             f"TARGET BEAT ID: {beat_id}\n"
             f"TARGET FRAME COUNT FOR THIS BEAT: {target_count}\n"
-            f"CREATIVE FREEDOM: {creative_freedom}\n"
-            f"DIALOGUE POLICY: {dialogue_policy}\n"
+            "\n"
+            + _charter_text()
+            + "\n\n## Active Tier Values\n"
+            f"creativeFreedom: {creative_freedom}\n"
+            f"dialoguePolicy: {dialogue_policy}\n"
+            f"creativeFreedomPermission: {creative_freedom_permission}\n"
+            f"creativeFreedomFailureModes: {creative_freedom_failure_modes}\n"
             "TARGET BEAT HEADER CONTEXT (do not re-emit):\n"
             "---BEGIN BEAT HEADER---\n"
             + str(beat.get("header_text") or "")
@@ -373,6 +405,11 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
             str(target_count),
             PHASE_1_MANIFEST_MODEL,
             frame_system_prompt,
+            creative_freedom,
+            dialogue_policy,
+            creative_freedom_permission,
+            creative_freedom_failure_modes,
+            _charter_hash,
             hashlib.sha256(skeleton_text.encode("utf-8")).hexdigest(),
             hashlib.sha256(source_slice.encode("utf-8")).hexdigest(),
             hashlib.sha256(previous_output.encode("utf-8")).hexdigest(),
