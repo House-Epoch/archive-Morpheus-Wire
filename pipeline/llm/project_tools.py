@@ -420,6 +420,69 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
         },
         {
             "type": "function",
+            "name": "plan_edit",
+            "description": (
+                "Read-only PREFLIGHT for a proposed edit. Pass the change you intend (request) and the targets "
+                "as references (target_refs) — ids, prose ('scene 2', 'Mei'), explicit 'kind:id' ('cast:cast_mei'), "
+                "or ranges ('#8-#10'). It mechanically resolves the exact frame set, reports any references that "
+                "did NOT resolve (missing_refs), and returns resolved_frame_ids + a summary describing what would "
+                "be touched. Run this BEFORE asking the user to confirm so the approval plan shows a verified "
+                "frame list, then feed resolved_frame_ids into the edit tools. It never mutates anything."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "request": {"type": "string", "description": "The change you intend to make."},
+                    "target_refs": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "References to resolve: ids, prose, 'kind:id', or ranges.",
+                    },
+                },
+                "required": ["target_refs"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "verify_edit",
+            "description": (
+                "Read-only POST-CONDITION check. After an edit/regeneration, pass the frame_ids you changed and "
+                "verify_edit re-reads them and confirms the expected fields/media are present, returning "
+                "{verified, failed:[{frame_id,reason}], all_ok}. Use it to confirm an edit actually landed "
+                "instead of assuming it did. Optional expect: {image:bool (default true), video:bool, "
+                "shot_description_contains:str}."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_ids": {"type": "array", "items": {"type": "string"}},
+                    "expect": {
+                        "type": "object",
+                        "description": "Optional expectations: image, video, shot_description_contains.",
+                    },
+                },
+                "required": ["frame_ids"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "read_edit_ledger",
+            "description": (
+                "Read the append-only edit ledger (logs/edit_ledger.jsonl) of mutating tool calls so you can "
+                "answer 'did this already happen?' or audit recent changes. Returns the most recent entries "
+                "(newest last), optionally filtered to a frame_id. Each entry has ts, tool, target_ids, "
+                "idempotency_key, commit_id, and result."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "limit": {"type": "integer", "minimum": 1},
+                    "frame_id": {"type": "string", "description": "Optional filter to entries touching this frame."},
+                },
+            },
+        },
+        {
+            "type": "function",
             "name": "get_graph_node",
             "description": (
                 "Read a structured graph node by type and id from the project's narrative graph. "
@@ -2946,6 +3009,130 @@ def make_project_tool_executor(
             indent=2,
         )
 
+    def _frame_ids_for_reference(ref: str) -> tuple[list[str], str]:
+        """Resolve one reference string to ordered frame ids + how it resolved.
+
+        Accepts explicit "kind:id" (cast:cast_mei), frame ids/ranges, scene
+        references, or entity names (via resolve_reference's fuzzy match).
+        """
+        ref = str(ref or "").strip()
+        if not ref:
+            return [], "unresolved"
+        if ":" in ref:
+            kind, _, rid = ref.partition(":")
+            kind, rid = kind.strip().lower(), rid.strip()
+            if kind in _ENTITY_KINDS and rid:
+                payload = json.loads(_find_frames_with_entity(kind, rid))
+                return payload["frame_ids"], f"{kind}:{rid}"
+        resolved = json.loads(_resolve_reference(ref))
+        if resolved.get("kind") == "frame" and resolved.get("expanded_frame_ids") is not None:
+            return list(resolved["expanded_frame_ids"]), "frame_range"
+        matches = resolved.get("matches") or []
+        if not matches:
+            return [], "unresolved"
+        top = matches[0]
+        top_type, top_id = str(top.get("type")), str(top.get("id"))
+        if top_type in ("scene", "beat"):
+            graph = _load_graph_store()
+            beat = (getattr(graph, "beats", None) or {}).get(top_id)
+            frame_ids = list(getattr(beat, "frame_ids", None) or []) if beat is not None else []
+            if not frame_ids:
+                frames = getattr(graph, "frames", None) or {}
+                frame_ids = [
+                    fid for fid in _ordered_frame_ids(graph)
+                    if str(getattr(frames.get(fid), "beat_id", "") or "") == top_id
+                ]
+            return frame_ids, f"scene:{top_id}"
+        if top_type in ("cast", "location", "prop"):
+            payload = json.loads(_find_frames_with_entity(top_type, top_id))
+            return payload["frame_ids"], f"{top_type}:{top_id}"
+        return [], "unresolved"
+
+    def _plan_edit(request: str = "", target_refs: list[str] | None = None) -> str:
+        """Read-only preflight: resolve the target frame set for a proposed edit,
+        confirm the references resolve, and describe exactly what would be touched
+        BEFORE any mutation."""
+        refs = [str(r).strip() for r in (target_refs or []) if str(r).strip()]
+        order = _ordered_frame_ids(_load_graph_store())
+        order_index = {fid: i for i, fid in enumerate(order)}
+        resolved: set[str] = set()
+        per_ref: list[dict[str, Any]] = []
+        missing: list[str] = []
+        for ref in refs:
+            frame_ids, resolved_as = _frame_ids_for_reference(ref)
+            per_ref.append({"ref": ref, "resolved_as": resolved_as, "frame_ids": frame_ids})
+            if frame_ids:
+                resolved.update(frame_ids)
+            else:
+                missing.append(ref)
+        ordered_ids = sorted(resolved, key=lambda fid: order_index.get(fid, len(order_index)))
+        if not refs:
+            summary = (
+                "No target_refs given. Pass the frames or entities to target as ids or prose "
+                "(e.g. 'scene 2', 'Mei', 'cast:cast_mei', '#8-#10') so I can resolve the exact frame set."
+            )
+        else:
+            summary = f"Resolved {len(ordered_ids)} frame(s) from {len(refs)} reference(s)."
+            if missing:
+                summary += f" {len(missing)} did not resolve: {', '.join(missing)}."
+        return json.dumps(
+            {
+                "request": str(request or ""),
+                "target_refs": refs,
+                "resolved_frame_ids": ordered_ids,
+                "missing_refs": missing,
+                "per_ref": per_ref,
+                "summary": summary,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _verify_edit(frame_ids: list[str], expect: dict[str, Any] | None = None) -> str:
+        """Read-only post-condition check: re-read frames and confirm expected
+        fields/media are present after an edit."""
+        ids = [str(f).strip() for f in (frame_ids or []) if str(f).strip()]
+        if not ids:
+            raise ValueError("frame_ids is required")
+        expect = expect if isinstance(expect, dict) else {}
+        contains = str(expect.get("shot_description_contains") or "").strip().lower()
+        graph = _load_graph_store()
+        frames = getattr(graph, "frames", None) or {}
+        verified: list[dict[str, Any]] = []
+        failed: list[dict[str, Any]] = []
+        for fid in ids:
+            frame = frames.get(fid)
+            if frame is None:
+                failed.append({"frame_id": fid, "reason": "frame not found in graph"})
+                continue
+            image_path = _resolve_optional_project_path(_frame_image_rel(frame, fid))
+            image_ok = bool(image_path and image_path.exists())
+            video_rel = str(getattr(frame, "video_path", None) or frame_video_path(fid) or "").strip()
+            video_path = _resolve_optional_project_path(video_rel)
+            video_ok = bool(video_path and video_path.exists())
+            reasons: list[str] = []
+            if expect.get("image", True) and not image_ok:
+                reasons.append("image missing")
+            if expect.get("video") and not video_ok:
+                reasons.append("video missing")
+            if contains and contains not in str(getattr(frame, "shot_description", "") or "").lower():
+                reasons.append(f"shot_description missing {contains!r}")
+            record = {"frame_id": fid, "image_exists": image_ok, "video_exists": video_ok}
+            if reasons:
+                failed.append({**record, "reason": "; ".join(reasons)})
+            else:
+                verified.append(record)
+        return json.dumps(
+            {"verified": verified, "failed": failed, "all_ok": not failed},
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _read_edit_ledger(limit: int | None = None, frame_id: str | None = None) -> str:
+        from pipeline.agent.operations.edit_ledger import read_ledger
+        entries = read_ledger(project_root, limit=int(limit or 20), frame_id=frame_id)
+        return json.dumps({"count": len(entries), "entries": entries}, ensure_ascii=False, indent=2)
+
     # Common English filler that adds noise to a "where does X happen" query.
     # Stripping it focuses the search on the words that actually describe the
     # action (e.g. "where does the betrayal happen" -> ["betrayal"]).
@@ -3513,6 +3700,18 @@ def make_project_tool_executor(
             kind=kwargs.get("kind"),
         ),
         "get_project_index": lambda **kwargs: _get_project_index(),
+        "plan_edit": lambda **kwargs: _plan_edit(
+            request=kwargs.get("request") or "",
+            target_refs=kwargs.get("target_refs") or [],
+        ),
+        "verify_edit": lambda **kwargs: _verify_edit(
+            kwargs.get("frame_ids") or [],
+            expect=kwargs.get("expect"),
+        ),
+        "read_edit_ledger": lambda **kwargs: _read_edit_ledger(
+            limit=kwargs.get("limit"),
+            frame_id=kwargs.get("frame_id"),
+        ),
         "get_graph_node": lambda **kwargs: _get_graph_node(kwargs["node_type"], kwargs["node_id"]),
         "update_manifest_frame_blocks": lambda **kwargs: _update_manifest_frame_blocks(
             kwargs["patches"],

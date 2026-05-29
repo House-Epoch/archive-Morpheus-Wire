@@ -194,6 +194,57 @@ def test_get_project_index_rollup(tmp_path: Path, monkeypatch) -> None:
     assert index["scene_frame_ranges"]["scene_01"]["frame_count"] == 2
 
 
+def test_plan_edit_resolves_targets_and_flags_misses(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+    plan = json.loads(executor("plan_edit", json.dumps({
+        "request": "give Nova a coat",
+        "target_refs": ["cast:cast_nova", "scene 1", "#1-#2", "Definitely Not A Thing"],
+    })))
+    assert plan["resolved_frame_ids"] == ["f_001", "f_002"]
+    assert "Definitely Not A Thing" in plan["missing_refs"]
+    assert plan["summary"]
+
+    # read-only availability
+    read_only = {tool["name"] for tool in build_project_tools(allow_mutations=False)}
+    assert {"plan_edit", "verify_edit", "read_edit_ledger"} <= read_only
+
+
+def test_verify_edit_flags_missing_frames_and_media(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+    report = json.loads(executor("verify_edit", json.dumps({"frame_ids": ["f_001", "f_999"]})))
+    assert report["all_ok"] is False
+    failed_ids = {f["frame_id"] for f in report["failed"]}
+    assert "f_999" in failed_ids  # not in graph
+    assert "f_001" in failed_ids  # image not rendered in the smoke graph
+
+
+def test_read_edit_ledger_tool_returns_entries(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    from pipeline.agent.operations.edit_ledger import append_ledger_entry
+    append_ledger_entry(tmp_path, tool="edit_frame", target_ids=["f_001"], result={"committed": True})
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+    ledger = json.loads(executor("read_edit_ledger", json.dumps({"frame_id": "f_001"})))
+    assert ledger["count"] == 1
+    assert ledger["entries"][-1]["tool"] == "edit_frame"
+
+
 def test_question_phrasing_defers_action_verb_heuristic() -> None:
     # Benign questions that merely contain an action verb / correction word
     # must read as questions so the deterministic execute heuristic does not
