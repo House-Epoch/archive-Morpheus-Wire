@@ -18,6 +18,7 @@ layer.
 
 from __future__ import annotations
 
+import functools
 import logging
 import re
 from pathlib import Path
@@ -82,4 +83,18 @@ def load_system_prompt(rel_path: str, *, fallback: Optional[str] = None) -> str:
     return _INCLUDE_RE.sub(_include, text)
 
 
-__all__ = ["load_system_prompt"]
+@functools.lru_cache(maxsize=1)
+def creative_freedom_charter_text() -> str:
+    """Return the shared Creative Freedom Charter, cached after first read.
+
+    Injected at build time into the four narrative-shaping agents
+    (prose_writer, scene_stager, frame_contract_writer, Phase 1 manifest)
+    so each LLM call sees the full per-tier behavioral mandate.
+    """
+    return load_system_prompt(
+        "shared/creative_freedom_charter.md",
+        fallback="(creative freedom charter missing)",
+    )
+
+
+__all__ = ["load_system_prompt", "creative_freedom_charter_text"]
