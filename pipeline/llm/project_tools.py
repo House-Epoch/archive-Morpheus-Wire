@@ -2931,7 +2931,9 @@ def make_project_tool_executor(
                     candidates.append({"id": beat_id, "type": "scene", "name": beat_id, "score": 1.0})
                 elif scene_num:
                     num = int(scene_num.group(1))
-                    if f"scene_{num:02d}" == bid_l or bid_l.endswith(scene_num.group(1)):
+                    # Match scene_02 exactly, or an id ending in the number as a
+                    # whole segment (b2) — but not scene_12/scene_22 for "scene 2".
+                    if f"scene_{num:02d}" == bid_l or re.search(rf"(?<!\d){num}$", bid_l):
                         candidates.append({"id": beat_id, "type": "scene", "name": beat_id, "score": 0.8})
 
         # 3. Entity name->id for cast/location/prop.

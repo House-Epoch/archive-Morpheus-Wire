@@ -377,6 +377,8 @@ async def run_add_frame(
         tool="add_frame",
         target_ids=[new_frame_id],
         result={
+            "frame_id": new_frame_id,
+            "output_rel_path": output_rel_resolved,
             "inserted_in_manifest": inserted,
             "inserted_in_graph": inserted_in_graph,
             "rolled_back": rolled_back,

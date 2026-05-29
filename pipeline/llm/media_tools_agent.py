@@ -536,6 +536,18 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
         before_frame_id: str | None = None, size: str = "landscape_16_9",
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
+        # add_frame self-logs to the ledger (run_add_frame), so honor idempotency
+        # here rather than via _ledgered: a repeated key replays the prior result
+        # instead of generating and splicing a second frame.
+        key = str(idempotency_key or "").strip() or None
+        if key:
+            prior = find_entry_by_key(project_dir, key)
+            if prior is not None:
+                replay = dict(prior.get("result") or {})
+                replay["idempotent_replay"] = True
+                replay["idempotency_key"] = key
+                return replay
+
         async def go() -> dict[str, Any]:
             env_url = os.environ.get("SW_SERVER_URL")
             sidecar_url = env_url.rstrip("/") if env_url else await resolve_sidecar_url(project_id, project_dir)

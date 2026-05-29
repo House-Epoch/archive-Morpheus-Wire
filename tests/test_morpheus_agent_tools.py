@@ -287,6 +287,29 @@ def test_media_tool_idempotency_replay_and_ledger_recording(tmp_path: Path, monk
     assert "revert_frame" in [entry["tool"] for entry in ledger["entries"]]
 
 
+def test_add_frame_idempotency_replays_prior_result(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    from pipeline.agent.operations.edit_ledger import append_ledger_entry
+    # A prior add_frame ledger entry with this key must make a retry replay it
+    # (no second frame generated) rather than re-run.
+    append_ledger_entry(
+        tmp_path, tool="add_frame", target_ids=["f_050"],
+        result={"frame_id": "f_050", "inserted_in_manifest": True},
+        idempotency_key="addkey-1",
+    )
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+    out = json.loads(executor("add_frame", json.dumps({
+        "prompt": "a new beat", "idempotency_key": "addkey-1",
+    })))
+    assert out.get("idempotent_replay") is True
+    assert out.get("frame_id") == "f_050"
+
+
 def test_read_edit_ledger_tool_returns_entries(tmp_path: Path, monkeypatch) -> None:
     _disable_remote_persistence(monkeypatch)
     _seed_graph(tmp_path)
