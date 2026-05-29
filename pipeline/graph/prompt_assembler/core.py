@@ -2227,6 +2227,21 @@ def _frame_dialogue_turns(frame: FrameNode) -> list:
     return list(getattr(frame, "dialogue", []) or [])
 
 
+def _frame_transition_hint(frame: FrameNode) -> str:
+    """Advisory inter-frame transition hint from FrameSensitivityHints, surfaced
+    to the Phase 6 REP refiner so the clip's motion respects authored continuity
+    nudges (audit A3). Not authoritative — per-cast blocking on cast_visible[*]
+    remains the only hard control surface."""
+    hints = getattr(frame, "sensitivity_hints", None)
+    if hints is None:
+        return ""
+    parts = [
+        str(getattr(hints, "delta_summary", "") or "").strip(),
+        str(getattr(hints, "suggest_to_next_frame", "") or "").strip(),
+    ]
+    return " | ".join(p for p in parts if p)
+
+
 def _frame_dialogue_present(frame: FrameNode) -> bool:
     return bool(
         _frame_dialogue_turns(frame)
@@ -3232,6 +3247,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "transition_action": frame_scalar("transition_action"),
         "anchor_role": frame_scalar("anchor_role"),
         "emotional_arc": frame_scalar("emotional_arc"),
+        "transition_hint": _frame_transition_hint(frame),
         "cast_bible_snapshot": cast_bible_snapshot,
         "position_block_tokens": _position_block_lines(graph, frame_id),
         "shot_type": frame_scalar("shot_description"),

@@ -295,6 +295,7 @@ def _rep_video_context_text(video_prompt: dict[str, Any], manifest_context: str)
         f"anchor_role: {video_prompt.get('anchor_role', '')}",
         f"frame_state (this frame's held pose — the clip STARTS here): {video_prompt.get('frame_state', '')}",
         f"transition_action (the motion the clip carries out of this pose): {video_prompt.get('transition_action', '')}",
+        f"transition_hint (advisory continuity nudge): {video_prompt.get('transition_hint', '')}",
         f"shot_type: {video_prompt.get('shot_type', '')}",
         f"camera_motion: {video_prompt.get('camera_motion', '')}",
         f"dialogue: {video_prompt.get('dialogue') or video_prompt.get('dialogue_line') or ''}",

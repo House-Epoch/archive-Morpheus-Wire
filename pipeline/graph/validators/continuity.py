@@ -1129,6 +1129,24 @@ def _check_reciprocity(graph: NarrativeGraph) -> list[dict]:
 
 # ─── Public API ───────────────────────────────────────────────────────────────
 
+def validate_reciprocity(graph: NarrativeGraph, *, gate: bool = False) -> list[dict]:
+    """Public entry for the Reciprocal Keyframe Model checks.
+
+    Advisory (WARN) by default — the warn-early half. With ``gate=True`` the
+    structural failures (missing transition on a non-terminal frame, invalid
+    anchor_role) are escalated to ERROR for the Phase 6 gate-at-video half.
+    """
+    issues = _check_reciprocity(graph)
+    if gate:
+        for issue in issues:
+            if issue.get("check_name") in (
+                "RECIPROCITY_MISSING_TRANSITION",
+                "RECIPROCITY_INVALID_ANCHOR_ROLE",
+            ):
+                issue["severity"] = "ERROR"
+    return issues
+
+
 def validate_continuity(
     graph: NarrativeGraph,
     fix: bool = False,
