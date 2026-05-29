@@ -52,7 +52,7 @@ from core.morpheuswire_contracts import (
     creative_freedom_temperature,
 )
 from pipeline.llm.xai_client import SyncXAIClient
-from pipeline.manifest_language import MANIFEST_SKELETON_SCHEMA
+from pipeline.manifest_language import MANIFEST_FRAME_BATCH_SCHEMA, MANIFEST_SKELETON_SCHEMA
 
 # A deliberately spare premise. ``strict`` should stay minimal and faithful;
 # ``unbounded`` has room to invent an entire world from the seed. (Egypt seed
@@ -277,6 +277,216 @@ def render_nano_banana(prompt: str, out_path: Path) -> dict[str, Any]:
         return {"ok": False, "error": f"{type(exc).__name__}: {str(exc)[:200]}"}
 
 
+# ── Frame-batch stress test ────────────────────────────────────────────────
+# Larger structured output than the skeleton: a full sequence of per-frame
+# contracts (MANIFEST_FRAME_BATCH_SCHEMA — the real Phase 1 frame-layer schema).
+# More frames = longer JSON = the truncation failure mode warmth could trigger.
+
+SCENE_FOR_FRAMES = (
+    "Scene: Mara descends a rope into the sealed Egyptian burial chamber, sweeps "
+    "her lamp across the carved walls, finds the lone sarcophagus at the center, "
+    "reads the warning carved above the door, and reaches out to touch the lid."
+)
+
+FRAME_BATCH_SYSTEM_PROMPT = (
+    "You are the Phase 1 frame-layer agent for Morpheus Wire. Convert the scene "
+    "into a JSON frame batch conforming to the schema. Each frame is one shot in a "
+    "visual sequence; populate the descriptive fields (location, cast_visible, "
+    "props, background_visual_description, sfx_description, "
+    "atmospheric_sound_description, shot_description, and dialogue when the tier "
+    "permits) with concrete, production-usable detail appropriate to the tier."
+)
+
+
+def build_frame_prompt(contract_tier: str, n_frames: int, run_index: int) -> str:
+    contract = creative_freedom_contract(contract_tier)
+    return (
+        f"## Creative Freedom Tier: {contract_tier}\n"
+        f"Permission: {contract['permission']}\n"
+        f"Dialogue policy: {contract['dialogue_policy']}\n\n"
+        f"## Scene\n{SCENE_FOR_FRAMES}\n\n"
+        f"## Task\nBreak this scene into EXACTLY {n_frames} sequential frames that "
+        f"read as a continuous visual shot sequence. Emit every schema field per "
+        f"frame; only include dialogue if the tier permits it.\n"
+        f"Return the frame batch JSON only.\n"
+        f"(independent draft #{run_index})\n"
+    )
+
+
+def _frame_filled(frame: Any, key: str) -> bool:
+    return bool(isinstance(frame, dict) and str(frame.get(key) or "").strip())
+
+
+def run_frame_batch(
+    label: str,
+    temperature: float,
+    contract_tier: str,
+    runs: int,
+    max_tokens: int,
+    n_frames: int,
+) -> dict[str, Any]:
+    client = SyncXAIClient()
+    results: list[dict[str, Any]] = []
+    ts = int(time.time())
+
+    for i in range(runs):
+        record: dict[str, Any] = {"run": i, "ok": False}
+        start = time.perf_counter()
+        try:
+            data = client.generate_json(
+                schema=MANIFEST_FRAME_BATCH_SCHEMA,
+                prompt=build_frame_prompt(contract_tier, n_frames, i),
+                system_prompt=FRAME_BATCH_SYSTEM_PROMPT,
+                model="grok-latest",
+                temperature=temperature,
+                max_tokens=max_tokens,
+                schema_name="manifest_frame_batch",
+                cache_key=f"frame_batch_probe:{label}:{i}:{ts}",
+            )
+            elapsed = time.perf_counter() - start
+            frames = data.get("frames") if isinstance(data, dict) else None
+            if not isinstance(frames, list):
+                raise TypeError("response missing 'frames' array")
+            schema_valid = True
+            schema_error = ""
+            try:
+                jsonschema.validate(instance=data, schema=MANIFEST_FRAME_BATCH_SCHEMA)
+            except jsonschema.ValidationError as exc:  # pragma: no cover - live
+                schema_valid = False
+                schema_error = str(exc.message)[:160]
+            n_produced = len(frames)
+            # A frame is "complete" when it carries the visual spine the renderer needs.
+            complete = sum(
+                1 for f in frames
+                if _frame_filled(f, "background_visual_description")
+                and _frame_filled(f, "shot_description")
+            )
+            n_dialogue = sum(
+                len(f.get("dialogue") or [])
+                for f in frames
+                if isinstance(f, dict) and isinstance(f.get("dialogue"), list)
+            )
+            record.update(
+                ok=True,
+                latency_s=round(elapsed, 2),
+                schema_valid=schema_valid,
+                schema_error=schema_error,
+                n_frames=n_produced,
+                target_met=n_produced >= n_frames,
+                frames_complete=complete,
+                n_dialogue=n_dialogue,
+                output_chars=len(json.dumps(data, ensure_ascii=False)),
+            )
+        except Exception as exc:  # noqa: BLE001
+            record.update(
+                ok=False,
+                latency_s=round(time.perf_counter() - start, 2),
+                error_type=type(exc).__name__,
+                error=str(exc)[:200],
+                likely_truncation="json" in type(exc).__name__.lower()
+                or "expecting" in str(exc).lower(),
+            )
+        results.append(record)
+        status = "ok" if record["ok"] else f"FAIL({record.get('error_type')})"
+        print(
+            f"  [{label:<11} T={temperature:<4}] run {i + 1}/{runs}: {status} "
+            f"frames={record.get('n_frames', '-')}/{n_frames} "
+            f"complete={record.get('frames_complete', '-')} "
+            f"dlg={record.get('n_dialogue', '-')} chars={record.get('output_chars', '-')} "
+            f"{record.get('latency_s', '-')}s"
+        )
+
+    ok = [r for r in results if r["ok"]]
+    return {
+        "tier": label,
+        "contract_tier": contract_tier,
+        "temperature": temperature,
+        "runs": runs,
+        "requested_frames": n_frames,
+        "parse_ok": len(ok),
+        "target_met": sum(1 for r in ok if r.get("target_met")),
+        "schema_valid": sum(1 for r in ok if r.get("schema_valid")),
+        "avg_frames": round(mean([r["n_frames"] for r in ok]), 1) if ok else 0,
+        "avg_complete": round(mean([r["frames_complete"] for r in ok]), 1) if ok else 0,
+        "avg_dialogue": round(mean([r["n_dialogue"] for r in ok]), 1) if ok else 0,
+        "avg_chars": round(mean([r["output_chars"] for r in ok])) if ok else 0,
+        "max_chars": max([r["output_chars"] for r in ok]) if ok else 0,
+        "avg_latency_s": round(mean([r["latency_s"] for r in ok]), 2) if ok else 0,
+        "failures": [
+            {k: r.get(k) for k in ("run", "error_type", "error", "likely_truncation")}
+            for r in results
+            if not r["ok"]
+        ],
+        "_runs": results,
+    }
+
+
+def _run_frame_mode(args: argparse.Namespace, out_dir: Path, stamp: str) -> int:
+    n = args.frames
+    summaries: list[dict[str, Any]] = []
+    if args.temps:
+        print(
+            f"Frame-batch stress — {n} frames, {args.runs} runs/temp, "
+            f"max_tokens={args.max_tokens}, pressure={args.pressure_tier}\nTemps: {args.temps}\n"
+        )
+        for temp in args.temps:
+            print(f"[temp {temp}] frames={n} contract={args.pressure_tier}")
+            summaries.append(
+                run_frame_batch(f"t{temp}", temp, args.pressure_tier, args.runs, args.max_tokens, n)
+            )
+            print()
+    else:
+        print(f"Frame-batch stress — {n} frames, {args.runs} runs/tier, max_tokens={args.max_tokens}")
+        print(f"Tiers: {args.tiers}\n")
+        for tier in args.tiers:
+            print(f"[{tier}] frames={n} temperature={creative_freedom_temperature(tier)}")
+            summaries.append(
+                run_frame_batch(
+                    tier, creative_freedom_temperature(tier), tier, args.runs, args.max_tokens, n
+                )
+            )
+            print()
+
+    print("=" * 100)
+    print(
+        f"{'tier':<10}{'temp':<7}{'parse':<8}{'>=' + str(n):<8}{'schema*':<9}"
+        f"{'frames':<8}{'complete':<10}{'dlg':<7}{'chars':<8}{'lat':<6}"
+    )
+    print("-" * 100)
+    for s in summaries:
+        print(
+            f"{s['tier']:<10}{s['temperature']:<7}"
+            f"{str(s['parse_ok'])+'/'+str(s['runs']):<8}"
+            f"{str(s['target_met'])+'/'+str(s['runs']):<8}"
+            f"{str(s['schema_valid'])+'/'+str(s['runs']):<9}"
+            f"{s['avg_frames']:<8}{s['avg_complete']:<10}{s['avg_dialogue']:<7}"
+            f"{s['avg_chars']:<8}{s['avg_latency_s']:<6}"
+        )
+    print("=" * 100)
+    print(
+        f"parse = valid JSON (no truncation)   >={n} = produced at least {n} frames   "
+        f"complete = frames with background+shot filled\n"
+        "schema* = strict jsonschema incl. nested minItems (NOT pipeline-enforced; informational)"
+    )
+
+    for s in summaries:
+        s.pop("_runs", None)
+    report = {
+        "generated_at": stamp,
+        "mode": "frame_batch",
+        "requested_frames": n,
+        "runs": args.runs,
+        "max_tokens": args.max_tokens,
+        "model": "grok-latest",
+        "schema": "manifest_frame_batch",
+        "summaries": summaries,
+    }
+    report_path = out_dir / f"{stamp}_frames{n}_report.json"
+    report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(f"\nReport: {report_path}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--runs", type=int, default=3, help="generations per tier/temperature")
@@ -295,12 +505,21 @@ def main() -> int:
         default="unbounded",
         help="contract injected during a --temps sweep (max creative pressure stresses the schema hardest)",
     )
+    ap.add_argument(
+        "--frames",
+        type=int,
+        default=None,
+        help="frame-batch stress test: request this many frames/run (MANIFEST_FRAME_BATCH_SCHEMA)",
+    )
     ap.add_argument("--out", default="scripts/_warmth_validation")
     args = ap.parse_args()
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+    if args.frames:
+        return _run_frame_mode(args, out_dir, stamp)
 
     ceiling_mode = bool(args.temps)
     summaries: list[dict[str, Any]] = []
