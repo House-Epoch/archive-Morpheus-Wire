@@ -88,7 +88,15 @@ async def public_featured_demo_file(
         is_project_clip_video = suffix in VIDEO_SUFFIXES and rel.startswith(DEMO_CLIP_VIDEO_PREFIXES)
         if not ((is_demo_video and is_silent_video) or is_project_clip_video):
             raise HTTPException(status_code=403, detail="demo_file_type_not_allowed")
-    return FileResponse(target)
+    # Demo assets are immutable for a given (project, file) — the URL changes
+    # when the admin swaps the featured project. Without this header every
+    # frame/clip was re-downloaded through the gateway on each navigation and
+    # scroll (the manifest + cover routes already cache; this one didn't),
+    # which is the main reason the public landing media reloaded so slowly.
+    return FileResponse(
+        target,
+        headers={"Cache-Control": "public, max-age=3600, stale-while-revalidate=86400"},
+    )
 
 
 async def public_featured_demo_cover_override(filename: str) -> Response:

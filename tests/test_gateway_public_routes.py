@@ -395,8 +395,14 @@ def test_public_featured_demo_file_only_serves_selected_project_media(tmp_path: 
         user_project_dir=lambda _owner_id, _project_id: project_dir,
     )
 
-    assert client.get("/api/demo/featured/file/frames/f_001.png").status_code == 200
-    assert client.get("/api/demo/featured/file/video/clips/f_001.mp4").status_code == 200
+    image_response = client.get("/api/demo/featured/file/frames/f_001.png")
+    assert image_response.status_code == 200
+    # Served media must be cacheable so the public landing doesn't re-download
+    # every frame/clip through the gateway on each navigation and scroll.
+    assert "max-age" in image_response.headers.get("cache-control", "")
+    video_response = client.get("/api/demo/featured/file/video/clips/f_001.mp4")
+    assert video_response.status_code == 200
+    assert "max-age" in video_response.headers.get("cache-control", "")
     assert client.get("/api/demo/featured/file/source_files/pitch.md").status_code == 403
 
 

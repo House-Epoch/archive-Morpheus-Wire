@@ -727,7 +727,7 @@ function FeaturedDemoProjectShowcase({ mode = 'tabs', manifestOverride }: Featur
               {entityRows.map((entity) => (
                 <article className="featured-demo-entity" key={entity.id}>
                   <div className="featured-demo-entity-thumb">
-                    {entityThumbnailUrl(entity) ? <img src={entityThumbnailUrl(entity) || ''} alt={entity.name} /> : <Film size={18} />}
+                    {entityThumbnailUrl(entity) ? <img src={entityThumbnailUrl(entity) || ''} alt={entity.name} loading="lazy" decoding="async" /> : <Film size={18} />}
                   </div>
                   <div>
                     <span>{isReferenceImage(entity) ? 'Reference' : 'Frame sample'}</span>
@@ -769,7 +769,7 @@ function FeaturedDemoProjectShowcase({ mode = 'tabs', manifestOverride }: Featur
               onClick={() => setActiveFrameId(frame.id)}
               title={frame.label}
             >
-              {frameThumbnailUrl(frame) ? <img src={frameThumbnailUrl(frame) || ''} alt="" aria-hidden="true" /> : null}
+              {frameThumbnailUrl(frame) ? <img src={frameThumbnailUrl(frame) || ''} alt="" aria-hidden="true" loading="lazy" decoding="async" /> : null}
               <span>{String(frame.sequence).padStart(2, '0')}</span>
             </button>
           );
@@ -794,7 +794,7 @@ function FeaturedDemoProjectShowcase({ mode = 'tabs', manifestOverride }: Featur
               onClick={() => setActiveFrameId(frame.id)}
             >
               <span>{String(frame.sequence).padStart(2, '0')}</span>
-              {frameThumbnailUrl(frame) ? <img src={frameThumbnailUrl(frame) || ''} alt="" aria-hidden="true" /> : <Film size={18} />}
+              {frameThumbnailUrl(frame) ? <img src={frameThumbnailUrl(frame) || ''} alt="" aria-hidden="true" loading="lazy" decoding="async" /> : <Film size={18} />}
               <strong>{formatDuration(frame.duration)}</strong>
             </button>
           );
@@ -816,7 +816,7 @@ function FeaturedDemoProjectShowcase({ mode = 'tabs', manifestOverride }: Featur
                   <div className="featured-demo-reference-strip">
                     {block.items.slice(0, 4).map((item) => (
                       <div className="featured-demo-reference-thumb" key={`${block.id}-${item.id}`}>
-                        {entityThumbnailUrl(item) ? <img src={entityThumbnailUrl(item) || ''} alt={item.name} /> : <Film size={16} />}
+                        {entityThumbnailUrl(item) ? <img src={entityThumbnailUrl(item) || ''} alt={item.name} loading="lazy" decoding="async" /> : <Film size={16} />}
                         <span>{item.name}</span>
                       </div>
                     ))}
@@ -845,7 +845,7 @@ function FeaturedDemoProjectShowcase({ mode = 'tabs', manifestOverride }: Featur
                 key={`drag-${item.id}`}
                 style={{ animationDelay: `${index * 1.15}s` }}
               >
-                {entityThumbnailUrl(item.item) ? <img src={entityThumbnailUrl(item.item) || ''} alt="" aria-hidden="true" /> : null}
+                {entityThumbnailUrl(item.item) ? <img src={entityThumbnailUrl(item.item) || ''} alt="" aria-hidden="true" loading="lazy" decoding="async" /> : null}
                 <span>{item.item?.name || item.fallback}</span>
               </div>
             ))}
@@ -1517,7 +1517,7 @@ function DemoTimelineStrip({
     }
     const thumbUrl = frameThumbnailUrl(frame);
     return thumbUrl ? (
-      <img src={thumbUrl} alt={frame.label} />
+      <img src={thumbUrl} alt={frame.label} loading="lazy" decoding="async" />
     ) : (
       <div className="timeline-media-window-placeholder">
         <Image size={18} />
@@ -1576,7 +1576,7 @@ function DemoTimelineStrip({
             <div className="timeline-video-segment-stills" aria-hidden="true">
               {frames.slice(0, 4).map((frame) => (
                 <span className="timeline-video-segment-still" key={`tour-still-${frame.id}`}>
-                  {frameThumbnailUrl(frame) ? <img src={frameThumbnailUrl(frame) || ''} alt="" /> : null}
+                  {frameThumbnailUrl(frame) ? <img src={frameThumbnailUrl(frame) || ''} alt="" loading="lazy" decoding="async" /> : null}
                 </span>
               ))}
             </div>
