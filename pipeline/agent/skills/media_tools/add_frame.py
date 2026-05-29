@@ -258,6 +258,27 @@ def _splice_into_graph(
     )
 
     graph.frames[new_frame_id] = new_node
+
+    # The manifest is re-materialized from graph.frame_order, so a new frame
+    # must be inserted into frame_order (and its beat's frame_ids) or it would
+    # be dropped from the refreshed manifest and invisible to ordered reads.
+    order = getattr(graph, "frame_order", None)
+    if isinstance(order, list) and new_frame_id not in order:
+        if after_frame_id and after_frame_id in order:
+            order.insert(order.index(after_frame_id) + 1, new_frame_id)
+        elif before_frame_id and before_frame_id in order:
+            order.insert(order.index(before_frame_id), new_frame_id)
+        else:
+            order.append(new_frame_id)
+    target_beat_id = getattr(new_node, "beat_id", "") or (inherit.beat_id if inherit else "")
+    beat = (getattr(graph, "beats", None) or {}).get(target_beat_id) if target_beat_id else None
+    beat_frame_ids = getattr(beat, "frame_ids", None) if beat is not None else None
+    if isinstance(beat_frame_ids, list) and new_frame_id not in beat_frame_ids:
+        if after_frame_id and after_frame_id in beat_frame_ids:
+            beat_frame_ids.insert(beat_frame_ids.index(after_frame_id) + 1, new_frame_id)
+        else:
+            beat_frame_ids.append(new_frame_id)
+
     save_graph_projection(graph, project_dir, store=store)
     return True
 
@@ -383,6 +404,8 @@ async def run_add_frame(
             "inserted_in_graph": inserted_in_graph,
             "rolled_back": rolled_back,
             "sequence_index": sequence_index,
+            "prediction_id": result.get("prediction_id"),
+            "model": result.get("model"),
             "error": error,
         },
         idempotency_key=inp.idempotency_key,

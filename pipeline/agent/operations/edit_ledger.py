@@ -47,11 +47,19 @@ def append_ledger_entry(
         "commit_id": commit_id,
         "result": result if isinstance(result, dict) else {},
     }
+    # Serialize defensively: a non-JSON-serializable value in result must not
+    # raise and break the edit this is recording (default=str handles most;
+    # a hard failure drops the result rather than propagating).
+    try:
+        line = json.dumps(entry, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        safe = {**entry, "result": {"_note": "result omitted: not JSON-serializable"}}
+        line = json.dumps(safe, ensure_ascii=False, default=str)
     path = ledger_path(project_dir)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            handle.write(line + "\n")
     except OSError:
         # The ledger is an audit aid, not a correctness gate — a write failure
         # must not break the edit it is recording.

@@ -1736,7 +1736,10 @@ def make_project_tool_executor(
                 fr = frames.get(fid)
                 if fr is None:
                     continue
-                vp = str(getattr(fr, "video_path", None) or "").strip()
+                # Consider both an explicit node video_path and the default
+                # per-frame clip path, so projects that render to the default
+                # location (with video_path unset) still count as having clips.
+                vp = str(getattr(fr, "video_path", None) or frame_video_path(fid) or "").strip()
                 if vp:
                     va = _resolve_optional_project_path(vp)
                     if va and va.exists():
