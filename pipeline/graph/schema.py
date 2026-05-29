@@ -727,6 +727,17 @@ class FrameNode(BaseModel):
             self.scene_id = self.parent_beat_id
         return self
 
+    @model_validator(mode="after")
+    def _sync_reciprocal_action(self) -> "FrameNode":
+        # action_summary is the back-compat alias of transition_action (the
+        # clip's motion). Keep them in sync so older readers/writers that only
+        # know action_summary keep working after the reciprocal split.
+        if self.transition_action and not self.action_summary:
+            self.action_summary = self.transition_action
+        elif self.action_summary and not self.transition_action:
+            self.transition_action = self.action_summary
+        return self
+
     @property
     def beat_id(self) -> str:
         return self.parent_beat_id or self.scene_id
@@ -782,10 +793,21 @@ class FrameNode(BaseModel):
     is_dialogue: bool = False
     dialogue_ids: list[str] = Field(default_factory=list)
 
-    # DEPRECATED — Narrative flow (excluded from operational schema)
-    emotional_arc: Optional[EmotionalArc] = Field(default=None, exclude=True)
+    # Narrative flow. emotional_arc is surfaced (operational): it drives the
+    # rise/resolve cadence and per-frame emotional shaping. tension_delta stays
+    # deprecated/excluded.
+    emotional_arc: Optional[EmotionalArc] = None
     tension_delta: Optional[float] = Field(default=None, exclude=True)
     visual_flow_element: Optional[str] = None
+
+    # Reciprocal Keyframe Model — the frame is a held pose (state); the video
+    # clip is the reciprocal motion that discharges a `rise` or settles a
+    # `resolve` and lands on the next frame's pose. `action_summary` is kept as
+    # a back-compat alias of `transition_action` (synced below).
+    frame_state: str = ""              # the held pose the still depicts (no motion verbs)
+    transition_action: str = ""        # the motion the clip carries to the next pose
+    anchor_role: str = ""              # "rise" | "resolve"
+    rationale: str = ""                # agent's reasoning for the reciprocal/physics choices
 
     # Video direction — Morpheus sets these for downstream video generation.
     # Several legacy timing/duration fields below are DEPRECATED.

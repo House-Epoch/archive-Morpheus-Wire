@@ -64,6 +64,10 @@ enforces controlled-vocab enums.
   "suggested_duration": <int 1-10>,
   "visual_flow_element": "establishment|motion|dialogue|reaction|action|weight",
   "emotional_arc": "rising|falling|static|peak|release",
+  "frame_state": "<the held pose the still depicts — posture/weight/gaze; no motion verbs>",
+  "transition_action": "<the single motion the clip carries out of this pose toward the next frame>",
+  "anchor_role": "rise|resolve",
+  "rationale": "<why this role; why the transition is physically reachable from this pose and lands on the next frame's pose; cite one physics axis>",
 
   "composition": {
     "shot": "wide|medium|medium_two_shot|close_up",
@@ -214,20 +218,25 @@ Author every frame as a **held anchor state** with a role:
 A *rise* frame's clip is the discharge; a *resolve* frame's clip is the
 aftermath. Choose the role deliberately and let it shape the pose.
 
-Hold the line between the two halves with the fields you already emit:
+Hold the line between the two halves with these explicit fields, and keep
+the supporting fields consistent with them:
 
-- **the held state (the still)** lives in `composition` and each
-  `cast_bundles[].fields` pose — `posture`, `screen_position`,
-  `facing_direction`, `eye_direction`, and `action` written as a *held*
-  gesture, not a motion. The still is frozen: it shows the pose, never
-  the verb mid-flight.
-- **the transition (the clip)** is `action_summary` plus
-  `directing.movement_path` — the single motion the clip carries out of
-  this pose. It must (1) start from this frame's pose, (2) land on the
-  next frame's pose, and (3) carry only motion.
-- **the role (rise|resolve)** is reflected in the pose you choose and in
-  `emotional_arc`: a rise loads toward `rising`/`peak`; a resolve settles
-  toward `release`/`falling`.
+- **`frame_state`** — the held pose the still depicts, in words: posture,
+  weight, gaze, what the hands hold. No motion verbs. It must agree with
+  `composition` and each `cast_bundles[].fields` pose
+  (`posture`/`screen_position`/`facing_direction`/`eye_direction`).
+- **`transition_action`** — the single motion the clip carries out of
+  this pose. It must (1) start from `frame_state`, (2) land on the next
+  frame's `frame_state`, and (3) carry only motion. `action_summary` and
+  `directing.movement_path` echo it.
+- **`anchor_role`** — `rise` (a loaded pose the clip discharges) or
+  `resolve` (a settled pose whose clip is the coda). Align `emotional_arc`:
+  a rise loads toward `rising`/`peak`; a resolve settles toward
+  `release`/`falling`.
+- **`rationale`** — your rationalization step: state why this role, and
+  why the transition is physically reachable from this pose and lands on
+  the next frame's pose. Cite one physics axis (gravity/support, fatigue).
+  Be specific, not boilerplate.
 
 Discipline:
 
