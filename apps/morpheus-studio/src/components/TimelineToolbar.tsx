@@ -171,6 +171,9 @@ export function TimelineToolbar() {
           key={mode}
           type="button"
           data-testid={`timeline-toolbar-tool-${mode}`}
+          // Anchors for the timeline tour's dedicated Select-tool and
+          // Gap-tool steps (each walks through that tool's context menu).
+          data-tour={`timeline-tool-${mode}`}
           onClick={() => setTimelineToolMode(mode)}
           className={`timeline-media-pill timeline-tool-mode-pill timeline-tool-mode-pill-icon ${
             timelineToolMode === mode ? 'active' : ''
