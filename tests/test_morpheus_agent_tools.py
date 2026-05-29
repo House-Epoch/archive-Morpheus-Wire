@@ -94,6 +94,35 @@ def test_find_frames_with_cast_resolves_ordered_presence(tmp_path: Path, monkeyp
     assert empty["frame_ids"] == []
 
 
+def test_search_frames_locates_action_by_keyword(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    # Unfocused natural-language question; stopwords are dropped to terms.
+    pager = json.loads(executor("search_frames", json.dumps({"query": "where does the pager warning happen"})))
+    assert set(pager["terms"]) == {"pager", "warning"}
+    # f_002 mentions both pager and warning (score 2) so it ranks first; f_001
+    # only mentions "warning" (score 1) and trails it.
+    assert pager["frame_ids"][0] == "f_002"
+    assert pager["frames"][0]["score"] == 2
+    assert "pager" in pager["frames"][0]["matched_terms"]
+    assert pager["frames"][0]["matched_fields"]
+
+    # A term unique to the opening frame resolves to it alone.
+    rooftop = json.loads(executor("search_frames", json.dumps({"query": "rooftop"})))
+    assert rooftop["frame_ids"] == ["f_001"]
+
+    # No textual match returns a well-formed empty payload.
+    miss = json.loads(executor("search_frames", json.dumps({"query": "spaceship"})))
+    assert miss["frame_count"] == 0
+    assert miss["frame_ids"] == []
+
+
 def test_morpheus_agent_uses_grok_latest_for_both_modes() -> None:
     assert DEFAULT_MORPHEUS_AGENT_MODEL == "grok-latest"
     if not (os.getenv("MORPHEUSWIRE_MORPHEUS_AGENT_MODEL") or os.getenv("MORPHEUSWIRE_AGENT_MODEL")):

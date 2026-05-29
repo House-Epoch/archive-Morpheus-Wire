@@ -76,3 +76,36 @@ def test_live_agent_resolves_cast_presence(tmp_path: Path, monkeypatch) -> None:
     lowered = result.text.lower()
     # A correct presence answer surfaces Nova's two frames.
     assert ("f_001" in lowered and "f_002" in lowered) or "two" in lowered, result.text
+
+
+def test_live_agent_locates_action_for_unfocused_question(tmp_path: Path, monkeypatch) -> None:
+    import persistence.runtime as persistence_runtime
+    import web.workspace_graph as workspace_graph
+
+    monkeypatch.setattr(persistence_runtime, "schedule_graph_snapshot_sync", lambda *a, **k: None)
+    monkeypatch.setattr(workspace_graph, "schedule_graph_persistence", lambda *a, **k: None)
+    monkeypatch.setattr(workspace_graph, "sync_graph_snapshot_to_local", lambda *a, **k: None)
+
+    _seed_graph(tmp_path)
+
+    agent = MorpheusAgent(
+        api_key=os.environ["XAI_API_KEY"],
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    # Nothing focused: the agent must locate the action via search_frames. The
+    # pager warning is referenced across f_001/f_002, with f_002 the direct hit.
+    result = agent.run(
+        "Which frames involve the pager warning?",
+        system_prompt="Mode: read-only inspection. Answer using the project graph tools.",
+        mode="suggest",
+        cache_key=f"{tmp_path.name}-live-search",
+        max_tool_turns=8,
+        conversation_history=[],
+    )
+
+    print("\nLIVE MORPHEUS RESPONSE (search):\n", result.text)
+    assert result.intent != "error", result.text
+    assert "f_002" in result.text.lower(), result.text

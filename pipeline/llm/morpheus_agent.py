@@ -157,9 +157,14 @@ SCOPE — graph and manifest, per-project:
 - After editing legacy text, the canonical flow is: edit_skeleton_section / edit_scene_draft →
   reassemble_creative_output when scene drafts changed → mark_text_dirty.
 - Read-only graph inspection (get_graph_node, query_graph_database, query_graph_relations,
-  get_full_graph_snapshot, get_frame_context, find_frames_with_cast) is fully available — use it to answer
-  questions and to locate the exact entity_id and scene_number you need before calling an edit wrapper.
-  read_timeline_state and read_creative_brief give the media-side view of the same project.
+  get_full_graph_snapshot, get_frame_context, find_frames_with_cast, search_frames) is fully available — use
+  it to answer questions and to locate the exact entity_id and scene_number you need before calling an edit
+  wrapper. read_timeline_state and read_creative_brief give the media-side view of the same project.
+- For UNFOCUSED questions where the user names an action, event, line, or moment but no frame is selected
+  ("where does the betrayal happen?", "which frames show the chase?", "find the shot where she drops the
+  key"), use search_frames with the user's wording to turn it into a concrete, timeline-ordered frame set,
+  then drill in with get_frame_context. Use find_frames_with_cast instead when the scope is a character's
+  presence rather than an action. Do not dump the whole graph to hunt for a moment — search first.
 
 MASTER EDITING — stages 5 (frames) and 6 (video):
 - This is where you do your heaviest work: sweeping edits across many frames, changing how a character or
@@ -384,10 +389,11 @@ OPERATIONAL:
         execute_prompt += (
             "Execute this plan inside the project sandbox only. Available tool families:\n"
             "  - Read-only graph: get_graph_node, query_graph_database, query_graph_relations, "
-            "get_full_graph_snapshot, get_frame_context, find_frames_with_cast. Use these to locate exact "
-            "entity_ids and scene_numbers before editing. find_frames_with_cast(cast_id) returns every frame "
-            "a character appears in, ordered by timeline — feed its frame_ids straight into run_mass_edit / "
-            "edit_frame to sweep a character-appearance change across stages 5 and 6.\n"
+            "get_full_graph_snapshot, get_frame_context, find_frames_with_cast, search_frames. Use these to "
+            "locate exact entity_ids and scene_numbers before editing. find_frames_with_cast(cast_id) returns "
+            "every frame a character appears in, ordered by timeline; search_frames(query) finds the frames "
+            "where an action/event/line happens for unfocused requests — feed either tool's frame_ids straight "
+            "into run_mass_edit / edit_frame to sweep changes across stages 5 and 6.\n"
             "  - Canonical manifest edits: update_manifest_frame_blocks for //:Frames changes in "
             "creative_output/manifest.md. This is the primary write contact point because the graph is derived "
             "from the manifest. Use graph write tools only as legacy fallback when the manifest source is absent.\n"

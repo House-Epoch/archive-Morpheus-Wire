@@ -307,6 +307,34 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
         },
         {
             "type": "function",
+            "name": "search_frames",
+            "description": (
+                "Locate which frames an action, event, beat, or moment happens in by keyword-searching every "
+                "frame's text: action_summary, shot/background/lighting/emotion descriptions, dialogue, and the "
+                "parent scene's text. This is the way to answer unfocused 'where does X happen' / 'which frames "
+                "show Y' questions when nothing is selected — pass the user's wording, get back the matching "
+                "frames ranked by relevance and ordered by timeline, each with the matched terms, which fields "
+                "matched, and a snippet, then drill in with get_frame_context or act with the media tools. "
+                "Complements find_frames_with_cast (which scopes by character presence)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Words describing the action/event/moment, e.g. 'the pager warning' or 'rooftop chase'.",
+                    },
+                    "scene_id": {
+                        "type": "string",
+                        "description": "Optional beat/scene id to restrict the search to one scene.",
+                    },
+                    "max_results": {"type": "integer", "minimum": 1},
+                },
+                "required": ["query"],
+            },
+        },
+        {
+            "type": "function",
             "name": "find_frames_with_cast",
             "description": (
                 "Mechanically resolve every frame a cast member appears in, ordered by timeline position, "
@@ -2487,6 +2515,116 @@ def make_project_tool_executor(
             indent=2,
         )
 
+    # Common English filler that adds noise to a "where does X happen" query.
+    # Stripping it focuses the search on the words that actually describe the
+    # action (e.g. "where does the betrayal happen" -> ["betrayal"]).
+    _SEARCH_STOPWORDS = frozenset({
+        "the", "a", "an", "in", "on", "of", "and", "or", "to", "is", "are", "was",
+        "were", "be", "been", "does", "do", "did", "where", "which", "what", "who",
+        "when", "how", "why", "show", "shows", "showing", "happen", "happens",
+        "happening", "scene", "scenes", "frame", "frames", "story", "with", "at",
+        "by", "for", "this", "that", "it", "they", "she", "he", "we", "i", "as",
+        "into", "from", "about", "any", "all",
+    })
+    # Frame attributes worth searching, in snippet-preference order.
+    _FRAME_SEARCH_ATTRS = (
+        "action_summary", "narrative_beat", "source_text", "shot_description",
+        "background_visual_description", "emotion", "lighting",
+        "sfx_description", "atmospheric_sound_description",
+    )
+
+    def _search_frames(
+        query: str,
+        scene_id: str | None = None,
+        max_results: int | None = None,
+    ) -> str:
+        raw_query = str(query or "").strip()
+        if not raw_query:
+            raise ValueError("query is required")
+        tokens = [token for token in re.split(r"[^a-z0-9]+", raw_query.lower()) if token]
+        terms = [token for token in tokens if len(token) > 1 and token not in _SEARCH_STOPWORDS]
+        if not terms:
+            # Everything was filler/stopwords — fall back to the raw tokens so
+            # a one-word query like "fire" still searches.
+            terms = [token for token in tokens if token]
+        if not terms:
+            raise ValueError("query has no searchable terms")
+
+        graph = _load_graph_store()
+        frames = getattr(graph, "frames", None) or {}
+        beats = getattr(graph, "beats", None) or {}
+        scene_filter = str(scene_id or "").strip()
+
+        def _frame_field_texts(frame: Any) -> dict[str, str]:
+            texts: dict[str, str] = {}
+            for attr in _FRAME_SEARCH_ATTRS:
+                value = str(getattr(frame, attr, "") or "").strip()
+                if value:
+                    texts[attr] = value
+            dialogue = " ".join(
+                str(getattr(turn, "text", "") or "").strip()
+                for turn in (getattr(frame, "dialogue", None) or [])
+            ).strip()
+            if dialogue:
+                texts["dialogue"] = dialogue
+            beat = beats.get(str(getattr(frame, "beat_id", "") or ""))
+            if beat is not None:
+                beat_text = " ".join(
+                    str(getattr(beat, attr, "") or "").strip()
+                    for attr in ("title", "summary", "description", "narrative", "narrative_beat")
+                ).strip()
+                if beat_text:
+                    texts["scene"] = beat_text
+            return texts
+
+        matches: list[dict[str, Any]] = []
+        for frame_id, frame in frames.items():
+            beat_id = str(getattr(frame, "beat_id", "") or "")
+            if scene_filter and beat_id != scene_filter:
+                continue
+            field_texts = _frame_field_texts(frame)
+            matched_terms: set[str] = set()
+            matched_fields: list[str] = []
+            for field, text in field_texts.items():
+                lowered = text.lower()
+                hits = [term for term in terms if term in lowered]
+                if hits:
+                    matched_fields.append(field)
+                    matched_terms.update(hits)
+            if not matched_terms:
+                continue
+            snippet_field = matched_fields[0]
+            image_rel = _frame_image_rel(frame, frame_id)
+            image_path = _resolve_optional_project_path(image_rel)
+            matches.append(
+                {
+                    "frame_id": frame_id,
+                    "sequence_index": int(getattr(frame, "sequence_index", 0) or 0),
+                    "scene_id": beat_id,
+                    "score": len(matched_terms),
+                    "matched_terms": sorted(matched_terms),
+                    "matched_fields": matched_fields,
+                    "snippet": f"{snippet_field}: {_clip_tool_text(field_texts[snippet_field], 240)}",
+                    "image_path": image_rel,
+                    "image_exists": bool(image_path and image_path.exists()),
+                }
+            )
+        matches.sort(key=lambda entry: (-entry["score"], entry["sequence_index"], entry["frame_id"]))
+        if max_results:
+            matches = matches[: max(1, int(max_results))]
+        return json.dumps(
+            {
+                "query": raw_query,
+                "terms": terms,
+                "scene_id": scene_filter or None,
+                "frame_count": len(matches),
+                "frame_ids": [entry["frame_id"] for entry in matches],
+                "frames": matches,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
     def _grep_project_research(
         pattern: str,
         path: str = ".",
@@ -2921,6 +3059,11 @@ def make_project_tool_executor(
             kwargs["start_node"],
             edge_type=kwargs.get("edge_type"),
             direction=kwargs.get("direction", "out"),
+            max_results=kwargs.get("max_results"),
+        ),
+        "search_frames": lambda **kwargs: _search_frames(
+            kwargs["query"],
+            scene_id=kwargs.get("scene_id"),
             max_results=kwargs.get("max_results"),
         ),
         "find_frames_with_cast": lambda **kwargs: _find_frames_with_cast(
