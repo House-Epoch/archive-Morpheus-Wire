@@ -28,7 +28,6 @@ _REQUIRED_CONTRACT_KEYS: tuple[str, ...] = (
     "visual_flow_element",
     "emotional_arc",
     "shot_description",
-    "background_visual_description",
     "sfx_description",
     "atmospheric_sound_description",
     "dialogue.coverage",
@@ -41,7 +40,6 @@ _CONTRACT_KEY_DEFAULTS: dict[str, str] = {
     "visual_flow_element": "motion",
     "emotional_arc": "static",
     "shot_description": "medium static frame; beat continuation",
-    "background_visual_description": "scene location; near, mid, far depth",
     "sfx_description": "steady location room tone",
     "atmospheric_sound_description": "quiet diegetic ambience",
     "dialogue.coverage": "none",
@@ -221,7 +219,6 @@ def stub_frame_contract_for_legacy(
             f"{'ensemble' if n_cast > 1 else 'solo'} grouping; centered natural staging; "
             f"beat turn frame {local_frame}; mood {mood_csv}"
         ),
-        f"| background_visual_description: {location}; still atmosphere; near, mid, far depth",
         "| sfx_description: ambient steady location room tone",
         "| atmospheric_sound_description: diegetic ambience",
         f"| dialogue.coverage: {coverage}",

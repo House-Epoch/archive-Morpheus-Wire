@@ -14,6 +14,8 @@ CANONICAL_SCHEMA_CLASSES = {
     "SubLocationNode",
     "PropNode",
     "BeatNode",
+    "FrameQCIssue",
+    "FrameQCReport",
     "FrameNode",
     "CastPromptNode",
     "LocationPromptNode",

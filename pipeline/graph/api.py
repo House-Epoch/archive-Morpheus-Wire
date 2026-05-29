@@ -1401,8 +1401,6 @@ def _build_location_invariants(
         time_of_day = getattr(frame.time_of_day, "value", frame.time_of_day)
         invariants.append(f"time_of_day {time_of_day}")
 
-    if frame.background_visual_description:
-        invariants.append(frame.background_visual_description)
     if frame.lighting:
         invariants.append("lighting " + frame.lighting)
     if frame.atmospheric_sound_description:
@@ -1625,8 +1623,6 @@ def _build_background_lines(frame: FrameNode, ctx: dict) -> list[str]:
     if frame.time_of_day:
         time_of_day = getattr(frame.time_of_day, "value", frame.time_of_day)
         lines.append(f"time_of_day {time_of_day}")
-    if getattr(frame, "background_visual_description", ""):
-        lines.append(frame.background_visual_description)
     if getattr(frame, "sfx_description", ""):
         lines.append(f"sound cue {frame.sfx_description}")
     if getattr(frame, "atmospheric_sound_description", ""):

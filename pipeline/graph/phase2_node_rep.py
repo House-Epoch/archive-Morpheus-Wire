@@ -473,9 +473,6 @@ def _stub_frame_contract(
             f"camera-direction {cam}; {stage1_description or f'frame {lf} beat'}"
         ),
         "lighting": "ambient soft neutral light motivated by the scene environment",
-        "background_visual_description": (
-            f"{scene.get('location') or 'scene location'}; {background_action}; {ambient_motion}"
-        ),
         "sfx_description": background_sound,
         "atmospheric_sound_description": ambient_motion,
         "composition": {
@@ -3057,18 +3054,6 @@ def _contract_flat_field(contract: dict[str, Any], field_name: str) -> str:
             light.get("color_temp"),
             light.get("motivated_source"),
         )
-    if field_name == "background_visual_description":
-        return _join_contract_parts(
-            bg.get("visible_description"),
-            bg.get("background_action"),
-            bg.get("depth_layers"),
-            env.get("foreground_objects"),
-            env.get("midground_detail"),
-            env.get("background_depth"),
-            atmo.get("weather"),
-            atmo.get("ambient_motion"),
-            direct_block.get("background_life"),
-        )
     if field_name == "sfx_description":
         return str(bg.get("background_sound") or "").strip()
     if field_name == "atmospheric_sound_description":
@@ -3156,7 +3141,6 @@ async def _run_per_cast_bundle(
         f"stage1_blocking: {marker.get('blocking','')}\n"
         f"\n## Contract shell hints (already chosen)\n"
         f"shot_description: {_contract_flat_field(contract_shell, 'shot_description')}\n"
-        f"background_visual_description: {_contract_flat_field(contract_shell, 'background_visual_description')}\n"
         f"lighting: {_contract_flat_field(contract_shell, 'lighting')}\n"
         f"\n## Stager hints\n"
         f"screen_position: {screen_position_hint}\n"
@@ -5165,7 +5149,6 @@ def _render_frame_contract(
     for field_name in (
         "shot_description",
         "lighting",
-        "background_visual_description",
         "sfx_description",
         "atmospheric_sound_description",
     ):
