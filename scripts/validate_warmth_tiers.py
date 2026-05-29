@@ -107,8 +107,9 @@ def _dialogue_lines(data: dict[str, Any]) -> int:
     return total
 
 
-def run_tier(tier: str, runs: int, max_tokens: int) -> dict[str, Any]:
-    temperature = creative_freedom_temperature(tier)
+def run_probe(
+    label: str, temperature: float, contract_tier: str, runs: int, max_tokens: int
+) -> dict[str, Any]:
     client = SyncXAIClient()
     results: list[dict[str, Any]] = []
     ts = int(time.time())
@@ -119,13 +120,13 @@ def run_tier(tier: str, runs: int, max_tokens: int) -> dict[str, Any]:
         try:
             data = client.generate_json(
                 schema=MANIFEST_SKELETON_SCHEMA,
-                prompt=build_prompt(tier, i),
+                prompt=build_prompt(contract_tier, i),
                 system_prompt=SKELETON_SYSTEM_PROMPT,
                 model="grok-latest",
                 temperature=temperature,
                 max_tokens=max_tokens,
                 schema_name="manifest_skeleton",
-                cache_key=f"warmth_probe:{tier}:{i}:{ts}",
+                cache_key=f"warmth_probe:{label}:{i}:{ts}",
             )
             elapsed = time.perf_counter() - start
             if not isinstance(data, dict):
@@ -176,7 +177,7 @@ def run_tier(tier: str, runs: int, max_tokens: int) -> dict[str, Any]:
         results.append(record)
         status = "ok" if record["ok"] else f"FAIL({record.get('error_type')})"
         print(
-            f"  [{tier:<9} T={temperature:<4}] run {i + 1}/{runs}: {status} "
+            f"  [{label:<11} T={temperature:<4}] run {i + 1}/{runs}: {status} "
             f"beats={record.get('n_beats', '-')} cast={record.get('n_cast', '-')} "
             f"chars={record.get('output_chars', '-')} {record.get('latency_s', '-')}s"
         )
@@ -184,7 +185,8 @@ def run_tier(tier: str, runs: int, max_tokens: int) -> dict[str, Any]:
     ok = [r for r in results if r["ok"]]
     usable = [r for r in ok if r.get("usable")]
     summary = {
-        "tier": tier,
+        "tier": label,
+        "contract_tier": contract_tier,
         "temperature": temperature,
         "runs": runs,
         "parse_ok": len(ok),
@@ -277,10 +279,22 @@ def render_nano_banana(prompt: str, out_path: Path) -> dict[str, Any]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--runs", type=int, default=3, help="generations per tier")
+    ap.add_argument("--runs", type=int, default=3, help="generations per tier/temperature")
     ap.add_argument("--max-tokens", type=int, default=24000, help="skeleton output ceiling")
     ap.add_argument("--images", action="store_true", help="also render 1 Nano Banana image per tier")
     ap.add_argument("--tiers", nargs="*", default=list(CREATIVE_FREEDOM_TIERS))
+    ap.add_argument(
+        "--temps",
+        nargs="*",
+        type=float,
+        default=None,
+        help="ceiling-finding mode: sweep these raw temperatures instead of tiers",
+    )
+    ap.add_argument(
+        "--pressure-tier",
+        default="unbounded",
+        help="contract injected during a --temps sweep (max creative pressure stresses the schema hardest)",
+    )
     ap.add_argument("--out", default="scripts/_warmth_validation")
     args = ap.parse_args()
 
@@ -288,17 +302,31 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
-    print(f"Warmth validation — {args.runs} runs/tier, max_tokens={args.max_tokens}")
-    print(f"Tiers: {args.tiers}\n")
-
+    ceiling_mode = bool(args.temps)
     summaries: list[dict[str, Any]] = []
-    for tier in args.tiers:
-        print(f"[{tier}] temperature={creative_freedom_temperature(tier)}")
-        summaries.append(run_tier(tier, args.runs, args.max_tokens))
-        print()
+    if ceiling_mode:
+        print(
+            f"Ceiling sweep — {args.runs} runs/temp, max_tokens={args.max_tokens}, "
+            f"pressure={args.pressure_tier}\nTemps: {args.temps}\n"
+        )
+        for temp in args.temps:
+            print(f"[temp {temp}] contract={args.pressure_tier}")
+            summaries.append(
+                run_probe(f"t{temp}", temp, args.pressure_tier, args.runs, args.max_tokens)
+            )
+            print()
+    else:
+        print(f"Warmth validation — {args.runs} runs/tier, max_tokens={args.max_tokens}")
+        print(f"Tiers: {args.tiers}\n")
+        for tier in args.tiers:
+            print(f"[{tier}] temperature={creative_freedom_temperature(tier)}")
+            summaries.append(
+                run_probe(tier, creative_freedom_temperature(tier), tier, args.runs, args.max_tokens)
+            )
+            print()
 
     images: dict[str, Any] = {}
-    if args.images:
+    if args.images and not ceiling_mode:
         print("Rendering Nano Banana images (1 per tier)...")
         for s in summaries:
             tier = s["tier"]
@@ -333,6 +361,30 @@ def main() -> int:
         "schema* = strict jsonschema incl. nested minItems sub-arrays "
         "(NOT enforced by the pipeline; informational)"
     )
+
+    if ceiling_mode:
+        clean = [
+            s for s in summaries
+            if s["parse_ok"] == s["runs"] and s["pipeline_ok"] == s["runs"]
+        ]
+        highest_clean = max((s["temperature"] for s in clean), default=None)
+        first_break = next(
+            (s for s in summaries if s["parse_ok"] < s["runs"] or s["pipeline_ok"] < s["runs"]),
+            None,
+        )
+        print()
+        if highest_clean is not None:
+            print(f"CEILING: highest swept temperature with 100% parse + usable = {highest_clean}")
+        else:
+            print("CEILING: no swept temperature held 100% parse + usable")
+        if first_break is not None:
+            f = first_break
+            print(
+                f"First degradation at T={f['temperature']}: parse "
+                f"{f['parse_ok']}/{f['runs']}, usable {f['pipeline_ok']}/{f['runs']}"
+            )
+        else:
+            print("No degradation across the swept range (schema held throughout).")
 
     # ── persist report (strip bulky raw data from JSON) ─────────────────────
     for s in summaries:
