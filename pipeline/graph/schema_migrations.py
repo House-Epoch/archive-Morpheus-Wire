@@ -381,6 +381,12 @@ def migrate_dialogue_registry_to_frames(data: Any) -> Any:
             dialogue_environment["intensity"] = node.get("env_intensity")
         if not dialogue_environment.get("atmosphere") and node.get("env_atmosphere"):
             dialogue_environment["atmosphere"] = node.get("env_atmosphere")
+        if not dialogue_environment.get("location") and node.get("env_location"):
+            dialogue_environment["location"] = node.get("env_location")
+        if not dialogue_environment.get("distance") and node.get("env_distance"):
+            dialogue_environment["distance"] = node.get("env_distance")
+        if not dialogue_environment.get("tags") and node.get("env_tags"):
+            dialogue_environment["tags"] = node.get("env_tags")
         if dialogue_environment:
             frame["dialogue_environment"] = dialogue_environment
 
