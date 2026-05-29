@@ -353,13 +353,11 @@ async def edit_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -
         reference_uris.append(await deps.upload_to_replicate(ref_path))
 
     aspect_ratio = _aspect_ratio_for_size(req.size)
-    requested_resolution = str(getattr(req, "resolution", "") or "1K").strip().upper()
-    resolution = requested_resolution if requested_resolution in {"1K", "2K", "4K"} else "1K"
     pred_input: dict[str, Any] = {
         "prompt": req.prompt,
         "image_input": [source_uri, *reference_uris],
         "aspect_ratio": aspect_ratio,
-        "resolution": resolution,
+        "resolution": "1K",
         "output_format": req.output_format if req.output_format in ("jpg", "png") else "png",
     }
     if req.seed is not None:

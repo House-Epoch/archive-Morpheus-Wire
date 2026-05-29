@@ -299,7 +299,6 @@ def _run_inline_frame_qc(
         sidecar_url=sidecar_url,
         run_id=cfg.pipeline_run_id,
         phase=os.environ.get(PHASE_ENV, ""),
-        edit_resolution="4K",
     )
     report = _frame_qc.run_frame_qc_sync(
         frame_id=frame_id,

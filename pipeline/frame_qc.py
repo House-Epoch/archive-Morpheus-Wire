@@ -138,10 +138,6 @@ class FrameQCContext:
     sidecar_url: str
     run_id: str = ""
     phase: str = ""
-    # Resolution for the corrective edit. Frames are 4K by default; passing the
-    # frame's resolution keeps an in-place edit from downscaling the final
-    # frame (the edit endpoint historically defaulted to 1K).
-    edit_resolution: str = "4K"
     # Injected vision client (XAIClient-shaped: async generate_json_with_images).
     # When None, the module constructs an XAIClient() lazily and skips QC if no
     # API key is configured.
@@ -253,7 +249,6 @@ async def _apply_correction(
         "output_path": str(tmp_out),
         "output_format": "png",
         "reference_images": reference_images,
-        "resolution": context.edit_resolution,
         "run_id": context.run_id or None,
         "phase": context.phase,
     }

@@ -108,7 +108,6 @@ def _ctx(tmp_path: Path, xai) -> FrameQCContext:
         sidecar_url="http://sidecar.test",
         run_id="run-1",
         phase="5",
-        edit_resolution="4K",
         xai_client=xai,
     )
 
@@ -207,7 +206,7 @@ def test_single_corrective_edit_on_priority0_issue(tmp_path):
     assert len(_FakeAsyncClient.posted) == 1
     url, body = _FakeAsyncClient.posted[0]
     assert url.endswith("/internal/edit-image")
-    assert body["resolution"] == "4K"  # 4K preserved, not downscaled to 1K
+    assert "resolution" not in body  # corrector does not override; edit endpoint stays 1K
     assert body["input_path"] == str(composed)
     assert len(body["reference_images"]) == 2
 
