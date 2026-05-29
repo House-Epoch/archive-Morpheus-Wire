@@ -93,21 +93,6 @@ def _migrate_legacy_frame_wrappers(data: dict[str, Any]) -> None:
         _legacy_frame_labeled(directing, "movement path", "movement_path"),
         _legacy_frame_labeled(directing, "reaction target", "reaction_target"),
     ])
-    _set_legacy_flat_text(data, "background_visual_description", [
-        _legacy_frame_value(background, "visible_description"),
-        _legacy_frame_labeled(background, "camera facing", "camera_facing"),
-        _legacy_frame_labeled(background, "background action", "background_action"),
-        _legacy_frame_labeled(background, "depth layers", "depth_layers"),
-        _legacy_frame_labeled(environment, "materials", "materials_present"),
-        _legacy_frame_labeled(environment, "foreground objects", "foreground_objects"),
-        _legacy_frame_labeled(environment, "midground", "midground_detail"),
-        _legacy_frame_labeled(environment, "background depth", "background_depth"),
-        _legacy_frame_labeled(atmosphere, "weather", "weather"),
-        _legacy_frame_labeled(atmosphere, "particles", "particles"),
-        _legacy_frame_labeled(atmosphere, "ambient motion", "ambient_motion"),
-        _legacy_frame_labeled(atmosphere, "temperature", "temperature_feel"),
-        _legacy_frame_labeled(directing, "background life", "background_life"),
-    ])
     # Promote the legacy nested background.camera_facing into the structured
     # FrameNode.camera_facing so migrated snapshots drive the directional
     # engine (location-view selection + reference variants), not just the
@@ -282,16 +267,6 @@ def _apply_frame_location_payload(frame: dict[str, Any], state: dict[str, Any]) 
         frame["location_lighting_override"] = state["lighting_override"]
     if state.get("damage_level"):
         frame["location_damage_level"] = state["damage_level"]
-    background_parts = [
-        frame.get("background_visual_description"),
-        "; ".join(frame.get("location_condition_modifiers") or []),
-        frame.get("location_atmosphere_override"),
-        frame.get("location_lighting_override"),
-        "" if frame.get("location_damage_level") in (None, "", "none") else f"damage={frame.get('location_damage_level')}",
-    ]
-    frame["background_visual_description"] = "; ".join(
-        str(part).strip() for part in background_parts if str(part or "").strip()
-    )
 
 
 def _coerce_beat_registry(value: Any, beat_model_cls: Any) -> dict[str, Any]:

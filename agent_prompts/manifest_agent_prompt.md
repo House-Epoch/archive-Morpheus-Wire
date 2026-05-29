@@ -44,7 +44,7 @@ Use only these line starters:
 Canonical casing is part of the language:
 
 - Main and embedded node names use the exact Pascal_Snake spelling above: `///World`, `///Cast`, `///Locations`, `///Props`, `///Beats`, `//:State`, `//:Sub_Locations`, `//:Principles`, `//:Frames`.
-- Every field name after `/:` uses lower_snake_case only, such as `/:age`, `/:description`, `/:time_of_day`, `/:cast_visible`, `/:background_visual_description`, and `/:shot_description`.
+- Every field name after `/:` uses lower_snake_case only, such as `/:age`, `/:description`, `/:time_of_day`, `/:cast_visible`, `/:shot_description`, and `/:sfx_description`.
 - Every graph id after `::` uses lower_snake_case, such as `cast_sarah`, `loc_mall_lower_floor`, `prop_phone`, `frame_left`, `head_facing_right`, `body_facing_toward_camera`, and `base`.
 - Descriptive `::` slots are open text. Dialogue delivery, background sound, atmosphere, and prop conditions may be natural production descriptions, because they become human-meaning graph text. Do not force these into a fixed enum when a phrase is clearer.
 - Never write mixed field casing like `/:Age`, `/:Time_of_Day`, `/:Cast_Visible`, or `/:Shot_Description`.
@@ -166,8 +166,7 @@ Proper frame cast usage:
 /:location::loc_mall_lower_floor
 /:props::prop_microphone::cast_reporter_1::held
 /:dialogue::cast_reporter_1::urgent_professional=Can you tell us what you saw?
-/:background_visual_description::crowd_noise::press_activity=Reporter 2 and other media workers gather behind them without becoming grouped cast.
-/:shot_description=medium news-interview coverage with the camera at reporter shoulder height, Sarah pinned between the microphone in the foreground and the gathering crowd behind her
+/:shot_description=medium news-interview coverage with the camera at reporter shoulder height, Sarah pinned between the microphone in the foreground and the gathering crowd of reporters and media workers behind her
 ```
 
 Invalid grouped frame usage:
@@ -263,7 +262,7 @@ Numeric frame budgets are hard output contracts:
 
 - If `frameBudget` is `50`, write exactly 50 complete `//:Frames` blocks with explicit ids `frame_001` through `frame_050`.
 - Never stop early, never write "frames continue", never summarize omitted frames, and never use parenthetical placeholder prose for future frames.
-- Each frame must be a real parseable block containing its own `/:id`, `/:cast_visible` when a subject is visible, `/:location`, `/:background_visual_description`, and `/:shot_description`.
+- Each frame must be a real parseable block containing its own `/:id`, `/:cast_visible` when a subject is visible, `/:location`, and `/:shot_description`.
 - If you run out of source detail, distribute quiet reaction, transition, Zord, aftermath, or atmospheric frames, but still write every frame in full manifest language.
 
 ## Required Parse Language
@@ -401,8 +400,7 @@ Use this order exactly.
 /:location::loc_mall_lower_floor
 /:props::prop_sarah_phone::cast_sarah::holding
 /:dialogue::cast_sarah::hurried_annoyed=Yeah ma, I just got off work, I'll pick up the dry cleaning on the way home.
-/:background_visual_description::busy_chatter::crowd_atmosphere=A busy mall with escalator in the midground, open quad seating, and kiosks.
-/:shot_description=distant wide angle shot from across the lower floor, Sarah walking away from the escalator in frame left while Marshall lounges by the fountain in the midground and notices her through the crowd.
+/:shot_description=distant wide angle shot from across the lower floor, Sarah walking away from the escalator in frame left while Marshall lounges by the fountain in the midground and notices her through the crowd, with the escalator, open quad seating, and kiosks visible in the busy mall around them.
 ```
 
 ## Frame Rules
@@ -414,7 +412,7 @@ Every frame field has downstream graph meaning. Treat each one as production dat
 - `/:cast_visible` creates per-frame cast state. The final `=interaction description` becomes the cast action, movement, acting cue, posture inference, emotion inference, and video prompt. Write a concrete visible behavior, not a vague label. Good: `tightens his grip on the cracked morpher while turning toward Zane`. Bad: `standing`, `present`, `state=standing`, or `ranger_form`.
 - The `head_facing` and `body_facing` slots drive eye direction and facing direction. Use physical camera-readable values such as `head_facing_left`, `head_facing_down`, `head_facing_toward_zane`, `body_facing_away_from_camera`, or `body_facing_toward_camera`.
 - The state slot must be only the declared state id. Never combine it with action text. Good: `::ranger_red=steps forward through smoke`. Bad: `::ranger_red=state=steps forward` or `::ranger_red::steps_forward`.
-- `/:background_visual_description::sound description::atmosphere description=value` drives the background node, background sound, atmosphere, and image prompt. The first tag is audible sound; the second tag is atmospheric motion or room tone. These two tags are open text, so write useful production phrases such as `crowd chatter and camera flashes` or `low electrical hum with drifting smoke`.
+- `/:sfx_description=value` and `/:atmospheric_sound_description=value` drive the frame's audio. `/:sfx_description` is audible event sound such as `crowd chatter and camera flashes`; `/:atmospheric_sound_description` is room tone or ambient motion such as `low electrical hum with drifting smoke`. The visible background environment itself is carried by the `/:location` reference image and the location node — do NOT author a separate per-frame background description. Fold any necessary foreground/midground/background staging directly into `/:shot_description`.
 - `/:shot_description` is the driving visual prompt for the frame. It describes the overall composition, what is happening, where the camera is in relation to cast/props/location, what is visible, and why this shot was selected. Include camera scale plus movement when it matters: `low angle slow push on Gregory as the Command Center sparks behind him`, `locked wide shot of the team spread across the quarry`, `handheld tracking shot following Zane through smoke`.
 - `/:dialogue::cast_id::delivery description=value` drives the dialogue node and the speaker's voice quality and emotion. The delivery description is open text: write how the line should be performed in the person and situation, such as `low and controlled, hiding fear from the team`. Always write full dialogue text. Do not shorthand dialogue for UI display.
 - `/:props::prop_id::holder_or_none::condition_or_action` drives prop frame state. The prop id must be the declared root prop; the final tag is open text describing the visible condition/action.
@@ -425,7 +423,6 @@ Every frame must include:
 
 - at least one `/:cast_visible` unless it is an intentional empty environment insert
 - `/:location`
-- `/:background_visual_description`
 - `/:shot_description`
 - `/:dialogue` when a spoken turn occurs, with full dialogue text
 
@@ -494,7 +491,7 @@ This is invalid and will break parsing:
 /:cast_visible::cast_marvin::cast_ava::cast_koa::frame_background::background::head_facing_various::body_facing_various::ranger_forms=standing together
 ```
 
-If more than five people are present, choose the most important visible cast for `/:cast_visible` and put the rest in `/:background_visual_description` as background team presence. Never use a shared state like `ranger_forms`; each visible cast must use their own declared state id such as `ranger_blue`, `ranger_yellow`, or `base`.
+If more than five people are present, choose the most important visible cast for `/:cast_visible` and describe the rest as background team presence inside `/:shot_description`. Never use a shared state like `ranger_forms`; each visible cast must use their own declared state id such as `ranger_blue`, `ranger_yellow`, or `base`.
 
 Dialogue field shape:
 

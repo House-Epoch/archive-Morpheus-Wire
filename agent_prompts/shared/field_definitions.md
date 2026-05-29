@@ -376,7 +376,6 @@ variant's canonical addressable identifier is `<prop_id>_<state_tag>`.
 
 ### Atmosphere + shot
 
-- **background_visual_description** — what appears in the background visually
 - **sfx_description** — what sound can be heard
 - **atmospheric_sound_description** — ambient sound description (crowd in cafeteria, birds chirping, etc.)
 - **shot_description** — the driving visual prompt for this frame: overall composition, visible action, camera relationship to cast/props/location, screen geography, shot size, lens feel, movement, blocking, eyeline, depth layers, and why this shot was selected.

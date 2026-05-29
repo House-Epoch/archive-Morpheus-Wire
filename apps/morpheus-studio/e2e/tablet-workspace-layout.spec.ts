@@ -160,6 +160,22 @@ test.describe('@smoke tablet workspace layout', () => {
       // stays pinned while the card grid scrolls inside it (rather than
       // the whole panel growing past the fold and taking the tabs with it).
       expect(detailBox.y + detailBox.height).toBeLessThanOrEqual(vp.height + 1);
+
+      // Media cards must be compact enough to pack several per row (and
+      // keep multiple rows visible) instead of one oversized card that
+      // fills the panel. Cast cards are the tall 9:16 worst case.
+      const cards = page.locator('.entity-grid-cast .entity-card');
+      expect(await cards.count()).toBeGreaterThanOrEqual(4);
+      const firstCard = await cards.nth(0).boundingBox();
+      const secondCard = await cards.nth(1).boundingBox();
+      if (!firstCard || !secondCard) {
+        throw new Error('Cast cards were not laid out');
+      }
+      // At least two cards share the first row (multi-column grid).
+      expect(Math.abs(secondCard.y - firstCard.y)).toBeLessThanOrEqual(4);
+      expect(secondCard.x).toBeGreaterThan(firstCard.x + firstCard.width - 2);
+      // Each card is well under half the detail-panel width.
+      expect(firstCard.width).toBeLessThan(detailBox.width * 0.45);
     });
   }
 });

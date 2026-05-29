@@ -425,7 +425,6 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
         "composition",
         "background",
         "directing",
-        "backgroundVisualDescription",
         "sfxDescription",
         "atmosphericSoundDescription",
         "shotDescription",
@@ -440,6 +439,7 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
         "status",
         "generatedImagePath",
         "videoPath",
+        "frameQc",
     }
     manifest["frames"] = []
     for fid in graph.frame_order:
@@ -491,7 +491,6 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
             "videoOptimizedPromptBlock": prompt_text,
             "sourceText": frame.source_text,
             "dialogue": [turn.model_dump() for turn in frame.dialogue],
-            "backgroundVisualDescription": frame.background_visual_description,
             "sfxDescription": frame.sfx_description,
             "atmosphericSoundDescription": frame.atmospheric_sound_description,
             "shotDescription": frame.shot_description,
@@ -508,6 +507,7 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
             "status": frame.status,
             "generatedImagePath": frame.composed_image_path,
             "videoPath": frame.video_path,
+            "frameQc": frame.frame_qc.model_dump() if frame.frame_qc else None,
         }
         projected_frame.update(runtime_fields)
         manifest["frames"].append(projected_frame)

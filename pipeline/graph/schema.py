@@ -401,8 +401,10 @@ class LocationNode(BaseModel):
       atmosphere, narrative_purpose, story_summary, mood_per_scene,
       material_palette, architecture_keywords, flora, time_of_day_variants,
       location_type
-    Per-frame location mutations live on FrameNode background/location
-    fields, not here.
+    Per-frame location mutations live on FrameNode location fields and the
+    location/sublocation reference images, not here. The frame itself no
+    longer carries a free-text background description — the location
+    reference image is the single source of truth for the background.
     """
 
     location_id: str
@@ -692,6 +694,48 @@ class BeatNode(BaseModel):
         return None
 
 
+# ─── Frame QC (Phase 5 per-frame correctness gate) ──────────────────────────
+
+# The only defect classes the automated Phase 5 QC pass is allowed to judge.
+# Everything else is intentionally left to the user to define and fix.
+FRAME_QC_PRIORITY0_KINDS: tuple[str, ...] = (
+    "wrong_cast",
+    "wrong_location",
+    "wrong_outfit",
+    "broken_physics",
+)
+
+
+class FrameQCIssue(BaseModel):
+    """One priority-0 defect the QC evaluator flagged on a composed frame."""
+
+    kind: str = ""              # one of FRAME_QC_PRIORITY0_KINDS
+    description: str = ""
+
+
+class FrameQCReport(BaseModel):
+    """Outcome of the Phase 5 per-frame QC + single corrective edit pass.
+
+    Recorded on the FrameNode so the workspace can surface frames that were
+    auto-corrected or are still flagged for the user. The QC pass never
+    fails or blocks a frame — `status` is advisory.
+    """
+
+    # pass | corrected | flagged | skipped
+    #   pass      — no priority-0 issues found
+    #   corrected — issues found, one corrective edit applied
+    #   flagged   — issues found but no edit could be applied
+    #   skipped   — QC did not run (disabled, no key, or an error)
+    status: str = "pass"
+    issues: list[FrameQCIssue] = Field(default_factory=list)
+    fix_tasks: list[str] = Field(default_factory=list)
+    edited: bool = False
+    model: str = ""            # vision evaluator model
+    edit_model: str = ""       # corrective-edit model (when edited)
+    evaluated_at: str = ""     # ISO-8601 UTC
+    detail: str = ""           # freeform note (e.g. skip reason)
+
+
 # ─── Frame (Beat) ───────────────────────────────────────────────────────────
 
 class FrameNode(BaseModel):
@@ -759,7 +803,6 @@ class FrameNode(BaseModel):
     speaker_tag: str = ""
     tone_delivery: str = ""
     dialogue_environment: FrameDialogueEnvironment = Field(default_factory=FrameDialogueEnvironment)
-    background_visual_description: str = ""
     # Camera facing relative to scene geography (one of CAM_DIRECTION_VOCAB:
     # north/south/east/west/above/low). Set deterministically from the Scene
     # Stager's cam_direction. Drives location directional-view selection
@@ -833,6 +876,11 @@ class FrameNode(BaseModel):
     video_path: Optional[str] = None
     status: str = "pending"
     refs_used: Optional[list[str]] = None  # Ref paths sent during frame generation
+
+    # Phase 5 per-frame QC + single corrective-edit pass (priority-0 only).
+    # None until the frame is composed and QC has run. Advisory: a flagged
+    # frame still proceeds; the residual fixes are left to the user.
+    frame_qc: Optional[FrameQCReport] = None
 
     # Supabase Storage pointers — written by sync_project_tree after the local
     # file is unlinked. The web pod (scaffold_only hydration) uses these to
@@ -936,7 +984,6 @@ class VideoPromptNode(BaseModel):
     rep_duration: int = 5
     rep_duration_reason: str = ""
     rep_sensitivities: str = ""
-    background_visual_description: str = ""
     sfx_description: str = ""
     atmospheric_sound_description: str = ""
     shot_description: str = ""
@@ -946,7 +993,6 @@ class VideoPromptNode(BaseModel):
         "dialogue",
         "tone_delivery",
         "speaker_id",
-        "background_visual_description",
         "sfx_description",
         "atmospheric_sound_description",
         "shot_description",

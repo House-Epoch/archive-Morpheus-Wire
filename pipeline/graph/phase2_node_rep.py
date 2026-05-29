@@ -440,7 +440,6 @@ def _stub_frame_contract(
         local_frame=lf,
     )
     background_sound = str(marker.get("background_sound") or "").strip() or _default_background_sound(scene, marker, {})
-    background_action = str(marker.get("background_action") or "").strip() or "ambient"
     ambient_motion = str(marker.get("ambient_motion") or "").strip() or _default_ambient_motion(
         scene,
         marker,
@@ -474,9 +473,6 @@ def _stub_frame_contract(
             f"camera-direction {cam}; {stage1_description or f'frame {lf} beat'}"
         ),
         "lighting": "ambient soft neutral light motivated by the scene environment",
-        "background_visual_description": (
-            f"{scene.get('location') or 'scene location'}; {background_action}; {ambient_motion}"
-        ),
         "sfx_description": background_sound,
         "atmospheric_sound_description": ambient_motion,
         "composition": {
@@ -500,17 +496,10 @@ def _stub_frame_contract(
                 "weather": scene.get("time_of_day") or "indoor",
                 "ambient_motion": ambient_motion,
             },
-            "materials_present": ["scene environment"],
-            "foreground_objects": "subject in foreground",
-            "midground_detail": scene.get("location") or "scene midground",
-            "background_depth": "scene background",
         },
         "background": {
-            "visible_description": scene.get("location") or "scene location",
-            "background_action": background_action,
             "background_sound": background_sound,
             "background_music": "diegetic",
-            "depth_layers": "near, mid, far",
         },
         "directing": {
             "dramatic_purpose": "beat continuation",
@@ -2618,9 +2607,7 @@ def _frame_contract_schema() -> dict[str, Any]:
             "environment": {
                 "type": "object",
                 "additionalProperties": False,
-                "required": ["lighting", "atmosphere", "materials_present",
-                             "foreground_objects", "midground_detail",
-                             "background_depth"],
+                "required": ["lighting", "atmosphere"],
                 "properties": {
                     "lighting": {
                         "type": "object",
@@ -2642,28 +2629,15 @@ def _frame_contract_schema() -> dict[str, Any]:
                             "ambient_motion": {"type": "string", "minLength": 1, "maxLength": 80},
                         },
                     },
-                    "materials_present": {
-                        "type": "array",
-                        "items": {"type": "string", "minLength": 1},
-                        "minItems": 1,
-                    },
-                    "foreground_objects": {"type": "string", "minLength": 1, "maxLength": 200},
-                    "midground_detail": {"type": "string", "minLength": 1, "maxLength": 200},
-                    "background_depth": {"type": "string", "minLength": 1, "maxLength": 200},
                 },
             },
             "background": {
                 "type": "object",
                 "additionalProperties": False,
-                "required": ["visible_description", "background_action",
-                             "background_sound", "background_music",
-                             "depth_layers"],
+                "required": ["background_sound", "background_music"],
                 "properties": {
-                    "visible_description": {"type": "string", "minLength": 1, "maxLength": 200},
-                    "background_action": {"type": "string", "minLength": 1, "maxLength": 200},
                     "background_sound": {"type": "string", "minLength": 1, "maxLength": 80},
                     "background_music": {"type": "string", "minLength": 1, "maxLength": 60},
-                    "depth_layers": {"type": "string", "minLength": 1, "maxLength": 200},
                 },
             },
             "directing": {
@@ -2943,15 +2917,15 @@ async def _run_frame_contract_writer(
     directional_block = ""
     if resolved_view["camera_facing"]:
         directional_block = (
-            "\n## Camera-facing location view (LOCKED — compose background from this)\n"
+            "\n## Camera-facing location view (LOCKED — the location reference is the source of truth)\n"
             f"camera_facing: {resolved_view['camera_facing']}\n"
             f"location_view: {str(resolved_view['view_text'])[:400]}\n"
             f"location_landmarks: {location_landmarks}\n"
-            "Compose background.visible_description from this established view. Do NOT "
-            "invent a different wall, vista, or orientation — describe what is actually "
+            "Stage the shot composition consistent with this established view. Do NOT "
+            "invent a different wall, vista, or orientation — frame what is actually "
             f"seen when the camera faces {resolved_view['camera_facing']} in this location. "
             "When the view text is blank, stay consistent with the location's geography "
-            "and keep the background continuous with adjacent camera angles.\n"
+            "and keep composition continuous with adjacent camera angles.\n"
         )
     prompt = (
         (context_block + "\n\n" if context_block else "")
@@ -3074,18 +3048,6 @@ def _contract_flat_field(contract: dict[str, Any], field_name: str) -> str:
             light.get("color_temp"),
             light.get("motivated_source"),
         )
-    if field_name == "background_visual_description":
-        return _join_contract_parts(
-            bg.get("visible_description"),
-            bg.get("background_action"),
-            bg.get("depth_layers"),
-            env.get("foreground_objects"),
-            env.get("midground_detail"),
-            env.get("background_depth"),
-            atmo.get("weather"),
-            atmo.get("ambient_motion"),
-            direct_block.get("background_life"),
-        )
     if field_name == "sfx_description":
         return str(bg.get("background_sound") or "").strip()
     if field_name == "atmospheric_sound_description":
@@ -3173,7 +3135,6 @@ async def _run_per_cast_bundle(
         f"stage1_blocking: {marker.get('blocking','')}\n"
         f"\n## Contract shell hints (already chosen)\n"
         f"shot_description: {_contract_flat_field(contract_shell, 'shot_description')}\n"
-        f"background_visual_description: {_contract_flat_field(contract_shell, 'background_visual_description')}\n"
         f"lighting: {_contract_flat_field(contract_shell, 'lighting')}\n"
         f"\n## Stager hints\n"
         f"screen_position: {screen_position_hint}\n"
@@ -5182,7 +5143,6 @@ def _render_frame_contract(
     for field_name in (
         "shot_description",
         "lighting",
-        "background_visual_description",
         "sfx_description",
         "atmospheric_sound_description",
     ):

@@ -26,7 +26,6 @@ from typing import Any, Iterable
 
 CANONICAL_FRAME_FIELDS: tuple[tuple[str, ...], ...] = (
     ("shot_description", "shotDescription"),
-    ("background_visual_description", "backgroundVisualDescription"),
 )
 
 

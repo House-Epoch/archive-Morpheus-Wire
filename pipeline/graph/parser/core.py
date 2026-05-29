@@ -1993,13 +1993,10 @@ def _manifest_translate_beats(
                     active_ages_by_cast[cast_id] = age_id
 
             frame_location_id = location_id
-            location_tag = ""
             for entry in _manifest_entries(frame, "Location"):
                 tokens = _manifest_tags_or_value(entry)
                 if tokens:
                     frame_location_id = _manifest_resolve_entity(tokens[-1], "loc", name_map)
-                    if len(tokens) > 1:
-                        location_tag = tokens[-1]
                     break
             frame_location_id = frame_location_id or location_id
 
@@ -2199,11 +2196,6 @@ def _manifest_translate_beats(
                     lighting_contract["color_temp"],
                     lighting_contract["motivated_source"],
                     lighting_contract["shadow_behavior"],
-                ),
-                "background_visual_description": _join_prompt_parts(
-                    background_visual or shot_description,
-                    atmosphere_sound,
-                    f"foreground subjects; midground {location_tag or frame_location_id}; background environment",
                 ),
                 "sfx_description": background_sound,
                 "atmospheric_sound_description": atmosphere_sound,
@@ -3573,7 +3565,6 @@ def extract_frame_markers(
                 cast_visible=frame_cast_states,
                 cast_ids=list(cast_ids),
                 camera_facing=normalize_camera_facing(cam),
-                background_visual_description=marker_fields.get('background_action', '').strip(),
                 sfx_description=marker_fields.get('background_sound', '').strip(),
                 provenance=_make_provenance(
                     source_text[:200] if source_text else marker_content or "(cc_parser)"
@@ -3586,10 +3577,6 @@ def extract_frame_markers(
                     warnings.append(f"WARN: frame {frame_id}: invalid suggested_duration '{suggested_duration_marker}'")
             ambient_motion = marker_fields.get('ambient_motion', '').strip()
             if ambient_motion:
-                frame_node.background_visual_description = _join_prompt_parts(
-                    frame_node.background_visual_description,
-                    ambient_motion,
-                )
                 frame_node.atmospheric_sound_description = _join_prompt_parts(
                     frame_node.atmospheric_sound_description,
                     ambient_motion,
@@ -4395,7 +4382,6 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             world_fields=frame_world_fields,
             prompt_text=_join_prompt_parts(
                 frame.shot_description,
-                frame.background_visual_description,
                 frame.sfx_description,
                 frame.atmospheric_sound_description,
                 frame.lighting,
@@ -4444,7 +4430,6 @@ def _populate_simplified_graph_contract(graph: "NarrativeGraph", warnings: list[
             },
             location_prompt_text=_join_prompt_parts(
                 frame.location_id,
-                frame.background_visual_description,
                 frame.sfx_description,
                 frame.atmospheric_sound_description,
                 frame.lighting,
@@ -4572,12 +4557,16 @@ def _apply_frame_contracts(
                 )
             except Exception:  # noqa: bare-except-ok
                 ok = False
-            if not ok:
+            if not ok and hasattr(frame, attr):
                 setattr(frame, attr, cleaned)
 
         def _append_frame_text(attr: str, label: str, value: str) -> None:
             cleaned = value.strip()
             if not cleaned:
+                return
+            # Skip fields the model no longer declares (e.g. a removed field
+            # name arriving from stale data) instead of raising on setattr.
+            if not hasattr(frame, attr):
                 return
             line = f"{label}: {cleaned}" if label else cleaned
             existing = getattr(frame, attr, "")
@@ -4621,7 +4610,6 @@ def _apply_frame_contracts(
                 "emotion",
                 "shot_description",
                 "lighting",
-                "background_visual_description",
                 "sfx_description",
                 "atmospheric_sound_description",
             }:
@@ -4661,20 +4649,23 @@ def _apply_frame_contracts(
 
             if key.startswith("environment.atmosphere."):
                 field = key.split(".", 2)[2]
-                _append_frame_text("background_visual_description", field.replace("_", " "), value)
+                # Visual atmosphere is no longer materialized into a per-frame
+                # background description — the location reference image is the
+                # single source of truth for the background. Only the audible
+                # atmosphere components still route to the audio field.
                 if field in {"ambient_motion", "weather", "particles"}:
                     _append_frame_text("atmospheric_sound_description", field.replace("_", " "), value)
                 continue
 
-            if key in {"environment.materials_present", "environment.foreground_objects"}:
-                _append_frame_text(
-                    "background_visual_description",
-                    key.split(".", 1)[1].replace("_", " "),
-                    ", ".join(_parse_contract_value_list(value)),
-                )
-                continue
-            if key in {"environment.midground_detail", "environment.background_depth"}:
-                _append_frame_text("background_visual_description", key.split(".", 1)[1].replace("_", " "), value)
+            if key in {
+                "environment.materials_present",
+                "environment.foreground_objects",
+                "environment.midground_detail",
+                "environment.background_depth",
+            }:
+                # Per-frame visual background text is no longer materialized;
+                # the location reference image carries the background. These
+                # contract keys are recognized but intentionally dropped.
                 continue
 
             if key.startswith("background."):
@@ -4683,10 +4674,8 @@ def _apply_frame_contracts(
                     _append_frame_text("sfx_description", "", value)
                 elif field == "background_music":
                     _append_frame_text("atmospheric_sound_description", "", value)
-                elif field == "depth_layers":
-                    _append_frame_text("background_visual_description", "depth layers", ", ".join(_parse_contract_value_list(value)))
-                else:
-                    _append_frame_text("background_visual_description", field.replace("_", " "), value)
+                # Visual background fields (depth_layers, etc.) are no longer
+                # materialized — the location reference image is authoritative.
                 continue
 
             if key.startswith("directing."):

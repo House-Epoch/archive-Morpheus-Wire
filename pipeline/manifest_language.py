@@ -623,7 +623,6 @@ _MANIFEST_FRAME_SCHEMA = {
         "cast_visible": {"type": "array", "items": _MANIFEST_CAST_VISIBLE_SCHEMA},
         "props": {"type": "array", "items": _MANIFEST_PROP_VISIBLE_SCHEMA},
         "dialogue": {"type": "array", "items": _MANIFEST_DIALOGUE_SCHEMA},
-        "background_visual_description": {"type": "string"},
         "sfx_description": {"type": "string"},
         "atmospheric_sound_description": {"type": "string"},
         "shot_description": {"type": "string"},
@@ -722,7 +721,6 @@ def manifest_frame_batch_json_to_marker(data: dict[str, Any]) -> str:
                 trailing_value=dlg.get("text"),
             )
 
-        _emit_field(out, "background_visual_description", frame.get("background_visual_description"))
         _emit_field(out, "sfx_description", frame.get("sfx_description"))
         _emit_field(out, "atmospheric_sound_description", frame.get("atmospheric_sound_description"))
         _emit_field(out, "shot_description", frame.get("shot_description"))
@@ -1044,9 +1042,6 @@ _MANIFEST_CANONICAL_FIELDS = {
     "prop": "props",
     "dialogue": "dialogue",
     "dialog": "dialogue",
-    "background": "background_visual_description",
-    "background_visual": "background_visual_description",
-    "background_visual_description": "background_visual_description",
     "sfx": "sfx_description",
     "sfx_description": "sfx_description",
     "atmosphere": "atmospheric_sound_description",
@@ -1149,7 +1144,6 @@ def _canonicalize_manifest_language(text: str) -> str:
                     "shot_description",
                     "sfx_description",
                     "atmospheric_sound_description",
-                    "background_visual_description",
                 ):
                     if normalized_left.startswith(open_field + "_"):
                         left = _manifest_canonical_key(open_field, _MANIFEST_CANONICAL_FIELDS)
@@ -1904,7 +1898,6 @@ def _manifest_repair_context_snippets(text: str, entity_id: str) -> list[str]:
     contextual_fields = {
         "cast_visible",
         "dialogue",
-        "background_visual_description",
         "shot_description",
         "lighting",
         "location",
@@ -1922,7 +1915,7 @@ def _manifest_repair_context_snippets(text: str, entity_id: str) -> list[str]:
             key, tags, value = _manifest_gate_field(line)
             if key not in contextual_fields:
                 continue
-            if entity_id not in line and key not in {"background_visual_description", "shot_description", "lighting"}:
+            if entity_id not in line and key not in {"shot_description", "lighting"}:
                 continue
             label = key.replace("_", " ")
             tag_text = " ".join(tag.replace("_", " ") for tag in tags if tag and tag != entity_id)
@@ -2458,7 +2451,6 @@ def _manifest_sanitize_contextual_fields(text: str) -> str:
         "dialogue",
         "location",
         "props",
-        "background_visual_description",
         "sfx_description",
         "atmospheric_sound_description",
         "shot_description",

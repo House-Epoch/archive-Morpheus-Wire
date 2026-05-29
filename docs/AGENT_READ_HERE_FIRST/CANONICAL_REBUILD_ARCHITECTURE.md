@@ -66,7 +66,6 @@ Phase 5 frame generation is driven by `FrameNode` plus optional `FramePromptNode
 Image prompts use visual fields only:
 
 - `shot_description`
-- `background_visual_description`
 - `lighting`
 - `emotion`
 - visible cast IDs and frame-visible placement fields
