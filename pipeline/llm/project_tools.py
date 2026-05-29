@@ -3853,13 +3853,15 @@ def make_project_tool_executor(
             [str(p.get("node_id")) for p in (kwargs.get("patches") or []) if isinstance(p, dict)],
             _update_graph_nodes(kwargs["patches"], verify=bool(kwargs.get("verify", True))),
         ),
-        "create_graph_node": lambda **kwargs: _create_graph_node(
-            kwargs["node_type"],
-            kwargs["data"],
+        "create_graph_node": lambda **kwargs: _ledger_record(
+            "create_graph_node",
+            [str((kwargs.get("data") or {}).get("id") or "")],
+            _create_graph_node(kwargs["node_type"], kwargs["data"]),
         ),
-        "delete_graph_node": lambda **kwargs: _delete_graph_node(
-            kwargs["node_type"],
-            kwargs["node_id"],
+        "delete_graph_node": lambda **kwargs: _ledger_record(
+            "delete_graph_node",
+            [str(kwargs.get("node_id") or "")],
+            _delete_graph_node(kwargs["node_type"], kwargs["node_id"]),
         ),
         "refresh_manifest_projection": lambda **kwargs: _refresh_manifest_projection(),
         "sync_context_review_from_graph": lambda **kwargs: _sync_context_review_from_graph(),
