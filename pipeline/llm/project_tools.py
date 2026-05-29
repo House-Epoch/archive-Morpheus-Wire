@@ -3173,6 +3173,80 @@ def make_project_tool_executor(
         "sfx_description", "atmospheric_sound_description",
     )
 
+    def _search_corpus_path() -> Path:
+        return project_root / "logs" / "search_index.json"
+
+    def _search_signature() -> dict[str, list[int] | None]:
+        signature: dict[str, list[int] | None] = {}
+        for key, rel in (("graph", "graph/narrative_graph.json"), ("manifest", "project_manifest.json")):
+            try:
+                stat = (project_root / rel).stat()
+                signature[key] = [int(stat.st_mtime_ns), int(stat.st_size)]
+            except OSError:
+                signature[key] = None
+        return signature
+
+    def _build_search_corpus(graph: Any) -> dict[str, dict[str, Any]]:
+        frames = getattr(graph, "frames", None) or {}
+        beats = getattr(graph, "beats", None) or {}
+        corpus: dict[str, dict[str, Any]] = {}
+        for frame_id, frame in frames.items():
+            field_texts: dict[str, str] = {}
+            for attr in _FRAME_SEARCH_ATTRS:
+                value = str(getattr(frame, attr, "") or "").strip()
+                if value:
+                    field_texts[attr] = value
+            dialogue = " ".join(
+                str(getattr(turn, "text", "") or "").strip()
+                for turn in (getattr(frame, "dialogue", None) or [])
+            ).strip()
+            if dialogue:
+                field_texts["dialogue"] = dialogue
+            beat = beats.get(str(getattr(frame, "beat_id", "") or ""))
+            if beat is not None:
+                beat_text = " ".join(
+                    str(getattr(beat, attr, "") or "").strip()
+                    for attr in ("title", "summary", "description", "narrative", "narrative_beat")
+                ).strip()
+                if beat_text:
+                    field_texts["scene"] = beat_text
+            corpus[frame_id] = {
+                "sequence_index": int(getattr(frame, "sequence_index", 0) or 0),
+                "scene_id": str(getattr(frame, "beat_id", "") or ""),
+                "image_path": _frame_image_rel(frame, frame_id),
+                "fields": field_texts,
+            }
+        return corpus
+
+    def _load_or_build_search_corpus() -> dict[str, dict[str, Any]]:
+        # Reuse a persisted corpus when the graph + manifest are unchanged so
+        # repeated searches avoid reloading the full graph; rebuild + persist
+        # on any mtime/size change; fall back to a fresh build if the cache is
+        # unreadable.
+        signature = _search_signature()
+        path = _search_corpus_path()
+        try:
+            if path.exists():
+                cached = json.loads(path.read_text(encoding="utf-8"))
+                if (
+                    isinstance(cached, dict)
+                    and cached.get("signature") == signature
+                    and isinstance(cached.get("frames"), dict)
+                ):
+                    return cached["frames"]
+        except (OSError, json.JSONDecodeError):
+            pass
+        corpus = _build_search_corpus(_load_graph_store())
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                json.dumps({"signature": signature, "frames": corpus}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
+        return corpus
+
     def _search_frames(
         query: str,
         scene_id: str | None = None,
@@ -3190,43 +3264,19 @@ def make_project_tool_executor(
         if not terms:
             raise ValueError("query has no searchable terms")
 
-        graph = _load_graph_store()
-        frames = getattr(graph, "frames", None) or {}
-        beats = getattr(graph, "beats", None) or {}
+        corpus = _load_or_build_search_corpus()
         scene_filter = str(scene_id or "").strip()
 
-        def _frame_field_texts(frame: Any) -> dict[str, str]:
-            texts: dict[str, str] = {}
-            for attr in _FRAME_SEARCH_ATTRS:
-                value = str(getattr(frame, attr, "") or "").strip()
-                if value:
-                    texts[attr] = value
-            dialogue = " ".join(
-                str(getattr(turn, "text", "") or "").strip()
-                for turn in (getattr(frame, "dialogue", None) or [])
-            ).strip()
-            if dialogue:
-                texts["dialogue"] = dialogue
-            beat = beats.get(str(getattr(frame, "beat_id", "") or ""))
-            if beat is not None:
-                beat_text = " ".join(
-                    str(getattr(beat, attr, "") or "").strip()
-                    for attr in ("title", "summary", "description", "narrative", "narrative_beat")
-                ).strip()
-                if beat_text:
-                    texts["scene"] = beat_text
-            return texts
-
         matches: list[dict[str, Any]] = []
-        for frame_id, frame in frames.items():
-            beat_id = str(getattr(frame, "beat_id", "") or "")
+        for frame_id, entry in corpus.items():
+            beat_id = str(entry.get("scene_id") or "")
             if scene_filter and beat_id != scene_filter:
                 continue
-            field_texts = _frame_field_texts(frame)
+            field_texts = entry.get("fields") or {}
             matched_terms: set[str] = set()
             matched_fields: list[str] = []
             for field, text in field_texts.items():
-                lowered = text.lower()
+                lowered = str(text).lower()
                 hits = [term for term in terms if term in lowered]
                 if hits:
                     matched_fields.append(field)
@@ -3234,12 +3284,12 @@ def make_project_tool_executor(
             if not matched_terms:
                 continue
             snippet_field = matched_fields[0]
-            image_rel = _frame_image_rel(frame, frame_id)
+            image_rel = str(entry.get("image_path") or "")
             image_path = _resolve_optional_project_path(image_rel)
             matches.append(
                 {
                     "frame_id": frame_id,
-                    "sequence_index": int(getattr(frame, "sequence_index", 0) or 0),
+                    "sequence_index": int(entry.get("sequence_index", 0) or 0),
                     "scene_id": beat_id,
                     "score": len(matched_terms),
                     "matched_terms": sorted(matched_terms),

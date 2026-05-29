@@ -194,6 +194,35 @@ def test_get_project_index_rollup(tmp_path: Path, monkeypatch) -> None:
     assert index["scene_frame_ranges"]["scene_01"]["frame_count"] == 2
 
 
+def test_search_frames_index_rebuilds_after_edit(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    # First search builds and persists the corpus index.
+    first = json.loads(executor("search_frames", json.dumps({"query": "pager warning"})))
+    assert "f_002" in first["frame_ids"]
+    index_path = tmp_path / "logs" / "search_index.json"
+    assert index_path.exists()
+
+    # A unique token is not present yet.
+    none_yet = json.loads(executor("search_frames", json.dumps({"query": "zephyrquux"})))
+    assert none_yet["frame_ids"] == []
+
+    # Edit a frame to add the token (changes graph + manifest mtime), then the
+    # index must rebuild and the new search must find it.
+    executor("update_graph_node", json.dumps({
+        "node_type": "frame", "node_id": "f_001",
+        "updates": {"shot_description": "a lone zephyrquux on the ledge"},
+    }))
+    after = json.loads(executor("search_frames", json.dumps({"query": "zephyrquux"})))
+    assert after["frame_ids"] == ["f_001"]
+
+
 def test_plan_edit_resolves_targets_and_flags_misses(tmp_path: Path, monkeypatch) -> None:
     _disable_remote_persistence(monkeypatch)
     _seed_graph(tmp_path)
