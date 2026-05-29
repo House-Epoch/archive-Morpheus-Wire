@@ -94,6 +94,34 @@ def test_find_frames_with_cast_resolves_ordered_presence(tmp_path: Path, monkeyp
     assert empty["frame_ids"] == []
 
 
+def test_question_phrasing_defers_action_verb_heuristic() -> None:
+    # Benign questions that merely contain an action verb / correction word
+    # must read as questions so the deterministic execute heuristic does not
+    # force them into the approval flow.
+    questions = [
+        "What does the set look like in scene 2?",
+        "Where do the characters move during the chase?",
+        "Are the lights off in the final frame?",
+        "Can you tell me what changes between f_002 and f_003?",
+        "How is Nova lit on the rooftop?",
+    ]
+    for prompt in questions:
+        assert MorpheusAgent._looks_like_question(prompt), prompt
+
+    # Genuine imperatives are not questions and still hit the verb heuristic.
+    imperatives = [
+        "switch Lyra to base for scene_03",
+        "regenerate f_002 with the pager in her hand",
+        "the coat color is wrong, fix it",
+    ]
+    for prompt in imperatives:
+        assert not MorpheusAgent._looks_like_question(prompt), prompt
+        assert (
+            MorpheusAgent._ACTION_VERB_PATTERN.search(prompt)
+            or MorpheusAgent._IMPLIED_CORRECTION_PATTERN.search(prompt)
+        ), prompt
+
+
 def test_search_frames_locates_action_by_keyword(tmp_path: Path, monkeypatch) -> None:
     _disable_remote_persistence(monkeypatch)
     _seed_graph(tmp_path)

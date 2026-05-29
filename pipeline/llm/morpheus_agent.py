@@ -669,6 +669,36 @@ OPERATIONAL:
         r")\b",
         re.IGNORECASE,
     )
+    # Interrogative lead-ins / read-only imperatives. When a message is phrased
+    # as a question, the deterministic execute heuristics above must NOT
+    # short-circuit: bare word matches like "set", "move", "off", or "changes"
+    # otherwise force benign questions ("what does the set look like?",
+    # "where do they move?", "are the lights off?") into the approval flow,
+    # so the user gets a "Review the execution plan" card instead of an answer.
+    # Questions fall through to the LLM classifier, which still returns execute
+    # for genuine change requests ("can you switch Lyra to base?").
+    _QUESTION_LEAD_PATTERN = re.compile(
+        r"^\s*("
+        r"what|where|which|who|whose|whom|when|why|how|"
+        r"is|are|was|were|do|does|did|can|could|would|should|shall|will|may|might|"
+        r"tell\s+me|show\s+me|list|explain|describe|summari[sz]e"
+        r")\b",
+        re.IGNORECASE,
+    )
+
+    @staticmethod
+    def _looks_like_question(content: str) -> bool:
+        """True when the message reads as a question or read-only request.
+
+        Used to keep the deterministic execute heuristics from hijacking
+        questions that merely happen to contain an action verb.
+        """
+        text = str(content or "").strip()
+        if not text:
+            return False
+        if text.endswith("?"):
+            return True
+        return bool(MorpheusAgent._QUESTION_LEAD_PATTERN.match(text))
 
     def _classify_intent(
         self,
@@ -678,14 +708,18 @@ OPERATIONAL:
         system_prompt: str,
         cache_key: str,
     ) -> MorpheusIntent:
-        if content and self._ACTION_VERB_PATTERN.search(content):
+        # Questions defer to the LLM classifier so a bare action-verb match
+        # ("set", "move", "changes", "off") can't force a question into the
+        # approval flow. Genuine imperatives still short-circuit below.
+        is_question = self._looks_like_question(content)
+        if content and not is_question and self._ACTION_VERB_PATTERN.search(content):
             return MorpheusIntent(
                 intent="execute",
                 reasoning="Imperative action verb detected; permission request required before execution.",
                 execute_task=content,
                 task_steps=[content],
             )
-        if content and self._IMPLIED_CORRECTION_PATTERN.search(content):
+        if content and not is_question and self._IMPLIED_CORRECTION_PATTERN.search(content):
             return MorpheusIntent(
                 intent="execute",
                 reasoning="The user described a visual/project defect; research and approval are required before correction.",
