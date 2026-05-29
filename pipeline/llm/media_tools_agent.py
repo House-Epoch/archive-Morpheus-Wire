@@ -260,7 +260,7 @@ def build_media_tools_agent_tools() -> list[dict[str, Any]]:
         if tool.get("name") in _IDEMPOTENT_MEDIA_TOOLS:
             tool["parameters"]["properties"]["idempotency_key"] = {
                 "type": "string",
-                "description": "Optional. Reuse the same key on a retry to return the prior result instead of re-running.",
+                "description": "Optional. Reuse the same key on a retry to return the prior result.",
             }
     return tools
 

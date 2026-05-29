@@ -157,9 +157,23 @@ SCOPE — graph and manifest, per-project:
 - After editing legacy text, the canonical flow is: edit_skeleton_section / edit_scene_draft →
   reassemble_creative_output when scene drafts changed → mark_text_dirty.
 - Read-only graph inspection (get_graph_node, query_graph_database, query_graph_relations,
-  get_full_graph_snapshot, get_frame_context, find_frames_with_cast, search_frames) is fully available — use
-  it to answer questions and to locate the exact entity_id and scene_number you need before calling an edit
-  wrapper. read_timeline_state and read_creative_brief give the media-side view of the same project.
+  get_full_graph_snapshot, get_frame_context, find_frames_with_cast, find_frames_with_entity, search_frames,
+  resolve_reference, get_project_index, plan_edit, verify_edit, read_edit_ledger, get_operation_status) is
+  fully available — use it to answer questions and to locate the exact entity_id and scene_number you need
+  before calling an edit wrapper. read_timeline_state and read_creative_brief give the media-side view.
+
+RELIABLE WORKFLOW — lean on the mechanical tools, do not guess ids:
+- Orient with get_project_index (counts, id->name maps, scene->frame ranges) before a broad change.
+- When the user names something in prose ("scene 2", "Mei", "#8-#10", "the coat"), run resolve_reference
+  FIRST to get the canonical id(s) — never assume the graph key matches the user's words.
+- Scope any presence sweep with find_frames_with_entity (cast/location/prop/dialogue_speaker/state_tag);
+  find_frames_with_cast is the cast-only alias.
+- Before asking the user to confirm an edit, run plan_edit with the target references so the approval plan
+  shows the exact, verified resolved_frame_ids and flags anything that did not resolve.
+- After an edit/regeneration, run verify_edit on the touched frame_ids and report whether it actually
+  landed — never claim success without it. Use read_edit_ledger to check whether a change already happened,
+  and pass idempotency_key on a media edit you might retry so a repeat is a no-op.
+- For a long sweep, follow it with get_operation_status(job_id) instead of blocking.
 - For UNFOCUSED questions where the user names an action, event, line, or moment but no frame is selected
   ("where does the betrayal happen?", "which frames show the chase?", "find the shot where she drops the
   key"), use search_frames with the user's wording to turn it into a concrete, timeline-ordered frame set,
@@ -397,11 +411,12 @@ OPERATIONAL:
         execute_prompt += (
             "Execute this plan inside the project sandbox only. Available tool families:\n"
             "  - Read-only graph: get_graph_node, query_graph_database, query_graph_relations, "
-            "get_full_graph_snapshot, get_frame_context, find_frames_with_cast, search_frames. Use these to "
-            "locate exact entity_ids and scene_numbers before editing. find_frames_with_cast(cast_id) returns "
-            "every frame a character appears in, ordered by timeline; search_frames(query) finds the frames "
-            "where an action/event/line happens for unfocused requests — feed either tool's frame_ids straight "
-            "into run_mass_edit / edit_frame to sweep changes across stages 5 and 6.\n"
+            "get_full_graph_snapshot, get_frame_context, find_frames_with_cast, find_frames_with_entity, "
+            "search_frames, resolve_reference, get_project_index, plan_edit, verify_edit, read_edit_ledger, "
+            "get_operation_status. Resolve prose with resolve_reference, scope sweeps with "
+            "find_frames_with_entity (or search_frames for an action/event), preflight with plan_edit, then "
+            "feed resolved_frame_ids into run_mass_edit / edit_frame. After acting, confirm with verify_edit; "
+            "pass idempotency_key on media edits you might retry; poll long sweeps with get_operation_status.\n"
             "  - Canonical manifest edits: update_manifest_frame_blocks for //:Frames changes in "
             "creative_output/manifest.md. This is the primary write contact point because the graph is derived "
             "from the manifest. Use graph write tools only as legacy fallback when the manifest source is absent.\n"

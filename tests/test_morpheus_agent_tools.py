@@ -302,6 +302,39 @@ def test_read_edit_ledger_tool_returns_entries(tmp_path: Path, monkeypatch) -> N
     assert ledger["entries"][-1]["tool"] == "edit_frame"
 
 
+def test_get_operation_status_reads_job_store(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    import pipeline.agent.operations.mass_edit.runner as runner
+
+    async def _fake_get(project_id, job_key):
+        assert job_key == "op:mass_edit:abc"
+        return {"status": "running", "progress": 42, "message": "chunk 2/5", "result": {}}
+
+    monkeypatch.setattr(runner, "get_mass_edit_job", _fake_get)
+    found = json.loads(executor("get_operation_status", json.dumps({"job_id": "op:mass_edit:abc"})))
+    assert found["found"] is True
+    assert found["status"] == "running"
+    assert found["progress"] == 42
+
+    # Unknown job / no persistence degrades gracefully (no raise).
+    async def _none(project_id, job_key):
+        return None
+
+    monkeypatch.setattr(runner, "get_mass_edit_job", _none)
+    missing = json.loads(executor("get_operation_status", json.dumps({"job_id": "op:mass_edit:nope"})))
+    assert missing["found"] is False
+
+    read_only = {tool["name"] for tool in build_project_tools(allow_mutations=False)}
+    assert "get_operation_status" in read_only
+
+
 def test_question_phrasing_defers_action_verb_heuristic() -> None:
     # Benign questions that merely contain an action verb / correction word
     # must read as questions so the deterministic execute heuristic does not

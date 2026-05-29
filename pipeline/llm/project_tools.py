@@ -484,6 +484,21 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
         },
         {
             "type": "function",
+            "name": "get_operation_status",
+            "description": (
+                "Poll a background operation (e.g. a mass_edit sweep) by job_id and report its "
+                "status/progress/message/result from the job store. Use this to follow a long-running sweep "
+                "instead of blocking, and to tell the user where it stands. Returns found=false when the job "
+                "is unknown or background job persistence is unavailable. Read-only."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {"job_id": {"type": "string"}},
+                "required": ["job_id"],
+            },
+        },
+        {
+            "type": "function",
             "name": "get_graph_node",
             "description": (
                 "Read a structured graph node by type and id from the project's narrative graph. "
@@ -2914,8 +2929,10 @@ def make_project_tool_executor(
                 bid_l = str(beat_id).lower()
                 if lowered == bid_l:
                     candidates.append({"id": beat_id, "type": "scene", "name": beat_id, "score": 1.0})
-                elif scene_num and (f"scene_{int(scene_num.group(1)):02d}" == bid_l or bid_l.endswith(scene_num.group(1))):
-                    candidates.append({"id": beat_id, "type": "scene", "name": beat_id, "score": 0.8})
+                elif scene_num:
+                    num = int(scene_num.group(1))
+                    if f"scene_{num:02d}" == bid_l or bid_l.endswith(scene_num.group(1)):
+                        candidates.append({"id": beat_id, "type": "scene", "name": beat_id, "score": 0.8})
 
         # 3. Entity name->id for cast/location/prop.
         registries = (
@@ -3133,6 +3150,41 @@ def make_project_tool_executor(
         from pipeline.agent.operations.edit_ledger import read_ledger
         entries = read_ledger(project_root, limit=int(limit or 20), frame_id=frame_id)
         return json.dumps({"count": len(entries), "entries": entries}, ensure_ascii=False, indent=2)
+
+    def _get_operation_status(job_id: str) -> str:
+        """Read a background operation (mass_edit) job's status/progress/result
+        from the pipeline_jobs store. Returns found=False when the job is unknown
+        or job persistence is unavailable (graceful, never raises)."""
+        import asyncio
+
+        from pipeline.agent.operations.mass_edit.runner import get_mass_edit_job
+
+        job = str(job_id or "").strip()
+        if not job:
+            raise ValueError("job_id is required")
+        row = asyncio.run(get_mass_edit_job(project_root.name, job))
+        if not row:
+            return json.dumps(
+                {
+                    "job_id": job,
+                    "found": False,
+                    "detail": "No job with that id, or background job persistence is unavailable.",
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        return json.dumps(
+            {
+                "job_id": job,
+                "found": True,
+                "status": row.get("status"),
+                "progress": row.get("progress"),
+                "message": row.get("message"),
+                "result": row.get("result") or {},
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
 
     def _ledger_record(tool_name: str, target_ids: list[str], result_json: str) -> str:
         """Append a compact ledger entry for a graph/manifest mutation and return
@@ -3784,6 +3836,7 @@ def make_project_tool_executor(
             limit=kwargs.get("limit"),
             frame_id=kwargs.get("frame_id"),
         ),
+        "get_operation_status": lambda **kwargs: _get_operation_status(kwargs["job_id"]),
         "get_graph_node": lambda **kwargs: _get_graph_node(kwargs["node_type"], kwargs["node_id"]),
         "update_manifest_frame_blocks": lambda **kwargs: _ledger_record(
             "update_manifest_frame_blocks",

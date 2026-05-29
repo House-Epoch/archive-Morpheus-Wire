@@ -195,16 +195,43 @@ transition cues) and `run_mass_edit`'s vision evaluator.
 - **`run_mass_edit` partial-failure reporting** — `completed` / `remaining_frame_ids`
   / `summary` so a halted sweep is explicit and re-runnable.
 
+## 4a. Mechanical-reliability surface (this batch)
+Deterministic, non-LLM scaffolding that makes the agent reliable at finding/pulling
+data and doing jobs (the audit's §A/§B recommendations, implemented):
+
+- **`resolve_reference(text, kind?)`** — prose → canonical id(s): scene↔beat aliasing,
+  entity name→id, frame-range expansion (`#8-#10`), fuzzy "did you mean". Fixes the
+  scene/beat vocabulary-mismatch class of misses.
+- **`find_frames_with_entity(kind, id)`** — generalized timeline-ordered presence locator
+  (cast/location/prop/dialogue_speaker/state_tag); `find_frames_with_cast` is now a thin
+  alias.
+- **`get_project_index`** — cheap table-of-contents (counts, id→name maps, scene→frame
+  ranges, cast frame-count rollup) to orient before acting.
+- **`search_frames` inverted index** — persisted corpus at `logs/search_index.json` keyed
+  by a graph+manifest signature; rebuilds on change, falls back to a live scan.
+- **`plan_edit(request, target_refs)`** — read-only preflight resolving the exact target
+  frame set + flagging unresolved refs, so the approval plan shows a verified list.
+- **`verify_edit(frame_ids, expect?)`** — read-only post-condition check that an edit
+  actually landed.
+- **Edit ledger + opt-in idempotency** — `logs/edit_ledger.jsonl`; every mutating media/
+  graph tool records an entry; `read_edit_ledger` reads it; a repeat call with the same
+  `idempotency_key` returns the prior result without re-running.
+- **`edited_project(...)` transaction context** — reusable snapshot/rollback used by
+  `add_frame`; multi-step edits become all-or-nothing.
+- **`get_operation_status(job_id)`** — poll/report a background mass-edit job from the
+  job store (reports on jobs the UI bridge already creates); degrades gracefully when
+  job persistence is unavailable.
+
 ---
 
 ## 5. Remaining follow-ups
-- **Chat-initiated background mass edit with progress.** Add a sidecar dispatch route
-  on the persistent loop + a `mass_edit_status` read tool so a long sweep started from
-  chat returns a job id and the agent can poll/report progress (the gateway bridge
-  route already does this for the UI). Deferred — needs live-infra testing; the inline
-  path is now safe and re-runnable in the meantime.
+- **Chat-initiated background mass-edit *dispatch*.** `get_operation_status` (poll/report)
+  ships now; the missing piece is a sidecar `/internal/operations/mass-edit` route on the
+  persistent loop so a sweep can be *started* from chat and return a job id (the gateway
+  bridge route already does this for the UI). Deferred only because it needs a running
+  sidecar + `pipeline_jobs` (Supabase) persistence to verify end-to-end — the inline
+  `run_mass_edit` path is safe and re-runnable in the meantime.
 - **Surface swallowed post-commit errors** (graph refresh / cache invalidation / cloud
   sync) to the user instead of logging only.
 - **Re-enable lightweight QA** — now that `audit_project` exists, wire a post-edit
-  coverage check — and trim the **legacy vs canonical** story-edit duality + the
-  **scene↔beat** vocabulary mismatch.
+  coverage check — and trim the **legacy vs canonical** story-edit duality.
