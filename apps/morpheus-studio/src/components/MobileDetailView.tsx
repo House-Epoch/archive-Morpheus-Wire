@@ -299,6 +299,10 @@ export function MobileDetailView() {
   );
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
+  // Only nudge when at least one upload category actually has cards to attach
+  // references to (mirrors the green-tab gate below).
+  const someReferenceUploadTargetPopulated =
+    cast.length > 0 || locations.length > 0 || props.length > 0;
 
   const handleLongPress = (item: FocusTarget) => {
     injectFocusToChat(item);
@@ -512,7 +516,7 @@ export function MobileDetailView() {
             finalExport: reports?.finalExport ?? null,
           });
           const isReferenceUploadTarget =
-            referenceUploadWindow && REFERENCE_UPLOAD_TAB_IDS.has(tab.id);
+            referenceUploadWindow && REFERENCE_UPLOAD_TAB_IDS.has(tab.id) && populated;
           return (
             <button
               key={tab.id}
@@ -561,7 +565,7 @@ export function MobileDetailView() {
         })}
       </div>
 
-      {referenceUploadWindow ? (
+      {referenceUploadWindow && someReferenceUploadTargetPopulated ? (
         <div
           data-testid="reference-upload-nudge-mobile"
           role="status"

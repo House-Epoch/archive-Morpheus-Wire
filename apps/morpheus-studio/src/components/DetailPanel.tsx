@@ -170,12 +170,16 @@ export function DetailPanel() {
   // (before the pipeline generates the missing ones). Drives the green tab
   // highlight and the "Upload references (optional)" nudge below.
   const referenceUploadWindow = isReferenceUploadCheckpoint(currentProject?.status);
-  const showReferenceUploadNudge = referenceUploadWindow && !referenceUploadNudgeDismissed;
   const referenceUploadTargets: Array<{ tab: TabType; label: string; count: number; Icon: typeof Users }> = [
     { tab: 'cast', label: 'Cast', count: cast.length, Icon: Users },
     { tab: 'locations', label: 'Locations', count: locations.length, Icon: MapPin },
     { tab: 'props', label: 'Props', count: props.length, Icon: Package },
   ];
+  // Only surface categories that actually have cards to attach references to —
+  // an empty category has nothing to upload against, so it shouldn't be a CTA.
+  const populatedReferenceUploadTargets = referenceUploadTargets.filter((target) => target.count > 0);
+  const showReferenceUploadNudge =
+    referenceUploadWindow && !referenceUploadNudgeDismissed && populatedReferenceUploadTargets.length > 0;
   const selectedTimelineFrame = selectedFrameId
     ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
     : null;
@@ -309,11 +313,14 @@ export function DetailPanel() {
     setIsVideoPreviewPlaying(false);
   }, [previewVideoUrl]);
 
-  // Re-arm the reference-upload nudge per project so a dismissal on one
-  // production doesn't silence it on the next one that enters the window.
+  // Re-arm the reference-upload nudge for each fresh entry into the
+  // checkpoint. Keyed on project id AND the window itself: status updates
+  // mutate currentProject.status in place without remounting the panel, so a
+  // project that leaves entity_review and later returns (change request /
+  // rollback) re-shows the nudge instead of staying silenced by an old dismiss.
   useEffect(() => {
     setReferenceUploadNudgeDismissed(false);
-  }, [currentProject?.id]);
+  }, [currentProject?.id, referenceUploadWindow]);
 
   useEffect(() => {
     const currentSlot: VideoPlayerSlot = previewVideoUrl
@@ -1292,9 +1299,12 @@ export function DetailPanel() {
           const isActive = activeTab === tab.id;
           const interactive = populated || isActive;
           // During the reference-upload checkpoint, green-highlight the
-          // tabs that accept user uploads (Cast / Locations / Props) so the
-          // "optional, do it now" window is unmissable.
-          const isReferenceUploadTarget = referenceUploadWindow && REFERENCE_UPLOAD_TAB_IDS.has(tab.id);
+          // upload tabs (Cast / Locations / Props) so the "optional, do it
+          // now" window is unmissable — but only when the tab is actually
+          // populated/clickable, so a disabled empty tab never masquerades as
+          // a green CTA.
+          const isReferenceUploadTarget =
+            referenceUploadWindow && REFERENCE_UPLOAD_TAB_IDS.has(tab.id) && populated;
           return (
             <button
               key={tab.id}
@@ -1333,7 +1343,7 @@ export function DetailPanel() {
               tab and drop them in — anything you skip gets generated for you.
             </p>
             <div className="reference-upload-nudge-actions">
-              {referenceUploadTargets.map(({ tab, label, count, Icon }) => (
+              {populatedReferenceUploadTargets.map(({ tab, label, count, Icon }) => (
                 <button
                   key={tab}
                   type="button"

@@ -224,6 +224,20 @@ async function mountNewProjectWorkspace(page: Page) {
             state_tag: 'travel_cloak',
           },
         },
+        {
+          id: 'loc_platform',
+          type: 'location',
+          name: 'Transit Platform',
+          description: 'Rain-slicked elevated platform at dusk.',
+          status: 'ready',
+        },
+        {
+          id: 'prop_signal_relay',
+          type: 'prop',
+          name: 'Signal Relay',
+          description: 'Hand-held relay the lead inspects.',
+          status: 'ready',
+        },
       ],
     };
     useMorpheusStore.setState(workspaceState);
@@ -499,10 +513,14 @@ test.describe('@smoke new project workspace rendering', () => {
     const nudge = page.getByTestId('reference-upload-nudge');
     await expect(nudge).toBeVisible();
     await expect(nudge).toContainText('Upload references (optional)');
+    // One quick-link per populated upload category (cast + location + prop).
+    await expect(nudge.locator('.reference-upload-nudge-target')).toHaveCount(3);
 
     // Exactly the Cast / Locations / Props tabs glow green in the DetailPanel
     // strip (LeftPanel uses .tabs-container, so this stays scoped to one strip).
+    // Green only lands on populated, clickable tabs — never a disabled one.
     await expect(page.locator('.detail-tabs .tab.reference-upload-ready')).toHaveCount(3);
+    await expect(page.locator('.detail-tabs .tab.reference-upload-ready:disabled')).toHaveCount(0);
 
     // Dismiss clears the nudge for the session; the green tabs remain as the
     // persistent phase indicator.

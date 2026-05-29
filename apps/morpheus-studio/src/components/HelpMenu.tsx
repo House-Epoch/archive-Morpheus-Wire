@@ -37,7 +37,7 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
   const [noteBody, setNoteBody] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const anchorRef = useRef<HTMLDivElement>(null);
-  const { currentProject } = useMorpheusStore();
+  const { currentProject, currentView } = useMorpheusStore();
 
   // Close on outside-click + Escape so the dropdown doesn't stick
   // around if the user clicks back into the workspace.
@@ -140,7 +140,7 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
                 </div>
               </button>
 
-              {currentProject ? (
+              {currentView === 'project' ? (
                 <button
                   type="button"
                   className="help-menu-row"
@@ -148,6 +148,8 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
                     setOpen(false);
                     // App boots the timeline media-tools tour; the timeline
                     // bar listens too so it expands before the tour anchors.
+                    // Only offered in the project workspace, where the
+                    // timeline (and its data-tour anchors) is mounted.
                     window.dispatchEvent(new CustomEvent('morpheus:start-timeline-tour'));
                   }}
                 >

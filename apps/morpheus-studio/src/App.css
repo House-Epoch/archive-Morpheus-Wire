@@ -7889,16 +7889,12 @@
 /* Reference-upload checkpoint — the Cast / Locations / Props tabs glow
    green while uploading your own references is the active, optional move
    (project status === 'entity_review'). A soft pulse pulls the eye without
-   the "error/required" weight of a solid fill. Wins over `.is-muted` so a
-   not-yet-populated tab still reads as an invitation to upload. */
-.tab.reference-upload-ready,
-.tab.reference-upload-ready.is-muted {
+   the "error/required" weight of a solid fill. Only applied to populated,
+   clickable tabs (see DetailPanel), so it never lights up a disabled tab. */
+.tab.reference-upload-ready {
   color: var(--success);
   background: rgba(59, 212, 160, 0.12);
   border-color: rgba(59, 212, 160, 0.55);
-  opacity: 1;
-  cursor: pointer;
-  filter: none;
   animation: reference-upload-tab-pulse 2.4s ease-in-out infinite;
 }
 .tab.reference-upload-ready:hover {

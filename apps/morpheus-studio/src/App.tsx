@@ -504,11 +504,16 @@ function StudioRuntime({
   const handleTourFinish = () => setTourSurface(null);
 
   useEffect(() => {
-    const onStartTimelineTour = () => setTourSurface('timeline');
+    // Only boot the timeline tour when the workspace (and its timeline
+    // anchors) is actually mounted — otherwise Joyride can't find its
+    // [data-tour="timeline-*"] targets and the overlay can stick.
+    const onStartTimelineTour = () => {
+      if (currentView === 'project') setTourSurface('timeline');
+    };
     window.addEventListener('morpheus:start-timeline-tour', onStartTimelineTour);
     return () =>
       window.removeEventListener('morpheus:start-timeline-tour', onStartTimelineTour);
-  }, []);
+  }, [currentView]);
 
   return (
     <div className="app">
