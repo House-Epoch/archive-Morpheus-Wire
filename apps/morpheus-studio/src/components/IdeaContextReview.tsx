@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { toast } from 'sonner';
-import { ChevronDown, FileText, Image, MessageSquare, Plus, Upload, X } from 'lucide-react';
+import { ChevronDown, FileText, MessageSquare, Plus, Upload } from 'lucide-react';
 import API from '../services/api';
 import { useMorpheusStore } from '../store';
-import type { Entity, EntityType, VisualReferenceSeed, VisualReferenceType } from '../types';
+import type { Entity, EntityType, VisualReferenceSeed } from '../types';
 
 type EditableEntityType = Exclude<EntityType, 'cast_variant'>;
 
@@ -35,14 +35,6 @@ const EMPTY_FORM: EntityForm = {
   appearance: '',
   description: '',
 };
-
-const MAX_VISUAL_REFERENCES = 14;
-const VISUAL_REFERENCE_TYPES: Array<{ value: Exclude<VisualReferenceType, ''>; label: string }> = [
-  { value: 'location', label: 'Location' },
-  { value: 'aesthetic', label: 'Aesthetic' },
-  { value: 'prop', label: 'Prop' },
-  { value: 'cast', label: 'Cast' },
-];
 
 function recordValue(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -260,56 +252,6 @@ export function IdeaContextReview() {
     }
   };
 
-  const updateVisualReference = (index: number, patch: Partial<VisualReferenceSeed>) => {
-    setVisualReferences((current) => current.map((reference, referenceIndex) =>
-      referenceIndex === index ? { ...reference, ...patch } : reference,
-    ));
-  };
-
-  const removeVisualReference = (index: number) => {
-    setVisualReferences((current) => current.filter((_, referenceIndex) => referenceIndex !== index));
-  };
-
-  const uploadVisualReferenceFiles = async (files: File[]) => {
-    if (!currentProject) return;
-    const imageFiles = files.filter((file) => file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(file.name));
-    if (!imageFiles.length) return;
-    const remaining = MAX_VISUAL_REFERENCES - visualReferences.length;
-    if (remaining <= 0) {
-      toast.warning(`Visual references are capped at ${MAX_VISUAL_REFERENCES} images.`);
-      return;
-    }
-    const selected = imageFiles.slice(0, remaining);
-    if (imageFiles.length > selected.length) {
-      toast.warning(`Only ${remaining} visual reference slot${remaining === 1 ? '' : 's'} available.`);
-    }
-    setSavingId('visual-references');
-    try {
-      const uploadedReferences: VisualReferenceSeed[] = [];
-      for (const file of selected) {
-        const uploaded = await API.concept.uploadFile(currentProject.id, file);
-        uploadedReferences.push({
-          path: uploaded.path,
-          filename: file.name,
-          label: '',
-          name: '',
-          type: '',
-          source: 'context_review',
-          imageUrl: uploaded.imageUrl || undefined,
-        });
-      }
-      const nextReferences = [...visualReferences, ...uploadedReferences];
-      setVisualReferences(nextReferences);
-      const snapshot = await API.contextReview.saveIdea(currentProject.id, ideaDraft, nextReferences);
-      hydrateWorkspace(snapshot);
-    } catch (error) {
-      console.error('Context Review visual reference upload failed:', error);
-      toast.error('Visual reference upload failed');
-    } finally {
-      setSavingId(null);
-    }
-  };
-
   const addDraft = (type: EditableEntityType) => {
     setDrafts((current) => [
       ...current,
@@ -493,7 +435,7 @@ export function IdeaContextReview() {
           <span className="idea-context-kicker">Source</span>
           <h2>Idea</h2>
           <p className="idea-context-hint">
-            Your prompt, uploaded documents, and up to {MAX_VISUAL_REFERENCES} inspiration images steer how Morpheus reads this project.
+            Your prompt and uploaded documents steer how Morpheus reads this project.
           </p>
         </div>
 
@@ -534,74 +476,12 @@ export function IdeaContextReview() {
 
           <div className="idea-source-card">
             <div className="idea-source-card-head">
-              <span>Inspiration</span>
-              <span>{visualReferences.length}/{MAX_VISUAL_REFERENCES}</span>
+              <span>Source images</span>
+              <span>Coming soon</span>
             </div>
-            <div className="idea-visual-reference-actions">
-              <label className="idea-visual-reference-upload">
-                <Upload size={14} />
-                Add image
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/*"
-                  multiple
-                  disabled={savingId === 'visual-references' || visualReferences.length >= MAX_VISUAL_REFERENCES}
-                  onChange={(event) => {
-                    void uploadVisualReferenceFiles(Array.from(event.currentTarget.files || []));
-                    event.currentTarget.value = '';
-                  }}
-                />
-              </label>
-            </div>
-            {visualReferences.length > 0 ? (
-              <div className="idea-visual-reference-grid">
-                {visualReferences.map((reference, index) => (
-                  <article key={reference.path || reference.id || index} className="idea-visual-reference-card">
-                    <div className="idea-visual-reference-preview">
-                      {reference.imageUrl ? (
-                        <img src={reference.imageUrl} alt={reference.label || reference.filename || 'Visual reference'} />
-                      ) : (
-                        <Image size={18} />
-                      )}
-                      <button
-                        type="button"
-                        aria-label="Remove visual reference"
-                        onClick={() => removeVisualReference(index)}
-                      >
-                        <X size={14} />
-                      </button>
-                    </div>
-                    <input
-                      value={reference.label || reference.name || ''}
-                      onChange={(event) => updateVisualReference(index, {
-                        label: event.target.value,
-                        name: event.target.value,
-                      })}
-                      placeholder="Label (optional)"
-                    />
-                    <div className="idea-visual-reference-types">
-                      {VISUAL_REFERENCE_TYPES.map((typeOption) => {
-                        const selected = reference.type === typeOption.value;
-                        return (
-                          <button
-                            key={typeOption.value}
-                            type="button"
-                            className={selected ? 'selected' : ''}
-                            onClick={() => updateVisualReference(index, {
-                              type: selected ? '' : typeOption.value,
-                            })}
-                          >
-                            {typeOption.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <p className="idea-source-empty">Add up to {MAX_VISUAL_REFERENCES} reference images for Morpheus to consider.</p>
-            )}
+            <p className="idea-source-empty">
+              Reference image uploads for source context are coming soon.
+            </p>
           </div>
         </div>
       </section>
