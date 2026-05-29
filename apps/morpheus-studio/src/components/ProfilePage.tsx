@@ -122,8 +122,7 @@ export function ProfilePage({ viewer, supportEmail, initialProfile = null, onBac
           <span className="profile-kicker">Account</span>
           <h1>Your profile</h1>
           <p>
-            Profile details, opt-ins, and contact preferences. Avatar uploads ship in the
-            next release.
+            Profile details, avatar, opt-ins, and contact preferences.
           </p>
         </div>
       </header>

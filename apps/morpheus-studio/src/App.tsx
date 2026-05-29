@@ -629,6 +629,21 @@ function App() {
   }, [supabaseClient]);
   const [bootstrap, setBootstrap] = useState<AuthBootstrapPayload | null>(null);
   const [profileOverride, setProfileOverride] = useState<UserProfile | null>(null);
+
+  // Drop any stale override the moment the bootstrap viewer changes
+  // identity. Without this, in a shared-browser flow user A's
+  // most-recent override would survive sign-out and leak into the next
+  // bootstrap until user B saves their own profile.
+  useEffect(() => {
+    setProfileOverride((current) => {
+      if (!current) return current;
+      if (!bootstrap?.authenticated) return null;
+      const viewerUserId = bootstrap.profile?.user_id ?? null;
+      if (viewerUserId && current.user_id !== viewerUserId) return null;
+      return current;
+    });
+  }, [bootstrap?.authenticated, bootstrap?.profile?.user_id, bootstrap?.viewer?.email]);
+
   const [email, setEmail] = useState('');
   const [lookup, setLookup] = useState<AuthEmailLookup | null>(null);
   const [accessMode, setAccessMode] = useState<AccessMode>('lookup');
@@ -927,6 +942,7 @@ function App() {
     }
     setSession(null);
     setBootstrap(null);
+    setProfileOverride(null);
     setLookup(null);
     setEmail('');
     setStatusMessage(null);

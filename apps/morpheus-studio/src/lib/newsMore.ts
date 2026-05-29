@@ -36,7 +36,10 @@ function normalizePost(raw: NewsPost): NewsPost {
     blocks: Array.isArray(raw.blocks) ? raw.blocks : [],
     cover_image_url: raw.cover_image_url ?? null,
     featured: Boolean(raw.featured),
-    sort_order: Number.isFinite(raw.sort_order) ? raw.sort_order : 100,
+    sort_order: (() => {
+      const n = Number(raw.sort_order);
+      return Number.isFinite(n) ? n : 100;
+    })(),
   };
 }
 

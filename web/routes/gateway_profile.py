@@ -4,18 +4,20 @@ Profile data is user-owned (display name, social handle, newsletter
 opt-in, data-share opt-in, avatar URL) — distinct from access_grants
 which stores admin-managed role/permission state.
 
-GET /api/profile  → returns the caller's profile (creates a default row
-  if one doesn't exist yet).
-PATCH /api/profile → updates the caller's profile fields.
-
-The avatar upload itself lives in PR E; this PR ships the column.
+GET /api/profile  → returns the caller's profile, synthesizing defaults
+  if no row exists yet. The row is only persisted on the first PATCH /
+  avatar upload — GET is a pure read so a viewer can preview the page
+  without creating side-effect rows.
+PATCH /api/profile → upserts the caller's profile fields.
+POST /api/profile/avatar → uploads an avatar and upserts the row.
+DELETE /api/profile/avatar → removes the avatar object + clears the URL.
 """
 
 from __future__ import annotations
 
 import logging
 import os
-import re
+import time
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 from urllib.parse import quote
@@ -234,11 +236,13 @@ async def upload_avatar(
         deps.gateway_log(logging.WARNING, "avatar_upload_failed", user_id=user_id, error=str(exc)[:300])
         raise HTTPException(status_code=502, detail="avatar_upload_failed") from exc
 
-    # Cache-buster derived from the file content + arrival time so the
-    # browser fetches the new image even if the URL would otherwise look
-    # identical to the prior one.
-    cache_key = re.sub(r"\D", "", os.urandom(4).hex()) or "v"
-    public_url = f"{_avatar_public_url(settings, object_path)}?v={cache_key[:10]}"
+    # Cache-buster so the browser fetches the new image even if the URL
+    # would otherwise look identical to the prior one. Combines the
+    # current wall-clock epoch (monotonic across uploads) with random
+    # bytes (uniqueness if two uploads land in the same millisecond),
+    # both kept short for URL readability.
+    cache_key = f"{int(time.time())}{os.urandom(2).hex()}"
+    public_url = f"{_avatar_public_url(settings, object_path)}?v={cache_key}"
 
     existing = await _fetch_profile_row(user_id)
     patch = {"avatar_url": public_url}
