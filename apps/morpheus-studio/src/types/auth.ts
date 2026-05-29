@@ -55,8 +55,20 @@ export interface AuthViewerState {
   canEditPermissions: boolean;
 }
 
+export interface UserProfile {
+  user_id: string;
+  display_name: string;
+  social_handle: string;
+  avatar_url: string | null;
+  newsletter_opt_in: boolean;
+  data_share_opt_in: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
 export interface AuthBootstrapPayload {
   authenticated: boolean;
   supportEmail: string;
   viewer: AuthViewerState;
+  profile?: UserProfile;
 }

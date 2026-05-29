@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from web import admin_console_api
-from web.admin_console import api, auth, content, infra, members, news_more, news_posts, ops, postgrest, projects, state, trials
+from web.admin_console import api, auth, content, infra, members, news_posts, ops, postgrest, projects, state, trials
 
 
 def test_admin_console_api_uses_admin_console_router() -> None:
@@ -21,7 +21,6 @@ def test_admin_console_api_reexports_admin_console_helpers() -> None:
     assert admin_console_api._pgrest_service_get is postgrest._pgrest_service_get
     assert admin_console_api._ensure_team_member is postgrest._ensure_team_member
     assert admin_console_api._plain_text is content._plain_text
-    assert admin_console_api._serialize_news_more_post is content._serialize_news_more_post
     assert admin_console_api._VALID_GRANT_ROLES is state._VALID_GRANT_ROLES
     assert admin_console_api._snapshot_cache is state._snapshot_cache
 
@@ -48,18 +47,6 @@ def test_admin_console_import_registers_packaged_news_post_routes() -> None:
     assert ("/api/team/{team_id}/news-posts", frozenset({"POST"})) in routes
     assert ("/api/team/{team_id}/news-posts/{post_id}", frozenset({"PATCH"})) in routes
     assert ("/api/team/{team_id}/news-posts/{post_id}", frozenset({"DELETE"})) in routes
-
-
-def test_admin_console_import_registers_packaged_news_more_routes() -> None:
-    routes = {
-        (route.path, frozenset(route.methods or set()))
-        for route in admin_console_api.router.routes
-        if getattr(route, "path", "").startswith("/api/team/{team_id}/news-more-posts")
-    }
-
-    assert news_more.list_news_more_posts is not None
-    assert ("/api/team/{team_id}/news-more-posts", frozenset({"GET"})) in routes
-    assert ("/api/team/{team_id}/news-more-posts", frozenset({"POST"})) in routes
 
 
 def test_pipeline_report_download_resolves_owner_scoped_local_pdf(monkeypatch, tmp_path: Path) -> None:

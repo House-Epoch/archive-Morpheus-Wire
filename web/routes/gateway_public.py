@@ -33,7 +33,7 @@ from web.demo_manifest_service import (
     cover_override_content_type,
     download_cover_override_storage,
     remote_asset_profile_key,
-    serialize_public_news_more_post,
+    serialize_public_news_post,
 )
 
 
@@ -125,10 +125,10 @@ async def public_news_more_posts(
 ) -> dict[str, Any]:
     try:
         rows = await deps.supabase_rest_select(
-            "news_more_posts",
+            "news_posts",
             {
                 "select": (
-                    "id,title,eyebrow,summary,body_html,code_block,code_language,"
+                    "id,title,slug,eyebrow,summary,blocks,cover_image_url,"
                     "featured,sort_order,published_at,created_at,updated_at"
                 ),
                 "status": "eq.published",
@@ -139,12 +139,12 @@ async def public_news_more_posts(
     except HTTPException as exc:
         deps.gateway_log(
             logging.WARNING,
-            "news_more_posts_unavailable",
+            "news_posts_unavailable",
             status_code=exc.status_code,
             detail=str(exc.detail)[:200],
         )
         return {"posts": []}
-    return {"posts": [serialize_public_news_more_post(row) for row in rows]}
+    return {"posts": [serialize_public_news_post(row) for row in rows]}
 
 
 def register_gateway_public_routes(

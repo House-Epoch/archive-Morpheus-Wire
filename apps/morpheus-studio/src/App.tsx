@@ -35,7 +35,12 @@ const TutorialOverlay = lazy(() =>
 const NewsMorePage = lazy(() =>
   import('./components/NewsMorePage').then((m) => ({ default: m.NewsMorePage })),
 );
+const ProfilePage = lazy(() =>
+  import('./components/ProfilePage').then((m) => ({ default: m.ProfilePage })),
+);
 import { bridgeService, setApiAccessToken, setAuthRefreshHandler, setBridgeAccessToken } from './services';
+import { configureProfileApi } from './lib/profileApi';
+import { configureEconomyApi } from './lib/economyApi';
 import {
   AUTH_ACTION_PATH,
   AUTH_CONFIRM_PATH,
@@ -63,11 +68,11 @@ import {
   registerAuthFailure,
 } from './lib/authSecurity';
 import { emitTabEvent, onTabEvent } from './lib/tabSync';
-import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthViewerState } from './types/auth';
+import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthViewerState, UserProfile } from './types/auth';
 import './App.css';
 
 type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
-type AppSurface = 'studio' | 'admin_console' | 'landing' | 'news_more';
+type AppSurface = 'studio' | 'admin_console' | 'landing' | 'news_more' | 'profile';
 const STUDIO_PROJECT_HISTORY_VIEW = 'project';
 const STUDIO_PROJECT_PAGE_LIMIT = 100;
 
@@ -169,6 +174,9 @@ function readSurfaceFromLocation(): AppSurface {
   if (surface === 'news-more') {
     return 'news_more';
   }
+  if (surface === 'profile') {
+    return 'profile';
+  }
   if (surface === 'studio') {
     return 'studio';
   }
@@ -188,6 +196,8 @@ function writeSurfaceToLocation(surface: AppSurface, replace = false) {
     url.searchParams.set('surface', 'admin-console');
   } else if (surface === 'news_more') {
     url.searchParams.set('surface', 'news-more');
+  } else if (surface === 'profile') {
+    url.searchParams.set('surface', 'profile');
   } else if (surface === 'studio') {
     url.searchParams.set('surface', 'studio');
   } else {
@@ -268,15 +278,19 @@ function AccessLoadingScreen({ message }: { message: string }) {
 
 function StudioRuntime({
   viewer,
+  profile,
   onOpenAdminConsole,
   onOpenLanding,
   onOpenNewsMore,
+  onOpenProfile,
   onSignOut,
 }: {
   viewer: AuthViewerState;
+  profile: UserProfile | null;
   onOpenAdminConsole(): void;
   onOpenLanding(): void;
   onOpenNewsMore(): void;
+  onOpenProfile(): void;
   onSignOut(): void;
 }) {
   const {
@@ -296,6 +310,12 @@ function StudioRuntime({
   // the backend may still report the project as currentProjectId.
   const autoSelectedBackendRef = useRef(userDismissedAutoSelect);
   const showNavigation = true;
+
+  useEffect(() => {
+    const handler = () => onOpenNewsMore();
+    window.addEventListener('morpheus:open-news-more', handler);
+    return () => window.removeEventListener('morpheus:open-news-more', handler);
+  }, [onOpenNewsMore]);
 
   useEffect(() => {
     if (!bridgeService.isAvailable()) {
@@ -481,9 +501,11 @@ function StudioRuntime({
       {showNavigation ? (
         <Navigation
           viewer={viewer}
+          profile={profile}
           onOpenAdminConsole={onOpenAdminConsole}
           onOpenLanding={onOpenLanding}
           onOpenNewsMore={onOpenNewsMore}
+          onOpenProfile={onOpenProfile}
           onStartTour={handleStartTour}
           onSignOut={onSignOut}
         />
@@ -556,6 +578,28 @@ function App() {
     setApiAccessToken(accessToken);
   }, [session?.access_token]);
 
+  // Wire profile + economy API clients to the live session token so
+  // bearer-authenticated /api/profile and /api/economy/* requests work
+  // outside the bridge transport.
+  useEffect(() => {
+    configureProfileApi(() => session?.access_token ?? null);
+    configureEconomyApi(() => session?.access_token ?? null);
+  }, [session?.access_token]);
+
+  // Profile updates broadcast a morpheus:profile-updated event so any
+  // surface that renders the avatar (navigation, profile page) picks
+  // up the new value without prop drilling or refetching.
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<UserProfile>).detail;
+      if (detail && typeof detail === 'object') {
+        setProfileOverride(detail);
+      }
+    };
+    window.addEventListener('morpheus:profile-updated', handler);
+    return () => window.removeEventListener('morpheus:profile-updated', handler);
+  }, []);
+
   // Install a token-refresh bridge for the HTTP clients. When fetchApi /
   // bridgeFetch see a 401 they invoke this to pull a fresh session from
   // Supabase and retry the request once — without it, a tab that races
@@ -584,6 +628,22 @@ function App() {
     };
   }, [supabaseClient]);
   const [bootstrap, setBootstrap] = useState<AuthBootstrapPayload | null>(null);
+  const [profileOverride, setProfileOverride] = useState<UserProfile | null>(null);
+
+  // Drop any stale override the moment the bootstrap viewer changes
+  // identity. Without this, in a shared-browser flow user A's
+  // most-recent override would survive sign-out and leak into the next
+  // bootstrap until user B saves their own profile.
+  useEffect(() => {
+    setProfileOverride((current) => {
+      if (!current) return current;
+      if (!bootstrap?.authenticated) return null;
+      const viewerUserId = bootstrap.profile?.user_id ?? null;
+      if (viewerUserId && current.user_id !== viewerUserId) return null;
+      return current;
+    });
+  }, [bootstrap?.authenticated, bootstrap?.profile?.user_id, bootstrap?.viewer?.email]);
+
   const [email, setEmail] = useState('');
   const [lookup, setLookup] = useState<AuthEmailLookup | null>(null);
   const [accessMode, setAccessMode] = useState<AccessMode>('lookup');
@@ -882,6 +942,7 @@ function App() {
     }
     setSession(null);
     setBootstrap(null);
+    setProfileOverride(null);
     setLookup(null);
     setEmail('');
     setStatusMessage(null);
@@ -1271,6 +1332,19 @@ function App() {
       );
     }
 
+    if (surface === 'profile') {
+      return (
+        <Suspense fallback={<LoadingScreen message="Loading profile…" />}>
+          <ProfilePage
+            viewer={bootstrap.viewer}
+            supportEmail={supportEmail}
+            initialProfile={profileOverride ?? bootstrap.profile ?? null}
+            onBack={() => moveToSurface('studio')}
+          />
+        </Suspense>
+      );
+    }
+
     if (surface === 'admin_console' && bootstrap.viewer.canSeeAdminPanel) {
       return (
         <Suspense fallback={<LoadingScreen message="Loading Admin Console…" />}>
@@ -1291,9 +1365,11 @@ function App() {
     return (
       <StudioRuntime
         viewer={bootstrap.viewer}
+        profile={profileOverride ?? bootstrap.profile ?? null}
         onOpenAdminConsole={() => moveToSurface('admin_console')}
         onOpenLanding={() => moveToSurface('landing')}
         onOpenNewsMore={() => moveToSurface('news_more')}
+        onOpenProfile={() => moveToSurface('profile')}
         onSignOut={() => {
           void resetAccessFlow();
         }}
