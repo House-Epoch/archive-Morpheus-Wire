@@ -4557,12 +4557,16 @@ def _apply_frame_contracts(
                 )
             except Exception:  # noqa: bare-except-ok
                 ok = False
-            if not ok:
+            if not ok and hasattr(frame, attr):
                 setattr(frame, attr, cleaned)
 
         def _append_frame_text(attr: str, label: str, value: str) -> None:
             cleaned = value.strip()
             if not cleaned:
+                return
+            # Skip fields the model no longer declares (e.g. a removed field
+            # name arriving from stale data) instead of raising on setattr.
+            if not hasattr(frame, attr):
                 return
             line = f"{label}: {cleaned}" if label else cleaned
             existing = getattr(frame, attr, "")
