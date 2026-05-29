@@ -14911,14 +14911,20 @@ button.outline-section-item {
   }
 }
 
-/* Responsive */
+/* Responsive — keep the two-pane workspace grid all the way down to the
+   mobile breakpoint (768px, where the dedicated mobile shell takes over)
+   instead of collapsing it into a single stacked column. The collapse
+   left the detail + chat panels unbounded in a two-row grid: with no
+   free space to stretch, the detail panel either grew to its full
+   content height or — when the chat's min-height won the row contest —
+   collapsed to nothing, dragging its media-tab strip off-screen (the
+   "tablet doesn't render the media tabs" report). A single-row,
+   two-column grid stretches to the viewport height, so each panel stays
+   bounded with its own internal scroll, exactly like the desktop view —
+   just narrower. */
 @media (max-width: 1200px) {
   .workspace-main {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .agent-panel {
-    min-height: 420px;
+    grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.72fr);
   }
 
   .entity-grid-wide {
@@ -14931,6 +14937,42 @@ button.outline-section-item {
 
   .video-panel-copy {
     max-width: min(40ch, 52%);
+  }
+}
+
+/* Tablet (768–1024px): scale the desktop chrome down to a slimmer
+   footprint — tighter gaps, radii, tab strip, and content padding — so
+   the two-pane layout reads as a compact version of the desktop rather
+   than a cramped one. */
+@media (min-width: 768px) and (max-width: 1024px) {
+  .project-workspace {
+    gap: 12px;
+  }
+
+  .workspace-main {
+    gap: 12px;
+  }
+
+  .detail-panel,
+  .agent-panel,
+  .timeline-bar {
+    border-radius: 20px;
+  }
+
+  .detail-tabs {
+    padding: 11px 12px;
+    gap: 6px;
+  }
+
+  .tab {
+    min-height: 32px;
+    padding: 0 11px;
+    font-size: 9px;
+    letter-spacing: 0.1em;
+  }
+
+  .detail-content {
+    padding: 14px;
   }
 }
 
