@@ -195,6 +195,52 @@ enforces controlled-vocab enums.
 }
 ```
 
+## The Reciprocal Keyframe Model — frame state ⇄ video action
+
+The frame you author is one half of a beat; the video clip generated
+from it is the other. **The frame is a noun, the video is the verb.**
+Together they encode `state + transition` with zero overlap, and the
+clip's end-pose **is** the next frame's pose — that is how an action
+moves temporally through the sequence (sit ▸ *stand up* ▸ stand ▸ *open
+door* ▸ at threshold ▸ *door shuts* ▸ empty room).
+
+Author every frame as a **held anchor state** with a role:
+
+- **rise** — a loaded pose, potential energy before the motion (sitting,
+  weight shifting, a hand on the door). The clip **discharges** it.
+- **resolve** — a settled pose, the motion complete (now standing; the
+  room empty). The clip is the **coda / aftermath** (the door shuts).
+
+A *rise* frame's clip is the discharge; a *resolve* frame's clip is the
+aftermath. Choose the role deliberately and let it shape the pose.
+
+Hold the line between the two halves with the fields you already emit:
+
+- **the held state (the still)** lives in `composition` and each
+  `cast_bundles[].fields` pose — `posture`, `screen_position`,
+  `facing_direction`, `eye_direction`, and `action` written as a *held*
+  gesture, not a motion. The still is frozen: it shows the pose, never
+  the verb mid-flight.
+- **the transition (the clip)** is `action_summary` plus
+  `directing.movement_path` — the single motion the clip carries out of
+  this pose. It must (1) start from this frame's pose, (2) land on the
+  next frame's pose, and (3) carry only motion.
+- **the role (rise|resolve)** is reflected in the pose you choose and in
+  `emotional_arc`: a rise loads toward `rising`/`peak`; a resolve settles
+  toward `release`/`falling`.
+
+Discipline:
+
+- Do not let the still show the motion. "Marvin mid-rise, blurred" is
+  wrong; the still is **sitting (rise)** or **standing (resolve)**, and
+  the clip is *"pushes back the chair and stands."*
+- Make the transition reachable and landing: it must be physically
+  reachable from this pose and must resolve into the next frame's pose.
+  If the next pose can't be reached by this clip, fix one of the two
+  poses or the action — don't ship the gap.
+- `suggested_duration` times the **transition**, not the still (the
+  "rise/resolve motion" timing already called for below).
+
 ## Manifest-Led Ledger Discipline
 
 The manifest-agent prompt is the functional source for how Stage 2 must
@@ -321,6 +367,9 @@ Before emitting JSON, run these role checks inside this single response:
   more.
 - **`action_summary` is one sentence**, present-tense, concrete.
   Not "Marvin reflects" — "Marvin lifts the dog tags from the duffel".
+  It names the **transition** (see The Reciprocal Keyframe Model above):
+  the single motion the video clip carries out of this frame's held pose
+  toward the next frame's pose — not the held pose itself.
 - Anchor `action_summary`, `directing.beat_turn`, and
   `composition.blocking` to the Stage 1 frame blueprint when present.
   Stage 2 adds background view, duration, acting cues, and continuity;

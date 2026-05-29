@@ -79,3 +79,23 @@ Flag when:
   (`medium`/`close_up` only is the failure mode)
 
 Empty adjustments arrays are valid output — clean scenes ship.
+
+## Reciprocity cadence (advisory)
+
+Each frame is a held pose — a *rise* that loads a motion, or a *resolve*
+that settles one — and the clip between frames carries the motion and
+must land on the next frame's pose. While you walk the sequence, also
+watch the action rhythm:
+
+- **Alternation.** Long runs of the same role read as stalled — several
+  *rise* poses in a row with nothing discharging, or *resolve* after
+  *resolve* with no new load. A healthy beat breathes rise ▸ resolve ▸
+  rise. When a run goes flat, say so in the affected frame's adjustment
+  `reason`.
+- **Transition timing.** A frame's `suggested_duration` should match the
+  physical time of the motion its clip carries — a glance or door-shut
+  is 1-2s, standing or reaching 2-4s. Flag a frame whose duration is far
+  off its motion in the `reason` field.
+
+These are advisory: fold them into the `reason` strings of your existing
+intensity and shot-variation adjustments. Do not add new output fields.

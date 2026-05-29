@@ -200,6 +200,15 @@ Rules for the prompt:
   pose, wardrobe, props, lighting, and location.
 - Use neighbor images as continuity anchors, preserving spatial logic and
   visual flow between frames.
+- The TARGET frame image is the START pose of this clip; the i+1 neighbor
+  image (and its action_summary in the neighbor facts) is the END pose.
+  Write the motion so it BEGINS at the target pose and RESOLVES INTO the
+  i+1 pose — that is how the action carries forward to the next frame.
+- Carry only the motion. Do not re-describe the held target pose as if it
+  were a still; describe the change that moves it toward the next frame.
+- If the target frame is a settled/resolved pose (the motion already
+  completed), the clip is the coda — the consequence that follows (a door
+  shutting, dust settling), not a repeat of the completed action.
 - Preserve the story intent from the manifest and deterministic prompt.
 - Preserve spoken dialogue exactly when provided. Include speaker identity and
   tone_delivery as natural prose, not as a formatted field.
