@@ -94,6 +94,37 @@ def test_find_frames_with_cast_resolves_ordered_presence(tmp_path: Path, monkeyp
     assert empty["frame_ids"] == []
 
 
+def test_audit_project_reports_whole_project_rollup(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    report = json.loads(executor("audit_project", json.dumps({})))
+
+    # Whole timeline scanned (f_001, f_002), not a window.
+    assert report["checked_frames"] == 2
+    # Rollups are internally consistent with the issue list.
+    assert sum(report["by_type"].values()) == report["issue_count"]
+    assert sum(report["by_severity"].values()) == report["issue_count"]
+    assert len(report["issues"]) == report["issue_count"]
+    assert set(report["affected_frame_ids"]).issubset({"f_001", "f_002"})
+    assert isinstance(report["summary"], str) and report["summary"]
+    # No rendered clips exist, so the scan must not invent video-missing noise.
+    assert "frame_video_missing" not in report["by_type"]
+    # Issues are severity-ranked (hard before warn before info).
+    rank = {"hard": 0, "warn": 1, "info": 2}
+    severities = [rank.get(str(issue.get("severity")), 3) for issue in report["issues"]]
+    assert severities == sorted(severities)
+
+    # Read-only: available even when mutations are disabled.
+    read_only = {tool["name"] for tool in build_project_tools(allow_mutations=False)}
+    assert "audit_project" in read_only
+
+
 def test_question_phrasing_defers_action_verb_heuristic() -> None:
     # Benign questions that merely contain an action verb / correction word
     # must read as questions so the deterministic execute heuristic does not

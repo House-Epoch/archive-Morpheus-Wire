@@ -141,16 +141,25 @@ transition cues) and `run_mass_edit`'s vision evaluator.
   (4/6 sampled questions misrouted). **Fixed** with an interrogative guard
   (`_looks_like_question`) so questions defer to the LLM classifier while genuine
   imperatives still short-circuit to execute. Verified live.
-- **`add_frame` non-atomic; partial-failure leaves inconsistent state.** Wrap the
-  image+manifest+graph splice in a rollback scope (delete the orphaned image and
-  revert the manifest entry on graph-splice failure).
-- **Mass edit / long media ops block + don't stream.** Route `run_mass_edit` through
-  the existing background runner and report a job id + progress, or chunk-stream
-  results. Avoids timeouts and gives the user feedback during long sweeps.
-- **No whole-project QA report.** Add a read-only `audit_project` tool that runs the
-  continuity + media-presence checks across the full timeline and returns a ranked
-  issue list (frames missing media, cast drift, continuity jumps) the agent can
-  summarize — the "assisted QA" the product needs, without mutating anything.
+- ✅ **`add_frame` non-atomic; partial-failure left inconsistent state.** Now
+  all-or-nothing: the manifest is snapshotted before the splice, and a graph-splice
+  failure rolls the manifest back and deletes the orphaned image (result carries
+  `rolled_back`/`error`). `_splice_into_graph` distinguishes "no graph store"
+  (manifest-only project, fine) from a real failure (propagates → rollback).
+- ✅ **No whole-project QA report.** Added read-only **`audit_project`** — a
+  deterministic, no-LLM, no-mutation scan across the full timeline that returns a
+  ranked report (counts by severity/type/scene, affected frame ids, repair hints):
+  missing frame images, missing video clips (only once the project has clips),
+  dangling cast/location refs, unknown cast states, prompt cast drift, and adjacent
+  cast/location continuity jumps. The "assisted QA" entry point.
+- ◐ **Mass edit halts silently / blocks + doesn't stream.** Improved: `run_mass_edit`
+  now returns `completed`, `remaining_frame_ids`, and a `summary`, so a halted sweep
+  is explicit and **re-runnable** on the remaining set (prompt instructs the agent to
+  report what landed and resume). **Still open:** the chat agent runs the operation
+  *inline* on a transient loop; true background dispatch with progress from chat would
+  need a sidecar dispatch route + status tool (the gateway already exposes
+  `POST /bridge/.../operations/mass_edit` → 202 + status poll for the UI). Deferred —
+  it needs live-infra testing and shouldn't be half-built.
 
 ### P2 — polish / hygiene
 - **Vestigial `mode`.** The UI hardcodes `mode='suggest'`; the agent never branches
@@ -181,12 +190,21 @@ transition cues) and `run_mass_edit`'s vision evaluator.
 - **Idea tab redesign** — document file list (no text dump), prompt, up-to-14
   inspiration images, visual cleanup.
 - **Route crash fix** (P0) and **intent interrogative guard** (P1), both above.
+- **`audit_project`** — read-only whole-project QA report (the assisted-QA entry point).
+- **`add_frame` transaction safety** — rollback + orphan-image cleanup on splice failure.
+- **`run_mass_edit` partial-failure reporting** — `completed` / `remaining_frame_ids`
+  / `summary` so a halted sweep is explicit and re-runnable.
 
 ---
 
-## 5. Suggested next step
-The two highest-leverage follow-ups for "a direct interface a user can trust" are
-(a) the **`audit_project` read-only QA report** and (b) **transaction safety +
-background execution** for `add_frame` and `run_mass_edit`. Both are self-contained
-and testable against the live API. They are *recommendations* here, not yet
-implemented, because they change execution semantics — happy to take them on next.
+## 5. Remaining follow-ups
+- **Chat-initiated background mass edit with progress.** Add a sidecar dispatch route
+  on the persistent loop + a `mass_edit_status` read tool so a long sweep started from
+  chat returns a job id and the agent can poll/report progress (the gateway bridge
+  route already does this for the UI). Deferred — needs live-infra testing; the inline
+  path is now safe and re-runnable in the meantime.
+- **Surface swallowed post-commit errors** (graph refresh / cache invalidation / cloud
+  sync) to the user instead of logging only.
+- **Re-enable lightweight QA** — now that `audit_project` exists, wire a post-edit
+  coverage check — and trim the **legacy vs canonical** story-edit duality + the
+  **scene↔beat** vocabulary mismatch.

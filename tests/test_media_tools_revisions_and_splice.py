@@ -194,3 +194,66 @@ def test_next_frame_id_picks_max_plus_one():
     assert _next_frame_id(["f_005", "bogus", "f_009"]) == "f_010"
     # Padding preserved at 3 digits, even past 99
     assert _next_frame_id(["f_099"]) == "f_100"
+
+
+def test_add_frame_rolls_back_manifest_when_graph_splice_fails(project_dir, monkeypatch):
+    """add_frame is all-or-nothing: a graph-splice failure after the manifest
+    commit must restore the manifest and delete the orphaned image so manifest
+    and graph never disagree."""
+    import asyncio
+
+    import persistence.runtime as persistence_runtime
+    import web.workspace_graph as workspace_graph
+    from pipeline.agent.skills.media_tools import add_frame as add_frame_mod
+    from pipeline.agent.skills.media_tools.add_frame import AddFrameInput, run_add_frame
+    from pipeline.graph.store import GraphStore
+    from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
+
+    monkeypatch.setattr(persistence_runtime, "schedule_graph_snapshot_sync", lambda *a, **k: None, raising=False)
+    monkeypatch.setattr(workspace_graph, "schedule_graph_persistence", lambda *a, **k: None, raising=False)
+    monkeypatch.setattr(workspace_graph, "sync_graph_snapshot_to_local", lambda *a, **k: None, raising=False)
+
+    GraphStore(project_dir).save(build_live_smoke_graph(project_dir))
+    _seed_manifest(project_dir)
+    original_manifest = (project_dir / "project_manifest.json").read_bytes()
+
+    # Force the graph splice to fail after the manifest splice has committed.
+    def _boom(*_a, **_k):
+        raise RuntimeError("save_graph_projection failed")
+
+    monkeypatch.setattr(add_frame_mod, "save_graph_projection", _boom)
+
+    class _Resp:
+        def __init__(self, path: str) -> None:
+            self._path = path
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return {"path": self._path, "prediction_id": "pred_test", "model": "nano"}
+
+    class _Client:
+        async def post(self, _url, json=None):
+            out = Path(json["output_path"])
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(b"fake-image")
+            return _Resp(json["output_path"])
+
+    result = asyncio.run(
+        run_add_frame(
+            inp=AddFrameInput(project_id="test_proj", prompt="bridge beat", after_frame_id="f_002"),
+            project_dir=project_dir,
+            sidecar_url="http://sidecar.invalid",
+            http_client=_Client(),
+        )
+    )
+
+    assert result.rolled_back is True
+    assert result.inserted_in_manifest is False
+    assert result.inserted_in_graph is False
+    assert result.error == "graph_splice_failed_rolled_back"
+    # Manifest restored byte-for-byte — no orphaned frame entry, no seq drift.
+    assert (project_dir / "project_manifest.json").read_bytes() == original_manifest
+    # Orphaned candidate image cleaned up.
+    assert not (project_dir / result.output_rel_path).exists()

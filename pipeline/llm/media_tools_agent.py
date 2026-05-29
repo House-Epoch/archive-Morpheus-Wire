@@ -537,6 +537,9 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
                 "output_rel_path": result.output_rel_path,
                 "sequence_index": result.sequence_index,
                 "inserted_in_manifest": result.inserted_in_manifest,
+                "inserted_in_graph": result.inserted_in_graph,
+                "rolled_back": result.rolled_back,
+                "error": result.error,
                 "prediction_id": result.prediction_id,
                 "model": result.model,
             }
@@ -580,6 +583,49 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
         inp = MassEditInput(
             project_id=project_id, scope=scope, chunk_size=int(chunk_size),
         )
+
+        def _summarize(result: Any) -> dict[str, Any]:
+            # Make a halted sweep explicit and re-runnable: report which frames
+            # were handled (committed or evaluated-clean) and which remain so the
+            # agent can resume by re-running on the remaining frame_ids instead of
+            # silently leaving a half-swept project.
+            payload = result.model_dump(mode="json")
+            handled: list[str] = []
+            committed_chunks = 0
+            for chunk in result.chunks:
+                chunk_frame_ids = list(chunk.evaluation.frame_ids)
+                if chunk.status in ("committed", "skipped_no_edits"):
+                    handled.extend(chunk_frame_ids)
+                    if chunk.status == "committed":
+                        committed_chunks += 1
+            if frame_ids:
+                target_ids = [str(fid) for fid in frame_ids]
+            else:
+                snap = read_timeline_state(project_id, project_dir).body
+                target_ids = [
+                    str(frame.get("id") or frame.get("frameId") or frame.get("frame_id") or "")
+                    for frame in (snap.get("frames") or [])
+                ]
+                target_ids = [fid for fid in target_ids if fid]
+            handled_set = set(handled)
+            remaining = [fid for fid in target_ids if fid not in handled_set]
+            halted = result.halted_at_chunk_index is not None
+            summary = (
+                f"Mass edit committed {result.total_frames_edited} frame edit(s) "
+                f"across {committed_chunks} chunk(s)."
+            )
+            if halted:
+                summary += (
+                    f" Halted at chunk {result.halted_at_chunk_index}; {len(remaining)} frame(s) "
+                    "not yet swept. Re-run mass_edit scoped to remaining_frame_ids to resume."
+                )
+            else:
+                summary += " Completed the full scope."
+            payload["completed"] = not halted
+            payload["remaining_frame_ids"] = remaining
+            payload["summary"] = summary
+            return payload
+
         async def go() -> dict[str, Any]:
             env_url = os.environ.get("SW_SERVER_URL")
             sidecar_url = env_url.rstrip("/") if env_url else await resolve_sidecar_url(project_id, project_dir)
@@ -589,7 +635,7 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
                     inp=inp, project_dir=project_dir, sidecar_url=sidecar_url,
                     xai_client=xai, http_client=http,
                 )
-            return result.model_dump(mode="json")
+            return _summarize(result)
         return asyncio.run(go())
 
     return {

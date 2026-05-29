@@ -83,6 +83,8 @@ class AddFrameResult(BaseModel):
     before_frame_id: str | None
     inserted_in_manifest: bool
     inserted_in_graph: bool = False
+    rolled_back: bool = False
+    error: str | None = None
 
 
 def _next_frame_id(existing_ids: list[str]) -> str:
@@ -211,12 +213,13 @@ def _splice_into_graph(
 
     store = GraphStore(project_dir)
     if not store.exists():
+        # Manifest-only / legacy project: no graph to keep in sync. Not a
+        # failure — the caller leaves the committed manifest entry in place.
         return False
-    try:
-        graph = store.load()
-    except Exception:
-        logger.exception("add_frame: graph load failed; skipping graph splice")
-        return False
+    # From here the graph store exists, so any failure is a real
+    # inconsistency risk and must propagate so the caller can roll the
+    # manifest back rather than leaving manifest and graph disagreeing.
+    graph = store.load()
 
     # Inherit from neighbor (prefer after_frame_id since the new frame
     # "continues from" it).
@@ -234,33 +237,25 @@ def _splice_into_graph(
         if current >= sequence_index:
             fnode.sequence_index = current + 1
 
-    try:
-        new_node = FrameNode(
-            frame_id=new_frame_id,
-            scene_id=(inherit.beat_id if inherit else ""),
-            sequence_index=sequence_index,
-            parent_beat_id=(inherit.parent_beat_id if inherit else ""),
-            cast_visible=list(inherit.cast_visible) if inherit else [],
-            cast_ids=list(inherit.cast_ids) if inherit else [],
-            prop_visible=list(inherit.prop_visible) if inherit else [],
-            prop_ids=list(inherit.prop_ids) if inherit else [],
-            location_id=(inherit.location_id if inherit else None),
-            time_of_day=(inherit.time_of_day if inherit else None),
-            narrative_beat=user_prompt,
-            shot_description="",
-            composed_image_path=composed_image_rel,
-            status="image_composed",
-        )
-    except Exception:
-        logger.exception("add_frame: FrameNode validation failed")
-        return False
+    new_node = FrameNode(
+        frame_id=new_frame_id,
+        scene_id=(inherit.beat_id if inherit else ""),
+        sequence_index=sequence_index,
+        parent_beat_id=(inherit.parent_beat_id if inherit else ""),
+        cast_visible=list(inherit.cast_visible) if inherit else [],
+        cast_ids=list(inherit.cast_ids) if inherit else [],
+        prop_visible=list(inherit.prop_visible) if inherit else [],
+        prop_ids=list(inherit.prop_ids) if inherit else [],
+        location_id=(inherit.location_id if inherit else None),
+        time_of_day=(inherit.time_of_day if inherit else None),
+        narrative_beat=user_prompt,
+        shot_description="",
+        composed_image_path=composed_image_rel,
+        status="image_composed",
+    )
 
     graph.frames[new_frame_id] = new_node
-    try:
-        save_graph_projection(graph, project_dir, store=store)
-    except Exception:
-        logger.exception("add_frame: save_graph_projection failed")
-        return False
+    save_graph_projection(graph, project_dir, store=store)
     return True
 
 
@@ -322,7 +317,15 @@ async def run_add_frame(
 
     inserted = False
     inserted_in_graph = False
+    rolled_back = False
+    error: str | None = None
     sequence_index = -1
+    # Snapshot the manifest before mutating so a later graph-splice failure
+    # can roll the manifest back, keeping manifest and graph consistent
+    # (all-or-nothing) instead of leaving them disagreeing.
+    manifest_backup = manifest_path.read_bytes() if manifest_path.exists() else None
+    graph_present = GraphStore(project_dir).exists()
+
     if manifest_path.exists():
         try:
             sequence_index = _splice_into_manifest(
@@ -335,8 +338,9 @@ async def run_add_frame(
                 "add_frame: manifest splice failed; image was generated at %s",
                 output_abs,
             )
+            error = "manifest_splice_failed"
 
-    if inserted and sequence_index >= 0:
+    if inserted and sequence_index >= 0 and graph_present:
         try:
             inserted_in_graph = _splice_into_graph(
                 project_dir,
@@ -348,7 +352,33 @@ async def run_add_frame(
                 before_frame_id=inp.before_frame_id,
             )
         except Exception:
-            logger.exception("add_frame: graph splice raised; manifest entry already committed")
+            logger.exception(
+                "add_frame: graph splice failed; rolling the manifest back to stay consistent",
+            )
+            if manifest_backup is not None:
+                try:
+                    rollback_tmp = manifest_path.with_suffix(manifest_path.suffix + ".rollback.tmp")
+                    rollback_tmp.write_bytes(manifest_backup)
+                    os.replace(rollback_tmp, manifest_path)
+                    try:
+                        invalidate_workspace_snapshot_cache(project_dir)
+                    except Exception:
+                        logger.warning("add_frame: cache invalidation after rollback failed")
+                except Exception:
+                    logger.exception("add_frame: manifest rollback failed; project may be inconsistent")
+            inserted = False
+            sequence_index = -1
+            rolled_back = True
+            error = "graph_splice_failed_rolled_back"
+
+    # The frame did not land (splice failed or was rolled back): delete the
+    # orphaned candidate image so it does not linger unreferenced.
+    if not inserted:
+        try:
+            if os.path.exists(output_path_from_result):
+                os.remove(output_path_from_result)
+        except OSError:
+            logger.warning("add_frame: could not remove orphaned candidate image %s", output_path_from_result)
 
     media_ref = MediaRef(
         project_id=inp.project_id,
@@ -368,4 +398,6 @@ async def run_add_frame(
         before_frame_id=inp.before_frame_id,
         inserted_in_manifest=inserted,
         inserted_in_graph=inserted_in_graph,
+        rolled_back=rolled_back,
+        error=error,
     )

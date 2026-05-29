@@ -559,6 +559,35 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
         },
         {
             "type": "function",
+            "name": "audit_project",
+            "description": (
+                "Read-only whole-project QA scan. Runs the deterministic continuity/asset checks across "
+                "EVERY timeline frame (no LLM, no mutation, fast) and returns a ranked report: counts by "
+                "severity (hard/warn/info), by issue type, and by scene, plus the affected frame ids, a "
+                "summary line, and repair hints. Checks frame images, rendered video clips (only once the "
+                "project has clips), shot descriptions, dangling cast/location refs, unknown cast states, "
+                "frame-prompt cast drift, and adjacent cast/location continuity jumps. Use this to answer "
+                "'what needs fixing across the project?' before deciding what to edit; it never changes "
+                "anything. For a deep image-level look at a specific window, follow up with "
+                "audit_storyboard_continuity on the flagged frame ids."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "scene_id": {
+                        "type": "string",
+                        "description": "Optional scene/beat id to limit the scan, e.g. scene_01.",
+                    },
+                    "max_issues": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "Cap on collected issues (default 1000 — effectively whole-project).",
+                    },
+                },
+            },
+        },
+        {
+            "type": "function",
             "name": "apply_rep_fix",
             "description": (
                 "Apply a single REP-audit fix as a localized media edit anchored to the target "
@@ -1539,15 +1568,21 @@ def make_project_tool_executor(
             }
         return out
 
-    def _audit_storyboard_continuity(
-        scene_id: str | None = None,
-        max_issues: int | None = None,
-        frame_ids: list[str] | None = None,
-        user_request: str = "",
-        max_frames: int | None = None,
-    ) -> str:
-        graph = _load_graph_store()
-        max_count = max(1, int(max_issues or 20))
+    def _collect_storyboard_issues(
+        graph: Any,
+        *,
+        scene_id: str | None,
+        max_issues: int,
+        include_video: bool = False,
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        """Deterministic, read-only continuity/asset scan across the timeline.
+
+        Shared by audit_storyboard_continuity (windowed) and audit_project
+        (whole-project). No LLM, no mutation. When include_video is set and the
+        project already has at least one rendered clip, frames missing a clip
+        are flagged too. Returns (issues, checked_frame_ids).
+        """
+        max_count = max(1, int(max_issues))
         issues: list[dict[str, Any]] = []
 
         def _add(issue: dict[str, Any]) -> None:
@@ -1555,6 +1590,20 @@ def make_project_tool_executor(
                 issues.append(issue)
 
         order = _ordered_frame_ids(graph)
+        frames = getattr(graph, "frames", None) or {}
+        project_has_video = False
+        if include_video:
+            for fid in order:
+                fr = frames.get(fid)
+                if fr is None:
+                    continue
+                vp = str(getattr(fr, "video_path", None) or "").strip()
+                if vp:
+                    va = _resolve_optional_project_path(vp)
+                    if va and va.exists():
+                        project_has_video = True
+                        break
+
         checked_ids: list[str] = []
         previous_frame: Any | None = None
         previous_cast_map: dict[str, dict[str, str]] = {}
@@ -1564,7 +1613,7 @@ def make_project_tool_executor(
         )
 
         for frame_id in order:
-            frame = (getattr(graph, "frames", None) or {}).get(frame_id)
+            frame = frames.get(frame_id)
             if frame is None:
                 continue
             if scene_id and str(getattr(frame, "beat_id", "") or "") != str(scene_id):
@@ -1584,6 +1633,19 @@ def make_project_tool_executor(
                         "detail": f"Frame image status is {image_status}; regenerate_frame_image can rebuild this panel.",
                     }
                 )
+
+            if include_video and project_has_video:
+                video_rel = str(getattr(frame, "video_path", None) or frame_video_path(frame_id) or "").strip()
+                video_abs = _resolve_optional_project_path(video_rel)
+                if not (video_abs and video_abs.exists()):
+                    _add(
+                        {
+                            "severity": "warn",
+                            "frame_id": frame_id,
+                            "type": "frame_video_missing",
+                            "detail": "Frame has no rendered video clip; regenerate_video_clip can produce it.",
+                        }
+                    )
 
             if not str(getattr(frame, "shot_description", "") or "").strip():
                 _add(
@@ -1702,6 +1764,21 @@ def make_project_tool_executor(
             previous_frame = frame
             previous_cast_map = cast_map
 
+        return issues, checked_ids
+
+    def _audit_storyboard_continuity(
+        scene_id: str | None = None,
+        max_issues: int | None = None,
+        frame_ids: list[str] | None = None,
+        user_request: str = "",
+        max_frames: int | None = None,
+    ) -> str:
+        graph = _load_graph_store()
+        max_count = max(1, int(max_issues or 20))
+        issues, checked_ids = _collect_storyboard_issues(
+            graph, scene_id=scene_id, max_issues=max_count
+        )
+        order = _ordered_frame_ids(graph)
         repair_hints = []
         issue_types = {issue.get("type") for issue in issues}
         if "frame_image_missing_or_unresolved" in issue_types:
@@ -1736,6 +1813,79 @@ def make_project_tool_executor(
                 "issues": issues,
                 "repair_hints": repair_hints,
                 "rep_storyboard_audit": rep_audit,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _audit_project(max_issues: int | None = None, scene_id: str | None = None) -> str:
+        graph = _load_graph_store()
+        issues, checked_ids = _collect_storyboard_issues(
+            graph,
+            scene_id=scene_id,
+            max_issues=int(max_issues or 1000),
+            include_video=True,
+        )
+        severity_rank = {"hard": 0, "warn": 1, "info": 2}
+        issues.sort(key=lambda issue: severity_rank.get(str(issue.get("severity")), 3))
+
+        frames = getattr(graph, "frames", None) or {}
+        by_severity: dict[str, int] = {}
+        by_type: dict[str, int] = {}
+        by_scene: dict[str, int] = {}
+        affected: list[str] = []
+        seen: set[str] = set()
+        for issue in issues:
+            severity = str(issue.get("severity") or "warn")
+            by_severity[severity] = by_severity.get(severity, 0) + 1
+            issue_type = str(issue.get("type") or "unknown")
+            by_type[issue_type] = by_type.get(issue_type, 0) + 1
+            frame_id = str(issue.get("frame_id") or "")
+            frame = frames.get(frame_id)
+            scene = str(getattr(frame, "beat_id", "") or "") if frame is not None else ""
+            if scene:
+                by_scene[scene] = by_scene.get(scene, 0) + 1
+            if frame_id and frame_id not in seen:
+                seen.add(frame_id)
+                affected.append(frame_id)
+
+        repair_hints: list[str] = []
+        types = set(by_type)
+        if "frame_image_missing_or_unresolved" in types:
+            repair_hints.append("Regenerate the missing frame images (regenerate_frame_image / regenerate_frame).")
+        if "frame_video_missing" in types:
+            repair_hints.append("Render the missing clips (regenerate_video_clip).")
+        if "adjacent_cast_continuity_jump" in types:
+            repair_hints.append("Patch shot_description / cast_visible interaction text on the flagged frames, then regenerate.")
+        if "unknown_cast_state" in types:
+            repair_hints.append("Add the missing cast state_variant or repoint the frame cast_visible state to an existing tag.")
+        if {"unknown_location", "unknown_cast"} & types:
+            repair_hints.append("Fix the dangling cast/location reference in the manifest, then refresh_manifest_projection.")
+        if "frame_prompt_cast_drift" in types:
+            repair_hints.append("Refresh the manifest projection after patching the canonical frame fields.")
+
+        hard = by_severity.get("hard", 0)
+        warn = by_severity.get("warn", 0)
+        info = by_severity.get("info", 0)
+        summary = (
+            f"Scanned {len(checked_ids)} frames: {len(issues)} issue(s) "
+            f"({hard} hard, {warn} warn, {info} info)."
+            if issues
+            else f"Scanned {len(checked_ids)} frames: no issues found."
+        )
+
+        return json.dumps(
+            {
+                "checked_frames": len(checked_ids),
+                "scene_id": scene_id or "",
+                "issue_count": len(issues),
+                "by_severity": by_severity,
+                "by_type": by_type,
+                "by_scene": by_scene,
+                "affected_frame_ids": affected,
+                "issues": issues,
+                "repair_hints": repair_hints,
+                "summary": summary,
             },
             ensure_ascii=False,
             indent=2,
@@ -3101,6 +3251,10 @@ def make_project_tool_executor(
             frame_ids=kwargs.get("frame_ids") or [],
             user_request=kwargs.get("user_request") or "",
             max_frames=kwargs.get("max_frames"),
+        ),
+        "audit_project": lambda **kwargs: _audit_project(
+            max_issues=kwargs.get("max_issues"),
+            scene_id=kwargs.get("scene_id"),
         ),
         "apply_rep_fix": lambda **kwargs: _apply_rep_fix(
             target_frame_id=kwargs["target_frame_id"],

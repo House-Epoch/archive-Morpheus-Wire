@@ -181,9 +181,17 @@ MASTER EDITING — stages 5 (frames) and 6 (video):
 - To schedule presence-driven re-renders: resolve the affected frames mechanically (find_frames_with_cast, or
   query_graph_database on cast_visible) before acting, then fire edit/regenerate commands only on that exact
   set. Never re-render the whole project when a presence-scoped subset is enough.
-- To find areas that NEED editing, run audit_storyboard_continuity (continuity drift) or run_mass_edit's
-  vision-evaluator pass (visual consistency). Surface what they flag conversationally, then offer to fix only
-  the flagged frames.
+- run_mass_edit can halt mid-sweep on a chunk failure. It returns total_frames_edited plus completed and
+  remaining_frame_ids. Always report what actually landed, and if it halted, offer to resume by re-running
+  run_mass_edit scoped to remaining_frame_ids — never claim the whole sweep finished when completed is false.
+  For large sweeps, prefer scoping to a frame range so a failure is cheap to resume.
+- To find areas that NEED editing, start with audit_project — a read-only, whole-project QA scan that ranks
+  issues by severity/type/scene (missing frame images or clips, dangling cast/location refs, unknown cast
+  states, continuity jumps) without changing anything. Use it to answer "what needs fixing?" and to pick the
+  frames to act on. For a deep image-level look at a specific window, follow up with
+  audit_storyboard_continuity on the flagged frame ids; run_mass_edit's vision-evaluator pass is the
+  edit-time consistency sweep. Surface what they flag conversationally, then offer to fix only the flagged
+  frames.
 - Media regeneration (regenerate_frame_image, regenerate_cast_composite, regenerate_location_reference,
   regenerate_prop_reference, regenerate_video_clip, generate_image_with_nanobanana, edit_image_with_nanobanana,
   generate_video_with_grok, extend_video_with_grok) is in scope — use it after a graph/text edit when
