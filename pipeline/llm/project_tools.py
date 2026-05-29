@@ -360,6 +360,66 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
         },
         {
             "type": "function",
+            "name": "find_frames_with_entity",
+            "description": (
+                "General timeline-ordered presence locator: resolve every frame an entity appears in by kind. "
+                "kind=cast (cast_visible), location (location_id), prop (prop_visible), dialogue_speaker (a "
+                "speaking cast id or speaker tag in the frame's dialogue), or state_tag (any cast appearing in "
+                "that state). Returns frame_ids plus per-frame facts (sequence_index, scene_id, a per-kind "
+                "detail, shot_description, image_exists, video_exists). Feed frame_ids into run_mass_edit / "
+                "edit_frame / regenerate_frame to scope a sweep. Use this instead of dumping the full graph "
+                "when you need the exact frame set for any entity."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "kind": {
+                        "type": "string",
+                        "enum": ["cast", "location", "prop", "dialogue_speaker", "state_tag"],
+                    },
+                    "id": {"type": "string", "description": "Entity id (or state tag when kind=state_tag)."},
+                    "scene_id": {"type": "string", "description": "Optional beat/scene id to restrict the sweep."},
+                    "max_results": {"type": "integer", "minimum": 1},
+                },
+                "required": ["kind", "id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "resolve_reference",
+            "description": (
+                "Map a natural-language reference to canonical graph id(s) before you act, so you never guess "
+                "ids or miss because the user's words differ from graph keys. Handles scene<->beat aliasing "
+                "('scene 2' / 'scene_02' -> the beat id), entity name->id for cast/location/prop "
+                "(case-insensitive), frame-range expansion ('#8-#10' or 'f_008-f_010' -> the frame_ids), and a "
+                "fuzzy 'did you mean' fallback. Returns ranked matches [{id,type,name,score}] and, for ranges, "
+                "expanded_frame_ids. Run this first whenever the user names something in prose."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "The user's phrase, e.g. 'Mei', 'scene 2', '#8-#10'."},
+                    "kind": {
+                        "type": "string",
+                        "description": "Optional filter: cast, location, prop, scene, or frame.",
+                    },
+                },
+                "required": ["text"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "get_project_index",
+            "description": (
+                "Cheap orienting table-of-contents for the project: counts (frames/cast/locations/props/scenes/"
+                "dialogue), the frame_order, id->name maps for cast/locations/props, the scene->frame-range map, "
+                "and a cast->frame-count rollup. Use this to orient before acting instead of pulling the full "
+                "graph snapshot. Read-only."
+            ),
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+        {
+            "type": "function",
             "name": "get_graph_node",
             "description": (
                 "Read a structured graph node by type and id from the project's narrative graph. "
@@ -2611,28 +2671,67 @@ def make_project_tool_executor(
             relations = relations[: max(1, int(max_results))]
         return json.dumps(relations, ensure_ascii=False, indent=2)
 
-    def _find_frames_with_cast(
-        cast_id: str,
+    _ENTITY_KINDS = ("cast", "location", "prop", "dialogue_speaker", "state_tag")
+
+    def _frame_matches_entity(frame: Any, kind: str, entity_id: str) -> tuple[bool, str | None]:
+        """Whether entity_id appears in frame under kind, plus a short detail."""
+        if kind == "cast":
+            for item in getattr(frame, "cast_visible", None) or []:
+                if str(getattr(item, "cast_id", "") or "").strip() == entity_id:
+                    return True, (str(getattr(item, "state", "") or "").strip() or None)
+            return False, None
+        if kind == "location":
+            return (str(getattr(frame, "location_id", "") or "").strip() == entity_id), None
+        if kind == "prop":
+            for item in getattr(frame, "prop_visible", None) or []:
+                if str(getattr(item, "prop_id", "") or "").strip() == entity_id:
+                    detail = (
+                        str(getattr(item, "state", "") or getattr(item, "active_state_tag", "") or "").strip()
+                        or None
+                    )
+                    return True, detail
+            return False, None
+        if kind == "dialogue_speaker":
+            for turn in getattr(frame, "dialogue", None) or []:
+                turn_cast = str(getattr(turn, "cast_id", "") or "").strip()
+                turn_tag = str(getattr(turn, "speaker_tag", "") or "").strip()
+                if entity_id in (turn_cast, turn_tag):
+                    return True, (turn_tag or turn_cast or None)
+            return False, None
+        if kind == "state_tag":
+            for item in getattr(frame, "cast_visible", None) or []:
+                if str(getattr(item, "state", "") or "").strip() == entity_id:
+                    return True, (str(getattr(item, "cast_id", "") or "").strip() or None)
+            return False, None
+        raise ValueError(f"unsupported entity kind: {kind!r}")
+
+    def _find_frames_with_entity(
+        kind: str,
+        entity_id: str,
         scene_id: str | None = None,
         max_results: int | None = None,
     ) -> str:
-        target = str(cast_id or "").strip()
+        normalized_kind = str(kind or "").strip().lower()
+        if normalized_kind not in _ENTITY_KINDS:
+            raise ValueError(
+                f"unsupported entity kind: {kind!r}; expected one of {', '.join(_ENTITY_KINDS)}"
+            )
+        target = str(entity_id or "").strip()
         if not target:
-            raise ValueError("cast_id is required")
+            raise ValueError("entity_id is required")
         graph = _load_graph_store()
         frames = getattr(graph, "frames", None) or {}
         scene_filter = str(scene_id or "").strip()
         matches: list[dict[str, Any]] = []
-        for frame_id, frame in frames.items():
+        for frame_id in _ordered_frame_ids(graph):
+            frame = frames.get(frame_id)
+            if frame is None:
+                continue
             beat_id = str(getattr(frame, "beat_id", "") or "")
             if scene_filter and beat_id != scene_filter:
                 continue
-            state: str | None = None
-            for item in getattr(frame, "cast_visible", None) or []:
-                if str(getattr(item, "cast_id", "") or "").strip() == target:
-                    state = str(getattr(item, "state", "") or "").strip() or None
-                    break
-            else:
+            matched, detail = _frame_matches_entity(frame, normalized_kind, target)
+            if not matched:
                 continue
             image_rel = _frame_image_rel(frame, frame_id)
             image_path = _resolve_optional_project_path(image_rel)
@@ -2643,23 +2742,205 @@ def make_project_tool_executor(
                     "frame_id": frame_id,
                     "sequence_index": int(getattr(frame, "sequence_index", 0) or 0),
                     "scene_id": beat_id,
-                    "cast_state": state,
+                    "detail": detail,
                     "shot_description": _clip_tool_text(getattr(frame, "shot_description", ""), 240),
                     "image_path": image_rel,
                     "image_exists": bool(image_path and image_path.exists()),
                     "video_exists": bool(video_path and video_path.exists()),
                 }
             )
-        matches.sort(key=lambda entry: (entry["sequence_index"], entry["frame_id"]))
         if max_results:
             matches = matches[: max(1, int(max_results))]
         return json.dumps(
             {
-                "cast_id": target,
+                "kind": normalized_kind,
+                "entity_id": target,
                 "scene_id": scene_filter or None,
                 "frame_count": len(matches),
                 "frame_ids": [entry["frame_id"] for entry in matches],
                 "frames": matches,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _find_frames_with_cast(
+        cast_id: str,
+        scene_id: str | None = None,
+        max_results: int | None = None,
+    ) -> str:
+        # Thin backward-compatible alias over _find_frames_with_entity("cast", ...)
+        # that preserves the original cast_id / cast_state field names.
+        payload = json.loads(
+            _find_frames_with_entity("cast", cast_id, scene_id=scene_id, max_results=max_results)
+        )
+        payload["cast_id"] = payload.pop("entity_id")
+        payload.pop("kind", None)
+        for frame in payload["frames"]:
+            frame["cast_state"] = frame.pop("detail")
+        return json.dumps(payload, ensure_ascii=False, indent=2)
+
+    def _resolve_reference(text: str, kind: str | None = None) -> str:
+        """Map a natural-language reference to canonical graph id(s).
+
+        Handles scene<->beat aliasing, entity name->id (cast/location/prop),
+        frame-range expansion (#8-#10 / f_008-f_010), and a fuzzy
+        "did you mean" fallback. Read-only.
+        """
+        raw = str(text or "").strip()
+        if not raw:
+            raise ValueError("text is required")
+        graph = _load_graph_store()
+        order = _ordered_frame_ids(graph)
+        kind_filter = str(kind or "").strip().lower() or None
+
+        # 1. Frame-range / single-frame expansion: "#8-#10", "f_008-f_010", "8".
+        range_match = re.match(
+            r"^#?\s*(?:f_?)?(\d{1,4})\s*(?:[-–to]+\s*#?\s*(?:f_?)?(\d{1,4}))?\s*$",
+            raw,
+            re.IGNORECASE,
+        )
+        if (kind_filter in (None, "frame")) and range_match:
+            start = int(range_match.group(1))
+            end = int(range_match.group(2)) if range_match.group(2) else start
+            if start > end:
+                start, end = end, start
+            existing = {fid for fid in order}
+            expanded = [f"f_{n:03d}" for n in range(start, end + 1)]
+            present = [fid for fid in expanded if fid in existing]
+            return json.dumps(
+                {
+                    "query": raw,
+                    "kind": "frame",
+                    "matches": [{"id": fid, "type": "frame", "name": fid, "score": 1.0} for fid in present],
+                    "expanded_frame_ids": present,
+                    "missing_frame_ids": [fid for fid in expanded if fid not in existing],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+
+        candidates: list[dict[str, Any]] = []
+        lowered = raw.lower()
+
+        def _consider(node_id: str, node_type: str, name: str) -> None:
+            node_id = str(node_id or "").strip()
+            name = str(name or "").strip()
+            if not node_id:
+                return
+            id_l, name_l = node_id.lower(), name.lower()
+            if lowered == id_l or lowered == name_l:
+                score = 1.0
+            elif lowered in id_l or lowered in name_l or (name_l and name_l in lowered):
+                score = 0.7
+            else:
+                tokens = {t for t in re.split(r"[^a-z0-9]+", lowered) if t}
+                target_tokens = {t for t in re.split(r"[^a-z0-9]+", f"{id_l} {name_l}") if t}
+                overlap = tokens & target_tokens
+                if not overlap:
+                    return
+                score = 0.3 + 0.2 * (len(overlap) / max(1, len(tokens)))
+            candidates.append({"id": node_id, "type": node_type, "name": name or node_id, "score": round(score, 3)})
+
+        # 2. Scene<->beat aliasing. Scenes ARE beats; map "scene 2"/"scene_02".
+        if kind_filter in (None, "scene", "beat"):
+            scene_num = re.match(r"^scene[\s_-]*0*(\d{1,3})$", lowered)
+            beats = getattr(graph, "beats", None) or {}
+            for beat_id in beats:
+                bid_l = str(beat_id).lower()
+                if lowered == bid_l:
+                    candidates.append({"id": beat_id, "type": "scene", "name": beat_id, "score": 1.0})
+                elif scene_num and (f"scene_{int(scene_num.group(1)):02d}" == bid_l or bid_l.endswith(scene_num.group(1))):
+                    candidates.append({"id": beat_id, "type": "scene", "name": beat_id, "score": 0.8})
+
+        # 3. Entity name->id for cast/location/prop.
+        registries = (
+            ("cast", getattr(graph, "cast", None) or {}),
+            ("location", getattr(graph, "locations", None) or {}),
+            ("prop", getattr(graph, "props", None) or {}),
+        )
+        for node_type, registry in registries:
+            if kind_filter not in (None, node_type):
+                continue
+            for node_id, node in registry.items():
+                name = getattr(node, "name", "") if not isinstance(node, dict) else node.get("name", "")
+                _consider(node_id, node_type, name)
+
+        # Dedup by id keeping the highest score; rank desc.
+        best: dict[str, dict[str, Any]] = {}
+        for cand in candidates:
+            prev = best.get(cand["id"])
+            if prev is None or cand["score"] > prev["score"]:
+                best[cand["id"]] = cand
+        ranked = sorted(best.values(), key=lambda c: (-c["score"], c["id"]))[:10]
+        return json.dumps(
+            {"query": raw, "kind": kind_filter, "matches": ranked, "expanded_frame_ids": None},
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _get_project_index() -> str:
+        """Cheap orienting table-of-contents read (counts, id lists, rollups)."""
+        graph = _load_graph_store()
+        order = _ordered_frame_ids(graph)
+        frames = getattr(graph, "frames", None) or {}
+        cast = getattr(graph, "cast", None) or {}
+        locations = getattr(graph, "locations", None) or {}
+        props = getattr(graph, "props", None) or {}
+        beats = getattr(graph, "beats", None) or {}
+        dialogue = getattr(graph, "dialogue", None) or {}
+
+        scene_to_frames: dict[str, list[str]] = {}
+        cast_frame_counts: dict[str, int] = {}
+        for frame_id in order:
+            frame = frames.get(frame_id)
+            if frame is None:
+                continue
+            beat_id = str(getattr(frame, "beat_id", "") or "")
+            if beat_id:
+                scene_to_frames.setdefault(beat_id, []).append(frame_id)
+            seen_cast: set[str] = set()
+            for item in getattr(frame, "cast_visible", None) or []:
+                cid = str(getattr(item, "cast_id", "") or "").strip()
+                if cid and cid not in seen_cast:
+                    seen_cast.add(cid)
+                    cast_frame_counts[cid] = cast_frame_counts.get(cid, 0) + 1
+
+        scene_ranges = {
+            scene: {"frame_count": len(fids), "first": fids[0], "last": fids[-1]}
+            for scene, fids in scene_to_frames.items()
+        }
+
+        def _name_map(registry: dict[str, Any]) -> dict[str, str]:
+            out: dict[str, str] = {}
+            for node_id, node in registry.items():
+                name = getattr(node, "name", "") if not isinstance(node, dict) else node.get("name", "")
+                out[str(node_id)] = str(name or node_id)
+            return out
+
+        try:
+            manifest = json.loads((project_root / "project_manifest.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            manifest = {}
+
+        return json.dumps(
+            {
+                "counts": {
+                    "frames": len(order),
+                    "cast": len(cast),
+                    "locations": len(locations),
+                    "props": len(props),
+                    "scenes": len(beats),
+                    "dialogue": len(dialogue),
+                },
+                "status": str(manifest.get("status") or ""),
+                "frame_order": order,
+                "cast": _name_map(cast),
+                "locations": _name_map(locations),
+                "props": _name_map(props),
+                "scenes": sorted(scene_ranges.keys()),
+                "scene_frame_ranges": scene_ranges,
+                "cast_frame_counts": cast_frame_counts,
             },
             ensure_ascii=False,
             indent=2,
@@ -3221,6 +3502,17 @@ def make_project_tool_executor(
             scene_id=kwargs.get("scene_id"),
             max_results=kwargs.get("max_results"),
         ),
+        "find_frames_with_entity": lambda **kwargs: _find_frames_with_entity(
+            kwargs["kind"],
+            kwargs["id"],
+            scene_id=kwargs.get("scene_id"),
+            max_results=kwargs.get("max_results"),
+        ),
+        "resolve_reference": lambda **kwargs: _resolve_reference(
+            kwargs["text"],
+            kind=kwargs.get("kind"),
+        ),
+        "get_project_index": lambda **kwargs: _get_project_index(),
         "get_graph_node": lambda **kwargs: _get_graph_node(kwargs["node_type"], kwargs["node_id"]),
         "update_manifest_frame_blocks": lambda **kwargs: _update_manifest_frame_blocks(
             kwargs["patches"],

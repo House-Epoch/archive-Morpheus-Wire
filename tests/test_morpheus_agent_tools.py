@@ -125,6 +125,75 @@ def test_audit_project_reports_whole_project_rollup(tmp_path: Path, monkeypatch)
     assert "audit_project" in read_only
 
 
+def test_find_frames_with_entity_kinds_and_alias(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    cast = json.loads(executor("find_frames_with_entity", json.dumps({"kind": "cast", "id": "cast_nova"})))
+    assert cast["kind"] == "cast"
+    assert cast["frame_ids"] == ["f_001", "f_002"]
+    assert all("image_exists" in f and "video_exists" in f and "detail" in f for f in cast["frames"])
+
+    speaker = json.loads(
+        executor("find_frames_with_entity", json.dumps({"kind": "dialogue_speaker", "id": "cast_nova"}))
+    )
+    assert "f_002" in speaker["frame_ids"]  # dlg_001 is Nova in f_002
+
+    # Backward-compatible alias keeps cast_id / cast_state field names.
+    alias = json.loads(executor("find_frames_with_cast", json.dumps({"cast_id": "cast_nova"})))
+    assert alias["cast_id"] == "cast_nova"
+    assert all("cast_state" in f for f in alias["frames"])
+
+    # Unknown kind is a clear error, available read-only.
+    read_only = {tool["name"] for tool in build_project_tools(allow_mutations=False)}
+    assert {"find_frames_with_entity", "resolve_reference", "get_project_index"} <= read_only
+
+
+def test_resolve_reference_scene_alias_and_range(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    # Scene<->beat aliasing: "scene 1" resolves to the beat id scene_01.
+    scene = json.loads(executor("resolve_reference", json.dumps({"text": "scene 1"})))
+    assert "scene_01" in [m["id"] for m in scene["matches"]]
+
+    # Frame-range expansion uses frame_order.
+    rng = json.loads(executor("resolve_reference", json.dumps({"text": "#1-#2"})))
+    assert rng["kind"] == "frame"
+    assert rng["expanded_frame_ids"] == ["f_001", "f_002"]
+
+    # Out-of-range frames are reported missing, not invented.
+    missing = json.loads(executor("resolve_reference", json.dumps({"text": "f_001-f_005"})))
+    assert missing["expanded_frame_ids"] == ["f_001", "f_002"]
+    assert "f_005" in missing["missing_frame_ids"]
+
+
+def test_get_project_index_rollup(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+    index = json.loads(executor("get_project_index", json.dumps({})))
+    assert index["counts"]["frames"] == 2
+    assert index["frame_order"] == ["f_001", "f_002"]
+    assert "scene_01" in index["scenes"]
+    assert index["cast_frame_counts"].get("cast_nova") == 2
+    assert index["scene_frame_ranges"]["scene_01"]["frame_count"] == 2
+
+
 def test_question_phrasing_defers_action_verb_heuristic() -> None:
     # Benign questions that merely contain an action verb / correction word
     # must read as questions so the deterministic execute heuristic does not
