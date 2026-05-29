@@ -14927,12 +14927,27 @@ button.outline-section-item {
     grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.72fr);
   }
 
+  /* Compact media cards for the narrower tablet detail panel: pack
+     several per row so at least a couple of rows stay visible at once
+     instead of one or two cards that overflow the panel. Cast portraits
+     are 9:16 (tall), so they get the smallest min track — otherwise a
+     single card ends up taller than the viewport. */
+  .entity-grid {
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 10px;
+  }
+
+  .entity-grid-cast {
+    grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  }
+
   .entity-grid-wide {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
   }
 
   .storyboard-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    gap: 10px;
   }
 
   .video-panel-copy {
