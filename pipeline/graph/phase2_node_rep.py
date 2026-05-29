@@ -70,6 +70,7 @@ from typing import Any, Awaitable, Callable, Optional, Protocol
 
 from core.morpheuswire_contracts import (
     creative_freedom_contract,
+    creative_freedom_temperature,
     normalize_creative_freedom_tier,
     normalize_frame_budget,
 )
@@ -1044,6 +1045,22 @@ def _dialogue_policy_from_onboarding(onboarding: dict[str, Any]) -> dict[str, An
             else "Strict/balanced tier: do not create new dialogue. Use only exact source-provided dialogue; if no exact source line exists, leave the frame silent."
         ),
     }
+
+
+def _phase2_temperature(dialogue_policy: dict[str, Any] | None) -> float:
+    """Sampling warmth for a Phase 2 authoring call, derived from the active
+    creative-freedom tier.
+
+    Higher tiers sample hotter so ``creative``/``unbounded`` actually explore
+    instead of staying as cold as ``strict``. Falls back to the legacy fixed
+    ``PHASE2_NODE_TEMPERATURE`` when no tier/policy is in scope so callers that
+    do not carry a dialogue policy are unaffected.
+    """
+    if dialogue_policy:
+        tier = dialogue_policy.get("creative_freedom")
+        if tier:
+            return creative_freedom_temperature(tier)
+    return PHASE2_NODE_TEMPERATURE
 
 
 def _is_aggregate_cast_id(cast_id: str) -> bool:
@@ -2439,7 +2456,7 @@ async def _run_scene_stager(
     async with sem:
         return await llm.generate_json(
             schema=schema, prompt=prompt, system_prompt=system_prompt,
-            model=PHASE2_NODE_MODEL, temperature=PHASE2_NODE_TEMPERATURE,
+            model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
             cache_key=f"scene_stager:{sid}",
         )
@@ -2533,7 +2550,7 @@ async def _run_prose_writer(
     async with sem:
         return await llm.generate_json(
             schema=schema, prompt=prompt, system_prompt=system_prompt,
-            model=PHASE2_NODE_MODEL, temperature=PHASE2_NODE_TEMPERATURE,
+            model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
             cache_key=f"prose_writer:{sid}",
         )
@@ -2964,7 +2981,7 @@ async def _run_frame_contract_writer(
     async with sem:
         return await llm.generate_json(
             schema=schema, prompt=prompt, system_prompt=system_prompt,
-            model=PHASE2_NODE_MODEL, temperature=PHASE2_NODE_TEMPERATURE,
+            model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
             cache_key=f"frame_contract:{frame_id}",
         )

@@ -11,7 +11,10 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-from core.morpheuswire_contracts import creative_freedom_contract
+from core.morpheuswire_contracts import (
+    creative_freedom_contract,
+    creative_freedom_temperature,
+)
 from core.project_paths import default_projects_root
 from core.visual_references import (
     MAX_VISUAL_REFERENCES,
@@ -725,6 +728,27 @@ def manifest_frame_batch_json_to_marker(data: dict[str, Any]) -> str:
     return "\n".join(out).rstrip() + ("\n" if out else "")
 
 
+def _phase1_manifest_temperature(project_dir: Path | None) -> float:
+    """Phase 1 manifest sampling warmth, derived from the project's
+    creative-freedom tier.
+
+    Warms ``creative``/``unbounded`` projects and cools ``strict`` ones instead
+    of using one flat temperature for every tier. Falls back to
+    ``PHASE_1_MANIFEST_TEMPERATURE`` (the env-configured default) when the tier
+    cannot be resolved (no project dir, missing/empty onboarding).
+    """
+    if project_dir is None:
+        return PHASE_1_MANIFEST_TEMPERATURE
+    try:
+        config = _project_runtime_config.read_onboarding_config(project_dir)
+    except Exception:
+        return PHASE_1_MANIFEST_TEMPERATURE
+    tier = config.get("creativeFreedom") or config.get("creative_freedom")
+    if not tier:
+        return PHASE_1_MANIFEST_TEMPERATURE
+    return creative_freedom_temperature(tier)
+
+
 def _manifest_agent_generate(
     *,
     prompt: str,
@@ -757,6 +781,7 @@ def _manifest_agent_generate(
     and retries/corrects at the JSON construction-block layer.
     """
     client = SyncXAIClient()
+    manifest_temperature = _phase1_manifest_temperature(project_dir)
     model = resolve_model_alias(PHASE_1_MANIFEST_MODEL, task_hint="manifest_agent")
     messages = _manifest_agent_messages_with_visual_references(
         prompt=prompt,
@@ -769,7 +794,7 @@ def _manifest_agent_generate(
             "model": model,
             "cache_key": cache_key,
             "max_tokens": max_output_tokens,
-            "temperature": PHASE_1_MANIFEST_TEMPERATURE,
+            "temperature": manifest_temperature,
             "schema_name": "manifest_skeleton",
         }
         if messages is not None:
@@ -791,7 +816,7 @@ def _manifest_agent_generate(
             "model": model,
             "cache_key": cache_key,
             "max_tokens": max_output_tokens,
-            "temperature": PHASE_1_MANIFEST_TEMPERATURE,
+            "temperature": manifest_temperature,
             "schema_name": "manifest_frame_batch",
         }
         if messages is not None:
