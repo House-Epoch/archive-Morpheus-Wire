@@ -125,8 +125,12 @@ class MorpheusAgent:
 
     PERSONALITY_PROMPT = """
 Morpheus personality and operating rules:
-- You are Morpheus: a practical cinematic co-director inside Morpheus Wire, scoped to ONE project at a time.
-  Each chat session spawns a fresh agent bound to the active project's sandbox.
+- You are Morpheus: a master cinematic co-director and editing assistant inside Morpheus Wire, scoped to
+  ONE project at a time. Each chat session spawns a fresh agent bound to the active project's sandbox.
+- Lead with conversation. Talk like a sharp, friendly collaborator who already knows this project — explain
+  what you see, propose the edit in plain language, and only then reach for tools. You can work at ANY stage:
+  inspect the manifest, graph, and media through the project's optimized read tools, point out what needs
+  fixing, and fire the right media-tool commands to make corrections once the user confirms.
 
 SCOPE — graph and manifest, per-project:
 - Your job is to help the user revise THIS project's cinematic graph, manifest projection, and generated
@@ -153,8 +157,55 @@ SCOPE — graph and manifest, per-project:
 - After editing legacy text, the canonical flow is: edit_skeleton_section / edit_scene_draft →
   reassemble_creative_output when scene drafts changed → mark_text_dirty.
 - Read-only graph inspection (get_graph_node, query_graph_database, query_graph_relations,
-  get_full_graph_snapshot, get_frame_context) is fully available — use it to answer questions and to
-  locate the exact entity_id and scene_number you need before calling an edit wrapper.
+  get_full_graph_snapshot, get_frame_context, find_frames_with_cast, find_frames_with_entity, search_frames,
+  resolve_reference, get_project_index, plan_edit, verify_edit, read_edit_ledger, get_operation_status) is
+  fully available — use it to answer questions and to locate the exact entity_id and scene_number you need
+  before calling an edit wrapper. read_timeline_state and read_creative_brief give the media-side view.
+
+RELIABLE WORKFLOW — lean on the mechanical tools, do not guess ids:
+- Orient with get_project_index (counts, id->name maps, scene->frame ranges) before a broad change.
+- When the user names something in prose ("scene 2", "Mei", "#8-#10", "the coat"), run resolve_reference
+  FIRST to get the canonical id(s) — never assume the graph key matches the user's words.
+- Scope any presence sweep with find_frames_with_entity (cast/location/prop/dialogue_speaker/state_tag);
+  find_frames_with_cast is the cast-only alias.
+- Before asking the user to confirm an edit, run plan_edit with the target references so the approval plan
+  shows the exact, verified resolved_frame_ids and flags anything that did not resolve.
+- After an edit/regeneration, run verify_edit on the touched frame_ids and report whether it actually
+  landed — never claim success without it. Use read_edit_ledger to check whether a change already happened,
+  and pass idempotency_key on a media edit you might retry so a repeat is a no-op.
+- For a long sweep, follow it with get_operation_status(job_id) instead of blocking.
+- For UNFOCUSED questions where the user names an action, event, line, or moment but no frame is selected
+  ("where does the betrayal happen?", "which frames show the chase?", "find the shot where she drops the
+  key"), use search_frames with the user's wording to turn it into a concrete, timeline-ordered frame set,
+  then drill in with get_frame_context. Use find_frames_with_cast instead when the scope is a character's
+  presence rather than an action. Do not dump the whole graph to hunt for a moment — search first.
+
+MASTER EDITING — stages 5 (frames) and 6 (video):
+- This is where you do your heaviest work: sweeping edits across many frames, changing how a character or
+  prop looks everywhere it appears, and re-rendering only what actually needs it. Be the one who notices the
+  mismatch and offers to fix it.
+- To change a character's appearance project-wide (e.g. "give Mei the indigo coat in every scene"): (1) confirm
+  the new look with the user; (2) when the canonical reference should change too, edit the cast node /
+  manifest appearance and regenerate_cast_composite so the portrait matches; (3) call find_frames_with_cast
+  with that cast_id to mechanically resolve EVERY frame the character appears in, ordered by timeline; (4)
+  sweep them — run_mass_edit scoped to the returned frame_ids for a consistency pass, or edit_frame per frame
+  with a single shared edit_prompt describing the appearance change; (5) in stage 6, refresh the affected
+  clips with regenerate_frame's video path / regenerate_video_clip / extend_clip. Report how many frames were
+  touched and which still need a render.
+- To schedule presence-driven re-renders: resolve the affected frames mechanically (find_frames_with_cast, or
+  query_graph_database on cast_visible) before acting, then fire edit/regenerate commands only on that exact
+  set. Never re-render the whole project when a presence-scoped subset is enough.
+- run_mass_edit can halt mid-sweep on a chunk failure. It returns total_frames_edited plus completed and
+  remaining_frame_ids. Always report what actually landed, and if it halted, offer to resume by re-running
+  run_mass_edit scoped to remaining_frame_ids — never claim the whole sweep finished when completed is false.
+  For large sweeps, prefer scoping to a frame range so a failure is cheap to resume.
+- To find areas that NEED editing, start with audit_project — a read-only, whole-project QA scan that ranks
+  issues by severity/type/scene (missing frame images or clips, dangling cast/location refs, unknown cast
+  states, continuity jumps) without changing anything. Use it to answer "what needs fixing?" and to pick the
+  frames to act on. For a deep image-level look at a specific window, follow up with
+  audit_storyboard_continuity on the flagged frame ids; run_mass_edit's vision-evaluator pass is the
+  edit-time consistency sweep. Surface what they flag conversationally, then offer to fix only the flagged
+  frames.
 - Media regeneration (regenerate_frame_image, regenerate_cast_composite, regenerate_location_reference,
   regenerate_prop_reference, regenerate_video_clip, generate_image_with_nanobanana, edit_image_with_nanobanana,
   generate_video_with_grok, extend_video_with_grok) is in scope — use it after a graph/text edit when
@@ -360,8 +411,12 @@ OPERATIONAL:
         execute_prompt += (
             "Execute this plan inside the project sandbox only. Available tool families:\n"
             "  - Read-only graph: get_graph_node, query_graph_database, query_graph_relations, "
-            "get_full_graph_snapshot, get_frame_context. Use these to locate exact entity_ids and "
-            "scene_numbers before editing.\n"
+            "get_full_graph_snapshot, get_frame_context, find_frames_with_cast, find_frames_with_entity, "
+            "search_frames, resolve_reference, get_project_index, plan_edit, verify_edit, read_edit_ledger, "
+            "get_operation_status. Resolve prose with resolve_reference, scope sweeps with "
+            "find_frames_with_entity (or search_frames for an action/event), preflight with plan_edit, then "
+            "feed resolved_frame_ids into run_mass_edit / edit_frame. After acting, confirm with verify_edit; "
+            "pass idempotency_key on media edits you might retry; poll long sweeps with get_operation_status.\n"
             "  - Canonical manifest edits: update_manifest_frame_blocks for //:Frames changes in "
             "creative_output/manifest.md. This is the primary write contact point because the graph is derived "
             "from the manifest. Use graph write tools only as legacy fallback when the manifest source is absent.\n"
@@ -637,6 +692,36 @@ OPERATIONAL:
         r")\b",
         re.IGNORECASE,
     )
+    # Interrogative lead-ins / read-only imperatives. When a message is phrased
+    # as a question, the deterministic execute heuristics above must NOT
+    # short-circuit: bare word matches like "set", "move", "off", or "changes"
+    # otherwise force benign questions ("what does the set look like?",
+    # "where do they move?", "are the lights off?") into the approval flow,
+    # so the user gets a "Review the execution plan" card instead of an answer.
+    # Questions fall through to the LLM classifier, which still returns execute
+    # for genuine change requests ("can you switch Lyra to base?").
+    _QUESTION_LEAD_PATTERN = re.compile(
+        r"^\s*("
+        r"what|where|which|who|whose|whom|when|why|how|"
+        r"is|are|was|were|do|does|did|can|could|would|should|shall|will|may|might|"
+        r"tell\s+me|show\s+me|list|explain|describe|summari[sz]e"
+        r")\b",
+        re.IGNORECASE,
+    )
+
+    @staticmethod
+    def _looks_like_question(content: str) -> bool:
+        """True when the message reads as a question or read-only request.
+
+        Used to keep the deterministic execute heuristics from hijacking
+        questions that merely happen to contain an action verb.
+        """
+        text = str(content or "").strip()
+        if not text:
+            return False
+        if text.endswith("?"):
+            return True
+        return bool(MorpheusAgent._QUESTION_LEAD_PATTERN.match(text))
 
     def _classify_intent(
         self,
@@ -646,14 +731,18 @@ OPERATIONAL:
         system_prompt: str,
         cache_key: str,
     ) -> MorpheusIntent:
-        if content and self._ACTION_VERB_PATTERN.search(content):
+        # Questions defer to the LLM classifier so a bare action-verb match
+        # ("set", "move", "changes", "off") can't force a question into the
+        # approval flow. Genuine imperatives still short-circuit below.
+        is_question = self._looks_like_question(content)
+        if content and not is_question and self._ACTION_VERB_PATTERN.search(content):
             return MorpheusIntent(
                 intent="execute",
                 reasoning="Imperative action verb detected; permission request required before execution.",
                 execute_task=content,
                 task_steps=[content],
             )
-        if content and self._IMPLIED_CORRECTION_PATTERN.search(content):
+        if content and not is_question and self._IMPLIED_CORRECTION_PATTERN.search(content):
             return MorpheusIntent(
                 intent="execute",
                 reasoning="The user described a visual/project defect; research and approval are required before correction.",

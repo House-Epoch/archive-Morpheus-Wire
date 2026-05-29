@@ -48,7 +48,10 @@ def test_public_news_more_posts_serializes_published_rows() -> None:
             {
                 "id": "post-a",
                 "title": "Launch",
+                "slug": "launch",
                 "summary": "Shipped",
+                "blocks": [{"type": "paragraph", "content": "Hello", "attrs": {}}],
+                "cover_image_url": "https://cdn.example/cover.png",
                 "featured": 1,
                 "sort_order": "3",
             }
@@ -64,11 +67,11 @@ def test_public_news_more_posts_serializes_published_rows() -> None:
             {
                 "id": "post-a",
                 "title": "Launch",
+                "slug": "launch",
                 "eyebrow": "Update",
                 "summary": "Shipped",
-                "body_html": "",
-                "code_block": "",
-                "code_language": "html",
+                "blocks": [{"type": "paragraph", "content": "Hello", "attrs": {}}],
+                "cover_image_url": "https://cdn.example/cover.png",
                 "featured": True,
                 "sort_order": 3,
                 "published_at": None,
@@ -79,9 +82,9 @@ def test_public_news_more_posts_serializes_published_rows() -> None:
     }
     assert calls["selects"] == [
         (
-            "news_more_posts",
+            "news_posts",
             {
-                "select": "id,title,eyebrow,summary,body_html,code_block,code_language,featured,sort_order,published_at,created_at,updated_at",
+                "select": "id,title,slug,eyebrow,summary,blocks,cover_image_url,featured,sort_order,published_at,created_at,updated_at",
                 "status": "eq.published",
                 "order": "featured.desc,sort_order.asc,published_at.desc,created_at.desc",
                 "limit": "100",
@@ -98,7 +101,7 @@ def test_public_news_more_posts_falls_back_when_table_unavailable() -> None:
 
     assert response.status_code == 200
     assert response.json() == {"posts": []}
-    assert calls["logs"][0][0][1] == "news_more_posts_unavailable"
+    assert calls["logs"][0][0][1] == "news_posts_unavailable"
 
 
 def test_public_featured_demo_project_reads_selected_platform_project(tmp_path: Path) -> None:
@@ -392,8 +395,14 @@ def test_public_featured_demo_file_only_serves_selected_project_media(tmp_path: 
         user_project_dir=lambda _owner_id, _project_id: project_dir,
     )
 
-    assert client.get("/api/demo/featured/file/frames/f_001.png").status_code == 200
-    assert client.get("/api/demo/featured/file/video/clips/f_001.mp4").status_code == 200
+    image_response = client.get("/api/demo/featured/file/frames/f_001.png")
+    assert image_response.status_code == 200
+    # Served media must be cacheable so the public landing doesn't re-download
+    # every frame/clip through the gateway on each navigation and scroll.
+    assert "max-age" in image_response.headers.get("cache-control", "")
+    video_response = client.get("/api/demo/featured/file/video/clips/f_001.mp4")
+    assert video_response.status_code == 200
+    assert "max-age" in video_response.headers.get("cache-control", "")
     assert client.get("/api/demo/featured/file/source_files/pitch.md").status_code == 403
 
 

@@ -127,9 +127,9 @@ def frame_dialogue_record(
             _value(turn, "tone_delivery", "")
             or _value(turn, "performance_direction", "")
         ),
-        "env_tags": "",
-        "env_location": None,
-        "env_distance": None,
+        "env_tags": (getattr(environment, "tags", "") or "") if environment is not None else "",
+        "env_location": getattr(environment, "location", None) if environment is not None else None,
+        "env_distance": getattr(environment, "distance", None) if environment is not None else None,
         "env_medium": getattr(environment, "medium", None) if environment is not None else None,
         "env_intensity": getattr(environment, "intensity", None) if environment is not None else None,
         "env_atmosphere": list(getattr(environment, "atmosphere", []) or []) if environment is not None else [],

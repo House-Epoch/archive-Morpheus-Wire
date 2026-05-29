@@ -4554,7 +4554,25 @@ def _apply_frame_contracts(
 
         def _set_frame_text(attr: str, value: str) -> None:
             cleaned = value.strip()
-            if cleaned:
+            if not cleaned:
+                return
+            # Audit A1: the FRAME_CONTRACT apply path previously wrote frame
+            # fields with a bare setattr and no provenance (the only frame node
+            # type that _stamp_initial_fields never covered). Stamp the authored
+            # field so a forensic reader can attribute it to the frame contract
+            # writer. record_field_write sets the value and stamps; fall back to
+            # setattr if the node lacks a field_provenance slot.
+            try:
+                from pipeline.graph.field_provenance import record_field_write
+                ok = record_field_write(
+                    frame, attr, cleaned,
+                    writer="phase2_node_rep:frame_contract_writer",
+                    source_chunk=f"{attr}: {cleaned}",
+                    source_path=f"{_CURRENT_CC_SOURCE_PATH}:///FRAME_CONTRACT frame_id={frame.frame_id}",
+                )
+            except Exception:  # noqa: bare-except-ok
+                ok = False
+            if not ok:
                 setattr(frame, attr, cleaned)
 
         def _append_frame_text(attr: str, label: str, value: str) -> None:
@@ -4596,6 +4614,10 @@ def _apply_frame_contracts(
                 "action_summary",
                 "video_optimized_prompt_block",
                 "visual_flow_element",
+                "frame_state",
+                "transition_action",
+                "anchor_role",
+                "rationale",
                 "emotion",
                 "shot_description",
                 "lighting",

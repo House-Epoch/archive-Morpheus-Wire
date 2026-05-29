@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { HowItWorksModal } from './HowItWorksModal';
+import { HomeNewsStrip } from './HomeNewsStrip';
 import { LoadingScreen } from './LoadingScreen';
 import { MediaImage } from './MediaImage';
 import { bridgeService } from '../services';
@@ -863,6 +864,8 @@ export function HomeScreen() {
             </div>
           </div>
             )}
+
+            <HomeNewsStrip />
 
             <section className={`directory-recent-section glass-panel${isManageMode ? ' is-managing' : ''}`}>
           <div className="directory-section-header">

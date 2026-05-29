@@ -33,7 +33,7 @@ from web.demo_manifest_service import (
     cover_override_content_type,
     download_cover_override_storage,
     remote_asset_profile_key,
-    serialize_public_news_more_post,
+    serialize_public_news_post,
 )
 
 
@@ -88,7 +88,15 @@ async def public_featured_demo_file(
         is_project_clip_video = suffix in VIDEO_SUFFIXES and rel.startswith(DEMO_CLIP_VIDEO_PREFIXES)
         if not ((is_demo_video and is_silent_video) or is_project_clip_video):
             raise HTTPException(status_code=403, detail="demo_file_type_not_allowed")
-    return FileResponse(target)
+    # Demo assets are immutable for a given (project, file) — the URL changes
+    # when the admin swaps the featured project. Without this header every
+    # frame/clip was re-downloaded through the gateway on each navigation and
+    # scroll (the manifest + cover routes already cache; this one didn't),
+    # which is the main reason the public landing media reloaded so slowly.
+    return FileResponse(
+        target,
+        headers={"Cache-Control": "public, max-age=3600, stale-while-revalidate=86400"},
+    )
 
 
 async def public_featured_demo_cover_override(filename: str) -> Response:
@@ -125,10 +133,10 @@ async def public_news_more_posts(
 ) -> dict[str, Any]:
     try:
         rows = await deps.supabase_rest_select(
-            "news_more_posts",
+            "news_posts",
             {
                 "select": (
-                    "id,title,eyebrow,summary,body_html,code_block,code_language,"
+                    "id,title,slug,eyebrow,summary,blocks,cover_image_url,"
                     "featured,sort_order,published_at,created_at,updated_at"
                 ),
                 "status": "eq.published",
@@ -139,12 +147,12 @@ async def public_news_more_posts(
     except HTTPException as exc:
         deps.gateway_log(
             logging.WARNING,
-            "news_more_posts_unavailable",
+            "news_posts_unavailable",
             status_code=exc.status_code,
             detail=str(exc.detail)[:200],
         )
         return {"posts": []}
-    return {"posts": [serialize_public_news_more_post(row) for row in rows]}
+    return {"posts": [serialize_public_news_post(row) for row in rows]}
 
 
 def register_gateway_public_routes(

@@ -395,6 +395,29 @@ variant's canonical addressable identifier is `<prop_id>_<state_tag>`.
 - **time_of_day** — enum: dawn / morning / midday / afternoon / dusk / night
 - **framing_tier** — enum: beginning / mid / end
 
+### Reciprocal Keyframe Model + video direction
+
+The frame is a held pose (state); the video clip is the reciprocal motion that
+discharges a `rise` or settles a `resolve` and lands on the next frame's pose.
+
+- **frame_state** — the held pose the still depicts; posture/weight/gaze, no
+  motion verbs. Feeds the image prompt's HELD POSE section.
+- **transition_action** — the single motion the clip carries out of this pose
+  toward the next frame's pose. Feeds `rep_video_prompt`. Must start at
+  `frame_state`, land on the next frame's `frame_state`, and carry only motion.
+- **anchor_role** — `rise` (loaded pose the clip discharges) or `resolve`
+  (settled pose whose clip is the coda).
+- **rationale** — the agent's reasoning for the role and why the transition is
+  physically reachable from this pose and lands on the next pose (cite a physics
+  axis). The rationalization step.
+- **action_summary** — back-compat alias of `transition_action` (kept in sync).
+- **video_optimized_prompt_block** — keyword-dense scene+cast+light line the
+  renderer consumes.
+- **suggested_duration** — integer seconds (1–10); times the *transition*, not
+  the held pose.
+- **emotional_arc** — enum rising/falling/static/peak/release; surfaced
+  (operational) and aligned with `anchor_role`.
+
 ### REP video prompt
 
 - **rep_video_prompt** —

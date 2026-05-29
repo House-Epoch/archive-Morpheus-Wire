@@ -96,10 +96,45 @@ def _frame_ids_from_graph_or_manifest(context: Phase6VideoContext) -> list[str]:
         ]
 
 
+def _reciprocity_gate(context: Phase6VideoContext) -> None:
+    """Hybrid enforcement — the gate-at-video half.
+
+    Re-check the Reciprocal Keyframe Model just before generation. WARN-class
+    issues are logged; structural failures (missing transition, invalid
+    anchor_role) are escalated to ERROR. Blocks only when
+    MORPHEUSWIRE_RECIPROCITY_GATE is truthy, so the default flow stays
+    non-breaking while operators can opt into a hard stop. Silent on
+    pre-migration graphs (the validator no-ops when the model isn't authored).
+    """
+    try:
+        from pipeline.graph.validators import validate_reciprocity
+        graph = context.graph_store_factory(str(context.project_dir)).load()
+    except FileNotFoundError:
+        return
+    except Exception as exc:  # noqa: bare-except-ok
+        context.log_warn(f"reciprocity gate skipped (graph unavailable): {exc}")
+        return
+    issues = validate_reciprocity(graph, gate=True)
+    if not issues:
+        return
+    for issue in issues:
+        context.log_warn(
+            f"  [reciprocity:{issue.get('severity')}] {issue.get('frame_id')}: {issue.get('message')}"
+        )
+    errors = [i for i in issues if i.get("severity") == "ERROR"]
+    gate_on = os.getenv("MORPHEUSWIRE_RECIPROCITY_GATE", "").strip().lower() in {"1", "true", "yes", "on"}
+    if errors and gate_on:
+        raise RuntimeError(
+            f"Reciprocity gate: {len(errors)} blocking reciprocal-model issue(s) at video time "
+            "(unset MORPHEUSWIRE_RECIPROCITY_GATE to downgrade to warnings)."
+        )
+
+
 def run_phase_6_video(context: Phase6VideoContext, *, dry_run: bool = False) -> None:
     """Run Phase 6 video generation."""
     frame_ids = _frame_ids_from_graph_or_manifest(context)
     if frame_ids:
+        _reciprocity_gate(context)
         if context.driver_context is None:
             raise RuntimeError("Phase 6 video driver context is required when frames exist")
         run_phase6_video_generation_pipeline(dry_run=dry_run, context=context.driver_context)

@@ -98,6 +98,7 @@ from web.routes import gateway_bridge_projects as _gateway_bridge_projects
 from web.routes import gateway_bridge_state as _gateway_bridge_state
 from web.routes import gateway_diagnostics as _gateway_diagnostics
 from web.routes import gateway_health as _gateway_health
+from web.routes import gateway_profile as _gateway_profile
 from web.routes import gateway_public as _gateway_public
 from web.routes import gateway_static as _gateway_static
 
@@ -1986,6 +1987,15 @@ def _gateway_auth_dependencies() -> _gateway_auth.GatewayAuthDependencies:
         fetch_supabase_user=fetch_supabase_user,
         resolve_viewer_from_email=resolve_viewer_from_email,
         gateway_log=gateway_log,
+        fetch_profile=_gateway_profile.fetch_profile_for_bootstrap,
+    )
+
+
+def _gateway_profile_dependencies() -> _gateway_profile.GatewayProfileDependencies:
+    return _gateway_profile.GatewayProfileDependencies(
+        fetch_supabase_user=fetch_supabase_user,
+        bearer_token_from_request=bearer_token_from_request,
+        gateway_log=gateway_log,
     )
 
 
@@ -2206,6 +2216,7 @@ def _alpha_feedback_dependencies() -> _alpha_feedback_routes.AlphaFeedbackRouteD
 _alpha_feedback_routes.register_alpha_feedback_routes(app, _alpha_feedback_dependencies)
 _alpha_access_routes.register_alpha_access_routes(app, _alpha_access_dependencies)
 _gateway_auth.register_gateway_auth_routes(app, _gateway_auth_dependencies)
+_gateway_profile.register_gateway_profile_routes(app, _gateway_profile_dependencies)
 _gateway_diagnostics.register_diagnostics_routes(app)
 _gateway_public.register_gateway_public_routes(app, _gateway_public_dependencies)
 _gateway_bridge_state.register_gateway_bridge_state_routes(app, _gateway_bridge_state_dependencies)
@@ -2226,10 +2237,6 @@ async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[
 
 async def auth_config() -> dict[str, Any]:
     return await _gateway_auth.auth_config(deps=_gateway_auth_dependencies())
-
-
-def _serialize_public_news_more_post(row: dict[str, Any]) -> dict[str, Any]:
-    return _gateway_public.serialize_public_news_more_post(row)
 
 
 async def public_news_more_posts(limit: int = 20) -> dict[str, Any]:

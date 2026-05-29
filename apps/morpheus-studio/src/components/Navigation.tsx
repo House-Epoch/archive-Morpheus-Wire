@@ -21,7 +21,8 @@ import {
 import { WorkerNavStrip } from './WorkerActivity';
 import { Wordmark } from './MorpheusLogo';
 import { HelpMenu } from './HelpMenu';
-import type { AuthViewerState } from '../types/auth';
+import { CreditsBadge } from './CreditsBadge';
+import type { AuthViewerState, UserProfile } from '../types/auth';
 import {
   GENERATING_PROJECT_STATUSES,
   PROJECT_STATUS_LABELS,
@@ -49,9 +50,11 @@ function getContinueGate(status?: string | null): Extract<WorkflowGate, 'skeleto
 
 interface NavigationProps {
   viewer?: AuthViewerState | null;
+  profile?: UserProfile | null;
   onOpenAdminConsole?(): void;
   onOpenLanding?(): void;
   onOpenNewsMore?(): void;
+  onOpenProfile?(): void;
   /** Boots the studio onboarding tour overlay (TutorialOverlay in App). */
   onStartTour?(): void;
   /** Sign out + return to landing. Wired to App.resetAccessFlow which
@@ -86,7 +89,7 @@ function formatBlockedReason(reason: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export function Navigation({ viewer, onOpenAdminConsole, onOpenLanding, onOpenNewsMore, onStartTour, onSignOut }: NavigationProps) {
+export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding, onOpenNewsMore, onOpenProfile, onStartTour, onSignOut }: NavigationProps) {
   const {
     currentView,
     setCurrentView,
@@ -299,33 +302,50 @@ export function Navigation({ viewer, onOpenAdminConsole, onOpenLanding, onOpenNe
 
       <div className="nav-actions">
         <div className="nav-actions-row">
-          {viewer?.email && !showProjectChrome ? (
+          {viewer?.email ? (
             <div className="nav-profile-menu" ref={profileRef}>
               <button
-                className="nav-profile-trigger"
+                className={`nav-profile-trigger ${profile?.avatar_url ? 'has-avatar' : ''}`.trim()}
                 type="button"
                 onClick={() => setProfileOpen((open) => !open)}
                 aria-haspopup="menu"
                 aria-expanded={profileOpen}
-                title={viewer.email}
+                title={profile?.display_name || viewer.email}
                 data-testid="nav-profile-trigger"
               >
-                <UserCircle size={20} />
+                {profile?.avatar_url ? (
+                  <img src={profile.avatar_url} alt="" className="nav-profile-avatar" />
+                ) : (
+                  <UserCircle size={20} />
+                )}
               </button>
+              <CreditsBadge />
               {profileOpen ? (
                 <div className="nav-profile-dropdown" role="menu">
                   <div className="nav-profile-card">
-                    <UserCircle size={28} />
+                    {profile?.avatar_url ? (
+                      <img src={profile.avatar_url} alt="" className="nav-profile-card-avatar" />
+                    ) : (
+                      <UserCircle size={28} />
+                    )}
                     <div>
-                      <strong>{viewer.email}</strong>
+                      <strong>{profile?.display_name || viewer.email}</strong>
                       <span>{viewer.effectiveRole}</span>
                     </div>
                   </div>
-                  <button type="button" className="nav-profile-row" role="menuitem">
+                  <button
+                    type="button"
+                    className="nav-profile-row"
+                    role="menuitem"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      onOpenProfile?.();
+                    }}
+                  >
                     <Settings size={14} />
                     <span>Account Settings</span>
                   </button>
-                  {onOpenNewsMore && currentView === 'home' ? (
+                  {onOpenNewsMore ? (
                     <button
                       type="button"
                       className="nav-profile-row"
@@ -339,7 +359,7 @@ export function Navigation({ viewer, onOpenAdminConsole, onOpenLanding, onOpenNe
                       <span>News &amp; More</span>
                     </button>
                   ) : null}
-                  {viewer?.canSeeAdminPanel && onOpenAdminConsole && currentView === 'home' ? (
+                  {viewer?.canSeeAdminPanel && onOpenAdminConsole ? (
                     <button
                       type="button"
                       className="nav-profile-row"

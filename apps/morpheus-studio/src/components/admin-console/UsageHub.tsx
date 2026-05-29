@@ -58,7 +58,7 @@ type TrendWindow = 7 | 14 | 30 | 90;
 const TREND_WINDOWS: TrendWindow[] = [7, 14, 30, 90];
 
 const TIER_COLORS: Record<string, string> = {
-  free: '#64748b',
+  free: 'var(--text-secondary, #a4b5c8)',
   pro: '#0ea5e9',
   team: '#8b5cf6',
   enterprise: '#f59e0b',
@@ -665,7 +665,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
                                 style={{
                                   padding: '2px 6px',
                                   borderRadius: 4,
-                                  background: 'rgba(148,163,184,0.12)',
+                                  background: 'rgba(255,255,255,0.05)',
                                   color: 'var(--text-primary)',
                                 }}
                               >

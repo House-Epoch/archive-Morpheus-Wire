@@ -68,6 +68,36 @@ Example sensitivities:
 
 ---
 
+## Rise / resolve timing — the pose is the consequence of the transition
+
+Axes 2 (gravity & support) and 4 (fatigue & exertion) already reason
+across frames: *"if cast just sat down, weight shifts to thighs/hips;
+shoulder tension drops within 2-3 seconds"*; *"if cast just sprinted,
+the next pose must show breath catch."* That is the **rise/resolve
+law**: a frame's held pose is the physical *consequence* of the motion
+that delivered it, and the clip leaving a frame is the physical *cause*
+of the next pose.
+
+Apply it when you fill posture and action:
+
+- A **rise** pose stores energy the clip will spend — weight gathered
+  over the supporting limb, a hand pre-loaded on the object, breath
+  taken in. The transition that discharges it must be physically
+  reachable from that loading.
+- A **resolve** pose is the settled force-balance *after* the motion —
+  weight re-seated, breath released, the object now moved. It must read
+  as the believable terminus of the prior clip's action.
+- The transition's **duration** is its physical motion time, not a
+  pacing preference: a glance or door-shut is 1-2s, standing or reaching
+  is 2-4s, crossing a short distance longer. Duration times the
+  *transition*, never the held pose.
+
+A transition that cannot be physically reached from this frame's pose,
+or that cannot land on the next frame's pose, is a continuity break —
+emit it as a sensitivity citing axis 2 or 4 rather than papering over it.
+
+---
+
 ## How to emit a sensitivity
 
 Each sensitivity has four required fields:

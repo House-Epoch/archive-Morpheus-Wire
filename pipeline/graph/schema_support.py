@@ -491,6 +491,12 @@ class FrameDialogueEnvironment(BaseModel):
     medium: Optional[str] = None
     intensity: Optional[str] = None
     atmosphere: list[str] = Field(default_factory=list)
+    # Diegetic placement of the spoken sound (audit B2): where the speaker sits
+    # in the scene, distance to camera/listener, and free-form sound tags. These
+    # had no frame-native home before; legacy graphs carried them as env_*.
+    location: Optional[str] = None
+    distance: Optional[str] = None
+    tags: str = ""
 
     @model_validator(mode="before")
     @classmethod
@@ -504,6 +510,12 @@ class FrameDialogueEnvironment(BaseModel):
             migrated["intensity"] = migrated.get("env_intensity")
         if not migrated.get("atmosphere") and migrated.get("env_atmosphere"):
             migrated["atmosphere"] = migrated.get("env_atmosphere")
+        if not migrated.get("location") and migrated.get("env_location"):
+            migrated["location"] = migrated.get("env_location")
+        if not migrated.get("distance") and migrated.get("env_distance"):
+            migrated["distance"] = migrated.get("env_distance")
+        if not migrated.get("tags") and migrated.get("env_tags"):
+            migrated["tags"] = migrated.get("env_tags")
         return migrated
 
 class VideoPromptDialogueTurn(BaseModel):

@@ -285,7 +285,29 @@ class Assets(Usage):
             joined = ",".join(kind.strip() for kind in asset_kinds if kind.strip())
             if joined:
                 filters["asset_kind"] = f"in.({joined})"
-        return await self.select_rows(MORPHEUSWIRE_PROJECT_ASSETS_TABLE, filters=filters)
+        # PostgREST caps a single response at its configured max-rows (1000 by
+        # default). A project can hold far more asset rows than that once video
+        # clips, logs, prompts, and creative output accumulate (1250+ is common),
+        # and because rows are ordered by logical_path.asc the alphabetically-late
+        # paths — props/, reports/, source_files/, video/clips/, video/prompts/ —
+        # are exactly the ones truncated past the cap. That silently dropped every
+        # video clip from the featured-demo walkthrough media pool (no signed clip
+        # URLs) and from scaffold rehydration (clips never downloaded). Page through
+        # with limit/offset so the full asset set is returned for ANY project,
+        # whatever its size or which project is declared the walkthrough demo.
+        page_size = 1000
+        offset = 0
+        rows: list[dict[str, Any]] = []
+        while True:
+            page = await self.select_rows(
+                MORPHEUSWIRE_PROJECT_ASSETS_TABLE,
+                filters={**filters, "limit": str(page_size), "offset": str(offset)},
+            )
+            rows.extend(page)
+            if len(page) < page_size:
+                break
+            offset += page_size
+        return rows
 
     # Asset kinds whose bytes never change once written. Frames are keyed by
     # frame_id, video clips by frame_id, cast/prop/location composites by

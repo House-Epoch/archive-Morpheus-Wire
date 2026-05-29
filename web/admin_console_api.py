@@ -54,9 +54,7 @@ from web.admin_console.auth import (
 from web.admin_console.content import (
     _hash_trial_invite_token,
     _new_trial_invite_token,
-    _news_more_payload_from_body,
     _plain_text,
-    _serialize_news_more_post,
     _trial_invite_url,
 )
 from web.admin_console.diagnostics import (
@@ -4084,7 +4082,6 @@ async def list_deployments(
 # Admin Console route definitions above.
 from web.admin_console import infra as _infra  # noqa: E402,F401
 from web.admin_console import members as _members  # noqa: E402,F401
-from web.admin_console import news_more as _news_more  # noqa: E402,F401
 from web.admin_console import news_posts as _news_posts  # noqa: E402,F401
 from web.admin_console import ops as _ops  # noqa: E402,F401
 from web.admin_console import projects as _projects  # noqa: E402,F401

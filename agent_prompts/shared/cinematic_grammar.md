@@ -108,6 +108,56 @@ randomly.
 
 ---
 
+## State vs. transition — the reciprocal pair
+
+**The frame is a noun; the video is the verb.** A frame image and the
+video clip generated from it are reciprocal halves of one beat —
+`state + transition`, with zero overlap. The still shows a *held pose*;
+the clip carries the *motion that leaves it*. The clip's end-pose **is**
+the next frame's pose — that is how an action moves temporally through
+the sequence:
+
+```
+  F0 ──V0──▶ F1 ──V1──▶ F2 ──V2──▶ F3
+(pose)     (pose)     (pose)     (pose)
+   └ rise ──┘  └ rise ─┘  └ resolve ┘
+   "stand up"  "open door" "door shuts"
+```
+
+Every frame is a held **anchor state** with a role:
+
+- **rise** — a *loaded* pose: potential energy before the motion
+  (sitting with weight shifting, a hand resting on the door). The
+  reciprocal clip **discharges** it (stands up, opens the door).
+- **resolve** — a *settled* pose: the motion has completed (now
+  standing; the room is empty). The reciprocal clip is the **coda /
+  aftermath** (the door shuts behind them).
+
+The reciprocal clip obeys three rules: it **starts** at this frame's
+pose (the rendered image is literally its first frame), it **ends** at
+the next frame's pose, and it **carries only motion** — it never
+re-describes the held pose.
+
+Map this onto the fields you already write:
+
+- the **held pose** is carried by `composition` and each
+  `cast_bundles[].fields` pose (`posture`, `screen_position`,
+  `facing_direction`, `eye_direction`) plus the prop positions — the
+  still, frozen.
+- the **transition** (the clip's motion) is carried by `action_summary`
+  and `directing.movement_path` — the single motion that discharges or
+  resolves the pose.
+- the **role** (rise vs. resolve) is reflected in the pose you choose
+  and in `emotional_arc` (a rise loads toward `rising`/`peak`; a resolve
+  settles toward `release`/`falling`).
+
+Choose a pose for the still, then name the one motion the clip will
+carry out of it, and make sure that motion lands on the next frame's
+pose. A still that already shows the motion mid-flight (a blurred verb)
+has stolen the clip's job — freeze the pose instead.
+
+---
+
 ## Reaction shots are often more powerful than action shots
 
 Show the impact, not the strike. A common pattern failure: prose

@@ -10,8 +10,8 @@
     {
       "name": "gateway",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["web_gateway.py"],
-      "port": 8000
+      "runtimeArgs": ["-m", "web.gateway"],
+      "port": 3000
     }
   ]
 }
