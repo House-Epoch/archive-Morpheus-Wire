@@ -98,7 +98,16 @@ REPLICATE_API_BASE = "https://api.replicate.com/v1"
 POLL_INITIAL_INTERVAL_S = 2
 POLL_MAX_INTERVAL_S = 15
 POLL_BACKOFF_FACTOR = 1.5
-POLL_MAX_ATTEMPTS = 120  # 10 minutes max
+# Attempt-count bound. With POLL_INITIAL_INTERVAL_S=2 growing by
+# POLL_BACKOFF_FACTOR up to POLL_MAX_INTERVAL_S=15, 120 attempts is roughly
+# ~29 minutes of wall-clock, NOT 10 — the prior comment was wrong. The real
+# upper bound is POLL_MAX_WALL_S below, which trips first.
+POLL_MAX_ATTEMPTS = 120
+# Hard wall-clock ceiling on a single prediction's polling. Kept strictly
+# below the Phase-4 per-item watchdog so a wedged Replicate prediction times
+# out here (returning a {"status": "timeout"} terminal shape) before the
+# item-level watchdog has to cancel the whole render task.
+POLL_MAX_WALL_S = 540
 SAFETY_FLAG_RETRY_ATTEMPTS = 3
 
 # Legacy alias kept for any external references
@@ -723,7 +732,22 @@ class BaseHandler(ABC):
         url = f"{REPLICATE_API_BASE}/predictions/{prediction_id}"
         headers = self._replicate_headers(extra_headers)
         interval = POLL_INITIAL_INTERVAL_S
+        deadline = time.monotonic() + POLL_MAX_WALL_S
         for attempt in range(1, POLL_MAX_ATTEMPTS + 1):
+            if time.monotonic() >= deadline:
+                log_event(
+                    logger,
+                    logging.WARNING,
+                    "handler_replicate_prediction_poll_wall_timeout",
+                    prediction_id=prediction_id,
+                    attempt=attempt,
+                    wall_seconds=POLL_MAX_WALL_S,
+                    **_trace_fields(extra_headers),
+                )
+                return {
+                    "status": "timeout",
+                    "error": f"Polling exceeded {POLL_MAX_WALL_S}s wall-clock deadline",
+                }
             await asyncio.sleep(interval)
             interval = min(interval * POLL_BACKOFF_FACTOR, POLL_MAX_INTERVAL_S)
             try:
@@ -778,7 +802,10 @@ class BaseHandler(ABC):
             )
             if data.get("status") in ("succeeded", "failed", "canceled"):
                 return data
-        return {"status": "timeout", "error": "Polling timed out after 10 minutes"}
+        return {
+            "status": "timeout",
+            "error": f"Polling exhausted {POLL_MAX_ATTEMPTS} attempts",
+        }
 
     async def _resolve_prediction(
         self,
