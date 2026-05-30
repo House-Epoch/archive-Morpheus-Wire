@@ -131,11 +131,21 @@ def normalize_creative_freedom_tier(value: Any) -> str:
 # ``MORPHEUSWIRE_WARMTH_UNBOUNDED=1.1``) so the gradient can be tuned per
 # environment without a code change. Values are clamped to the sampler's
 # supported [0.0, 2.0] range.
+#
+# Warmth policy (2026-05-30): FLAT 0.6 for every tier. The favored
+# "walkthrough demo" build ran at a flat ~0.6 and was coherent; the offline
+# warmth harness confirmed 0.6 keeps the structured JSON solid while ~0.95
+# regresses. Creative behavior is driven by the per-tier CHARTER INSTRUCTIONS
+# (creative_freedom_charter, tier-filtered into the authoring prompts), NOT by
+# the sampler — the instruction makes a tier "act colder/warmer" while the
+# temperature stays in the coherent band. Per-tier values are still
+# overridable at runtime via MORPHEUSWIRE_WARMTH_<TIER> if a tier ever needs
+# independent tuning.
 _CREATIVE_FREEDOM_WARMTH: dict[str, float] = {
-    "strict": 0.15,
-    "balanced": 0.4,
-    "creative": 0.7,
-    "unbounded": 0.95,
+    "strict": 0.6,
+    "balanced": 0.6,
+    "creative": 0.6,
+    "unbounded": 0.6,
 }
 
 _WARMTH_MIN = 0.0

@@ -74,6 +74,89 @@ def graph_node_declaration_gaps(graph: Any) -> list[str]:
             f"(sample: {', '.join(frame_root_location_refs[:8])})"
         )
 
+    # Scene-to-location atomicity: a scene_id should occupy exactly ONE location.
+    # A scene whose frames scatter across multiple distinct root locations reads
+    # as incoherent setting-jumping (the miles_pilot failure: 30 frames under one
+    # scene_id spanning five locations -> scene_purity 0.30). Normalize each
+    # frame's location to its declared root (sublocation -> parent; an undeclared
+    # sub-slug like ``loc_crossroads_center`` -> ``loc_crossroads``) so legitimate
+    # sub-area variation within one place does not false-trip the check.
+    sub_to_root: dict[str, str] = {}
+    for parent_id, sub_ids in sublocations_by_parent.items():
+        for sub_id in sub_ids:
+            sub_to_root[str(sub_id)] = str(parent_id)
+
+    def _root_of(loc_id: str) -> str:
+        if not loc_id:
+            return ""
+        if loc_id in root_location_ids:
+            return loc_id
+        if loc_id in sub_to_root:
+            return sub_to_root[loc_id]
+        for root_id in root_location_ids:
+            if loc_id == root_id or loc_id.startswith(f"{root_id}_"):
+                return root_id
+        return loc_id
+
+    scene_roots: dict[str, set[str]] = {}
+    for frame_id, frame in (getattr(graph, "frames", {}) or {}).items():
+        scene_id = str(getattr(frame, "scene_id", "") or "").strip()
+        if not scene_id:
+            continue
+        root = _root_of(str(getattr(frame, "location_id", "") or "").strip())
+        if root:
+            scene_roots.setdefault(scene_id, set()).add(root)
+    multi_loc_scenes = {sid: roots for sid, roots in scene_roots.items() if len(roots) > 1}
+    if multi_loc_scenes:
+        sample = "; ".join(
+            f"{sid}:{','.join(sorted(roots))}" for sid, roots in list(multi_loc_scenes.items())[:5]
+        )
+        gaps.append(
+            f"{len(multi_loc_scenes)} scene(s) span multiple locations — a scene must occupy "
+            f"exactly one location; split the scene or relabel the frames "
+            f"(sample: {sample})"
+        )
+
+    # Prop localization: a NON-carried prop bound to a large share of frames reads
+    # as "the same object in every shot" (the prop_bleed mess). Carried/held props
+    # (a MacGuffin the lead moves with) legitimately recur and are exempt — per the
+    # cross-project analysis we must NOT unbind those. Small projects are skipped
+    # (sub-20-frame ratios are noise).
+    all_frames = getattr(graph, "frames", {}) or {}
+    n_frames = len(all_frames)
+    if n_frames >= 20:
+        prop_frame_count: dict[str, int] = {}
+        carried_props: set[str] = set()
+        for frame in all_frames.values():
+            seen_props: set[str] = set()
+            for pv in (getattr(frame, "prop_visible", []) or []):
+                pid = str(getattr(pv, "prop_id", "") or "").strip()
+                if pid:
+                    seen_props.add(pid)
+                    if str(getattr(pv, "holder_cast_id", "") or "").strip():
+                        carried_props.add(pid)
+            for cv in (getattr(frame, "cast_visible", []) or []):
+                for pid in (getattr(cv, "props_held", []) or []):
+                    if pid:
+                        carried_props.add(str(pid))
+            for pid in (getattr(frame, "prop_ids", []) or []):
+                if pid:
+                    seen_props.add(str(pid))
+            for pid in seen_props:
+                prop_frame_count[pid] = prop_frame_count.get(pid, 0) + 1
+        overbound = [
+            (pid, cnt) for pid, cnt in prop_frame_count.items()
+            if pid not in carried_props and cnt / n_frames > 0.30
+        ]
+        if overbound:
+            overbound.sort(key=lambda kv: -kv[1])
+            sample = "; ".join(f"{pid} {cnt}/{n_frames}" for pid, cnt in overbound[:5])
+            gaps.append(
+                f"{len(overbound)} non-carried prop(s) appear in >30% of frames "
+                f"(over-bound; attach to the scenes where the object is active, or "
+                f"mark it carried) (sample: {sample})"
+            )
+
     return gaps
 
 

@@ -20,17 +20,16 @@ from core.morpheuswire_contracts import (
 )
 
 
-def test_default_gradient_values() -> None:
-    assert creative_freedom_temperature("strict") == 0.15
-    assert creative_freedom_temperature("balanced") == 0.4
-    assert creative_freedom_temperature("creative") == 0.7
-    assert creative_freedom_temperature("unbounded") == 0.95
+def test_default_warmth_is_flat() -> None:
+    # Flat 0.6 for every tier: creativity is driven by the charter INSTRUCTIONS,
+    # not the sampler; 0.6 keeps the structured JSON solid across all tiers.
+    for tier in CREATIVE_FREEDOM_TIERS:
+        assert creative_freedom_temperature(tier) == 0.6
 
 
-def test_gradient_is_strictly_increasing() -> None:
-    temps = [creative_freedom_temperature(t) for t in CREATIVE_FREEDOM_TIERS]
-    assert temps == sorted(temps)
-    assert len(set(temps)) == len(temps), "each tier must have a distinct warmth"
+def test_warmth_is_uniform_across_tiers() -> None:
+    temps = {creative_freedom_temperature(t) for t in CREATIVE_FREEDOM_TIERS}
+    assert temps == {0.6}, "all tiers sample at the same flat warmth"
 
 
 def test_every_canonical_tier_has_a_warmth() -> None:
@@ -66,7 +65,7 @@ def test_env_override_is_clamped(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_env_override_ignores_garbage(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MORPHEUSWIRE_WARMTH_STRICT", "not-a-number")
-    assert creative_freedom_temperature("strict") == 0.15
+    assert creative_freedom_temperature("strict") == 0.6
 
 
 def test_phase2_helper_uses_tier_and_falls_back() -> None:
@@ -75,8 +74,11 @@ def test_phase2_helper_uses_tier_and_falls_back() -> None:
     assert _phase2_temperature(None) == PHASE2_NODE_TEMPERATURE
     assert _phase2_temperature({}) == PHASE2_NODE_TEMPERATURE
     assert _phase2_temperature({"creative_freedom": None}) == PHASE2_NODE_TEMPERATURE
-    assert _phase2_temperature({"creative_freedom": "unbounded"}) == 0.95
-    assert _phase2_temperature({"creative_freedom": "strict"}) == 0.15
+    assert _phase2_temperature({"creative_freedom": "unbounded"}) == 0.6
+    assert _phase2_temperature({"creative_freedom": "strict"}) == 0.6
+    # Flat 0.6 sits under the structured-contract ceiling, so it is unchanged.
+    assert _phase2_temperature({"creative_freedom": "unbounded"}, ceiling=0.7) == 0.6
+    assert _phase2_temperature({"creative_freedom": "balanced"}, ceiling=0.7) == 0.6
 
 
 def test_phase1_helper_reads_onboarding_tier(tmp_path: Path) -> None:
@@ -89,7 +91,7 @@ def test_phase1_helper_reads_onboarding_tier(tmp_path: Path) -> None:
     # Missing onboarding config -> fall back to the env/default temperature.
     assert _phase1_manifest_temperature(tmp_path) == PHASE_1_MANIFEST_TEMPERATURE
 
-    for tier, expected in [("strict", 0.15), ("creative", 0.7), ("unbounded", 0.95)]:
+    for tier, expected in [("strict", 0.6), ("creative", 0.6), ("unbounded", 0.6)]:
         proj = tmp_path / tier
         (proj / "source_files").mkdir(parents=True)
         (proj / "source_files" / "onboarding_config.json").write_text(

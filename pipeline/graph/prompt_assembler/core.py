@@ -285,6 +285,36 @@ def _resolve_style_prefix(graph: NarrativeGraph) -> str:
     return MEDIA_STYLE_PREFIX.get(media_style, MEDIA_STYLE_PREFIX["live_clear"])
 
 
+# A photographic image model has no training data for live-action renders of
+# fantastical/non-human characters (e.g. a feline alien), so it silently falls
+# back to its anime prior — producing cel-shaded characters inside a project the
+# operator asked to be live-action. Because the cast *reference* comes out anime,
+# every composed frame inherits it. This lock forces the model to realize
+# non-human traits as practical effects on a real human performer. Validated
+# 2026-05-29: appending it flips nano-banana-2 from anime to photoreal.
+_LIVE_ACTION_GROUNDING_CLAUSE = (
+    "LIVE-ACTION RENDER LOCK: depict as a real human being photographed on a film set — "
+    "real skin, real hair, real fabric, cinematic photorealism with natural lighting and lens depth. "
+    "Realize any non-human, alien, or fantastical traits as practical prosthetics, makeup, contact "
+    "lenses, and wardrobe worn by a human performer — never as a drawing. Absolutely not anime, not "
+    "manga, not cel-shaded, not illustrated, not a cartoon, not a stylized 3D or CGI character."
+)
+
+
+def _is_live_action_style(graph: NarrativeGraph) -> bool:
+    """True when the project's resolved style prefix is a live-action aesthetic.
+
+    Reads the same resolved prefix the renderer uses, so a user-authored prefix
+    is honored; anime/3D styles return False and never get the live-action lock.
+    """
+    prefix = _resolve_style_prefix(graph).strip().lower()
+    return prefix.startswith("live action") or prefix.startswith("live-action")
+
+
+def _live_action_grounding_clause(graph: NarrativeGraph) -> str:
+    return _LIVE_ACTION_GROUNDING_CLAUSE if _is_live_action_style(graph) else ""
+
+
 def _world_grounding_prompt(graph: NarrativeGraph) -> str:
     """Compact world context for reference prompts.
 
@@ -2647,6 +2677,12 @@ def _assemble_image_prompt_from_frame_prompt_node(
     )
 
     style_prefix = _resolve_style_prefix(graph)
+    _grounding = _live_action_grounding_clause(graph)
+    if _grounding:
+        # Reinforce the live-action lock in the frame prompt too (frames are
+        # primarily reference-conditioned, but the text prompt still nudges the
+        # model away from the anime prior for fantastical characters).
+        style_prefix = (style_prefix.rstrip() + " " + _grounding + " ").lstrip()
     direct_frame_text = _direct_prompt_join(
         getattr(frame, "shot_description", ""),
     )
@@ -3393,6 +3429,10 @@ def assemble_cast_identity_prompt(graph: NarrativeGraph, cast_id: str, *, age_ta
         "nameplate, caption, typography, logo, watermark, readable text, UI, annotation panels, silhouettes, "
         "reflections that look like extra bodies, or multiple versions of the character."
     )
+
+    grounding = _live_action_grounding_clause(graph)
+    if grounding:
+        parts.append(grounding)
 
     return {
         "cast_id": cast_id,

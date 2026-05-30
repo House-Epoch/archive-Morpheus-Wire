@@ -1003,7 +1003,7 @@ def _creative_freedom_prompt_block(dialogue_policy: dict[str, Any]) -> str:
     from agent_prompts import creative_freedom_charter_text
     return (
         "\n"
-        + creative_freedom_charter_text()
+        + creative_freedom_charter_text(dialogue_policy.get("creative_freedom", "balanced"))
         + "\n\n## Dialogue Policy (active tier values)\n"
         + f"creativeFreedom: {dialogue_policy.get('creative_freedom','balanced')}\n"
         + f"can_create_dialogue: {bool(dialogue_policy.get('can_create_dialogue'))}\n"
@@ -1047,7 +1047,11 @@ def _dialogue_policy_from_onboarding(onboarding: dict[str, Any]) -> dict[str, An
     }
 
 
-def _phase2_temperature(dialogue_policy: dict[str, Any] | None) -> float:
+def _phase2_temperature(
+    dialogue_policy: dict[str, Any] | None,
+    *,
+    ceiling: float | None = None,
+) -> float:
     """Sampling warmth for a Phase 2 authoring call, derived from the active
     creative-freedom tier.
 
@@ -1055,12 +1059,20 @@ def _phase2_temperature(dialogue_policy: dict[str, Any] | None) -> float:
     instead of staying as cold as ``strict``. Falls back to the legacy fixed
     ``PHASE2_NODE_TEMPERATURE`` when no tier/policy is in scope so callers that
     do not carry a dialogue policy are unaffected.
+
+    ``ceiling`` caps the resolved warmth — "warmth split by job": free ideation
+    prose (scene staging, prose writing) runs at the full tier warmth, while the
+    rigid, schema-heavy frame-contract emission is held at the empirical richness
+    peak (~0.7), where the offline warmth harness showed authoring quality peaks
+    and above which it regresses.
     """
     if dialogue_policy:
         tier = dialogue_policy.get("creative_freedom")
         if tier:
-            return creative_freedom_temperature(tier)
-    return PHASE2_NODE_TEMPERATURE
+            temp = creative_freedom_temperature(tier)
+            return min(temp, ceiling) if ceiling is not None else temp
+    base = PHASE2_NODE_TEMPERATURE
+    return min(base, ceiling) if ceiling is not None else base
 
 
 def _is_aggregate_cast_id(cast_id: str) -> bool:
@@ -2578,16 +2590,16 @@ def _frame_contract_schema() -> dict[str, Any]:
             "frame_id": {"type": "string"},
             "scene_id": {"type": "string"},
             "local_frame": {"type": "integer", "minimum": 1},
-            "action_summary": {"type": "string", "minLength": 8, "maxLength": 240},
-            "video_optimized_prompt_block": {"type": "string", "minLength": 20, "maxLength": 800},
+            "action_summary": {"type": "string", "minLength": 8, "maxLength": 600},
+            "video_optimized_prompt_block": {"type": "string", "minLength": 20, "maxLength": 2000},
             "suggested_duration": {"type": "integer", "minimum": 1, "maximum": 10},
             "visual_flow_element": {"type": "string", "enum": VISUAL_FLOW_VOCAB},
             "emotional_arc": {"type": "string", "enum": EMOTIONAL_ARC_VOCAB},
             # Reciprocal Keyframe Model — frame state ⇄ video action.
-            "frame_state": {"type": "string", "minLength": 8, "maxLength": 240},
-            "transition_action": {"type": "string", "minLength": 8, "maxLength": 240},
+            "frame_state": {"type": "string", "minLength": 8, "maxLength": 600},
+            "transition_action": {"type": "string", "minLength": 8, "maxLength": 600},
             "anchor_role": {"type": "string", "enum": ANCHOR_ROLE_VOCAB},
-            "rationale": {"type": "string", "minLength": 12, "maxLength": 400},
+            "rationale": {"type": "string", "minLength": 12, "maxLength": 800},
             "composition": {
                 "type": "object",
                 "additionalProperties": False,
@@ -2981,7 +2993,8 @@ async def _run_frame_contract_writer(
     async with sem:
         return await llm.generate_json(
             schema=schema, prompt=prompt, system_prompt=system_prompt,
-            model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
+            model=PHASE2_NODE_MODEL,
+            temperature=_phase2_temperature(dialogue_policy, ceiling=0.7),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
             cache_key=f"frame_contract:{frame_id}",
         )
