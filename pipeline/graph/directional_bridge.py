@@ -14,6 +14,41 @@ from __future__ import annotations
 from typing import Any, Mapping, Optional
 
 
+def resolve_floorplan_location(graph: Any, location_id: str) -> Any:
+    """Return the location whose ``floorplan`` should drive ``location_id``'s frames.
+
+    Room-intent is authored at ROOT-location granularity (the floorplan +
+    directional grid live on the root), but frames carry SUB-location ids
+    (``loc_lu_xian_stage``). So a sub-location without its own floorplan resolves
+    to its parent root's floorplan-bearing node — that is the room the engine
+    solves against and whose cardinal grid variants the frame points at. Returns
+    the location itself when it already owns a floorplan, the parent root when it
+    doesn't, or the original (possibly floorplan-less) node as a last resort.
+    Fail-safe: never raises.
+    """
+    try:
+        subs = getattr(graph, "sublocations", {}) or {}
+        locs = getattr(graph, "locations", {}) or {}
+        loc = subs.get(location_id) or locs.get(location_id)
+        if loc is not None and getattr(loc, "floorplan", None) is not None:
+            return loc
+        parent_id = str(getattr(loc, "parent_location_id", "") or "") if loc is not None else ""
+        if parent_id:
+            root = locs.get(parent_id)
+            if root is not None and getattr(root, "floorplan", None) is not None:
+                return root
+        # Last resort: any root whose id is a prefix of the sub id (handles
+        # sublocation ids like loc_lu_xian_stage -> loc_lu_xian when
+        # parent_location_id was not stamped).
+        if loc is None or getattr(loc, "floorplan", None) is None:
+            for rid, rnode in sorted(locs.items(), key=lambda kv: len(kv[0]), reverse=True):
+                if getattr(rnode, "floorplan", None) is not None and str(location_id).startswith(rid):
+                    return rnode
+        return loc
+    except Exception:  # noqa: BLE001 - resolution must never break the run
+        return None
+
+
 def _half_extents(floorplan_or_env: Any) -> tuple[float, float]:
     """Return (half_width, half_depth) world half-extents for a floorplan or env.
 
@@ -294,9 +329,7 @@ def render_frame_blocking(
         return {}
 
     location_id = str(getattr(frame, "location_id", "") or "")
-    sublocations = getattr(graph, "sublocations", {}) or {}
-    locations = getattr(graph, "locations", {}) or {}
-    location = sublocations.get(location_id) or locations.get(location_id)
+    location = resolve_floorplan_location(graph, location_id)
     if location is None or getattr(location, "floorplan", None) is None:
         return {}
 
@@ -409,9 +442,7 @@ def apply_frame_geometry(
         return None
 
     location_id = str(getattr(frame, "location_id", "") or "")
-    sublocations = getattr(graph, "sublocations", {}) or {}
-    locations = getattr(graph, "locations", {}) or {}
-    location = sublocations.get(location_id) or locations.get(location_id)
+    location = resolve_floorplan_location(graph, location_id)
     if location is None or getattr(location, "floorplan", None) is None:
         return None
 

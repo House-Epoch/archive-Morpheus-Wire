@@ -6006,10 +6006,9 @@ def _attach_frame_scene_intents(
 
     from pipeline.graph.schema_support import FrameSceneIntent
 
-    for node in frames:
-        payload = sidecar.get(getattr(node, "frame_id", None))
+    def _set(node, payload):
         if not isinstance(payload, dict) or not payload:
-            continue
+            return
         try:
             node.scene_intent = FrameSceneIntent(**payload)
         except Exception as exc:  # noqa: bare-except-ok — one bad intent must not block others
@@ -6017,6 +6016,30 @@ def _attach_frame_scene_intents(
                 f"WARN: frame-intent for '{getattr(node, 'frame_id', '?')}' skipped: "
                 f"{type(exc).__name__}: {exc}"
             )
+
+    # Path 1 — direct frame_id match (when the producer keys by the final id).
+    direct = [n for n in frames if isinstance(sidecar.get(getattr(n, "frame_id", None)), dict)]
+    if direct:
+        for node in direct:
+            _set(node, sidecar.get(getattr(node, "frame_id", None)))
+        return
+
+    # Path 2 — ORDER-BASED alignment. Phase-2 TIER-0 keys the sidecar by
+    # scene-local ids (scene_NN__fNNN) while FrameNodes carry global ids (f_NNN);
+    # both are emitted in scene-then-frame order, so the i-th sidecar entry
+    # (sorted by its zero-padded key) maps to the i-th frame (by sequence_index).
+    # Only align when the counts match — otherwise alignment is unsafe and we
+    # leave scene_intent None (legacy path), loudly.
+    ordered_keys = sorted(sidecar.keys())
+    ordered_frames = sorted(frames, key=lambda n: (int(getattr(n, "sequence_index", 0) or 0)))
+    if len(ordered_keys) != len(ordered_frames):
+        warnings.append(
+            f"WARN: frame-intent count {len(ordered_keys)} != {len(ordered_frames)} frames; "
+            "scene_intent not attached (order-align unsafe, legacy path applies)"
+        )
+        return
+    for key, node in zip(ordered_keys, ordered_frames):
+        _set(node, sidecar.get(key))
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

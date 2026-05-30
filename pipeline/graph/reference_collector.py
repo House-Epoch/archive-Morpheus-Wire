@@ -1056,6 +1056,13 @@ class ReferenceImageCollector:
         # for both the engine solve (its floorplan) and the tagged-variant name.
         loc = sublocations.get(frame.location_id) or locations.get(frame.location_id)
         pointer_id = str(getattr(loc, "location_id", "") or frame.location_id)
+        # Room-intent floorplan + directional grid are authored on the
+        # floorplan-bearing location (the parent ROOT when the frame names a
+        # sub-location). Use it for the engine solve AND the cardinal-variant grid
+        # name; the sub's own image stays the primary fallback.
+        from pipeline.graph.directional_bridge import resolve_floorplan_location
+        fp_loc = resolve_floorplan_location(self.graph, frame.location_id) or loc
+        grid_pointer = str(getattr(fp_loc, "location_id", "") or pointer_id)
 
         if prompt_node is not None:
             media_path = str((prompt_node.location_media_paths or {}).get(frame.location_id) or "").strip()
@@ -1070,9 +1077,9 @@ class ReferenceImageCollector:
             )
             return None
 
-        # (b) camera_facing comes from the engine when scene_intent is present,
-        # else the frame's authored text state (deterministic POINTER input).
-        camera_facing, facing_source = self._resolve_camera_facing(loc, frame)
+        # (b) camera_facing comes from the engine (solving the floorplan-bearing
+        # room) when scene_intent is present, else the frame's authored text state.
+        camera_facing, facing_source = self._resolve_camera_facing(fp_loc, frame)
 
         primary_path: Optional[Path] = None
         location_media_path = (
@@ -1086,18 +1093,22 @@ class ReferenceImageCollector:
 
         if camera_facing:
             facing = camera_facing.strip().lower().replace("camera_facing_", "")
-            # (a) deterministic pointer: (pointer_id, facing) -> tagged cardinal.
-            variant = self.project_dir / "locations" / "variants" / f"{pointer_id}_{facing}.png"
-            if not variant.exists() and primary_path is not None and primary_path.exists():
+            # (a) deterministic pointer: (grid_pointer, facing) -> tagged cardinal
+            # on the floorplan-bearing (root) location, where Phase-4 wrote the
+            # directional 2x2 grid + cardinal variants.
+            variant = self.project_dir / "locations" / "variants" / f"{grid_pointer}_{facing}.png"
+            grid_primary = self.project_dir / "locations" / "primary" / f"{grid_pointer}.png"
+            extract_source = grid_primary if grid_primary.exists() else primary_path
+            if not variant.exists() and extract_source is not None and extract_source.exists():
                 try:
                     from pipeline.handlers.location_grid import extract_directional_location_variants
 
-                    extract_directional_location_variants(primary_path, pointer_id)
+                    extract_directional_location_variants(extract_source, grid_pointer)
                 except Exception:
                     logger.exception(
                         "Failed to extract directional location variants for %s from %s",
-                        pointer_id,
-                        primary_path,
+                        grid_pointer,
+                        extract_source,
                     )
             if variant.exists():
                 # (c) record the resolved cardinal pointer; source reflects
