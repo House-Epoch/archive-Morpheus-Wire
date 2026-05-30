@@ -16,6 +16,8 @@ import pytest
 from pipeline.graph.directional_bridge import build_env_from_floorplan, cardinal_camera
 from pipeline.graph.schema_support import Floorplan
 from pipeline.handlers.location_grid import (
+    _GRID_CANVAS_H,
+    _GRID_CANVAS_W,
     PRESET_TEMPLATES,
     build_grid_prompt,
     panels_from_floorplan,
@@ -96,9 +98,18 @@ def test_build_grid_prompt_uses_floorplan_panels_and_conditioning_note() -> None
     assert "rose window" in prompt
     # Generic preset filler is NOT used when a floorplan drives the panels.
     assert "ambient lighting from this vantage point" not in prompt
-    # Conditioning-reference instruction added when a rough grid is supplied.
-    assert "rough directional layout reference image is attached" in prompt
+    # STRICT cell-preserving conditioning instruction added when a rough grid is
+    # supplied: the attached image is the exact 2x2 grid SKELETON, the model must
+    # RETURN a 2x2 PRESERVING the cell layout + bold separator bars + N/E/W/S
+    # labels, and the panels are mechanically cut along those separator boundaries.
+    assert "2x2 grid SKELETON" in prompt
+    assert "PRESERVE" in prompt
+    assert "separator" in prompt
+    assert "mechanically cut" in prompt
+    # The skeleton defines geometry only, not final art style.
     assert "defines the geometry, not the final art style" in prompt
+    # The fixed N/E/W/S corner labels are still requested on the returned grid.
+    assert "N/E/W/S corner label" in prompt
 
 
 def test_build_grid_prompt_legacy_path_unchanged_without_floorplan() -> None:
@@ -153,6 +164,59 @@ def test_cardinal_camera_places_camera_opposite_target_wall() -> None:
     assert cam_w["pos"]["x"] > 0 and cam_w["facing"] == "west"
 
 
+def test_cardinal_camera_anchor_shifts_perpendicular_axis() -> None:
+    """A SUB-location anchor shifts the cardinal camera along the axis PERPENDICULAR
+    to its facing toward the sub's spot, leaving the wall-elevation retreat depth
+    unchanged. north/south slide pos.x; east/west slide pos.z. anchor absent →
+    byte-for-byte identical to the room-centered root camera."""
+    env = build_env_from_floorplan(Floorplan(**_floorplan_dict()), "loc_hall")
+    # grid 8x6 → half_w=4.0, half_d=3.0. _to_world(0.6, 4.0)=2.4 (within ±half_w).
+    anchor = {"x": 0.6, "z": 0.0}
+
+    base_n = cardinal_camera(env, "north")
+    cam_n = cardinal_camera(env, "north", anchor)
+    # facing north → lateral axis is x: pos.x shifts toward +x to the anchor,
+    # retreat depth (pos.z) is unchanged.
+    assert cam_n["pos"]["x"] == pytest.approx(2.4)
+    assert cam_n["pos"]["x"] > base_n["pos"]["x"]
+    assert cam_n["pos"]["z"] == pytest.approx(base_n["pos"]["z"])
+
+    base_s = cardinal_camera(env, "south")
+    cam_s = cardinal_camera(env, "south", anchor)
+    assert cam_s["pos"]["x"] == pytest.approx(2.4)
+    assert cam_s["pos"]["z"] == pytest.approx(base_s["pos"]["z"])
+
+    # facing east/west → lateral axis is z: pos.z shifts, retreat (pos.x) unchanged.
+    z_anchor = {"x": 0.0, "z": 0.5}  # _to_world(0.5, half_d=3.0) = 1.5
+    base_e = cardinal_camera(env, "east")
+    cam_e = cardinal_camera(env, "east", z_anchor)
+    assert cam_e["pos"]["z"] == pytest.approx(1.5)
+    assert cam_e["pos"]["x"] == pytest.approx(base_e["pos"]["x"])
+    base_w = cardinal_camera(env, "west")
+    cam_w = cardinal_camera(env, "west", z_anchor)
+    assert cam_w["pos"]["z"] == pytest.approx(1.5)
+    assert cam_w["pos"]["x"] == pytest.approx(base_w["pos"]["x"])
+
+
+def test_cardinal_camera_anchor_clamped_to_room() -> None:
+    """An out-of-range anchor is clamped to the room half-extent (never escapes
+    the walls)."""
+    env = build_env_from_floorplan(Floorplan(**_floorplan_dict()), "loc_hall")
+    # x=5.0 normalized → _to_world(5.0, half_w=4.0)=20.0, clamped to +half_w=4.0.
+    cam = cardinal_camera(env, "north", {"x": 5.0, "z": 0.0})
+    assert cam["pos"]["x"] == pytest.approx(4.0)
+    cam_neg = cardinal_camera(env, "north", {"x": -5.0, "z": 0.0})
+    assert cam_neg["pos"]["x"] == pytest.approx(-4.0)
+
+
+def test_cardinal_camera_no_anchor_identical_to_before() -> None:
+    """anchor=None must be byte-for-byte identical to the room-centered camera, so
+    root-location grids are unchanged by the sub-location addition."""
+    env = build_env_from_floorplan(Floorplan(**_floorplan_dict()), "loc_hall")
+    for facing in ("north", "east", "west", "south"):
+        assert cardinal_camera(env, facing) == cardinal_camera(env, facing, None)
+
+
 # ── (b) rough directional grid PNG render ───────────────────────────────────
 
 
@@ -167,8 +231,10 @@ def test_render_rough_floorplan_grid_writes_named_png(tmp_path: Path) -> None:
     from PIL import Image
 
     with Image.open(out) as im:
-        # 4 panels of 384x256 composited 2x2.
-        assert im.size == (768, 512)
+        # Four cells stitched onto the canonical high-res 16:9 canvas with bold
+        # separator bands (single source of truth: the _GRID_* constants).
+        assert im.size == (_GRID_CANVAS_W, _GRID_CANVAS_H)
+        assert im.size == (1536, 864)
 
 
 def test_render_rough_floorplan_grid_none_without_floorplan(tmp_path: Path) -> None:
@@ -198,7 +264,8 @@ def test_render_rough_floorplan_grid_failsafe_on_engine_error(tmp_path: Path) ->
     from PIL import Image
 
     with Image.open(out) as im:
-        assert im.size == (768, 512)
+        assert im.size == (_GRID_CANVAS_W, _GRID_CANVAS_H)
+        assert im.size == (1536, 864)
 
 
 def test_preset_templates_still_present() -> None:

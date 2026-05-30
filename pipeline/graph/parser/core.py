@@ -5961,17 +5961,19 @@ def validate(graph: NarrativeGraph, warnings: list[str]) -> list[str]:
 
 def _attach_location_floorplans(
     project_dir: Path,
-    location_nodes: list[LocationNode],
+    location_nodes: "list[LocationNode | SubLocationNode]",
     warnings: list[str],
 ) -> None:
-    """Attach the room-intent floorplan sidecar onto LocationNode.floorplan.
+    """Attach the room-intent floorplan sidecar onto (sub)location.floorplan.
 
     The structured floorplan (top-down walls/openings/objects) is carried out of
     the text manifest DSL as a JSON sidecar (creative_output/room_intent.json,
     keyed by location_id). Here it is hydrated into Floorplan and stamped onto the
-    matching root LocationNode. Additive + fail-safe: a missing/unreadable sidecar
-    or a malformed entry leaves `floorplan` as None and the legacy LLM screen-space
-    path applies unchanged.
+    matching ROOT location AND SUB-location node (the Phase-2 set-designer authors
+    a floorplan per scene-(sub)location, so a sub that is a distinct room gets its
+    OWN geometry — and thus its own distinct directional grid). Additive +
+    fail-safe: a missing/unreadable sidecar or a malformed entry leaves `floorplan`
+    as None and the legacy LLM screen-space path applies unchanged.
     """
     try:
         from pipeline import manifest_language as _ml
@@ -6144,10 +6146,13 @@ def parse_cc_output(
     world:          WorldContext       = skel_data.get('world') or WorldContext()
     name_map:       dict[str, str]     = skel_data['name_map']
 
-    # Attach the room-intent floorplan sidecar onto root LocationNodes. The
-    # structured top-down geometry is carried as JSON (not the text DSL) — see
-    # _attach_location_floorplans. Fail-safe: no sidecar -> floorplan stays None.
-    _attach_location_floorplans(project_dir, location_nodes, warnings)
+    # Attach the room-intent floorplan sidecar onto root LocationNodes AND
+    # SUB-location nodes (a sub that is a distinct room authors its own floorplan,
+    # keyed by its own id in the sidecar — hydrating it here gives the sub its own
+    # directional grid). The structured top-down geometry is carried as JSON (not
+    # the text DSL) — see _attach_location_floorplans. Fail-safe: no sidecar ->
+    # floorplan stays None.
+    _attach_location_floorplans(project_dir, [*location_nodes, *sublocation_nodes], warnings)
 
     # ── Step 2: Parse creative output ────────────────────────────────────────
     co_data = parse_creative_output(creative_text, skeleton_text, name_map, warnings)

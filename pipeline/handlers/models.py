@@ -204,6 +204,16 @@ class LocationGridInput(HandlerInput):
     # nano-banana generation so each panel shows the intended cardinal geometry.
     # Absent/empty → legacy generic preset-template path is used unchanged.
     floorplan: Optional[dict[str, Any]] = None
+    # SUB-LOCATION generation (sublocations are first-class). When this input is for
+    # a sub-location, ``location_id`` IS the sublocation id (so the grid + variants
+    # land under the sub's own canonical paths), ``root_floorplan`` carries the
+    # parent root's Floorplan JSON (the sub borrows the root geometry), and
+    # ``sub_anchor`` is the LLM-authored normalized {x, z} position of the sub
+    # within that root room. The handler builds the directional env from
+    # ``root_floorplan`` and positions the cardinal cameras at ``sub_anchor`` so the
+    # sub gets its own directional grid. Absent → root-location path unchanged.
+    root_floorplan: Optional[dict[str, Any]] = None
+    sub_anchor: Optional[dict[str, Any]] = None
 
 
 class LocationGridOutput(HandlerOutput):

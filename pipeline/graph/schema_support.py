@@ -391,6 +391,45 @@ class CastStateVariant(BaseModel):
 CastAgeVariant.model_rebuild()
 
 
+class LocationDirectionVariant(BaseModel):
+    """A persisted CANONICAL directional view of a (sub)location — one cardinal
+    facing of its directional 2x2 grid, dissected into a standalone cell and stored
+    FIRST-CLASS on the node (mirrors :class:`CastStateVariant` / :class:`PropStateVariant`).
+
+    WHAT IT IS
+        The per-(sub)location, per-direction location-reference image the frame
+        pipeline hands the image model. ``state_tag`` is the cardinal facing
+        (``north`` | ``east`` | ``west`` | ``south``); ``media_path`` is the canonical
+        path ``locations/variants/{location_id}_{facing}.png`` produced by
+        :func:`media.paths.location_variant_path`. It is the SAME image the grid
+        tagger cuts — but recorded ON THE NODE so it is durable and addressable
+        rather than an ephemeral on-disk crop that has to be re-cut on demand.
+
+    HOW IT IS USED (the pointing contract — identical to cast/prop state variants)
+        1. STORE: ``LocationNode.direction_variants[facing]`` /
+           ``SubLocationNode.direction_variants[facing]`` hold this record.
+        2. POINT: :meth:`ReferenceImageCollector._resolve_location` resolves the
+           frame's ``camera_facing`` (directional-engine solve, else authored),
+           looks up ``node.direction_variants[facing].media_path`` and returns it
+           as the frame's single location reference — PREFERRED over the ephemeral
+           grid-cut lookup.
+        3. PERSIST: :func:`pipeline.graph.runtime_state.mark_location_direction_variant_asset`
+           writes these after :func:`extract_directional_location_variants` cuts the
+           grid (Phase-4), so they survive the asset unlink-after-sync.
+        4. SURFACE: the studio Locations tab reads ``media_path`` for the cells.
+
+        ADDITIVE + FAIL-SAFE: when ``direction_variants`` is empty the resolver
+        falls back to the deterministic grid-cut path unchanged — zero behaviour
+        change for graphs that predate this field.
+    """
+    parent_node_id: str = ""
+    state_tag: str = ""        # cardinal facing: north | east | west | south
+    description: str = ""
+    image_path: Optional[str] = Field(default=None, exclude=True)
+    media_path: Optional[str] = None
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
+
 class PropStateVariant(BaseModel):
     """A named static visual state for a prop — the second tier in the
     prop→state ownership hierarchy.

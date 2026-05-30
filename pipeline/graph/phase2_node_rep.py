@@ -5817,6 +5817,11 @@ async def run_tier0_scene_construction(
     spatial_by_scene: dict[str, list[dict[str, Any]]] = {}
     setdesign_by_scene: dict[str, dict[str, Any]] = {}
     floorplan_by_scene: dict[str, Any] = {}
+    # The set-designer payload carries the AUTHORITATIVE (sub)location id it designed
+    # for (e.g. loc_main_hall), which is the correct key for the floorplan sidecar —
+    # the `scenes` list's `location` field is often empty for sub-location scenes, so
+    # keying floorplan_by_location off it silently drops per-sublocation floorplans.
+    setdesign_location_by_scene: dict[str, str] = {}
     t0_spatial_stubs = 0
     t0_setdesign_stubs = 0
     sensitivities: list[dict[str, Any]] = []
@@ -5865,6 +5870,7 @@ async def run_tier0_scene_construction(
             payload = r if valid else _stub_set_designer(scene)
             if not valid:
                 t0_setdesign_stubs += 1
+            setdesign_location_by_scene[sid] = str(payload.get("location_id") or "").strip()
             fp_dict = payload.get("floorplan") or {}
             objects = fp_dict.get("objects") if isinstance(fp_dict, dict) else []
             placements: list[dict[str, Any]] = []
@@ -5943,7 +5949,10 @@ async def run_tier0_scene_construction(
     scene_location: dict[str, str] = {}
     for scene in scenes:
         sid = scene["scene_id"]
-        loc = str(scene.get("location") or "").strip()
+        # Prefer the set-designer payload's authoritative (sub)location id: the
+        # scenes list's `location` is frequently empty for sub-location scenes,
+        # which silently dropped per-sublocation floorplans from the sidecar.
+        loc = setdesign_location_by_scene.get(sid) or str(scene.get("location") or "").strip()
         scene_location[sid] = loc
         fp = floorplan_by_scene.get(sid)
         if loc and fp is not None and loc not in floorplan_by_location:

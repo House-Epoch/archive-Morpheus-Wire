@@ -121,7 +121,13 @@ def _iter_entity_ids(graph, category: str) -> list[str]:
     if category == "cast":
         return sorted(graph.cast.keys())
     if category == "locations":
-        return sorted(graph.locations.keys())
+        # Sub-locations are FIRST-CLASS: each generates its own directional 2x2
+        # grid through the SAME /internal/generate-location-grid path as root
+        # locations (positioned at its authored anchor within the root floorplan),
+        # rather than the legacy parent edit-image path.
+        return sorted(graph.locations.keys()) + sorted(
+            (getattr(graph, "sublocations", {}) or {}).keys()
+        )
     if category == "props":
         return sorted(graph.props.keys())
     return []
@@ -471,6 +477,14 @@ async def generate_one(
         floorplan = prompt_data.get("floorplan")
         if floorplan:
             body["floorplan"] = floorplan
+        # SUB-LOCATION (first-class): carry the parent root floorplan + the sub's
+        # authored normalized position so the grid handler renders the sub's own
+        # directional skeleton (cardinal cameras positioned at the sub's spot).
+        root_floorplan = prompt_data.get("root_floorplan")
+        sub_anchor = prompt_data.get("sub_anchor")
+        if root_floorplan and sub_anchor is not None:
+            body["root_floorplan"] = root_floorplan
+            body["sub_anchor"] = sub_anchor
     else:
         endpoint = "/internal/generate-image"
         body = {
@@ -1156,7 +1170,13 @@ def _location_state_edit_prompt(
 
 
 def _build_location_state_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
-    work_items: list[dict] = []
+    # Sub-locations are now FIRST-CLASS and generate their own directional 2x2 grid
+    # through the main locations loop (_iter_entity_ids → /internal/generate-location-grid
+    # with root_floorplan + sub_anchor). The legacy parent edit-image path below is
+    # retired to avoid double-generation; kept as a no-op for call-site stability.
+    return [], []
+
+    work_items: list[dict] = []  # noqa: W0101 — retained for reference, unreachable
     projected_results: list[dict] = []
     for location_id, sublocation in sorted((getattr(graph, "sublocations", {}) or {}).items()):
         parent_id = str(getattr(sublocation, "parent_location_id", "") or "").strip()

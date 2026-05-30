@@ -3606,7 +3606,13 @@ def _soften_unrenderable_text(wardrobe: str) -> str:
 
 def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
     """Build a single primary location reference prompt."""
-    loc = graph.locations.get(location_id) or (getattr(graph, "sublocations", {}) or {}).get(location_id)
+    # Sub-locations are FIRST-CLASS: prefer the SubLocationNode record (it carries
+    # parent_location_id, position_x/z, and landmarks) over a duplicate LocationNode
+    # copy of the same id — graphs store sub ids in BOTH registries, and the
+    # LocationNode copy DROPS those sub-only fields on load (schema has no such
+    # fields), which would mis-resolve a sub as a root. Matches the sublocations-first
+    # resolution in reference_collector._resolve_location.
+    loc = (getattr(graph, "sublocations", {}) or {}).get(location_id) or graph.locations.get(location_id)
     if not loc:
         raise KeyError(f"Location {location_id} not found")
     parent_location_id = str(getattr(loc, "parent_location_id", "") or "").strip()
@@ -3750,6 +3756,34 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
             )
         except Exception:  # noqa: BLE001 — carry is additive; never break assembly
             pass
+
+    # SUB-LOCATION (first-class): carry the parent ROOT floorplan + the sub's
+    # authored normalized position so the grid handler renders the sub's own
+    # directional skeleton (cardinal cameras positioned at the sub's spot within
+    # the shared root room). Only emitted for sub-locations whose parent carries a
+    # floorplan; absent → handler conditions on text alone (legacy preset path).
+    #
+    # PRECEDENCE: only when the sub has NO floorplan OF ITS OWN. A sub that authors
+    # its own floorplan (a distinct room, not a sub-region of the parent) emits it
+    # as ``floorplan`` above and is generated room-centered from that — the
+    # root+anchor path must NOT override it (the handler prefers root_floorplan +
+    # sub_anchor when both are present).
+    if parent_location_id and floorplan is None:
+        parent = graph.locations.get(parent_location_id)
+        parent_fp = getattr(parent, "floorplan", None) if parent is not None else None
+        if parent_fp is not None:
+            try:
+                payload["root_floorplan"] = (
+                    parent_fp.model_dump()
+                    if hasattr(parent_fp, "model_dump")
+                    else dict(parent_fp)
+                )
+                payload["sub_anchor"] = {
+                    "x": float(getattr(loc, "position_x", 0.0) or 0.0),
+                    "z": float(getattr(loc, "position_z", 0.0) or 0.0),
+                }
+            except Exception:  # noqa: BLE001 — carry is additive; never break assembly
+                pass
 
     return payload
 def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str, state_tag: str = "") -> dict:

@@ -38,6 +38,7 @@ from pipeline.graph.schema import (
     NarrativeGraph,
     ProjectNode,
     Provenance,
+    SubLocationNode,
 )
 from pipeline.graph.schema_support import (
     CameraIntent,
@@ -216,3 +217,188 @@ def test_pointer_falls_back_to_llm_facing_without_scene_intent(tmp_path: Path, m
     assert cardinals
     assert cardinals[-1]["source"] == SRC_LLM
     assert cardinals[-1]["payload"]["facing"] == "east"
+
+
+# ── SUB-location-first cardinal cell lookup ─────────────────────────────────────
+
+_SUB_ID = "loc_hall_alcove"
+_SUB_VARIANT_COLOR: dict[str, tuple[int, int, int]] = {
+    "north": (10, 10, 200),
+    "east": (10, 200, 10),
+    "west": (200, 10, 10),
+    "south": (200, 10, 200),
+}
+
+
+def _write_sub_variants(project_dir: Path) -> None:
+    """Sub-location OWN cardinal variants, distinct colors from the root's so a
+    resolved pointer proves the SUB cell was chosen (not the root's)."""
+    variants = project_dir / "locations" / "variants"
+    variants.mkdir(parents=True, exist_ok=True)
+    for facing, color in _SUB_VARIANT_COLOR.items():
+        Image.new("RGB", (32, 32), color).save(variants / f"{_SUB_ID}_{facing}.png")
+
+
+def _build_sub_graph(*, with_sub_variants: bool) -> NarrativeGraph:
+    """Graph whose frame names a SUB-location. The ROOT carries the floorplan
+    (geometry-bearing); the sub borrows it via parent_location_id."""
+    prov = Provenance(source_prose_chunk="step4 chunk", generated_by="test")
+    return NarrativeGraph(
+        project=ProjectNode(project_id="step4", title="Step 4 Sub Pointer"),
+        beats={"beat_1": BeatNode(beat_id="beat_1", provenance=prov)},
+        locations={
+            _LOCATION_ID: LocationNode(
+                location_id=_LOCATION_ID,
+                name="Hall",
+                floorplan=_floorplan(),
+                provenance=prov,
+            )
+        },
+        sublocations={
+            _SUB_ID: SubLocationNode(
+                location_id=_SUB_ID,
+                parent_location_id=_LOCATION_ID,
+                name="Alcove",
+                description="a recessed alcove off the hall",
+                position_x=0.5,
+                position_z=0.0,
+                provenance=prov,
+            )
+        },
+        frames={
+            "f_001": FrameNode(
+                frame_id="f_001",
+                scene_id="beat_1",
+                parent_beat_id="beat_1",
+                sequence_index=0,
+                # The frame names the SUB-location.
+                location_id=_SUB_ID,
+                # Legacy/text facing path (no scene_intent) so the re-keying is the
+                # only variable under test, independent of engine geometry.
+                camera_facing="south",
+                provenance=prov,
+            )
+        },
+        frame_order=["f_001"],
+    )
+
+
+def test_pointer_prefers_sublocation_cell_when_sub_grid_exists(tmp_path: Path, monkeypatch) -> None:
+    """When the frame's location is a SUB-location whose OWN variants exist on
+    disk, the cardinal cell lookup re-keys to the sub id ({sub}_{facing}.png) and
+    CP_CARDINAL_LOCATION carries grid_source='sublocation'. camera_facing still
+    solves from the geometry-bearing root (here via the text-state fallback)."""
+    report_dir = tmp_path / "continuity"
+    monkeypatch.setenv("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", str(report_dir))
+
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir(parents=True, exist_ok=True)
+    _write_tagged_variants(project_dir)   # root cells (loc_hall_*)
+    _write_sub_variants(project_dir)      # sub cells  (loc_hall_alcove_*)
+
+    graph = _build_sub_graph(with_sub_variants=True)
+    collector = ReferenceImageCollector(graph, project_dir)
+
+    resolved = collector._resolve_location("f_001")
+
+    # Resolved to the SUB-keyed variant, not the root's.
+    assert resolved is not None
+    assert resolved.name == f"{_SUB_ID}_south.png"
+    assert resolved.parent == project_dir / "locations" / "variants"
+    with Image.open(resolved) as img:
+        assert img.convert("RGB").getpixel((16, 16)) == _SUB_VARIANT_COLOR["south"]
+
+    cardinals = [
+        r for r in read_records(report_dir)
+        if r.get("contact_point") == CP_CARDINAL_LOCATION and r.get("payload", {}).get("selected")
+    ]
+    assert cardinals, "expected a selected CP_CARDINAL_LOCATION record"
+    payload = cardinals[-1]["payload"]
+    assert payload["location_id"] == _SUB_ID
+    assert payload["facing"] == "south"
+    assert payload["variant"] == f"{_SUB_ID}_south.png"
+    assert payload["grid_source"] == "sublocation"
+
+
+def test_pointer_falls_back_to_root_cell_without_sub_grid(tmp_path: Path, monkeypatch) -> None:
+    """Root-only fallback: a sub-location with NO grid/variants of its own resolves
+    the cardinal cell from the floorplan-bearing ROOT grid ({root}_{facing}.png)
+    and CP_CARDINAL_LOCATION carries grid_source='root'."""
+    report_dir = tmp_path / "continuity"
+    monkeypatch.setenv("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", str(report_dir))
+
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir(parents=True, exist_ok=True)
+    _write_tagged_variants(project_dir)   # only root cells exist (no sub cells)
+
+    graph = _build_sub_graph(with_sub_variants=False)
+    collector = ReferenceImageCollector(graph, project_dir)
+
+    resolved = collector._resolve_location("f_001")
+
+    # No sub grid -> the ROOT cardinal cell is used.
+    assert resolved is not None
+    assert resolved.name == f"{_LOCATION_ID}_south.png"
+    with Image.open(resolved) as img:
+        assert img.convert("RGB").getpixel((16, 16)) == _VARIANT_COLOR["south"]
+
+    cardinals = [
+        r for r in read_records(report_dir)
+        if r.get("contact_point") == CP_CARDINAL_LOCATION and r.get("payload", {}).get("selected")
+    ]
+    assert cardinals
+    payload = cardinals[-1]["payload"]
+    assert payload["location_id"] == _LOCATION_ID
+    assert payload["facing"] == "south"
+    assert payload["variant"] == f"{_LOCATION_ID}_south.png"
+    assert payload["grid_source"] == "root"
+
+
+# ── Persisted canonical direction_variant route (mark + intercept) ─────────────
+
+
+def test_persisted_sublocation_direction_variant_is_preferred(tmp_path: Path, monkeypatch) -> None:
+    """The ADDITIVE canonical route: when a sub-location node carries a persisted
+    ``direction_variants[facing]`` (written by mark_location_direction_variant_asset),
+    _resolve_location returns THAT first-class pointer (note='persisted
+    direction_variant'), reusing the cast/prop state-variant pattern instead of the
+    ephemeral grid-cut lookup. CI-safe: authored camera_facing, no engine."""
+    from media.paths import location_variant_path
+    from pipeline.graph.runtime_state import mark_location_direction_variant_asset
+
+    report_dir = tmp_path / "continuity"
+    monkeypatch.setenv("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", str(report_dir))
+    project_dir = tmp_path / "proj"
+    sub_id = "loc_sub_room"
+    prov = Provenance(source_prose_chunk="c", generated_by="test")
+
+    graph = NarrativeGraph(
+        project=ProjectNode(project_id="p", title="t"),
+        beats={"b": BeatNode(beat_id="b", provenance=prov)},
+        locations={_LOCATION_ID: LocationNode(location_id=_LOCATION_ID, name="Hall", floorplan=_floorplan(), provenance=prov)},
+        sublocations={sub_id: SubLocationNode(location_id=sub_id, name="Room", parent_location_id=_LOCATION_ID, provenance=prov)},
+        frames={"f_001": FrameNode(frame_id="f_001", scene_id="b", parent_beat_id="b", sequence_index=0,
+                                   location_id=sub_id, camera_facing="north", provenance=prov)},
+        frame_order=["f_001"],
+    )
+
+    # mark_location_direction_variant_asset stamps the canonical pointer on the node.
+    assert mark_location_direction_variant_asset(graph, sub_id, "north") is True
+    rec = graph.sublocations[sub_id].direction_variants["north"]
+    assert rec.media_path == location_variant_path(sub_id, "north")
+
+    # The persisted cell file exists on disk (what Phase-4 cut would produce).
+    cell = project_dir / location_variant_path(sub_id, "north")
+    cell.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (32, 32), (10, 120, 200)).save(cell)
+
+    resolved = ReferenceImageCollector(graph, project_dir)._resolve_location("f_001")
+    assert resolved is not None
+    assert resolved.name == f"{sub_id}_north.png"
+    assert resolved == cell
+
+    cardinals = [r for r in read_records(report_dir)
+                 if r.get("contact_point") == CP_CARDINAL_LOCATION and r.get("payload", {}).get("selected")]
+    assert cardinals
+    assert cardinals[-1]["payload"].get("note") == "persisted direction_variant"
+    assert cardinals[-1]["payload"]["location_id"] == sub_id

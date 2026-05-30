@@ -289,7 +289,133 @@ def test_reference_pack_buckets_directional_with_preamble(tmp_path: Path) -> Non
 
 def test_media_path_helpers_and_category() -> None:
     assert location_variant_path("loc_x", "North") == "locations/variants/loc_x_north.png"
+    # Sub-locations are FIRST-CLASS: a sub id keys its own cardinal cell path, so
+    # the per-frame pointer can resolve {sub_id}_{facing}.png when the sub owns a
+    # grid (see test_reference_collector_cardinal_pointer for the resolution side).
+    assert location_variant_path("subloc_x", "north") == "locations/variants/subloc_x_north.png"
+    assert location_variant_path("loc_mall_arcade", "south") == (
+        "locations/variants/loc_mall_arcade_south.png"
+    )
     assert frame_blocking_path("f_9", "cam") == "frames/blocking/f_9_cam.png"
     assert reference_category_for_path("locations/variants/loc_x_north.png") == "location"
     assert reference_category_for_path("frames/blocking/f_9_cam.png") == "directional"
     assert reference_category_for_path("frames/composed/f_9_gen.png") == "previous"
+
+
+# ── (6) STRICT cell-preserving grid prompt when a rough skeleton is attached ─────
+
+
+def test_build_grid_prompt_requests_separator_preserving_return() -> None:
+    """When a rough grid skeleton is attached, build_grid_prompt must instruct the
+    model to RETURN a 2x2 PRESERVING the cell layout + bold separator bars + N/E/W/S
+    labels, and call out that the panels are mechanically cut along the separator
+    boundaries. These stable substrings are the contract the deterministic dissector
+    relies on (the model is told the cut geometry it must keep intact)."""
+    from pipeline.handlers.location_grid import build_grid_prompt
+
+    prompt = build_grid_prompt(
+        base_prompt="a vaulted reading room",
+        template_type="interior",
+        rough_grid_path="/tmp/rough_location_loc_x_grid.png",
+    )
+    assert "2x2 grid SKELETON" in prompt
+    assert "PRESERVE" in prompt
+    assert "separator" in prompt
+    assert "mechanically cut" in prompt
+    assert "N/E/W/S corner label" in prompt
+
+    # Without a rough grid the strict instruction is absent (legacy text-only path).
+    legacy = build_grid_prompt(base_prompt="a vaulted reading room", template_type="interior")
+    assert "2x2 grid SKELETON" not in legacy
+    assert "mechanically cut" not in legacy
+
+
+# ── (7) the top-down schematic is NEVER attached as a frame reference ────────────
+
+
+def test_no_topdown_render_ever_in_frame_references(tmp_path: Path, monkeypatch) -> None:
+    """A render fake that emits BOTH cam and topdown must still surface only the
+    cam render in the prompt's reference_images — the top-down schematic is
+    dropped from frame references entirely (it stays on disk for observability)."""
+    import json as _json
+    from pipeline.graph import directional_bridge
+
+    monkeypatch.setenv("MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "1")
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir(parents=True, exist_ok=True)
+    _write_variants(project_dir)
+
+    def _fake(graph, fid, pdir, *, registry=None):
+        blocking = Path(pdir) / "frames" / "blocking"
+        blocking.mkdir(parents=True, exist_ok=True)
+        cam = Path(pdir) / frame_blocking_path(fid, "cam")
+        topdown = Path(pdir) / frame_blocking_path(fid, "topdown")
+        Image.new("RGB", (48, 27), (90, 90, 90)).save(cam)
+        Image.new("RGB", (48, 48), (20, 20, 20)).save(topdown)
+        (blocking / f"{fid}.renderers.json").write_text(
+            _json.dumps({"cam": "capture", "topdown": "capture"})
+        )
+        return {"cam": str(cam), "topdown": str(topdown)}
+
+    monkeypatch.setattr(directional_bridge, "render_frame_blocking", _fake)
+
+    graph = _build_graph(camera_facing="east", scene_intent=None)
+    prompt = frame_prompt_node_to_handler_prompt(graph, "f_001", project_dir=project_dir)
+    refs = [str(r).replace("\\", "/") for r in prompt["reference_images"]]
+    assert any("frames/blocking/f_001_cam.png" in r for r in refs)
+    assert not any("_topdown.png" in r for r in refs)
+
+
+# ── (N) sub-location prompt resolves the SubLocationNode (duplicate-registry) ────
+
+
+def test_sublocation_prompt_emits_root_floorplan_and_anchor_when_duplicated_in_locations() -> None:
+    """Regression (caught by the live API run, 2026-05-30): sub ids are stored in
+    BOTH ``graph.locations`` (as a LocationNode, which DROPS parent_location_id /
+    position on load) AND ``graph.sublocations``. ``assemble_location_prompt`` must
+    resolve the SubLocationNode (sublocations-first) so it emits ``root_floorplan``
+    + ``sub_anchor`` for the grid handler's directional skeleton. A pure root must
+    NOT get those keys.
+    """
+    from media.paths import location_primary_path
+    from pipeline.graph.prompt_assembler import assemble_location_prompt
+    from pipeline.graph.schema import SubLocationNode
+    from pipeline.graph.schema_support import Floorplan
+
+    prov = Provenance(source_prose_chunk="chunk", generated_by="test")
+    fp = Floorplan(**{
+        "grid_width": 8.0, "grid_depth": 8.0,
+        "walls": [{"side": "north", "desc": "window wall", "openings": []}],
+        "objects": [],
+    })
+    root, sub = "loc_room", "loc_sub_corner"
+    graph = NarrativeGraph(
+        project=ProjectNode(project_id="p", title="t"),
+        beats={"b": BeatNode(beat_id="b", provenance=prov)},
+        locations={
+            root: LocationNode(location_id=root, name="Room", floorplan=fp, provenance=prov),
+            # The duplicate LocationNode copy of the sub, exactly as it loads:
+            # parent_location_id / position are NOT LocationNode fields → dropped.
+            sub: LocationNode(location_id=sub, name="Corner", provenance=prov),
+        },
+        sublocations={
+            sub: SubLocationNode(
+                location_id=sub, name="Corner", parent_location_id=root,
+                position_x=0.5, position_z=-0.4, provenance=prov,
+            ),
+        },
+        frames={},
+        frame_order=[],
+    )
+
+    pd = assemble_location_prompt(graph, sub)
+    assert pd["out_path"] == location_primary_path(sub)
+    assert "root_floorplan" in pd, "sub must carry the parent ROOT floorplan"
+    assert pd["root_floorplan"].get("grid_width") == 8.0
+    assert pd["sub_anchor"] == {"x": 0.5, "z": -0.4}
+
+    # A pure root location must NOT receive sub-only keys.
+    root_pd = assemble_location_prompt(graph, root)
+    assert "floorplan" in root_pd
+    assert "root_floorplan" not in root_pd
+    assert "sub_anchor" not in root_pd

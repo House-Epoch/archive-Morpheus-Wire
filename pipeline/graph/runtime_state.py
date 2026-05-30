@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 from typing import Iterable
 
-from media.paths import validate_graph_media_path
+from media.paths import location_variant_path, safe_state_tag, validate_graph_media_path
 from core.telemetry import iso_now
 
 from .materializer import materialize_manifest
@@ -549,6 +549,50 @@ def mark_location_asset(
     if storage_bucket:
         location.storage_bucket = str(storage_bucket).strip()
     touch_provenance(location.provenance, run_id=run_id, actor=actor, phase=phase)
+
+
+def mark_location_direction_variant_asset(
+    graph: NarrativeGraph,
+    location_id: str,
+    direction: str,
+    *,
+    run_id: str = "",
+    actor: str = "",
+    phase: str = "",
+) -> bool:
+    """Persist a (sub)location's CANONICAL directional cell onto the node.
+
+    Records ``node.direction_variants[facing] = LocationDirectionVariant(...)`` with
+    ``media_path`` = the canonical ``locations/variants/{id}_{facing}.png`` path, so
+    the cardinal cell is FIRST-CLASS node state (durable across asset
+    unlink-after-sync) rather than an ephemeral on-disk crop the resolver must
+    re-cut. Mirrors :func:`mark_cast_variant_asset` / :func:`mark_prop_variant_asset`
+    and resolves ROOT or SUB-location nodes. Returns True when stamped, False when
+    the node is absent. The cell IMAGE is produced by
+    :func:`pipeline.handlers.location_grid.extract_directional_location_variants`;
+    this only records the durable pointer that ``_resolve_location`` prefers.
+    """
+    node = graph.locations.get(location_id)
+    if node is None:
+        node = (getattr(graph, "sublocations", {}) or {}).get(location_id)
+    if node is None or not hasattr(node, "direction_variants"):
+        return False
+    facing = safe_state_tag(direction)
+    if not facing:
+        raise ValueError(f"Missing direction tag for location variant {location_id}")
+    from .schema import LocationDirectionVariant
+
+    media = location_variant_path(location_id, facing)
+    variant = node.direction_variants.get(facing)
+    if variant is None:
+        variant = LocationDirectionVariant(parent_node_id=location_id, state_tag=facing)
+        node.direction_variants[facing] = variant
+    variant.parent_node_id = variant.parent_node_id or location_id
+    variant.state_tag = facing
+    variant.media_path = media
+    variant.image_path = media
+    touch_provenance(node.provenance, run_id=run_id, actor=actor, phase=phase)
+    return True
 
 
 def mark_prop_asset(

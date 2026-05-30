@@ -140,6 +140,14 @@ class GenerateLocationGridRequest(BaseModel):
     # per-cardinal panels and renders a rough directional grid PNG to condition
     # the nano-banana generation. Absent → legacy generic preset-template path.
     floorplan: Optional[dict] = None
+    # SUB-LOCATION (first-class) generation: when this request is for a
+    # sub-location, ``location_id`` IS the sub id, ``root_floorplan`` carries the
+    # parent root's Floorplan JSON, and ``sub_anchor`` is the sub's authored
+    # normalized {x, z} within that root room. The handler builds the directional
+    # env from ``root_floorplan`` and positions the cardinal cameras at
+    # ``sub_anchor``. Absent → root-location path unchanged.
+    root_floorplan: Optional[dict] = None
+    sub_anchor: Optional[dict] = None
 
 
 class BatchGenerateImageRequest(BaseModel):

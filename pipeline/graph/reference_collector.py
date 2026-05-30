@@ -534,12 +534,13 @@ class ReferenceImageCollector:
 
         Only includes paths that exist on disk at call time.
 
-        STEP 4: the per-frame "medium" is now the directional CALCULATOR renders
-        (the engine top-down + camera-POV blocking diagrams) plus the cardinal
-        location variant — NOT the prior-frame ladder. The previous-frame
-        reference has been DROPPED from this ordering accordingly.
+        STEP 4: the per-frame "medium" is now the directional CALCULATOR render
+        (the engine camera-POV blocking diagram — the top-down schematic is
+        intentionally excluded from frame references) plus the cardinal location
+        variant — NOT the prior-frame ladder. The previous-frame reference has been
+        DROPPED from this ordering accordingly.
 
-        Order: blocking calculator renders → cast state refs → cardinal
+        Order: camera-POV blocking render → cast state refs → cardinal
         location variant → prop state refs
 
         Args:
@@ -551,8 +552,8 @@ class ReferenceImageCollector:
         refs = self.get_frame_references(frame_id)
         flat: list[Path] = []
 
-        # (1) Calculator renders: the engine's top-down + camera-POV blocking
-        # diagrams for this frame, colored/labelled by the identity registry.
+        # (1) Calculator render: the engine's camera-POV blocking diagram for this
+        # frame, colored/labelled by the identity registry (top-down excluded).
         for p in self._resolve_blocking_renders(frame_id):
             if p.exists():
                 flat.append(p)
@@ -592,8 +593,13 @@ class ReferenceImageCollector:
         except Exception:  # noqa: BLE001 - calculator render never breaks resolution
             rendered = {}
 
+        # Frame references attach ONLY the camera-POV render. The top-down
+        # schematic is still rendered to disk by render_frame_blocking (for the
+        # mechanical directional report + observability) but is intentionally NOT
+        # handed to the image model — the cam-POV render is the single directional
+        # perspective guide alongside the cardinal location cell.
         out: list[Path] = []
-        for kind in ("topdown", "cam"):
+        for kind in ("cam",):
             path_str = rendered.get(kind) if isinstance(rendered, dict) else None
             candidate = (
                 Path(path_str)
@@ -1110,42 +1116,85 @@ class ReferenceImageCollector:
         else:
             primary_path = self.project_dir / "locations" / "primary" / f"{pointer_id}.png"
 
-        # The ROOT directional 2x2 grid composite (Phase-4). It is the SOURCE the
-        # single-direction cardinal variants are carved from, and a strictly better
-        # last-resort than the sub's non-directional primary single view.
-        grid_primary = self.project_dir / "locations" / "primary" / f"{grid_pointer}.png"
+        # Directional 2x2 grid composite (Phase-4) — the SOURCE the single-direction
+        # cardinal variants are carved from. Sub-locations are FIRST-CLASS: prefer
+        # the sub's OWN grid (keyed by pointer_id) when one exists, falling back to
+        # the root floorplan grid (grid_pointer) otherwise. camera_facing still
+        # solves from the geometry-bearing root (fp_loc) above — only the cardinal
+        # CELL lookup re-keys to the sub.
+        root_grid_primary = self.project_dir / "locations" / "primary" / f"{grid_pointer}.png"
+        sub_grid_primary = self.project_dir / "locations" / "primary" / f"{pointer_id}.png"
+        sub_has_grid = pointer_id != grid_pointer and (
+            sub_grid_primary.exists()
+            or self._existing_default_cardinal(pointer_id) is not None
+        )
+        variant_key = pointer_id if sub_has_grid else grid_pointer
+        variant_grid_primary = sub_grid_primary if sub_has_grid else root_grid_primary
+        grid_source = "sublocation" if variant_key == pointer_id and sub_has_grid else "root"
 
         if camera_facing:
             facing = camera_facing.strip().lower().replace("camera_facing_", "")
-            # (a) deterministic pointer: (grid_pointer, facing) -> tagged cardinal
-            # on the floorplan-bearing (root) location, where Phase-4 wrote the
-            # directional 2x2 grid + cardinal variants.
-            variant = self.project_dir / location_variant_path(grid_pointer, facing)
+            # (0) PERSISTED canonical tag wins. A first-class direction_variant on
+            # the resolved (sub)location node is the DURABLE canonical pointer to
+            # this cardinal view — written by mark_location_direction_variant_asset
+            # in Phase-4, mirroring cast/prop state_variants. Prefer it over the
+            # ephemeral grid-cut crop. Additive + fail-safe: absent or not
+            # locally resolvable → fall through to the grid-cut path below unchanged.
+            vkey_node = loc if (variant_key == pointer_id) else (
+                locations.get(grid_pointer) or fp_loc or loc
+            )
+            _dv = getattr(vkey_node, "direction_variants", None) or {}
+            _persisted = _dv.get(facing) if isinstance(_dv, dict) else None
+            _pmedia = str(getattr(_persisted, "media_path", "") or "").strip()
+            if _pmedia:
+                _ppath = self._to_absolute(_pmedia)
+                if _ppath.exists():
+                    try:
+                        record_contact(
+                            CP_CARDINAL_LOCATION,
+                            frame_id=str(frame_id),
+                            source=facing_source,
+                            location_id=variant_key,
+                            facing=facing,
+                            variant=_ppath.name,
+                            grid_source=grid_source,
+                            selected=True,
+                            note="persisted direction_variant",
+                        )
+                    except Exception:  # noqa: BLE001 - observability never breaks the run
+                        pass
+                    return _ppath
+            # (a) deterministic pointer: (variant_key, facing) -> tagged cardinal.
+            # variant_key is the SUB-location when it owns a grid (first-class),
+            # else the floorplan-bearing root where Phase-4 wrote the 2x2 grid.
+            variant = self.project_dir / location_variant_path(variant_key, facing)
             # Only carve cardinal crops from a REAL 2x2 directional grid. Feeding the
             # quadrant splitter a single-view primary produces garbage crops, so when
             # no grid composite exists we skip extraction and fall through below.
-            if not variant.exists() and grid_primary.exists():
+            if not variant.exists() and variant_grid_primary.exists():
                 try:
                     from pipeline.handlers.location_grid import extract_directional_location_variants
 
-                    extract_directional_location_variants(grid_primary, grid_pointer)
+                    extract_directional_location_variants(variant_grid_primary, variant_key)
                 except Exception:
                     logger.exception(
                         "Failed to extract directional location variants for %s from %s",
-                        grid_pointer,
-                        grid_primary,
+                        variant_key,
+                        variant_grid_primary,
                     )
             if variant.exists():
                 # (c) record the resolved cardinal pointer; source reflects
-                # whether camera_facing was engine- or LLM-derived.
+                # whether camera_facing was engine- or LLM-derived, grid_source
+                # whether the sub's own grid or the root grid resolved the cell.
                 try:
                     record_contact(
                         CP_CARDINAL_LOCATION,
                         frame_id=str(frame_id),
                         source=facing_source,
-                        location_id=pointer_id,
+                        location_id=variant_key,
                         facing=facing,
                         variant=variant.name,
+                        grid_source=grid_source,
                         selected=True,
                     )
                 except Exception:  # noqa: BLE001 - observability never breaks the run
@@ -1158,23 +1207,24 @@ class ReferenceImageCollector:
         # "backgrounds don't reflect the location"), prefer a single already-cut
         # cardinal view (deterministic default order) when one exists on disk.
         # Only fall back to the composite when no single view is available at all.
-        if grid_primary.exists():
-            default_variant = self._existing_default_cardinal(grid_pointer)
-            chosen = default_variant or grid_primary
+        if variant_grid_primary.exists():
+            default_variant = self._existing_default_cardinal(variant_key)
+            chosen = default_variant or variant_grid_primary
             try:
                 record_contact(
                     CP_CARDINAL_LOCATION,
                     frame_id=str(frame_id),
                     source=SRC_FALLBACK,
-                    location_id=pointer_id,
+                    location_id=variant_key,
                     facing=(camera_facing or ""),
                     facing_source=facing_source,
+                    grid_source=grid_source,
                     selected=False,
                     variant=chosen.name,
                     note=(
                         "default cardinal view (no resolved facing)"
                         if default_variant
-                        else "root directional grid composite (no cardinal variant)"
+                        else "directional grid composite (no cardinal variant)"
                     ),
                 )
             except Exception:  # noqa: BLE001

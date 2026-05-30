@@ -198,13 +198,20 @@ def _with_shape(entity: dict, shape: str, size: str) -> dict:
     return entity
 
 
-def cardinal_camera(env: dict, facing: str) -> dict:
+def cardinal_camera(env: dict, facing: str, anchor: Optional[Mapping] = None) -> dict:
     """Build a global-mode camera that looks toward the named cardinal wall.
 
     The engine's global camera takes ``pos`` + ``facing`` (cardinal). To *see* the
     north wall the camera sits toward the opposite (south) edge of the grid and
     faces north, so the wall fills the frame. Used to render each panel of the
     rough directional location grid from a single shared floorplan.
+
+    ``anchor`` (a SUB-location's authored normalized ``{x, z}`` position within the
+    room, -1..1 with room-center origin) shifts the camera along the axis
+    PERPENDICULAR to its facing so the wall-elevation view is laterally centered on
+    the sub's spot — the retreat depth is unchanged. This is the only addition to
+    the core wall-elevation logic; absent → room-centered exactly as before, so
+    root-location grids are byte-for-byte unchanged.
     """
     face = str(facing or "north").lower()
     grid = (env or {}).get("grid") or {}
@@ -218,6 +225,15 @@ def cardinal_camera(env: dict, facing: str) -> dict:
         "east": {"x": -half_w * back, "z": 0.0},
         "west": {"x": half_w * back, "z": 0.0},
     }.get(face, {"x": 0.0, "z": half_d * back})
+    if anchor:
+        # Sub-location lateral positioning: keep the retreat depth, slide the camera
+        # along the lateral axis to the sub's authored spot (clamped to the room).
+        if face in ("north", "south"):
+            ax = _to_world(anchor.get("x", 0.0), half_w)
+            pos = {"x": max(-half_w, min(half_w, ax)), "z": pos["z"]}
+        else:
+            az = _to_world(anchor.get("z", 0.0), half_d)
+            pos = {"x": pos["x"], "z": max(-half_d, min(half_d, az))}
     return {"mode": "global", "pos": pos, "facing": face}
 
 

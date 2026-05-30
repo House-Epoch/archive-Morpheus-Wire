@@ -31,6 +31,7 @@ from pipeline.graph.schema import (
     ProjectNode,
     PropNode,
     Provenance,
+    SubLocationNode,
 )
 from pipeline.graph.schema_support import (
     CameraIntent,
@@ -215,6 +216,44 @@ def test_phase4_step_builds_four_cardinal_variants(tmp_path: Path) -> None:
         assert variant.exists(), f"missing cardinal variant {variant.name}"
 
 
+def test_phase4_step_builds_variants_for_sublocations(tmp_path: Path) -> None:
+    """Sub-locations are FIRST-CLASS: the Phase-4 step enumerates
+    ``graph.sublocations`` alongside ``graph.locations``, so a sub-location whose
+    own grid primary exists on disk yields ``locations/variants/{sub_id}_{facing}.png``.
+    """
+    from pipeline.graph.store import GraphStore
+    from pipeline.phases.phase_4_references import _build_directional_location_variants
+
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir(parents=True, exist_ok=True)
+
+    sub_id = "loc_studio_loft"
+    graph = _build_graph()
+    graph.sublocations[sub_id] = SubLocationNode(
+        location_id=sub_id,
+        parent_location_id=_LOCATION_ID,
+        name="Loft",
+        description="a mezzanine above the studio floor",
+        position_x=0.5,
+        position_z=0.0,
+    )
+    GraphStore(str(project_dir)).save(graph)
+
+    # Both the root AND the sub-location have their own 2x2 grid primary on disk.
+    _write_grid_primary(project_dir, location_id=_LOCATION_ID)
+    _write_grid_primary(project_dir, location_id=sub_id)
+
+    produced = _build_directional_location_variants(project_dir)
+
+    # The sub-location is enumerated and cut just like a root location.
+    assert sub_id in produced, "sub-location with a grid primary must produce cardinals"
+    assert _LOCATION_ID in produced
+    variants_dir = project_dir / "locations" / "variants"
+    for facing in ("north", "east", "west", "south"):
+        sub_variant = variants_dir / f"{sub_id}_{facing}.png"
+        assert sub_variant.exists(), f"missing sub-location cardinal variant {sub_variant.name}"
+
+
 def test_phase4_step_skips_location_without_grid_primary(tmp_path: Path) -> None:
     """Fail-safe: a location with no 2x2 grid primary yields no variants."""
     from pipeline.graph.store import GraphStore
@@ -272,9 +311,13 @@ def test_flat_reference_list_includes_calculator_renders(tmp_path: Path, monkeyp
     flat = collector.get_flat_reference_list(_FRAME_ID)
     names = {p.name for p in flat}
 
-    # the engine top-down + camera-POV calculator renders are attached.
-    assert f"{_FRAME_ID}_topdown.png" in names
+    # ONLY the camera-POV calculator render is attached as a frame reference. The
+    # engine top-down schematic is intentionally DROPPED from frame references
+    # (render_frame_blocking still writes _topdown.png to disk for observability,
+    # but it must never reach the image model).
     assert f"{_FRAME_ID}_cam.png" in names
+    assert f"{_FRAME_ID}_topdown.png" not in names
+    assert all("_topdown.png" not in p.name for p in flat)
     # and still no previous-frame reference.
     assert all("f_000" not in p.name for p in flat)
 

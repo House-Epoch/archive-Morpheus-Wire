@@ -67,6 +67,7 @@ from pipeline.graph.schema_support import (
     FrameSensitivityHints,
     GraphEdge,
     LandmarkRecord,
+    LocationDirectionVariant,
     PropStateVariant,
     Provenance,
     SpeciesRecord,
@@ -467,6 +468,13 @@ class LocationNode(BaseModel):
     storage_object_path: Optional[str] = None  # e.g. "proj-abc/locations/primary/loc_id.png"
     storage_bucket: Optional[str] = None        # e.g. "project-assets"
 
+    # Persisted CANONICAL directional views (cardinal facing → cell), first-class
+    # node state mirroring cast/prop state_variants. Populated by
+    # mark_location_direction_variant_asset after the directional grid is cut;
+    # ReferenceImageCollector._resolve_location prefers these over the ephemeral
+    # grid-cut crops. See LocationDirectionVariant. Absent → grid-cut fallback.
+    direction_variants: dict[str, LocationDirectionVariant] = Field(default_factory=dict)
+
     provenance: Provenance = Field(default_factory=Provenance)
 
     # Per-field provenance — sidecar map keyed by dotted field path
@@ -504,6 +512,31 @@ class SubLocationNode(BaseModel):
     media_path: Optional[str] = None
     storage_object_path: Optional[str] = None
     storage_bucket: Optional[str] = None
+
+    # LLM-authored normalized position of this sub-location WITHIN its parent root
+    # floorplan (-1..1, room-center origin; matches the floorplan coordinate space
+    # the cold item-placer uses). Sub-locations are FIRST-CLASS: this anchor
+    # positions the directional cardinal cameras for the sub's own 2x2 grid so each
+    # sub is its own directional view of the shared room. Default (0,0)=room center
+    # keeps legacy / un-authored sub-locations rendering from the room center.
+    position_x: float = 0.0
+    position_z: float = 0.0
+
+    # Room-intent floorplan for THIS sub-location when it is a distinct room (not a
+    # sub-region of the parent). The Phase-2 set-designer authors a floorplan per
+    # scene keyed to the scene's (sub)location id; Phase-3 hydrates it here via
+    # _attach_location_floorplans. When present, the directional engine solves the
+    # sub's OWN room (resolve_floorplan_location returns the sub) and its grid is
+    # generated room-centered from it — giving each sub-location a DISTINCT grid.
+    # Absent → the sub borrows the parent root's floorplan + its position anchor.
+    floorplan: Optional[Floorplan] = None
+
+    # Persisted CANONICAL directional views (cardinal facing → cell), first-class
+    # node state mirroring cast/prop state_variants. Populated by
+    # mark_location_direction_variant_asset after this sub's directional grid is
+    # cut; _resolve_location prefers these over the ephemeral grid-cut crops. See
+    # LocationDirectionVariant. Absent → grid-cut fallback (backward compatible).
+    direction_variants: dict[str, LocationDirectionVariant] = Field(default_factory=dict)
 
     # Architectural / scenic features pinned to this sub-location. Adopted
     # from PR-86 `LandmarkRecord` (§3.3) so cinematographers reference
