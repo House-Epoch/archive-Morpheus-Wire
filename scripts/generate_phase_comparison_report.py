@@ -842,6 +842,14 @@ def _has_creative_output(project_dir: Path) -> bool:
 
     Frame-extraction / rep_video projects have no ``creative_output/`` dir,
     so the Phase 1→2→3 audit path cannot run for them.
+
+    The ``skeleton OR manifest`` test deliberately mirrors ``load_phase1()``'s
+    own requirement: it reads ``outline_skeleton.md`` and falls back to
+    ``manifest.md``, raising ``FileNotFoundError`` only when *neither* exists.
+    So whenever this guard returns True, ``load_phase1()`` (and therefore
+    ``load_phase2()``, which calls it) has the minimal file set it needs and
+    will not crash. Keep this in sync with ``load_phase1()`` if its source set
+    changes.
     """
     co = project_dir / "creative_output"
     return (co / "outline_skeleton.md").exists() or (co / "manifest.md").exists()
@@ -873,6 +881,53 @@ def _project_name_and_id(project_dir: Path) -> tuple[str, str]:
         except Exception:  # pragma: no cover - defensive
             pass
     return name, project_id
+
+
+_COMPOSED_STATUSES = {"image_composed", "video_complete"}
+
+
+def _frame_is_rendered(frame: Any, composed_dir: Path) -> bool:
+    """True when a frame has a composed render, judged from graph state first.
+
+    The hosted worker runs ``sync_project_tree(..., unlink_uploaded=True)``
+    before this script, and ``persistence/assets/core.py`` unlinks
+    ``frame_image`` assets after upload — so the local
+    ``frames/composed/*_gen.png`` file is often gone even though the render
+    succeeded. Counting only local files would report every uploaded frame as
+    missing. Persisted graph fields (``composed_image_path`` /
+    ``storage_object_path`` / ``status``) survive the cleanup, so they are the
+    primary signal; a local file is a fallback that also tolerates naming
+    variants other than ``{frame_id}_gen.png``.
+    """
+    if getattr(frame, "composed_image_path", None):
+        return True
+    if getattr(frame, "storage_object_path", None):
+        return True
+    if (getattr(frame, "status", "") or "").lower() in _COMPOSED_STATUSES:
+        return True
+    if composed_dir.is_dir():
+        fid = getattr(frame, "frame_id", "")
+        if fid:
+            for pattern in (f"{fid}_gen.*", f"{fid}.*", f"{fid}_*.*"):
+                if next(composed_dir.glob(pattern), None) is not None:
+                    return True
+    return False
+
+
+def _dialogue_count(graph: NarrativeGraph) -> int:
+    """Total dialogue lines across the graph.
+
+    Newer graphs store dialogue turns on ``FrameNode.dialogue`` and may leave
+    the top-level ``graph.dialogue`` map empty/legacy, so counting only the
+    top-level map undercounts. Use whichever source is populated (the larger of
+    the two) rather than summing, since the per-frame turns are usually the same
+    lines re-expressed, not additional ones.
+    """
+    top_level = len(getattr(graph, "dialogue", {}) or {})
+    per_frame = sum(
+        len(getattr(f, "dialogue", []) or []) for f in graph.frames.values()
+    )
+    return max(top_level, per_frame)
 
 
 def generate_graph_only_pdf(
@@ -920,7 +975,7 @@ def generate_graph_only_pdf(
         f"Props:    {len(graph.props)}\n"
         f"Scenes:   {len(graph.scenes)}\n"
         f"Frames:   {len(graph.frames)}\n"
-        f"Dialogue: {len(graph.dialogue)}\n"
+        f"Dialogue: {_dialogue_count(graph)}\n"
         f"Edges:    {len(edges)}\n"
     )
     if graph.cast:
@@ -940,15 +995,20 @@ def generate_graph_only_pdf(
     pdf.add_page()
     pdf.chapter_title("3. Frame Coverage")
     planned_ids = sorted(graph.frames.keys())
-    composed_files = (project_dir / "frames" / "composed").glob("f_*_gen.png")
-    composed_ids = {p.name[: -len("_gen.png")] for p in composed_files}
-    rendered = [fid for fid in planned_ids if fid in composed_ids]
-    missing = [fid for fid in planned_ids if fid not in composed_ids]
+    composed_dir = project_dir / "frames" / "composed"
+    rendered = [
+        fid for fid in planned_ids
+        if _frame_is_rendered(graph.frames[fid], composed_dir)
+    ]
+    missing = [fid for fid in planned_ids if fid not in set(rendered)]
     pct = (len(rendered) / len(planned_ids) * 100.0) if planned_ids else 0.0
     pdf.body_text(
         f"Planned frames in graph: {len(planned_ids)}\n"
         f"Composed renders found:  {len(rendered)} ({pct:.0f}%)\n"
-        f"Missing composed frames: {len(missing)}\n"
+        f"Missing composed frames: {len(missing)}\n\n"
+        "(Coverage is read from persisted graph state — composed_image_path / "
+        "storage_object_path / status — so uploaded frames whose local files "
+        "were cleaned up still count as rendered.)"
     )
     if missing:
         pdf.section_title("3.1 Missing Composed Frames")
@@ -1047,7 +1107,7 @@ def main() -> int:
         log.info(
             "  Graph cast: %d, locations: %d, props: %d, scenes: %d, frames: %d, dialogue: %d",
             len(graph.cast), len(graph.locations), len(graph.props),
-            len(graph.scenes), len(graph.frames), len(graph.dialogue),
+            len(graph.scenes), len(graph.frames), _dialogue_count(graph),
         )
         findings: list[dict] = []
         findings.extend(audit_frame_prompt_translation(graph, project_dir))
