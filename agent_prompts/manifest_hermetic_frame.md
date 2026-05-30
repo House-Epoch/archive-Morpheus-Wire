@@ -242,6 +242,15 @@ Before output, silently verify:
 - No legacy marker/DSL tokens appear anywhere in the response.
 - `frames.length` equals the requested target count.
 - Every `frames[].location` resolves to one declared location or sublocation.
+- When the resolved root location declares sublocations, every `frames[].location`
+  staged at a distinct point is the exact **sublocation** id that owns that point —
+  not the bare root — per "Sublocation coverage". A frame falls back to the root
+  only when the action genuinely occupies the whole room.
+- Every frame authors **room intent** (each visible cast as a grid `x`/`z`
+  coordinate + a camera intent — `focus-on-a-subject` or a `global-facing`
+  cardinal), per "Author room intent, not screen geometry". This is what lets the
+  directional engine SOLVE `camera_facing` and select the matching cardinal
+  location view; a frame with no room intent forfeits its directional reference.
 - Every `cast_visible[].cast_id` and `dialogue[].cast_id` resolves to one
   declared cast.
 - Every `cast_visible[].active_age` is `default` or resolves to an age object

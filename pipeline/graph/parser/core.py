@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from pipeline.graph.api import get_frame_cast_records
-from pipeline.graph.directional import normalize_camera_facing
+from pipeline.graph.directional import normalize_camera_facing, resolve_camera_facing
 from pipeline.graph.frame_dialogue import dialogue_records_by_id
 try:
     from pipeline.graph.manifest_parser_v3 import parse_manifest_v3 as _parse_manifest_v3
@@ -3564,7 +3564,12 @@ def extract_frame_markers(
                 time_of_day=current_time_of_day,
                 cast_visible=frame_cast_states,
                 cast_ids=list(cast_ids),
-                camera_facing=normalize_camera_facing(cam),
+                # Deterministic floor: never leave camera_facing empty (an empty
+                # facing drops the frame to the root grid composite instead of a
+                # targeted direction cell). resolve_camera_facing falls back to a
+                # stable cardinal by sequence index when nothing is authored; the
+                # directional engine still overrides this when scene_intent solves.
+                camera_facing=resolve_camera_facing(cam, frame_counter - 1),
                 sfx_description=marker_fields.get('background_sound', '').strip(),
                 provenance=_make_provenance(
                     source_text[:200] if source_text else marker_content or "(cc_parser)"
@@ -3572,7 +3577,13 @@ def extract_frame_markers(
             )
             try:
                 from observability.continuity_report import record_contact
-                record_contact("camera_facing", frame_id=str(frame_id), source="llm",
+                # source="llm" when the marker authored a recognizable facing;
+                # "deterministic_fallback" when resolve_camera_facing supplied the
+                # cardinal floor — so backfilled (would-have-dropped) frames stay
+                # visible in the contact ledger instead of looking authored.
+                _authored = bool(normalize_camera_facing(cam))
+                record_contact("camera_facing", frame_id=str(frame_id),
+                               source=("llm" if _authored else "deterministic_fallback"),
                                cam_direction_hint=str(cam or ""),
                                resolved=str(frame_node.camera_facing or ""))
             except Exception:  # noqa: BLE001 - observability never breaks the run

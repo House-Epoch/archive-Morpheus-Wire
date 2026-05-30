@@ -70,6 +70,37 @@ def normalize_camera_facing(value: Any) -> str:
     return ""
 
 
+# Horizontal cardinals that always map to a real directional location cell —
+# north/east/south/west are the four cells of the 2x2 directional grid. (above/
+# low have no cell of their own and resolve via the horizontal look-cardinal.)
+# Ordered so a per-scene index fallback walks the compass instead of pinning
+# every unauthored frame to one wall.
+_FALLBACK_CARDINALS: tuple[str, ...] = ("north", "east", "south", "west")
+
+
+def resolve_camera_facing(value: Any, fallback_index: int = 0) -> str:
+    """Normalize an authored camera facing, NEVER returning empty.
+
+    :func:`normalize_camera_facing` returns ``""`` for missing/unknown input —
+    and an empty ``camera_facing`` is exactly what makes a frame *drop*: with no
+    facing, :meth:`ReferenceImageCollector._resolve_location` has no cardinal to
+    select and falls back to the root grid composite instead of the targeted
+    sub-location direction cell. This wrapper closes that gap: when nothing is
+    authored it returns a stable horizontal cardinal chosen by ``fallback_index``
+    (the frame's sequence index), guaranteeing every frame resolves to a real
+    direction cell. Mirrors ``phase2_node_rep._normalize_cam_direction``'s index
+    fallback so the parse-time guarantee matches the Scene Stager's.
+
+    The directional engine still wins when the frame carries a ``scene_intent``:
+    the bridge overwrites this value with its deterministic solve (engine is the
+    source of truth). This is purely the floor for frames the engine can't solve.
+    """
+    token = normalize_camera_facing(value)
+    if token:
+        return token
+    return _FALLBACK_CARDINALS[fallback_index % len(_FALLBACK_CARDINALS)]
+
+
 def _view_field(location_like: Any, attr: str) -> str:
     if location_like is None or not attr:
         return ""

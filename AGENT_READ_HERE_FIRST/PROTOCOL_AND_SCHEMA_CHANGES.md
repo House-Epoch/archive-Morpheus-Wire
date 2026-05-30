@@ -59,3 +59,51 @@ collapse to the parent room.
 - `pipeline/graph/reference_collector.py::_resolve_location` — prefer persisted pointer
 - `web/workspace_entities.py` — surface persisted cells
 - `media/paths.py::location_variant_path` — canonical tag (since commit 226039f)
+
+---
+
+## 2026-05-30 — Per-frame camera_facing is now FLOOR-GUARANTEED (no directional drops)
+
+### What changed
+`FrameNode.camera_facing` is now **never empty** at the parse boundary. Previously
+the parser set it via `normalize_camera_facing(cam)` (parser/core.py), which returns
+`""` for a missing/unrecognized `cam:` marker. An empty `camera_facing` is exactly
+what made a frame **drop**: `ReferenceImageCollector._resolve_location` had no cardinal
+to select and fell back to the root grid composite instead of the targeted
+sub-location direction cell. Mechanical audit (37 real graphs) showed only the two
+directional-engine trace projects achieved per-frame direction; legacy/non-engine
+frames carried `camera_facing=''` and dropped.
+
+### The fix (3 levels — additive, fail-safe)
+1. **Deterministic floor (the no-drops guarantee).** New
+   `pipeline/graph/directional.py::resolve_camera_facing(value, fallback_index)` —
+   wraps `normalize_camera_facing` and, when nothing is authored, returns a stable
+   horizontal cardinal (`north→east→south→west`) chosen by the frame's sequence
+   index. Mirrors `phase2_node_rep._normalize_cam_direction`'s index fallback. The
+   parser (`parser/core.py`, the single `camera_facing` birthplace) now calls this
+   with `frame_counter - 1`. Every frame therefore resolves a real direction cell.
+2. **Engine still wins.** When a frame carries `scene_intent`, the directional bridge
+   (`directional_bridge.py`) overwrites `camera_facing` with its deterministic solve.
+   The floor is only the value for frames the engine can't solve. UNCHANGED ordering.
+3. **Prompt reinforcement.** `agent_prompts/manifest_hermetic_frame.md` Final
+   Self-Check now requires (a) sublocation selection when subs exist, and (b) room-intent
+   authoring per frame (so the engine solves the camera instead of using the floor).
+
+### Observability
+The parse-time contact record (`record_contact("camera_facing", …)`) now tags
+`source="deterministic_fallback"` (vs `"llm"`) when the floor supplied the value — so
+frames that *would have dropped* stay visible in the continuity ledger.
+
+### Deliberately NOT done (decision for the maintainer)
+`camera_facing` / `location_id` were **not** made hard-required Pydantic fields. That
+would break the build-then-solve ordering (the bridge populates `camera_facing` in
+Phase 4, after FrameNode construction in Phase 3) and would reject legacy graphs that
+legitimately load with empty facings. The equivalent guarantee now lives at the parse
+boundary (the safe process-gate location). Add a stricter post-solve assertion only if
+a hard fail is wanted.
+
+### Files
+- `pipeline/graph/directional.py::resolve_camera_facing` — the deterministic floor
+- `pipeline/graph/parser/core.py` — calls it at the camera_facing birthplace + tags obs
+- `agent_prompts/manifest_hermetic_frame.md` — Final Self-Check reinforcement
+- `tests/test_directional_engine.py` — `test_resolve_camera_facing_never_empty_falls_back_by_index`, `test_parser_backfills_camera_facing_when_marker_omits_cam`
