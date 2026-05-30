@@ -178,6 +178,20 @@ def test_pov_render_attached_when_capture_and_enabled(tmp_path: Path, monkeypatc
     assert reference_category_for_path("frames/blocking/f_001_cam.png") == "directional"
 
 
+def test_pov_render_attached_by_default(tmp_path: Path, monkeypatch) -> None:
+    # Default (no flag set) is ON: a true capture attaches without opt-in.
+    monkeypatch.delenv("MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", raising=False)
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir(parents=True, exist_ok=True)
+    _write_variants(project_dir)
+    _write_pov_render(project_dir, "f_001", renderer="capture")
+
+    graph = _build_graph(camera_facing="east", scene_intent=None)
+    prompt = frame_prompt_node_to_handler_prompt(graph, "f_001", project_dir=project_dir)
+    refs = [str(r).replace("\\", "/") for r in prompt["reference_images"]]
+    assert any("frames/blocking/f_001_cam.png" in r for r in refs)
+
+
 def test_pov_render_not_attached_when_svg_fallback(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "1")
     project_dir = tmp_path / "proj"

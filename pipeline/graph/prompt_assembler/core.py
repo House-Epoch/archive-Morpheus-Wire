@@ -2438,17 +2438,17 @@ def _frame_visible_prop_lines(
 def _frame_blocking_reference_enabled() -> bool:
     """Whether the directional engine's camera-POV render is attached to frames.
 
-    Default OFF. The cardinal LOCATION reference (the bottleneck this work targets)
-    ships on by default; the camera-POV blocking render is opt-in because it costs
-    a per-frame engine render at assembly time and is a quality lever best A/B'd on
-    a project whose camera framing is already good. Set
-    ``MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE=1`` to attach it. When enabled it only
-    ever attaches a TRUE 3D capture — the SVG top-down fallback is filtered
-    upstream — so it stays a safe no-op wherever the render dependency is absent.
+    Default ON. Only ever attaches a TRUE 3D capture — the SVG top-down fallback is
+    filtered upstream in ``resolve_frame_pov_reference`` (the renderer contract says
+    that schematic must never reach the image model) — so it stays a safe no-op
+    wherever the render dependency (puppeteer + three) is unavailable. It does cost
+    a per-frame engine render at assembly time on projects where the dependency IS
+    present; set ``MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE=0`` to compare frame
+    quality with the blocking guide off.
     """
     return os.getenv(
-        "MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "0"
-    ).strip().lower() in {"1", "true", "yes", "on"}
+        "MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "1"
+    ).strip().lower() not in {"0", "false", "no", "off"}
 
 
 def _frame_reference_images(
