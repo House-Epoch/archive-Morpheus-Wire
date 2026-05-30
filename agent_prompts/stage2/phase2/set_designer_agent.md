@@ -24,6 +24,39 @@ You place walls and objects on this grid. The deterministic item-placement
 step and the directional engine read your floorplan to solve camera and
 blocking; downstream cardinal-variant renders are cut from it.
 
+## SCALE, WALLS, AND THE STATIC ROOM (author these three)
+
+1. **SET THE SCALE.** `grid_width`/`grid_depth` ARE the room's real extent — the
+   engine and every render scale to them, so size them to the location's true
+   footprint. A grand hall, throne room, or courtyard is LARGE (e.g. 16–24+); an
+   ordinary private room is MEDIUM (~8); a closet, cell, or alcove is TINY (~3–4).
+   Do not default everything to 8×8. The SCALE you author is the SCALE the whole
+   chain renders at — get it right or a cathedral reads like a bedroom.
+
+2. **SHAPE THE WALLS with typed openings that carry a position.** Each wall's
+   `openings[]` is a list of typed objects, NOT bare prose. Every opening declares:
+   - `type`: one of `door | window | arch | passage`.
+   - `desc`: a short prose description of the opening.
+   - `offset`: a number in **-1..1** placing the opening ALONG that wall — `-1` =
+     far one end, `0` = wall-center, `+1` = far other end.
+
+   Shape and position matter to the renderer:
+   - a **DOOR** is a floor-level rectangle (a person walks through it);
+   - a **WINDOW** is a square that is **lifted** off the floor — it sits ELEVATED
+     on the wall, not at ground level (the engine marks windows as `lifted`);
+   - an **arch / passage** is a floor-level gap.
+
+   Author each opening's `offset` so doors and windows sit WHERE THEY BELONG along
+   the wall — spread them out; never stack every opening at center (offset 0). A
+   door near a corner is `offset` near ±0.8; a centered window is `offset` 0; two
+   windows flanking a wall are e.g. `-0.4` and `+0.4`.
+
+3. **THE LOCATION IS A STATIC ENTRY.** You design this room ONCE. The location does
+   NOT move or change between frames — it is a fixed, STATIC set. Only the cast
+   (per the story) and the CAMERA move through the frames; the walls, openings,
+   scale, and fixed objects stay put. Author the room as one consistent truth the
+   engine reuses across every frame, not a per-shot redress.
+
 ## OBJECT / PROP LOGIC (enforce it)
 
 Every authored prop and action implies the furniture and fixtures that make
@@ -64,10 +97,10 @@ Structured JSON. A floorplan (grid + walls + named objects).
     "grid_width": 8.0,
     "grid_depth": 8.0,
     "walls": [
-      {"side": "north", "desc": "a shoji screen wall", "openings": ["a paper window"]},
+      {"side": "north", "desc": "a shoji screen wall", "openings": [{"type": "window", "desc": "a paper lattice window", "offset": -0.3}]},
       {"side": "south", "desc": "a hanging scroll wall", "openings": []},
       {"side": "east",  "desc": "an alcove", "openings": []},
-      {"side": "west",  "desc": "a corridor door", "openings": ["a sliding door"]}
+      {"side": "west",  "desc": "a corridor door", "openings": [{"type": "door", "desc": "a sliding door", "offset": 0.5}]}
     ],
     "objects": [
       {

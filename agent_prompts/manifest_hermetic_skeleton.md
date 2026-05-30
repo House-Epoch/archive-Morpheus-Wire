@@ -207,10 +207,10 @@ the source needs them.
         "grid_width": 8,
         "grid_depth": 8,
         "walls": [
-          { "side": "north", "desc": "", "openings": [] },
+          { "side": "north", "desc": "", "openings": [{ "type": "window", "desc": "a paper lattice window", "offset": -0.3 }] },
           { "side": "south", "desc": "", "openings": [] },
           { "side": "east", "desc": "", "openings": [] },
-          { "side": "west", "desc": "", "openings": [] }
+          { "side": "west", "desc": "", "openings": [{ "type": "door", "desc": "a sliding door", "offset": 0.5 }] }
         ],
         "objects": [
           { "object_id": "", "desc": "", "x": 0, "z": 0, "landmark": false }
@@ -339,7 +339,12 @@ Location floorplan (`floorplan`):
 - `walls[]`: one entry per cardinal side. `side` is exactly
   `north` | `south` | `east` | `west`; `desc` names what is on that wall
   (e.g. "tall windows over the sink", "front door and coat hooks"); `openings[]`
-  lists windows / doors / passages on that wall (e.g. `["window", "door"]`).
+  lists windows / doors / passages on that wall as typed objects, each carrying a
+  `type` (`door` | `window` | `arch` | `passage`), a `desc`, and an `offset`
+  (-1..1 along the wall; 0 = center) so each opening sits where it belongs — e.g.
+  `[{"type": "window", "desc": "a paper lattice window", "offset": -0.3},
+  {"type": "door", "desc": "a sliding door", "offset": 0.5}]`. A door is a
+  floor-level rectangle; a window is an elevated (lifted) square.
 - `objects[]`: the key FIXED objects that anchor blocking and eyelines (table,
   counter, bed, altar, console, hearth). Each carries an `object_id`, a short
   `desc`, top-down coords `x` and `z` each in the range -1..1 (0,0 = room

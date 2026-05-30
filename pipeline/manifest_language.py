@@ -183,7 +183,27 @@ _MANIFEST_FLOORPLAN_SCHEMA = {
                 "properties": {
                     "side": {"type": "string", "enum": ["north", "south", "east", "west"]},
                     "desc": {"type": "string"},
-                    "openings": {"type": "array", "items": {"type": "string"}},
+                    # Typed openings carry a SHAPE (door|window|arch|passage) plus a
+                    # position (offset -1..1 along the wall) so each opening sits where
+                    # it belongs — mirrors the Phase-2 set-designer schema and the
+                    # updated manifest_hermetic_skeleton prompt. (The old schema forced
+                    # bare strings under strict json_schema mode, contradicting the
+                    # prompt and dropping the authored offset.) FloorplanWall.
+                    # _coerce_openings still accepts bare strings, so legacy graphs load.
+                    "openings": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": True,
+                            "properties": {
+                                "type": {"type": "string",
+                                         "enum": ["door", "window", "arch", "passage"]},
+                                "desc": {"type": "string"},
+                                "offset": {"type": "number",
+                                           "minimum": -1.0, "maximum": 1.0},
+                            },
+                        },
+                    },
                 },
             },
         },

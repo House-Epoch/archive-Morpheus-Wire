@@ -2506,7 +2506,30 @@ def _set_designer_schema() -> dict[str, Any]:
                                 "side": {"type": "string",
                                          "enum": ["north", "south", "east", "west"]},
                                 "desc": {"type": "string"},
-                                "openings": {"type": "array", "items": {"type": "string"}},
+                                # Typed openings carry a SHAPE (door|window|arch|passage)
+                                # plus a position (offset -1..1 along the wall) so a door
+                                # sits where a door belongs and a window is an elevated
+                                # square, instead of every opening stacking at wall-center.
+                                # Legacy room_intent.json authored openings as bare STRINGS;
+                                # FloorplanWall._coerce_openings infers the type from keywords
+                                # (window->window, door->door, arch->arch, else passage), so
+                                # old graphs keep loading. New set-designer output is typed.
+                                "openings": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "additionalProperties": False,
+                                        "required": ["type", "desc", "offset"],
+                                        "properties": {
+                                            "type": {"type": "string",
+                                                     "enum": ["door", "window",
+                                                              "arch", "passage"]},
+                                            "desc": {"type": "string"},
+                                            "offset": {"type": "number",
+                                                       "minimum": -1.0, "maximum": 1.0},
+                                        },
+                                    },
+                                },
                             },
                         },
                     },
@@ -2596,8 +2619,19 @@ async def _run_set_designer_agent(
     system_prompt: str,
     dialogue_policy: dict[str, Any] | None = None,
     context_files: list[dict[str, str]] | None = None,
+    *,
+    prior_floorplan: dict[str, Any] | None = None,
+    round_idx: int = 0,
+    round_total: int = 1,
+    round_focus: str = "",
 ) -> dict[str, Any]:
-    """Phase 2 Tier 0 worker — design/refine one scene's top-down floorplan + set dressing."""
+    """Phase 2 Tier 0 worker — design/refine one scene's top-down floorplan + set dressing.
+
+    When ``prior_floorplan`` is supplied this is an ADDITIVE refinement round: the
+    prior round's floorplan is injected verbatim and the model is asked to ADD a
+    layer (per ``round_focus``) without removing anything. ``round_idx`` /
+    ``round_total`` only shape the cache key + framing; the schema is unchanged.
+    """
     dialogue_policy = dialogue_policy or {}
     sid = scene["scene_id"]
     schema = _set_designer_schema()
@@ -2606,6 +2640,13 @@ async def _run_set_designer_agent(
     loc_seed = location_seeds.get(location_id) or {}
     scene_pack = scene.get("scene_pack") or {}
     context_block = _stage2_context_file_block(context_files)
+    prior_block = ""
+    if isinstance(prior_floorplan, dict) and prior_floorplan:
+        prior_block = (
+            "\n## PRIOR FLOORPLAN (refine + add, do not remove):\n"
+            f"{_json_excerpt(prior_floorplan, 4000)}\n"
+        )
+    focus_block = f"\n## {round_focus}\n" if round_focus else ""
     prompt = (
         (context_block + "\n\n" if context_block else "")
         +
@@ -2620,19 +2661,98 @@ async def _run_set_designer_agent(
         f"\n## Stage 1 Location Seed\n{_json_excerpt(loc_seed, 1200)}\n"
         f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:1200]}\n"
         f"\n## World Lock\nera: {world_lock.get('era','')}\n"
+        + prior_block
+        + focus_block
         + "\nAuthor the floorplan on the GRID: +x=east, +z=north, (0,0)=center, all "
         "coords in -1..1. Author all four cardinal walls. Enforce object/prop LOGIC: "
         "for every prop in prop_in_scene that needs a surface, seat, or fixture to be "
         "physically possible, add the supporting object. Give every object a NAME and a "
         "rationale (why it exists). Do not invent cast.\n"
     )
+    # Distinct cache key per round so a caching LLM doesn't serve round-N-1's
+    # answer back for round N. Round 0 of a single-pass run keeps the legacy key.
+    cache_key = (
+        f"set_designer:{sid}"
+        if round_total <= 1
+        else f"set_designer:{sid}:r{round_idx + 1}of{round_total}"
+    )
     async with sem:
         return await llm.generate_json(
             schema=schema, prompt=prompt, system_prompt=system_prompt,
             model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
-            cache_key=f"set_designer:{sid}",
+            cache_key=cache_key,
         )
+
+
+def _floorplan_round_valid(payload: Any, sid: str) -> bool:
+    """A round's output is usable iff it's the right scene + carries a floorplan dict."""
+    return (
+        isinstance(payload, dict)
+        and payload.get("scene_id") == sid
+        and isinstance(payload.get("floorplan"), dict)
+    )
+
+
+async def _settle_set_designer_floorplan(
+    llm: Phase2RepLLM,
+    scene: dict[str, Any],
+    cast_roster: list[str],
+    prop_roster: list[str],
+    world_lock: dict[str, str],
+    sem: asyncio.Semaphore,
+    system_prompt: str,
+    dialogue_policy: dict[str, Any] | None = None,
+    context_files: list[dict[str, str]] | None = None,
+    *,
+    rounds: int | None = None,
+) -> dict[str, Any]:
+    """SETTLE one scene's floorplan over a small number of ADDITIVE rounds.
+
+    Each round receives the PRIOR round's floorplan JSON and is asked to ADD/refine
+    one layer (scale+walls -> typed openings+landmark -> objects+dressing+LOGIC).
+    The FINAL round's floorplan is returned. Fail-safe: a failed/invalid round
+    keeps the last good result and continues. ``rounds <= 1`` is exactly the legacy
+    single-pass behavior (no prior injected, legacy cache key).
+    """
+    sid = scene["scene_id"]
+    round_total = rounds if rounds is not None else _set_design_rounds()
+    round_total = max(1, min(4, int(round_total)))
+
+    last_good: dict[str, Any] | None = None
+    for round_idx in range(round_total):
+        if round_idx < len(_SET_DESIGN_ROUND_FOCUS):
+            focus = _SET_DESIGN_ROUND_FOCUS[round_idx]
+        else:
+            focus = _SET_DESIGN_ROUND_FOCUS[-1]
+        prior_floorplan = (
+            (last_good or {}).get("floorplan") if isinstance(last_good, dict) else None
+        )
+        try:
+            result = await _run_set_designer_agent(
+                llm, scene, cast_roster, prop_roster, world_lock, sem,
+                system_prompt, dialogue_policy, context_files,
+                prior_floorplan=prior_floorplan if round_total > 1 else None,
+                round_idx=round_idx,
+                round_total=round_total,
+                round_focus=focus if round_total > 1 else "",
+            )
+        except Exception:  # noqa: BLE001 - a failed round keeps the last good floorplan
+            logger.warning(
+                "set_designer round %d/%d failed for %s; keeping last good floorplan",
+                round_idx + 1, round_total, sid,
+            )
+            continue
+        if _floorplan_round_valid(result, sid):
+            last_good = result
+        else:
+            logger.warning(
+                "set_designer round %d/%d for %s returned an invalid floorplan; "
+                "keeping last good floorplan", round_idx + 1, round_total, sid,
+            )
+    # If every round failed, return the last (invalid) result so the caller's
+    # existing stub fallback kicks in; otherwise hand back the settled floorplan.
+    return last_good if last_good is not None else {"scene_id": sid}
 
 
 # ─── Tier 1: Scene Stager + Prose Writer ───────────────────────────────────
@@ -3862,6 +3982,42 @@ def _rep_overwrites_occupied_fields() -> bool:
     return os.getenv(
         "MORPHEUSWIRE_PHASE2_REP_OVERWRITE_OCCUPIED_FIELDS", "0"
     ).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _set_design_rounds() -> int:
+    """Number of ADDITIVE set-designer refinement rounds (clamped 1..4).
+
+    Read from MORPHEUSWIRE_SETDESIGN_ROUNDS (default 3). ``rounds <= 1`` is the
+    legacy single-pass behavior; higher values let the set designer SETTLE the
+    floorplan by feeding each round's output back in as the next round's prior.
+    """
+    raw = os.getenv("MORPHEUSWIRE_SETDESIGN_ROUNDS", "3")
+    try:
+        rounds = int(str(raw).strip())
+    except (TypeError, ValueError):
+        rounds = 3
+    return max(1, min(4, rounds))
+
+
+# What each additive round is asked to ADD/refine on top of the prior floorplan.
+# Round indices beyond this list reuse the final ("settle") focus.
+_SET_DESIGN_ROUND_FOCUS: tuple[str, ...] = (
+    # Round 1 — scale + the four cardinal walls.
+    "ROUND FOCUS (1/scale+shell): Establish the room SCALE (grid_width, grid_depth) "
+    "and author ALL FOUR cardinal walls (north/south/east/west) with descriptions. "
+    "Do not worry yet about typed openings or filling the room with objects.",
+    # Round 2 — typed openings + the landmark object.
+    "ROUND FOCUS (2/openings+landmark): Keep the prior scale + walls. ADD the typed "
+    "openings to each wall (door/window/arch/passage with an offset -1..1 along the "
+    "wall) and place the single LANDMARK object that anchors the room. Refine wall "
+    "descriptions only if needed; do not remove walls.",
+    # Round 3 — remaining objects + set dressing + LOGIC check.
+    "ROUND FOCUS (3/objects+logic): Keep the prior scale, walls, openings, and "
+    "landmark. ADD the remaining objects and set dressing. Then run a LOGIC CHECK: "
+    "for every authored prop in prop_in_scene and every implied action, ensure its "
+    "supporting furniture/surface/seat/fixture exists — add any missing supporter. "
+    "Every object must keep a NAME and a rationale.",
+)
 
 
 def _record_sensitivity(
@@ -5623,7 +5779,7 @@ async def run_tier0_scene_construction(
         t0_jobs.append((
             f"{sid}__setdesign",
             f"set_designer:{sid}",
-            lambda scene=scene: _run_set_designer_agent(
+            lambda scene=scene: _settle_set_designer_floorplan(
                 llm, scene, spawn["cast_roster"], spawn["prop_roster"],
                 spawn["world_lock"], sem, sp_setdesign,
                 spawn.get("dialogue_policy") or {}, context_files,

@@ -79,7 +79,12 @@ def test_floorplan_sidecar_written_and_reattaches(tmp_path):
     assert kitchen.floorplan.grid_width == 6
     assert kitchen.floorplan.grid_depth == 5
     assert [w.side for w in kitchen.floorplan.walls] == ["north", "south", "east", "west"]
-    assert kitchen.floorplan.walls[0].openings == ["window"]
+    # Openings are now typed FloorplanOpening objects; a bare "window" string
+    # coerces to type=window (inferred from the keyword), desc carrying the prose.
+    opening = kitchen.floorplan.walls[0].openings[0]
+    assert opening.type == "window"
+    assert opening.desc == "window"
+    assert opening.offset == 0.0
     assert kitchen.floorplan.objects[0].object_id == "obj_table"
     assert kitchen.floorplan.objects[0].landmark is True
 

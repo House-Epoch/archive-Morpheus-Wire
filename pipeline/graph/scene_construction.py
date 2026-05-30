@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import re
 from typing import Any, Mapping, Optional, Sequence
 
 # Cardinal rotation order used to vary the camera per frame.
@@ -81,6 +82,31 @@ def _frame_seed(frame_id: str) -> int:
     """Stable 0..(2^31-1) seed from a frame id (deterministic across runs)."""
     digest = hashlib.sha1(str(frame_id or "frame").encode("utf-8")).hexdigest()
     return int(digest[:8], 16)
+
+
+def _scene_key(frame_id: str) -> str:
+    """The scene a frame belongs to, from its id (``scene_beat_01__f003`` ->
+    ``scene_beat_01``). Frames without the scene-local form fall back to their
+    own id (each its own scene)."""
+    fid = str(frame_id or "frame")
+    return fid.rsplit("__", 1)[0] if "__" in fid else fid
+
+
+def _scene_seed(frame_id: str) -> int:
+    """Stable seed keyed by the SCENE, so cast placement is IDENTICAL across all
+    frames of a scene — cast stay put where they belong; only the camera moves
+    between shots. Authored per-frame placements still override this default."""
+    digest = hashlib.sha1(_scene_key(frame_id).encode("utf-8")).hexdigest()
+    return int(digest[:8], 16)
+
+
+def _local_frame_index(frame_id: str) -> Optional[int]:
+    """The frame's 1-based position within its scene from the id
+    (``scene_beat_01__f003`` -> 3). Used to ROTATE the camera deterministically
+    so consecutive shots never share the same angle. None when the id has no
+    trailing frame number."""
+    m = re.search(r"f(\d+)\s*$", str(frame_id or ""))
+    return int(m.group(1)) if m else None
 
 
 def _as_float(value: Any) -> Optional[float]:
@@ -183,11 +209,12 @@ def _spatial_index(spatial_sensitivities: Any) -> dict[str, Mapping[str, Any]]:
 
 
 def _ring_position(i: int, n: int, seed: int) -> tuple[float, float]:
-    """Deterministic spread of ``n`` entities around the room, varied by seed.
+    """Deterministic fallback spread of ``n`` entities in a tight cluster.
 
-    Entities sit on a ring whose start angle + radius are nudged by the frame
-    seed, so the same cast lands in DIFFERENT spots in different frames (motion)
-    while staying deterministic for a given (frame, roster).
+    Called with the SCENE seed, so the layout is IDENTICAL across every frame of
+    a scene — the environment is static and cast hold their positions; the camera
+    is what moves between shots. Cast only relocate when the story authors a new
+    placement (which overrides this fallback). Deterministic for a (scene, roster).
     """
     n = max(1, int(n))
     # The whole cast group sits in a TIGHT cluster around a centroid that DRIFTS
@@ -261,7 +288,8 @@ def cold_place_items(
         skeleton_frame = {}
 
     frame_id = str(skeleton_frame.get("id") or skeleton_frame.get("frame_id") or "frame")
-    seed = _frame_seed(frame_id)
+    seed = _frame_seed(frame_id)          # per-FRAME — drives the camera (varies per shot)
+    scene_seed = _scene_seed(frame_id)    # per-SCENE — drives placement (cast stay put across the scene)
 
     entity_ids = _visible_entity_ids(skeleton_frame)
 
@@ -305,7 +333,7 @@ def cold_place_items(
 
         # (4) deterministic per-frame ring spread (movement fallback).
         if x is None or z is None:
-            x, z = _ring_position(i, n, seed)
+            x, z = _ring_position(i, n, scene_seed)
 
         placements.append({
             "entity_id": eid,
@@ -343,6 +371,16 @@ def cold_place_items(
     primary = cast_placements[0]["entity_id"] if cast_placements else (
         placements[0]["entity_id"] if placements else "")
 
+    # Focus distance scaled to the room: a fixed 4.0 world units puts the camera
+    # OUTSIDE a small room (a 6x6 room has a half-extent of only 3), rendering a
+    # dark exterior with the cast tiny in the distance. Keep the camera inside.
+    try:
+        _gw = float(getattr(floorplan, "grid_width", 8.0) or 8.0)
+        _gd = float(getattr(floorplan, "grid_depth", 8.0) or 8.0)
+        focus_dist = round(max(1.8, min(4.0, 0.8 * (min(_gw, _gd) / 2.0))), 2)
+    except Exception:  # noqa: BLE001 - bad grid -> safe default
+        focus_dist = 3.0
+
     if isinstance(cam_intent, Mapping) and str(cam_intent.get("mode") or "").lower() in ("global", "focus"):
         # Operator/skeleton explicitly authored the camera — honor it verbatim.
         mode = str(cam_intent.get("mode")).lower()
@@ -360,9 +398,14 @@ def cold_place_items(
                       "on": "", "ots": "", "angle": "", "dist": 0.0}
     elif primary:
         # Default for cast frames: focus on the subject, swap angle per frame.
-        angle = _FOCUS_ANGLES[seed % len(_FOCUS_ANGLES)]
+        # Rotate the focus angle by the frame's position in the scene so
+        # consecutive shots never repeat an angle and cycle all four cardinals
+        # (front->N, right->W, left->E, back->S). Falls back to the frame seed
+        # when the id carries no local index.
+        _li = _local_frame_index(frame_id)
+        angle = _FOCUS_ANGLES[((_li - 1) if _li else seed) % len(_FOCUS_ANGLES)]
         camera = {"mode": "focus", "x": 0.0, "z": 0.0, "facing": facing,
-                  "on": primary, "ots": "", "angle": angle, "dist": 4.0}
+                  "on": primary, "ots": "", "angle": angle, "dist": focus_dist}
     else:
         # Empty / establishing frame: global cardinal master.
         cam_x, cam_y = _camera_pos_for_facing(facing, seed)

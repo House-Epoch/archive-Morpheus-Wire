@@ -254,7 +254,14 @@ def panels_from_floorplan(floorplan: dict | None) -> list[PanelDesc] | None:
         side = direction.lower()
         wall = by_side.get(side)
         wall_desc = str((wall or {}).get("desc", "")).strip()
-        openings = [str(o).strip() for o in ((wall or {}).get("openings") or []) if str(o).strip()]
+        # Openings are now typed dicts ({type,desc,offset,...}) post FloorplanOpening;
+        # legacy paths may still feed bare strings. Read the prose from either shape.
+        openings = [
+            txt
+            for o in ((wall or {}).get("openings") or [])
+            for txt in [str((o.get("desc") or o.get("type")) if isinstance(o, dict) else o).strip()]
+            if txt
+        ]
 
         view = (
             f"interior view looking toward the {side} wall"

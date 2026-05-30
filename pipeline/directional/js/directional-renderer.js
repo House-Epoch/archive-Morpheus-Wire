@@ -49,10 +49,24 @@ function renderSVG(payload, opts = {}) {
   out.push(`<text x="${W - 10}" y="${H / 2}" fill="#8fa0c0" font-size="12" text-anchor="middle">E</text>`);
   out.push(`<text x="10" y="${H / 2}" fill="#8fa0c0" font-size="12" text-anchor="middle">W</text>`);
 
-  // Wall openings.
+  // Wall openings — marker differs by SHAPE SIGNATURE: a small filled RECTANGLE
+  // for doors (door|arch|passage / floor-level), a smaller outlined/lifted SQUARE
+  // for windows. Type label is kept. Additive + fail-safe on missing fields.
   for (const op of eng._internal.wallOpenings(env)) {
-    out.push(`<circle cx="${sx(op.pos.x)}" cy="${sy(op.pos.z)}" r="6" fill="#d9a441"/>`);
-    out.push(`<text x="${sx(op.pos.x)}" y="${sy(op.pos.z) - 9}" fill="#d9a441" font-size="9" text-anchor="middle">${escapeXml(op.type)}</text>`);
+    const ox = sx(op.pos.x);
+    const oz = sy(op.pos.z);
+    const otype = String(op.type || '').toLowerCase();
+    const isWindow = otype === 'window';
+    if (isWindow) {
+      // Outlined square (drawn empty to read as a "lifted" window aperture).
+      const s = 9;
+      out.push(`<rect x="${ox - s / 2}" y="${oz - s / 2}" width="${s}" height="${s}" fill="none" stroke="#d9a441" stroke-width="2"/>`);
+    } else {
+      // Filled rectangle for doors/arches/passages (floor-level openings).
+      const w = 12, ht = 6;
+      out.push(`<rect x="${ox - w / 2}" y="${oz - ht / 2}" width="${w}" height="${ht}" rx="1" fill="#d9a441"/>`);
+    }
+    out.push(`<text x="${ox}" y="${oz - 9}" fill="#d9a441" font-size="9" text-anchor="middle">${escapeXml(op.type)}</text>`);
   }
   // Structures.
   for (const s of (env.structures || [])) {
@@ -199,6 +213,12 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
     scene.background = new THREE.Color(0x0e1116);
     scene.add(new THREE.AmbientLight(0xffffff, 0.65));
     var key = new THREE.DirectionalLight(0xffffff, 0.8); key.position.set(3,8,4); scene.add(key);
+    // Fill from the opposite side + a sky/ground hemisphere so NO camera facing
+    // renders in shadow — south-/back-facing POVs were coming out near-black with
+    // only the labels visible because the single NE key light left them unlit.
+    var fill = new THREE.DirectionalLight(0xbfd0e8, 0.5); fill.position.set(-4,5,-4); scene.add(fill);
+    var underfill = new THREE.DirectionalLight(0xffffff, 0.3); underfill.position.set(0,3,-6); scene.add(underfill);
+    scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x202833, 0.55));
 
     // Floor.
     var floor = new THREE.Mesh(
@@ -206,9 +226,12 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
       new THREE.MeshStandardMaterial({color:0x1b2230}));
     floor.rotation.x = -Math.PI/2; scene.add(floor);
 
-    // Walls (thin boxes on each side).
-    function wall(side, desc){
-      var t=0.15, hgt=2.4, g, m=new THREE.MeshStandardMaterial({color:0x2c3a52});
+    // Walls (thin boxes on each side). Each opening is drawn as a SHAPE
+    // SIGNATURE mesh sitting ON the wall plane at its offset (-1..1 along the
+    // wall span): doors stand on the floor (a doorway cut-look), windows are a
+    // smaller square LIFTED to mid-wall height. Additive + fail-safe.
+    function wall(side, desc, openings){
+      var t=0.15, hgt=2.4, m=new THREE.MeshStandardMaterial({color:0x2c3a52});
       var mesh;
       if(side==='north'||side==='south'){
         mesh=new THREE.Mesh(new THREE.BoxGeometry(grid.width||10, hgt, t), m);
@@ -218,8 +241,42 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
         mesh.position.set(side==='east'?halfW:-halfW, hgt/2, 0);
       }
       scene.add(mesh);
+      // Opening shape signatures on this wall plane.
+      (openings||[]).forEach(function(op){
+        if(!op) return;
+        var otype=String((op&&op.type)||'').toLowerCase();
+        var elevation=String((op&&op.elevation)||'').toLowerCase();
+        var offset=Number(op&&op.offset); if(!isFinite(offset)) offset=0;
+        if(offset>1) offset=1; if(offset<-1) offset=-1;
+        // A window is type==='window' OR explicitly lifted off the floor.
+        var isWindow=(otype==='window'||elevation==='lifted');
+        var ow, oh, oy, oColor, oOpacity;
+        if(isWindow){
+          // Lighter, slightly translucent SQUARE lifted to ~mid-wall height.
+          ow=0.9; oh=0.9; oy=hgt*0.6; oColor=0x9fb4d8; oOpacity=0.55;
+        } else {
+          // DOOR (door|arch|passage|anything else): darker thin doorway on the
+          // FLOOR, ~0.55*hgt tall, ~1.0 wide.
+          ow=1.0; oh=hgt*0.55; oy=oh/2; oColor=0x141a24; oOpacity=1.0;
+        }
+        // Flush to the wall plane: thinner than the wall so it reads as a cut.
+        var ot=t*0.6;
+        var omat=new THREE.MeshStandardMaterial({
+          color:oColor, transparent:oOpacity<1, opacity:oOpacity});
+        var omesh;
+        if(side==='north'||side==='south'){
+          omesh=new THREE.Mesh(new THREE.BoxGeometry(ow, oh, ot), omat);
+          omesh.position.set(offset*halfW, oy, side==='north'?-halfD:halfD);
+        } else {
+          omesh=new THREE.Mesh(new THREE.BoxGeometry(ot, oh, ow), omat);
+          omesh.position.set(side==='east'?halfW:-halfW, oy, offset*halfD);
+        }
+        scene.add(omesh);
+      });
     }
-    (env.walls||[]).forEach(function(wl){ wall(String(wl.side||'').toLowerCase(), wl.desc); });
+    (env.walls||[]).forEach(function(wl){
+      wall(String(wl.side||'').toLowerCase(), wl.desc, wl.openings||[]);
+    });
 
     // Structures — each rendered as its logical shape (box/low_box/cylinder/
     // pillar/sphere/cone), colored from the identity registry when stamped.

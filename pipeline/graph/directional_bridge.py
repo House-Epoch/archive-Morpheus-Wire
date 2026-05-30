@@ -123,6 +123,29 @@ def _stamp_identity(entity: dict, registry: Optional[Mapping[str, Any]]) -> dict
     return entity
 
 
+def _opening_dict(opening: Any) -> dict:
+    """Map one ``FloorplanOpening`` → an engine wall-opening dict.
+
+    Preserves the authored ``type``/``offset``/``desc`` (the engine's
+    ``wallOpenings`` reads each) instead of the prior hardcoded
+    ``type="opening"``/``offset=0`` that stacked every opening at wall-center.
+    Adds an ``elevation`` field — ``"lifted"`` for windows (they sit off the
+    ground) else ``"floor"`` — so the renderer knows a window isn't at floor
+    level. Fail-safe: any malformed field falls back to a floor-level passage."""
+    otype = str(getattr(opening, "type", "") or "passage")
+    try:
+        offset = float(getattr(opening, "offset", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        offset = 0.0
+    elevation = "lifted" if otype == "window" else "floor"
+    return {
+        "type": otype,
+        "desc": str(getattr(opening, "desc", "") or ""),
+        "offset": offset,
+        "elevation": elevation,
+    }
+
+
 def build_env_from_floorplan(
     floorplan: Any,
     location_id: str = "loc",
@@ -146,7 +169,7 @@ def build_env_from_floorplan(
                  "depth": float(getattr(floorplan, "grid_depth", 8.0))},
         "walls": [
             {"side": w.side, "desc": w.desc,
-             "openings": [{"type": "opening", "offset": 0, "desc": o} for o in (w.openings or [])]}
+             "openings": [_opening_dict(o) for o in (w.openings or [])]}
             for w in (floorplan.walls or [])
         ],
         "structures": [

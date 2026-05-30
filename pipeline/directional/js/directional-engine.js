@@ -363,6 +363,28 @@ function solveFrame(env, entities, camera) {
   }
 
   const cam = resolveCamera(camera, registry, entityPos);
+  // Keep the camera INSIDE the room. A focus camera placed `dist` from a subject
+  // standing near a wall can land BEYOND the wall — the solid wall mesh then sits
+  // between the camera and the scene and occludes everything (the POV renders
+  // empty save the depth-test-off labels). Clamp the camera to just inside the
+  // grid bounds and re-aim it at its focus target so the shot still frames the
+  // subject from within the room.
+  {
+    const _ext = gridExtent(env);
+    const _mx = Math.max(0.1, _ext.halfW - 0.3);
+    const _mz = Math.max(0.1, _ext.halfD - 0.3);
+    const _cx = Math.max(-_mx, Math.min(_mx, cam.pos.x));
+    const _cz = Math.max(-_mz, Math.min(_mz, cam.pos.z));
+    if (_cx !== cam.pos.x || _cz !== cam.pos.z) {
+      cam.pos = { x: _cx, z: _cz };
+      const _t = (camera && camera.mode === 'focus' && camera.on) ? entityPos.get(camera.on) : null;
+      if (_t) {
+        cam.forward = norm(sub(_t, cam.pos));
+        cam.right = rightOf(cam.forward);
+        cam.facingCardinal = nearestCardinal(cam.forward);
+      }
+    }
+  }
   const { width, depth } = gridExtent(env);
   const sceneScale = Math.max(width, depth);
 
