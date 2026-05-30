@@ -464,6 +464,13 @@ async def generate_one(
         seed = prompt_data.get("seed")
         if seed is not None:
             body["seed"] = seed
+        # Carry the LLM-authored top-down floorplan JSON through to the
+        # location-grid handler so it can derive per-cardinal panel text and
+        # render a rough directional grid PNG for conditioning. Additive +
+        # fail-safe: absent → key omitted, legacy generic preset path applies.
+        floorplan = prompt_data.get("floorplan")
+        if floorplan:
+            body["floorplan"] = floorplan
     else:
         endpoint = "/internal/generate-image"
         body = {

@@ -81,3 +81,7 @@ experimenting/
 %SystemDrive%/
 # Media cache
 media/__pycache__/
+
+# Local CLI orchestrator sandbox run artifacts
+.run_projects/
+.obs_run_*/

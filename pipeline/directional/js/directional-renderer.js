@@ -49,10 +49,24 @@ function renderSVG(payload, opts = {}) {
   out.push(`<text x="${W - 10}" y="${H / 2}" fill="#8fa0c0" font-size="12" text-anchor="middle">E</text>`);
   out.push(`<text x="10" y="${H / 2}" fill="#8fa0c0" font-size="12" text-anchor="middle">W</text>`);
 
-  // Wall openings.
+  // Wall openings — marker differs by SHAPE SIGNATURE: a small filled RECTANGLE
+  // for doors (door|arch|passage / floor-level), a smaller outlined/lifted SQUARE
+  // for windows. Type label is kept. Additive + fail-safe on missing fields.
   for (const op of eng._internal.wallOpenings(env)) {
-    out.push(`<circle cx="${sx(op.pos.x)}" cy="${sy(op.pos.z)}" r="6" fill="#d9a441"/>`);
-    out.push(`<text x="${sx(op.pos.x)}" y="${sy(op.pos.z) - 9}" fill="#d9a441" font-size="9" text-anchor="middle">${escapeXml(op.type)}</text>`);
+    const ox = sx(op.pos.x);
+    const oz = sy(op.pos.z);
+    const otype = String(op.type || '').toLowerCase();
+    const isWindow = otype === 'window';
+    if (isWindow) {
+      // Outlined square (drawn empty to read as a "lifted" window aperture).
+      const s = 9;
+      out.push(`<rect x="${ox - s / 2}" y="${oz - s / 2}" width="${s}" height="${s}" fill="none" stroke="#d9a441" stroke-width="2"/>`);
+    } else {
+      // Filled rectangle for doors/arches/passages (floor-level openings).
+      const w = 12, ht = 6;
+      out.push(`<rect x="${ox - w / 2}" y="${oz - ht / 2}" width="${w}" height="${ht}" rx="1" fill="#d9a441"/>`);
+    }
+    out.push(`<text x="${ox}" y="${oz - 9}" fill="#d9a441" font-size="9" text-anchor="middle">${escapeXml(op.type)}</text>`);
   }
   // Structures.
   for (const s of (env.structures || [])) {
@@ -63,15 +77,20 @@ function renderSVG(payload, opts = {}) {
     out.push(`<text x="${sx(s.pos.x)}" y="${sy(s.pos.z) + 3}" fill="#9fb4d8" font-size="9" text-anchor="middle">${escapeXml(s.id)}</text>`);
   }
 
-  // Entities with facing ticks.
+  // Entities with facing ticks. Honor the registry color (e.color hex) and the
+  // named label (e.label) when stamped; fall back to the kind default color and
+  // the bare id so legacy un-stamped solves render exactly as before.
   for (const e of solve.entities) {
     const p = e.world_pos;
     if (!p) continue;
-    const color = e.kind === 'prop' ? '#5fbf8f' : '#e0654f';
+    const color = (typeof e.color === 'string' && e.color)
+      ? e.color
+      : (e.kind === 'prop' ? '#5fbf8f' : '#e0654f');
+    const label = (e.label != null && String(e.label)) ? String(e.label) : e.id;
     const cx = sx(p.x);
     const cy = sy(p.z);
     out.push(`<circle cx="${cx}" cy="${cy}" r="9" fill="${color}" stroke="#fff" stroke-width="1.5"/>`);
-    out.push(`<text x="${cx}" y="${cy - 13}" fill="#fff" font-size="9" text-anchor="middle">${escapeXml(e.id)}</text>`);
+    out.push(`<text x="${cx}" y="${cy - 13}" fill="#fff" font-size="9" text-anchor="middle">${escapeXml(label)}</text>`);
     out.push(`<text x="${cx}" y="${cy + 20}" fill="#aab" font-size="8" text-anchor="middle">${escapeXml(e.screen_position)}</text>`);
   }
 
@@ -133,7 +152,14 @@ async function renderCapture(payload, outPath, opts = {}) {
   const h = opts.height || 512;
 
   const html = buildCaptureHtml(threeUrl, env, solve, w, h);
-  const tmpHtml = path.join(os.tmpdir(), `directional_capture_${process.pid}_${Date.now()}.html`);
+  const tmpHtml = path.join(
+    os.tmpdir(),
+    `directional_capture_${process.pid}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}.html`,
+  );
+  // The configured temp dir (os.tmpdir() / $TMPDIR) may not exist — e.g. a
+  // leaked test env var pointing at a cleaned directory. Ensure it exists so
+  // writing the scratch HTML never fails with ENOENT.
+  fs.mkdirSync(path.dirname(tmpHtml), { recursive: true });
   fs.writeFileSync(tmpHtml, html, 'utf8');
 
   const browser = await puppeteer.launch({
@@ -187,6 +213,12 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
     scene.background = new THREE.Color(0x0e1116);
     scene.add(new THREE.AmbientLight(0xffffff, 0.65));
     var key = new THREE.DirectionalLight(0xffffff, 0.8); key.position.set(3,8,4); scene.add(key);
+    // Fill from the opposite side + a sky/ground hemisphere so NO camera facing
+    // renders in shadow — south-/back-facing POVs were coming out near-black with
+    // only the labels visible because the single NE key light left them unlit.
+    var fill = new THREE.DirectionalLight(0xbfd0e8, 0.5); fill.position.set(-4,5,-4); scene.add(fill);
+    var underfill = new THREE.DirectionalLight(0xffffff, 0.3); underfill.position.set(0,3,-6); scene.add(underfill);
+    scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x202833, 0.55));
 
     // Floor.
     var floor = new THREE.Mesh(
@@ -194,9 +226,12 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
       new THREE.MeshStandardMaterial({color:0x1b2230}));
     floor.rotation.x = -Math.PI/2; scene.add(floor);
 
-    // Walls (thin boxes on each side).
-    function wall(side, desc){
-      var t=0.15, hgt=2.4, g, m=new THREE.MeshStandardMaterial({color:0x2c3a52});
+    // Walls (thin boxes on each side). Each opening is drawn as a SHAPE
+    // SIGNATURE mesh sitting ON the wall plane at its offset (-1..1 along the
+    // wall span): doors stand on the floor (a doorway cut-look), windows are a
+    // smaller square LIFTED to mid-wall height. Additive + fail-safe.
+    function wall(side, desc, openings){
+      var t=0.15, hgt=2.4, m=new THREE.MeshStandardMaterial({color:0x2c3a52});
       var mesh;
       if(side==='north'||side==='south'){
         mesh=new THREE.Mesh(new THREE.BoxGeometry(grid.width||10, hgt, t), m);
@@ -206,29 +241,173 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
         mesh.position.set(side==='east'?halfW:-halfW, hgt/2, 0);
       }
       scene.add(mesh);
+      // Opening shape signatures on this wall plane.
+      (openings||[]).forEach(function(op){
+        if(!op) return;
+        var otype=String((op&&op.type)||'').toLowerCase();
+        var elevation=String((op&&op.elevation)||'').toLowerCase();
+        var offset=Number(op&&op.offset); if(!isFinite(offset)) offset=0;
+        if(offset>1) offset=1; if(offset<-1) offset=-1;
+        // A window is type==='window' OR explicitly lifted off the floor.
+        var isWindow=(otype==='window'||elevation==='lifted');
+        var ow, oh, oy, oColor, oOpacity;
+        if(isWindow){
+          // Lighter, slightly translucent SQUARE lifted to ~mid-wall height.
+          ow=0.9; oh=0.9; oy=hgt*0.6; oColor=0x9fb4d8; oOpacity=0.55;
+        } else {
+          // DOOR (door|arch|passage|anything else): darker thin doorway on the
+          // FLOOR, ~0.55*hgt tall, ~1.0 wide.
+          ow=1.0; oh=hgt*0.55; oy=oh/2; oColor=0x141a24; oOpacity=1.0;
+        }
+        // Flush to the wall plane: thinner than the wall so it reads as a cut.
+        var ot=t*0.6;
+        var omat=new THREE.MeshStandardMaterial({
+          color:oColor, transparent:oOpacity<1, opacity:oOpacity});
+        var omesh;
+        if(side==='north'||side==='south'){
+          omesh=new THREE.Mesh(new THREE.BoxGeometry(ow, oh, ot), omat);
+          omesh.position.set(offset*halfW, oy, side==='north'?-halfD:halfD);
+        } else {
+          omesh=new THREE.Mesh(new THREE.BoxGeometry(ot, oh, ow), omat);
+          omesh.position.set(side==='east'?halfW:-halfW, oy, offset*halfD);
+        }
+        scene.add(omesh);
+      });
     }
-    (env.walls||[]).forEach(function(wl){ wall(String(wl.side||'').toLowerCase(), wl.desc); });
+    (env.walls||[]).forEach(function(wl){
+      wall(String(wl.side||'').toLowerCase(), wl.desc, wl.openings||[]);
+    });
 
-    // Structures.
+    // Structures — each rendered as its logical shape (box/low_box/cylinder/
+    // pillar/sphere/cone), colored from the identity registry when stamped.
+    // Every structure also gets a billboard name label (s.label, fallback s.id)
+    // floating just above its height, so the 3D capture labels EVERY item like
+    // the top-down SVG does (additive; makeLabelSprite is hoisted below).
     (env.structures||[]).forEach(function(s){
       if(!s.pos) return;
       var sw=((s.size&&s.size.w)||1.4), sd=((s.size&&s.size.d)||1.0), sh=(s.height||0.5);
-      var mesh=new THREE.Mesh(new THREE.BoxGeometry(sw, sh, sd),
-        new THREE.MeshStandardMaterial({color:0x3a4d6e}));
-      mesh.position.set(s.pos.x, sh/2, s.pos.z); scene.add(mesh);
+      var mesh=new THREE.Mesh(shapeGeom(THREE, s.shape, sw, sh, sd),
+        new THREE.MeshStandardMaterial({color: hexToInt(s.color, 0x3a4d6e)}));
+      mesh.position.set(s.pos.x, shapeYOffset(s.shape, sh, sw, sd), s.pos.z); scene.add(mesh);
+      var sLabel=(s.label!=null && String(s.label)) ? String(s.label) : s.id;
+      if(sLabel){
+        var sLab=makeLabelSprite(sLabel);
+        // place just above the structure's full height (top of mesh + margin).
+        sLab.position.set(s.pos.x, Math.max(sh, 0.3)+0.45, s.pos.z); scene.add(sLab);
+      }
     });
 
-    // Entities as capsule-ish markers (cylinder + facing cone).
+    // Hex string ("#3b82f6") -> 0xRRGGBB int. Fail-safe: bad/absent -> default.
+    function hexToInt(hex, fallback){
+      if(typeof hex!=='string') return fallback;
+      var m=/^#?([0-9a-fA-F]{6})$/.exec(hex.trim());
+      return m ? parseInt(m[1],16) : fallback;
+    }
+    // Logical object-shape -> three.js geometry (the v7 STRUCT_SHAPES vocab:
+    // box | low_box | cylinder | pillar | sphere | cone). Lets a prop/structure
+    // read as its real form — a Go board is a low flat box, not a person.
+    function shapeGeom(THREE, shape, w, h, d){
+      switch(String(shape||'box').toLowerCase()){
+        case 'cylinder':
+        case 'pillar':  return new THREE.CylinderGeometry(Math.min(w,d)/2, Math.min(w,d)/2, h, 16);
+        case 'sphere':  return new THREE.SphereGeometry(Math.min(w,d)/2, 16, 12);
+        case 'cone':    return new THREE.ConeGeometry(Math.min(w,d)/2, h, 16);
+        case 'low_box': return new THREE.BoxGeometry(w, Math.max(0.1, h*0.28), d);
+        default:        return new THREE.BoxGeometry(w, h, d);
+      }
+    }
+    function shapeYOffset(shape, h, w, d){
+      var s=String(shape||'box').toLowerCase();
+      if(s==='sphere') return Math.min(w,d)/2;
+      if(s==='low_box') return Math.max(0.1, h*0.28)/2;
+      return h/2;
+    }
+    // Billboard name label: a canvas-textured sprite that always faces camera.
+    function makeLabelSprite(text){
+      var c=document.createElement('canvas'); c.width=256; c.height=64;
+      var ctx=c.getContext('2d');
+      ctx.font='bold 36px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.lineWidth=6; ctx.strokeStyle='#0e1116'; ctx.strokeText(String(text),128,32);
+      ctx.fillStyle='#ffffff'; ctx.fillText(String(text),128,32);
+      var tex=new THREE.CanvasTexture(c);
+      var mat=new THREE.SpriteMaterial({map:tex, transparent:true, depthTest:false});
+      var spr=new THREE.Sprite(mat); spr.scale.set(1.6,0.4,1); return spr;
+    }
+    // Entities as capsule-ish markers (cylinder + facing cone). Honor the
+    // registry color (e.color hex) when stamped, else the kind default, and add
+    // a billboard name label (e.label, fallback e.id) above each capsule.
     (solve.entities||[]).forEach(function(e){
       if(!e.world_pos || e.off_screen===undefined) {}
       var p=e.world_pos||{x:0,z:0};
-      var color = e.kind==='prop'?0x5fbf8f:0xe0654f;
-      var body=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,1.6,16),
-        new THREE.MeshStandardMaterial({color:color}));
-      body.position.set(p.x, 0.8, p.z); scene.add(body);
-      var head=new THREE.Mesh(new THREE.SphereGeometry(0.28,16,16),
-        new THREE.MeshStandardMaterial({color:color}));
-      head.position.set(p.x, 1.75, p.z); scene.add(head);
+      var color = hexToInt(e.color, e.kind==='prop'?0x5fbf8f:0xe0654f);
+      var labelText=(e.label!=null && String(e.label)) ? String(e.label) : e.id;
+      if(e.kind==='prop'){
+        // Props render as their logical solid (a Go board is a low flat box),
+        // sized by e.size {w,h,d}, NOT a person capsule. Default shape low_box.
+        var pw=(e.size&&e.size.w)||0.9, ph=(e.size&&(e.size.h||e.size.height))||0.5, pd=(e.size&&e.size.d)||0.9;
+        var sh=e.shape||'low_box';
+        var m=new THREE.Mesh(shapeGeom(THREE, sh, pw, ph, pd),
+          new THREE.MeshStandardMaterial({color:color}));
+        m.position.set(p.x, shapeYOffset(sh, ph, pw, pd), p.z); scene.add(m);
+        if(labelText){ var sp=makeLabelSprite(labelText); sp.position.set(p.x, ph+0.5, p.z); scene.add(sp); }
+      } else {
+        // Cast = person capsule (cylinder body + sphere head), posed by the
+        // step2-solved POSTURE and snapped to base_y (surface top / wall plane).
+        // Buckets (schema_enums.Posture): FULL (standing/walking/running/leaning/
+        // hunched/striking) = today's tall capsule; HALF (sitting/crouching/
+        // kneeling) = shorter seated capsule; HORIZONTAL (lying/falling) = body
+        // rotated flat along the floor. WALL-CLING (surface is a wall) keeps the
+        // body vertical but centered on the lifted base_y, off the floor.
+        // Fail-safe: missing posture/surface/base_y -> exactly today's standing
+        // capsule on the floor (base 0). Never throws.
+        var posture=(typeof e.posture==='string' && e.posture) ? e.posture.toLowerCase() : 'standing';
+        var surface=(typeof e.surface==='string' && e.surface) ? e.surface.toLowerCase() : 'floor';
+        var baseY=(typeof e.base_y==='number' && isFinite(e.base_y)) ? e.base_y : 0;
+        // Is the support a wall? floor / a structure-top read as a horizontal
+        // base; a named wall (north/south/east/west or "<side>_wall") is a
+        // wall-cling — the figure hangs vertically off the lifted wall plane.
+        var isWall=/^(north|south|east|west)(_wall)?$/.test(surface) || /_wall$/.test(surface);
+        var HALF={sitting:1,crouching:1,kneeling:1};
+        var HORIZ={lying:1,falling:1};
+        var bodyMat=new THREE.MeshStandardMaterial({color:color});
+        var headMat=new THREE.MeshStandardMaterial({color:color});
+        var body, head, labelY;
+        if(isWall){
+          // Wall-cling (the Spider-Man case): vertical body centered on base_y
+          // (the lifted wall plane), head just above. Off the floor.
+          body=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,1.6,16), bodyMat);
+          body.position.set(p.x, baseY, p.z); scene.add(body);
+          head=new THREE.Mesh(new THREE.SphereGeometry(0.28,16,16), headMat);
+          head.position.set(p.x, baseY+0.95, p.z); scene.add(head);
+          labelY=baseY+1.55;
+        } else if(HORIZ[posture]){
+          // Lying/falling: cylinder rotated 90° to lie along the floor, low and
+          // centered near base_y; head at the head-end (offset along +x).
+          body=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,1.6,16), bodyMat);
+          body.rotation.z=Math.PI/2;
+          body.position.set(p.x, baseY+0.3, p.z); scene.add(body);
+          head=new THREE.Mesh(new THREE.SphereGeometry(0.28,16,16), headMat);
+          head.position.set(p.x+0.95, baseY+0.3, p.z); scene.add(head);
+          labelY=baseY+0.9;
+        } else if(HALF[posture]){
+          // Sitting/crouching/kneeling: shorter body (h~0.8, center base_y+0.4),
+          // head base_y+0.95 — a seated figure on its surface top.
+          body=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,0.8,16), bodyMat);
+          body.position.set(p.x, baseY+0.4, p.z); scene.add(body);
+          head=new THREE.Mesh(new THREE.SphereGeometry(0.28,16,16), headMat);
+          head.position.set(p.x, baseY+0.95, p.z); scene.add(head);
+          labelY=baseY+1.5;
+        } else {
+          // FULL (standing/walking/running/leaning/hunched/striking) and any
+          // unknown posture: today's tall capsule, base at base_y (0 by default).
+          body=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,1.6,16), bodyMat);
+          body.position.set(p.x, baseY+0.8, p.z); scene.add(body);
+          head=new THREE.Mesh(new THREE.SphereGeometry(0.28,16,16), headMat);
+          head.position.set(p.x, baseY+1.75, p.z); scene.add(head);
+          labelY=baseY+2.35;
+        }
+        if(labelText){ var spr=makeLabelSprite(labelText); spr.position.set(p.x, labelY, p.z); scene.add(spr); }
+      }
     });
 
     // Camera from the engine-solved POV.

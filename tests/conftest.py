@@ -35,26 +35,43 @@ def pytest_configure(config):
     config._mw_obs_run_dir = str(run_dir)
 
 
+_MW_TEST_OUTCOMES: list = []
+
+
+def pytest_runtest_logreport(report):
+    # Collect every test's outcome (the call phase, or a failing setup/teardown)
+    # so the debrief PDF can report ALL tests in the session.
+    if not _observability_enabled():
+        return
+    if report.when == "call" or (report.when in ("setup", "teardown") and report.outcome != "passed"):
+        _MW_TEST_OUTCOMES.append({
+            "nodeid": report.nodeid,
+            "outcome": report.outcome,
+            "duration": float(getattr(report, "duration", 0.0) or 0.0),
+            "detail": (str(report.longrepr)[:2000]
+                       if report.outcome != "passed" and getattr(report, "longrepr", None) else ""),
+        })
+
+
 def pytest_sessionfinish(session, exitstatus):
     if not _observability_enabled():
         return
     run_dir = getattr(session.config, "_mw_obs_run_dir", None)
-    if not run_dir:
-        return
-    run_dir = Path(run_dir)
-    contacts = run_dir / "continuity_contacts.jsonl"
-    prompts = run_dir / "prompts.jsonl"
-    if not (contacts.exists() or prompts.exists()):
-        return  # nothing exercised the pipeline this session → no report
+    run_dir = Path(run_dir) if run_dir else None
+    contacts = (run_dir / "continuity_contacts.jsonl") if run_dir else None
+    prompts = (run_dir / "prompts.jsonl") if run_dir else None
     try:
         from scripts.mechanical_directional_report import build_report, DEFAULT_REPORTS_DIR
 
-        out = DEFAULT_REPORTS_DIR / f"morpheuswire_observability_debrief_{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.pdf"
+        # ALWAYS emit a PDF report of all tests this session (+ any captured
+        # pipeline contacts/prompts). Reports land in Downloads.
+        out = DEFAULT_REPORTS_DIR / f"morpheuswire_test_debrief_{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.pdf"
         build_report(
             out,
-            trace=prompts if prompts.exists() else None,
-            continuity=contacts if contacts.exists() else None,
+            tests=list(_MW_TEST_OUTCOMES),
+            trace=prompts if (prompts and prompts.exists()) else None,
+            continuity=contacts if (contacts and contacts.exists()) else None,
         )
-        print(f"\n[observability] mechanical debrief -> {out}")
+        print(f"\n[observability] test debrief ({len(_MW_TEST_OUTCOMES)} tests) -> {out}")
     except Exception as exc:  # noqa: BLE001 - observability must never break the suite
         print(f"\n[observability] debrief skipped: {exc}")

@@ -2479,7 +2479,25 @@ def _frame_reference_images(
     locations = getattr(graph, "locations", {}) or {}
     if location_id and (location_id in sublocations or location_id in locations):
         location = sublocations.get(location_id) or locations.get(location_id)
+        # STEP 5(a): when this frame carries JSON room-intent, the location
+        # reference is the deterministic cardinal POINTER (STEP 4): the
+        # ReferenceImageCollector resolves (pointer_id, engine camera_facing) ->
+        # the tagged cardinal image (locations/variants/{id}_{facing}.png),
+        # recording CP_CARDINAL_LOCATION. Falls back to the legacy candidate
+        # scan below when no room-intent is authored or no pointer resolves.
+        cardinal_ref = ""
+        frame_id = str(getattr(frame, "frame_id", "") or "")
+        if frame_id and project_dir and getattr(frame, "scene_intent", None) is not None:
+            try:
+                resolved = ReferenceImageCollector(
+                    graph, Path(project_dir)
+                )._resolve_location(frame_id)
+            except Exception:  # noqa: BLE001 - pointer must never break assembly
+                resolved = None
+            if resolved is not None and resolved.exists():
+                cardinal_ref = str(resolved)
         location_candidates = [
+            cardinal_ref,
             ((prompt_node.location_media_paths or {}).get(location_id) if prompt_node else ""),
             getattr(location, "media_path", ""),
             getattr(location, "primary_image_path", ""),
@@ -2489,7 +2507,8 @@ def _frame_reference_images(
             (
                 candidate
                 for candidate in location_candidates
-                if _prompt_is_sublocation_reference(candidate, location_id)
+                if (cardinal_ref and candidate == cardinal_ref)
+                or _prompt_is_sublocation_reference(candidate, location_id)
             ),
             "",
         )
@@ -2651,6 +2670,43 @@ def _frame_directional_view_lines(graph: NarrativeGraph, frame: FrameNode) -> li
     return lines
 
 
+def _frame_color_key_lines(
+    graph: NarrativeGraph,
+    frame: FrameNode,
+    visible_cast_ids: list[str],
+    visible_prop_ids: list[str],
+    project_dir: str | Path | None,
+) -> list[str]:
+    """STEP 4(c) — the blocking color-key legend for the frame prompt.
+
+    When the frame carries a ``scene_intent`` (room-intent) AND an identity
+    registry exists (``creative_output/scene_identity.json``), build the
+    ``color_index.color_key_line`` legend so the model maps each colored shape in
+    the attached calculator/blocking renders to its named subject
+    (``Mei = blue; Lin = crimson; Go Board = sage``).
+
+    Additive + fail-safe: returns ``[]`` (so the section is dropped and the legacy
+    prompt is unchanged) when the frame has no ``scene_intent``, no registry is on
+    disk, or nothing visible is registered. Never raises.
+    """
+    if getattr(frame, "scene_intent", None) is None or not project_dir:
+        return []
+    try:
+        from pipeline.graph.color_index import color_key_line
+        from pipeline.manifest_language import load_scene_identity_sidecar
+
+        registry = load_scene_identity_sidecar(Path(project_dir))
+        if not registry:
+            return []
+        # Cast first, then props/set objects — same family ordering the registry
+        # assigns colors in, so the legend reads consistently.
+        visible_ids = list(visible_cast_ids or []) + list(visible_prop_ids or [])
+        line = color_key_line(registry, visible_ids)
+    except Exception:  # noqa: BLE001 - color key never breaks prompt assembly
+        return []
+    return [line] if line else []
+
+
 def _assemble_image_prompt_from_frame_prompt_node(
     graph: NarrativeGraph,
     frame_id: str,
@@ -2661,6 +2717,23 @@ def _assemble_image_prompt_from_frame_prompt_node(
     frame = frame or graph.frames.get(frame_id)
     if frame is None:
         return None
+
+    # STEP 5(a): when this frame carries JSON room-intent (scene_intent) and its
+    # location has a floorplan, solve the directional geometry ONCE here and
+    # project it onto the graph before the prompt + references are built:
+    #   - frame.camera_facing  <- engine solve   (CP_CAMERA_FACING / source=engine)
+    #   - each FrameCastVisible <- engine blocking (CP_BLOCKING     / source=engine)
+    # Downstream prompt assembly (_frame_visible_cast_lines,
+    # _frame_directional_view_lines) and the location pointer
+    # (ReferenceImageCollector._resolve_location, STEP 4) then consume these
+    # engine-resolved values. Additive + fail-safe: a no-op when room-intent is
+    # absent (legacy LLM screen-space path applies) and never raises.
+    try:
+        from pipeline.graph.directional_bridge import apply_frame_geometry
+
+        apply_frame_geometry(graph, frame_id)
+    except Exception:  # noqa: BLE001 - the directional solve must never break assembly
+        pass
 
     reference_images, cast_refs, location_refs, prop_refs = _frame_reference_images(
         graph,
@@ -2762,11 +2835,15 @@ def _assemble_image_prompt_from_frame_prompt_node(
         if medium:
             delivery_lines.append(f"speaking medium — stage accordingly (e.g. holding a {medium}): {medium}")
 
+    color_key_lines = _frame_color_key_lines(
+        graph, frame, visible_cast_ids, visible_prop_ids, project_dir
+    )
     frame_fields = [
         _format_section("DRIVING SHOT DESCRIPTION", [getattr(frame, "shot_description", "")]),
         _format_section("HELD POSE (still anchor)", held_pose_lines),
         _format_section("DIALOGUE DELIVERY (visible cue only)", delivery_lines),
         _format_section("CAMERA FACING + LOCATION VIEW (locked)", _frame_directional_view_lines(graph, frame)),
+        _format_section("BLOCKING COLOR KEY", color_key_lines),
         _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
         _format_section("VISIBLE CAST", visible_cast_lines),
         _format_section("CAST-TO-CAST RELATIONS (advisory)", cast_to_cast_lines),
@@ -3214,10 +3291,14 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
             "Do not restage the room. Preserve cast positions, eyelines, prop geography, and blocking; use only expression, breath, posture, crop, angle, or a gentle push for dialogue motion."
         )
 
+    color_key_lines = _frame_color_key_lines(
+        graph, frame, visible_cast_ids, visible_prop_ids, project_dir
+    )
     sections = [
         "\n".join(_compact_text(line) for line in lead_lines if _compact_text(line)),
         _format_section("DIALOGUE", dialogue_lines),
         _format_section("DIALOGUE COVERAGE", dialogue_guard_lines),
+        _format_section("BLOCKING COLOR KEY", color_key_lines),
         _format_section("ACTING", acting_lines),
         _format_section("CAMERA", camera_lines),
         _format_section("MOTION", motion_lines),
@@ -3608,13 +3689,31 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
 
     template_type = _infer_location_template_type(canonical_prompt)
 
-    return {
+    payload = {
         "location_id": location_id,
         "prompt": " ".join(parts),
         "template_type": template_type,
         "size": size_map.get(ar, "landscape_16_9"),  # canonical schema key — do not use legacy 'image_size'
         "out_path": location_primary_path(location_id),
     }
+
+    # Carry the LLM-authored top-down floorplan as JSON (NOT through the text
+    # manifest DSL, which drops the coords). The location-grid handler uses it
+    # to derive per-cardinal panel text and render a rough directional grid PNG
+    # for conditioning. Additive + fail-safe: absent floorplan → key omitted and
+    # the legacy generic preset-template path applies.
+    floorplan = getattr(loc, "floorplan", None)
+    if floorplan is not None:
+        try:
+            payload["floorplan"] = (
+                floorplan.model_dump()
+                if hasattr(floorplan, "model_dump")
+                else dict(floorplan)
+            )
+        except Exception:  # noqa: BLE001 — carry is additive; never break assembly
+            pass
+
+    return payload
 def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str, state_tag: str = "") -> dict:
     """Build a prop reference image prompt."""
     prop = graph.props.get(prop_id)

@@ -186,10 +186,26 @@ def _build_user_prompt(expected_summary: str, ref_labels: list[str]) -> str:
     lines = [
         "Image 1 is the generated frame to evaluate.",
     ]
+    has_cont = any(str(lbl).lower().startswith("continuity") for lbl in ref_labels)
     if ref_labels:
-        lines.append("Canonical references (ground truth), in attached order:")
+        lines.append("Attached images, in order:")
         for idx, label in enumerate(ref_labels, start=2):
-            lines.append(f"  Image {idx}: {label}")
+            tag = "CONTINUITY" if str(label).lower().startswith("continuity") else "GROUND TRUTH"
+            lines.append(f"  Image {idx}: [{tag}] {label}")
+        lines.append("")
+        lines.append(
+            "GROUND-TRUTH references are the canonical cast/location/prop identity + "
+            "setting; judge wrong_cast / wrong_location / wrong_outfit against THESE."
+        )
+        if has_cont:
+            lines.append(
+                "CONTINUITY images are the immediately preceding composed frames (with "
+                "their authored context in the scene detail below). Use them to keep "
+                "wardrobe state, time-of-day, lighting, and camera/staging flow "
+                "consistent — but they are NOT the identity/location ground truth: do "
+                "NOT flag, or correct toward them, a deliberate new camera angle or a "
+                "legitimate move to the next setting."
+            )
     lines.append("")
     lines.append("Expected for this frame:")
     lines.append(expected_summary.strip() or "(no extra scene detail provided)")

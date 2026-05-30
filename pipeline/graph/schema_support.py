@@ -224,18 +224,86 @@ class FrameSensitivityHints(BaseModel):
 # old graphs and un-modelled scenes still load and render.
 
 
+# Keyword → opening TYPE inference for bare-string openings (legacy room_intent.json
+# authors openings as plain prose strings, e.g. "a paper window"). Ordered: the first
+# keyword whose token appears in the lowercased string wins; otherwise "passage".
+_OPENING_TYPE_KEYWORDS: tuple[tuple[str, str], ...] = (
+    ("window", "window"),
+    ("door", "door"),
+    ("arch", "arch"),
+)
+
+
+def _infer_opening_type(desc: str) -> str:
+    """Infer a FloorplanOpening.type from a bare opening-description string.
+
+    Mirrors the engine's vocabulary (door|window|arch|passage). Matches on
+    keyword substrings; falls back to "passage" (the generic gap) when nothing
+    matches. Case-insensitive; never raises."""
+    text = str(desc or "").lower()
+    for keyword, otype in _OPENING_TYPE_KEYWORDS:
+        if keyword in text:
+            return otype
+    return "passage"
+
+
+class FloorplanOpening(BaseModel):
+    """A typed wall opening with a position along the wall (Phase 1 geometry).
+
+    The directional engine reads ``type``/``offset``/``desc`` per opening so each
+    door/window/arch/passage carries a shape and a spot along the wall instead of
+    stacking at wall-center. ``offset`` runs -1..1 along the wall (0 = center).
+    Windows are implicitly lifted off the floor (see directional_bridge)."""
+
+    type: str = "passage"                                # door | window | arch | passage
+    desc: str = ""                                       # prose describing the opening
+    offset: float = 0.0                                  # -1..1 position along the wall (0 = center)
+
+
 class FloorplanWall(BaseModel):
     side: str = ""                                       # north | south | east | west
     desc: str = ""                                       # what is on this wall
-    openings: list[str] = Field(default_factory=list)    # windows / doors / passages
+    openings: list[FloorplanOpening] = Field(default_factory=list)  # typed windows / doors / passages
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_openings(cls, data: Any) -> Any:
+        """Coerce each opening into a FloorplanOpening (backward-compatible).
+
+        Existing room_intent.json authors ``openings`` as plain STRINGS; new
+        authors may pass dicts/FloorplanOpening. A bare string becomes
+        ``FloorplanOpening(type=<inferred-from-keywords>, desc=<string>,
+        offset=0.0)`` so old graphs keep loading. Additive + fail-safe: a
+        non-mapping ``data`` or a malformed entry is passed through untouched so
+        pydantic raises its normal validation error rather than this validator."""
+        if not isinstance(data, dict):
+            return data
+        raw = data.get("openings")
+        if not isinstance(raw, (list, tuple)):
+            return data
+        coerced: list[Any] = []
+        for op in raw:
+            if isinstance(op, str):
+                coerced.append(
+                    {"type": _infer_opening_type(op), "desc": op, "offset": 0.0}
+                )
+            else:
+                coerced.append(op)
+        out = dict(data)
+        out["openings"] = coerced
+        return out
 
 
 class FloorplanObject(BaseModel):
     object_id: str = ""
+    name: str = ""                                       # short nameable label, e.g. "desk", "go board"
     desc: str = ""
     x: float = 0.0                                       # top-down room coords, normalized -1..1
     z: float = 0.0
     landmark: bool = False
+    rationale: str = ""                                  # why this object exists, e.g. "desk: supports the authored computer"
+    shape: str = "box"                                   # rough form: box|low_box|cylinder|pillar|sphere|cone
+    size: str = "medium"                                 # small | medium | large (rough footprint)
 
 
 class Floorplan(BaseModel):
@@ -253,6 +321,21 @@ class EntityPlacement(BaseModel):
     z: float = 0.0
     facing: str = ""                                     # target entity id, or cardinal/relative
     looking_at: str = ""                                 # target entity id
+    shape: str = ""                                      # prop rough form: box|low_box|cylinder|pillar|sphere|cone ("" -> cast capsule)
+    size: str = ""                                       # small | medium | large (rough footprint)
+    # Authored body posture (Posture vocab). Drives the engine's render BUCKET:
+    #   FULL height   — standing|walking|running|leaning|hunched|striking
+    #   HALF height   — sitting|crouching|kneeling
+    #   HORIZONTAL    — lying|falling
+    # Default "standing" -> the legacy full-height standing capsule.
+    posture: str = "standing"
+    # Authored support surface for the body's base:
+    #   "floor"        — y=0, default (legacy behavior)
+    #   <structure id> — snap the base to that structure's TOP (its height)
+    #   a wall         — "north"/"south"/"east"/"west" or "<side>_wall" for a
+    #                    wall-cling (base on the wall plane, body flat to wall)
+    # The engine resolves base_y from this; default "floor" -> base_y=0.
+    surface: str = "floor"
 
 
 class CameraIntent(BaseModel):
@@ -262,6 +345,8 @@ class CameraIntent(BaseModel):
     facing: str = ""                                     # cardinal hint (global) — engine confirms
     on: str = ""                                         # focal subject (focus mode)
     ots: str = ""                                        # over-the-shoulder subject (focus mode)
+    angle: str = ""                                      # focus framing: front|back|left|right (camera orbits `on`)
+    dist: float = 0.0                                    # focus camera distance from subject (0 -> engine default)
 
 
 class FrameSceneIntent(BaseModel):

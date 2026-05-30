@@ -78,7 +78,7 @@ def _img_flowable(path: Path, max_w: float = AVAIL_W, cap: str = "", ss=None):
 
 
 def _api_contacts(trace_path: Path, ss) -> list:
-    flow = [Paragraph("1 · API Contacts (inputs + responses)", ss["h1b"])]
+    flow = [Paragraph("API Contacts (inputs + responses)", ss["h1b"])]
     if not trace_path or not trace_path.exists():
         flow.append(Paragraph("No prompt-trace JSONL provided.", ss["small"]))
         return flow
@@ -106,7 +106,7 @@ def _api_contacts(trace_path: Path, ss) -> list:
 
 def _direction_formulas(ss) -> list:
     """Live deterministic engine solves — the 'direction formulas generated'."""
-    flow = [Paragraph("3 · Direction Formulas (deterministic engine solves)", ss["h1b"])]
+    flow = [Paragraph("Direction Formulas (deterministic engine solves)", ss["h1b"])]
     try:
         from pipeline.directional import DirectionalProvider, to_frame_cast_fields
     except Exception as exc:  # noqa: BLE001
@@ -146,7 +146,7 @@ def _direction_formulas(ss) -> list:
 
 
 def _renders(groups: list[tuple[str, list[Path]]], ss) -> list:
-    flow = [Paragraph("4 · Renders (PNG, width-constrained)", ss["h1b"])]
+    flow = [Paragraph("Renders (PNG, width-constrained)", ss["h1b"])]
     for title, paths in groups:
         paths = [p for p in paths if p.exists()]
         if not paths:
@@ -158,9 +158,104 @@ def _renders(groups: list[tuple[str, list[Path]]], ss) -> list:
     return flow
 
 
+# ── ADDITIVE (2026-05-29): directional-engine blocking renders, per frame ──
+# The directional engine writes a top-down + camera-POV blocking PNG per frame
+# to ``frames/blocking/{frame_id}_topdown.png`` and ``..._cam.png`` (see
+# pipeline/graph/reference_collector.py::_resolve_blocking_renders). This section
+# embeds BOTH PNGs side-considerate (one per row, capped height) for each frame
+# with a caption of "frame id · camera_facing", so the per-project debrief PDF
+# shows the spatial-conditioning images alongside the existing sections.
+# Additive + fail-safe: a frame missing either render simply embeds what exists;
+# an entirely empty list yields no section (see build_report gating).
+def _blocking_renders(blocks: list, ss) -> list:
+    """Embed the directional-engine blocking PNGs (topdown + cam) per frame.
+
+    ``blocks`` is a list of ``(frame_id, topdown_path, cam_path, camera_facing)``
+    or ``(frame_id, topdown_path, cam_path)`` tuples. Either path may be ``None``
+    or non-existent — only existing renders are embedded. Caption = frame id (+
+    camera_facing when known).
+    """
+    flow = [Paragraph("Directional Blocking Renders (engine top-down + camera-POV)", ss["h1b"])]
+    flow.append(Paragraph(
+        "Per-frame spatial-conditioning images from the directional engine: the "
+        "top-down schematic and the 3D camera-POV capture used for Phase-5 frame gen.",
+        ss["cap"]))
+    any_emitted = False
+    for blk in blocks or ():
+        if not blk:
+            continue
+        frame_id = str(blk[0]) if len(blk) > 0 else ""
+        topdown = blk[1] if len(blk) > 1 else None
+        cam = blk[2] if len(blk) > 2 else None
+        facing = str(blk[3]) if len(blk) > 3 and blk[3] else ""
+        td_ok = bool(topdown) and Path(topdown).exists()
+        cam_ok = bool(cam) and Path(cam).exists()
+        if not (td_ok or cam_ok):
+            continue
+        any_emitted = True
+        cap = f"frame {frame_id}" + (f" · camera_facing = {facing}" if facing else "")
+        flow.append(Paragraph(cap, ss["h2b"]))
+        if td_ok:
+            flow.extend(_img_flowable(Path(topdown), cap=f"{frame_id} · top-down", ss=ss))
+            flow.append(Spacer(1, 3))
+        if cam_ok:
+            flow.extend(_img_flowable(Path(cam), cap=f"{frame_id} · camera-POV", ss=ss))
+        flow.append(Spacer(1, 8))
+    if not any_emitted:
+        flow.append(Paragraph("No directional blocking renders present for this project.", ss["small"]))
+    return flow
+
+
+def _discover_blocking_renders(project_dir: Path) -> list:
+    """Auto-discover ``frames/blocking/{fid}_topdown.png`` + ``_cam.png`` pairs.
+
+    Returns ``(frame_id, topdown_path|None, cam_path|None, camera_facing)`` tuples,
+    one per frame id that has at least one blocking render on disk. ``camera_facing``
+    is a best-effort lookup from the frame-intent sidecar's camera field (engine
+    resolves the canonical value at run time; this is a caption hint only). Fully
+    fail-safe: any error yields ``[]``.
+    """
+    try:
+        blocking_dir = Path(project_dir) / "frames" / "blocking"
+        if not blocking_dir.exists():
+            return []
+        # Best-effort camera_facing hints from the frame-intent sidecar.
+        facings: dict[str, str] = {}
+        try:
+            from pipeline.manifest_language import load_frame_intent_sidecar
+            sidecar = load_frame_intent_sidecar(Path(project_dir)) or {}
+            for fid, payload in sidecar.items():
+                cam = (payload or {}).get("camera") if isinstance(payload, dict) else None
+                facing = ""
+                if isinstance(cam, dict):
+                    facing = str(cam.get("facing") or cam.get("camera_facing") or "")
+                if facing:
+                    facings[str(fid)] = facing
+        except Exception:  # noqa: BLE001 - caption hint only; never block discovery
+            facings = {}
+        frame_ids: set[str] = set()
+        for p in blocking_dir.glob("*_topdown.png"):
+            frame_ids.add(p.name[: -len("_topdown.png")])
+        for p in blocking_dir.glob("*_cam.png"):
+            frame_ids.add(p.name[: -len("_cam.png")])
+        blocks: list = []
+        for fid in sorted(frame_ids):
+            td = blocking_dir / f"{fid}_topdown.png"
+            cam = blocking_dir / f"{fid}_cam.png"
+            blocks.append((
+                fid,
+                td if td.exists() else None,
+                cam if cam.exists() else None,
+                facings.get(fid, ""),
+            ))
+        return blocks
+    except Exception:  # noqa: BLE001 - discovery must never break the report
+        return []
+
+
 def _contact_ledger(continuity_path: Path | None, ss) -> list:
     """The mechanical all-contact ledger: every continuity contact point + its source signal."""
-    flow = [Paragraph("2 · Contact-Point Ledger (engine | llm | fallback)", ss["h1b"])]
+    flow = [Paragraph("Contact-Point Ledger (engine | llm | fallback)", ss["h1b"])]
     if not continuity_path or not Path(continuity_path).exists():
         flow.append(Paragraph("No continuity contact report captured for this run.", ss["small"]))
         return flow
@@ -199,10 +294,59 @@ def _contact_ledger(continuity_path: Path | None, ss) -> list:
     return flow
 
 
-def build_report(out: Path, *, trace: Path | None = None, continuity: Path | None = None,
+def _test_results(tests, ss) -> list:
+    """Per-test pass/fail/duration table — the report of ALL tests in the session."""
+    flow = [Paragraph("Test Results (all tests)", ss["h1b"])]
+    if not tests:
+        flow.append(Paragraph("No test results captured for this session.", ss["small"]))
+        return flow
+    passed = sum(1 for t in tests if t.get("outcome") == "passed")
+    failed = sum(1 for t in tests if t.get("outcome") == "failed")
+    skipped = sum(1 for t in tests if t.get("outcome") == "skipped")
+    total_dur = sum(float(t.get("duration", 0) or 0) for t in tests)
+    flow.append(Paragraph(
+        f"{len(tests)} tests — <b>{passed} passed</b>, {failed} failed, {skipped} skipped · {total_dur:.2f}s",
+        ss["cap"]))
+    data = [["test", "outcome", "dur(s)"]]
+    style_rows = []
+    for i, t in enumerate(tests):
+        outcome = str(t.get("outcome", ""))
+        data.append([str(t.get("nodeid", ""))[-78:], outcome, f"{float(t.get('duration', 0) or 0):.3f}"])
+        col = (colors.HexColor("#c0392b") if outcome == "failed"
+               else colors.HexColor("#7f8c8d") if outcome == "skipped"
+               else colors.HexColor("#1e8449"))
+        style_rows.append(("TEXTCOLOR", (1, i + 1), (1, i + 1), col))
+    tbl = Table(data, colWidths=[5.3 * inch, 0.9 * inch, 0.7 * inch])
+    tbl.setStyle(TableStyle([
+        ("FONTSIZE", (0, 0), (-1, -1), 7),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1b2230")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#9fb4d8")),
+    ] + style_rows))
+    flow.append(tbl)
+    fails = [t for t in tests if t.get("outcome") in ("failed", "error") and t.get("detail")]
+    if fails:
+        flow.append(Spacer(1, 8))
+        flow.append(Paragraph("Failure details", ss["h2b"]))
+        for t in fails:
+            flow.append(Paragraph(str(t.get("nodeid", ""))[-80:], ss["small"]))
+            flow.append(Preformatted(str(t.get("detail", ""))[:1800], ss["mono"]))
+    return flow
+
+
+def build_report(out: Path, *, tests=None, trace: Path | None = None, continuity: Path | None = None,
                  cardinals: Path | None = None, compositions=(), frames=(), schematic: Path | None = None,
-                 project_dir: Path | None = None) -> Path:
-    """Build the mechanical debrief PDF. Returns the output path. Defaults output to Downloads."""
+                 project_dir: Path | None = None, include_formulas: bool = False,
+                 blocking_renders=None) -> Path:
+    """Build the mechanical debrief PDF. Returns the output path. Defaults output to Downloads.
+
+    ADDITIVE (2026-05-29): ``blocking_renders`` is an optional list of
+    ``(frame_id, topdown_path, cam_path[, camera_facing])`` tuples — the
+    directional-engine blocking PNGs (``frames/blocking/{fid}_topdown.png`` +
+    ``_cam.png``) embedded per frame. When ``project_dir`` is given and
+    ``blocking_renders`` is left unset, they are auto-discovered from
+    ``frames/blocking``. Fail-safe: missing renders -> the section is omitted.
+    """
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     # Auto-discover renders from a project dir when given.
@@ -212,31 +356,68 @@ def build_report(out: Path, *, trace: Path | None = None, continuity: Path | Non
             cardinals = project_dir / "locations" / "variants"
         if not frames and (project_dir / "frames" / "composed").exists():
             frames = sorted((project_dir / "frames" / "composed").glob("*.png"))
+        # Auto-discover the per-frame directional blocking renders (top-down +
+        # camera-POV PNGs) unless the caller passed them explicitly.
+        if blocking_renders is None:
+            blocking_renders = _discover_blocking_renders(project_dir)
 
     ss = _styles()
-    story: list = [
-        Paragraph("Mechanical Directional / Continuity Debrief", ss["h1b"]),
-        Paragraph(f"generated {time.strftime('%Y-%m-%d %H:%M:%SZ', time.gmtime())} · Letter · width-constrained · forensic (no interpretation)", ss["cap"]),
-        Spacer(1, 8),
-    ]
-    story += _api_contacts(trace, ss)
-    story.append(PageBreak())
-    story += _contact_ledger(continuity, ss)
-    story.append(PageBreak())
-    story += _direction_formulas(ss)
-    story.append(PageBreak())
+
+    def _has_rows(p) -> bool:
+        try:
+            return bool(p) and Path(p).exists() and any(
+                line.strip() for line in Path(p).read_text(encoding="utf-8").splitlines())
+        except Exception:  # noqa: BLE001
+            return False
+
     card_imgs: list[Path] = []
     if cardinals and Path(cardinals).exists():
         for d in ("north", "east", "west", "south"):
             card_imgs += sorted(Path(cardinals).glob(f"*_{d}.png"))
-    groups = [
-        ("4a · Cardinal location crops — the camera-view swap (N → E → W → S)", card_imgs),
-        ("4b · 2D compositions (engine screen-space layout)", [Path(p) for p in compositions]),
-        ("4c · Composed frames", [Path(p) for p in frames]),
+    render_groups = [
+        g for g in [
+            ("Cardinal location crops — camera-view swap (N → E → W → S)", card_imgs),
+            ("2D compositions (engine screen-space layout)", [Path(p) for p in compositions]),
+            ("Composed frames", [Path(p) for p in frames]),
+            ("Top-down scene schematic", [Path(schematic)] if schematic else []),
+        ] if any(Path(p).exists() for p in g[1])
     ]
-    if schematic:
-        groups.append(("4d · Top-down scene schematic", [Path(schematic)]))
-    story += _renders(groups, ss)
+
+    # Only emit sections that actually have data — no empty pages.
+    sections: list[list] = []
+    if tests is not None:
+        sections.append(_test_results(tests, ss))
+    if _has_rows(trace):
+        sections.append(_api_contacts(trace, ss))
+    if _has_rows(continuity):
+        sections.append(_contact_ledger(continuity, ss))
+    if include_formulas:
+        sections.append(_direction_formulas(ss))
+    # ADDITIVE: per-frame directional blocking renders, gated on at least one
+    # existing PNG so a project without renders never emits an empty section.
+    _block_list = [
+        b for b in (blocking_renders or ())
+        if b and (
+            (len(b) > 1 and b[1] and Path(b[1]).exists())
+            or (len(b) > 2 and b[2] and Path(b[2]).exists())
+        )
+    ]
+    if _block_list:
+        sections.append(_blocking_renders(_block_list, ss))
+    if render_groups:
+        sections.append(_renders(render_groups, ss))
+
+    story: list = [
+        Paragraph("Mechanical Test / Directional / Continuity Debrief", ss["h1b"]),
+        Paragraph(f"generated {time.strftime('%Y-%m-%d %H:%M:%SZ', time.gmtime())} · Letter · width-constrained · sections-with-data only", ss["cap"]),
+        Spacer(1, 8),
+    ]
+    if not sections:
+        story.append(Paragraph("No data captured for this run.", ss["small"]))
+    for i, sec in enumerate(sections):
+        if i:
+            story.append(PageBreak())
+        story += sec
 
     doc = SimpleDocTemplate(str(out), pagesize=PAGE, leftMargin=MARGIN, rightMargin=MARGIN,
                             topMargin=MARGIN, bottomMargin=MARGIN, title="Mechanical Directional Debrief")
