@@ -63,15 +63,20 @@ function renderSVG(payload, opts = {}) {
     out.push(`<text x="${sx(s.pos.x)}" y="${sy(s.pos.z) + 3}" fill="#9fb4d8" font-size="9" text-anchor="middle">${escapeXml(s.id)}</text>`);
   }
 
-  // Entities with facing ticks.
+  // Entities with facing ticks. Honor the registry color (e.color hex) and the
+  // named label (e.label) when stamped; fall back to the kind default color and
+  // the bare id so legacy un-stamped solves render exactly as before.
   for (const e of solve.entities) {
     const p = e.world_pos;
     if (!p) continue;
-    const color = e.kind === 'prop' ? '#5fbf8f' : '#e0654f';
+    const color = (typeof e.color === 'string' && e.color)
+      ? e.color
+      : (e.kind === 'prop' ? '#5fbf8f' : '#e0654f');
+    const label = (e.label != null && String(e.label)) ? String(e.label) : e.id;
     const cx = sx(p.x);
     const cy = sy(p.z);
     out.push(`<circle cx="${cx}" cy="${cy}" r="9" fill="${color}" stroke="#fff" stroke-width="1.5"/>`);
-    out.push(`<text x="${cx}" y="${cy - 13}" fill="#fff" font-size="9" text-anchor="middle">${escapeXml(e.id)}</text>`);
+    out.push(`<text x="${cx}" y="${cy - 13}" fill="#fff" font-size="9" text-anchor="middle">${escapeXml(label)}</text>`);
     out.push(`<text x="${cx}" y="${cy + 20}" fill="#aab" font-size="8" text-anchor="middle">${escapeXml(e.screen_position)}</text>`);
   }
 
@@ -133,7 +138,14 @@ async function renderCapture(payload, outPath, opts = {}) {
   const h = opts.height || 512;
 
   const html = buildCaptureHtml(threeUrl, env, solve, w, h);
-  const tmpHtml = path.join(os.tmpdir(), `directional_capture_${process.pid}_${Date.now()}.html`);
+  const tmpHtml = path.join(
+    os.tmpdir(),
+    `directional_capture_${process.pid}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}.html`,
+  );
+  // The configured temp dir (os.tmpdir() / $TMPDIR) may not exist — e.g. a
+  // leaked test env var pointing at a cleaned directory. Ensure it exists so
+  // writing the scratch HTML never fails with ENOENT.
+  fs.mkdirSync(path.dirname(tmpHtml), { recursive: true });
   fs.writeFileSync(tmpHtml, html, 'utf8');
 
   const browser = await puppeteer.launch({
@@ -209,26 +221,79 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
     }
     (env.walls||[]).forEach(function(wl){ wall(String(wl.side||'').toLowerCase(), wl.desc); });
 
-    // Structures.
+    // Structures — each rendered as its logical shape (box/low_box/cylinder/
+    // pillar/sphere/cone), colored from the identity registry when stamped.
     (env.structures||[]).forEach(function(s){
       if(!s.pos) return;
       var sw=((s.size&&s.size.w)||1.4), sd=((s.size&&s.size.d)||1.0), sh=(s.height||0.5);
-      var mesh=new THREE.Mesh(new THREE.BoxGeometry(sw, sh, sd),
-        new THREE.MeshStandardMaterial({color:0x3a4d6e}));
-      mesh.position.set(s.pos.x, sh/2, s.pos.z); scene.add(mesh);
+      var mesh=new THREE.Mesh(shapeGeom(THREE, s.shape, sw, sh, sd),
+        new THREE.MeshStandardMaterial({color: hexToInt(s.color, 0x3a4d6e)}));
+      mesh.position.set(s.pos.x, shapeYOffset(s.shape, sh, sw, sd), s.pos.z); scene.add(mesh);
     });
 
-    // Entities as capsule-ish markers (cylinder + facing cone).
+    // Hex string ("#3b82f6") -> 0xRRGGBB int. Fail-safe: bad/absent -> default.
+    function hexToInt(hex, fallback){
+      if(typeof hex!=='string') return fallback;
+      var m=/^#?([0-9a-fA-F]{6})$/.exec(hex.trim());
+      return m ? parseInt(m[1],16) : fallback;
+    }
+    // Logical object-shape -> three.js geometry (the v7 STRUCT_SHAPES vocab:
+    // box | low_box | cylinder | pillar | sphere | cone). Lets a prop/structure
+    // read as its real form — a Go board is a low flat box, not a person.
+    function shapeGeom(THREE, shape, w, h, d){
+      switch(String(shape||'box').toLowerCase()){
+        case 'cylinder':
+        case 'pillar':  return new THREE.CylinderGeometry(Math.min(w,d)/2, Math.min(w,d)/2, h, 16);
+        case 'sphere':  return new THREE.SphereGeometry(Math.min(w,d)/2, 16, 12);
+        case 'cone':    return new THREE.ConeGeometry(Math.min(w,d)/2, h, 16);
+        case 'low_box': return new THREE.BoxGeometry(w, Math.max(0.1, h*0.28), d);
+        default:        return new THREE.BoxGeometry(w, h, d);
+      }
+    }
+    function shapeYOffset(shape, h, w, d){
+      var s=String(shape||'box').toLowerCase();
+      if(s==='sphere') return Math.min(w,d)/2;
+      if(s==='low_box') return Math.max(0.1, h*0.28)/2;
+      return h/2;
+    }
+    // Billboard name label: a canvas-textured sprite that always faces camera.
+    function makeLabelSprite(text){
+      var c=document.createElement('canvas'); c.width=256; c.height=64;
+      var ctx=c.getContext('2d');
+      ctx.font='bold 36px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.lineWidth=6; ctx.strokeStyle='#0e1116'; ctx.strokeText(String(text),128,32);
+      ctx.fillStyle='#ffffff'; ctx.fillText(String(text),128,32);
+      var tex=new THREE.CanvasTexture(c);
+      var mat=new THREE.SpriteMaterial({map:tex, transparent:true, depthTest:false});
+      var spr=new THREE.Sprite(mat); spr.scale.set(1.6,0.4,1); return spr;
+    }
+    // Entities as capsule-ish markers (cylinder + facing cone). Honor the
+    // registry color (e.color hex) when stamped, else the kind default, and add
+    // a billboard name label (e.label, fallback e.id) above each capsule.
     (solve.entities||[]).forEach(function(e){
       if(!e.world_pos || e.off_screen===undefined) {}
       var p=e.world_pos||{x:0,z:0};
-      var color = e.kind==='prop'?0x5fbf8f:0xe0654f;
-      var body=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,1.6,16),
-        new THREE.MeshStandardMaterial({color:color}));
-      body.position.set(p.x, 0.8, p.z); scene.add(body);
-      var head=new THREE.Mesh(new THREE.SphereGeometry(0.28,16,16),
-        new THREE.MeshStandardMaterial({color:color}));
-      head.position.set(p.x, 1.75, p.z); scene.add(head);
+      var color = hexToInt(e.color, e.kind==='prop'?0x5fbf8f:0xe0654f);
+      var labelText=(e.label!=null && String(e.label)) ? String(e.label) : e.id;
+      if(e.kind==='prop'){
+        // Props render as their logical solid (a Go board is a low flat box),
+        // sized by e.size {w,h,d}, NOT a person capsule. Default shape low_box.
+        var pw=(e.size&&e.size.w)||0.9, ph=(e.size&&(e.size.h||e.size.height))||0.5, pd=(e.size&&e.size.d)||0.9;
+        var sh=e.shape||'low_box';
+        var m=new THREE.Mesh(shapeGeom(THREE, sh, pw, ph, pd),
+          new THREE.MeshStandardMaterial({color:color}));
+        m.position.set(p.x, shapeYOffset(sh, ph, pw, pd), p.z); scene.add(m);
+        if(labelText){ var sp=makeLabelSprite(labelText); sp.position.set(p.x, ph+0.5, p.z); scene.add(sp); }
+      } else {
+        // Cast = person capsule (cylinder body + sphere head).
+        var body=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,1.6,16),
+          new THREE.MeshStandardMaterial({color:color}));
+        body.position.set(p.x, 0.8, p.z); scene.add(body);
+        var head=new THREE.Mesh(new THREE.SphereGeometry(0.28,16,16),
+          new THREE.MeshStandardMaterial({color:color}));
+        head.position.set(p.x, 1.75, p.z); scene.add(head);
+        if(labelText){ var spr=makeLabelSprite(labelText); spr.position.set(p.x, 2.35, p.z); scene.add(spr); }
+      }
     });
 
     // Camera from the engine-solved POV.

@@ -49,6 +49,23 @@ You receive:
 - `directing_intent` (what the frame's narrative job is —
   established by Phase 1 outline's beat_turn / dramatic_purpose)
 
+## Grid-derived blocking (THE SHIFT)
+
+Cast and object blocking are now authored on a **top-down room grid**
+(Tier 0 scene construction: +x=east, +z=north, (0,0)=center). A
+deterministic directional engine solves the camera facing and each
+subject's screen geometry from that grid `scene_intent`.
+
+- When this frame carries a grid `scene_intent`, the engine values WIN:
+  your `cast_bundles[].fields.screen_position`, `facing_direction`, and
+  `eye_direction` are **reconciled with / deferred to** the engine's
+  solve. Author them as faithful reflections of the grid blocking, not as
+  free-invented screen-space — they must not contradict the grid.
+- The same applies to `composition.blocking` and `cam_direction`: defer to
+  the grid-solved camera facing; do not author a conflicting angle.
+- When NO grid `scene_intent` is present, the legacy screen-space path
+  applies and you author these fields directly as before.
+
 ## Output
 
 Structured JSON. Every field below is required; the schema

@@ -197,6 +197,13 @@ class LocationGridInput(HandlerInput):
     template_type: str = "exterior"  # Preset template key (see location_grid.py)
     media_style: str = ""  # Optional style line injected into prompt
     output_dir: Path  # Handler writes to {output_dir}/locations/
+    # Optional LLM-authored top-down room model (Floorplan.model_dump()), carried
+    # as JSON — NOT routed through the text manifest DSL. When present the handler
+    # derives per-cardinal panel descriptions from the matching wall and renders a
+    # rough directional grid PNG (via the directional engine) to condition the
+    # nano-banana generation so each panel shows the intended cardinal geometry.
+    # Absent/empty → legacy generic preset-template path is used unchanged.
+    floorplan: Optional[dict[str, Any]] = None
 
 
 class LocationGridOutput(HandlerOutput):

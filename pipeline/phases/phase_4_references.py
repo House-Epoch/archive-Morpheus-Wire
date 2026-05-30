@@ -54,6 +54,86 @@ class Phase4ReferencesContext:
     reference_block_exit_code: int = 42
 
 
+def _build_directional_location_variants(project_dir: Path) -> dict[str, list[str]]:
+    """STEP 4(a) — render the 2x2 directional grid + cardinal variants per location.
+
+    The live Phase-4 path generates a single ``locations/primary/{id}.png`` via the
+    ``graph_generate_assets`` skill, which BYPASSES the directional grid handler, so
+    no cardinal variants ever exist for the per-frame location pointer to resolve.
+
+    This step closes that gap deterministically: for every ``LocationNode`` that
+    carries an authored ``floorplan``, it builds the rough floorplan grid from the
+    engine (``render_rough_floorplan_grid``) and cuts it into the four tagged
+    cardinal variants (``extract_directional_location_variants``) written to
+    ``locations/variants/{loc}_{north|east|west|south}.png`` — exactly the path
+    :meth:`ReferenceImageCollector._resolve_location` resolves against.
+
+    Additive + fail-safe by contract: a location with no floorplan is skipped (the
+    legacy single primary stays); a missing graph, missing engine, or any render
+    error leaves the location's legacy primary untouched and never breaks the run.
+
+    Returns ``{location_id: [variant_filenames...]}`` for the locations that
+    produced cardinal variants (empty when none did).
+    """
+    produced: dict[str, list[str]] = {}
+    try:
+        from pipeline.graph.store import GraphStore
+
+        store = GraphStore(str(project_dir))
+        if not store.exists():
+            return produced
+        graph = store.load()
+    except Exception:  # noqa: BLE001 - no graph -> legacy single-primary path
+        return produced
+
+    try:
+        from pipeline.handlers.location_grid import (
+            extract_directional_location_variants,
+            render_rough_floorplan_grid,
+        )
+    except Exception:  # noqa: BLE001
+        return produced
+
+    locations = getattr(graph, "locations", {}) or {}
+    sublocations = getattr(graph, "sublocations", {}) or {}
+    for loc_id, loc in {**locations, **sublocations}.items():
+        floorplan = getattr(loc, "floorplan", None)
+        if floorplan is None:
+            continue
+        try:
+            floorplan_json = (
+                floorplan.model_dump() if hasattr(floorplan, "model_dump") else dict(floorplan)
+            )
+        except Exception:  # noqa: BLE001
+            continue
+        # render_rough_floorplan_grid writes the grid to ``{output_dir}/locations``
+        # and the tagger writes variants to ``grid_path.parent.parent/variants``.
+        # Pass output_dir=project_dir/"locations" so the grid lands at
+        # ``locations/locations/rough_..._grid.png`` and the tagged cardinal
+        # variants land at ``locations/variants/{loc}_{dir}.png`` — the exact
+        # directory ReferenceImageCollector._resolve_location resolves against.
+        try:
+            grid_path = render_rough_floorplan_grid(
+                floorplan_json, str(loc_id), project_dir / "locations"
+            )
+        except Exception:  # noqa: BLE001 - render is best-effort
+            grid_path = None
+        if grid_path is None or not grid_path.exists():
+            continue
+        try:
+            variants = extract_directional_location_variants(grid_path, str(loc_id))
+        except Exception:  # noqa: BLE001 - cut is best-effort
+            continue
+        names = [
+            Path(info.get("path", "")).name
+            for info in variants.values()
+            if isinstance(info, dict) and info.get("path")
+        ]
+        if names:
+            produced[str(loc_id)] = names
+    return produced
+
+
 def _reference_ready_counts(manifest: dict[str, Any]) -> tuple[int, int, dict[str, int]]:
     cast_items = manifest.get("cast") or []
     loc_items = manifest.get("locations") or []
@@ -139,6 +219,22 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
                 context.log_ok(f"Tagged {tag_count} reference image(s)")
         except Exception as exc:
             context.log_warn(f"Image tagger batch failed: {exc}")
+
+    if not dry_run:
+        # STEP 4(a): floorplan-bearing locations render the 2x2 directional grid
+        # + cardinal variants so the per-frame location pointer can resolve
+        # locations/variants/{loc}_{facing}.png. Additive + fail-safe: locations
+        # without a floorplan keep only their legacy single primary.
+        try:
+            produced = _build_directional_location_variants(context.project_dir)
+            if produced:
+                total_variants = sum(len(v) for v in produced.values())
+                context.log_ok(
+                    f"Directional cardinal variants built for {len(produced)} "
+                    f"location(s) ({total_variants} variant image(s))"
+                )
+        except Exception as exc:  # noqa: BLE001 - never break Phase 4 on the grid step
+            context.log_warn(f"Directional location variant step skipped: {exc}")
 
     context.log("--- Phase 4b: Project prompt audit logs from graph ---")
     if not dry_run:

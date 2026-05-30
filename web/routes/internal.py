@@ -135,6 +135,11 @@ class GenerateLocationGridRequest(BaseModel):
     run_id: Optional[str] = None
     phase: str = ""
     sensitive_context: bool = False
+    # Optional LLM-authored top-down room model (Floorplan JSON). Carried as JSON,
+    # NOT through the text manifest DSL. When present the handler derives
+    # per-cardinal panels and renders a rough directional grid PNG to condition
+    # the nano-banana generation. Absent → legacy generic preset-template path.
+    floorplan: Optional[dict] = None
 
 
 class BatchGenerateImageRequest(BaseModel):

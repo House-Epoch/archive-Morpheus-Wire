@@ -35,6 +35,19 @@ PROJECTS_DIR = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT", default_projects_roo
 PROMPTS_DIR = APP_DIR / "agent_prompts"
 PROJECT_DIR: Path | None = None
 MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
+# Room-intent sidecar: per-location floorplan JSON carried OUTSIDE the text
+# manifest DSL (the marker serializer drops structured coords). Keyed by
+# location_id; consumed in phase3 graph build to populate LocationNode.floorplan.
+ROOM_INTENT_SIDECAR_REL = Path("creative_output") / "room_intent.json"
+# Frame-intent sidecar: per-frame cast/camera placement (FrameSceneIntent JSON)
+# carried OUTSIDE the text manifest DSL. Keyed by frame_id; consumed in the
+# phase-3 graph build to populate FrameNode.scene_intent. Mirrors the
+# room_intent.json floorplan sidecar pattern exactly.
+FRAME_INTENT_SIDECAR_REL = Path("creative_output") / "frame_intent.json"
+# Scene-identity sidecar: the per-project entity identity/color registry
+# (node_id -> {name, type, color{name,hex}, rationale}) carried OUTSIDE the
+# text manifest DSL. Consumed in later phases for blocking color keys + stamps.
+SCENE_IDENTITY_SIDECAR_REL = Path("creative_output") / "scene_identity.json"
 
 PHASE_1_MANIFEST_MODEL = resolve_model_alias(
     os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL", "grok-latest"),
@@ -152,6 +165,45 @@ _MANIFEST_SUBLOCATION_SCHEMA = {
     },
 }
 
+# Room-intent: the LLM blocks out the location as a top-down floorplan (walls +
+# openings + objects on a normalized -1..1 grid). The directional engine renders
+# the rough directional grid and solves all screen geometry from this — structured
+# geometry, carried as JSON (not the text manifest DSL).
+_MANIFEST_FLOORPLAN_SCHEMA = {
+    "type": "object",
+    "additionalProperties": True,
+    "properties": {
+        "grid_width": {"type": "number"},
+        "grid_depth": {"type": "number"},
+        "walls": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": True,
+                "properties": {
+                    "side": {"type": "string", "enum": ["north", "south", "east", "west"]},
+                    "desc": {"type": "string"},
+                    "openings": {"type": "array", "items": {"type": "string"}},
+                },
+            },
+        },
+        "objects": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": True,
+                "properties": {
+                    "object_id": {"type": "string"},
+                    "desc": {"type": "string"},
+                    "x": {"type": "number"},
+                    "z": {"type": "number"},
+                    "landmark": {"type": "boolean"},
+                },
+            },
+        },
+    },
+}
+
 MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": True,
@@ -253,6 +305,7 @@ MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
                     "east_facing": {"type": "string"},
                     "west_facing": {"type": "string"},
                     "sub_locations": {"type": "array", "minItems": 1, "items": _MANIFEST_SUBLOCATION_SCHEMA},
+                    "floorplan": _MANIFEST_FLOORPLAN_SCHEMA,
                 },
             },
         },
@@ -418,6 +471,147 @@ def _manifest_cast_age_items(cast: dict[str, Any]) -> list[dict[str, Any]]:
     return normalized
 
 
+def _floorplan_sidecar_payload(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Extract `{location_id: floorplan-dict}` from a skeleton JSON payload.
+
+    The floorplan carries structured top-down coords (walls/openings/objects on a
+    -1..1 grid). The marker serializer drops those, so they are carried out-of-band
+    as a JSON sidecar instead of being forced through the text manifest DSL. Keyed
+    by the verbatim `loc.id` the marker round-trips, so the phase-3 graph builder
+    can match it back to `LocationNode.location_id`. Pure read; never raises.
+    """
+    sidecar: dict[str, dict[str, Any]] = {}
+    for loc in data.get("locations") or []:
+        if not isinstance(loc, dict):
+            continue
+        loc_id = str(loc.get("id") or "").strip()
+        floorplan = loc.get("floorplan")
+        if not loc_id or not isinstance(floorplan, dict) or not floorplan:
+            continue
+        sidecar[loc_id] = floorplan
+    return sidecar
+
+
+def _persist_floorplan_sidecar(
+    data: dict[str, Any],
+    project_dir: Path | None,
+) -> None:
+    """Write the per-location floorplan sidecar to creative_output/room_intent.json.
+
+    Fail-safe and additive: when no floorplan is authored (or there is no project
+    dir) nothing is written and the legacy path is unchanged. Any write error is
+    swallowed so Phase 1 marker emission never breaks on the sidecar.
+    """
+    if project_dir is None:
+        return
+    try:
+        sidecar = _floorplan_sidecar_payload(data)
+        if not sidecar:
+            return
+        path = Path(project_dir) / ROOM_INTENT_SIDECAR_REL
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(sidecar, indent=2, ensure_ascii=False), encoding="utf-8")
+    except Exception:  # noqa: bare-except-ok — observability/sidecar must never break a run
+        return
+
+
+def load_floorplan_sidecar(project_dir: Path) -> dict[str, dict[str, Any]]:
+    """Read the per-location floorplan sidecar. Missing/unreadable -> {} (legacy path)."""
+    try:
+        path = Path(project_dir) / ROOM_INTENT_SIDECAR_REL
+        if not path.exists():
+            return {}
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(loaded, dict):
+            return {}
+        return {str(k): v for k, v in loaded.items() if isinstance(v, dict) and v}
+    except Exception:  # noqa: bare-except-ok — fail-safe read
+        return {}
+
+
+def _persist_frame_intent_sidecar(
+    project_dir: Path | None,
+    frame_intents: dict[str, dict[str, Any]],
+) -> None:
+    """Write the per-frame scene-intent sidecar to creative_output/frame_intent.json.
+
+    Keyed by frame_id; each value is a FrameSceneIntent-shaped dict (placements +
+    camera). Fail-safe and additive: no frame intents (or no project dir) -> nothing
+    written and the legacy LLM screen-space path is unchanged. Any write error is
+    swallowed so emission never breaks a run. Mirrors _persist_floorplan_sidecar.
+    """
+    if project_dir is None:
+        return
+    try:
+        sidecar = {
+            str(fid): payload
+            for fid, payload in (frame_intents or {}).items()
+            if str(fid) and isinstance(payload, dict) and payload
+        }
+        if not sidecar:
+            return
+        path = Path(project_dir) / FRAME_INTENT_SIDECAR_REL
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(sidecar, indent=2, ensure_ascii=False), encoding="utf-8")
+    except Exception:  # noqa: bare-except-ok — observability/sidecar must never break a run
+        return
+
+
+def load_frame_intent_sidecar(project_dir: Path) -> dict[str, dict[str, Any]]:
+    """Read the per-frame scene-intent sidecar. Missing/unreadable -> {} (legacy path)."""
+    try:
+        path = Path(project_dir) / FRAME_INTENT_SIDECAR_REL
+        if not path.exists():
+            return {}
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(loaded, dict):
+            return {}
+        return {str(k): v for k, v in loaded.items() if isinstance(v, dict) and v}
+    except Exception:  # noqa: bare-except-ok — fail-safe read
+        return {}
+
+
+def _persist_scene_identity_sidecar(
+    project_dir: Path | None,
+    registry: dict[str, dict[str, Any]],
+) -> None:
+    """Write the entity identity/color registry to creative_output/scene_identity.json.
+
+    Keyed by node_id; each value is {name, type, color{name,hex}, rationale}. Fail-safe
+    and additive: empty registry (or no project dir) -> nothing written. Any write error
+    is swallowed. Mirrors _persist_floorplan_sidecar.
+    """
+    if project_dir is None:
+        return
+    try:
+        sidecar = {
+            str(node_id): payload
+            for node_id, payload in (registry or {}).items()
+            if str(node_id) and isinstance(payload, dict) and payload
+        }
+        if not sidecar:
+            return
+        path = Path(project_dir) / SCENE_IDENTITY_SIDECAR_REL
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(sidecar, indent=2, ensure_ascii=False), encoding="utf-8")
+    except Exception:  # noqa: bare-except-ok — observability/sidecar must never break a run
+        return
+
+
+def load_scene_identity_sidecar(project_dir: Path) -> dict[str, dict[str, Any]]:
+    """Read the entity identity/color registry sidecar. Missing/unreadable -> {} (legacy path)."""
+    try:
+        path = Path(project_dir) / SCENE_IDENTITY_SIDECAR_REL
+        if not path.exists():
+            return {}
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(loaded, dict):
+            return {}
+        return {str(k): v for k, v in loaded.items() if isinstance(v, dict) and v}
+    except Exception:  # noqa: bare-except-ok — fail-safe read
+        return {}
+
+
 def manifest_skeleton_json_to_marker(
     data: dict[str, Any],
     *,
@@ -430,7 +624,13 @@ def manifest_skeleton_json_to_marker(
     fields the schema doesn't mention pass through under any matching
     key. The downstream `_canonicalize_manifest_language` repairs minor
     casing / spacing drift before the contract gate evaluates the doc.
+
+    The structured room-intent floorplan is NOT routed through the text DSL
+    (which drops its coords); it is persisted out-of-band to a JSON sidecar
+    (`creative_output/room_intent.json`) so the phase-3 graph builder can
+    attach it to `LocationNode.floorplan`.
     """
+    _persist_floorplan_sidecar(data, project_dir)
     data = _apply_onboarding_runtime_fields(data, project_dir)
     out: list[str] = []
 
@@ -626,6 +826,38 @@ _MANIFEST_FRAME_SCHEMA = {
         "sfx_description": {"type": "string"},
         "atmospheric_sound_description": {"type": "string"},
         "shot_description": {"type": "string"},
+        # ── Per-frame room-intent (OPTIONAL, additive) ──────────────────────────
+        # The deterministic directional engine solves camera_facing + per-entity
+        # blocking from this + the location floorplan. Absent -> legacy LLM
+        # screen-space path applies. Mirrors schema_support.CameraIntent /
+        # EntityPlacement. Carried out-of-band to frame_intent.json (the text DSL
+        # drops structured coords), keyed by frame id, re-attached in the parser.
+        "camera_intent": {
+            "type": "object",
+            "additionalProperties": True,
+            "properties": {
+                "mode": {"type": "string", "enum": ["global", "focus"]},
+                "x": {"type": "number"},
+                "z": {"type": "number"},
+                "facing": {"type": "string"},
+                "on": {"type": "string"},
+                "ots": {"type": "string"},
+            },
+        },
+        "cast_placements": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": True,
+                "properties": {
+                    "entity_id": {"type": "string"},
+                    "x": {"type": "number"},
+                    "z": {"type": "number"},
+                    "facing": {"type": "string"},
+                    "looking_at": {"type": "string"},
+                },
+            },
+        },
     },
 }
 

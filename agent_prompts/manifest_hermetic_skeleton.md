@@ -49,6 +49,19 @@ each direction. First establish north, then build east/south/west
 relationally and with proper physics. Define what is visible in each
 direction to provide a full knowledge base for consistent interaction. With this you are making the decision of pre-planning all settings that the downstream shotlists will be using. You are to use sublocation and directional views as instruments to help express translation that might occur in the story, such as a sibling getting angry and storming out the room. Logically we can imagine they went into the hallway and maybe outside depending on the stories direction. Locations are to be treated as the visual atmospheric grounding elements.
 
+SUBLOCATION COVERAGE (definition): Sublocations are the main points where the
+story takes place OR that carry any unique value expressed in the story at least
+once. Enumerate EVERY such distinct point as its own sublocation. If a beat is
+staged at — or the narration gives unique value to — a balcony, a window, a
+threshold, a stall, a courtyard corner, a stairwell, a shed, a garden bed, etc.,
+it earns its own sublocation even when it shares a root location. Never collapse
+distinct story points into one generic sublocation: a high balcony overlooking
+the street is NOT the performance stage; a florist's window display is NOT the
+shop interior. Read the source for every place that is acted in or singled out
+for description, and give each one a sublocation. Err toward MORE sublocations —
+one per distinct staged point or uniquely-described space — so every beat has a
+correct, specific renderable setting and no scene is forced into a mismatched room.
+
 
 ## Runtime Contract
 
@@ -158,6 +171,19 @@ the source needs them.
       "south_facing": "",
       "east_facing": "",
       "west_facing": "",
+      "floorplan": {
+        "grid_width": 8,
+        "grid_depth": 8,
+        "walls": [
+          { "side": "north", "desc": "", "openings": [] },
+          { "side": "south", "desc": "", "openings": [] },
+          { "side": "east", "desc": "", "openings": [] },
+          { "side": "west", "desc": "", "openings": [] }
+        ],
+        "objects": [
+          { "object_id": "", "desc": "", "x": 0, "z": 0, "landmark": false }
+        ]
+      },
       "sub_locations": [
         {
           "parent_location_id": "",
@@ -269,7 +295,25 @@ Location granularity:
 - Every sublocation must identify `parent_location_id`; every landmark must
   identify `parent_sublocation_id`.
 
+Location floorplan (`floorplan`):
 
+- For EACH root location, author a `floorplan` object that blocks out the
+  location's STATIC structure on a normalized top-down grid. This DEFINES the
+  location geometry the directional engine solves all camera/blocking from — it
+  is not decoration. Author it from the room's fixed reality, not from any one
+  shot.
+- `grid_width` / `grid_depth`: the room's footprint in arbitrary top-down units
+  (e.g. 8 x 8 for a mid room, larger for a hall, smaller for a closet).
+- `walls[]`: one entry per cardinal side. `side` is exactly
+  `north` | `south` | `east` | `west`; `desc` names what is on that wall
+  (e.g. "tall windows over the sink", "front door and coat hooks"); `openings[]`
+  lists windows / doors / passages on that wall (e.g. `["window", "door"]`).
+- `objects[]`: the key FIXED objects that anchor blocking and eyelines (table,
+  counter, bed, altar, console, hearth). Each carries an `object_id`, a short
+  `desc`, top-down coords `x` and `z` each in the range -1..1 (0,0 = room
+  center; +x = east, -x = west; +z = north, -z = south), and `landmark: true`
+  for a primary orienting feature. Place only the structural objects the camera
+  and cast will reference; movable hand props belong in `props[]`, not here.
 
 ## Required Records
 
@@ -491,10 +535,14 @@ carved doors, signage, statues, hearths, counters, racks, or other persistent
 features. Each landmark should include id, visual description, placement, and
 whether it is fixed or movable.
 
-Mandatory minimum: every root location must declare at least one sublocation.
-This is a production requirement, not optional enrichment. The sublocation is
-the renderable area Phase 4 and frame prompt nodes use for location reference
-images.
+Mandatory minimum: every root location must declare at least one sublocation —
+and, per the SUBLOCATION COVERAGE definition above, one sublocation for EACH
+distinct point the story is staged in or gives unique value to (so a balcony,
+window, threshold, or stall is its own sublocation, never folded into a
+different room). This is a production requirement, not optional enrichment. The
+sublocation is the renderable area Phase 4 and frame prompt nodes use for
+location reference images, so a missing or mismatched sublocation forces a beat
+into the wrong room.
 
 Props should include concrete `description`, `appearance`, and `use`. Prop
 prompt nodes inherit world fields automatically; do not repeat world fields as

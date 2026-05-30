@@ -78,7 +78,7 @@ def _img_flowable(path: Path, max_w: float = AVAIL_W, cap: str = "", ss=None):
 
 
 def _api_contacts(trace_path: Path, ss) -> list:
-    flow = [Paragraph("1 · API Contacts (inputs + responses)", ss["h1b"])]
+    flow = [Paragraph("API Contacts (inputs + responses)", ss["h1b"])]
     if not trace_path or not trace_path.exists():
         flow.append(Paragraph("No prompt-trace JSONL provided.", ss["small"]))
         return flow
@@ -106,7 +106,7 @@ def _api_contacts(trace_path: Path, ss) -> list:
 
 def _direction_formulas(ss) -> list:
     """Live deterministic engine solves — the 'direction formulas generated'."""
-    flow = [Paragraph("3 · Direction Formulas (deterministic engine solves)", ss["h1b"])]
+    flow = [Paragraph("Direction Formulas (deterministic engine solves)", ss["h1b"])]
     try:
         from pipeline.directional import DirectionalProvider, to_frame_cast_fields
     except Exception as exc:  # noqa: BLE001
@@ -146,7 +146,7 @@ def _direction_formulas(ss) -> list:
 
 
 def _renders(groups: list[tuple[str, list[Path]]], ss) -> list:
-    flow = [Paragraph("4 · Renders (PNG, width-constrained)", ss["h1b"])]
+    flow = [Paragraph("Renders (PNG, width-constrained)", ss["h1b"])]
     for title, paths in groups:
         paths = [p for p in paths if p.exists()]
         if not paths:
@@ -160,7 +160,7 @@ def _renders(groups: list[tuple[str, list[Path]]], ss) -> list:
 
 def _contact_ledger(continuity_path: Path | None, ss) -> list:
     """The mechanical all-contact ledger: every continuity contact point + its source signal."""
-    flow = [Paragraph("2 · Contact-Point Ledger (engine | llm | fallback)", ss["h1b"])]
+    flow = [Paragraph("Contact-Point Ledger (engine | llm | fallback)", ss["h1b"])]
     if not continuity_path or not Path(continuity_path).exists():
         flow.append(Paragraph("No continuity contact report captured for this run.", ss["small"]))
         return flow
@@ -199,9 +199,49 @@ def _contact_ledger(continuity_path: Path | None, ss) -> list:
     return flow
 
 
-def build_report(out: Path, *, trace: Path | None = None, continuity: Path | None = None,
+def _test_results(tests, ss) -> list:
+    """Per-test pass/fail/duration table — the report of ALL tests in the session."""
+    flow = [Paragraph("Test Results (all tests)", ss["h1b"])]
+    if not tests:
+        flow.append(Paragraph("No test results captured for this session.", ss["small"]))
+        return flow
+    passed = sum(1 for t in tests if t.get("outcome") == "passed")
+    failed = sum(1 for t in tests if t.get("outcome") == "failed")
+    skipped = sum(1 for t in tests if t.get("outcome") == "skipped")
+    total_dur = sum(float(t.get("duration", 0) or 0) for t in tests)
+    flow.append(Paragraph(
+        f"{len(tests)} tests — <b>{passed} passed</b>, {failed} failed, {skipped} skipped · {total_dur:.2f}s",
+        ss["cap"]))
+    data = [["test", "outcome", "dur(s)"]]
+    style_rows = []
+    for i, t in enumerate(tests):
+        outcome = str(t.get("outcome", ""))
+        data.append([str(t.get("nodeid", ""))[-78:], outcome, f"{float(t.get('duration', 0) or 0):.3f}"])
+        col = (colors.HexColor("#c0392b") if outcome == "failed"
+               else colors.HexColor("#7f8c8d") if outcome == "skipped"
+               else colors.HexColor("#1e8449"))
+        style_rows.append(("TEXTCOLOR", (1, i + 1), (1, i + 1), col))
+    tbl = Table(data, colWidths=[5.3 * inch, 0.9 * inch, 0.7 * inch])
+    tbl.setStyle(TableStyle([
+        ("FONTSIZE", (0, 0), (-1, -1), 7),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1b2230")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#9fb4d8")),
+    ] + style_rows))
+    flow.append(tbl)
+    fails = [t for t in tests if t.get("outcome") in ("failed", "error") and t.get("detail")]
+    if fails:
+        flow.append(Spacer(1, 8))
+        flow.append(Paragraph("Failure details", ss["h2b"]))
+        for t in fails:
+            flow.append(Paragraph(str(t.get("nodeid", ""))[-80:], ss["small"]))
+            flow.append(Preformatted(str(t.get("detail", ""))[:1800], ss["mono"]))
+    return flow
+
+
+def build_report(out: Path, *, tests=None, trace: Path | None = None, continuity: Path | None = None,
                  cardinals: Path | None = None, compositions=(), frames=(), schematic: Path | None = None,
-                 project_dir: Path | None = None) -> Path:
+                 project_dir: Path | None = None, include_formulas: bool = False) -> Path:
     """Build the mechanical debrief PDF. Returns the output path. Defaults output to Downloads."""
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -214,29 +254,51 @@ def build_report(out: Path, *, trace: Path | None = None, continuity: Path | Non
             frames = sorted((project_dir / "frames" / "composed").glob("*.png"))
 
     ss = _styles()
-    story: list = [
-        Paragraph("Mechanical Directional / Continuity Debrief", ss["h1b"]),
-        Paragraph(f"generated {time.strftime('%Y-%m-%d %H:%M:%SZ', time.gmtime())} · Letter · width-constrained · forensic (no interpretation)", ss["cap"]),
-        Spacer(1, 8),
-    ]
-    story += _api_contacts(trace, ss)
-    story.append(PageBreak())
-    story += _contact_ledger(continuity, ss)
-    story.append(PageBreak())
-    story += _direction_formulas(ss)
-    story.append(PageBreak())
+
+    def _has_rows(p) -> bool:
+        try:
+            return bool(p) and Path(p).exists() and any(
+                line.strip() for line in Path(p).read_text(encoding="utf-8").splitlines())
+        except Exception:  # noqa: BLE001
+            return False
+
     card_imgs: list[Path] = []
     if cardinals and Path(cardinals).exists():
         for d in ("north", "east", "west", "south"):
             card_imgs += sorted(Path(cardinals).glob(f"*_{d}.png"))
-    groups = [
-        ("4a · Cardinal location crops — the camera-view swap (N → E → W → S)", card_imgs),
-        ("4b · 2D compositions (engine screen-space layout)", [Path(p) for p in compositions]),
-        ("4c · Composed frames", [Path(p) for p in frames]),
+    render_groups = [
+        g for g in [
+            ("Cardinal location crops — camera-view swap (N → E → W → S)", card_imgs),
+            ("2D compositions (engine screen-space layout)", [Path(p) for p in compositions]),
+            ("Composed frames", [Path(p) for p in frames]),
+            ("Top-down scene schematic", [Path(schematic)] if schematic else []),
+        ] if any(Path(p).exists() for p in g[1])
     ]
-    if schematic:
-        groups.append(("4d · Top-down scene schematic", [Path(schematic)]))
-    story += _renders(groups, ss)
+
+    # Only emit sections that actually have data — no empty pages.
+    sections: list[list] = []
+    if tests is not None:
+        sections.append(_test_results(tests, ss))
+    if _has_rows(trace):
+        sections.append(_api_contacts(trace, ss))
+    if _has_rows(continuity):
+        sections.append(_contact_ledger(continuity, ss))
+    if include_formulas:
+        sections.append(_direction_formulas(ss))
+    if render_groups:
+        sections.append(_renders(render_groups, ss))
+
+    story: list = [
+        Paragraph("Mechanical Test / Directional / Continuity Debrief", ss["h1b"]),
+        Paragraph(f"generated {time.strftime('%Y-%m-%d %H:%M:%SZ', time.gmtime())} · Letter · width-constrained · sections-with-data only", ss["cap"]),
+        Spacer(1, 8),
+    ]
+    if not sections:
+        story.append(Paragraph("No data captured for this run.", ss["small"]))
+    for i, sec in enumerate(sections):
+        if i:
+            story.append(PageBreak())
+        story += sec
 
     doc = SimpleDocTemplate(str(out), pagesize=PAGE, leftMargin=MARGIN, rightMargin=MARGIN,
                             topMargin=MARGIN, bottomMargin=MARGIN, title="Mechanical Directional Debrief")

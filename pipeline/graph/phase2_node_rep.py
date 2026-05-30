@@ -670,6 +670,91 @@ def _stub_prose(scene: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# ─── Tier 0 deterministic stubs (scene construction) ───────────────────────
+# When the Tier-0 spatial-distance / set-designer LLM calls fail, we synthesize
+# schema-valid JSON so the cold item-placement step still has inputs and the
+# run stays alive. Stubs degrade to the deterministic spread (empty spatial
+# sensitivities) and a minimal logical floorplan.
+
+
+def _stub_spatial_distance(scene: dict[str, Any]) -> dict[str, Any]:
+    """Deterministic spatial-distance output if the Tier-0 LLM fails.
+
+    Pins the first two cast members to a close conversational distance on the
+    grid (so a two-shot reads), leaves everyone else to the deterministic
+    ring spread. Schema-valid + fail-safe.
+    """
+    sid = scene.get("scene_id") or ""
+    cast_in_scene = [c for c in (scene.get("cast_in_scene") or []) if isinstance(c, str)]
+    sensitivities: list[dict[str, Any]] = []
+    # Anchor a simple two-shot when ≥2 cast: one west-of-center, one east-of-center.
+    seeds = [(-0.35, 0.0), (0.35, 0.0)]
+    for idx, cast_id in enumerate(cast_in_scene[:2]):
+        x, z = seeds[idx]
+        other = cast_in_scene[1 - idx] if len(cast_in_scene) > 1 else ""
+        sensitivities.append({
+            "node_id": cast_id,
+            "kind": "spatial_distance",
+            "field": "spatial_position",
+            "x": x,
+            "z": z,
+            "relationship": (f"conversational distance from {other}" if other else "centered in the room"),
+            "reason": "fallback two-shot blocking",
+            "confidence": 0.4,
+        })
+    return {"scene_id": sid, "spatial_sensitivities": sensitivities, "_stub": True}
+
+
+def _stub_set_designer(scene: dict[str, Any]) -> dict[str, Any]:
+    """Deterministic set-designer floorplan if the Tier-0 LLM fails.
+
+    Emits a four-wall room with one central landmark plus a named surface for
+    every authored prop (object logic: each prop gets a supporting object).
+    Schema-valid + fail-safe.
+    """
+    sid = scene.get("scene_id") or ""
+    location_id = str(scene.get("location") or "loc_scene").strip() or "loc_scene"
+    prop_in_scene = [p for p in (scene.get("prop_in_scene") or []) if isinstance(p, str)]
+    objects: list[dict[str, Any]] = [
+        {
+            "object_id": "obj_center_surface",
+            "name": "central surface",
+            "desc": "a low table at the room center",
+            "x": 0.0,
+            "z": 0.0,
+            "landmark": True,
+            "rationale": "anchors the scene's blocking and seats the cast",
+        }
+    ]
+    for idx, prop_id in enumerate(prop_in_scene[:4]):
+        angle = (idx + 1) * 1.3
+        objects.append({
+            "object_id": f"obj_support_{prop_id}",
+            "name": f"support for {prop_id}",
+            "desc": f"a fixture that makes {prop_id} physically plausible",
+            "x": round(0.5 * math.cos(angle), 3),
+            "z": round(0.5 * math.sin(angle), 3),
+            "landmark": False,
+            "rationale": f"supports the authored {prop_id}",
+        })
+    return {
+        "scene_id": sid,
+        "location_id": location_id,
+        "floorplan": {
+            "grid_width": 8.0,
+            "grid_depth": 8.0,
+            "walls": [
+                {"side": "north", "desc": "the far wall", "openings": []},
+                {"side": "south", "desc": "the near wall", "openings": []},
+                {"side": "east", "desc": "the right-hand wall", "openings": []},
+                {"side": "west", "desc": "the left-hand wall", "openings": ["a doorway"]},
+            ],
+            "objects": objects,
+        },
+        "_stub": True,
+    }
+
+
 def _stub_prop_bundle(
     prop_id: str,
     frame_id: str,
@@ -2347,6 +2432,209 @@ def _parse_scene_blocks(
     return scenes
 
 
+# ─── Tier 0: Scene Construction (spatial-distance + set-designer) ──────────
+# These two scene-level agents author cast/object blocking on the TOP-DOWN
+# GRID (x/z, +x=east/+z=north, 0,0=center), NOT screen-space prose. Their
+# outputs become sensitivities; the deterministic COLD item-placement step
+# (pipeline.graph.scene_construction.cold_place_items) collapses them into
+# exact x/z + camera per frame. Additive + fail-safe: if either LLM call
+# fails, the stub keeps the run alive and the legacy screen-space path still
+# applies downstream.
+
+
+def _spatial_distance_schema(
+    cast_roster: list[str],
+    prop_roster: list[str],
+) -> dict[str, Any]:
+    """Schema for the spatial-distance agent's grid-blocking sensitivities."""
+    node_enum = sorted(set(cast_roster) | set(prop_roster))
+    node_schema = {"type": "string", "enum": node_enum} if node_enum else {"type": "string"}
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["scene_id", "spatial_sensitivities"],
+        "properties": {
+            "scene_id": {"type": "string"},
+            "spatial_sensitivities": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["node_id", "kind", "field", "x", "z",
+                                 "relationship", "reason", "confidence"],
+                    "properties": {
+                        "node_id": node_schema,
+                        # kind/field must carry "spatial" so the cold
+                        # item-placement spatial index picks the record up.
+                        "kind": {"type": "string", "enum": ["spatial_distance"]},
+                        "field": {"type": "string", "enum": ["spatial_position"]},
+                        "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                        "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                        "relationship": {"type": "string"},
+                        "reason": {"type": "string"},
+                        "confidence": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+                    },
+                },
+            },
+        },
+    }
+
+
+def _set_designer_schema() -> dict[str, Any]:
+    """Schema for the set-designer agent's top-down floorplan + named objects."""
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["scene_id", "location_id", "floorplan"],
+        "properties": {
+            "scene_id": {"type": "string"},
+            "location_id": {"type": "string"},
+            "floorplan": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["grid_width", "grid_depth", "walls", "objects"],
+                "properties": {
+                    "grid_width": {"type": "number", "minimum": 1.0},
+                    "grid_depth": {"type": "number", "minimum": 1.0},
+                    "walls": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["side", "desc", "openings"],
+                            "properties": {
+                                "side": {"type": "string",
+                                         "enum": ["north", "south", "east", "west"]},
+                                "desc": {"type": "string"},
+                                "openings": {"type": "array", "items": {"type": "string"}},
+                            },
+                        },
+                    },
+                    "objects": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["object_id", "name", "desc", "x", "z",
+                                         "landmark", "rationale", "shape", "size"],
+                            "properties": {
+                                "object_id": {"type": "string", "minLength": 1},
+                                "name": {"type": "string", "minLength": 1},
+                                "desc": {"type": "string"},
+                                "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "landmark": {"type": "boolean"},
+                                "rationale": {"type": "string"},
+                                "shape": {"type": "string",
+                                          "enum": ["box", "low_box", "cylinder",
+                                                   "pillar", "sphere", "cone"]},
+                                "size": {"type": "string",
+                                         "enum": ["small", "medium", "large"]},
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    }
+
+
+async def _run_spatial_distance_agent(
+    llm: Phase2RepLLM,
+    scene: dict[str, Any],
+    cast_roster: list[str],
+    prop_roster: list[str],
+    world_lock: dict[str, str],
+    sem: asyncio.Semaphore,
+    system_prompt: str,
+    dialogue_policy: dict[str, Any] | None = None,
+    context_files: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    """Phase 2 Tier 0 worker — reason cast/object distances on the grid for one scene."""
+    dialogue_policy = dialogue_policy or {}
+    sid = scene["scene_id"]
+    schema = _spatial_distance_schema(cast_roster, prop_roster)
+    scene_pack = scene.get("scene_pack") or {}
+    frame_blueprints = scene.get("frame_blueprints") or []
+    context_block = _stage2_context_file_block(context_files)
+    prompt = (
+        (context_block + "\n\n" if context_block else "")
+        +
+        f"## Scene\n"
+        f"scene_id: {sid}\n"
+        f"title: {scene.get('title','')}\n"
+        f"location: {scene.get('location','')}\n"
+        f"mood: {', '.join(scene.get('mood', []))}\n"
+        f"pacing: {scene.get('pacing','')}\n"
+        f"frame_count: {scene.get('frame_count', 1)}\n"
+        f"cast_in_scene: {scene.get('cast_in_scene', [])}\n"
+        f"prop_in_scene: {scene.get('prop_in_scene', [])}\n"
+        f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:1600]}\n"
+        f"\n## Per-frame targeted tasks (Stage 1 Frame Blueprints)\n{_json_excerpt(frame_blueprints, 1800)}\n"
+        f"\n## World Lock\nera: {world_lock.get('era','')}\n"
+        + "\nAuthor on the GRID: +x=east, +z=north, (0,0)=center, all coords in -1..1. "
+        "Record cast/object DISTANCES + relationships as spatial_sensitivities. "
+        "Do NOT use screen-space terms (frame_left, background, over-the-shoulder); a "
+        "deterministic step derives those from the grid. Be sparse and motivated.\n"
+    )
+    async with sem:
+        return await llm.generate_json(
+            schema=schema, prompt=prompt, system_prompt=system_prompt,
+            model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
+            max_tokens=PHASE2_NODE_MAX_TOKENS,
+            cache_key=f"spatial_distance:{sid}",
+        )
+
+
+async def _run_set_designer_agent(
+    llm: Phase2RepLLM,
+    scene: dict[str, Any],
+    cast_roster: list[str],
+    prop_roster: list[str],
+    world_lock: dict[str, str],
+    sem: asyncio.Semaphore,
+    system_prompt: str,
+    dialogue_policy: dict[str, Any] | None = None,
+    context_files: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    """Phase 2 Tier 0 worker — design/refine one scene's top-down floorplan + set dressing."""
+    dialogue_policy = dialogue_policy or {}
+    sid = scene["scene_id"]
+    schema = _set_designer_schema()
+    location_seeds = scene.get("location_seeds") or {}
+    location_id = str(scene.get("location") or "").strip()
+    loc_seed = location_seeds.get(location_id) or {}
+    scene_pack = scene.get("scene_pack") or {}
+    context_block = _stage2_context_file_block(context_files)
+    prompt = (
+        (context_block + "\n\n" if context_block else "")
+        +
+        f"## Scene\n"
+        f"scene_id: {sid}\n"
+        f"title: {scene.get('title','')}\n"
+        f"location_id: {location_id}\n"
+        f"time_of_day: {scene.get('time_of_day','')}\n"
+        f"mood: {', '.join(scene.get('mood', []))}\n"
+        f"cast_in_scene: {scene.get('cast_in_scene', [])}\n"
+        f"prop_in_scene: {scene.get('prop_in_scene', [])}\n"
+        f"\n## Stage 1 Location Seed\n{_json_excerpt(loc_seed, 1200)}\n"
+        f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:1200]}\n"
+        f"\n## World Lock\nera: {world_lock.get('era','')}\n"
+        + "\nAuthor the floorplan on the GRID: +x=east, +z=north, (0,0)=center, all "
+        "coords in -1..1. Author all four cardinal walls. Enforce object/prop LOGIC: "
+        "for every prop in prop_in_scene that needs a surface, seat, or fixture to be "
+        "physically possible, add the supporting object. Give every object a NAME and a "
+        "rationale (why it exists). Do not invent cast.\n"
+    )
+    async with sem:
+        return await llm.generate_json(
+            schema=schema, prompt=prompt, system_prompt=system_prompt,
+            model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
+            max_tokens=PHASE2_NODE_MAX_TOKENS,
+            cache_key=f"set_designer:{sid}",
+        )
+
+
 # ─── Tier 1: Scene Stager + Prose Writer ───────────────────────────────────
 
 
@@ -2963,6 +3251,8 @@ async def _run_frame_contract_writer(
         f"Treat non-empty Stage 1 marker fields as locked source data. Copy or reflect them exactly where the schema has the matching field; only synthesize details for fields Stage 1 left blank.\n"
         f"Emit one cast_bundles item for every cast_in_frame id and one prop_bundles item for every prop_in_frame id. "
         f"These replace separate per-cast/per-prop agents, so every same-frame field sensitivity must be emitted in field_sensitivities for downstream REP coordination.\n"
+        f"Grid-derived blocking (THE SHIFT): when this frame carries a Tier-0 grid scene_intent, the directional engine solves camera + per-subject geometry from the top-down grid (+x=east/+z=north/0,0=center). "
+        f"Your cast_bundles screen_position/facing_direction/eye_direction and composition.blocking/cam_direction must DEFER TO / be reconciled with that engine solve — author them as faithful reflections of the grid, never a conflicting free-authored screen-space angle. When no scene_intent is present, author these directly as before (legacy path).\n"
         f"Frame-to-frame action rhythm is the core philosophy: beat 1 sets up a subject/event/cast/prop/action pressure, "
         f"and beat 2 pays it off, redirects it, or cuts to a readable reaction. Use field_sensitivities to move events forward across any concrete frame shell, composition, shot_variation, dialogue, directing, environment, background, cast.<id>.*, or prop.<id>.* field. "
         f"Every field_sensitivities item must include relation_axis and rhythm_role; use namespaced field paths such as cast.cast_nova.screen_position, never bare cast_nova.screen_position.\n"
@@ -5240,6 +5530,334 @@ def _write_scene_drafts(project_dir: Path, assembled: str) -> int:
     return written
 
 
+# ─── Tier 0 orchestration helper (extracted for testing) ───────────────────
+
+
+def _scene_skeleton_frames(scene: dict[str, Any]) -> list[dict[str, Any]]:
+    """Per-frame loose skeletons for cold placement, from Stage 1 markers/roster.
+
+    Prefers Stage 1 frame blueprints (real per-frame visibility); falls back to
+    a deterministic stub stager so every scene yields ``frame_count`` skeletons.
+    Each skeleton carries an ``id`` (=frame_id) + ``cast_ids``/``prop_ids`` that
+    :func:`pipeline.graph.scene_construction.cold_place_items` reads.
+    """
+    sid = str(scene.get("scene_id") or "")
+    markers = _markers_from_stage1_frame_blueprints(scene) or _stub_stager(scene).get("markers") or []
+    skeletons: list[dict[str, Any]] = []
+    for marker in markers:
+        local_frame = int(marker.get("local_frame") or (len(skeletons) + 1))
+        skeletons.append({
+            "id": _frame_id_for(sid, local_frame),
+            "cast_ids": list(marker.get("cast_in_frame") or []),
+            "prop_ids": list(marker.get("prop_in_frame") or []),
+        })
+    return skeletons
+
+
+async def run_tier0_scene_construction(
+    project_dir: Path,
+    spawn: dict[str, Any],
+    *,
+    llm: Phase2RepLLM,
+    sem: asyncio.Semaphore,
+    checkpoint_namespace: str,
+    sp_spatial: str,
+    sp_setdesign: str,
+    context_files: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    """Run TIER 0 scene construction and persist the frame-intent + identity sidecars.
+
+    Steps (all additive + fail-safe):
+
+      1. Spawn one spatial-distance agent + one set-designer agent per scene
+         (checkpointed REP waves); failures fall back to schema-valid stubs.
+      2. Record each agent's grid-blocking output as sensitivities.
+      3. Run the deterministic COLD item-placement
+         (:func:`pipeline.graph.scene_construction.cold_place_items`) over every
+         frame to produce ``{frame_id: FrameSceneIntent-json}``.
+      4. Build the identity registry from cast/props + the set designer's named
+         set objects + rationales (operator overrides honored).
+      5. Persist BOTH sidecars into ``creative_output/``.
+
+    Returns a summary dict (sensitivities/intents/registry sizes + the recorded
+    sensitivity ledger) for telemetry and testing.
+    """
+    from pipeline.graph.color_index import build_identity_registry
+    from pipeline.graph.scene_construction import cold_place_items
+    from pipeline.graph.schema_support import Floorplan
+    from pipeline.manifest_language import (
+        _persist_frame_intent_sidecar,
+        _persist_scene_identity_sidecar,
+        _persist_floorplan_sidecar,
+        load_floorplan_sidecar,
+    )
+
+    scenes = spawn.get("scenes") or []
+    context_files = context_files if isinstance(context_files, list) else []
+
+    emit_substage(
+        phase=2,
+        stage="2.node_rep.t0",
+        label="Stage 2 node-REP scene construction",
+        total=max(1, len(scenes) * 2),
+    )
+
+    # ── (1) Build + run Tier-0 jobs ──────────────────────────────────
+    t0_jobs: list[CheckpointJob] = []
+    for scene in scenes:
+        sid = scene["scene_id"]
+        t0_jobs.append((
+            f"{sid}__spatial",
+            f"spatial_distance:{sid}",
+            lambda scene=scene: _run_spatial_distance_agent(
+                llm, scene, spawn["cast_roster"], spawn["prop_roster"],
+                spawn["world_lock"], sem, sp_spatial,
+                spawn.get("dialogue_policy") or {}, context_files,
+            ),
+            lambda payload, sid=sid: (
+                isinstance(payload, dict)
+                and payload.get("scene_id") == sid
+                and isinstance(payload.get("spatial_sensitivities"), list)
+            ),
+        ))
+        t0_jobs.append((
+            f"{sid}__setdesign",
+            f"set_designer:{sid}",
+            lambda scene=scene: _run_set_designer_agent(
+                llm, scene, spawn["cast_roster"], spawn["prop_roster"],
+                spawn["world_lock"], sem, sp_setdesign,
+                spawn.get("dialogue_policy") or {}, context_files,
+            ),
+            lambda payload, sid=sid: (
+                isinstance(payload, dict)
+                and payload.get("scene_id") == sid
+                and isinstance(payload.get("floorplan"), dict)
+            ),
+        ))
+
+    t0_raw, t0_checkpoint = await _run_checkpointed_jobs(
+        project_dir,
+        namespace=checkpoint_namespace,
+        tier="t0_scene_construction",
+        jobs=t0_jobs,
+        progress_kind="stage2_node",
+        progress_action="scene_construction",
+    )
+
+    # ── Split into per-scene spatial + set-design with stub fallback ──
+    spatial_by_scene: dict[str, list[dict[str, Any]]] = {}
+    setdesign_by_scene: dict[str, dict[str, Any]] = {}
+    floorplan_by_scene: dict[str, Any] = {}
+    t0_spatial_stubs = 0
+    t0_setdesign_stubs = 0
+    sensitivities: list[dict[str, Any]] = []
+
+    for i, r in enumerate(t0_raw):
+        scene_idx = i // 2
+        is_spatial = (i % 2 == 0)
+        scene = scenes[scene_idx]
+        sid = scene["scene_id"]
+        if is_spatial:
+            valid = (isinstance(r, dict) and r.get("scene_id") == sid
+                     and isinstance(r.get("spatial_sensitivities"), list))
+            payload = r if valid else _stub_spatial_distance(scene)
+            if not valid:
+                t0_spatial_stubs += 1
+            records: list[dict[str, Any]] = []
+            for item in payload.get("spatial_sensitivities") or []:
+                if not isinstance(item, dict):
+                    continue
+                node_id = str(item.get("node_id") or "").strip()
+                if not node_id:
+                    continue
+                # proposed_value carries the {x,z} pin the cold placer reads.
+                proposed = {"x": item.get("x"), "z": item.get("z")}
+                _record_sensitivity(
+                    sensitivities,
+                    agent_id="spatial_distance_agent",
+                    node_id=node_id,
+                    kind=str(item.get("kind") or "spatial_distance"),
+                    severity=_sensitivity_severity(item.get("confidence")),
+                    field=str(item.get("field") or "spatial_position"),
+                    current_value="",
+                    proposed_value=proposed,
+                    reason=str(item.get("reason") or item.get("relationship") or ""),
+                )
+                records.append({
+                    "node_id": node_id,
+                    "kind": str(item.get("kind") or "spatial_distance"),
+                    "field": str(item.get("field") or "spatial_position"),
+                    "proposed_value": proposed,
+                })
+            spatial_by_scene[sid] = records
+        else:
+            valid = (isinstance(r, dict) and r.get("scene_id") == sid
+                     and isinstance(r.get("floorplan"), dict))
+            payload = r if valid else _stub_set_designer(scene)
+            if not valid:
+                t0_setdesign_stubs += 1
+            fp_dict = payload.get("floorplan") or {}
+            objects = fp_dict.get("objects") if isinstance(fp_dict, dict) else []
+            placements: list[dict[str, Any]] = []
+            for obj in objects or []:
+                if not isinstance(obj, dict):
+                    continue
+                oid = str(obj.get("object_id") or "").strip()
+                if not oid:
+                    continue
+                placements.append({
+                    "object_id": oid,
+                    "name": str(obj.get("name") or oid),
+                    "x": obj.get("x", 0.0),
+                    "z": obj.get("z", 0.0),
+                    "rationale": str(obj.get("rationale") or ""),
+                    "shape": str(obj.get("shape") or "box"),
+                    "size": str(obj.get("size") or "medium"),
+                })
+                _record_sensitivity(
+                    sensitivities,
+                    agent_id="set_designer_agent",
+                    node_id=oid,
+                    kind="set_design",
+                    severity="low",
+                    field="set_object",
+                    current_value="",
+                    proposed_value={"x": obj.get("x"), "z": obj.get("z"),
+                                    "name": str(obj.get("name") or oid)},
+                    reason=str(obj.get("rationale") or ""),
+                )
+            setdesign_by_scene[sid] = {"placements": placements}
+            # Build a Floorplan model for the cold placer's env scaling.
+            try:
+                floorplan_by_scene[sid] = Floorplan.model_validate(fp_dict)
+            except Exception:  # noqa: BLE001 - malformed floorplan -> no env (legacy)
+                floorplan_by_scene[sid] = None
+
+    # ── (2) Build the identity registry ──────────────────────────────
+    set_names: dict[str, str] = {}
+    set_rationales: dict[str, str] = {}
+    set_object_ids: list[str] = []
+    for sid, design in setdesign_by_scene.items():
+        for obj in design.get("placements") or []:
+            oid = str(obj.get("object_id") or "")
+            if oid and oid not in set_names:
+                set_object_ids.append(oid)
+                set_names[oid] = str(obj.get("name") or oid)
+                set_rationales[oid] = str(obj.get("rationale") or "")
+
+    names: dict[str, str] = dict(set_names)
+    for cid, seed in (spawn.get("cast_seeds") or {}).items():
+        if isinstance(seed, dict) and seed.get("name"):
+            names[cid] = str(seed["name"])
+    for pid, seed in (spawn.get("prop_seeds") or {}).items():
+        if isinstance(seed, dict) and seed.get("name"):
+            names[pid] = str(seed["name"])
+
+    color_overrides = _tier0_color_overrides(spawn)
+    registry = build_identity_registry(
+        spawn.get("cast_roster") or [],
+        spawn.get("prop_roster") or [],
+        set_object_ids,
+        overrides=color_overrides,
+        names=names,
+        rationales=set_rationales,
+    )
+
+    # ── (3) Reconcile to ONE floorplan per location ──────────────────
+    # The set-designer authors a floorplan per scene; collapse to one per
+    # location (first scene with a floorplan wins) so the geometry the cold
+    # placer uses is IDENTICAL to the floorplan the Phase-3 parser later
+    # hydrates onto LocationNode.floorplan. Closes the dual-floorplan seam:
+    # apply_frame_geometry + the Phase-4 cardinal grid then solve against the
+    # SAME room the cast were placed in.
+    floorplan_by_location: dict[str, Any] = {}
+    scene_location: dict[str, str] = {}
+    for scene in scenes:
+        sid = scene["scene_id"]
+        loc = str(scene.get("location") or "").strip()
+        scene_location[sid] = loc
+        fp = floorplan_by_scene.get(sid)
+        if loc and fp is not None and loc not in floorplan_by_location:
+            floorplan_by_location[loc] = fp
+
+    # ── (4) COLD item-placement over every frame ─────────────────────
+    frame_intents: dict[str, dict[str, Any]] = {}
+    for scene in scenes:
+        sid = scene["scene_id"]
+        loc = scene_location.get(sid) or ""
+        floorplan = floorplan_by_location.get(loc) or floorplan_by_scene.get(sid)
+        spatial = spatial_by_scene.get(sid) or []
+        set_design = setdesign_by_scene.get(sid) or {}
+        for skeleton in _scene_skeleton_frames(scene):
+            try:
+                intent = cold_place_items(
+                    skeleton, floorplan, spatial, set_design, registry=registry,
+                )
+            except Exception:  # noqa: BLE001 - one bad frame must not break the tier
+                continue
+            if intent.get("placements"):
+                frame_intents[str(skeleton["id"])] = intent
+
+    # ── (5) Persist sidecars + reconcile the location floorplan sidecar ─
+    _persist_frame_intent_sidecar(project_dir, frame_intents)
+    _persist_scene_identity_sidecar(project_dir, registry)
+
+    # Merge the set-designer floorplans into room_intent.json (over any Phase-1
+    # authored entries) so _attach_location_floorplans hydrates LocationNode with
+    # the SAME geometry used above. Note: _persist_floorplan_sidecar takes
+    # (data, project_dir) — data first. Fail-safe; never raises.
+    if floorplan_by_location:
+        try:
+            merged = dict(load_floorplan_sidecar(project_dir) or {})
+            for loc, fp in floorplan_by_location.items():
+                if not loc or fp is None:
+                    continue
+                try:
+                    merged[loc] = fp.model_dump()
+                except Exception:  # noqa: BLE001 - skip one bad floorplan, keep the rest
+                    continue
+            _persist_floorplan_sidecar(merged, project_dir)
+        except Exception:  # noqa: BLE001 - reconciliation must never break the tier
+            pass
+
+    emit_checkpoint(
+        kind="stage2_node",
+        id="scene_construction",
+        status="succeeded",
+        action="scene_construction",
+        frame_intents=len(frame_intents),
+        registry=len(registry),
+        sensitivities=len(sensitivities),
+        total=max(1, len(scenes) * 2),
+    )
+
+    return {
+        "tier": "t0_scene_construction",
+        "checkpoint": t0_checkpoint,
+        "jobs": len(t0_jobs),
+        "spatial_stubs": t0_spatial_stubs,
+        "setdesign_stubs": t0_setdesign_stubs,
+        "sensitivities_recorded": len(sensitivities),
+        "sensitivities": sensitivities,
+        "frame_intents": frame_intents,
+        "frame_intents_written": len(frame_intents),
+        "registry": registry,
+        "set_object_ids": set_object_ids,
+    }
+
+
+def _tier0_color_overrides(spawn: dict[str, Any]) -> dict[str, str]:
+    """Operator-pinned ``node_id -> color-name`` overrides for the registry.
+
+    Reads ``spawn['color_overrides']`` (a loose ``{node_id: color_name}`` map),
+    if present. Fail-safe: missing/malformed -> {} so auto-assignment applies.
+    """
+    raw = spawn.get("color_overrides")
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k): str(v) for k, v in raw.items() if str(k) and str(v)}
+
+
 # ─── Top-level coordinator ─────────────────────────────────────────────────
 
 
@@ -5260,6 +5878,8 @@ async def run_phase2_node_rep(
     sp_prose = load_system_prompt("stage2/phase2/prose_writer.md", fallback="(prose writer prompt missing)")
     sp_stager = load_system_prompt("stage2/phase2/scene_stager.md", fallback="(scene stager prompt missing)")
     sp_contract = load_system_prompt("stage2/phase2/frame_contract_writer.md", fallback="(frame contract writer prompt missing)")
+    sp_spatial = load_system_prompt("stage2/phase2/spatial_distance_agent.md", fallback="(spatial distance agent prompt missing)")
+    sp_setdesign = load_system_prompt("stage2/phase2/set_designer_agent.md", fallback="(set designer agent prompt missing)")
     context_files = spawn.get("context_files") if isinstance(spawn.get("context_files"), list) else []
 
     summary: dict[str, Any] = {
@@ -5272,6 +5892,38 @@ async def run_phase2_node_rep(
         "checkpoint_namespace": checkpoint_namespace,
         "checkpoint_waves": {},
     }
+
+    # ── TIER 0: Scene construction (spatial-distance + set-designer) ─
+    # Author cast/object blocking on the GRID, collapse it cold into
+    # per-frame FrameSceneIntents, and persist the frame-intent + identity
+    # sidecars. Additive + fail-safe: any failure falls back to stubs and the
+    # downstream legacy screen-space path still applies.
+    logger.info("phase2_node_rep tier 0: %d spatial_distance + %d set_designer agents", len(spawn["scenes"]), len(spawn["scenes"]))
+    try:
+        t0_result = await run_tier0_scene_construction(
+            project_dir,
+            spawn,
+            llm=llm,
+            sem=sem,
+            checkpoint_namespace=checkpoint_namespace,
+            sp_spatial=sp_spatial,
+            sp_setdesign=sp_setdesign,
+            context_files=context_files,
+        )
+        summary["checkpoint_waves"]["t0_scene_construction"] = t0_result.get("checkpoint")
+        summary["tier_calls"]["t0"] = t0_result.get("jobs", 0)
+        summary["tier_calls"]["t0_spatial_stubs"] = t0_result.get("spatial_stubs", 0)
+        summary["tier_calls"]["t0_setdesign_stubs"] = t0_result.get("setdesign_stubs", 0)
+        summary["tier_calls"]["t0_sensitivities"] = t0_result.get("sensitivities_recorded", 0)
+        summary["scene_construction"] = {
+            "frame_intents_written": t0_result.get("frame_intents_written", 0),
+            "registry_size": len(t0_result.get("registry") or {}),
+            "set_object_ids": t0_result.get("set_object_ids") or [],
+        }
+    except Exception as exc:  # noqa: BLE001 - scene construction must never break a run
+        logger.warning("phase2_node_rep tier 0 scene construction skipped: %s", exc)
+        summary["errors"].append({"tier": "0", "error": f"{type(exc).__name__}: {exc}",
+                                  "remediation": "legacy_screen_space_path"})
 
     # ── TIER 1: Scene-level (parallel) ──────────────────────────────
     logger.info("phase2_node_rep tier 1: %d scene_stagers + %d prose_writers", len(spawn["scenes"]), len(spawn["scenes"]))
@@ -5638,6 +6290,7 @@ async def run_phase2_node_rep(
 
 __all__ = [
     "run_phase2_node_rep",
+    "run_tier0_scene_construction",
     "derive_spawn_manifest",
     "assemble_creative_output",
     "Phase2RepLLM",

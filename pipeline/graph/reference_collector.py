@@ -534,7 +534,13 @@ class ReferenceImageCollector:
 
         Only includes paths that exist on disk at call time.
 
-        Order: previous_frame → cast state refs → sublocation → prop state refs
+        STEP 4: the per-frame "medium" is now the directional CALCULATOR renders
+        (the engine top-down + camera-POV blocking diagrams) plus the cardinal
+        location variant — NOT the prior-frame ladder. The previous-frame
+        reference has been DROPPED from this ordering accordingly.
+
+        Order: blocking calculator renders → cast state refs → cardinal
+        location variant → prop state refs
 
         Args:
             frame_id: The frame to resolve references for.
@@ -545,8 +551,11 @@ class ReferenceImageCollector:
         refs = self.get_frame_references(frame_id)
         flat: list[Path] = []
 
-        if refs.previous_frame and refs.previous_frame.exists():
-            flat.append(refs.previous_frame)
+        # (1) Calculator renders: the engine's top-down + camera-POV blocking
+        # diagrams for this frame, colored/labelled by the identity registry.
+        for p in self._resolve_blocking_renders(frame_id):
+            if p.exists():
+                flat.append(p)
 
         for p in refs.cast_composites:
             if p.exists():
@@ -560,6 +569,40 @@ class ReferenceImageCollector:
                 flat.append(p)
 
         return flat
+
+    def _resolve_blocking_renders(self, frame_id: str) -> list[Path]:
+        """Render (if needed) + return the per-frame calculator diagrams.
+
+        Produces ``frames/blocking/{frame_id}_topdown.png`` and ``_cam.png`` via
+        the directional engine when the frame carries a ``scene_intent`` and its
+        location has a ``floorplan``. The identity registry (scene_identity
+        sidecar) is threaded through so shapes are colored/labelled by named
+        subject. Additive + fail-safe: returns existing renders, falls back to
+        any already-on-disk diagrams, and returns ``[]`` when room-intent is
+        absent or the engine is unavailable — never raises.
+        """
+        try:
+            from pipeline.graph.directional_bridge import render_frame_blocking
+            from pipeline.manifest_language import load_scene_identity_sidecar
+
+            registry = load_scene_identity_sidecar(self.project_dir) or None
+            rendered = render_frame_blocking(
+                self.graph, frame_id, self.project_dir, registry=registry
+            )
+        except Exception:  # noqa: BLE001 - calculator render never breaks resolution
+            rendered = {}
+
+        out: list[Path] = []
+        for kind in ("topdown", "cam"):
+            path_str = rendered.get(kind) if isinstance(rendered, dict) else None
+            candidate = (
+                Path(path_str)
+                if path_str
+                else self.project_dir / "frames" / "blocking" / f"{frame_id}_{kind}.png"
+            )
+            if candidate.exists():
+                out.append(candidate)
+        return out
 
     def get_video_reference_list(self, frame_id: str, *, max_refs: int = 5) -> list[Path]:
         """Return frame-owned entity references for R2V video conditioning.
@@ -929,20 +972,96 @@ class ReferenceImageCollector:
         """Resolve cast reference images for visible cast in this frame."""
         return [path for _cast_state, path in self._resolve_cast_reference_entries(frame_id)]
 
+    def _resolve_camera_facing(self, loc: Any, frame: Any) -> tuple[str, str]:
+        """Resolve the canonical camera_facing for the per-frame location pointer.
+
+        STEP 4(b): when the frame carries a ``scene_intent`` (room-intent), the
+        camera_facing comes from the DETERMINISTIC directional engine solve
+        (``solve_frame_geometry(location, frame)['camera_facing']``) — not LLM
+        prose. When no room-intent is authored (or the engine is unavailable),
+        fall back to the frame's existing ``camera_facing`` text state so the
+        legacy path keeps working.
+
+        Returns ``(camera_facing, source)`` where source is one of
+        ``SRC_ENGINE`` / ``SRC_LLM`` / ``SRC_FALLBACK`` so the contact-point
+        record can show at a glance which path produced the value.
+        """
+        from observability.continuity_report import (
+            CP_DIRECTIONAL_SOLVE,
+            SRC_ENGINE,
+            SRC_FALLBACK,
+            SRC_LLM,
+            record_contact,
+        )
+
+        frame_id = str(getattr(frame, "frame_id", "") or "")
+        location_id = str(getattr(frame, "location_id", "") or "")
+
+        # Engine path — only when the frame has a room-intent scene_intent.
+        if getattr(frame, "scene_intent", None) is not None:
+            try:
+                from pipeline.graph.directional_bridge import solve_frame_geometry
+
+                solve = solve_frame_geometry(loc, frame)
+            except Exception:  # noqa: BLE001 - engine failure must not break the run
+                solve = None
+            if solve is not None:
+                engine_facing = str(solve.get("camera_facing", "") or "").strip()
+                try:
+                    record_contact(
+                        CP_DIRECTIONAL_SOLVE,
+                        frame_id=frame_id,
+                        source=SRC_ENGINE,
+                        location_id=location_id,
+                        camera_facing=engine_facing,
+                        entity_count=len(solve.get("entities", []) or []),
+                    )
+                except Exception:  # noqa: BLE001 - observability never breaks the run
+                    pass
+                if engine_facing:
+                    return engine_facing, SRC_ENGINE
+
+        # Legacy fallback — the frame's authored camera_facing text state.
+        legacy_facing = str(getattr(frame, "camera_facing", "") or "").strip()
+        return legacy_facing, (SRC_LLM if legacy_facing else SRC_FALLBACK)
+
     def _resolve_location(self, frame_id: str) -> Optional[Path]:
-        """Resolve the primary location reference image for this frame."""
+        """Resolve the per-frame location reference via the deterministic pointer.
+
+        STEP 4: the per-frame "state" of a (sub)location resolves through a
+        deterministic POINTER keyed by ``(sublocation_id || location_id,
+        camera_facing)`` onto the tagged cardinal image produced by the grid
+        tagger (``locations/variants/{location_id}_{facing}.png``). This
+        REPLACES any LLM-prose sub-location-state selection. ``camera_facing``
+        itself is engine-resolved when the frame carries a ``scene_intent``
+        (see :meth:`_resolve_camera_facing`), otherwise it falls back to the
+        frame's authored text state. The primary/grid image is the additive
+        fail-safe when no cardinal variant exists.
+        """
+        from observability.continuity_report import (
+            CP_CARDINAL_LOCATION,
+            SRC_FALLBACK,
+            record_contact,
+        )
+
         frame = self.graph.frames.get(frame_id)
         if not frame or not frame.location_id:
             return None
         prompt_node = (getattr(self.graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
         sublocations = getattr(self.graph, "sublocations", {}) or {}
         locations = getattr(self.graph, "locations", {}) or {}
+
+        # The pointer is keyed by (sublocation_id || location_id). When the
+        # frame's location_id names a sub-location, that id IS the pointer key
+        # for both the engine solve (its floorplan) and the tagged-variant name.
+        loc = sublocations.get(frame.location_id) or locations.get(frame.location_id)
+        pointer_id = str(getattr(loc, "location_id", "") or frame.location_id)
+
         if prompt_node is not None:
             media_path = str((prompt_node.location_media_paths or {}).get(frame.location_id) or "").strip()
             if media_path and _is_sublocation_reference_path(media_path, frame.location_id):
                 return self._to_absolute(media_path)
 
-        loc = sublocations.get(frame.location_id) or locations.get(frame.location_id)
         if not loc:
             logger.warning(
                 "Location '%s' in frame '%s' not found in graph",
@@ -951,7 +1070,10 @@ class ReferenceImageCollector:
             )
             return None
 
-        camera_facing = str(getattr(frame, "camera_facing", "") or "").strip()
+        # (b) camera_facing comes from the engine when scene_intent is present,
+        # else the frame's authored text state (deterministic POINTER input).
+        camera_facing, facing_source = self._resolve_camera_facing(loc, frame)
+
         primary_path: Optional[Path] = None
         location_media_path = (
             str(getattr(loc, "media_path", "") or "").strip()
@@ -960,37 +1082,52 @@ class ReferenceImageCollector:
         if location_media_path:
             primary_path = self._to_absolute(location_media_path)
         else:
-            primary_path = self.project_dir / "locations" / "primary" / f"{frame.location_id}.png"
+            primary_path = self.project_dir / "locations" / "primary" / f"{pointer_id}.png"
 
         if camera_facing:
             facing = camera_facing.strip().lower().replace("camera_facing_", "")
-            variant = self.project_dir / "locations" / "variants" / f"{frame.location_id}_{facing}.png"
+            # (a) deterministic pointer: (pointer_id, facing) -> tagged cardinal.
+            variant = self.project_dir / "locations" / "variants" / f"{pointer_id}_{facing}.png"
             if not variant.exists() and primary_path is not None and primary_path.exists():
                 try:
                     from pipeline.handlers.location_grid import extract_directional_location_variants
 
-                    extract_directional_location_variants(primary_path, frame.location_id)
+                    extract_directional_location_variants(primary_path, pointer_id)
                 except Exception:
                     logger.exception(
                         "Failed to extract directional location variants for %s from %s",
-                        frame.location_id,
+                        pointer_id,
                         primary_path,
                     )
             if variant.exists():
+                # (c) record the resolved cardinal pointer; source reflects
+                # whether camera_facing was engine- or LLM-derived.
                 try:
-                    from observability.continuity_report import record_contact
-                    record_contact("cardinal_location_ref", frame_id=str(frame_id), source="llm",
-                                   location_id=str(frame.location_id), facing=facing,
-                                   variant=variant.name, selected=True)
+                    record_contact(
+                        CP_CARDINAL_LOCATION,
+                        frame_id=str(frame_id),
+                        source=facing_source,
+                        location_id=pointer_id,
+                        facing=facing,
+                        variant=variant.name,
+                        selected=True,
+                    )
                 except Exception:  # noqa: BLE001 - observability never breaks the run
                     pass
                 return variant
 
+        # (c) fail-safe: no cardinal variant — record the silent-degrade path.
         try:
-            from observability.continuity_report import record_contact
-            record_contact("cardinal_location_ref", frame_id=str(frame_id), source="fallback",
-                           location_id=str(frame.location_id), facing=(camera_facing or ""),
-                           selected=False, note="primary/grid (no cardinal variant)")
+            record_contact(
+                CP_CARDINAL_LOCATION,
+                frame_id=str(frame_id),
+                source=SRC_FALLBACK,
+                location_id=pointer_id,
+                facing=(camera_facing or ""),
+                facing_source=facing_source,
+                selected=False,
+                note="primary/grid (no cardinal variant)",
+            )
         except Exception:  # noqa: BLE001
             pass
         return primary_path

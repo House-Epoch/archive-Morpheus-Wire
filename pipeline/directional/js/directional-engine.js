@@ -315,7 +315,7 @@ function solveEntity(entity, cam, sceneScale, registry) {
   const row = Math.max(0, Math.min(3, Math.floor(((pos.z + halfD) / (2 * halfD)) * 4)));
   const position_block_token = `col${col}_row${row}`;
 
-  return {
+  const solved = {
     id: entity.id,
     kind: entity.kind || 'cast',
     world_pos: { x: round(pos.x), z: round(pos.z) },
@@ -329,6 +329,16 @@ function solveEntity(entity, cam, sceneScale, registry) {
     screen_x_norm: round(xNorm),
     forward_distance: round(fwdDist),
   };
+  // Pass-through identity stamps (registry color hex + display name) so the
+  // renderer can color/label each shape by the named subject it represents.
+  // Additive + backward-compatible: absent when the caller did not stamp them.
+  if (entity.color != null) solved.color = entity.color;
+  if (entity.label != null) solved.label = entity.label;
+  // Pass-through rough form: a prop's logical shape + size so the renderer draws
+  // its real solid (a Go board = a low flat box) rather than a person capsule.
+  if (entity.shape != null) solved.shape = entity.shape;
+  if (entity.size != null) solved.size = entity.size;
+  return solved;
 }
 
 const round = (n) => Math.round(n * 1000) / 1000;

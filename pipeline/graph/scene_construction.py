@@ -1,0 +1,481 @@
+"""Deterministic COLD item placement — skeleton frame → FrameSceneIntent.
+
+The directional engine wants concrete top-down coordinates: each cast member /
+prop pinned to an ``(x, z)`` in the room and a camera with a cardinal facing.
+The LLM, however, authors *intent* loosely — a skeleton frame names the visible
+cast/props (and may carry structured ``cast_placements`` / ``camera_intent``),
+the set designer proposes where objects live, and the spatial sensitivities
+nudge inter-entity distances. This module collapses all of that into ONE
+deterministic, FrameSceneIntent-shaped placement — **pure Python, no LLM** — so
+the same inputs always yield the same staging across re-runs.
+
+Output shape (mirrors :class:`pipeline.graph.schema_support.FrameSceneIntent`)::
+
+    {
+      "placements": [
+        {"entity_id": "cast_mei", "x": -0.4, "z": 0.1,
+         "facing": "cast_lin", "looking_at": "cast_lin"},
+        ...
+      ],
+      "camera": {"mode": "global", "x": 0.0, "z": 0.7,
+                 "facing": "north", "on": "", "ots": ""},
+    }
+
+Coordinates are top-down room coords clamped to ``-1..1`` (consistent with
+:func:`pipeline.graph.directional_bridge.build_env_from_floorplan`, which scales
+them by the floorplan grid extent). Placement priority per entity:
+
+  1. an explicit ``cast_placements`` record on the skeleton frame (authored x/z),
+  2. a set-designer placement for that entity id,
+  3. a spatial sensitivity that pins/nudges the entity,
+  4. a deterministic fallback ring spread that **varies per frame** (the frame
+     id seeds a small rotation/jitter) so cast members move between shots rather
+     than freezing in place.
+
+The camera honors the skeleton's ``camera_intent.facing`` when authored; absent
+that, it rotates the cardinal by a per-frame seed so consecutive shots differ
+(the "camera CHANGES between shots" requirement). Movement + camera variety are
+both keyed off a stable hash of the frame id, so they are deterministic but not
+identical frame-to-frame.
+
+Additive + fail-safe by contract: every input is optional and loosely typed.
+A missing floorplan, empty sensitivities, or absent set design degrades to the
+deterministic spread; malformed records are skipped; nothing here raises on
+ordinary input. A frame with no resolvable cast/props yields empty placements
+(and the caller's legacy LLM screen-space path then applies unchanged).
+"""
+from __future__ import annotations
+
+import hashlib
+import math
+from typing import Any, Mapping, Optional, Sequence
+
+# Cardinal rotation order used to vary the camera per frame.
+_CARDINALS = ["north", "east", "south", "west"]
+_VALID_FACINGS = set(_CARDINALS) | {"above", "low"}
+# Focus-camera orbit angles cycled per frame so the engine swaps camera_facing
+# through all four cardinals while keeping the focal subject framed:
+#   front -> camera south of subject -> faces NORTH
+#   right -> camera east  of subject -> faces WEST
+#   left  -> camera west  of subject -> faces EAST
+#   back  -> camera north of subject -> faces SOUTH
+_FOCUS_ANGLES = ("front", "right", "left", "back")
+
+
+# ── helpers ──────────────────────────────────────────────────────────────────
+def _clamp(value: float, lo: float = -1.0, hi: float = 1.0) -> float:
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    if math.isnan(v) or math.isinf(v):
+        return 0.0
+    return max(lo, min(hi, v))
+
+
+def _round(value: float) -> float:
+    return round(float(value), 3)
+
+
+def _frame_seed(frame_id: str) -> int:
+    """Stable 0..(2^31-1) seed from a frame id (deterministic across runs)."""
+    digest = hashlib.sha1(str(frame_id or "frame").encode("utf-8")).hexdigest()
+    return int(digest[:8], 16)
+
+
+def _as_float(value: Any) -> Optional[float]:
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(f) or math.isinf(f):
+        return None
+    return f
+
+
+def _coerce_xz(record: Mapping[str, Any]) -> Optional[tuple[float, float]]:
+    """Pull an (x, z) pair from a loose record; None when neither is present."""
+    if not isinstance(record, Mapping):
+        return None
+    x = _as_float(record.get("x"))
+    z = _as_float(record.get("z"))
+    if x is None and z is None:
+        return None
+    return (_clamp(x if x is not None else 0.0), _clamp(z if z is not None else 0.0))
+
+
+def _visible_entity_ids(skeleton_frame: Mapping[str, Any]) -> list[str]:
+    """Ordered, de-duplicated list of cast + prop ids visible in the frame.
+
+    Accepts the manifest skeleton shapes: ``cast_visible``/``props`` as lists of
+    dicts (``{"id": ...}`` or ``{"cast_id": ...}``/``{"prop_id": ...}``) or bare
+    id strings, plus flat ``cast_ids``/``prop_ids`` lists. Cast first, then props
+    (so cast members draw cast colors / lead the deterministic spread).
+    """
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def _add(raw: Any, *, prefix_hint: str = "") -> None:
+        if isinstance(raw, Mapping):
+            eid = (raw.get("id") or raw.get("cast_id") or raw.get("prop_id")
+                   or raw.get("entity_id") or "")
+        else:
+            eid = raw
+        eid = str(eid or "").strip()
+        if eid and eid not in seen:
+            seen.add(eid)
+            out.append(eid)
+
+    for key in ("cast_visible", "cast_ids"):
+        for item in (skeleton_frame.get(key) or []):
+            _add(item)
+    for key in ("props", "prop_visible", "prop_ids"):
+        for item in (skeleton_frame.get(key) or []):
+            _add(item)
+    return out
+
+
+def _placement_index(records: Any) -> dict[str, Mapping[str, Any]]:
+    """Index loose placement records by entity id (first occurrence wins)."""
+    index: dict[str, Mapping[str, Any]] = {}
+    if isinstance(records, Mapping):
+        # set_design may be {entity_id: {x,z,...}} OR {"placements": [...]}.
+        if "placements" in records or "objects" in records:
+            records = records.get("placements") or records.get("objects") or []
+        else:
+            for key, val in records.items():
+                eid = str(key or "").strip()
+                if eid and isinstance(val, Mapping) and eid not in index:
+                    index[eid] = val
+            return index
+    for rec in (records or []):
+        if not isinstance(rec, Mapping):
+            continue
+        eid = str(rec.get("entity_id") or rec.get("id") or rec.get("object_id")
+                  or rec.get("node_id") or "").strip()
+        if eid and eid not in index:
+            index[eid] = rec
+    return index
+
+
+def _spatial_index(spatial_sensitivities: Any) -> dict[str, Mapping[str, Any]]:
+    """Index spatial sensitivities by the entity (node_id) they target.
+
+    A sensitivity record (see phase2_node_rep._record_sensitivity) carries
+    ``node_id`` + ``proposed_value``; ``proposed_value`` may itself be a
+    ``{x, z}`` dict (a hard pin). Only the first spatial-ish record per node is
+    used. Loosely typed + fail-safe.
+    """
+    index: dict[str, Mapping[str, Any]] = {}
+    for rec in (spatial_sensitivities or []):
+        if not isinstance(rec, Mapping):
+            continue
+        kind = str(rec.get("kind") or "")
+        field = str(rec.get("field") or "")
+        # Only spatial-distance / position style sensitivities concern us.
+        if not ("spatial" in kind or "distance" in kind or "position" in kind
+                or "spatial" in field or "position" in field):
+            continue
+        eid = str(rec.get("node_id") or rec.get("entity_id") or "").strip()
+        if eid and eid not in index:
+            index[eid] = rec
+    return index
+
+
+def _ring_position(i: int, n: int, seed: int) -> tuple[float, float]:
+    """Deterministic spread of ``n`` entities around the room, varied by seed.
+
+    Entities sit on a ring whose start angle + radius are nudged by the frame
+    seed, so the same cast lands in DIFFERENT spots in different frames (motion)
+    while staying deterministic for a given (frame, roster).
+    """
+    n = max(1, int(n))
+    # The whole cast group sits in a TIGHT cluster around a centroid that DRIFTS
+    # per frame: the drift gives motion (the group moves between shots), the tight
+    # intra-group radius keeps every member inside the focus camera's FOV so a
+    # two-/three-shot frames everyone (a wide ring scattered companions
+    # off-screen). The focal subject (i=0) anchors near the centroid.
+    drift_ang = (seed % 360) * math.pi / 180.0
+    drift_r = 0.30 + 0.12 * (((seed >> 8) % 4) / 3.0)        # centroid 0.30..0.42 from center
+    cx = math.cos(drift_ang) * drift_r
+    cz = math.sin(drift_ang) * drift_r
+    intra_r = 0.0 if n <= 1 else 0.13                        # tight co-visible spread
+    jitter = ((seed >> (i % 16)) % 17 - 8) * (math.pi / 180.0)  # ±8°
+    ang = drift_ang + (2.0 * math.pi * i / n) + jitter
+    x = cx + math.cos(ang) * intra_r
+    z = cz + math.sin(ang) * intra_r
+    return (_clamp(x), _clamp(z))
+
+
+def _camera_facing(skeleton_frame: Mapping[str, Any], seed: int) -> str:
+    """Honor authored camera_intent.facing; else rotate cardinal per frame."""
+    cam_intent = skeleton_frame.get("camera_intent")
+    if isinstance(cam_intent, Mapping):
+        authored = str(cam_intent.get("facing") or "").strip().lower()
+        if authored in _VALID_FACINGS:
+            return authored
+    return _CARDINALS[seed % len(_CARDINALS)]
+
+
+def _camera_pos_for_facing(facing: str, seed: int) -> tuple[float, float]:
+    """Stand near the wall opposite the one the camera looks toward.
+
+    Mirrors directional_bridge.cardinal_camera's convention (camera retreats
+    toward the far edge so the faced wall fills frame), but in normalized -1..1
+    room coords. A small per-frame depth wobble keeps successive same-facing
+    shots from being pixel-identical.
+    """
+    back = 0.65 + 0.12 * ((seed >> 12) % 3) / 2.0  # 0.65..0.71
+    table = {
+        "north": (0.0, back),
+        "south": (0.0, -back),
+        "east": (-back, 0.0),
+        "west": (back, 0.0),
+        "above": (0.0, 0.0),
+        "low": (0.0, back),
+    }
+    return table.get(facing, (0.0, back))
+
+
+# ── public: single-frame cold placement ───────────────────────────────────────
+def cold_place_items(
+    skeleton_frame: Mapping[str, Any],
+    floorplan: Any,
+    spatial_sensitivities: Sequence[Mapping[str, Any]],
+    set_design: Mapping[str, Any],
+    *,
+    registry: Optional[Mapping[str, Any]] = None,
+) -> dict:
+    """Collapse a skeleton frame + advisory inputs into a FrameSceneIntent dict.
+
+    Pure Python + deterministic. See the module docstring for the placement
+    priority and the per-frame variation contract. ``registry`` is accepted for
+    signature symmetry with the rest of the pipeline (colors/labels are stamped
+    later by the directional bridge); it does not affect coordinates.
+
+    Returns a ``{"placements": [...], "camera": {...}}`` dict that
+    :func:`pipeline.graph.directional_bridge.build_engine_inputs` and
+    :func:`solve_frame_geometry` accept. Never raises on ordinary input.
+    """
+    if not isinstance(skeleton_frame, Mapping):
+        skeleton_frame = {}
+
+    frame_id = str(skeleton_frame.get("id") or skeleton_frame.get("frame_id") or "frame")
+    seed = _frame_seed(frame_id)
+
+    entity_ids = _visible_entity_ids(skeleton_frame)
+
+    # Authored structured placements on the skeleton (highest priority).
+    authored = _placement_index(skeleton_frame.get("cast_placements"))
+    set_index = _placement_index(set_design)
+    spatial_index = _spatial_index(spatial_sensitivities)
+
+    placements: list[dict] = []
+    n = len(entity_ids)
+    for i, eid in enumerate(entity_ids):
+        x: Optional[float] = None
+        z: Optional[float] = None
+        facing = ""
+        looking_at = ""
+
+        # (1) authored cast_placements on the frame.
+        rec = authored.get(eid)
+        if isinstance(rec, Mapping):
+            xz = _coerce_xz(rec)
+            if xz is not None:
+                x, z = xz
+            facing = str(rec.get("facing") or facing)
+            looking_at = str(rec.get("looking_at") or looking_at)
+
+        # (2) set-designer placement.
+        if (x is None or z is None) and eid in set_index:
+            xz = _coerce_xz(set_index[eid])
+            if xz is not None:
+                x, z = xz
+            if not facing:
+                facing = str(set_index[eid].get("facing") or "")
+
+        # (3) spatial sensitivity pin (proposed_value may be {x,z}).
+        if (x is None or z is None) and eid in spatial_index:
+            proposed = spatial_index[eid].get("proposed_value")
+            if isinstance(proposed, Mapping):
+                xz = _coerce_xz(proposed)
+                if xz is not None:
+                    x, z = xz
+
+        # (4) deterministic per-frame ring spread (movement fallback).
+        if x is None or z is None:
+            x, z = _ring_position(i, n, seed)
+
+        placements.append({
+            "entity_id": eid,
+            "x": _round(_clamp(x)),
+            "z": _round(_clamp(z)),
+            "facing": facing,
+            "looking_at": looking_at,
+        })
+
+    # Default facing/looking when two cast share the frame: face each other so
+    # the engine yields across-the-room profiles (the common two-shot). Only
+    # fills empties — authored facings win.
+    cast_placements = [p for p in placements if str(p["entity_id"]).startswith("cast_")]
+    if len(cast_placements) == 2:
+        a, b = cast_placements
+        if not a["facing"]:
+            a["facing"] = b["entity_id"]
+        if not a["looking_at"]:
+            a["looking_at"] = b["entity_id"]
+        if not b["facing"]:
+            b["facing"] = a["entity_id"]
+        if not b["looking_at"]:
+            b["looking_at"] = a["entity_id"]
+
+    # Camera. Authored camera_intent wins. Otherwise, for any frame with cast we
+    # default to FOCUS-on-the-subject: the engine orbits the focal cast by
+    # `angle` and looks AT it, so the subject is always on-screen (a global wall
+    # camera scatters cast outside the 60° FOV). Cycling `angle` per frame seed
+    # swaps camera_facing through all four cardinals (front->N, right->W,
+    # left->E, back->S) — the "different directions of a location" requirement —
+    # while keeping the subject framed. Frames with no cast fall back to a global
+    # cardinal establishing shot.
+    cam_intent = skeleton_frame.get("camera_intent")
+    facing = _camera_facing(skeleton_frame, seed)
+    primary = cast_placements[0]["entity_id"] if cast_placements else (
+        placements[0]["entity_id"] if placements else "")
+
+    if isinstance(cam_intent, Mapping) and str(cam_intent.get("mode") or "").lower() in ("global", "focus"):
+        # Operator/skeleton explicitly authored the camera — honor it verbatim.
+        mode = str(cam_intent.get("mode")).lower()
+        if mode == "focus":
+            camera = {"mode": "focus", "x": 0.0, "z": 0.0, "facing": facing,
+                      "on": str(cam_intent.get("on") or primary),
+                      "ots": str(cam_intent.get("ots") or ""),
+                      "angle": str(cam_intent.get("angle") or ""),
+                      "dist": _as_float(cam_intent.get("dist")) or 0.0}
+        else:
+            cam_xz = _coerce_xz(cam_intent)
+            cam_x, cam_y = cam_xz if cam_xz is not None else _camera_pos_for_facing(facing, seed)
+            camera = {"mode": "global", "x": _round(_clamp(cam_x)),
+                      "z": _round(_clamp(cam_y)), "facing": facing,
+                      "on": "", "ots": "", "angle": "", "dist": 0.0}
+    elif primary:
+        # Default for cast frames: focus on the subject, swap angle per frame.
+        angle = _FOCUS_ANGLES[seed % len(_FOCUS_ANGLES)]
+        camera = {"mode": "focus", "x": 0.0, "z": 0.0, "facing": facing,
+                  "on": primary, "ots": "", "angle": angle, "dist": 4.0}
+    else:
+        # Empty / establishing frame: global cardinal master.
+        cam_x, cam_y = _camera_pos_for_facing(facing, seed)
+        camera = {"mode": "global", "x": _round(_clamp(cam_x)),
+                  "z": _round(_clamp(cam_y)), "facing": facing,
+                  "on": "", "ots": "", "angle": "", "dist": 0.0}
+
+    return {"placements": placements, "camera": camera}
+
+
+# ── public: graph-wide cold placement ─────────────────────────────────────────
+def build_scene_intents_for_graph(
+    graph: Any,
+    *,
+    spatial_by_scene: Optional[Mapping[str, Sequence[Mapping[str, Any]]]] = None,
+    setdesign_by_scene: Optional[Mapping[str, Mapping[str, Any]]] = None,
+    registry: Optional[Mapping[str, Any]] = None,
+) -> dict[str, dict]:
+    """Cold-place every frame in the graph → ``{frame_id: FrameSceneIntent-json}``.
+
+    Loops the graph's frames, resolves each frame's location floorplan + the
+    per-scene spatial sensitivities / set design, and calls
+    :func:`cold_place_items`. The returned mapping is exactly what
+    :func:`pipeline.manifest_language._persist_frame_intent_sidecar` writes, so a
+    caller can persist it and the parser re-attaches it onto
+    ``FrameNode.scene_intent``.
+
+    Sensitivities / set design are keyed by ``scene_id`` (advisory + optional);
+    a frame whose scene has no entry simply uses the deterministic spread.
+    Additive + fail-safe: a frame that yields no placements is omitted (so the
+    sidecar stays sparse and the legacy path applies to un-placed frames); a
+    malformed frame is skipped without breaking the loop.
+    """
+    spatial_by_scene = dict(spatial_by_scene or {})
+    setdesign_by_scene = dict(setdesign_by_scene or {})
+
+    frames = getattr(graph, "frames", {}) or {}
+    locations = getattr(graph, "locations", {}) or {}
+    sublocations = getattr(graph, "sublocations", {}) or {}
+
+    out: dict[str, dict] = {}
+    for frame_id, frame in (frames.items() if isinstance(frames, Mapping) else []):
+        try:
+            location_id = str(getattr(frame, "location_id", "") or "")
+            location = sublocations.get(location_id) or locations.get(location_id)
+            floorplan = getattr(location, "floorplan", None) if location is not None else None
+            scene_id = str(getattr(frame, "scene_id", "") or "")
+
+            skeleton_frame = _frame_to_skeleton(frame)
+            intent = cold_place_items(
+                skeleton_frame,
+                floorplan,
+                spatial_by_scene.get(scene_id) or [],
+                setdesign_by_scene.get(scene_id) or {},
+                registry=registry,
+            )
+        except Exception:  # noqa: BLE001 - one bad frame must not break the loop
+            continue
+        if intent.get("placements"):
+            out[str(frame_id)] = intent
+    return out
+
+
+def _frame_to_skeleton(frame: Any) -> dict:
+    """Project a FrameNode onto the loose skeleton-frame shape cold_place_items reads.
+
+    Pulls visible cast/prop ids and any already-authored camera_intent /
+    cast_placements off the node. Fail-safe: missing attrs degrade to empty.
+    """
+    if isinstance(frame, Mapping):
+        return dict(frame)
+
+    skeleton: dict[str, Any] = {
+        "id": str(getattr(frame, "frame_id", "") or "frame"),
+    }
+    cast_visible = getattr(frame, "cast_visible", None) or []
+    skeleton["cast_ids"] = [
+        str(getattr(cv, "cast_id", "") or "") for cv in cast_visible
+        if str(getattr(cv, "cast_id", "") or "")
+    ] or list(getattr(frame, "cast_ids", []) or [])
+    prop_visible = getattr(frame, "prop_visible", None) or []
+    skeleton["prop_ids"] = [
+        str(getattr(pv, "prop_id", "") or "") for pv in prop_visible
+        if str(getattr(pv, "prop_id", "") or "")
+    ] or list(getattr(frame, "prop_ids", []) or [])
+
+    # Carry an already-authored scene_intent (camera/placements) forward so a
+    # re-run honors prior structured intent rather than re-spreading blindly.
+    intent = getattr(frame, "scene_intent", None)
+    if intent is not None:
+        cam = getattr(intent, "camera", None)
+        if cam is not None:
+            skeleton["camera_intent"] = {
+                "mode": getattr(cam, "mode", "global"),
+                "x": getattr(cam, "x", 0.0),
+                "z": getattr(cam, "z", 0.0),
+                "facing": getattr(cam, "facing", ""),
+                "on": getattr(cam, "on", ""),
+                "ots": getattr(cam, "ots", ""),
+            }
+        placements = getattr(intent, "placements", None) or []
+        if placements:
+            skeleton["cast_placements"] = [
+                {"entity_id": getattr(p, "entity_id", ""),
+                 "x": getattr(p, "x", 0.0), "z": getattr(p, "z", 0.0),
+                 "facing": getattr(p, "facing", ""),
+                 "looking_at": getattr(p, "looking_at", "")}
+                for p in placements
+            ]
+    return skeleton
+
+
+__all__ = [
+    "cold_place_items",
+    "build_scene_intents_for_graph",
+]

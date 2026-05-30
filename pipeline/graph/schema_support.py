@@ -232,10 +232,14 @@ class FloorplanWall(BaseModel):
 
 class FloorplanObject(BaseModel):
     object_id: str = ""
+    name: str = ""                                       # short nameable label, e.g. "desk", "go board"
     desc: str = ""
     x: float = 0.0                                       # top-down room coords, normalized -1..1
     z: float = 0.0
     landmark: bool = False
+    rationale: str = ""                                  # why this object exists, e.g. "desk: supports the authored computer"
+    shape: str = "box"                                   # rough form: box|low_box|cylinder|pillar|sphere|cone
+    size: str = "medium"                                 # small | medium | large (rough footprint)
 
 
 class Floorplan(BaseModel):
@@ -253,6 +257,8 @@ class EntityPlacement(BaseModel):
     z: float = 0.0
     facing: str = ""                                     # target entity id, or cardinal/relative
     looking_at: str = ""                                 # target entity id
+    shape: str = ""                                      # prop rough form: box|low_box|cylinder|pillar|sphere|cone ("" -> cast capsule)
+    size: str = ""                                       # small | medium | large (rough footprint)
 
 
 class CameraIntent(BaseModel):
@@ -262,6 +268,8 @@ class CameraIntent(BaseModel):
     facing: str = ""                                     # cardinal hint (global) — engine confirms
     on: str = ""                                         # focal subject (focus mode)
     ots: str = ""                                        # over-the-shoulder subject (focus mode)
+    angle: str = ""                                      # focus framing: front|back|left|right (camera orbits `on`)
+    dist: float = 0.0                                    # focus camera distance from subject (0 -> engine default)
 
 
 class FrameSceneIntent(BaseModel):
