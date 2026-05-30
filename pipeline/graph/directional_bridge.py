@@ -478,20 +478,24 @@ def resolve_frame_pov_reference(
     except Exception:  # noqa: BLE001 - render must never break assembly
         rendered = {}
 
-    base = _Path(project_dir) / "frames" / "blocking"
+    # Fail closed: only the render THIS call produced is a valid reference for the
+    # current graph. We deliberately do NOT fall back to an on-disk
+    # ``{frame_id}_cam.png`` — a stale capture from a prior run (e.g. before the
+    # frame lost ``scene_intent`` or changed its camera/location, or when the
+    # current render fails) must never be attached as a live directional reference.
     cam_path = rendered.get("cam") if isinstance(rendered, dict) else None
-    if not cam_path:
-        candidate = base / f"{frame_id}_cam.png"
-        cam_path = str(candidate) if candidate.exists() else None
     if not cam_path:
         return None
 
     if capture_only:
+        # ``render_frame_blocking`` (re)writes ``{frame_id}.renderers.json`` every
+        # time it emits output, so when ``cam_path`` is set the provenance sidecar
+        # corresponds to THIS render attempt — not a previous one.
         renderer = "svg"
         try:
             import json as _json
 
-            meta = base / f"{frame_id}.renderers.json"
+            meta = _Path(project_dir) / "frames" / "blocking" / f"{frame_id}.renderers.json"
             if meta.exists():
                 renderer = str(
                     _json.loads(meta.read_text(encoding="utf-8")).get("cam", "svg")

@@ -157,11 +157,24 @@ def test_vertical_facing_snaps_to_horizontal_cardinal(tmp_path: Path, monkeypatc
 # ── (3) directional camera-POV render attachment (capture-only + flag) ──────────
 
 
-def _write_pov_render(project_dir: Path, frame_id: str, renderer: str) -> None:
-    blocking = project_dir / "frames" / "blocking"
-    blocking.mkdir(parents=True, exist_ok=True)
-    Image.new("RGB", (48, 27), (90, 90, 90)).save(project_dir / frame_blocking_path(frame_id, "cam"))
-    (blocking / f"{frame_id}.renderers.json").write_text(json.dumps({"cam": renderer}))
+def _patch_render(monkeypatch, project_dir: Path, frame_id: str, renderer: str) -> None:
+    """Patch ``render_frame_blocking`` to emit a cam render + provenance THIS call.
+
+    Mirrors the real engine path (the CURRENT render produces the PNG + provenance
+    sidecar and returns its path), so the tests exercise the fail-closed flow — the
+    attachment depends on the live render, never on an on-disk leftover.
+    """
+    from pipeline.graph import directional_bridge
+
+    def _fake(graph, fid, pdir, *, registry=None):
+        blocking = Path(pdir) / "frames" / "blocking"
+        blocking.mkdir(parents=True, exist_ok=True)
+        cam = Path(pdir) / frame_blocking_path(fid, "cam")
+        Image.new("RGB", (48, 27), (90, 90, 90)).save(cam)
+        (blocking / f"{fid}.renderers.json").write_text(json.dumps({"cam": renderer}))
+        return {"cam": str(cam)}
+
+    monkeypatch.setattr(directional_bridge, "render_frame_blocking", _fake)
 
 
 def test_pov_render_attached_when_capture_and_enabled(tmp_path: Path, monkeypatch) -> None:
@@ -169,7 +182,7 @@ def test_pov_render_attached_when_capture_and_enabled(tmp_path: Path, monkeypatc
     project_dir = tmp_path / "proj"
     project_dir.mkdir(parents=True, exist_ok=True)
     _write_variants(project_dir)
-    _write_pov_render(project_dir, "f_001", renderer="capture")
+    _patch_render(monkeypatch, project_dir, "f_001", "capture")
 
     graph = _build_graph(camera_facing="east", scene_intent=None)
     prompt = frame_prompt_node_to_handler_prompt(graph, "f_001", project_dir=project_dir)
@@ -184,7 +197,7 @@ def test_pov_render_attached_by_default(tmp_path: Path, monkeypatch) -> None:
     project_dir = tmp_path / "proj"
     project_dir.mkdir(parents=True, exist_ok=True)
     _write_variants(project_dir)
-    _write_pov_render(project_dir, "f_001", renderer="capture")
+    _patch_render(monkeypatch, project_dir, "f_001", "capture")
 
     graph = _build_graph(camera_facing="east", scene_intent=None)
     prompt = frame_prompt_node_to_handler_prompt(graph, "f_001", project_dir=project_dir)
@@ -198,7 +211,7 @@ def test_pov_render_not_attached_when_svg_fallback(tmp_path: Path, monkeypatch) 
     project_dir.mkdir(parents=True, exist_ok=True)
     _write_variants(project_dir)
     # SVG top-down fallback must NEVER reach the generator.
-    _write_pov_render(project_dir, "f_001", renderer="svg")
+    _patch_render(monkeypatch, project_dir, "f_001", "svg")
 
     graph = _build_graph(camera_facing="east", scene_intent=None)
     prompt = frame_prompt_node_to_handler_prompt(graph, "f_001", project_dir=project_dir)
@@ -211,7 +224,34 @@ def test_pov_render_not_attached_when_disabled(tmp_path: Path, monkeypatch) -> N
     project_dir = tmp_path / "proj"
     project_dir.mkdir(parents=True, exist_ok=True)
     _write_variants(project_dir)
-    _write_pov_render(project_dir, "f_001", renderer="capture")
+    _patch_render(monkeypatch, project_dir, "f_001", "capture")
+
+    graph = _build_graph(camera_facing="east", scene_intent=None)
+    prompt = frame_prompt_node_to_handler_prompt(graph, "f_001", project_dir=project_dir)
+    refs = [str(r).replace("\\", "/") for r in prompt["reference_images"]]
+    assert not any("frames/blocking/" in r for r in refs)
+
+
+def test_stale_pov_render_not_reused(tmp_path: Path, monkeypatch) -> None:
+    """Fail-closed: a leftover cam.png + 'capture' sidecar from a PRIOR run must
+    not be attached when the current render produces nothing (e.g. the frame no
+    longer qualifies). Guards against conditioning on a stale blocking POV.
+    """
+    from pipeline.graph import directional_bridge
+
+    monkeypatch.setenv("MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "1")
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir(parents=True, exist_ok=True)
+    _write_variants(project_dir)
+
+    # A stale capture render + provenance left on disk by a previous run.
+    blocking = project_dir / "frames" / "blocking"
+    blocking.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (48, 27), (90, 90, 90)).save(project_dir / frame_blocking_path("f_001", "cam"))
+    (blocking / "f_001.renderers.json").write_text(json.dumps({"cam": "capture"}))
+
+    # The current render produces nothing for this graph.
+    monkeypatch.setattr(directional_bridge, "render_frame_blocking", lambda *a, **k: {})
 
     graph = _build_graph(camera_facing="east", scene_intent=None)
     prompt = frame_prompt_node_to_handler_prompt(graph, "f_001", project_dir=project_dir)
