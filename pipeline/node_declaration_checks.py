@@ -126,8 +126,18 @@ def graph_node_declaration_gaps(graph: Any) -> list[str]:
     n_frames = len(all_frames)
     if n_frames >= 20:
         prop_frame_count: dict[str, int] = {}
+        # Per-prop per-scene tally so a prop CONCENTRATED in a single scene (its
+        # active scene) is recognised as correctly localized — the bleed the gate
+        # targets is a prop SPREAD across many scenes ("same object in every shot"),
+        # not a prop central to one large scene (e.g. a Go board over a Go match).
+        prop_scene_count: dict[str, dict[str, int]] = {}
         carried_props: set[str] = set()
         for frame in all_frames.values():
+            scene_id = str(
+                getattr(frame, "scene_id", "")
+                or getattr(frame, "parent_beat_id", "")
+                or ""
+            ).strip()
             seen_props: set[str] = set()
             for pv in (getattr(frame, "prop_visible", []) or []):
                 pid = str(getattr(pv, "prop_id", "") or "").strip()
@@ -144,17 +154,33 @@ def graph_node_declaration_gaps(graph: Any) -> list[str]:
                     seen_props.add(str(pid))
             for pid in seen_props:
                 prop_frame_count[pid] = prop_frame_count.get(pid, 0) + 1
+                by_scene = prop_scene_count.setdefault(pid, {})
+                by_scene[scene_id] = by_scene.get(scene_id, 0) + 1
+
+        def _dominant_scene_share(pid: str) -> float:
+            counts = prop_scene_count.get(pid) or {}
+            total = sum(counts.values())
+            return (max(counts.values()) / total) if total else 0.0
+
+        # Over-bound = non-carried, in >30% of ALL frames, AND not concentrated in a
+        # single scene (dominant-scene share < 75%). A single-scene prop has a
+        # dominant share of 1.0 and is exempt regardless of how large that scene is.
         overbound = [
             (pid, cnt) for pid, cnt in prop_frame_count.items()
-            if pid not in carried_props and cnt / n_frames > 0.30
+            if pid not in carried_props
+            and cnt / n_frames > 0.30
+            and _dominant_scene_share(pid) < 0.75
         ]
         if overbound:
             overbound.sort(key=lambda kv: -kv[1])
-            sample = "; ".join(f"{pid} {cnt}/{n_frames}" for pid, cnt in overbound[:5])
+            sample = "; ".join(
+                f"{pid} {cnt}/{n_frames} across {len(prop_scene_count.get(pid) or {})} scenes"
+                for pid, cnt in overbound[:5]
+            )
             gaps.append(
                 f"{len(overbound)} non-carried prop(s) appear in >30% of frames "
-                f"(over-bound; attach to the scenes where the object is active, or "
-                f"mark it carried) (sample: {sample})"
+                f"SPREAD across scenes (over-bound; attach to the scenes where the "
+                f"object is active, or mark it carried) (sample: {sample})"
             )
 
     return gaps
