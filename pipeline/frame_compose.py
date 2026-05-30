@@ -44,7 +44,12 @@ _CRITICAL_REF_PREFIXES: tuple[str, ...] = ("cast/",)
 # Reference paths beginning with these prefixes degrade gracefully: the
 # frame can still compose meaningfully without them, but we record the
 # miss so operators can spot a pattern.
-_SOFT_REF_PREFIXES: tuple[str, ...] = ("props/", "locations/", "frames/composed/")
+_SOFT_REF_PREFIXES: tuple[str, ...] = (
+    "props/",
+    "locations/",
+    "frames/composed/",
+    "frames/blocking/",
+)
 
 
 SENSITIVE_FRAME_TOKENS: frozenset[str] = frozenset({

@@ -137,6 +137,29 @@ def _write_tagged_variants(project_dir: Path, color: tuple[int, int, int] = (40,
         Image.new("RGB", (32, 32), color).save(variants / f"{_LOCATION_ID}_{facing}.png")
 
 
+def _write_grid_primary(project_dir: Path, location_id: str = _LOCATION_ID) -> Path:
+    """Write a synthetic photographic 2x2 directional grid composite as the primary.
+
+    Mirrors what the location-grid handler publishes to locations/primary/{id}.png:
+    a single image whose four quadrants are NORTH/EAST over WEST/SOUTH. The Phase-4
+    step now cuts the cardinal variants from THIS, not a schematic engine render.
+    """
+    primary_dir = project_dir / "locations" / "primary"
+    primary_dir.mkdir(parents=True, exist_ok=True)
+    grid = Image.new("RGB", (512, 512), (0, 0, 0))
+    blocks = {
+        (0, 0): (200, 40, 40),
+        (256, 0): (40, 200, 40),
+        (0, 256): (40, 40, 200),
+        (256, 256): (200, 200, 40),
+    }
+    for (x, y), color in blocks.items():
+        grid.paste(Image.new("RGB", (256, 256), color), (x, y))
+    abs_path = primary_dir / f"{location_id}.png"
+    grid.save(abs_path)
+    return abs_path
+
+
 def _write_prev_frame(project_dir: Path) -> Path:
     from media.paths import frame_image_path
 
@@ -166,8 +189,13 @@ def test_phase4_directional_step_is_reachable() -> None:
     assert callable(extract_directional_location_variants)
 
 
-@pytest.mark.skipif(not _engine_available(), reason="Node directional engine unavailable")
 def test_phase4_step_builds_four_cardinal_variants(tmp_path: Path) -> None:
+    """The Phase-4 step splits the PHOTOGRAPHIC grid primary into four cardinals.
+
+    Engine-independent: it cuts ``locations/primary/{id}.png`` (the grid composite
+    the location-grid handler publishes), so the per-frame pointer resolves a real
+    directional view of the place rather than a schematic crop.
+    """
     from pipeline.graph.store import GraphStore
     from pipeline.phases.phase_4_references import _build_directional_location_variants
 
@@ -176,18 +204,19 @@ def test_phase4_step_builds_four_cardinal_variants(tmp_path: Path) -> None:
 
     graph = _build_graph()
     GraphStore(str(project_dir)).save(graph)
+    _write_grid_primary(project_dir)
 
     produced = _build_directional_location_variants(project_dir)
 
-    assert _LOCATION_ID in produced, "floorplan-bearing location should produce variants"
+    assert _LOCATION_ID in produced, "grid-primary location should produce cardinal variants"
     variants_dir = project_dir / "locations" / "variants"
     for facing in ("north", "east", "west", "south"):
         variant = variants_dir / f"{_LOCATION_ID}_{facing}.png"
         assert variant.exists(), f"missing cardinal variant {variant.name}"
 
 
-def test_phase4_step_skips_location_without_floorplan(tmp_path: Path) -> None:
-    """Fail-safe: a location with no floorplan yields no variants (legacy primary)."""
+def test_phase4_step_skips_location_without_grid_primary(tmp_path: Path) -> None:
+    """Fail-safe: a location with no 2x2 grid primary yields no variants."""
     from pipeline.graph.store import GraphStore
     from pipeline.phases.phase_4_references import _build_directional_location_variants
 
@@ -195,8 +224,8 @@ def test_phase4_step_skips_location_without_floorplan(tmp_path: Path) -> None:
     project_dir.mkdir(parents=True, exist_ok=True)
 
     graph = _build_graph()
-    graph.locations[_LOCATION_ID].floorplan = None
     GraphStore(str(project_dir)).save(graph)
+    # No locations/primary/{loc}.png on disk -> nothing to cut.
 
     produced = _build_directional_location_variants(project_dir)
     assert produced == {}

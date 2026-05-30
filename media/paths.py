@@ -26,6 +26,7 @@ KIND_BY_PREFIX: tuple[tuple[str, str], ...] = (
     ("locations/", "locations"),
     ("props/variants/", "props"),
     ("props/", "props"),
+    ("frames/blocking/", "directional"),
     ("frames/composed/", "frames"),
     ("video/clips/", "clips"),
     ("video/export/", "exports"),
@@ -88,6 +89,17 @@ def location_primary_path(location_id: str, suffix: str = ".png") -> str:
     return f"locations/primary/{location_id}{suffix}"
 
 
+def location_variant_path(location_id: str, facing: str, suffix: str = ".png") -> str:
+    """Canonical path for a single-direction location view cut from the 2x2 grid.
+
+    Both the grid tagger (writer) and the per-frame reference collector (reader)
+    MUST go through this helper so the cardinal-variant naming can never desync.
+    ``facing`` is a cardinal (north/east/west/south); it is normalized the same
+    way state tags are so callers can pass raw engine facings safely.
+    """
+    return f"{location_variants_dir()}/{location_id}_{safe_state_tag(facing)}{suffix}"
+
+
 def prop_image_path(prop_id: str, suffix: str = ".png") -> str:
     return f"props/generated/{prop_id}{suffix}"
 
@@ -119,6 +131,23 @@ def cast_variants_dir() -> str:
 
 def location_primary_dir() -> str:
     return "locations/primary"
+
+
+def location_variants_dir() -> str:
+    return "locations/variants"
+
+
+def frame_blocking_dir() -> str:
+    return "frames/blocking"
+
+
+def frame_blocking_path(frame_id: str, kind: str, suffix: str = ".png") -> str:
+    """Canonical path for a per-frame directional engine render.
+
+    ``kind`` is ``"cam"`` (the frame's camera-POV blocking render) or
+    ``"topdown"`` (the global top-down blocking schematic).
+    """
+    return f"{frame_blocking_dir()}/{frame_id}_{kind}{suffix}"
 
 
 def prop_generated_dir() -> str:
@@ -409,6 +438,8 @@ def reference_category_for_path(path_value: str | Path) -> str:
         return "prop"
     if kind == "locations":
         return "location"
+    if kind == "directional":
+        return "directional"
     if kind == "frames":
         return "previous"
     return "misc"

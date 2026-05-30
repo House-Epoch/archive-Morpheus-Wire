@@ -385,6 +385,13 @@ def render_frame_blocking(
         return {}
 
     out: dict[str, str] = {}
+    # Renderer provenance per view: "capture" = the true 3D camera-POV render
+    # (puppeteer + three), "svg" = the cairosvg-rasterized TOP-DOWN schematic
+    # fallback. The renderer's own contract says the SVG is "NEVER sent to the
+    # image model" — so the frame-prompt assembler must be able to tell the two
+    # apart and attach ONLY a real POV capture as a generation reference. We
+    # persist this next to the renders so the reader doesn't have to re-derive it.
+    renderers: dict[str, str] = {}
     # Top-down: a global camera looking north shows the full room + all blocking.
     topdown_camera = cardinal_camera(env, "north")
     cam_views: tuple[tuple[str, dict], ...] = (
@@ -400,6 +407,7 @@ def render_frame_blocking(
             )
             if out_path.exists() and out_path.stat().st_size > 0:
                 out[kind] = str(out_path)
+                renderers[kind] = "capture"
                 continue
         except Exception:  # noqa: BLE001 - fall through to SVG raster
             pass
@@ -417,10 +425,19 @@ def render_frame_blocking(
                 )
                 if out_path.exists() and out_path.stat().st_size > 0:
                     out[kind] = str(out_path)
+                    renderers[kind] = "svg"
         except Exception:  # noqa: BLE001 - additive: skip this view
             pass
 
     if out:
+        try:
+            import json as _json
+
+            (blocking_dir / f"{frame_id}.renderers.json").write_text(
+                _json.dumps(renderers), encoding="utf-8"
+            )
+        except Exception:  # noqa: BLE001 - provenance sidecar is best-effort
+            pass
         try:
             from observability.continuity_report import record_contact
 
@@ -428,10 +445,66 @@ def render_frame_blocking(
                 "frame_blocking_render", source="engine",
                 frame_id=str(frame_id), location_id=location_id,
                 views=sorted(out.keys()),
+                renderers=renderers,
             )
         except Exception:  # noqa: BLE001 - observability never breaks the run
             pass
     return out
+
+
+def resolve_frame_pov_reference(
+    graph: Any,
+    frame_id: str,
+    project_dir: Any,
+    *,
+    registry: Optional[Mapping[str, Any]] = None,
+    capture_only: bool = True,
+) -> Optional[str]:
+    """Return the frame's camera-POV blocking render path, or None.
+
+    This is the directional engine's render FROM the frame's camera pointing
+    direction (``frames/blocking/{frame_id}_cam.png``) — the "camera view image"
+    a frame should receive alongside its cardinal location reference. It renders
+    on demand via :func:`render_frame_blocking`, then returns the ``cam`` path
+    ONLY when it was produced by the true 3D capture renderer (puppeteer + three).
+    The top-down SVG fallback is a schematic the renderer contract says must never
+    reach the image model, so with ``capture_only`` (default) it is filtered out
+    and ``None`` is returned. Fully fail-safe: returns ``None`` on any error.
+    """
+    from pathlib import Path as _Path
+
+    try:
+        rendered = render_frame_blocking(graph, frame_id, project_dir, registry=registry)
+    except Exception:  # noqa: BLE001 - render must never break assembly
+        rendered = {}
+
+    # Fail closed: only the render THIS call produced is a valid reference for the
+    # current graph. We deliberately do NOT fall back to an on-disk
+    # ``{frame_id}_cam.png`` — a stale capture from a prior run (e.g. before the
+    # frame lost ``scene_intent`` or changed its camera/location, or when the
+    # current render fails) must never be attached as a live directional reference.
+    cam_path = rendered.get("cam") if isinstance(rendered, dict) else None
+    if not cam_path:
+        return None
+
+    if capture_only:
+        # ``render_frame_blocking`` (re)writes ``{frame_id}.renderers.json`` every
+        # time it emits output, so when ``cam_path`` is set the provenance sidecar
+        # corresponds to THIS render attempt — not a previous one.
+        renderer = "svg"
+        try:
+            import json as _json
+
+            meta = _Path(project_dir) / "frames" / "blocking" / f"{frame_id}.renderers.json"
+            if meta.exists():
+                renderer = str(
+                    _json.loads(meta.read_text(encoding="utf-8")).get("cam", "svg")
+                )
+        except Exception:  # noqa: BLE001 - missing/garbled provenance -> treat as svg
+            renderer = "svg"
+        if renderer != "capture":
+            return None
+    return cam_path
 
 
 def apply_frame_geometry(
