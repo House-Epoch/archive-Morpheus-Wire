@@ -80,6 +80,12 @@ def extract_directional_location_variants(grid_path: Path, location_id: str) -> 
             out_path = variants_dir / f"{location_id}_{direction}.png"
             crop.save(out_path)
             out[direction] = out_path
+            try:
+                from observability.continuity_report import record_contact
+                record_contact("location_grid_cut", source="mechanical",
+                               location_id=str(location_id), direction=direction, variant=out_path.name)
+            except Exception:  # noqa: BLE001 - observability never breaks the run
+                pass
 
     return out
 

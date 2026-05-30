@@ -977,8 +977,22 @@ class ReferenceImageCollector:
                         primary_path,
                     )
             if variant.exists():
+                try:
+                    from observability.continuity_report import record_contact
+                    record_contact("cardinal_location_ref", frame_id=str(frame_id), source="llm",
+                                   location_id=str(frame.location_id), facing=facing,
+                                   variant=variant.name, selected=True)
+                except Exception:  # noqa: BLE001 - observability never breaks the run
+                    pass
                 return variant
 
+        try:
+            from observability.continuity_report import record_contact
+            record_contact("cardinal_location_ref", frame_id=str(frame_id), source="fallback",
+                           location_id=str(frame.location_id), facing=(camera_facing or ""),
+                           selected=False, note="primary/grid (no cardinal variant)")
+        except Exception:  # noqa: BLE001
+            pass
         return primary_path
 
     def _prop_state_tag(self, prop: Any, prop_state: Any) -> str:

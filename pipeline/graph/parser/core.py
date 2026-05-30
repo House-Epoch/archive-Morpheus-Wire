@@ -3570,6 +3570,13 @@ def extract_frame_markers(
                     source_text[:200] if source_text else marker_content or "(cc_parser)"
                 ),
             )
+            try:
+                from observability.continuity_report import record_contact
+                record_contact("camera_facing", frame_id=str(frame_id), source="llm",
+                               cam_direction_hint=str(cam or ""),
+                               resolved=str(frame_node.camera_facing or ""))
+            except Exception:  # noqa: BLE001 - observability never breaks the run
+                pass
             if suggested_duration_marker:
                 try:
                     frame_node.suggested_duration = int(float(suggested_duration_marker))

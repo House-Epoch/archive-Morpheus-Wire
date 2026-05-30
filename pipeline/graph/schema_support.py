@@ -216,6 +216,66 @@ class FrameSensitivityHints(BaseModel):
     ] = "none"
 
 
+# ── Room-intent scene model (deterministic directional engine input) ───────────
+# The LLM authors the INTENT — a static top-down floorplan (Phase 1) and per-frame
+# cast/camera placement (Phase 2) — and the engine solves screen geometry
+# (camera_facing, blocking, 2D composition) from it. Additive + optional: when a
+# floorplan / scene_intent is absent the legacy LLM screen-space path is used, so
+# old graphs and un-modelled scenes still load and render.
+
+
+class FloorplanWall(BaseModel):
+    side: str = ""                                       # north | south | east | west
+    desc: str = ""                                       # what is on this wall
+    openings: list[str] = Field(default_factory=list)    # windows / doors / passages
+
+
+class FloorplanObject(BaseModel):
+    object_id: str = ""
+    desc: str = ""
+    x: float = 0.0                                       # top-down room coords, normalized -1..1
+    z: float = 0.0
+    landmark: bool = False
+
+
+class Floorplan(BaseModel):
+    """LLM-authored top-down location model (Phase 1 'block out the location')."""
+
+    grid_width: float = 8.0
+    grid_depth: float = 8.0
+    walls: list[FloorplanWall] = Field(default_factory=list)
+    objects: list[FloorplanObject] = Field(default_factory=list)
+
+
+class EntityPlacement(BaseModel):
+    entity_id: str = ""                                  # cast_* or prop_* id
+    x: float = 0.0                                       # top-down room coords -1..1
+    z: float = 0.0
+    facing: str = ""                                     # target entity id, or cardinal/relative
+    looking_at: str = ""                                 # target entity id
+
+
+class CameraIntent(BaseModel):
+    mode: str = "global"                                 # global (master) | focus (OTS / insert)
+    x: float = 0.0
+    z: float = 0.0
+    facing: str = ""                                     # cardinal hint (global) — engine confirms
+    on: str = ""                                         # focal subject (focus mode)
+    ots: str = ""                                        # over-the-shoulder subject (focus mode)
+
+
+class FrameSceneIntent(BaseModel):
+    """LLM-authored per-frame staging: cast/prop room positions + camera.
+
+    The directional engine solves camera_facing + per-entity screen geometry +
+    the 2D composition from this. Empty means the engine is not driven for this
+    frame and the legacy LLM screen-space path applies.
+    """
+
+    placements: list[EntityPlacement] = Field(default_factory=list)
+    camera: Optional[CameraIntent] = None
+
+
 class CastStateVariant(BaseModel):
     """A named visual state variant for a cast member."""
     parent_node_id: str = ""

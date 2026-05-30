@@ -58,10 +58,12 @@ from pipeline.graph.schema_support import (
     CastAgeVariant,
     CastStateVariant,
     CastVoice,
+    Floorplan,
     FrameCastVisible,
     FrameDialogueEnvironment,
     FrameDialogueTurn,
     FramePropVisible,
+    FrameSceneIntent,
     FrameSensitivityHints,
     GraphEdge,
     LandmarkRecord,
@@ -422,6 +424,11 @@ class LocationNode(BaseModel):
     eastfacing: str = ""
     westfacing: str = ""
     exterior_view: str = ""
+    # Room-intent (REQUIRED, authoritative): the LLM-authored top-down floorplan
+    # (Phase 1) IS the location geometry — the engine renders the rough directional
+    # grid and solves all screen geometry from it. Replaces the legacy screen-space
+    # directional path. Defaulted only so pre-refactor snapshots still load.
+    floorplan: Optional[Floorplan] = None
     # DEPRECATED
     atmosphere: str = Field(default="", exclude=True)
     narrative_purpose: str = Field(default="", exclude=True)
@@ -896,6 +903,14 @@ class FrameNode(BaseModel):
     # authoritative. See FrameSensitivityHints in `schema_support.py`.
     # None = no hint authored this pass.
     sensitivity_hints: Optional[FrameSensitivityHints] = None
+
+    # Room-intent (REQUIRED, authoritative): the LLM-authored per-frame staging
+    # (cast/prop room XY + facing + camera placement, Phase 2). The directional
+    # engine solves camera_facing, per-cast blocking, and the 2D composition from
+    # this + the location floorplan — these are the source of truth. Replaces the
+    # legacy LLM screen-space authoring (screen_position/facing enums +
+    # cam_direction). Defaulted only so pre-refactor snapshots still load.
+    scene_intent: Optional[FrameSceneIntent] = None
 
     provenance: Provenance = Field(default_factory=Provenance)
 
