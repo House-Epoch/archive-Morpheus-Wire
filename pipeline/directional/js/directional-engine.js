@@ -214,6 +214,50 @@ function resolveCamera(camera, registry, entityPos) {
 }
 
 // ---------------------------------------------------------------------------
+// Vertical base resolution from an entity's `surface`.
+//   "floor" / empty / unknown -> 0 (default; same as today)
+//   a STRUCTURE id present in env.structures -> that structure's TOP (its
+//      `height` field; default ~0.5) so a sitting cast lands ON the table/chair.
+//   a WALL ("north"/"south"/"east"/"west" or "<side>_wall") -> a lifted value
+//      (~half the wall height, default ~1.2) for a wall-cling (the Spider-Man
+//      case): base on the wall plane, lifted, body flat to the wall.
+// Additive + fail-safe: never throws; unknown surface -> 0.
+// ---------------------------------------------------------------------------
+const DEFAULT_STRUCTURE_HEIGHT = 0.5;
+const DEFAULT_WALL_CLING_Y = 1.2;
+const WALL_SIDES = new Set(['north', 'south', 'east', 'west']);
+
+function resolveSurfaceBaseY(env, surface) {
+  const raw = String(surface == null ? '' : surface).trim().toLowerCase();
+  if (!raw || raw === 'floor') return 0;
+
+  // Wall-cling: a bare cardinal or "<side>_wall".
+  const side = raw.endsWith('_wall') ? raw.slice(0, -'_wall'.length) : raw;
+  if (WALL_SIDES.has(side)) {
+    for (const wall of ((env && env.walls) || [])) {
+      if (String(wall.side || '').toLowerCase() === side) {
+        const h = Number(wall.height);
+        if (Number.isFinite(h) && h > 0) return h / 2;
+        break;
+      }
+    }
+    return DEFAULT_WALL_CLING_Y;
+  }
+
+  // Structure top: match against the raw (case-preserving) surface id.
+  const rawId = String(surface == null ? '' : surface).trim();
+  for (const s of ((env && env.structures) || [])) {
+    if (s && s.id === rawId) {
+      const h = Number(s.height);
+      return Number.isFinite(h) && h > 0 ? h : DEFAULT_STRUCTURE_HEIGHT;
+    }
+  }
+
+  // Unknown surface — fail safe to floor.
+  return 0;
+}
+
+// ---------------------------------------------------------------------------
 // Per-entity solve.
 // ---------------------------------------------------------------------------
 function screenBucket(xNorm) {
@@ -246,7 +290,7 @@ function facingBucket(headingRad) {
   return `profile_${side}`;                 // 67.5..157.5 reads as profile
 }
 
-function solveEntity(entity, cam, sceneScale, registry) {
+function solveEntity(entity, cam, sceneScale, registry, env) {
   const pos = entity.pos
     ? { x: Number(entity.pos.x) || 0, z: Number(entity.pos.z) || 0 }
     : resolveAnchor(entity.anchor, registry, { x: 0, z: 0 });
@@ -338,6 +382,15 @@ function solveEntity(entity, cam, sceneScale, registry) {
   // its real solid (a Go board = a low flat box) rather than a person capsule.
   if (entity.shape != null) solved.shape = entity.shape;
   if (entity.size != null) solved.size = entity.size;
+  // Pass-through posture + vertical base: an entity now carries a `posture`
+  // (standing|sitting|...; render bucket FULL/HALF/HORIZONTAL is the renderer's
+  // job) and a `surface` (floor | structure id | wall) that lifts its base off
+  // the floor so a sitting cast lands ON the table top and a wall-cling sits on
+  // the wall plane. Backward-compatible: no posture/surface -> standing on the
+  // floor (base_y 0), exactly as today. Fail-safe: never throws on missing.
+  solved.posture = entity.posture || 'standing';
+  solved.surface = entity.surface || 'floor';
+  solved.base_y = round(resolveSurfaceBaseY(env, solved.surface));
   return solved;
 }
 
@@ -388,7 +441,7 @@ function solveFrame(env, entities, camera) {
   const { width, depth } = gridExtent(env);
   const sceneScale = Math.max(width, depth);
 
-  const solved = ents.map((e) => solveEntity(e, cam, sceneScale, registry));
+  const solved = ents.map((e) => solveEntity(e, cam, sceneScale, registry, env));
 
   return {
     camera_facing: cam.vertical === 'level' ? cam.facingCardinal : cam.vertical,
@@ -514,6 +567,6 @@ module.exports = {
   _internal: {
     buildAnchorRegistry, resolveAnchor, resolveCamera, solveEntity,
     visibleFeatures, gridExtent, wallOpenings, nearestCardinal,
-    screenBucket, facingBucket, depthBucket,
+    screenBucket, facingBucket, depthBucket, resolveSurfaceBaseY,
   },
 };

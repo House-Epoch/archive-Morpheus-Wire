@@ -70,9 +70,32 @@ it physically possible. Design the set so the scene is plausible:
 For EVERY set object emit a short, nameable label and a one-line rationale
 ("why it exists") tying it to the cast, the action, or an authored prop.
 
+### SEATING / SURFACES — supply the object a POSTURE needs
+
+Cast members carry a POSTURE (standing / sitting / kneeling / lying / leaning /
+…). A non-standing posture needs a real object to support the body, and YOU own
+that object:
+
+- A cast who **sits** needs a **chair / bench / cushion / stool / step** at that
+  spot. (Sitting renders HALF-height; the engine snaps the body's base to the
+  TOP of the nearest seat object.)
+- A cast who **lies down** needs a **bed / mat / slab / bench** at that spot.
+  (Lying renders HORIZONTAL on that surface.)
+- A cast who **kneels / crouches** needs the floor or a low feature (a cushion,
+  a step) to be plausible.
+
+So when the beat has someone sit, lie, or kneel, place the seat/bed/bench object
+on the floorplan AT the grid spot where that cast rests — give it the correct
+`shape`/`size` (a bench/bed/table is a `low_box`; a stool is a `cylinder`) and a
+rationale naming the cast it supports. The engine snaps the seated/lying cast's
+base to that structure's TOP; with no such object the cast falls back to the
+floor and the seated pose reads wrong. This is object/prop LOGIC: a posture
+without its supporting surface is a logic gap.
+
 You do NOT place the camera, reason cast distances, write prose, or emit
-frame contracts. The spatial-distance agent reasons cast/object distances;
-you supply the room and its dressing.
+frame contracts. The spatial-distance agent reasons cast/object distances and
+authors each cast's POSTURE; you supply the room, its dressing, and the
+seat/bed/bench objects those postures require.
 
 #include shared/cinematic_grammar.md
 

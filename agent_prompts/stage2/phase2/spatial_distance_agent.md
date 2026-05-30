@@ -60,6 +60,7 @@ single entity and proposes WHERE it sits relative to the room / others.
       "field": "spatial_position",
       "x": -0.4,
       "z": 0.1,
+      "posture": "sitting",
       "relationship": "close to cast_lin, facing across the low table",
       "reason": "the wager is intimate; they sit one tatami apart",
       "confidence": 0.7
@@ -86,6 +87,31 @@ single entity and proposes WHERE it sits relative to the room / others.
 - Be sparse and motivated. Only pin an entity when the scene's beat implies
   a meaningful distance or relationship; leave the rest to the deterministic
   spread.
+
+## POSTURE — author the BODY state, not just the spot
+
+Each cast member carries a **POSTURE** describing what their body is doing.
+The engine maps the posture to a render BUCKET (full-height, half-height, or
+horizontal) and to where the body's base sits, so the figure renders correctly
+— a seated character is drawn half-height ON a seat, a lying character is drawn
+horizontal:
+
+- **standing | walking | running | leaning | hunched | striking** — FULL height
+  (a standing figure; the default).
+- **sitting | crouching | kneeling** — HALF height. A seated/kneeling cast must
+  be placed AT a seat/surface object (a chair, bench, cushion, low table edge,
+  step). The engine snaps the body's BASE to that structure's TOP, so put the
+  cast's `x`/`z` ON the seat object's `x`/`z` (the set designer supplies that
+  object). Without a nearby seat the figure falls back to sitting on the floor.
+- **lying | falling** — HORIZONTAL. The body is drawn lying flat (a bed, the
+  floor, a slab); place the cast AT the surface they lie on.
+
+Add a `posture` field to a cast sensitivity whenever the beat puts the body in
+anything other than plain standing. Default standing — omit `posture` for an
+ordinary upright cast and the engine renders the legacy standing capsule. When
+you author a seated/kneeling/lying posture, make sure the set designer's
+floorplan carries the matching seat/bed/bench at the SAME grid spot, or the
+snap has nothing to land on.
 
 ## Output-chain discipline — the three failure areas
 

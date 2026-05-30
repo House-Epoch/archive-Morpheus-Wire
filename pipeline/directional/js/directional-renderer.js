@@ -351,14 +351,62 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
         m.position.set(p.x, shapeYOffset(sh, ph, pw, pd), p.z); scene.add(m);
         if(labelText){ var sp=makeLabelSprite(labelText); sp.position.set(p.x, ph+0.5, p.z); scene.add(sp); }
       } else {
-        // Cast = person capsule (cylinder body + sphere head).
-        var body=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,1.6,16),
-          new THREE.MeshStandardMaterial({color:color}));
-        body.position.set(p.x, 0.8, p.z); scene.add(body);
-        var head=new THREE.Mesh(new THREE.SphereGeometry(0.28,16,16),
-          new THREE.MeshStandardMaterial({color:color}));
-        head.position.set(p.x, 1.75, p.z); scene.add(head);
-        if(labelText){ var spr=makeLabelSprite(labelText); spr.position.set(p.x, 2.35, p.z); scene.add(spr); }
+        // Cast = person capsule (cylinder body + sphere head), posed by the
+        // step2-solved POSTURE and snapped to base_y (surface top / wall plane).
+        // Buckets (schema_enums.Posture): FULL (standing/walking/running/leaning/
+        // hunched/striking) = today's tall capsule; HALF (sitting/crouching/
+        // kneeling) = shorter seated capsule; HORIZONTAL (lying/falling) = body
+        // rotated flat along the floor. WALL-CLING (surface is a wall) keeps the
+        // body vertical but centered on the lifted base_y, off the floor.
+        // Fail-safe: missing posture/surface/base_y -> exactly today's standing
+        // capsule on the floor (base 0). Never throws.
+        var posture=(typeof e.posture==='string' && e.posture) ? e.posture.toLowerCase() : 'standing';
+        var surface=(typeof e.surface==='string' && e.surface) ? e.surface.toLowerCase() : 'floor';
+        var baseY=(typeof e.base_y==='number' && isFinite(e.base_y)) ? e.base_y : 0;
+        // Is the support a wall? floor / a structure-top read as a horizontal
+        // base; a named wall (north/south/east/west or "<side>_wall") is a
+        // wall-cling — the figure hangs vertically off the lifted wall plane.
+        var isWall=/^(north|south|east|west)(_wall)?$/.test(surface) || /_wall$/.test(surface);
+        var HALF={sitting:1,crouching:1,kneeling:1};
+        var HORIZ={lying:1,falling:1};
+        var bodyMat=new THREE.MeshStandardMaterial({color:color});
+        var headMat=new THREE.MeshStandardMaterial({color:color});
+        var body, head, labelY;
+        if(isWall){
+          // Wall-cling (the Spider-Man case): vertical body centered on base_y
+          // (the lifted wall plane), head just above. Off the floor.
+          body=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,1.6,16), bodyMat);
+          body.position.set(p.x, baseY, p.z); scene.add(body);
+          head=new THREE.Mesh(new THREE.SphereGeometry(0.28,16,16), headMat);
+          head.position.set(p.x, baseY+0.95, p.z); scene.add(head);
+          labelY=baseY+1.55;
+        } else if(HORIZ[posture]){
+          // Lying/falling: cylinder rotated 90° to lie along the floor, low and
+          // centered near base_y; head at the head-end (offset along +x).
+          body=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,1.6,16), bodyMat);
+          body.rotation.z=Math.PI/2;
+          body.position.set(p.x, baseY+0.3, p.z); scene.add(body);
+          head=new THREE.Mesh(new THREE.SphereGeometry(0.28,16,16), headMat);
+          head.position.set(p.x+0.95, baseY+0.3, p.z); scene.add(head);
+          labelY=baseY+0.9;
+        } else if(HALF[posture]){
+          // Sitting/crouching/kneeling: shorter body (h~0.8, center base_y+0.4),
+          // head base_y+0.95 — a seated figure on its surface top.
+          body=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,0.8,16), bodyMat);
+          body.position.set(p.x, baseY+0.4, p.z); scene.add(body);
+          head=new THREE.Mesh(new THREE.SphereGeometry(0.28,16,16), headMat);
+          head.position.set(p.x, baseY+0.95, p.z); scene.add(head);
+          labelY=baseY+1.5;
+        } else {
+          // FULL (standing/walking/running/leaning/hunched/striking) and any
+          // unknown posture: today's tall capsule, base at base_y (0 by default).
+          body=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,1.6,16), bodyMat);
+          body.position.set(p.x, baseY+0.8, p.z); scene.add(body);
+          head=new THREE.Mesh(new THREE.SphereGeometry(0.28,16,16), headMat);
+          head.position.set(p.x, baseY+1.75, p.z); scene.add(head);
+          labelY=baseY+2.35;
+        }
+        if(labelText){ var spr=makeLabelSprite(labelText); spr.position.set(p.x, labelY, p.z); scene.add(spr); }
       }
     });
 

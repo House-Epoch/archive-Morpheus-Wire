@@ -258,6 +258,12 @@ def build_engine_inputs(
         ent = {"id": p.entity_id, "kind": kind,
                "pos": {"x": _to_world(p.x, half_w), "z": _to_world(p.z, half_d)},
                "facing": p.facing or "", "looking_at": p.looking_at or ""}
+        # Pass the authored posture + surface through untouched (mirrors the
+        # shape/size attachment below). No geometry here — the engine resolves
+        # the render bucket + base_y from these. Fail-safe defaults keep an
+        # unauthored entity rendering as a standing capsule on the floor.
+        ent["posture"] = getattr(p, "posture", "") or "standing"
+        ent["surface"] = getattr(p, "surface", "") or "floor"
         # Props carry a logical shape so the renderer draws a real object, not a
         # person capsule (default low_box = a flat surface like a board/table).
         # Cast carry no shape -> the renderer's capsule (a standing figure).

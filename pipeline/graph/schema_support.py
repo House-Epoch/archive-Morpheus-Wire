@@ -323,6 +323,19 @@ class EntityPlacement(BaseModel):
     looking_at: str = ""                                 # target entity id
     shape: str = ""                                      # prop rough form: box|low_box|cylinder|pillar|sphere|cone ("" -> cast capsule)
     size: str = ""                                       # small | medium | large (rough footprint)
+    # Authored body posture (Posture vocab). Drives the engine's render BUCKET:
+    #   FULL height   — standing|walking|running|leaning|hunched|striking
+    #   HALF height   — sitting|crouching|kneeling
+    #   HORIZONTAL    — lying|falling
+    # Default "standing" -> the legacy full-height standing capsule.
+    posture: str = "standing"
+    # Authored support surface for the body's base:
+    #   "floor"        — y=0, default (legacy behavior)
+    #   <structure id> — snap the base to that structure's TOP (its height)
+    #   a wall         — "north"/"south"/"east"/"west" or "<side>_wall" for a
+    #                    wall-cling (base on the wall plane, body flat to wall)
+    # The engine resolves base_y from this; default "floor" -> base_y=0.
+    surface: str = "floor"
 
 
 class CameraIntent(BaseModel):

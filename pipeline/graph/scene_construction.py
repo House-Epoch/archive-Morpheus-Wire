@@ -54,6 +54,18 @@ from typing import Any, Mapping, Optional, Sequence
 # Cardinal rotation order used to vary the camera per frame.
 _CARDINALS = ["north", "east", "south", "west"]
 _VALID_FACINGS = set(_CARDINALS) | {"above", "low"}
+
+# Posture render BUCKETS (mirror schema_enums.Posture + EntityPlacement docs):
+#   FULL height   — standing|walking|running|leaning|hunched|striking|lunging
+#   HALF height   — sitting|crouching|kneeling
+#   HORIZONTAL    — lying|falling
+# Only the HALF postures want a seat/surface snap (someone seated/kneeling sits
+# AT a structure); the engine resolves base_y from the chosen surface.
+_HALF_POSTURES = frozenset({"sitting", "crouching", "kneeling"})
+# How close (normalized -1..1 room coords) a structure must be to a HALF-posture
+# cast's (x,z) to count as the seat it rests on. A tight radius so we only snap
+# to a structure the author actually placed the cast AT, not a distant object.
+_SEAT_SNAP_RADIUS = 0.22
 # Focus-camera orbit angles cycled per frame so the engine swaps camera_facing
 # through all four cardinals while keeping the focal subject framed:
 #   front -> camera south of subject -> faces NORTH
@@ -264,6 +276,58 @@ def _camera_pos_for_facing(facing: str, seed: int) -> tuple[float, float]:
     return table.get(facing, (0.0, back))
 
 
+def _floorplan_structures(floorplan: Any) -> list[tuple[str, float, float]]:
+    """Extract (object_id, x, z) for each set/structure object on the floorplan.
+
+    Loosely typed + fail-safe: accepts a Floorplan-like object exposing
+    ``objects`` (a list of FloorplanObject-ish records with ``object_id``/``x``/
+    ``z``), or a bare mapping; skips records missing an id or coords. Returns an
+    empty list for any malformed / absent floorplan so the caller degrades to a
+    plain floor placement.
+    """
+    objects: Any = None
+    if floorplan is not None:
+        objects = getattr(floorplan, "objects", None)
+        if objects is None and isinstance(floorplan, Mapping):
+            objects = floorplan.get("objects")
+    out: list[tuple[str, float, float]] = []
+    for obj in (objects or []):
+        if isinstance(obj, Mapping):
+            oid = str(obj.get("object_id") or obj.get("id") or "").strip()
+            ox = _as_float(obj.get("x"))
+            oz = _as_float(obj.get("z"))
+        else:
+            oid = str(getattr(obj, "object_id", "") or getattr(obj, "id", "") or "").strip()
+            ox = _as_float(getattr(obj, "x", None))
+            oz = _as_float(getattr(obj, "z", None))
+        if not oid or ox is None or oz is None:
+            continue
+        out.append((oid, _clamp(ox), _clamp(oz)))
+    return out
+
+
+def _nearest_seat(
+    x: float, z: float, structures: Sequence[tuple[str, float, float]]
+) -> str:
+    """Return the id of the structure nearest (x,z) within ``_SEAT_SNAP_RADIUS``.
+
+    The seat-snap for a HALF posture: a seated/kneeling cast placed AT a set
+    object snaps its base to that structure's TOP. Empty string when no
+    structure sits within the radius (-> the caller leaves surface="floor").
+    Fail-safe: bad coords yield no snap.
+    """
+    best_id = ""
+    best_d2 = _SEAT_SNAP_RADIUS * _SEAT_SNAP_RADIUS
+    for oid, ox, oz in structures:
+        dx = x - ox
+        dz = z - oz
+        d2 = dx * dx + dz * dz
+        if d2 <= best_d2:
+            best_d2 = d2
+            best_id = oid
+    return best_id
+
+
 # ── public: single-frame cold placement ───────────────────────────────────────
 def cold_place_items(
     skeleton_frame: Mapping[str, Any],
@@ -297,6 +361,9 @@ def cold_place_items(
     authored = _placement_index(skeleton_frame.get("cast_placements"))
     set_index = _placement_index(set_design)
     spatial_index = _spatial_index(spatial_sensitivities)
+    # Set/structure objects on the floorplan — used to snap a seated/kneeling
+    # cast's base to the nearest seat. Computed once; empty when no floorplan.
+    structures = _floorplan_structures(floorplan)
 
     placements: list[dict] = []
     n = len(entity_ids)
@@ -305,6 +372,12 @@ def cold_place_items(
         z: Optional[float] = None
         facing = ""
         looking_at = ""
+        # Body posture (Posture vocab) + support surface. Default to the legacy
+        # standing capsule on the floor so an entity with no authored posture
+        # renders exactly as today. Carried through to the emitted placement so
+        # the FrameSceneIntent (and the directional engine) see them.
+        posture = ""
+        surface = ""
 
         # (1) authored cast_placements on the frame.
         rec = authored.get(eid)
@@ -314,6 +387,10 @@ def cold_place_items(
                 x, z = xz
             facing = str(rec.get("facing") or facing)
             looking_at = str(rec.get("looking_at") or looking_at)
+            # Carry an authored posture/surface through untouched (mirrors the
+            # facing/looking_at passthrough). Missing -> resolved below.
+            posture = str(rec.get("posture") or posture).strip().lower()
+            surface = str(rec.get("surface") or surface).strip()
 
         # (2) set-designer placement.
         if (x is None or z is None) and eid in set_index:
@@ -335,12 +412,27 @@ def cold_place_items(
         if x is None or z is None:
             x, z = _ring_position(i, n, scene_seed)
 
+        # Posture default: standing (full-height capsule) — the legacy render.
+        posture = posture or "standing"
+
+        # Surface resolution. An authored surface always wins. Otherwise, when
+        # the posture is a HALF posture (sitting/kneeling/crouching) and a set/
+        # structure object sits within a small radius of this cast's (x,z), snap
+        # the base to that structure's TOP (its height) — the seat. Else floor.
+        if not surface:
+            if posture in _HALF_POSTURES:
+                surface = _nearest_seat(_clamp(x), _clamp(z), structures) or "floor"
+            else:
+                surface = "floor"
+
         placements.append({
             "entity_id": eid,
             "x": _round(_clamp(x)),
             "z": _round(_clamp(z)),
             "facing": facing,
             "looking_at": looking_at,
+            "posture": posture,
+            "surface": surface,
         })
 
     # Default facing/looking when two cast share the frame: face each other so
@@ -512,7 +604,11 @@ def _frame_to_skeleton(frame: Any) -> dict:
                 {"entity_id": getattr(p, "entity_id", ""),
                  "x": getattr(p, "x", 0.0), "z": getattr(p, "z", 0.0),
                  "facing": getattr(p, "facing", ""),
-                 "looking_at": getattr(p, "looking_at", "")}
+                 "looking_at": getattr(p, "looking_at", ""),
+                 # Carry posture/surface forward so a re-run honors prior body
+                 # state (mirrors the facing/looking_at passthrough above).
+                 "posture": getattr(p, "posture", "") or "standing",
+                 "surface": getattr(p, "surface", "") or "floor"}
                 for p in placements
             ]
     return skeleton
