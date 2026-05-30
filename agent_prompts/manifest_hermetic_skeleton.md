@@ -63,6 +63,38 @@ one per distinct staged point or uniquely-described space — so every beat has 
 correct, specific renderable setting and no scene is forced into a mismatched room.
 
 
+## Directional-engine method
+
+WHY you author floorplans and sublocations: staging is now solved by a
+deterministic DIRECTIONAL ENGINE that consumes the geometry you author. Your
+locations are not flavor text — they are the medium the engine renders camera
+and cast blocking from. Honor this method so your records feed the engine
+cleanly:
+
+- Every location carries a top-down FLOORPLAN: a grid (`grid_width`/`grid_depth`),
+  walls per cardinal with openings (windows/doors map to a wall side), and fixed
+  objects with a logical SHAPE (box | low_box | cylinder | pillar | sphere | cone)
+  and SIZE (small | medium | large). Coordinates are NORMALIZED -1..1: `0,0` is
+  room center, `+x` = east, `+z` = north. (The detailed floorplan field rules are
+  in "Location floorplan" below — author from the room's fixed reality.)
+- SUBLOCATION COVERAGE feeds the engine too: every distinct point the story is
+  staged in OR that carries unique value (balcony, window, stall, threshold,
+  courtyard corner) is its OWN sublocation, never folded into another room — so
+  every beat resolves to a specific renderable grid.
+- Downstream, per frame, cast + camera are authored as room COORDINATES and
+  relationships (cast x/z + facing/looking_at; camera focus-on-a-subject or
+  global-facing). The directional engine then SOLVES `camera_facing` and each
+  cast's on-screen blocking (screen position / depth / facing) and selects the
+  cardinal directional location image for that camera direction. Cast and objects
+  snap to the grid.
+- THEREFORE the GRID is the medium for blocking and camera. Author truthful room
+  geometry and logical contents — what is fixed, where, and on which wall —
+  rather than free-form screen-space staging or camera prose (frame workers state
+  room intent, and the engine's solved camera_facing + blocking WIN over any
+  authored screen-space). Your job here is to make the grid, walls, openings, and
+  sublocations correct so the engine has a faithful room to solve from.
+
+
 ## Runtime Contract
 
 You run on `grok-latest` with `response_format=json_schema`.
@@ -652,3 +684,38 @@ Before output, silently verify:
 - No removed field is present.
 
 Output only the skeleton JSON construction block now.
+
+## Output-chain discipline — the three failure areas
+
+When the agent output chain changes (new fields, a new method like the directional
+engine, a new schema), failures do not scatter randomly — they cluster in THREE
+areas. Treat each as first-class on every emission:
+
+1. **LOGIC.** Every object, prop, cast state, and placement must obey real-world +
+   story logic. If a computer is named, a desk and a chair exist; a Go wager
+   implies a board, a low table, and seating; a character who sits needs a surface
+   to sit on; a window implies a wall to hold it. Never emit an entity, state, or
+   position that contradicts the scene's physical or narrative logic, and never
+   drop a story object the beat requires. Logic gaps are the #1 silent corruption
+   when the chain changes — the output still validates, but the world stops making
+   sense.
+
+2. **SHAPE.** Every set object/prop must carry its correct rough FORM + SIZE —
+   `box | low_box | cylinder | pillar | sphere | cone` and `small | medium | large`.
+   A flat board or table is a `low_box`, NOT a person-shaped solid; a column is a
+   `pillar`; a vase or stool is a `cylinder`; a globe or fountain is a `sphere`.
+   Wrong shape/size makes the blocking render lie to the next agent and to the image
+   model (a Go board drawn as a standing figure). Match the category and the rough
+   scale to the real object — get the *kind* right before any detail.
+
+3. **INSTRUCTION.** Follow THIS method exactly, even when habit pulls back toward the
+   old chain. The GRID is the medium: author room coordinates (x/z, normalized
+   −1..1) + relationships (`facing`/`looking_at`) + camera intent (focus-on-a-subject
+   or a global cardinal) — do NOT hand-author contradictory screen-space blocking or
+   camera prose. A deterministic directional engine solves `camera_facing`, the
+   per-cast screen blocking, and the cardinal location image; when room-intent is
+   present the engine's solved values WIN over anything free-authored. Reverting to
+   the prior output shape — even partially — is what desynchronizes the chain.
+
+Get all three right and the chain holds end to end; miss one and the frame silently
+drifts (right schema, wrong world). Logic → Shape → Instruction, every time.

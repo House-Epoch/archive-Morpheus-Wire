@@ -223,12 +223,21 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
 
     // Structures — each rendered as its logical shape (box/low_box/cylinder/
     // pillar/sphere/cone), colored from the identity registry when stamped.
+    // Every structure also gets a billboard name label (s.label, fallback s.id)
+    // floating just above its height, so the 3D capture labels EVERY item like
+    // the top-down SVG does (additive; makeLabelSprite is hoisted below).
     (env.structures||[]).forEach(function(s){
       if(!s.pos) return;
       var sw=((s.size&&s.size.w)||1.4), sd=((s.size&&s.size.d)||1.0), sh=(s.height||0.5);
       var mesh=new THREE.Mesh(shapeGeom(THREE, s.shape, sw, sh, sd),
         new THREE.MeshStandardMaterial({color: hexToInt(s.color, 0x3a4d6e)}));
       mesh.position.set(s.pos.x, shapeYOffset(s.shape, sh, sw, sd), s.pos.z); scene.add(mesh);
+      var sLabel=(s.label!=null && String(s.label)) ? String(s.label) : s.id;
+      if(sLabel){
+        var sLab=makeLabelSprite(sLabel);
+        // place just above the structure's full height (top of mesh + margin).
+        sLab.position.set(s.pos.x, Math.max(sh, 0.3)+0.45, s.pos.z); scene.add(sLab);
+      }
     });
 
     // Hex string ("#3b82f6") -> 0xRRGGBB int. Fail-safe: bad/absent -> default.

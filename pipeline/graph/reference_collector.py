@@ -1064,11 +1064,6 @@ class ReferenceImageCollector:
         fp_loc = resolve_floorplan_location(self.graph, frame.location_id) or loc
         grid_pointer = str(getattr(fp_loc, "location_id", "") or pointer_id)
 
-        if prompt_node is not None:
-            media_path = str((prompt_node.location_media_paths or {}).get(frame.location_id) or "").strip()
-            if media_path and _is_sublocation_reference_path(media_path, frame.location_id):
-                return self._to_absolute(media_path)
-
         if not loc:
             logger.warning(
                 "Location '%s' in frame '%s' not found in graph",
@@ -1126,6 +1121,16 @@ class ReferenceImageCollector:
                 except Exception:  # noqa: BLE001 - observability never breaks the run
                     pass
                 return variant
+
+        # (b) No directional cardinal variant -> the prompt-node's stored
+        # sublocation media (the non-directional primary the asset generator
+        # wrote). This now runs AFTER the cardinal pointer, so a real directional
+        # variant always WINS over the stored primary (the early-return here used
+        # to pre-empt the swap, leaving every frame on the same primary image).
+        if prompt_node is not None:
+            media_path = str((prompt_node.location_media_paths or {}).get(frame.location_id) or "").strip()
+            if media_path and _is_sublocation_reference_path(media_path, frame.location_id):
+                return self._to_absolute(media_path)
 
         # (c) fail-safe: no cardinal variant — record the silent-degrade path.
         try:

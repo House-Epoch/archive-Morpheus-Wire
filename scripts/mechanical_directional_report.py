@@ -158,6 +158,101 @@ def _renders(groups: list[tuple[str, list[Path]]], ss) -> list:
     return flow
 
 
+# ── ADDITIVE (2026-05-29): directional-engine blocking renders, per frame ──
+# The directional engine writes a top-down + camera-POV blocking PNG per frame
+# to ``frames/blocking/{frame_id}_topdown.png`` and ``..._cam.png`` (see
+# pipeline/graph/reference_collector.py::_resolve_blocking_renders). This section
+# embeds BOTH PNGs side-considerate (one per row, capped height) for each frame
+# with a caption of "frame id · camera_facing", so the per-project debrief PDF
+# shows the spatial-conditioning images alongside the existing sections.
+# Additive + fail-safe: a frame missing either render simply embeds what exists;
+# an entirely empty list yields no section (see build_report gating).
+def _blocking_renders(blocks: list, ss) -> list:
+    """Embed the directional-engine blocking PNGs (topdown + cam) per frame.
+
+    ``blocks`` is a list of ``(frame_id, topdown_path, cam_path, camera_facing)``
+    or ``(frame_id, topdown_path, cam_path)`` tuples. Either path may be ``None``
+    or non-existent — only existing renders are embedded. Caption = frame id (+
+    camera_facing when known).
+    """
+    flow = [Paragraph("Directional Blocking Renders (engine top-down + camera-POV)", ss["h1b"])]
+    flow.append(Paragraph(
+        "Per-frame spatial-conditioning images from the directional engine: the "
+        "top-down schematic and the 3D camera-POV capture used for Phase-5 frame gen.",
+        ss["cap"]))
+    any_emitted = False
+    for blk in blocks or ():
+        if not blk:
+            continue
+        frame_id = str(blk[0]) if len(blk) > 0 else ""
+        topdown = blk[1] if len(blk) > 1 else None
+        cam = blk[2] if len(blk) > 2 else None
+        facing = str(blk[3]) if len(blk) > 3 and blk[3] else ""
+        td_ok = bool(topdown) and Path(topdown).exists()
+        cam_ok = bool(cam) and Path(cam).exists()
+        if not (td_ok or cam_ok):
+            continue
+        any_emitted = True
+        cap = f"frame {frame_id}" + (f" · camera_facing = {facing}" if facing else "")
+        flow.append(Paragraph(cap, ss["h2b"]))
+        if td_ok:
+            flow.extend(_img_flowable(Path(topdown), cap=f"{frame_id} · top-down", ss=ss))
+            flow.append(Spacer(1, 3))
+        if cam_ok:
+            flow.extend(_img_flowable(Path(cam), cap=f"{frame_id} · camera-POV", ss=ss))
+        flow.append(Spacer(1, 8))
+    if not any_emitted:
+        flow.append(Paragraph("No directional blocking renders present for this project.", ss["small"]))
+    return flow
+
+
+def _discover_blocking_renders(project_dir: Path) -> list:
+    """Auto-discover ``frames/blocking/{fid}_topdown.png`` + ``_cam.png`` pairs.
+
+    Returns ``(frame_id, topdown_path|None, cam_path|None, camera_facing)`` tuples,
+    one per frame id that has at least one blocking render on disk. ``camera_facing``
+    is a best-effort lookup from the frame-intent sidecar's camera field (engine
+    resolves the canonical value at run time; this is a caption hint only). Fully
+    fail-safe: any error yields ``[]``.
+    """
+    try:
+        blocking_dir = Path(project_dir) / "frames" / "blocking"
+        if not blocking_dir.exists():
+            return []
+        # Best-effort camera_facing hints from the frame-intent sidecar.
+        facings: dict[str, str] = {}
+        try:
+            from pipeline.manifest_language import load_frame_intent_sidecar
+            sidecar = load_frame_intent_sidecar(Path(project_dir)) or {}
+            for fid, payload in sidecar.items():
+                cam = (payload or {}).get("camera") if isinstance(payload, dict) else None
+                facing = ""
+                if isinstance(cam, dict):
+                    facing = str(cam.get("facing") or cam.get("camera_facing") or "")
+                if facing:
+                    facings[str(fid)] = facing
+        except Exception:  # noqa: BLE001 - caption hint only; never block discovery
+            facings = {}
+        frame_ids: set[str] = set()
+        for p in blocking_dir.glob("*_topdown.png"):
+            frame_ids.add(p.name[: -len("_topdown.png")])
+        for p in blocking_dir.glob("*_cam.png"):
+            frame_ids.add(p.name[: -len("_cam.png")])
+        blocks: list = []
+        for fid in sorted(frame_ids):
+            td = blocking_dir / f"{fid}_topdown.png"
+            cam = blocking_dir / f"{fid}_cam.png"
+            blocks.append((
+                fid,
+                td if td.exists() else None,
+                cam if cam.exists() else None,
+                facings.get(fid, ""),
+            ))
+        return blocks
+    except Exception:  # noqa: BLE001 - discovery must never break the report
+        return []
+
+
 def _contact_ledger(continuity_path: Path | None, ss) -> list:
     """The mechanical all-contact ledger: every continuity contact point + its source signal."""
     flow = [Paragraph("Contact-Point Ledger (engine | llm | fallback)", ss["h1b"])]
@@ -241,8 +336,17 @@ def _test_results(tests, ss) -> list:
 
 def build_report(out: Path, *, tests=None, trace: Path | None = None, continuity: Path | None = None,
                  cardinals: Path | None = None, compositions=(), frames=(), schematic: Path | None = None,
-                 project_dir: Path | None = None, include_formulas: bool = False) -> Path:
-    """Build the mechanical debrief PDF. Returns the output path. Defaults output to Downloads."""
+                 project_dir: Path | None = None, include_formulas: bool = False,
+                 blocking_renders=None) -> Path:
+    """Build the mechanical debrief PDF. Returns the output path. Defaults output to Downloads.
+
+    ADDITIVE (2026-05-29): ``blocking_renders`` is an optional list of
+    ``(frame_id, topdown_path, cam_path[, camera_facing])`` tuples — the
+    directional-engine blocking PNGs (``frames/blocking/{fid}_topdown.png`` +
+    ``_cam.png``) embedded per frame. When ``project_dir`` is given and
+    ``blocking_renders`` is left unset, they are auto-discovered from
+    ``frames/blocking``. Fail-safe: missing renders -> the section is omitted.
+    """
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     # Auto-discover renders from a project dir when given.
@@ -252,6 +356,10 @@ def build_report(out: Path, *, tests=None, trace: Path | None = None, continuity
             cardinals = project_dir / "locations" / "variants"
         if not frames and (project_dir / "frames" / "composed").exists():
             frames = sorted((project_dir / "frames" / "composed").glob("*.png"))
+        # Auto-discover the per-frame directional blocking renders (top-down +
+        # camera-POV PNGs) unless the caller passed them explicitly.
+        if blocking_renders is None:
+            blocking_renders = _discover_blocking_renders(project_dir)
 
     ss = _styles()
 
@@ -285,6 +393,17 @@ def build_report(out: Path, *, tests=None, trace: Path | None = None, continuity
         sections.append(_contact_ledger(continuity, ss))
     if include_formulas:
         sections.append(_direction_formulas(ss))
+    # ADDITIVE: per-frame directional blocking renders, gated on at least one
+    # existing PNG so a project without renders never emits an empty section.
+    _block_list = [
+        b for b in (blocking_renders or ())
+        if b and (
+            (len(b) > 1 and b[1] and Path(b[1]).exists())
+            or (len(b) > 2 and b[2] and Path(b[2]).exists())
+        )
+    ]
+    if _block_list:
+        sections.append(_blocking_renders(_block_list, ss))
     if render_groups:
         sections.append(_renders(render_groups, ss))
 
