@@ -189,9 +189,22 @@ function resolveCamera(camera, registry, entityPos) {
       pos = add(shoulder, scale(behind, gap));
     } else {
       const angle = String(cam.angle || 'front').toLowerCase();
-      const map = { front: 'south', back: 'north', left: 'west', right: 'east' };
+      // Camera sits on the opposite side of the subject from the named view and
+      // looks back at it (front => south of subject => faces north, etc.).
+      // Intercardinals place the camera on a 45° diagonal; `forward` (and thus
+      // facingCardinal via nearestCardinal) then snaps to the nearest WORLD
+      // cardinal for the location-view lookup, so 8 camera angles reuse the 4
+      // cardinal location views without rotating the world cardinals.
+      const k = 0.70710678; // 1/sqrt(2)
+      const ANGLE_VEC = {
+        front: { x: 0, z: 1 }, back: { x: 0, z: -1 },
+        left: { x: -1, z: 0 }, right: { x: 1, z: 0 },
+        'front-right': { x: k, z: k }, 'front-left': { x: -k, z: k },
+        'back-right': { x: k, z: -k }, 'back-left': { x: -k, z: -k },
+      };
+      const v = ANGLE_VEC[angle] || ANGLE_VEC.front;
       const dist = Number(cam.dist) || 3;
-      pos = add(target, scale(CARDINAL_VEC[map[angle] || 'south'], dist));
+      pos = add(target, scale(v, dist));
     }
     const forward = norm(sub(target, pos));
     return {

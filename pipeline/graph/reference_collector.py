@@ -1086,24 +1086,30 @@ class ReferenceImageCollector:
         else:
             primary_path = self.project_dir / "locations" / "primary" / f"{pointer_id}.png"
 
+        # The ROOT directional 2x2 grid composite (Phase-4). It is the SOURCE the
+        # single-direction cardinal variants are carved from, and a strictly better
+        # last-resort than the sub's non-directional primary single view.
+        grid_primary = self.project_dir / "locations" / "primary" / f"{grid_pointer}.png"
+
         if camera_facing:
             facing = camera_facing.strip().lower().replace("camera_facing_", "")
             # (a) deterministic pointer: (grid_pointer, facing) -> tagged cardinal
             # on the floorplan-bearing (root) location, where Phase-4 wrote the
             # directional 2x2 grid + cardinal variants.
             variant = self.project_dir / "locations" / "variants" / f"{grid_pointer}_{facing}.png"
-            grid_primary = self.project_dir / "locations" / "primary" / f"{grid_pointer}.png"
-            extract_source = grid_primary if grid_primary.exists() else primary_path
-            if not variant.exists() and extract_source is not None and extract_source.exists():
+            # Only carve cardinal crops from a REAL 2x2 directional grid. Feeding the
+            # quadrant splitter a single-view primary produces garbage crops, so when
+            # no grid composite exists we skip extraction and fall through below.
+            if not variant.exists() and grid_primary.exists():
                 try:
                     from pipeline.handlers.location_grid import extract_directional_location_variants
 
-                    extract_directional_location_variants(extract_source, grid_pointer)
+                    extract_directional_location_variants(grid_primary, grid_pointer)
                 except Exception:
                     logger.exception(
                         "Failed to extract directional location variants for %s from %s",
                         grid_pointer,
-                        extract_source,
+                        grid_primary,
                     )
             if variant.exists():
                 # (c) record the resolved cardinal pointer; source reflects
@@ -1122,11 +1128,27 @@ class ReferenceImageCollector:
                     pass
                 return variant
 
-        # (b) No directional cardinal variant -> the prompt-node's stored
-        # sublocation media (the non-directional primary the asset generator
-        # wrote). This now runs AFTER the cardinal pointer, so a real directional
-        # variant always WINS over the stored primary (the early-return here used
-        # to pre-empt the swap, leaving every frame on the same primary image).
+        # (b) No directional cardinal variant resolved. Prefer the ROOT directional
+        # grid composite (it carries the directional panels) over the sub's stored
+        # non-directional primary, then over the prompt-node's stored sublocation
+        # media. This runs AFTER the cardinal pointer, so a real directional variant
+        # always WINS (the early-return here used to pre-empt the swap, leaving every
+        # frame on the same primary image).
+        if grid_primary.exists():
+            try:
+                record_contact(
+                    CP_CARDINAL_LOCATION,
+                    frame_id=str(frame_id),
+                    source=SRC_FALLBACK,
+                    location_id=pointer_id,
+                    facing=(camera_facing or ""),
+                    facing_source=facing_source,
+                    selected=False,
+                    note="root directional grid composite (no cardinal variant)",
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            return grid_primary
         if prompt_node is not None:
             media_path = str((prompt_node.location_media_paths or {}).get(frame.location_id) or "").strip()
             if media_path and _is_sublocation_reference_path(media_path, frame.location_id):

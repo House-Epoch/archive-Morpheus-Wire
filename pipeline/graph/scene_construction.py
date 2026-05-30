@@ -67,12 +67,17 @@ _HALF_POSTURES = frozenset({"sitting", "crouching", "kneeling"})
 # to a structure the author actually placed the cast AT, not a distant object.
 _SEAT_SNAP_RADIUS = 0.22
 # Focus-camera orbit angles cycled per frame so the engine swaps camera_facing
-# through all four cardinals while keeping the focal subject framed:
-#   front -> camera south of subject -> faces NORTH
-#   right -> camera east  of subject -> faces WEST
-#   left  -> camera west  of subject -> faces EAST
-#   back  -> camera north of subject -> faces SOUTH
-_FOCUS_ANGLES = ("front", "right", "left", "back")
+# (and therefore the location's directional view) every shot while keeping the
+# focal subject framed. Eight 45° steps give denser camera variety than the four
+# cardinals; intercardinals resolve to a diagonal camera position in the JS engine
+# and snap to the nearest cardinal for the location-view lookup:
+#   front -> faces NORTH    back  -> faces SOUTH
+#   right -> faces WEST      left  -> faces EAST
+#   (front-right/back-right/back-left/front-left = the 45° diagonals between)
+_FOCUS_ANGLES = (
+    "front", "front-right", "right", "back-right",
+    "back", "back-left", "left", "front-left",
+)
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
@@ -473,15 +478,25 @@ def cold_place_items(
     except Exception:  # noqa: BLE001 - bad grid -> safe default
         focus_dist = 3.0
 
+    # The DIRECTIONAL ENGINE owns the per-frame camera direction. Cycle the focus
+    # orbit angle deterministically by the frame's position in the scene so the
+    # engine swaps camera_facing (and the location's directional view) every shot.
+    # Falls back to the frame seed when the id carries no local index.
+    _li = _local_frame_index(frame_id)
+    det_angle = _FOCUS_ANGLES[((_li - 1) if _li else seed) % len(_FOCUS_ANGLES)]
+
     if isinstance(cam_intent, Mapping) and str(cam_intent.get("mode") or "").lower() in ("global", "focus"):
-        # Operator/skeleton explicitly authored the camera — honor it verbatim.
+        # An EXPLICITLY authored angle/facing is intentional operator cinematography
+        # and still wins; but a flat auto-authored focus intent (no angle) no longer
+        # flattens the per-frame variety — it falls back to the engine's det_angle.
         mode = str(cam_intent.get("mode")).lower()
         if mode == "focus":
+            authored_angle = str(cam_intent.get("angle") or "").strip()
             camera = {"mode": "focus", "x": 0.0, "z": 0.0, "facing": facing,
                       "on": str(cam_intent.get("on") or primary),
                       "ots": str(cam_intent.get("ots") or ""),
-                      "angle": str(cam_intent.get("angle") or ""),
-                      "dist": _as_float(cam_intent.get("dist")) or 0.0}
+                      "angle": authored_angle or det_angle,
+                      "dist": _as_float(cam_intent.get("dist")) or focus_dist}
         else:
             cam_xz = _coerce_xz(cam_intent)
             cam_x, cam_y = cam_xz if cam_xz is not None else _camera_pos_for_facing(facing, seed)
@@ -489,15 +504,10 @@ def cold_place_items(
                       "z": _round(_clamp(cam_y)), "facing": facing,
                       "on": "", "ots": "", "angle": "", "dist": 0.0}
     elif primary:
-        # Default for cast frames: focus on the subject, swap angle per frame.
-        # Rotate the focus angle by the frame's position in the scene so
-        # consecutive shots never repeat an angle and cycle all four cardinals
-        # (front->N, right->W, left->E, back->S). Falls back to the frame seed
-        # when the id carries no local index.
-        _li = _local_frame_index(frame_id)
-        angle = _FOCUS_ANGLES[((_li - 1) if _li else seed) % len(_FOCUS_ANGLES)]
+        # Default for cast frames: focus on the subject, swap angle per frame so
+        # consecutive shots never repeat an angle and cycle the eight 45° steps.
         camera = {"mode": "focus", "x": 0.0, "z": 0.0, "facing": facing,
-                  "on": primary, "ots": "", "angle": angle, "dist": focus_dist}
+                  "on": primary, "ots": "", "angle": det_angle, "dist": focus_dist}
     else:
         # Empty / establishing frame: global cardinal master.
         cam_x, cam_y = _camera_pos_for_facing(facing, seed)

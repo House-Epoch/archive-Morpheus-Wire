@@ -68,8 +68,14 @@ _SYSTEM_PROMPT = (
     "- wrong_cast: a visible character does not match their canonical cast "
     "reference (wrong face/identity, a different person, a character who must "
     "not be present, or a required character missing).\n"
-    "- wrong_location: the environment does not match the canonical location "
-    "reference.\n"
+    "- wrong_location: the environment is not the canonical location for this "
+    "shot. NOTE: the location reference is a DIRECTIONAL view — the same place "
+    "seen facing a specific world cardinal (north/south/east/west) — and the "
+    "camera deterministically changes direction between shots. A different "
+    "cardinal VIEW of the SAME room (a different wall / window / background in "
+    "frame) is CORRECT and must NOT be flagged. Flag wrong_location ONLY when the "
+    "environment is a genuinely different place that cannot be reconciled as THIS "
+    "location seen from the shot's camera direction.\n"
     "- wrong_outfit: a character's wardrobe does not match the outfit/state "
     "defined for this frame.\n"
     "- broken_physics: physically impossible or broken anatomy/staging — extra "
@@ -205,6 +211,16 @@ def _build_user_prompt(expected_summary: str, ref_labels: list[str]) -> str:
                 "consistent — but they are NOT the identity/location ground truth: do "
                 "NOT flag, or correct toward them, a deliberate new camera angle or a "
                 "legitimate move to the next setting."
+            )
+            lines.append(
+                "LOCATION CONTINUITY: within the same scene the preceding frames are the "
+                "SAME place seen from different deterministic camera directions. Verify "
+                "this frame reads as a rational continuation of that location — the same "
+                "room/space viewed from its camera direction, with consistent fixed "
+                "features (walls, windows, large furniture, exterior beyond the windows). "
+                "Flag wrong_location only if it CANNOT be reconciled as the same place "
+                "(e.g. an unrelated environment), not merely because the visible wall or "
+                "background changed with the camera direction."
             )
     lines.append("")
     lines.append("Expected for this frame:")
