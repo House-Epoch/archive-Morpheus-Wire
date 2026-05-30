@@ -4564,8 +4564,17 @@ def _apply_frame_contracts(
                 )
             except Exception:  # noqa: bare-except-ok
                 ok = False
-            if not ok and hasattr(frame, attr):
-                setattr(frame, attr, cleaned)
+            if not ok:
+                if hasattr(frame, attr):
+                    setattr(frame, attr, cleaned)
+                else:
+                    # LOUD-NOT-SILENT: the model authored content for a field
+                    # that no longer exists on the node — surface the loss as a
+                    # measurable desync warning instead of dropping it silently.
+                    warnings.append(
+                        f"WARN: frame {frame.frame_id}: dropped authored value for "
+                        f"unknown/removed field '{attr}' (FRAME_CONTRACT, {len(cleaned)} chars)"
+                    )
 
         def _append_frame_text(attr: str, label: str, value: str) -> None:
             cleaned = value.strip()
@@ -4574,6 +4583,12 @@ def _apply_frame_contracts(
             # Skip fields the model no longer declares (e.g. a removed field
             # name arriving from stale data) instead of raising on setattr.
             if not hasattr(frame, attr):
+                # LOUD-NOT-SILENT: surface the dropped authored content so the
+                # prompt<->schema desync is visible and driveable to zero.
+                warnings.append(
+                    f"WARN: frame {frame.frame_id}: dropped authored '{label or attr}' — "
+                    f"target field '{attr}' removed/unknown ({len(cleaned)} chars)"
+                )
                 return
             line = f"{label}: {cleaned}" if label else cleaned
             existing = getattr(frame, attr, "")
@@ -4665,14 +4680,23 @@ def _apply_frame_contracts(
                 continue
 
             if key in {
-                "environment.materials_present",
                 "environment.foreground_objects",
                 "environment.midground_detail",
+            }:
+                # Foreground/midground are FRAME-SPECIFIC staging that a static
+                # location reference image cannot carry (the actor's immediate
+                # surroundings change shot to shot). Fold them into the shot
+                # description instead of dropping authored detail.
+                field = key.split(".", 1)[1]
+                _append_frame_text("shot_description", field.replace("_", " "), value)
+                continue
+
+            if key in {
+                "environment.materials_present",
                 "environment.background_depth",
             }:
-                # Per-frame visual background text is no longer materialized;
-                # the location reference image carries the background. These
-                # contract keys are recognized but intentionally dropped.
+                # True background material/depth IS carried by the location
+                # reference image; recognized but intentionally dropped.
                 continue
 
             if key.startswith("background."):

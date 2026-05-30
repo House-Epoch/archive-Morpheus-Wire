@@ -303,21 +303,21 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
                 "\n\nCORRECTION REQUIREMENTS FROM PREVIOUS ATTEMPT:\n"
                 + "\n".join(f"- {issue}" for issue in prior_issues[:40])
                 + "\nRepair the Stage 1 node declarations that are missing required data "
-                "while preserving valid story structure and ids. If a required record is "
-                "absent (cast, locations, or props), you MUST add it by inferring the "
-                "natural, story-consistent entities the scene implies. In particular, a "
-                "missing props record is never acceptable: declare the objects the cast "
-                "wears as accessories, carries, holds, or handles, plus the portable "
-                "objects the frames will show -- even a still, dialogue-only scene has "
-                "them. Rewrite the complete skeleton JSON construction block, targeting "
-                "the missing records, cast states, sublocations, and declaration fields "
-                "named above. Do not include frames.\n"
+                "while preserving valid story structure and ids. Cast and locations are "
+                "required; add any that are genuinely absent by inferring the natural, "
+                "story-consistent entities the scene implies. Declare the props the story "
+                "actively stages, but a prop-light or dialogue-only scene may legitimately "
+                "have a minimal or empty props record -- do NOT fabricate worn accessories "
+                "to satisfy the gate, and do NOT bind one object into every frame. Emit the "
+                "///Props section even when it is minimal. Rewrite the complete skeleton JSON "
+                "construction block, targeting the missing records, cast states, "
+                "sublocations, and declaration fields named above. Do not include frames.\n"
             )
         prompt = (
             "SOURCE DOCUMENT -- emit only the Manifest skeleton JSON construction block. Do not include frames.\n"
             f"GLOBAL FRAME BUDGET: {frame_budget_label}\n"
             "\n"
-            + _charter_text()
+            + _charter_text(creative_freedom)
             + "\n\n## Active Tier Values\n"
             f"creativeFreedom: {creative_freedom}\n"
             f"dialoguePolicy: {dialogue_policy}\n"
@@ -386,7 +386,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
             f"TARGET BEAT ID: {beat_id}\n"
             f"TARGET FRAME COUNT FOR THIS BEAT: {target_count}\n"
             "\n"
-            + _charter_text()
+            + _charter_text(creative_freedom)
             + "\n\n## Active Tier Values\n"
             f"creativeFreedom: {creative_freedom}\n"
             f"dialoguePolicy: {dialogue_policy}\n"

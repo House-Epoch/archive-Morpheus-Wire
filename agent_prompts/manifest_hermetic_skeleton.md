@@ -33,11 +33,12 @@ accessory, or that changes appearance within the story. Not part of a location
 (doors, toilets, showers, fixed fixtures are LOCATION-owned). Like cast, props
 can have multiple entries describing their alternate appearances as states. Through the JSON manifest you are to describe the operation and states of the prop with its visual designs.
 
-Every plan has props — declare them, never return an empty props record. Even a
-still, dialogue-only scene carries worn accessories (watches, glasses, hats,
-jewelry, scarves, bags, canes), held or handled items (phones, cups, photos,
-letters, keys, books, documents), and portable objects the camera sees on or
-near the cast. Read the scene as a director dressing the frame: identify the
+Declare the props the story actively stages — hand-carried, handled, or
+dramatically present objects. An empty or minimal props record is legitimate for
+a prop-light or dialogue-only scene; do NOT invent worn accessories to fill it,
+and do NOT bind the same object into every frame. Attach a prop to a frame only
+where it is handled or dramatically present in that frame. Read the scene as a
+director dressing the frame: identify the
 concrete objects the cast wears, carries, or touches. A plan with cast and
 beats but no props is incomplete.
 
@@ -296,8 +297,9 @@ bare root locations for beat or frame placement when a sublocation can own the
 action.
 
 `props[]` object for every hand-carried or scene-anchored object the story
-stages, holds, hands off, or relies on. The props record is mandatory — a plan
-always identifies and declares its physical objects; do not omit it. Add
+actively stages, holds, hands off, or relies on. Declare the objects the story
+genuinely uses; a prop-light or dialogue-only plan may legitimately have few or
+no props — do not invent accessories to fill the record. Add
 `states[]` entries for visible prop forms such as intact, broken, open, closed,
 on, off, clean, or damaged.
 
@@ -500,10 +502,11 @@ Props should include concrete `description`, `appearance`, and `use`. Prop
 prompt nodes inherit world fields automatically; do not repeat world fields as
 per-prop metadata.
 
-The props record is mandatory and is never empty: declare the objects the cast
-wears as accessories, carries, holds, or handles in the scene, plus any portable
-object the frames will show. Infer the natural, story-consistent objects a
-director would dress into the scene rather than leaving props undeclared.
+Declare the objects the scene actively stages, hands off, or relies on, plus
+portable objects a frame genuinely shows in use. Attach a prop to a frame only
+where it is handled or dramatically present; an empty or minimal props record is
+acceptable for a prop-light or dialogue-only scene. Do not dress every frame with
+worn accessories or repeat one object across unrelated locations.
 
 ## Beat Rules
 
