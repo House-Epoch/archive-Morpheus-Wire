@@ -253,6 +253,62 @@ def _discover_blocking_renders(project_dir: Path) -> list:
         return []
 
 
+def _per_frame_attached_references(project_dir: Path, ss) -> list:
+    """Embed the location + directional refs ACTUALLY attached to each frame.
+
+    Reads ``frames/prompts/{fid}_image.json -> reference_images`` (the exact list
+    the generator received) and embeds, per frame, the location reference (the
+    cardinal sub-location view) and the directional camera-POV render the frame
+    actually carries — proving ATTACHMENT, not merely on-disk existence (the prior
+    sections globbed disk, which showed renders that may never have reached a
+    frame). The caption pins each image to its category + filename so a reader can
+    confirm the direction matches the shot.
+    """
+    from media.paths import reference_category_for_path
+
+    flow = [Paragraph("Per-Frame Attached References (what the generator received)", ss["h1b"])]
+    prompts_dir = Path(project_dir) / "frames" / "prompts"
+    flow.append(Paragraph(
+        "Each frame's reference_images, filtered to the location reference (the "
+        "cardinal sub-location view) and the directional camera-POV render — read "
+        "from the assembled prompt JSON, so it reflects exactly what reached the "
+        "image model. An empty list here is the bug signal: the engine resolved a "
+        "view but it never attached to the frame.", ss["cap"]))
+    any_emitted = False
+    for jp in sorted(prompts_dir.glob("*_image.json")):
+        try:
+            data = json.loads(jp.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001 - skip unreadable prompt JSON
+            continue
+        fid = str(data.get("frame_id") or jp.name[: -len("_image.json")])
+        refs = data.get("reference_images") or data.get("ref_images") or []
+        loc_refs = [r for r in refs if reference_category_for_path(str(r)) == "location"]
+        dir_refs = [r for r in refs if reference_category_for_path(str(r)) == "directional"]
+        if not (loc_refs or dir_refs):
+            continue
+        any_emitted = True
+        facing = str(data.get("camera_facing") or "")
+        cap = f"frame {fid}" + (f" · camera_facing = {facing}" if facing else "")
+        flow.append(Paragraph(cap, ss["h2b"]))
+        for r in loc_refs:
+            flow.extend(_img_flowable(
+                Path(project_dir) / str(r),
+                cap=f"{fid} · location reference · {Path(str(r)).name}", ss=ss))
+            flow.append(Spacer(1, 3))
+        for r in dir_refs:
+            flow.extend(_img_flowable(
+                Path(project_dir) / str(r),
+                cap=f"{fid} · directional camera-POV · {Path(str(r)).name}", ss=ss))
+            flow.append(Spacer(1, 3))
+        flow.append(Spacer(1, 6))
+    if not any_emitted:
+        flow.append(Paragraph(
+            "No location/directional references attached to any frame prompt "
+            "(frames/prompts/*_image.json). If the engine resolved views, this is "
+            "the attachment break.", ss["small"]))
+    return flow
+
+
 def _contact_ledger(continuity_path: Path | None, ss) -> list:
     """The mechanical all-contact ledger: every continuity contact point + its source signal."""
     flow = [Paragraph("Contact-Point Ledger (engine | llm | fallback)", ss["h1b"])]
@@ -404,6 +460,12 @@ def build_report(out: Path, *, tests=None, trace: Path | None = None, continuity
     ]
     if _block_list:
         sections.append(_blocking_renders(_block_list, ss))
+    # ADDITIVE: prove per-frame ATTACHMENT (not just disk existence) by reading the
+    # assembled prompt JSONs and embedding the location + directional refs each
+    # frame actually received. Gated on the prompts dir so projects pre-Phase-5
+    # never emit an empty section.
+    if project_dir is not None and (Path(project_dir) / "frames" / "prompts").exists():
+        sections.append(_per_frame_attached_references(Path(project_dir), ss))
     if render_groups:
         sections.append(_renders(render_groups, ss))
 

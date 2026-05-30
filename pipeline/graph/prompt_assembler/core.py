@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 import re
 from pathlib import Path
 from typing import Any, Optional
@@ -2434,6 +2435,22 @@ def _frame_visible_prop_lines(
     return lines
 
 
+def _frame_blocking_reference_enabled() -> bool:
+    """Whether the directional engine's camera-POV render is attached to frames.
+
+    Default OFF. The cardinal LOCATION reference (the bottleneck this work targets)
+    ships on by default; the camera-POV blocking render is opt-in because it costs
+    a per-frame engine render at assembly time and is a quality lever best A/B'd on
+    a project whose camera framing is already good. Set
+    ``MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE=1`` to attach it. When enabled it only
+    ever attaches a TRUE 3D capture — the SVG top-down fallback is filtered
+    upstream — so it stays a safe no-op wherever the render dependency is absent.
+    """
+    return os.getenv(
+        "MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "0"
+    ).strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _frame_reference_images(
     graph: NarrativeGraph,
     frame: FrameNode,
@@ -2479,15 +2496,19 @@ def _frame_reference_images(
     locations = getattr(graph, "locations", {}) or {}
     if location_id and (location_id in sublocations or location_id in locations):
         location = sublocations.get(location_id) or locations.get(location_id)
-        # STEP 5(a): when this frame carries JSON room-intent, the location
-        # reference is the deterministic cardinal POINTER (STEP 4): the
-        # ReferenceImageCollector resolves (pointer_id, engine camera_facing) ->
-        # the tagged cardinal image (locations/variants/{id}_{facing}.png),
-        # recording CP_CARDINAL_LOCATION. Falls back to the legacy candidate
-        # scan below when no room-intent is authored or no pointer resolves.
+        # STEP 5(a): the location reference is the deterministic cardinal POINTER
+        # (STEP 4). The ReferenceImageCollector resolves (pointer_id, camera_facing)
+        # -> the single-direction cardinal image (locations/variants/{id}_{facing}
+        # .png), recording CP_CARDINAL_LOCATION. This is consulted for EVERY frame:
+        # _resolve_location uses the engine solve when the frame carries room-intent
+        # and the frame's authored camera_facing text otherwise, and falls back to
+        # the root grid composite / primary internally — so a frame without a
+        # scene_intent still gets a direction-correct view instead of a static
+        # same-for-every-shot primary. The legacy candidate scan below only runs
+        # when no pointer resolves at all.
         cardinal_ref = ""
         frame_id = str(getattr(frame, "frame_id", "") or "")
-        if frame_id and project_dir and getattr(frame, "scene_intent", None) is not None:
+        if frame_id and project_dir:
             try:
                 resolved = ReferenceImageCollector(
                     graph, Path(project_dir)
@@ -2521,6 +2542,23 @@ def _frame_reference_images(
         )
         if len(reference_images) > before:
             location_refs.append(reference_images[-1])
+
+    # STEP 5(b): the directional engine's camera-POV render (the "camera view
+    # image" from the camera's pointing direction, frames/blocking/{id}_cam.png).
+    # Attached on its own 'directional' reference slot — alongside, not instead of,
+    # the cardinal location reference above. Only a TRUE 3D capture is attached
+    # (the top-down SVG fallback is filtered in resolve_frame_pov_reference), so
+    # this is a safe no-op wherever the render dependency is unavailable.
+    frame_id = str(getattr(frame, "frame_id", "") or "")
+    if frame_id and project_dir and _frame_blocking_reference_enabled():
+        try:
+            from pipeline.graph.directional_bridge import resolve_frame_pov_reference
+
+            pov_ref = resolve_frame_pov_reference(graph, frame_id, Path(project_dir))
+        except Exception:  # noqa: BLE001 - blocking render must never break assembly
+            pov_ref = None
+        if pov_ref:
+            _direct_prompt_add_ref(reference_images, seen, project_dir, pov_ref)
 
     for prop_id in _frame_visible_prop_ids(graph, frame, prompt_node):
         prop_node = graph.props.get(prop_id)

@@ -28,6 +28,8 @@ from pathlib import Path
 
 from PIL import Image
 
+from media.paths import location_variant_path
+
 from .base import BaseHandler, _replicate_cost_shape, adapt_input_for_model, classify_replicate_error
 from .models import (
     MODEL_ROUTES,
@@ -97,7 +99,8 @@ def extract_directional_location_variants(
             inner_bottom = bottom - pad_y
 
             crop = grid.crop((inner_left, inner_top, inner_right, inner_bottom))
-            out_path = variants_dir / f"{location_id}_{direction}.png"
+            # Canonical cardinal-variant filename (shared writer/reader contract).
+            out_path = variants_dir / Path(location_variant_path(location_id, direction)).name
             crop.save(out_path)
 
             tag = out_path.name

@@ -14,6 +14,7 @@ from ._placeholders import log_missing_reference
 
 CAST_CELL = 748
 LOCATION_MAX = 1024
+DIRECTIONAL_MAX = 1024
 PREVIOUS_MAX = 1024
 PROP_CELL = 512
 MISC_MAX = 1024
@@ -173,6 +174,7 @@ def build_reference_pack(
         "previous": [],
         "cast": [],
         "location": [],
+        "directional": [],
         "prop": [],
         "misc": [],
     }
@@ -241,6 +243,16 @@ def build_reference_pack(
             )
         )
 
+    if buckets["directional"]:
+        packed_refs.append(
+            _resize_to_box(
+                buckets["directional"][0],
+                pack_dir / "directional.jpg",
+                DIRECTIONAL_MAX,
+                DIRECTIONAL_MAX,
+            )
+        )
+
     if buckets["prop"]:
         prop_refs = buckets["prop"]
         if len(prop_refs) == 1:
@@ -296,6 +308,13 @@ def build_reference_pack(
             idx += 1
         if buckets["location"]:
             protocol_lines.append(f"  {idx}. location reference (architecture, materials, lighting)")
+            idx += 1
+        if buckets["directional"]:
+            protocol_lines.append(
+                f"  {idx}. directional blocking guide (camera-POV layout — match the camera "
+                "framing, subject screen positions, and facing; it defines spatial blocking, "
+                "NOT the final art style or rendering)"
+            )
             idx += 1
         if buckets["prop"]:
             protocol_lines.append(f"  {idx}. prop reference (object identity, condition)")

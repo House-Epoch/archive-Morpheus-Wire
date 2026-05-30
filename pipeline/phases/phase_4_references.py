@@ -55,73 +55,66 @@ class Phase4ReferencesContext:
 
 
 def _build_directional_location_variants(project_dir: Path) -> dict[str, list[str]]:
-    """STEP 4(a) — render the 2x2 directional grid + cardinal variants per location.
+    """STEP 4(a) — cut the four cardinal variants from each PHOTOGRAPHIC grid primary.
 
-    The live Phase-4 path generates a single ``locations/primary/{id}.png`` via the
-    ``graph_generate_assets`` skill, which BYPASSES the directional grid handler, so
-    no cardinal variants ever exist for the per-frame location pointer to resolve.
+    Phase 4a generates every location via ``/internal/generate-location-grid``
+    (``LocationGridHandler``, nano-banana-pro), so ``locations/primary/{id}.png``
+    is already the photographic **2x2 directional grid composite** (NORTH/EAST over
+    WEST/SOUTH), floorplan-conditioned. This step splits that real grid into the
+    four single-direction views
+    (``locations/variants/{loc}_{north|east|west|south}.png``) — exactly the path
+    :meth:`ReferenceImageCollector._resolve_location` resolves against per frame.
 
-    This step closes that gap deterministically: for every ``LocationNode`` that
-    carries an authored ``floorplan``, it builds the rough floorplan grid from the
-    engine (``render_rough_floorplan_grid``) and cuts it into the four tagged
-    cardinal variants (``extract_directional_location_variants``) written to
-    ``locations/variants/{loc}_{north|east|west|south}.png`` — exactly the path
-    :meth:`ReferenceImageCollector._resolve_location` resolves against.
+    Why this changed: the previous implementation re-rendered a *rough engine
+    schematic* grid (384x256 SVG/placeholder panels) and cut the cardinal variants
+    from THAT, so floorplan-bearing locations — the ones with the most directional
+    intent — ended up with crude top-down schematic crops as their per-frame
+    location reference, shadowing the photographic crops the lazy re-cut would
+    otherwise produce. We now always carve from the photographic grid composite so
+    the reference a frame receives looks like the generated location. The rough
+    engine grid still earns its keep as *conditioning* for the photographic grid
+    inside ``LocationGridHandler``; it is no longer a variant source.
 
-    Additive + fail-safe by contract: a location with no floorplan is skipped (the
-    legacy single primary stays); a missing graph, missing engine, or any render
-    error leaves the location's legacy primary untouched and never breaks the run.
+    Additive + fail-safe by contract: a location whose primary is missing is
+    skipped (the lazy per-frame re-cut still covers it); any cut error leaves the
+    location untouched and never breaks the run.
 
     Returns ``{location_id: [variant_filenames...]}`` for the locations that
     produced cardinal variants (empty when none did).
     """
     produced: dict[str, list[str]] = {}
     try:
-        from pipeline.graph.store import GraphStore
-
-        store = GraphStore(str(project_dir))
-        if not store.exists():
-            return produced
-        graph = store.load()
-    except Exception:  # noqa: BLE001 - no graph -> legacy single-primary path
-        return produced
-
-    try:
-        from pipeline.handlers.location_grid import (
-            extract_directional_location_variants,
-            render_rough_floorplan_grid,
-        )
+        from pipeline.handlers.location_grid import extract_directional_location_variants
     except Exception:  # noqa: BLE001
         return produced
 
-    locations = getattr(graph, "locations", {}) or {}
-    sublocations = getattr(graph, "sublocations", {}) or {}
-    for loc_id, loc in {**locations, **sublocations}.items():
-        floorplan = getattr(loc, "floorplan", None)
-        if floorplan is None:
+    primary_dir = Path(project_dir) / "locations" / "primary"
+    if not primary_dir.is_dir():
+        return produced
+
+    # Prefer the graph's known location ids (the skill generates a grid per ROOT
+    # location); fall back to whatever grid primaries are on disk when the graph
+    # cannot be loaded. Sub-locations share their parent root's directional grid,
+    # so they are resolved through ``grid_pointer`` at frame time, not cut here.
+    location_ids: list[str] = []
+    try:
+        from pipeline.graph.store import GraphStore
+
+        store = GraphStore(str(project_dir))
+        if store.exists():
+            graph = store.load()
+            location_ids = sorted((getattr(graph, "locations", {}) or {}).keys())
+    except Exception:  # noqa: BLE001 - no graph -> fall back to disk
+        location_ids = []
+    if not location_ids:
+        location_ids = sorted(p.stem for p in primary_dir.glob("*.png"))
+
+    for loc_id in location_ids:
+        grid_primary = primary_dir / f"{loc_id}.png"
+        if not grid_primary.exists():
             continue
         try:
-            floorplan_json = (
-                floorplan.model_dump() if hasattr(floorplan, "model_dump") else dict(floorplan)
-            )
-        except Exception:  # noqa: BLE001
-            continue
-        # render_rough_floorplan_grid writes the grid to ``{output_dir}/locations``
-        # and the tagger writes variants to ``grid_path.parent.parent/variants``.
-        # Pass output_dir=project_dir/"locations" so the grid lands at
-        # ``locations/locations/rough_..._grid.png`` and the tagged cardinal
-        # variants land at ``locations/variants/{loc}_{dir}.png`` — the exact
-        # directory ReferenceImageCollector._resolve_location resolves against.
-        try:
-            grid_path = render_rough_floorplan_grid(
-                floorplan_json, str(loc_id), project_dir / "locations"
-            )
-        except Exception:  # noqa: BLE001 - render is best-effort
-            grid_path = None
-        if grid_path is None or not grid_path.exists():
-            continue
-        try:
-            variants = extract_directional_location_variants(grid_path, str(loc_id))
+            variants = extract_directional_location_variants(grid_primary, str(loc_id))
         except Exception:  # noqa: BLE001 - cut is best-effort
             continue
         names = [
@@ -221,10 +214,12 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
             context.log_warn(f"Image tagger batch failed: {exc}")
 
     if not dry_run:
-        # STEP 4(a): floorplan-bearing locations render the 2x2 directional grid
-        # + cardinal variants so the per-frame location pointer can resolve
-        # locations/variants/{loc}_{facing}.png. Additive + fail-safe: locations
-        # without a floorplan keep only their legacy single primary.
+        # STEP 4(a): split each PHOTOGRAPHIC 2x2 grid primary (locations/primary/
+        # {id}.png, generated by the location-grid handler in 4a) into the four
+        # single-direction views locations/variants/{loc}_{facing}.png so the
+        # per-frame location pointer resolves a real cardinal view of the place —
+        # not a schematic. Additive + fail-safe: a missing primary is skipped and
+        # the per-frame lazy re-cut still covers it.
         try:
             produced = _build_directional_location_variants(context.project_dir)
             if produced:

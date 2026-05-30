@@ -28,7 +28,7 @@ from .schema import CastFrameRole, FrameCastVisible, NarrativeGraph
 from .schema_support import CAST_DEFAULT_AGE_TAG, resolve_cast_state_tag
 from .store import GraphStore
 from core.telemetry import current_run_id
-from media.paths import cast_variant_path
+from media.paths import cast_variant_path, location_variant_path
 
 logger = logging.getLogger("graph.reference_collector")
 
@@ -1007,6 +1007,17 @@ class ReferenceImageCollector:
                 solve = None
             if solve is not None:
                 engine_facing = str(solve.get("camera_facing", "") or "").strip()
+                # Vertical shots solve to camera_facing "above"/"low", for which no
+                # cardinal location variant exists. The engine still reports the
+                # camera's HORIZONTAL look-cardinal on solve["camera"]["cardinal"];
+                # use it for the variant lookup so an overhead/low frame still gets
+                # a real direction view instead of silently dropping to the grid.
+                if engine_facing.lower() in {"above", "low"}:
+                    horizontal = str(
+                        ((solve.get("camera") or {}).get("cardinal") or "")
+                    ).strip()
+                    if horizontal:
+                        engine_facing = horizontal
                 try:
                     record_contact(
                         CP_DIRECTIONAL_SOLVE,
@@ -1024,6 +1035,19 @@ class ReferenceImageCollector:
         # Legacy fallback — the frame's authored camera_facing text state.
         legacy_facing = str(getattr(frame, "camera_facing", "") or "").strip()
         return legacy_facing, (SRC_LLM if legacy_facing else SRC_FALLBACK)
+
+    def _existing_default_cardinal(self, grid_pointer: str) -> Optional[Path]:
+        """Return an already-cut single-direction view for ``grid_pointer``, or None.
+
+        Deterministic order (north, then east/west/south) so the fallback view is
+        stable across frames. Existence-only — never speculatively re-cuts — so a
+        non-grid (e.g. user-locked flat) primary is never quartered into garbage.
+        """
+        for facing in ("north", "east", "west", "south"):
+            candidate = self.project_dir / location_variant_path(grid_pointer, facing)
+            if candidate.exists():
+                return candidate
+        return None
 
     def _resolve_location(self, frame_id: str) -> Optional[Path]:
         """Resolve the per-frame location reference via the deterministic pointer.
@@ -1096,7 +1120,7 @@ class ReferenceImageCollector:
             # (a) deterministic pointer: (grid_pointer, facing) -> tagged cardinal
             # on the floorplan-bearing (root) location, where Phase-4 wrote the
             # directional 2x2 grid + cardinal variants.
-            variant = self.project_dir / "locations" / "variants" / f"{grid_pointer}_{facing}.png"
+            variant = self.project_dir / location_variant_path(grid_pointer, facing)
             # Only carve cardinal crops from a REAL 2x2 directional grid. Feeding the
             # quadrant splitter a single-view primary produces garbage crops, so when
             # no grid composite exists we skip extraction and fall through below.
@@ -1128,13 +1152,15 @@ class ReferenceImageCollector:
                     pass
                 return variant
 
-        # (b) No directional cardinal variant resolved. Prefer the ROOT directional
-        # grid composite (it carries the directional panels) over the sub's stored
-        # non-directional primary, then over the prompt-node's stored sublocation
-        # media. This runs AFTER the cardinal pointer, so a real directional variant
-        # always WINS (the early-return here used to pre-empt the swap, leaving every
-        # frame on the same primary image).
+        # (b) No directional cardinal variant resolved for this facing. Rather than
+        # hand the image model the raw 2x2 grid COMPOSITE (four labelled panels —
+        # which invites it to reproduce a montage and is itself a cause of
+        # "backgrounds don't reflect the location"), prefer a single already-cut
+        # cardinal view (deterministic default order) when one exists on disk.
+        # Only fall back to the composite when no single view is available at all.
         if grid_primary.exists():
+            default_variant = self._existing_default_cardinal(grid_pointer)
+            chosen = default_variant or grid_primary
             try:
                 record_contact(
                     CP_CARDINAL_LOCATION,
@@ -1144,11 +1170,16 @@ class ReferenceImageCollector:
                     facing=(camera_facing or ""),
                     facing_source=facing_source,
                     selected=False,
-                    note="root directional grid composite (no cardinal variant)",
+                    variant=chosen.name,
+                    note=(
+                        "default cardinal view (no resolved facing)"
+                        if default_variant
+                        else "root directional grid composite (no cardinal variant)"
+                    ),
                 )
             except Exception:  # noqa: BLE001
                 pass
-            return grid_primary
+            return chosen
         if prompt_node is not None:
             media_path = str((prompt_node.location_media_paths or {}).get(frame.location_id) or "").strip()
             if media_path and _is_sublocation_reference_path(media_path, frame.location_id):
