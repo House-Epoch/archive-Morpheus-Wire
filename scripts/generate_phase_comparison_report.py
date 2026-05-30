@@ -833,6 +833,186 @@ def generate_pdf(
 
 
 # ──────────────────────────────────────────────────────────────────────────────
+# GRAPH-ONLY FALLBACK (frame-extraction / rep_video projects with no creative_output)
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+def _has_creative_output(project_dir: Path) -> bool:
+    """True only if the Phase 1/2 creative-output source files exist.
+
+    Frame-extraction / rep_video projects have no ``creative_output/`` dir,
+    so the Phase 1→2→3 audit path cannot run for them.
+    """
+    co = project_dir / "creative_output"
+    return (co / "outline_skeleton.md").exists() or (co / "manifest.md").exists()
+
+
+def _load_graph_safe(project_dir: Path) -> NarrativeGraph | None:
+    """Load the persisted NarrativeGraph, returning None if absent/unloadable."""
+    from pipeline.graph.store import GraphStore
+
+    graph_json = project_dir / "graph" / "narrative_graph.json"
+    if not graph_json.exists():
+        return None
+    try:
+        return GraphStore(str(project_dir)).load()
+    except Exception as exc:  # pragma: no cover - defensive
+        log.warning("Failed to load narrative graph: %s", exc)
+        return None
+
+
+def _project_name_and_id(project_dir: Path) -> tuple[str, str]:
+    name = project_dir.name
+    project_id = "unknown"
+    manifest_path = project_dir / "project_manifest.json"
+    if manifest_path.exists():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            name = manifest.get("projectName", name) or name
+            project_id = manifest.get("projectId", project_id) or project_id
+        except Exception:  # pragma: no cover - defensive
+            pass
+    return name, project_id
+
+
+def generate_graph_only_pdf(
+    findings: list[dict],
+    graph: NarrativeGraph,
+    project_dir: Path,
+    output_path: Path,
+) -> None:
+    """Build a non-empty audit PDF from graph state alone.
+
+    Used for frame-extraction / rep_video projects that have no
+    ``creative_output/`` (Phase 1/2) source, so the normal Phase 1→2→3
+    translation audit is not applicable. Reuses the AuditPDF class/helpers.
+    """
+    project_name, project_id = _project_name_and_id(project_dir)
+
+    pdf = AuditPDF()
+    pdf.add_page()
+    pdf.set_auto_page_break(auto=True, margin=15)
+
+    # ── 1. Summary ──
+    pdf.chapter_title("1. Summary")
+    error_count = sum(1 for f in findings if f.get("severity") == "ERROR")
+    warn_count = sum(1 for f in findings if f.get("severity") == "WARN")
+    info_count = sum(1 for f in findings if f.get("severity") == "INFO")
+    edges = getattr(graph, "edges", []) or []
+    pdf.body_text(
+        f"Project: {project_name}\n"
+        f"Project ID: {project_id}\n"
+        f"Generated: {datetime.now(timezone.utc).isoformat()}\n\n"
+        "This is a frame-extraction project — Phase 1/2 creative-output audit is "
+        "not applicable, so this report is generated from the project's graph "
+        "state (graph/narrative_graph.json) and rendered artifacts.\n\n"
+        f"Total Findings: {len(findings)}\n"
+        f"  - ERRORS:   {error_count}\n"
+        f"  - WARNINGS: {warn_count}\n"
+        f"  - INFO:     {info_count}\n"
+    )
+
+    # ── 2. Graph Entity Counts ──
+    pdf.chapter_title("2. Graph Entity Counts")
+    pdf.body_text(
+        f"Cast:     {len(graph.cast)}\n"
+        f"Locations:{len(graph.locations)}\n"
+        f"Props:    {len(graph.props)}\n"
+        f"Scenes:   {len(graph.scenes)}\n"
+        f"Frames:   {len(graph.frames)}\n"
+        f"Dialogue: {len(graph.dialogue)}\n"
+        f"Edges:    {len(edges)}\n"
+    )
+    if graph.cast:
+        pdf.section_title("2.1 Cast")
+        for cnode in graph.cast.values():
+            pdf.body_text(f"- {getattr(cnode, 'cast_id', '?')}: {getattr(cnode, 'name', '?')}")
+    if graph.locations:
+        pdf.section_title("2.2 Locations")
+        for lnode in graph.locations.values():
+            pdf.body_text(f"- {getattr(lnode, 'location_id', '?')}: {getattr(lnode, 'name', '?')}")
+    if graph.props:
+        pdf.section_title("2.3 Props")
+        for pnode in graph.props.values():
+            pdf.body_text(f"- {getattr(pnode, 'prop_id', '?')}: {getattr(pnode, 'name', '?')}")
+
+    # ── 3. Frame Coverage (planned vs composed renders) ──
+    pdf.add_page()
+    pdf.chapter_title("3. Frame Coverage")
+    planned_ids = sorted(graph.frames.keys())
+    composed_files = (project_dir / "frames" / "composed").glob("f_*_gen.png")
+    composed_ids = {p.name[: -len("_gen.png")] for p in composed_files}
+    rendered = [fid for fid in planned_ids if fid in composed_ids]
+    missing = [fid for fid in planned_ids if fid not in composed_ids]
+    pct = (len(rendered) / len(planned_ids) * 100.0) if planned_ids else 0.0
+    pdf.body_text(
+        f"Planned frames in graph: {len(planned_ids)}\n"
+        f"Composed renders found:  {len(rendered)} ({pct:.0f}%)\n"
+        f"Missing composed frames: {len(missing)}\n"
+    )
+    if missing:
+        pdf.section_title("3.1 Missing Composed Frames")
+        pdf.body_text(", ".join(missing))
+
+    # ── 4. Scene → Frames ──
+    pdf.add_page()
+    pdf.chapter_title("4. Scene to Frame Listing")
+    if graph.scenes:
+        for sid, scene in sorted(graph.scenes.items(), key=lambda kv: str(kv[0])):
+            scene_frame_ids = sorted(
+                fid for fid, f in graph.frames.items() if getattr(f, "scene_id", None) == sid
+            )
+            title = getattr(scene, "title", "") or "(untitled)"
+            pdf.section_title(f"Scene {sid}: {title}")
+            pdf.body_text(
+                f"Frames ({len(scene_frame_ids)}): {', '.join(scene_frame_ids) or '(none)'}"
+            )
+    else:
+        pdf.body_text("No scenes present in graph.")
+
+    # ── 5. Audit Findings ──
+    pdf.add_page()
+    pdf.chapter_title("5. Frame Prompt Audit Findings")
+    if findings:
+        for sev in ("ERROR", "WARN", "INFO"):
+            sev_findings = [f for f in findings if f.get("severity") == sev]
+            if not sev_findings:
+                continue
+            pdf.section_title(f"{sev} ({len(sev_findings)} items)")
+            for finding in sev_findings:
+                pdf.finding_row(finding)
+    else:
+        pdf.body_text(
+            "No frame-prompt translation issues detected by "
+            "audit_frame_prompt_translation."
+        )
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    pdf.output(str(output_path))
+    log.info("Graph-only report written to %s", output_path)
+
+
+def generate_no_graph_pdf(project_dir: Path, output_path: Path) -> None:
+    """Minimal one-page PDF for projects with neither creative_output nor a graph."""
+    project_name, project_id = _project_name_and_id(project_dir)
+    pdf = AuditPDF()
+    pdf.add_page()
+    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.chapter_title("Report Unavailable")
+    pdf.body_text(
+        f"Project: {project_name}\n"
+        f"Project ID: {project_id}\n"
+        f"Generated: {datetime.now(timezone.utc).isoformat()}\n\n"
+        "This project has no creative_output/ (Phase 1/2 source) and no "
+        "graph/narrative_graph.json. A Phase Translation Audit cannot be "
+        "produced because there is no graph state to report from."
+    )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    pdf.output(str(output_path))
+    log.info("Minimal no-graph report written to %s", output_path)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
 # MAIN
 # ──────────────────────────────────────────────────────────────────────────────
 
@@ -849,6 +1029,35 @@ def main() -> int:
     if not project_dir.exists():
         log.error("Project directory not found: %s", project_dir)
         return 1
+
+    output_path = Path(args.output).resolve()
+
+    # Frame-extraction / rep_video projects have no creative_output/ (Phase 1/2
+    # source). The Phase 1→2→3 translation audit cannot run for them, so fall
+    # back to a graph-based report instead of crashing.
+    if not _has_creative_output(project_dir):
+        log.info("No creative_output/ present — using graph-only fallback report.")
+        graph = _load_graph_safe(project_dir)
+        if graph is None:
+            log.warning("No narrative graph found; emitting minimal report.")
+            generate_no_graph_pdf(project_dir, output_path)
+            log.info("Findings: %d total (%d ERROR, %d WARN, %d INFO)", 0, 0, 0, 0)
+            return 0
+
+        log.info(
+            "  Graph cast: %d, locations: %d, props: %d, scenes: %d, frames: %d, dialogue: %d",
+            len(graph.cast), len(graph.locations), len(graph.props),
+            len(graph.scenes), len(graph.frames), len(graph.dialogue),
+        )
+        findings: list[dict] = []
+        findings.extend(audit_frame_prompt_translation(graph, project_dir))
+        log.info("Findings: %d total (%d ERROR, %d WARN, %d INFO)",
+                 len(findings),
+                 sum(1 for f in findings if f.get("severity") == "ERROR"),
+                 sum(1 for f in findings if f.get("severity") == "WARN"),
+                 sum(1 for f in findings if f.get("severity") == "INFO"))
+        generate_graph_only_pdf(findings, graph, project_dir, output_path)
+        return 0
 
     log.info("Loading Phase 1 (skeleton)...")
     phase1 = load_phase1(project_dir)
@@ -884,7 +1093,6 @@ def main() -> int:
              sum(1 for f in findings if f["severity"] == "WARN"),
              sum(1 for f in findings if f["severity"] == "INFO"))
 
-    output_path = Path(args.output).resolve()
     generate_pdf(findings, phase1, phase2, graph, output_path)
     return 0
 
