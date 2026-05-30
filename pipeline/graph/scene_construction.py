@@ -74,9 +74,14 @@ _SEAT_SNAP_RADIUS = 0.22
 #   front -> faces NORTH    back  -> faces SOUTH
 #   right -> faces WEST      left  -> faces EAST
 #   (front-right/back-right/back-left/front-left = the 45° diagonals between)
+# Ordered CARDINALS-FIRST so the first four shots of a scene cover all four world
+# views evenly (front->N, right->W, back->S, left->E) — even background variety —
+# and the four 45° intercardinals follow to add camera-POSITION/framing variety on
+# longer scenes. (A naive 0..315° order clusters the intercardinals onto N/S when
+# they snap to the nearest cardinal view, skewing the location-view distribution.)
 _FOCUS_ANGLES = (
-    "front", "front-right", "right", "back-right",
-    "back", "back-left", "left", "front-left",
+    "front", "right", "back", "left",
+    "front-right", "back-right", "back-left", "front-left",
 )
 
 
