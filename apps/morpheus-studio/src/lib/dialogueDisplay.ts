@@ -131,12 +131,16 @@ export function dialogueCaptionForFrame(
     const match = segments.find((segment) => segment.frameId === frame.id);
     if (match) return textValue(match.text);
     // A linked frame with no segment of its own is a reaction/listener
-    // frame and stays visually silent — UNLESS none of the segments land
-    // on the anchor frame (stale frame ids), in which case the whole line
-    // would vanish. Caption the full line on the anchor so it still
-    // renders exactly once.
+    // frame and stays visually silent. We only caption the full line on
+    // the anchor here when NONE of the authored segments land on a linked
+    // frame (all stale ids) — otherwise the line would vanish entirely.
+    // When some segments do render, those chunks already cover the line,
+    // so the anchor must stay silent or we'd show a full duplicate
+    // alongside the chunks.
+    const linked = dialogue.linkedFrameIds ?? [];
+    const segmentsRenderOnLinkedFrame = segments.some((segment) => linked.includes(segment.frameId));
     const anchor = anchorFrameId(dialogue);
-    if (anchor !== null && frame.id === anchor && !segments.some((segment) => segment.frameId === anchor)) {
+    if (anchor !== null && frame.id === anchor && !segmentsRenderOnLinkedFrame) {
       return textValue(dialogue.text);
     }
     return null;
