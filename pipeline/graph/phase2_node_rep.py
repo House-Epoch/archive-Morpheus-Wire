@@ -5744,7 +5744,7 @@ async def run_tier0_scene_construction(
     from pipeline.manifest_language import (
         _persist_frame_intent_sidecar,
         _persist_scene_identity_sidecar,
-        _persist_floorplan_sidecar,
+        write_floorplan_sidecar_map,
         load_floorplan_sidecar,
     )
 
@@ -5960,8 +5960,10 @@ async def run_tier0_scene_construction(
 
     # Merge the set-designer floorplans into room_intent.json (over any Phase-1
     # authored entries) so _attach_location_floorplans hydrates LocationNode with
-    # the SAME geometry used above. Note: _persist_floorplan_sidecar takes
-    # (data, project_dir) — data first. Fail-safe; never raises.
+    # the SAME geometry used above. The merged map is ALREADY keyed by location_id,
+    # so it must go through write_floorplan_sidecar_map — NOT _persist_floorplan_sidecar,
+    # which extracts from a `{"locations": [...]}` skeleton and would silently write
+    # nothing for this shape. Fail-safe; never raises.
     if floorplan_by_location:
         try:
             merged = dict(load_floorplan_sidecar(project_dir) or {})
@@ -5972,7 +5974,7 @@ async def run_tier0_scene_construction(
                     merged[loc] = fp.model_dump()
                 except Exception:  # noqa: BLE001 - skip one bad floorplan, keep the rest
                     continue
-            _persist_floorplan_sidecar(merged, project_dir)
+            write_floorplan_sidecar_map(merged, project_dir)
         except Exception:  # noqa: BLE001 - reconciliation must never break the tier
             pass
 

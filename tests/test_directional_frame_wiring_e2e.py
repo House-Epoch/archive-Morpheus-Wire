@@ -99,11 +99,13 @@ def _floorplan() -> Floorplan:
 
 
 # Nova WEST of the table, Kenji EAST, facing each other (mirrors the engine
-# node-conformance fixture). Each placement carries the same cast in the room.
+# node-conformance fixture). Coords are NORMALIZED -1..1 (what cold_place_items
+# emits + build_engine_inputs scales by the room half-extents); -0.4 lands ~1.6
+# world units off-center in an 8-wide room.
 def _placements() -> list[EntityPlacement]:
     return [
-        EntityPlacement(entity_id="cast_nova", x=-1.5, z=0.0, facing="cast_kenji", looking_at="cast_kenji"),
-        EntityPlacement(entity_id="cast_kenji", x=1.5, z=0.0, facing="cast_nova", looking_at="cast_nova"),
+        EntityPlacement(entity_id="cast_nova", x=-0.4, z=0.0, facing="cast_kenji", looking_at="cast_kenji"),
+        EntityPlacement(entity_id="cast_kenji", x=0.4, z=0.0, facing="cast_nova", looking_at="cast_nova"),
     ]
 
 
@@ -155,7 +157,7 @@ def _build_graph() -> NarrativeGraph:
             # Master: global camera near the south edge looking north.
             "f_001": _frame(
                 "f_001", 0,
-                CameraIntent(mode="global", x=0.0, z=4.0, facing="north"),
+                CameraIntent(mode="global", x=0.0, z=0.9, facing="north"),
             ),
             # OTS onto Nova (over Kenji's shoulder) -> engine reverses to west.
             "f_002": _frame(

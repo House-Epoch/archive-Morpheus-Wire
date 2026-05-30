@@ -512,27 +512,60 @@ def _floorplan_sidecar_payload(data: dict[str, Any]) -> dict[str, dict[str, Any]
     return sidecar
 
 
+def _write_floorplan_sidecar(
+    sidecar: dict[str, dict[str, Any]],
+    project_dir: Path | None,
+) -> None:
+    """Write a pre-built `{location_id: floorplan-dict}` map to room_intent.json.
+
+    The single writer shared by both producers (the Phase-1 skeleton path and the
+    Phase-2 set-design reconciliation). Fail-safe and additive: no project dir or
+    no usable entries -> no-op, legacy path unchanged. Drops non-dict/empty entries
+    so a half-built map can never blank a good sidecar. Any write error is swallowed.
+    """
+    if project_dir is None:
+        return
+    clean = {
+        str(k): v
+        for k, v in (sidecar or {}).items()
+        if str(k).strip() and isinstance(v, dict) and v
+    }
+    if not clean:
+        return
+    try:
+        path = Path(project_dir) / ROOM_INTENT_SIDECAR_REL
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(clean, indent=2, ensure_ascii=False), encoding="utf-8")
+    except Exception:  # noqa: bare-except-ok — observability/sidecar must never break a run
+        return
+
+
 def _persist_floorplan_sidecar(
     data: dict[str, Any],
     project_dir: Path | None,
 ) -> None:
-    """Write the per-location floorplan sidecar to creative_output/room_intent.json.
+    """Write the per-location floorplan sidecar from a SKELETON payload.
 
-    Fail-safe and additive: when no floorplan is authored (or there is no project
-    dir) nothing is written and the legacy path is unchanged. Any write error is
-    swallowed so Phase 1 marker emission never breaks on the sidecar.
+    Extracts `{location_id: floorplan}` from `data["locations"][].floorplan` and
+    persists it. Used by Phase-1 marker emission, where the floorplans are nested
+    in the skeleton. Fail-safe / additive.
     """
-    if project_dir is None:
-        return
-    try:
-        sidecar = _floorplan_sidecar_payload(data)
-        if not sidecar:
-            return
-        path = Path(project_dir) / ROOM_INTENT_SIDECAR_REL
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(sidecar, indent=2, ensure_ascii=False), encoding="utf-8")
-    except Exception:  # noqa: bare-except-ok — observability/sidecar must never break a run
-        return
+    _write_floorplan_sidecar(_floorplan_sidecar_payload(data), project_dir)
+
+
+def write_floorplan_sidecar_map(
+    sidecar: dict[str, dict[str, Any]],
+    project_dir: Path | None,
+) -> None:
+    """Write a sidecar from a map ALREADY keyed by location_id (not a skeleton).
+
+    Used by the Phase-2 set-design reconciliation, where the merged floorplans are
+    `{location_id: floorplan-dict}` — NOT the `{"locations": [...]}` shape that
+    `_persist_floorplan_sidecar` expects. Routing such a map through the skeleton
+    extractor finds no `"locations"` key and silently writes nothing; this is the
+    correct entry point for a pre-keyed map. Fail-safe / additive.
+    """
+    _write_floorplan_sidecar(sidecar, project_dir)
 
 
 def load_floorplan_sidecar(project_dir: Path) -> dict[str, dict[str, Any]]:
