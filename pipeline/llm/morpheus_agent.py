@@ -289,8 +289,10 @@ OPERATIONAL:
         # intent classification so we can route directly without ambiguity.
         user_action = self._resolve_user_action(prompt)
         approved_task = None
+        approved_plan: dict[str, Any] | None = None
         if user_action == "approve":
-            approved_task = self._approved_pending_task(prompt, conversation_history or [])
+            approved_plan = self._approved_pending_task(prompt, conversation_history or [])
+            approved_task = str((approved_plan or {}).get("task") or "").strip() or None
         elif user_action == "decline":
             return MorpheusResult(
                 text="Got it — I won't make that change. Let me know if you'd like to go in a different direction.",
@@ -315,11 +317,28 @@ OPERATIONAL:
         effective_prompt = approved_task or prompt
         _t_intent_start = _time.monotonic()
         if approved_task:
+            # Replay the SHOWN plan: carry the proposed steps + any resolved focus
+            # target forward so the execute tier acts on the concrete plan instead
+            # of re-deriving "underspecified" and emitting no mutation.
+            plan_steps = [
+                str(s).strip()
+                for s in ((approved_plan or {}).get("steps") or [])
+                if str(s).strip()
+            ]
+            focus_target = str(
+                (approved_plan or {}).get("focus")
+                or (approved_plan or {}).get("focus_target")
+                or (approved_plan or {}).get("target")
+                or ""
+            ).strip()
+            execute_task = approved_task
+            if focus_target and focus_target.lower() not in execute_task.lower():
+                execute_task = f"{approved_task} (target: {focus_target})"
             intent = MorpheusIntent(
                 intent="execute",
                 reasoning="User confirmed the previously proposed project change.",
-                execute_task=approved_task,
-                task_steps=[approved_task],
+                execute_task=execute_task,
+                task_steps=plan_steps or [approved_task],
             )
         else:
             intent = self._classify_intent(
@@ -420,6 +439,13 @@ OPERATIONAL:
             "  - Canonical manifest edits: update_manifest_frame_blocks for //:Frames changes in "
             "creative_output/manifest.md. This is the primary write contact point because the graph is derived "
             "from the manifest. Use graph write tools only as legacy fallback when the manifest source is absent.\n"
+            "  - Cast / location / prop NODE edits (a focused change to a character, location, or prop — "
+            "appearance, wardrobe/state variant, description, or name): call update_graph_node(node_id, updates) "
+            "for one node (or update_graph_nodes for several), passing the focused node_id (e.g. cast_lin) and "
+            "the field(s) to change. THIS is the path when the focus is a cast/location/prop node — do not stop "
+            "to ask which tool; apply the confirmed change with update_graph_node, then verify_edit. (This is a "
+            "node-property edit and is distinct from the storyboard image-fix path below; the rehydration caveat "
+            "there does not apply to a single node-property update.)\n"
             "  - Storyboard continuity: audit_storyboard_continuity first with user_request/frame_ids "
             "when available. For each fix in the returned rep_storyboard_audit.fixes list, call "
             "apply_rep_fix(target_frame_id, anchor_frame_id, edit_prompt, source, severity, issue_type, mode) "
@@ -521,7 +547,13 @@ OPERATIONAL:
             return "reinstruct"
         return None
 
-    def _approved_pending_task(self, prompt: str, conversation_history: list[dict[str, Any]]) -> str | None:
+    def _approved_pending_task(self, prompt: str, conversation_history: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """The most recent agent-proposed approval plan, when the user approves.
+
+        Returns the FULL plan dict (task + steps + any resolved scope), not just the
+        vague task line — so the execute tier can replay the plan that was shown to
+        the user instead of re-deriving "underspecified" and emitting no mutation.
+        """
         if not _APPROVAL_RE.match(str(prompt or "")):
             return None
         prior_messages = list(conversation_history[:-1]) if conversation_history else []
@@ -529,9 +561,8 @@ OPERATIONAL:
             role = str(message.get("role") or "").strip().lower()
             approval_plan = message.get("approvalPlan") or message.get("approval_plan")
             if role in {"agent", "assistant", "system"} and isinstance(approval_plan, dict):
-                task = str(approval_plan.get("task") or "").strip()
-                if task:
-                    return task
+                if str(approval_plan.get("task") or "").strip():
+                    return approval_plan
         return None
 
     @staticmethod

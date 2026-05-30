@@ -470,7 +470,12 @@ def test_morpheus_approval_resolves_previous_permission_request(tmp_path: Path) 
         {"role": "user", "content": "yes do it"},
     ]
 
-    assert agent._approved_pending_task("yes do it", history) == "Change frame f_008 so Lin is downstairs on the street."
+    # The approved plan is returned in FULL (task + steps), so the execute tier can
+    # replay the SHOWN plan instead of re-deriving "underspecified" and no-opping.
+    plan = agent._approved_pending_task("yes do it", history)
+    assert isinstance(plan, dict)
+    assert plan["task"] == "Change frame f_008 so Lin is downstairs on the street."
+    assert plan["steps"] == ["Patch the frame location.", "Regenerate the affected image."]
 
 
 def test_morpheus_approval_plan_researches_before_permission(tmp_path: Path) -> None:
