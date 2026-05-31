@@ -3827,43 +3827,26 @@ async def _run_claimed_job_body(
                     error=str(_pdf_exc),
                 )
 
-            # Always upsert the report row on phase completion. The
-            # report_path points to the file even when PDF gen failed
-            # (the file may be partial / absent — operators can tell
-            # from pdf_status). Putting the row down means the Reports
-            # hub finally accumulates per-completed-job rows instead
-            # of staying perpetually empty.
+            # Record PDF status on the summary now; the row itself is written in
+            # the deferred section below (after consolidation), so the run can
+            # surface only the consolidated bundle when it succeeds.
             findings_summary["pdf_status"] = pdf_status
             if pdf_stderr_tail:
                 findings_summary["pdf_stderr_tail"] = pdf_stderr_tail
-            try:
-                await persistence.insert_pipeline_report(
-                    project_id=project_id,
-                    job_key=job_key,
-                    phase_completed=target_phase,
-                    report_path=str(report_path.relative_to(project_dir)),
-                    report_kind="phase_translation_audit",
-                    findings_summary=findings_summary,
-                    local_pdf_path=report_path if pdf_status == "ok" and report_path.exists() else None,
-                )
-            except Exception as _row_exc:  # pragma: no cover — best-effort
-                log_event(
-                    LOGGER,
-                    logging.WARNING,
-                    "worker_pdf_report_row_write_failed",
-                    project_id=project_id,
-                    job_key=job_key,
-                    error=str(_row_exc),
-                )
 
-            # Hoisted so the consolidation step below can reference them even
-            # when the full-pipeline report is disabled / did not run.
+            # Hoisted so the consolidation + deferred row-insert steps below can
+            # reference them even when the full-pipeline report is disabled / did
+            # not run. Individual report rows are DEFERRED (inserted after
+            # consolidation) so a successful bundle can be surfaced as the single
+            # report for the run, falling back to the individual rows otherwise.
             full_report_path: Path | None = None
             full_pdf_status = "skipped"
+            full_findings_summary: dict[str, Any] = {}
+            consolidated_status = "skipped"
             if FULL_PIPELINE_OUTPUTS_REPORTS_ENABLED:
                 full_report_filename = f"full_pipeline_outputs_log_{job_key}_{_utc_iso()}.pdf"
                 full_report_path = report_dir / full_report_filename
-                full_findings_summary: dict[str, Any] = {
+                full_findings_summary = {
                     "beta_observability_enabled": bool(full_observability_enabled),
                     "raw_api_capture_enabled": bool(full_observability_enabled),
                 }
@@ -3973,25 +3956,6 @@ async def _run_claimed_job_body(
                 full_findings_summary["pdf_status"] = full_pdf_status
                 if full_pdf_stderr_tail:
                     full_findings_summary["pdf_stderr_tail"] = full_pdf_stderr_tail
-                try:
-                    await persistence.insert_pipeline_report(
-                        project_id=project_id,
-                        job_key=job_key,
-                        phase_completed=target_phase,
-                        report_path=str(full_report_path.relative_to(project_dir)),
-                        report_kind="full_pipeline_outputs_log",
-                        findings_summary=full_findings_summary,
-                        local_pdf_path=full_report_path if full_pdf_status == "ok" and full_report_path.exists() else None,
-                    )
-                except Exception as _full_row_exc:  # pragma: no cover - best-effort
-                    log_event(
-                        LOGGER,
-                        logging.WARNING,
-                        "worker_full_pipeline_outputs_report_row_write_failed",
-                        project_id=project_id,
-                        job_key=job_key,
-                        error=str(_full_row_exc),
-                    )
 
             # Consolidate this run's report PDFs (phase audit = progress,
             # full pipeline outputs log = operations) into one navigable bundle.
@@ -4076,6 +4040,10 @@ async def _run_claimed_job_body(
                             error=str(_consolidated_exc),
                         )
                     consolidated_summary["pdf_status"] = consolidated_status
+                    consolidated_summary["component_statuses"] = {
+                        "phase_translation_audit": pdf_status,
+                        "full_pipeline_outputs_log": full_pdf_status,
+                    }
                     if consolidated_stderr_tail:
                         consolidated_summary["pdf_stderr_tail"] = consolidated_stderr_tail
                     try:
@@ -4100,6 +4068,56 @@ async def _run_claimed_job_body(
                             project_id=project_id,
                             job_key=job_key,
                             error=str(_consolidated_row_exc),
+                        )
+
+            # Surface the individual report rows ONLY when we are not collapsing
+            # to the consolidated bundle. On success the bundle (which merges
+            # both PDFs) is the single report row for the run; if consolidation
+            # was disabled, had no inputs, or failed, fall back to the individual
+            # rows so the Reports hub never ends up empty for a completed job.
+            if not (CONSOLIDATED_REPORTS_ENABLED and consolidated_status == "ok"):
+                try:
+                    await persistence.insert_pipeline_report(
+                        project_id=project_id,
+                        job_key=job_key,
+                        phase_completed=target_phase,
+                        report_path=str(report_path.relative_to(project_dir)),
+                        report_kind="phase_translation_audit",
+                        findings_summary=findings_summary,
+                        local_pdf_path=report_path if pdf_status == "ok" and report_path.exists() else None,
+                    )
+                except Exception as _row_exc:  # pragma: no cover — best-effort
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "worker_pdf_report_row_write_failed",
+                        project_id=project_id,
+                        job_key=job_key,
+                        error=str(_row_exc),
+                    )
+                if full_report_path is not None:
+                    try:
+                        await persistence.insert_pipeline_report(
+                            project_id=project_id,
+                            job_key=job_key,
+                            phase_completed=target_phase,
+                            report_path=str(full_report_path.relative_to(project_dir)),
+                            report_kind="full_pipeline_outputs_log",
+                            findings_summary=full_findings_summary,
+                            local_pdf_path=(
+                                full_report_path
+                                if full_pdf_status == "ok" and full_report_path.exists()
+                                else None
+                            ),
+                        )
+                    except Exception as _full_row_exc:  # pragma: no cover - best-effort
+                        log_event(
+                            LOGGER,
+                            logging.WARNING,
+                            "worker_full_pipeline_outputs_report_row_write_failed",
+                            project_id=project_id,
+                            job_key=job_key,
+                            error=str(_full_row_exc),
                         )
 
             if usage_handle is not None and tracker is not None:
