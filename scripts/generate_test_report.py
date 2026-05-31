@@ -220,7 +220,16 @@ img.thumb { display: block; border: 1px solid #c7d0e0; border-radius: 2px; }
         padding: 3px 5px; margin: 2px 0; }
 .present { color: #1e8449; } .absent { color: #b03a2e; }
 .tag-engine { color: #1e8449; } .tag-llm { color: #b9770e; } .tag-fallback { color: #b03a2e; }
-.ftxt { font-size: 8.2px; max-height: 130px; overflow: hidden; }
+/* Full prompt text: NO truncation, NO height clamp — the box grows vertically
+   to fit the entire prompt so the complete input data is always present. */
+.ftxt { font-size: 8.2px; }
+.refthumbs { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0; }
+.refthumb { width: 104px; }
+.refthumb img { width: 104px; height: auto; border: 1px solid #c7d0e0; border-radius: 2px; }
+.refcap { font-size: 7px; color: #6f7f9f; word-break: break-all; }
+.refcap.loc { color: #2f7d6b; font-weight: bold; }
+.refcap.cast { color: #7a3b8f; } .refcap.prop { color: #b9770e; }
+td.frametext { width: 46%; }
 .pass { color: #1e8449; } .fail { color: #b03a2e; } .skip { color: #7f8c8d; }
 .strawman { border: 1px solid #e3e8f1; border-radius: 4px; background: #fcfdff; }
 """
@@ -328,38 +337,73 @@ def _inputs_section(obs: PipelineObservability) -> str:
     return "\n".join(out)
 
 
+def _ref_kind(rel: str) -> str:
+    rs = rel.lower()
+    if "/locations/" in rs or rs.startswith("locations/"):
+        return "loc"
+    if "/cast" in rs or rs.startswith("cast/"):
+        return "cast"
+    if "/props/" in rs or rs.startswith("props/"):
+        return "prop"
+    return ""
+
+
 def _frames_section(obs: PipelineObservability) -> str:
-    out = ['<div class="section"><h2>Frames — input text + generated thumbnail</h2>']
+    out = ['<div class="section"><h2>Frames — INPUT references + INPUT text + generated output</h2>']
+    out.append('<div class="muted" style="font-size:8px">Each row shows exactly what was SENT to the '
+               'image model (the input reference thumbnails — the dissected directional location cell + '
+               'cast/prop state refs — and the full input prompt) alongside the generated OUTPUT frame, '
+               'so drift between input reference and output is directly visible.</div>')
     if not obs.frames:
         out.append('<div class="muted">No frames in graph.</div></div>')
         return "\n".join(out)
     drift = set(obs.tod_drift_scenes)
     out.append("<table><tr>"
-               "<th style='width:34px'>#</th><th style='width:150px'>frame / image</th>"
+               "<th style='width:30px'>#</th>"
                "<th style='width:120px'>scene · tod · cam · loc</th>"
-               "<th>input text (shot / prompt)</th></tr>")
+               "<th style='width:118px'>OUTPUT frame</th>"
+               "<th style='width:230px'>INPUT references (what was sent)</th>"
+               "<th class='frametext'>INPUT text (full prompt)</th></tr>")
     for fr in obs.frames:
+        # OUTPUT: the generated frame
         thumb = _thumb_data_uri(obs.project_dir / fr.composed_image_rel, max_edge=FRAME_THUMB_EDGE) if fr.composed_image_rel else None
-        img_html = (f'<img class="thumb" style="width:150px;height:auto" src="{thumb}"/>'
-                    if thumb else '<span class="muted">no image</span>')
+        out_html = (f'<img class="thumb" style="width:112px;height:auto" src="{thumb}"/>'
+                    if thumb else '<span class="muted">no image (pending)</span>')
+
+        # INPUT references: thumbnail each reference image actually sent, labeled
+        # by kind so the dissected directional LOCATION cell is obvious.
+        ref_html_parts: list[str] = []
+        for rel in fr.references:
+            uri = _thumb_data_uri(obs.project_dir / rel, max_edge=GALLERY_THUMB_EDGE)
+            kind = _ref_kind(rel)
+            cap = Path(rel).name
+            if uri:
+                ref_html_parts.append(
+                    f'<div class="refthumb"><img src="{uri}"/>'
+                    f'<div class="refcap {kind}">{_esc(cap)}</div></div>'
+                )
+            else:
+                ref_html_parts.append(f'<div class="refthumb"><div class="refcap absent">MISSING {_esc(cap)}</div></div>')
+        refs_html = (f'<div class="refthumbs">{"".join(ref_html_parts)}</div>'
+                     if ref_html_parts else '<span class="absent">NO input references attached</span>')
+
         tod = f'<span class="absent">{_esc(fr.time_of_day)}*</span>' if fr.scene_id in drift else _esc(fr.time_of_day)
-        meta = (f"<b>{_esc(fr.scene_id)}</b><br>tod: {tod}<br>cam: {_esc(fr.camera_facing)}<br>loc: {_esc(fr.location_id)}")
+        meta = (f"<b>{_esc(fr.frame_id)}</b><br>{_esc(fr.scene_id)}<br>tod: {tod}<br>"
+                f"cam: <b>{_esc(fr.camera_facing)}</b><br>loc: {_esc(fr.location_id)}")
         if fr.cast_ids:
-            meta += f"<br>cast: {_esc(', '.join(fr.cast_ids), 40)}"
+            meta += f"<br>cast: {_esc(', '.join(fr.cast_ids))}"
         if fr.dialogue:
             meta += f'<br><span class="muted">{len(fr.dialogue)} dialogue</span>'
-        # The input text: prefer the assembled API prompt; fall back to the shot description.
+
+        # INPUT text: the FULL assembled prompt — no truncation.
         input_text = fr.input_prompt or fr.shot_description or fr.action_summary
-        extra = ""
-        if fr.model:
-            extra += f'<div class="kv muted">model: {_esc(fr.model)}</div>'
-        if fr.references:
-            extra += f'<div class="kv muted">refs: {_esc(", ".join(fr.references), 160)}</div>'
+        model_line = f'<div class="kv muted">model: {_esc(fr.model)}</div>' if fr.model else ""
         out.append(
             f"<tr><td>{_esc(fr.sequence_index)}</td>"
-            f"<td><b>{_esc(fr.frame_id)}</b><br>{img_html}<div class='kv muted'>{_esc(fr.status)}</div></td>"
-            f"<td>{meta}</td>"
-            f'<td><div class="ftxt mono">{_esc(input_text, 900)}</div>{extra}</td></tr>'
+            f"<td>{meta}<div class='kv muted'>{_esc(fr.status)}</div></td>"
+            f"<td>{out_html}</td>"
+            f"<td>{refs_html}</td>"
+            f'<td class="frametext">{model_line}<div class="ftxt mono">{_esc(input_text)}</div></td></tr>'
         )
     out.append("</table></div>")
     return "\n".join(out)
@@ -419,14 +463,31 @@ def _contacts_section(obs: PipelineObservability) -> str:
     return "\n".join(out)
 
 
+_GALLERY_LABELS = {
+    "frames": "frames (generated output)",
+    "cast": "cast composites (base)",
+    "cast_variants": "cast STATE variants (per-wardrobe)",
+    "locations": "locations (PRIMARY grid)",
+    "location_variants": "location DIRECTIONAL cells (dissected: loc_<id>_<dir>)",
+    "props": "props (base)",
+    "prop_variants": "prop STATE variants",
+}
+
+
 def _gallery_section(obs: PipelineObservability) -> str:
     out = ['<div class="section"><h2>Image Gallery (all renders, thumbnailed)</h2>']
+    out.append('<div class="muted" style="font-size:8px">The DIRECTIONAL cells are the dissected '
+               'single-direction crops of each location grid, stored + referenced as independent files '
+               '(locations/variants/loc_&lt;id&gt;_&lt;north|east|south|west&gt;.png).</div>')
     any_img = False
-    for kind in ("frames", "cast", "locations", "props"):
+    # Order surfaces the dissected directional cells right after the primary grid
+    # so the split is visually obvious.
+    for kind in ("frames", "locations", "location_variants", "cast", "cast_variants", "props", "prop_variants"):
         items = obs.images.get(kind) or {}
         if not items:
             continue
-        out.append(f"<h3>{_esc(kind)} ({len(items)})</h3><div class='gallery'>")
+        label = _GALLERY_LABELS.get(kind, kind)
+        out.append(f"<h3>{_esc(label)} ({len(items)})</h3><div class='gallery'>")
         for key, rel in items.items():
             uri = _thumb_data_uri(obs.project_dir / rel, max_edge=GALLERY_THUMB_EDGE)
             if not uri:

@@ -402,7 +402,18 @@ def _frame_views(graph: dict[str, Any], project_dir: Path, images: dict[str, dic
                 input_prompt=str(prompt_doc.get("prompt") or ""),
                 negative_prompt=str(prompt_doc.get("negative_prompt") or ""),
                 model=str(prompt_doc.get("model") or ""),
-                references=list(prompt_doc.get("references") or []),
+                # The exact reference images sent to the image model. The assembled
+                # frame prompt stores these under reference_images / ref_images;
+                # "references" was the wrong key (always empty) and hid the
+                # per-frame INPUT thumbnails — the most important drift evidence.
+                references=[
+                    str(r) for r in (
+                        prompt_doc.get("reference_images")
+                        or prompt_doc.get("ref_images")
+                        or prompt_doc.get("references")
+                        or []
+                    )
+                ],
                 params=dict(prompt_doc.get("params") or {}),
                 composed_image_rel=composed_rel,
             )
@@ -430,8 +441,14 @@ def _discover_images(project_dir: Path) -> dict[str, dict[str, str]]:
     return {
         "frames": scan("frames/composed", strip=("_gen",)),
         "cast": scan("cast/composites", strip=("_ref",)),
+        "cast_variants": scan("cast/variants", strip=()),
         "locations": scan("locations/primary", strip=()),
+        # The DISSECTED single-direction cardinal cells (loc_<id>_<dir>.png) — the
+        # per-direction background each frame actually receives. Surfaced so the
+        # report proves the grid was split into independent files, not reused whole.
+        "location_variants": scan("locations/variants", strip=()),
         "props": scan("props/generated", strip=()),
+        "prop_variants": scan("props/variants", strip=()),
     }
 
 

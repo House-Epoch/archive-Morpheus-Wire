@@ -2794,40 +2794,42 @@ def _assemble_image_prompt_from_frame_prompt_node(
         # primarily reference-conditioned, but the text prompt still nudges the
         # model away from the anime prior for fantastical characters).
         style_prefix = (style_prefix.rstrip() + " " + _grounding + " ").lstrip()
-    direct_frame_text = _direct_prompt_join(
-        getattr(frame, "shot_description", ""),
-    )
     visible_cast_ids = _frame_visible_cast_ids(graph, frame, prompt_node)
     visible_prop_ids = _frame_visible_prop_ids(graph, frame, prompt_node)
     visible_cast_lines = _frame_visible_cast_lines(graph, frame, visible_cast_ids)
     visible_prop_lines = _frame_visible_prop_lines(graph, frame, visible_prop_ids)
     hidden_instruction = (
-        "{All text inside this bracket is hidden instructional context. World Context is "
-        "the environment in which is seen in view but can be altered for positional and "
-        "camera depth detials.  You are to use your sensibilities in logic possible "
-        "realistic physics and interactions, optimal cinematic composition, and "
-        "stylistic defining the story. N1F is to be unique compositionally and focus as "
-        "all f_xxx_gen.PNG images only sharing world and entity identity. Entity Context "
-        "is provided with cast images textually tagged to identify cast visually by name. "
-        "You are to bring their likeness and appearance preserving identities while "
-        "freely manipulating them to provide any anlge view, or lack of view to meet the "
-        "frames optimal aesthetic. You will be given an image that roughly places the "
-        "cast and items on scene use it as positional data as a spacial context, you "
-        "have full right to manipulate and tranlsate the objects how they would appear "
-        "in real life by common knowledge or action. New image output is to never "
-        "feature: reference image name tags, subtitles, broken physics. You are allowed "
-        "to override all context to provide better world sensitive image output and "
-        "superior visual professional appeal and contextual value in full display, all "
-        "context is guidance for last known truths. For any television, document, phone, "
-        "tablet, or visual display ensure that it is facing the correct direction, and "
-        "does not have to have its face visible directly facing the camera, its content "
-        "can be skewed and obstructed for the frame, glitchy physics, un supported "
-        "weight, inconsistent depth}"
+        "{All text inside this bracket is hidden instructional context. The provided "
+        "LOCATION reference image IS the canonical background for this exact camera "
+        "direction: it is authoritative, not a suggestion. Reproduce that same place "
+        "faithfully -- preserve its room geometry, walls, windows, doors, built "
+        "structures, furniture, materials, surfaces, color palette, and lighting. Do "
+        "NOT invent, swap, or redesign the environment, and do NOT substitute a "
+        "different room or a different view of it. The camera may only change framing, "
+        "zoom, and position WITHIN that established space for optimal cinematic "
+        "composition and realistic depth; the space itself must read as the same "
+        "location in the reference. N1F is to be unique compositionally per frame while "
+        "all f_xxx_gen.PNG images share one consistent world and entity identity. "
+        "Entity Context is provided with cast images textually tagged to identify cast "
+        "visually by name. Preserve each cast member's likeness and identity exactly; "
+        "you may re-pose, re-angle, translate, or omit cast members (any angle view or "
+        "lack of view) to meet the frame's optimal composition, but keep them inside "
+        "and consistent with the authoritative background. The reference layout image "
+        "is positional/spatial guidance for placing cast and items; you may adjust "
+        "their placement for natural, physically plausible composition as they would "
+        "appear in real life, WITHOUT altering the surrounding environment. New image "
+        "output must never feature reference-image name tags, subtitles, captions, "
+        "watermarks, broken physics, unsupported weight, or inconsistent depth. For any "
+        "television, document, phone, tablet, or visual display, ensure it faces a "
+        "plausible direction; its face need not directly face the camera and its "
+        "content may be skewed or obstructed by the framing}"
     )
+    # frame.shot_description is emitted exactly ONCE, under the "DRIVING SHOT
+    # DESCRIPTION" frame_field below. It used to ALSO be appended here as a bare
+    # lead line, duplicating the entire shot directive in every frame prompt.
     lead = [
         hidden_instruction,
         _compact_text(style_prefix),
-        _compact_text(direct_frame_text),
     ]
     # Inter-cast relations carved by the context-pack assembler at FCP
     # build time (`graph.cast_to_cast_relations[beat_id]`). When present
