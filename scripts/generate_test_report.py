@@ -657,8 +657,9 @@ def _directional_section(obs: PipelineObservability) -> str:
         # actual frame prompts' reference_images to tell the difference.
         attached: set[str] = set()
         for fr in (obs.frames or []):
-            fid_fr = str(fr.get("frame_id") or "")
-            for ref in (fr.get("reference_images") or []):
+            # obs.frames holds FrameView dataclass instances (attrs, not dict keys).
+            fid_fr = str(getattr(fr, "frame_id", "") or "")
+            for ref in (getattr(fr, "reference_images", None) or []):
                 rs = str(ref)
                 if "blocking/" in rs or rs.endswith("_cam.png"):
                     attached.add(fid_fr)
