@@ -649,26 +649,75 @@ def _directional_section(obs: PipelineObservability) -> str:
             )
         out.append("</table>")
     if blocking:
-        prov = Counter()
-        for b in blocking.values():
-            r = b.get("renderer") or {}
-            for view in ("topdown", "cam"):
-                prov[str(r.get(view) or "missing")] += 1
-        prov_txt = ", ".join(f"{k}={v}" for k, v in prov.items())
-        out.append(f"<h3>Per-frame blocking renders ({len(blocking)} frames) "
-                   f"<span class='muted'>renderer: {_esc(prov_txt)}</span></h3>")
-        out.append("<table><tr><th style='width:60px'>frame</th>"
-                   "<th>top-down schematic</th><th>camera-POV blocking</th></tr>")
+        # Which frames actually RECEIVED the camera-POV render as a generation
+        # reference. The live frame path attaches the cam render ONLY when it is a
+        # true 3D capture (resolve_frame_pov_reference(capture_only=True)); an SVG
+        # top-down fallback is filtered out and never reaches the image model \u2014 so a
+        # render existing on disk does NOT mean it was sent. Cross-reference the
+        # actual frame prompts' reference_images to tell the difference.
+        attached: set[str] = set()
+        for fr in (obs.frames or []):
+            fid_fr = str(fr.get("frame_id") or "")
+            for ref in (fr.get("reference_images") or []):
+                rs = str(ref)
+                if "blocking/" in rs or rs.endswith("_cam.png"):
+                    attached.add(fid_fr)
+                    break
+        cam_prov = Counter(
+            str((b.get("renderer") or {}).get("cam") or "missing")
+            for b in blocking.values()
+        )
+        n_capture = cam_prov.get("capture", 0)
+        n_svg = cam_prov.get("svg", 0)
+        n_attached = sum(1 for fid in blocking if fid in attached)
+        out.append(f"<h3>Per-frame blocking renders ({len(blocking)} frames)</h3>")
+        out.append(
+            '<div class="muted" style="font-size:8px">camera-POV provenance: '
+            f"<b>{n_capture}</b> true 3D capture, <b>{n_svg}</b> SVG top-down fallback "
+            f"(not a camera view). <b>{n_attached}/{len(blocking)}</b> frames actually "
+            "fed a camera-POV render to image generation \u2014 only true captures are "
+            "attached; SVG fallbacks and the top-down schematic are never sent.</div>"
+        )
+        out.append(
+            "<table><tr><th style='width:54px'>frame</th>"
+            "<th>top-down schematic<br><span class='muted'>debug only \u2014 never sent</span></th>"
+            "<th>camera-POV render<br><span class='muted'>capture=sent \u00b7 svg=top-down fallback, NOT sent</span></th>"
+            "<th style='width:96px'>sent to model?</th></tr>"
+        )
         for fid in sorted(blocking):
             b = blocking[fid]
+            r = b.get("renderer") or {}
+            cam_src = str(r.get("cam") or "missing")
+            td_src = str(r.get("topdown") or "missing")
             td = _thumb_data_uri(obs.project_dir / b["topdown"], max_edge=GALLERY_THUMB_EDGE) if b.get("topdown") else None
             cam = _thumb_data_uri(obs.project_dir / b["cam"], max_edge=GALLERY_THUMB_EDGE) if b.get("cam") else None
-            r = b.get("renderer") or {}
-            td_html = (f'<img class="thumb" style="width:200px;height:auto" src="{td}"/>'
-                       f'<div class="refcap">{_esc(r.get("topdown", ""))}</div>') if td else '<span class="muted">\u2014</span>'
-            cam_html = (f'<img class="thumb" style="width:200px;height:auto" src="{cam}"/>'
-                        f'<div class="refcap">{_esc(r.get("cam", ""))}</div>') if cam else '<span class="muted">\u2014</span>'
-            out.append(f"<tr><td><b>{_esc(fid)}</b></td><td>{td_html}</td><td>{cam_html}</td></tr>")
+            td_html = (
+                f'<img class="thumb" style="width:200px;height:auto" src="{td}"/>'
+                f'<div class="refcap">top-down \u00b7 renderer={_esc(td_src)}</div>'
+            ) if td else '<span class="muted">\u2014</span>'
+            if cam:
+                if cam_src == "capture":
+                    cap, cls = "3D camera-POV (capture)", "present"
+                elif cam_src == "svg":
+                    cap, cls = "SVG top-down FALLBACK \u2014 not a camera view", "absent"
+                else:
+                    cap, cls = f"renderer={cam_src}", "muted"
+                cam_html = (
+                    f'<img class="thumb" style="width:200px;height:auto" src="{cam}"/>'
+                    f'<div class="refcap {cls}">{_esc(cap)}</div>'
+                )
+            else:
+                cam_html = '<span class="muted">\u2014</span>'
+            if fid in attached:
+                sent_html = '<span class="present">\u2713 camera-POV sent</span>'
+            elif cam_src == "svg":
+                sent_html = '<span class="absent">\u2717 svg \u2014 filtered, not sent</span>'
+            else:
+                sent_html = '<span class="muted">not attached</span>'
+            out.append(
+                f"<tr><td><b>{_esc(fid)}</b></td>"
+                f"<td>{td_html}</td><td>{cam_html}</td><td>{sent_html}</td></tr>"
+            )
         out.append("</table>")
     out.append("</div>")
     return "\n".join(out)
