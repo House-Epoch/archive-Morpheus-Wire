@@ -142,6 +142,12 @@ MAX_COMPLETED_ITEMS = int(os.getenv("MORPHEUSWIRE_WORKER_CHECKPOINT_HISTORY") or
 FULL_PIPELINE_OUTPUTS_REPORTS_ENABLED = str(
     os.getenv("MORPHEUSWIRE_FULL_PIPELINE_OUTPUTS_REPORTS") or "1"
 ).strip().lower() not in {"0", "false", "no", "off"}
+# Consolidate a completed job's per-run report PDFs (phase audit = progress,
+# full pipeline outputs log = operations) into one navigable bundle. On by
+# default; set MORPHEUSWIRE_CONSOLIDATED_REPORTS=0 to disable.
+CONSOLIDATED_REPORTS_ENABLED = str(
+    os.getenv("MORPHEUSWIRE_CONSOLIDATED_REPORTS") or "1"
+).strip().lower() not in {"0", "false", "no", "off"}
 
 
 def _parse_int_set_csv(raw: str, *, default: set[int]) -> set[int]:
@@ -3850,6 +3856,10 @@ async def _run_claimed_job_body(
                     error=str(_row_exc),
                 )
 
+            # Hoisted so the consolidation step below can reference them even
+            # when the full-pipeline report is disabled / did not run.
+            full_report_path: Path | None = None
+            full_pdf_status = "skipped"
             if FULL_PIPELINE_OUTPUTS_REPORTS_ENABLED:
                 full_report_filename = f"full_pipeline_outputs_log_{job_key}_{_utc_iso()}.pdf"
                 full_report_path = report_dir / full_report_filename
@@ -3982,6 +3992,115 @@ async def _run_claimed_job_body(
                         job_key=job_key,
                         error=str(_full_row_exc),
                     )
+
+            # Consolidate this run's report PDFs (phase audit = progress,
+            # full pipeline outputs log = operations) into one navigable bundle.
+            # Best-effort and isolated like the reports above: a failure here
+            # never fails the job — the individual reports already landed.
+            if CONSOLIDATED_REPORTS_ENABLED:
+                consolidated_inputs: list[Path] = []
+                if pdf_status == "ok" and report_path.exists():
+                    consolidated_inputs.append(report_path)
+                if (
+                    full_report_path is not None
+                    and full_pdf_status == "ok"
+                    and full_report_path.exists()
+                ):
+                    consolidated_inputs.append(full_report_path)
+                if consolidated_inputs:
+                    consolidated_path = report_dir / f"consolidated_report_{job_key}_{_utc_iso()}.pdf"
+                    consolidated_status = "skipped"
+                    consolidated_summary: dict[str, Any] = {}
+                    consolidated_stderr_tail: str | None = None
+                    try:
+                        consolidate_cmd = [
+                            sys.executable,
+                            str(APP_DIR / "scripts" / "consolidate_project_reports.py"),
+                            "--project", str(project_dir),
+                            "--project-id", project_id,
+                            "--job-key", job_key,
+                            "--output", str(consolidated_path),
+                            "--inputs", *[str(p) for p in consolidated_inputs],
+                        ]
+                        proc_consolidated = subprocess.run(
+                            consolidate_cmd,
+                            capture_output=True,
+                            text=True,
+                            timeout=180,
+                        )
+                        if proc_consolidated.returncode == 0 and consolidated_path.exists():
+                            consolidated_status = "ok"
+                            with suppress(Exception):
+                                parsed = json.loads((proc_consolidated.stdout or "{}").strip() or "{}")
+                                if isinstance(parsed, dict):
+                                    consolidated_summary.update(parsed)
+                            log_event(
+                                LOGGER,
+                                logging.INFO,
+                                "worker_consolidated_report_generated",
+                                project_id=project_id,
+                                job_key=job_key,
+                                report_path=str(consolidated_path),
+                                source_count=consolidated_summary.get("source_count"),
+                            )
+                        else:
+                            consolidated_status = "failed"
+                            consolidated_stderr_tail = (proc_consolidated.stderr or "")[-500:] or None
+                            log_event(
+                                LOGGER,
+                                logging.WARNING,
+                                "worker_consolidated_report_failed",
+                                project_id=project_id,
+                                job_key=job_key,
+                                returncode=proc_consolidated.returncode,
+                                stderr=consolidated_stderr_tail,
+                            )
+                    except subprocess.TimeoutExpired:
+                        consolidated_status = "timeout"
+                        log_event(
+                            LOGGER,
+                            logging.WARNING,
+                            "worker_consolidated_report_timeout",
+                            project_id=project_id,
+                            job_key=job_key,
+                        )
+                    except Exception as _consolidated_exc:
+                        consolidated_status = "exception"
+                        consolidated_stderr_tail = str(_consolidated_exc)[:500]
+                        log_event(
+                            LOGGER,
+                            logging.WARNING,
+                            "worker_consolidated_report_exception",
+                            project_id=project_id,
+                            job_key=job_key,
+                            error=str(_consolidated_exc),
+                        )
+                    consolidated_summary["pdf_status"] = consolidated_status
+                    if consolidated_stderr_tail:
+                        consolidated_summary["pdf_stderr_tail"] = consolidated_stderr_tail
+                    try:
+                        await persistence.insert_pipeline_report(
+                            project_id=project_id,
+                            job_key=job_key,
+                            phase_completed=target_phase,
+                            report_path=str(consolidated_path.relative_to(project_dir)),
+                            report_kind="consolidated_report",
+                            findings_summary=consolidated_summary,
+                            local_pdf_path=(
+                                consolidated_path
+                                if consolidated_status == "ok" and consolidated_path.exists()
+                                else None
+                            ),
+                        )
+                    except Exception as _consolidated_row_exc:  # pragma: no cover - best-effort
+                        log_event(
+                            LOGGER,
+                            logging.WARNING,
+                            "worker_consolidated_report_row_write_failed",
+                            project_id=project_id,
+                            job_key=job_key,
+                            error=str(_consolidated_row_exc),
+                        )
 
             if usage_handle is not None and tracker is not None:
                 try:

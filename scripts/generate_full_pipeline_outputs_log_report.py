@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
-"""Generate a comprehensive, text-only full-pipeline observability PDF.
+"""Generate a comprehensive full-pipeline observability PDF.
 
 The report mechanically intakes EVERYTHING a project produces — stage inputs and
 outputs, the narrative graph, per-frame detail, the directional-engine contacts,
 every API operation (LLM + replicate calls), inter-stage communications, the
-event timeline, log tails, and media references — and renders them as text on a
-standard US-Letter page (no image/video bytes embedded). It is the single
-diagnostic artifact for inspecting what each stage did, what it sent/received,
-and where per-frame continuity (time-of-day, camera facing, location view) was
-engine-resolved vs LLM-authored vs fell back.
+event timeline, log tails, and media references — and renders them on a standard
+US-Letter page. It is the single diagnostic artifact for inspecting what each
+stage did, what it sent/received, and where per-frame continuity (time-of-day,
+camera facing, location view) was engine-resolved vs LLM-authored vs fell back.
+
+Output is text plus a **Frame Outputs Contact Sheet**: a mechanical table that
+pairs each project-run frame's generated-output thumbnail with the exact prompt
+that produced it and a strip of its input/reference image thumbnails. The
+embedded pixels are deliberately LOW resolution (small JPEG thumbnails) so even
+a hundreds-of-frames project stays a few-megabyte artifact.
 
 Artifact auto-discovery (each overridable by CLI flag):
   - graph:      <project>/graph/narrative_graph.json
@@ -34,8 +39,20 @@ _APP_ROOT = Path(os.getenv("MORPHEUSWIRE_APP_ROOT", Path(__file__).resolve().par
 if str(_APP_ROOT) not in sys.path:
     sys.path.insert(0, str(_APP_ROOT))
 
-from core.pdf_report import StandardReportPDF, safe_pdf_text
+from core.pdf_report import (
+    BODY_FONT,
+    CONTACT_MAX_ITEMS,
+    StandardReportPDF,
+    compose_contact_strip,
+    make_thumbnail,
+    safe_pdf_text,
+)
 
+
+# Cap a single prompt cell so no contact-sheet row grows taller than a page
+# (fpdf2 cannot split one table row across pages). Long prompts are truncated
+# with a marker; the full prompt lives in the API/prompt-trace section.
+CONTACT_SHEET_PROMPT_LIMIT = 1200
 
 MEDIA_SUFFIXES = {
     ".png", ".jpg", ".jpeg", ".webp", ".gif",
@@ -212,6 +229,62 @@ def _frame_rows(graph: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
+def _resolve_under_project(project_dir: Path, value: Any) -> Path | None:
+    """Resolve a manifest/prompt path (project-relative or absolute) to a Path."""
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    path = Path(raw)
+    return path if path.is_absolute() else project_dir / path
+
+
+def _frame_run_records(project_dir: Path, graph: dict[str, Any]) -> list[dict[str, Any]]:
+    """One record per project-run frame: the exact prompt, its input/reference
+    images, and the generated-output image — the inputs the contact sheet pairs.
+
+    Sourced from the saved per-frame image-prompt JSON (``frames/prompts/
+    <frame_id>_image.json`` — the actual run record written at generation time).
+    Graph ``frame_order`` drives sequence; any frame with a saved prompt or a
+    composed output but missing from the graph is still appended so nothing a
+    run produced is silently dropped.
+    """
+    prompts_dir = project_dir / "frames" / "prompts"
+    composed_dir = project_dir / "frames" / "composed"
+
+    ordered_ids: list[str] = [r["frame_id"] for r in (_frame_rows(graph) if graph else [])]
+    seen = set(ordered_ids)
+    discovered: set[str] = set()
+    if prompts_dir.is_dir():
+        for path in prompts_dir.glob("*_image.json"):
+            discovered.add(path.name[: -len("_image.json")])
+    if composed_dir.is_dir():
+        for path in composed_dir.glob("*_gen.png"):
+            discovered.add(path.name[: -len("_gen.png")])
+    for fid in sorted(discovered):
+        if fid not in seen:
+            ordered_ids.append(fid)
+            seen.add(fid)
+
+    records: list[dict[str, Any]] = []
+    for fid in ordered_ids:
+        saved = _load_json(prompts_dir / f"{fid}_image.json") or {}
+        refs = saved.get("reference_images") or saved.get("ref_images") or []
+        ref_paths = [p for p in (_resolve_under_project(project_dir, r) for r in refs) if p is not None]
+        out_path = _resolve_under_project(
+            project_dir, saved.get("out_path") or f"frames/composed/{fid}_gen.png"
+        )
+        records.append(
+            {
+                "frame_id": fid,
+                "prompt": str(saved.get("prompt") or ""),
+                "ref_paths": ref_paths,
+                "out_path": out_path,
+                "has_prompt_record": bool(saved),
+            }
+        )
+    return records
+
+
 # ── PDF ────────────────────────────────────────────────────────────────────
 
 class ReportPdf(StandardReportPDF):
@@ -224,6 +297,50 @@ class ReportPdf(StandardReportPDF):
 
     def body_line(self, text: str = "") -> None:
         self.body(text)
+
+
+def _render_frame_contact_sheet(pdf: ReportPdf, records: list[dict[str, Any]]) -> dict[str, int]:
+    """Render the mechanical Frame | Output | Prompt | Input-refs table.
+
+    Each row pairs a project-run frame's generated-output thumbnail with the
+    exact prompt that produced it and a composited strip of its input/reference
+    image thumbnails. Returns render counts for the report summary.
+    """
+    counts = {"rendered": 0, "with_output": 0, "with_inputs": 0}
+    # Proportions scaled to the content width by fpdf2: Frame / Output (image) /
+    # Prompt (text) / Input refs (image strip).
+    pdf.set_font(BODY_FONT, "", 7)
+    with pdf.table(
+        col_widths=(13, 25, 32, 30),
+        text_align=("LEFT", "CENTER", "LEFT", "CENTER"),
+        v_align="TOP",
+        line_height=4,
+        padding=1.5,
+    ) as table:
+        header = table.row()
+        for label in ("Frame", "Output", "Prompt", "Input refs"):
+            header.cell(label)
+        for record in records:
+            out_thumb = make_thumbnail(record["out_path"]) if record["out_path"] else None
+            strip, included, total = compose_contact_strip(
+                record["ref_paths"], max_items=CONTACT_MAX_ITEMS
+            )
+            note = f"inputs: {total}" + (f" (showing {included})" if total > included else "")
+            row = table.row()
+            row.cell(safe_pdf_text(f"{record['frame_id']}\n{note}", limit=80))
+            if out_thumb is not None:
+                row.cell(img=out_thumb, img_fill_width=True)
+                counts["with_output"] += 1
+            else:
+                row.cell("(no output image)")
+            row.cell(safe_pdf_text(record["prompt"] or "(no saved prompt)", limit=CONTACT_SHEET_PROMPT_LIMIT))
+            if strip is not None:
+                row.cell(img=strip, img_fill_width=True)
+                counts["with_inputs"] += 1
+            else:
+                row.cell("(none)")
+            counts["rendered"] += 1
+    return counts
 
 
 def build_report(
@@ -249,6 +366,7 @@ def build_report(
 
     graph = _load_json(project_dir / "graph" / "narrative_graph.json") or {}
     frame_rows = _frame_rows(graph) if graph else []
+    frame_records = _frame_run_records(project_dir, graph)
     prompt_calls = _load_jsonl(_discover_prompts(project_dir, prompts_jsonl), limit=400)
     contacts = _load_jsonl(_discover_contacts(project_dir, continuity_jsonl), limit=1000)
 
@@ -265,9 +383,10 @@ def build_report(
     pdf.body_line(f"Job key: {job_key or '-'}")
     pdf.body_line(f"Project directory: {project_dir}")
     pdf.body_line(
-        "Scope: stage inputs/outputs, narrative graph, per-frame detail, directional-engine "
-        "contacts, API operations, communications, events, log tails, and media references "
-        "(text only — no image/video bytes)."
+        "Scope: stage inputs/outputs, narrative graph, per-frame detail, a frame-outputs "
+        "contact sheet (generated thumbnail + prompt + input image thumbnails), "
+        "directional-engine contacts, API operations, communications, events, log tails, "
+        "and media references."
     )
 
     # 2) Stage Inputs (Stage 0/1)
@@ -326,6 +445,27 @@ def build_report(
                 pdf.body_line(f"    shot: {r['shot']}")
     else:
         pdf.body_line("No frames in graph.")
+
+    # 5b) Frame outputs contact sheet — generated thumbnail + prompt + input
+    # image thumbnails, mechanically tabled. Guarded: any rendering error
+    # degrades to a note rather than aborting the whole report.
+    pdf.chapter("Frame Outputs Contact Sheet (output thumbnail / prompt / input refs)")
+    contact_sheet_counts = {"rendered": 0, "with_output": 0, "with_inputs": 0}
+    renderable = [r for r in frame_records if r["out_path"] or r["ref_paths"] or r["prompt"]]
+    if renderable:
+        pdf.body_line(
+            f"{len(renderable)} project-run frame(s). Thumbnails are low-resolution; "
+            "the exact full prompt for each frame is also in the API/prompt-trace section."
+        )
+        try:
+            contact_sheet_counts = _render_frame_contact_sheet(pdf, renderable)
+        except Exception as exc:  # noqa: bare-except-ok — never break the report
+            pdf.body_line(f"Contact sheet rendering skipped: {type(exc).__name__}: {exc}")
+    else:
+        pdf.body_line(
+            "No per-frame run records found (no frames/prompts/*_image.json or "
+            "frames/composed/*_gen.png)."
+        )
 
     # 6) Directional engine + continuity contacts (engine vs llm vs fallback)
     pdf.chapter("Directional Engine + Continuity Contacts")
@@ -441,6 +581,9 @@ def build_report(
         "frame_count": len(frame_rows),
         "directional_contact_count": len(contacts),
         "prompt_call_count": len(prompt_calls),
+        "frame_contact_sheet_count": contact_sheet_counts["rendered"],
+        "frame_contact_sheet_with_output": contact_sheet_counts["with_output"],
+        "frame_contact_sheet_with_inputs": contact_sheet_counts["with_inputs"],
         "output": str(output),
     }
 

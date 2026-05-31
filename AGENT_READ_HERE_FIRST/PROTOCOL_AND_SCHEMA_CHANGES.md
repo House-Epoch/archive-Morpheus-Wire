@@ -8,6 +8,45 @@
 
 ---
 
+## 2026-05-31 — Per-run report PDFs now embed thumbnails + a consolidated bundle
+
+### What changed
+The worker's per-run report stack gained imagery and a single-file bundle:
+
+1. **Frame Outputs Contact Sheet** — `scripts/generate_full_pipeline_outputs_log_report.py`
+   (the `full_pipeline_outputs_log` report the worker emits) is no longer
+   text-only. It now embeds a mechanical table — one row per project-run frame:
+   **`[frame_id | generated-output thumbnail | exact prompt | input/reference
+   image thumbnails]`**. Sourced per frame from `frames/prompts/<id>_image.json`
+   (`prompt` + `reference_images`) and `frames/composed/<id>_gen.png` (output).
+   Thumbnails are deliberately LOW-resolution JPEGs so a hundreds-of-frames
+   project stays a few-MB artifact. New summary keys:
+   `frame_contact_sheet_count` / `_with_output` / `_with_inputs`.
+
+2. **Consolidated bundle** — new `scripts/consolidate_project_reports.py` merges a
+   completed job's report PDFs (phase audit = *progress*, full pipeline log =
+   *operations*) into ONE navigable PDF (generated cover/contents page + one
+   pypdf outline bookmark per source). Auto-discovers `<project>/reports/*.pdf`
+   (excludes `archive/` + prior bundles) or takes explicit `--inputs`.
+
+3. **Shared thumbnail helpers** — `core/pdf_report.py` now exports
+   `make_thumbnail()` + `compose_contact_strip()` (lazy Pillow import). Any new
+   image-embedding report should use these to keep embedded pixels low-res.
+
+### What an agent should expect
+- New `report_kind` value: **`consolidated_report`** (rows upsert on
+  `(project_id, job_key, report_kind)`, so it is its own row in the Reports hub;
+  the studio renders unknown kinds generically — no frontend change required).
+- New env flag **`MORPHEUSWIRE_CONSOLIDATED_REPORTS`** (default **on**;
+  `0/false/no/off` disables), mirroring `MORPHEUSWIRE_FULL_PIPELINE_OUTPUTS_REPORTS`.
+- Both report scripts run as isolated worker subprocesses; a render failure
+  degrades to a note / skip and never fails the pipeline job.
+- `reportlab` is still NOT a project dependency. These reports use **fpdf2 +
+  Pillow + pypdf** (all declared). `scripts/generate_frame_prompt_pdf.py` (the
+  reportlab one) remains an unwired manual tool that won't run without reportlab.
+
+---
+
 ## 2026-05-30 — Sub-location DIRECTION VARIANTS (canonical, persisted, first-class)
 
 ### What it is
