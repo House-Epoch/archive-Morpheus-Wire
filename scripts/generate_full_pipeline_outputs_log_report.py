@@ -23,10 +23,10 @@ import argparse
 import json
 import os
 import sys
-from collections import Counter, defaultdict
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 # Allow standalone subprocess invocation (the worker runs this directly): ensure
 # the repo root is importable so `core.pdf_report` resolves regardless of cwd.
@@ -35,181 +35,7 @@ if str(_APP_ROOT) not in sys.path:
     sys.path.insert(0, str(_APP_ROOT))
 
 from core.pdf_report import StandardReportPDF, safe_pdf_text
-
-
-MEDIA_SUFFIXES = {
-    ".png", ".jpg", ".jpeg", ".webp", ".gif",
-    ".mp4", ".mov", ".wav", ".mp3", ".srt", ".vtt",
-}
-
-
-def _load_json(path: Path) -> Any:
-    if not path.exists():
-        return None
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return None
-
-
-def _load_jsonl(path: Path | None, *, limit: int = 400) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    if path is None or not path.exists():
-        return rows
-    try:
-        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-            if not line.strip():
-                continue
-            try:
-                payload = json.loads(line)
-            except Exception:
-                payload = {"message": line}
-            if isinstance(payload, dict):
-                rows.append(payload)
-    except Exception:
-        return rows
-    return rows[-limit:]
-
-
-def _load_json_rows(path: Path | None) -> list[dict[str, Any]]:
-    if path is None:
-        return []
-    payload = _load_json(path)
-    if isinstance(payload, list):
-        return [row for row in payload if isinstance(row, dict)]
-    if isinstance(payload, dict):
-        for key in ("events", "logs", "rows", "api_call_logs"):
-            rows = payload.get(key)
-            if isinstance(rows, list):
-                return [row for row in rows if isinstance(row, dict)]
-    return []
-
-
-def _first_existing(*candidates: Path | None) -> Path | None:
-    for candidate in candidates:
-        if candidate is not None and candidate.exists():
-            return candidate
-    return None
-
-
-def _discover_prompts(project_dir: Path, override: Path | None) -> Path | None:
-    env = os.getenv("MORPHEUSWIRE_PROMPT_TRACE_DIR", "").strip()
-    return _first_existing(
-        override,
-        (Path(env) / "prompts.jsonl") if env else None,
-        project_dir / "logs" / "prompts.jsonl",
-    )
-
-
-def _discover_contacts(project_dir: Path, override: Path | None) -> Path | None:
-    env = os.getenv("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", "").strip()
-    return _first_existing(
-        override,
-        (Path(env) / "continuity_contacts.jsonl") if env else None,
-        project_dir / "logs" / "continuity_contacts.jsonl",
-    )
-
-
-def _collect_local_events(project_dir: Path) -> list[dict[str, Any]]:
-    candidates = [
-        project_dir / "logs" / "pipeline_events.jsonl",
-        project_dir / "logs" / "events.jsonl",
-        project_dir / "logs" / "runtime_events.jsonl",
-        project_dir / "logs" / "production_coordinator" / "composition_ledger.jsonl",
-    ]
-    rows: list[dict[str, Any]] = []
-    for path in candidates:
-        rows.extend(_load_jsonl(path, limit=300))
-    rows.sort(key=lambda row: str(row.get("timestamp") or row.get("created_at") or ""))
-    return rows[-300:]
-
-
-def _collect_log_tails(project_dir: Path) -> list[tuple[str, str]]:
-    logs_dir = project_dir / "logs"
-    if not logs_dir.exists():
-        return []
-    tails: list[tuple[str, str]] = []
-    for path in sorted(logs_dir.rglob("*")):
-        if not path.is_file() or path.suffix.lower() not in {".log", ".txt", ".stderr", ".stdout"}:
-            continue
-        try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-        except Exception:
-            continue
-        tails.append((path.relative_to(project_dir).as_posix(), text[-4000:]))
-        if len(tails) >= 20:
-            break
-    return tails
-
-
-def _manifest_media_refs(value: Any, *, prefix: str = "") -> Iterable[str]:
-    if isinstance(value, dict):
-        for key, item in value.items():
-            key_text = str(key)
-            next_prefix = f"{prefix}.{key_text}" if prefix else key_text
-            if isinstance(item, str) and (
-                key_text.lower().endswith(("path", "url", "uri"))
-                or item.lower().endswith(tuple(MEDIA_SUFFIXES))
-                or item.startswith(("http://", "https://"))
-            ):
-                yield f"{next_prefix}: {item}"
-            else:
-                yield from _manifest_media_refs(item, prefix=next_prefix)
-    elif isinstance(value, list):
-        for index, item in enumerate(value):
-            yield from _manifest_media_refs(item, prefix=f"{prefix}[{index}]")
-
-
-def _collect_media_refs(project_dir: Path) -> list[str]:
-    refs: list[str] = []
-    manifest = _load_json(project_dir / "project_manifest.json")
-    if manifest is not None:
-        refs.extend(_manifest_media_refs(manifest))
-    for path in sorted(project_dir.rglob("*")):
-        if len(refs) >= 500:
-            break
-        if path.is_file() and path.suffix.lower() in MEDIA_SUFFIXES:
-            try:
-                refs.append(path.relative_to(project_dir).as_posix())
-            except Exception:
-                refs.append(str(path))
-    seen: set[str] = set()
-    unique: list[str] = []
-    for ref in refs:
-        if ref not in seen:
-            seen.add(ref)
-            unique.append(ref)
-    return unique[:500]
-
-
-def _tod(frame: dict[str, Any]) -> str:
-    tod = frame.get("time_of_day")
-    if isinstance(tod, dict):
-        return str(tod.get("value") or tod.get("label") or "").strip()
-    return str(tod or "").strip()
-
-
-def _frame_rows(graph: dict[str, Any]) -> list[dict[str, Any]]:
-    frames = graph.get("frames") or {}
-    if isinstance(frames, list):
-        frames = {f.get("frame_id", str(i)): f for i, f in enumerate(frames)}
-    order = [fid for fid in (graph.get("frame_order") or []) if fid in frames]
-    order += [fid for fid in frames if fid not in order]
-    rows: list[dict[str, Any]] = []
-    for fid in order:
-        f = frames.get(fid) or {}
-        rows.append(
-            {
-                "frame_id": fid,
-                "scene_id": str(f.get("scene_id") or ""),
-                "time_of_day": _tod(f) or "-",
-                "camera_facing": str(f.get("camera_facing") or "-"),
-                "location_id": str(f.get("location_id") or "-"),
-                "scene_intent": "yes" if f.get("scene_intent") else "no",
-                "shot": str(f.get("shot_description") or "")[:160],
-            }
-        )
-    return rows
+from observability.pipeline_intake import collect_observability
 
 
 # ── PDF ────────────────────────────────────────────────────────────────────
@@ -240,20 +66,33 @@ def build_report(
 ) -> dict[str, Any]:
     output.parent.mkdir(parents=True, exist_ok=True)
 
-    events = _load_json_rows(events_json) or _collect_local_events(project_dir)
-    api_logs = _load_json_rows(api_logs_json)
-    media_refs = _collect_media_refs(project_dir)
-    log_tails = _collect_log_tails(project_dir)
-    if subprocess_log and subprocess_log.exists():
-        log_tails.insert(0, (subprocess_log.name, subprocess_log.read_text(encoding="utf-8", errors="replace")[-6000:]))
-
-    graph = _load_json(project_dir / "graph" / "narrative_graph.json") or {}
-    frame_rows = _frame_rows(graph) if graph else []
-    prompt_calls = _load_jsonl(_discover_prompts(project_dir, prompts_jsonl), limit=400)
-    contacts = _load_jsonl(_discover_contacts(project_dir, continuity_jsonl), limit=1000)
-
-    onboarding = _load_json(project_dir / "source_files" / "onboarding_config.json") or {}
-    room_intent = _load_json(project_dir / "creative_output" / "room_intent.json") or {}
+    # UNIFIED: both this text report and the rich HTML Test_report draw from the
+    # one canonical intake (observability.pipeline_intake.collect_observability),
+    # so they can never diverge or develop coverage gaps. This module is now a
+    # pure text RENDERER over that structured observability.
+    obs = collect_observability(
+        project_dir=project_dir,
+        project_id=project_id,
+        job_key=job_key,
+        events_json=events_json,
+        api_logs_json=api_logs_json,
+        subprocess_log=subprocess_log,
+        prompts_jsonl=prompts_jsonl,
+        continuity_jsonl=continuity_jsonl,
+        prompt_limit=400,
+        contact_limit=1000,
+        media_limit=500,
+    )
+    events = obs.events
+    api_logs = obs.api_logs
+    media_refs = obs.media_refs
+    log_tails = obs.log_tails
+    graph = obs.graph
+    frame_rows = obs.frames          # list[FrameView]
+    prompt_calls = obs.prompt_calls
+    contacts = obs.contacts
+    onboarding = obs.onboarding
+    room_intent = obs.room_intent
 
     pdf = ReportPdf(title="Morpheus Wire - Full Pipeline Outputs Log Report")
     pdf.add_page()
@@ -276,25 +115,21 @@ def build_report(
         for key in ("projectName", "creativeFreedom", "frameBudget", "mediaStyle"):
             if key in onboarding:
                 pdf.body_line(f"{key}: {onboarding.get(key)}")
-        pitch = project_dir / "source_files" / "pitch.md"
-        if pitch.exists():
+        if obs.pitch:
             pdf.body_line("--- source_files/pitch.md (head) ---")
-            pdf.body_line(pitch.read_text(encoding="utf-8", errors="replace")[:1200])
+            pdf.body_line(obs.pitch[:1200])
     else:
         pdf.body_line("No onboarding_config.json found.")
 
     # 3) Stage Outputs — authoring (Stage 1-2)
     pdf.chapter("Stage Outputs (authoring: manifest / room-intent / dialogue)")
-    manifest_md = project_dir / "creative_output" / "manifest.md"
-    if manifest_md.exists():
-        text = manifest_md.read_text(encoding="utf-8", errors="replace")
-        pdf.body_line(f"creative_output/manifest.md: {len(text)} chars")
-        pdf.body_line(text[:1500])
+    if obs.manifest_md:
+        pdf.body_line(f"creative_output/manifest.md: {len(obs.manifest_md)} chars")
+        pdf.body_line(obs.manifest_md[:1500])
     if room_intent:
         pdf.body_line(f"room_intent.json: {len(room_intent)} location floorplan(s): {', '.join(list(room_intent)[:8])}")
-    dialogue = _load_json(project_dir / "dialogue.json")
-    if isinstance(dialogue, list):
-        pdf.body_line(f"dialogue.json: {len(dialogue)} line(s)")
+    if obs.dialogue:
+        pdf.body_line(f"dialogue.json: {len(obs.dialogue)} line(s)")
 
     # 4) Graph data (Stage 3)
     pdf.chapter("Narrative Graph (Stage 3)")
@@ -309,21 +144,20 @@ def build_report(
     # 5) Per-frame detail — the continuity-drift surface
     pdf.chapter("Per-Frame Detail (time-of-day / camera / location / scene-intent)")
     if frame_rows:
-        # Flag intra-scene drift so the reader sees it immediately.
-        by_scene: dict[str, set[str]] = defaultdict(set)
-        for r in frame_rows:
-            by_scene[r["scene_id"]].add(r["time_of_day"])
-        drift_scenes = {s for s, tods in by_scene.items() if len(tods) > 1}
+        # Flag intra-scene drift so the reader sees it immediately (shared
+        # property on the intake — same drift signal the HTML Test_report uses).
+        drift_scenes = set(obs.tod_drift_scenes)
         if drift_scenes:
             pdf.body_line(f"** time-of-day DRIFT within scene(s): {', '.join(sorted(drift_scenes))} **")
-        for r in frame_rows:
-            flag = "  <-- TOD-DRIFT" if r["scene_id"] in drift_scenes else ""
+        for fr in frame_rows:
+            flag = "  <-- TOD-DRIFT" if fr.scene_id in drift_scenes else ""
+            scene_intent = "yes" if fr.scene_intent else "no"
             pdf.body_line(
-                f"{r['frame_id']} | scene={r['scene_id']} | tod={r['time_of_day']} | "
-                f"cam={r['camera_facing']} | loc={r['location_id']} | scene_intent={r['scene_intent']}{flag}"
+                f"{fr.frame_id} | scene={fr.scene_id} | tod={fr.time_of_day} | "
+                f"cam={fr.camera_facing} | loc={fr.location_id} | scene_intent={scene_intent}{flag}"
             )
-            if r["shot"]:
-                pdf.body_line(f"    shot: {r['shot']}")
+            if fr.shot_description:
+                pdf.body_line(f"    shot: {fr.shot_description[:160]}")
     else:
         pdf.body_line("No frames in graph.")
 

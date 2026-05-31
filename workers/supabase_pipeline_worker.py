@@ -3983,6 +3983,72 @@ async def _run_claimed_job_body(
                         error=str(_full_row_exc),
                     )
 
+            # Canonical Test_report (HTML/Chromium: thumbnails + strawman graph +
+            # per-frame table) for LOCAL pipeline runs. The hosted worker uploads
+            # its reports to storage; locally we ALSO drop the rich testing
+            # artifact under docs/tests/ so every localhost live-API run is
+            # recorded with a timestamped PDF. Local-only (strict no-op on the
+            # hosted runtime), best-effort subprocess + fail-safe so a Chromium
+            # crash can never take down the worker loop.
+            if not _hosted_worker_runtime_detected():
+                try:
+                    test_reports_dir = APP_DIR / "docs" / "tests"
+                    test_reports_dir.mkdir(parents=True, exist_ok=True)
+                    test_report_path = (
+                        test_reports_dir
+                        / f"Test_report_{project_id}_{job_key}_{_utc_iso()}.pdf"
+                    )
+                    test_report_cmd = [
+                        sys.executable,
+                        str(APP_DIR / "scripts" / "generate_test_report.py"),
+                        "--project", str(project_dir),
+                        "--project-id", project_id,
+                        "--job-key", job_key,
+                        "--output", str(test_report_path),
+                    ]
+                    proc_test_report = subprocess.run(
+                        test_report_cmd,
+                        capture_output=True,
+                        text=True,
+                        timeout=300,
+                    )
+                    if proc_test_report.returncode == 0 and test_report_path.exists():
+                        log_event(
+                            LOGGER,
+                            logging.INFO,
+                            "worker_test_report_generated",
+                            project_id=project_id,
+                            job_key=job_key,
+                            report_path=str(test_report_path),
+                        )
+                    else:
+                        log_event(
+                            LOGGER,
+                            logging.WARNING,
+                            "worker_test_report_failed",
+                            project_id=project_id,
+                            job_key=job_key,
+                            returncode=proc_test_report.returncode,
+                            stderr=(proc_test_report.stderr or "")[-500:] or None,
+                        )
+                except subprocess.TimeoutExpired:
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "worker_test_report_timeout",
+                        project_id=project_id,
+                        job_key=job_key,
+                    )
+                except Exception as _test_report_exc:  # noqa: bare-except-ok - observability must never break the worker
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "worker_test_report_exception",
+                        project_id=project_id,
+                        job_key=job_key,
+                        error=str(_test_report_exc),
+                    )
+
             if usage_handle is not None and tracker is not None:
                 try:
                     await tracker.complete_job(

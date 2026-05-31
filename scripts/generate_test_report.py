@@ -1,0 +1,681 @@
+#!/usr/bin/env python3
+"""Generate the canonical ``Test_report`` — an HTML/Chromium-rendered PDF that
+mechanically records a full pipeline run for local testing.
+
+This is the rich, image-bearing companion to the text-only
+``generate_full_pipeline_outputs_log_report.py``. Both draw from the SAME
+structured intake (``observability.pipeline_intake.collect_observability``) so
+they can never disagree or develop coverage gaps. This renderer adds what a
+text PDF cannot:
+
+  * every image as a scaled-down **thumbnail** (frames, cast, locations, props);
+  * the narrative graph drawn as a **strawman** (skeletal node-link diagram);
+  * the **frames table** — one row per frame: its input text + a thumbnail of
+    the generated frame;
+  * a per-phase breakdown (labels, inputs, API send/receive, outputs, handoffs);
+  * the full API send/receive trace and continuity-contact ledger.
+
+Layout: standard **US-Letter** page with a comfortable **6px** padding from the
+edges (CSS ``@page`` + a 6px PDF margin). Rendered with headless Chromium
+(reusing the repo's Playwright launch convention); if Chromium is unavailable it
+falls back to an fpdf2 build so a report is always produced.
+
+The PDF is an **artifact** (gitignored under ``docs/tests/``); only this
+generator and its wiring are tracked.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import html
+import io
+import json
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+_APP_ROOT = Path(os.getenv("MORPHEUSWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
+if str(_APP_ROOT) not in sys.path:
+    sys.path.insert(0, str(_APP_ROOT))
+
+from observability.pipeline_intake import (  # noqa: E402
+    PipelineObservability,
+    collect_observability,
+)
+
+# Default output location for local test reports (gitignored artifacts).
+DEFAULT_TEST_REPORTS_DIR = Path(
+    os.getenv("MORPHEUSWIRE_TEST_REPORTS_DIR", str(_APP_ROOT / "docs" / "tests"))
+)
+
+# Thumbnail longest-edge in px: small enough to keep the PDF light, crisp enough
+# to read a frame at a glance.
+FRAME_THUMB_EDGE = 360
+GALLERY_THUMB_EDGE = 240
+
+
+# ── helpers ──────────────────────────────────────────────────────────────────
+
+def _esc(value: Any, limit: int | None = None) -> str:
+    text = str(value if value is not None else "")
+    if limit is not None and len(text) > limit:
+        text = text[:limit] + f" …(+{len(text) - limit} chars)"
+    return html.escape(text, quote=True)
+
+
+def _thumb_data_uri(path: Path, *, max_edge: int) -> str | None:
+    """Downscale an image to a base64 JPEG data URI (self-contained in the PDF)."""
+    try:
+        from PIL import Image  # lazy: Pillow is a hard dep but keep import local
+    except Exception:  # noqa: bare-except-ok
+        return None
+    try:
+        with Image.open(path) as im:
+            im = im.convert("RGB")
+            im.thumbnail((max_edge, max_edge))
+            buf = io.BytesIO()
+            im.save(buf, format="JPEG", quality=72, optimize=True)
+        return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    except Exception:  # noqa: bare-except-ok - a bad image must never break the report
+        return None
+
+
+def _launch_browser(play):
+    """Launch Chromium for HTML->PDF, mirroring pipeline/handlers/location_grid.
+
+    Prefers system Chromium/Chrome (already in the prod image) then the bundled
+    browser. Kept inline so this module imports without Playwright installed
+    (the fpdf2 fallback path must work in lean environments).
+    """
+    launch_kwargs = {"args": ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"]}
+    errors: list[str] = []
+    for channel in ("chromium", "chrome"):
+        try:
+            return play.chromium.launch(channel=channel, **launch_kwargs)
+        except Exception as exc:  # noqa: bare-except-ok - try next channel / bundled
+            errors.append(f"{channel}: {exc}")
+    return play.chromium.launch(**launch_kwargs)
+
+
+# ── strawman graph (skeletal node-link SVG) ──────────────────────────────────
+
+def _strawman_svg(obs: PipelineObservability) -> str:
+    """A skeletal node-link diagram of the narrative graph: scenes -> frames ->
+    locations, with cast/props as a compact entity legend. Outlined (no-fill)
+    boxes = the 'strawman' look. Derived structurally from scenes/frames/images
+    so it works even when graph['edges'] is empty (it usually is)."""
+    W = 800
+    frames = obs.frames
+    scenes = list(obs.scenes) if obs.scenes else sorted({f.scene_id for f in frames if f.scene_id})
+    locations = list(obs.locations) if obs.locations else sorted({f.location_id for f in frames if f.location_id and f.location_id != "-"})
+
+    # Cap the frames drawn so the diagram stays skeletal; the table shows them all.
+    max_frames = 24
+    drawn = frames[:max_frames]
+    overflow = len(frames) - len(drawn)
+
+    pad = 12
+    scene_y, frame_y, loc_y = 30, 116, 210
+    box = {"sw": 120, "sh": 30, "fw": 56, "fh": 24, "lw": 130, "lh": 30}
+
+    def _x_positions(n: int, item_w: int) -> list[float]:
+        if n <= 0:
+            return []
+        usable = W - 2 * pad
+        if n == 1:
+            return [pad + (usable - item_w) / 2]
+        step = (usable - item_w) / (n - 1)
+        return [pad + i * step for i in range(n)]
+
+    scene_x = {s: x for s, x in zip(scenes, _x_positions(len(scenes), box["sw"]))}
+    loc_x = {l: x for l, x in zip(locations, _x_positions(len(locations), box["lw"]))}
+    frame_xs = _x_positions(len(drawn), box["fw"])
+
+    parts: list[str] = []
+    height = loc_y + box["lh"] + 40
+    parts.append(
+        f'<svg viewBox="0 0 {W} {height}" width="100%" xmlns="http://www.w3.org/2000/svg" '
+        f'font-family="Helvetica,Arial,sans-serif" class="strawman">'
+    )
+    parts.append('<style>'
+                 '.nbox{fill:none;stroke:#41506b;stroke-width:1}'
+                 '.sbox{stroke:#7a3b8f}.lbox{stroke:#2f7d6b}'
+                 '.nlbl{font-size:9px;fill:#1b2230}.edge{stroke:#aeb9cc;stroke-width:0.8;fill:none}'
+                 '.rowlbl{font-size:9px;fill:#7a86a0;font-weight:bold}'
+                 '</style>')
+    parts.append(f'<text x="{pad}" y="16" class="rowlbl">SCENES ({len(scenes)})</text>')
+    parts.append(f'<text x="{pad}" y="{frame_y - 12}" class="rowlbl">FRAMES ({len(frames)})</text>')
+    parts.append(f'<text x="{pad}" y="{loc_y - 10}" class="rowlbl">LOCATIONS ({len(locations)})</text>')
+
+    def _cx(x: float, w: float) -> float:
+        return x + w / 2
+
+    # edges: frame -> its scene (up) and frame -> its location (down)
+    for fx, fr in zip(frame_xs, drawn):
+        if fr.scene_id in scene_x:
+            sx = _cx(scene_x[fr.scene_id], box["sw"])
+            parts.append(f'<path class="edge" d="M{_cx(fx, box["fw"]):.1f},{frame_y} '
+                         f'C{_cx(fx, box["fw"]):.1f},{frame_y - 30} {sx:.1f},{scene_y + box["sh"] + 30} '
+                         f'{sx:.1f},{scene_y + box["sh"]:.1f}"/>')
+        if fr.location_id in loc_x:
+            lx = _cx(loc_x[fr.location_id], box["lw"])
+            parts.append(f'<path class="edge" d="M{_cx(fx, box["fw"]):.1f},{frame_y + box["fh"]} '
+                         f'C{_cx(fx, box["fw"]):.1f},{frame_y + box["fh"] + 30} {lx:.1f},{loc_y - 30} '
+                         f'{lx:.1f},{loc_y:.1f}"/>')
+
+    # scene nodes
+    for s, x in scene_x.items():
+        parts.append(f'<rect class="nbox sbox" x="{x:.1f}" y="{scene_y}" rx="4" width="{box["sw"]}" height="{box["sh"]}"/>')
+        parts.append(f'<text class="nlbl" x="{_cx(x, box["sw"]):.1f}" y="{scene_y + 19}" text-anchor="middle">{_esc(s, 18)}</text>')
+    # frame nodes
+    for fx, fr in zip(frame_xs, drawn):
+        parts.append(f'<rect class="nbox" x="{fx:.1f}" y="{frame_y}" rx="3" width="{box["fw"]}" height="{box["fh"]}"/>')
+        parts.append(f'<text class="nlbl" x="{_cx(fx, box["fw"]):.1f}" y="{frame_y + 16}" text-anchor="middle">{_esc(fr.frame_id, 8)}</text>')
+    if overflow > 0:
+        parts.append(f'<text class="nlbl" x="{W - pad}" y="{frame_y + 16}" text-anchor="end">+{overflow} more</text>')
+    # location nodes
+    for l, x in loc_x.items():
+        parts.append(f'<rect class="nbox lbox" x="{x:.1f}" y="{loc_y}" rx="4" width="{box["lw"]}" height="{box["lh"]}"/>')
+        parts.append(f'<text class="nlbl" x="{_cx(x, box["lw"]):.1f}" y="{loc_y + 19}" text-anchor="middle">{_esc(l, 20)}</text>')
+
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+# ── HTML sections ────────────────────────────────────────────────────────────
+
+_CSS = """
+* { box-sizing: border-box; }
+@page { size: Letter; margin: 0; }
+html, body { margin: 0; padding: 0; }
+body { font-family: Helvetica, Arial, sans-serif; color: #1b2230; font-size: 10px; line-height: 1.35; }
+.doc { padding: 0; }
+h1 { font-size: 17px; margin: 0 0 2px 0; }
+h2 { font-size: 12.5px; margin: 14px 0 4px 0; color: #2c3650; border-bottom: 1px solid #d6dce8;
+     padding-bottom: 2px; break-after: avoid; }
+h3 { font-size: 10.5px; margin: 8px 0 2px 0; color: #3a4660; }
+.muted { color: #6f7f9f; }
+.chips { margin: 4px 0 2px 0; }
+.chip { display: inline-block; border: 1px solid #c7d0e0; border-radius: 9px; padding: 1px 7px;
+        margin: 1px 3px 1px 0; font-size: 8.5px; color: #34415c; }
+table { width: 100%; border-collapse: collapse; margin: 3px 0; }
+th, td { border: 1px solid #d6dce8; padding: 3px 5px; text-align: left; vertical-align: top; font-size: 8.6px; }
+th { background: #1b2230; color: #fff; font-size: 8.6px; }
+tr, .card, .frame-row, .gitem, .api { break-inside: avoid; }
+.section { break-inside: auto; }
+img.thumb { display: block; border: 1px solid #c7d0e0; border-radius: 2px; }
+.gallery { display: flex; flex-wrap: wrap; gap: 6px; }
+.gitem { width: 118px; }
+.gitem img { width: 118px; height: auto; }
+.gcap { font-size: 7.6px; color: #6f7f9f; word-break: break-all; }
+.card { border: 1px solid #d6dce8; border-radius: 4px; padding: 5px 7px; margin: 4px 0; }
+.card.inactive { opacity: 0.65; border-style: dashed; }
+.kv { font-size: 8.6px; }
+.kv b { color: #34415c; }
+.mono { font-family: "DejaVu Sans Mono", Menlo, monospace; font-size: 8px; white-space: pre-wrap;
+        word-break: break-word; background: #f5f7fb; border: 1px solid #e3e8f1; border-radius: 3px;
+        padding: 3px 5px; margin: 2px 0; }
+.present { color: #1e8449; } .absent { color: #b03a2e; }
+.tag-engine { color: #1e8449; } .tag-llm { color: #b9770e; } .tag-fallback { color: #b03a2e; }
+.ftxt { font-size: 8.2px; max-height: 130px; overflow: hidden; }
+.pass { color: #1e8449; } .fail { color: #b03a2e; } .skip { color: #7f8c8d; }
+.strawman { border: 1px solid #e3e8f1; border-radius: 4px; background: #fcfdff; }
+"""
+
+
+def _section_header(obs: PipelineObservability, *, title: str, extra: dict[str, Any] | None = None) -> str:
+    counts = obs.summary_counts()
+    chips = [
+        ("phases", counts["phase_count"]),
+        ("frames", counts["frame_count"]),
+        ("images", counts["image_count"]),
+        ("api calls", counts["prompt_call_count"]),
+        ("contacts", counts["directional_contact_count"]),
+        ("events", counts["event_count"]),
+        ("media refs", counts["media_reference_count"]),
+    ]
+    chip_html = "".join(f'<span class="chip">{_esc(k)}: <b>{_esc(v)}</b></span>' for k, v in chips)
+    drift = obs.tod_drift_scenes
+    drift_html = (f'<div class="chip" style="border-color:#b03a2e;color:#b03a2e">TOD drift: '
+                  f'{_esc(", ".join(drift))}</div>') if drift else ""
+    rows = [
+        f"<h1>{_esc(title)}</h1>",
+        f'<div class="muted">Project <b>{_esc(obs.project_id)}</b> &middot; job {_esc(obs.job_key)} '
+        f'&middot; generated {_esc(datetime.now(timezone.utc).isoformat(timespec="seconds"))}</div>',
+        f'<div class="muted" style="font-size:8px">{_esc(obs.project_dir)}</div>',
+        f'<div class="chips">{chip_html}{drift_html}</div>',
+    ]
+    for key, val in (extra or {}).items():
+        rows.append(f'<div class="kv"><b>{_esc(key)}:</b> {_esc(val)}</div>')
+    return "\n".join(rows)
+
+
+def _phases_section(obs: PipelineObservability) -> str:
+    out = ['<div class="section"><h2>Pipeline Phases (labels &middot; inputs &middot; API &middot; outputs)</h2>']
+    for ph in obs.phases:
+        cls = "card" if ph.active else "card inactive"
+        out.append(f'<div class="{cls}">')
+        status = "active" if ph.active else "no recorded activity"
+        out.append(f'<h3>{_esc(ph.label)} <span class="muted">— {status} · '
+                   f'{len(ph.events)} event(s) · {len(ph.api_calls)} API call(s)</span></h3>')
+
+        def _fmt_artifacts(items: list[str]) -> str:
+            spans = []
+            for it in items:
+                state = "present" if "(present" in it else "absent"
+                spans.append(f'<span class="{state}">{_esc(it)}</span>')
+            return " &middot; ".join(spans) if spans else '<span class="muted">—</span>'
+
+        out.append(f'<div class="kv"><b>in &laquo;</b> {_fmt_artifacts(ph.inputs)}</div>')
+        out.append(f'<div class="kv"><b>out &raquo;</b> {_fmt_artifacts(ph.outputs)}</div>')
+        for call in ph.api_calls[:6]:
+            model = call.get("model") or call.get("provider") or "?"
+            kind = call.get("kind") or "call"
+            out.append(f'<div class="kv muted">API · {_esc(kind)} · model={_esc(model)} · '
+                       f'resp_len={_esc(len(str(call.get("response_text") or call.get("response") or "")))}</div>')
+        for ev in ph.events[:6]:
+            ev_name = ev.get("event") or ev.get("message") or ev.get("status") or "event"
+            level = ev.get("level") or ev.get("severity") or ""
+            out.append(f'<div class="kv muted">event · {_esc(level)} {_esc(ev_name, 120)}</div>')
+        out.append("</div>")
+    out.append("</div>")
+    return "\n".join(out)
+
+
+def _graph_section(obs: PipelineObservability) -> str:
+    counts = {
+        "scenes": len(obs.scenes),
+        "frames": len(obs.frames),
+        "cast": len(obs.cast),
+        "locations": len(obs.locations),
+        "props": len(obs.props),
+        "edges": len(obs.edges),
+    }
+    chip_html = "".join(f'<span class="chip">{_esc(k)}: <b>{_esc(v)}</b></span>' for k, v in counts.items())
+    cast_names = ", ".join(_esc(c) for c in list(obs.cast)[:12]) or "—"
+    prop_names = ", ".join(_esc(p) for p in list(obs.props)[:12]) or "—"
+    return (
+        '<div class="section"><h2>Narrative Graph — Strawman</h2>'
+        f'<div class="chips">{chip_html}</div>'
+        f'{_strawman_svg(obs)}'
+        f'<div class="kv muted">cast: {cast_names}</div>'
+        f'<div class="kv muted">props: {prop_names}</div>'
+        "</div>"
+    )
+
+
+def _inputs_section(obs: PipelineObservability) -> str:
+    out = ['<div class="section"><h2>Stage Inputs (onboarding + source)</h2>']
+    if obs.onboarding:
+        rows = "".join(
+            f"<tr><td>{_esc(k)}</td><td>{_esc(v, 200)}</td></tr>"
+            for k, v in obs.onboarding.items()
+            if not isinstance(v, (dict, list))
+        )
+        out.append(f"<table><tr><th>field</th><th>value</th></tr>{rows}</table>")
+    else:
+        out.append('<div class="muted">No onboarding_config.json found.</div>')
+    if obs.pitch:
+        out.append("<h3>source_files/pitch.md (head)</h3>")
+        out.append(f'<div class="mono">{_esc(obs.pitch, 1400)}</div>')
+    if obs.manifest_md:
+        out.append("<h3>creative_output/manifest.md (head)</h3>")
+        out.append(f'<div class="mono">{_esc(obs.manifest_md, 1400)}</div>')
+    out.append("</div>")
+    return "\n".join(out)
+
+
+def _frames_section(obs: PipelineObservability) -> str:
+    out = ['<div class="section"><h2>Frames — input text + generated thumbnail</h2>']
+    if not obs.frames:
+        out.append('<div class="muted">No frames in graph.</div></div>')
+        return "\n".join(out)
+    drift = set(obs.tod_drift_scenes)
+    out.append("<table><tr>"
+               "<th style='width:34px'>#</th><th style='width:150px'>frame / image</th>"
+               "<th style='width:120px'>scene · tod · cam · loc</th>"
+               "<th>input text (shot / prompt)</th></tr>")
+    for fr in obs.frames:
+        thumb = _thumb_data_uri(obs.project_dir / fr.composed_image_rel, max_edge=FRAME_THUMB_EDGE) if fr.composed_image_rel else None
+        img_html = (f'<img class="thumb" style="width:150px;height:auto" src="{thumb}"/>'
+                    if thumb else '<span class="muted">no image</span>')
+        tod = f'<span class="absent">{_esc(fr.time_of_day)}*</span>' if fr.scene_id in drift else _esc(fr.time_of_day)
+        meta = (f"<b>{_esc(fr.scene_id)}</b><br>tod: {tod}<br>cam: {_esc(fr.camera_facing)}<br>loc: {_esc(fr.location_id)}")
+        if fr.cast_ids:
+            meta += f"<br>cast: {_esc(', '.join(fr.cast_ids), 40)}"
+        if fr.dialogue:
+            meta += f'<br><span class="muted">{len(fr.dialogue)} dialogue</span>'
+        # The input text: prefer the assembled API prompt; fall back to the shot description.
+        input_text = fr.input_prompt or fr.shot_description or fr.action_summary
+        extra = ""
+        if fr.model:
+            extra += f'<div class="kv muted">model: {_esc(fr.model)}</div>'
+        if fr.references:
+            extra += f'<div class="kv muted">refs: {_esc(", ".join(fr.references), 160)}</div>'
+        out.append(
+            f"<tr><td>{_esc(fr.sequence_index)}</td>"
+            f"<td><b>{_esc(fr.frame_id)}</b><br>{img_html}<div class='kv muted'>{_esc(fr.status)}</div></td>"
+            f"<td>{meta}</td>"
+            f'<td><div class="ftxt mono">{_esc(input_text, 900)}</div>{extra}</td></tr>'
+        )
+    out.append("</table></div>")
+    return "\n".join(out)
+
+
+def _api_section(obs: PipelineObservability) -> str:
+    out = ['<div class="section"><h2>API Operations — send &raquo; / &laquo; receive</h2>']
+    calls = obs.prompt_calls
+    if not calls:
+        out.append('<div class="muted">No prompts.jsonl captured. Run with MORPHEUSWIRE_PROMPT_TRACE_DIR set '
+                   '(the test harness + probe set it automatically) to record every LLM/media call.</div></div>')
+        return "\n".join(out)
+    from collections import Counter
+    kinds = Counter(str(c.get("kind") or "?") for c in calls)
+    out.append('<div class="chips">' + "".join(
+        f'<span class="chip">{_esc(k)}: <b>{_esc(n)}</b></span>' for k, n in kinds.items()) + "</div>")
+    for c in calls[-60:]:
+        kind = c.get("kind") or "call"
+        caller = c.get("caller") or "-"
+        model = c.get("model") or c.get("provider") or "-"
+        err = c.get("error")
+        sent = c.get("prompt") or c.get("input") or c.get("messages") or ""
+        sent_s = sent if isinstance(sent, str) else json.dumps(sent, default=str, ensure_ascii=False)
+        recv = c.get("response_text") or c.get("response") or c.get("output") or ""
+        recv_s = recv if isinstance(recv, str) else json.dumps(recv, default=str, ensure_ascii=False)
+        hdr = f'{_esc(kind)} · caller={_esc(caller)} · model={_esc(model)}'
+        if err:
+            hdr += ' · <span class="absent">ERROR</span>'
+        out.append(f'<div class="api"><h3>{hdr}</h3>')
+        out.append(f'<div class="kv"><b>&raquo; sent</b></div><div class="mono">{_esc(sent_s, 900)}</div>')
+        out.append(f'<div class="kv"><b>&laquo; received</b></div><div class="mono">{_esc(recv_s, 900)}</div>')
+        if err:
+            out.append(f'<div class="mono absent">{_esc(err, 400)}</div>')
+        out.append("</div>")
+    out.append("</div>")
+    return "\n".join(out)
+
+
+def _contacts_section(obs: PipelineObservability) -> str:
+    out = ['<div class="section"><h2>Continuity Contacts (engine | llm | fallback)</h2>']
+    dist = obs.contact_source_distribution
+    if not dist:
+        out.append('<div class="muted">No continuity_contacts.jsonl captured.</div></div>')
+        return "\n".join(out)
+    out.append("<table><tr><th>contact point</th><th>engine</th><th>llm</th><th>fallback</th><th>other</th></tr>")
+    for cp in sorted(dist):
+        c = dist[cp]
+        other = sum(v for k, v in c.items() if k not in ("engine", "llm", "fallback"))
+        out.append(
+            f'<tr><td>{_esc(cp)}</td>'
+            f'<td class="tag-engine">{_esc(c.get("engine", 0))}</td>'
+            f'<td class="tag-llm">{_esc(c.get("llm", 0))}</td>'
+            f'<td class="tag-fallback">{_esc(c.get("fallback", 0))}</td>'
+            f'<td>{_esc(other)}</td></tr>'
+        )
+    out.append("</table></div>")
+    return "\n".join(out)
+
+
+def _gallery_section(obs: PipelineObservability) -> str:
+    out = ['<div class="section"><h2>Image Gallery (all renders, thumbnailed)</h2>']
+    any_img = False
+    for kind in ("frames", "cast", "locations", "props"):
+        items = obs.images.get(kind) or {}
+        if not items:
+            continue
+        out.append(f"<h3>{_esc(kind)} ({len(items)})</h3><div class='gallery'>")
+        for key, rel in items.items():
+            uri = _thumb_data_uri(obs.project_dir / rel, max_edge=GALLERY_THUMB_EDGE)
+            if not uri:
+                continue
+            any_img = True
+            out.append(f'<div class="gitem"><img src="{uri}"/><div class="gcap">{_esc(key)}</div></div>')
+        out.append("</div>")
+    if not any_img:
+        out.append('<div class="muted">No images discovered on disk.</div>')
+    out.append("</div>")
+    return "\n".join(out)
+
+
+def _events_section(obs: PipelineObservability) -> str:
+    if not obs.events:
+        return ""
+    out = ['<div class="section"><h2>Event Timeline</h2><table>'
+           '<tr><th style="width:150px">ts</th><th style="width:70px">level</th>'
+           '<th style="width:110px">phase</th><th>event</th></tr>']
+    for row in obs.events[-120:]:
+        ts = row.get("ts") or row.get("created_at") or row.get("timestamp") or ""
+        ev = row.get("event") or row.get("message") or row.get("status") or "event"
+        level = row.get("level") or row.get("severity") or ""
+        phase = row.get("phase") or row.get("active_phase") or ""
+        out.append(f"<tr><td>{_esc(str(ts)[:23])}</td><td>{_esc(level)}</td>"
+                   f"<td>{_esc(phase)}</td><td>{_esc(ev, 160)}</td></tr>")
+    out.append("</table></div>")
+    return "\n".join(out)
+
+
+def _tests_section(tests: list[dict[str, Any]] | None) -> str:
+    if not tests:
+        return ""
+    passed = sum(1 for t in tests if t.get("outcome") == "passed")
+    failed = sum(1 for t in tests if t.get("outcome") == "failed")
+    skipped = sum(1 for t in tests if t.get("outcome") == "skipped")
+    total_dur = sum(float(t.get("duration", 0) or 0) for t in tests)
+    out = [f'<div class="section"><h2>Test Outcomes</h2>'
+           f'<div class="chips"><span class="chip pass">passed: <b>{passed}</b></span>'
+           f'<span class="chip fail">failed: <b>{failed}</b></span>'
+           f'<span class="chip skip">skipped: <b>{skipped}</b></span>'
+           f'<span class="chip">{total_dur:.2f}s</span></div>'
+           '<table><tr><th>test</th><th style="width:60px">outcome</th><th style="width:54px">dur(s)</th></tr>']
+    for t in tests:
+        outcome = str(t.get("outcome", ""))
+        cls = "pass" if outcome == "passed" else "fail" if outcome == "failed" else "skip"
+        out.append(f'<tr><td>{_esc(str(t.get("nodeid", ""))[-90:])}</td>'
+                   f'<td class="{cls}">{_esc(outcome)}</td>'
+                   f'<td>{float(t.get("duration", 0) or 0):.3f}</td></tr>')
+    out.append("</table>")
+    fails = [t for t in tests if t.get("outcome") in ("failed", "error") and t.get("detail")]
+    for t in fails:
+        out.append(f'<h3 class="fail">{_esc(str(t.get("nodeid", ""))[-90:])}</h3>'
+                   f'<div class="mono">{_esc(t.get("detail", ""), 1600)}</div>')
+    out.append("</div>")
+    return "\n".join(out)
+
+
+def _logs_section(obs: PipelineObservability) -> str:
+    if not obs.log_tails:
+        return ""
+    out = ['<div class="section"><h2>Log Tails</h2>']
+    for rel, text in obs.log_tails[:10]:
+        out.append(f'<h3>{_esc(rel)}</h3><div class="mono">{_esc(text, 2400)}</div>')
+    out.append("</div>")
+    return "\n".join(out)
+
+
+def _build_html(obs: PipelineObservability, *, title: str, tests: list[dict[str, Any]] | None) -> str:
+    body = "\n".join(
+        s for s in (
+            _section_header(obs, title=title),
+            _tests_section(tests),
+            _phases_section(obs),
+            _graph_section(obs),
+            _inputs_section(obs),
+            _frames_section(obs),
+            _api_section(obs),
+            _contacts_section(obs),
+            _gallery_section(obs),
+            _events_section(obs),
+            _logs_section(obs),
+        ) if s
+    )
+    return f"<!doctype html><html><head><meta charset='utf-8'><style>{_CSS}</style></head>" \
+           f"<body><div class='doc'>{body}</div></body></html>"
+
+
+# ── render ───────────────────────────────────────────────────────────────────
+
+def _render_html_to_pdf(html_doc: str, output: Path) -> bool:
+    """Render HTML to a US-Letter PDF with a 6px page margin via headless
+    Chromium. Returns True on success, False if Chromium/Playwright is
+    unavailable (caller falls back to fpdf2)."""
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as exc:  # noqa: bare-except-ok
+        print(f"[test_report] playwright unavailable ({exc}); using fpdf2 fallback")
+        return False
+    try:
+        with sync_playwright() as play:
+            browser = _launch_browser(play)
+            try:
+                page = browser.new_page()
+                page.set_content(html_doc, wait_until="load")
+                page.pdf(
+                    path=str(output),
+                    prefer_css_page_size=True,
+                    print_background=True,
+                    margin={"top": "6px", "right": "6px", "bottom": "6px", "left": "6px"},
+                )
+            finally:
+                browser.close()
+        return output.exists() and output.stat().st_size > 0
+    except Exception as exc:  # noqa: bare-except-ok
+        print(f"[test_report] chromium render failed ({exc}); using fpdf2 fallback")
+        return False
+
+
+def _render_fpdf_fallback(obs: PipelineObservability, output: Path, *, title: str,
+                          tests: list[dict[str, Any]] | None) -> None:
+    """Minimal image-bearing fallback when Chromium is unavailable. Uses the
+    shared StandardReportPDF base (US-Letter, width-safe) and embeds frame
+    thumbnails. Not pixel-perfect — a guarantee that a report always exists."""
+    from core.pdf_report import StandardReportPDF
+
+    pdf = StandardReportPDF(title=title)
+    pdf.add_page()
+    counts = obs.summary_counts()
+    pdf.heading(title)
+    pdf.body(f"Project {obs.project_id} · job {obs.job_key} · "
+             f"{datetime.now(timezone.utc).isoformat(timespec='seconds')}")
+    pdf.body("counts: " + ", ".join(f"{k}={v}" for k, v in counts.items()))
+    if obs.tod_drift_scenes:
+        pdf.body("TOD drift scenes: " + ", ".join(obs.tod_drift_scenes))
+
+    pdf.heading("Pipeline Phases")
+    for ph in obs.phases:
+        pdf.body(f"{ph.label} — {'active' if ph.active else 'no activity'} · "
+                 f"{len(ph.events)} events · {len(ph.api_calls)} api")
+        for o in ph.outputs:
+            pdf.body(f"   out: {o}")
+
+    pdf.heading("Frames (input text + thumbnail)")
+    for fr in obs.frames:
+        pdf.body(f"{fr.frame_id} | scene={fr.scene_id} tod={fr.time_of_day} cam={fr.camera_facing} loc={fr.location_id}")
+        if fr.composed_image_rel:
+            try:
+                img_path = obs.project_dir / fr.composed_image_rel
+                from PIL import Image
+                with Image.open(img_path) as im:
+                    im = im.convert("RGB")
+                    im.thumbnail((FRAME_THUMB_EDGE, FRAME_THUMB_EDGE))
+                    buf = io.BytesIO()
+                    im.save(buf, format="JPEG", quality=72)
+                    buf.seek(0)
+                pdf.image(buf, w=60)
+            except Exception:  # noqa: bare-except-ok
+                pass
+        pdf.body("   " + (fr.input_prompt or fr.shot_description)[:600])
+
+    if tests:
+        pdf.heading("Test Outcomes")
+        for t in tests:
+            pdf.body(f"{t.get('outcome','')}: {str(t.get('nodeid',''))[-90:]} ({float(t.get('duration',0) or 0):.3f}s)")
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    pdf.output(str(output))
+
+
+def generate_test_report(
+    *,
+    output: Path,
+    project_dir: Path | None = None,
+    project_id: str = "",
+    job_key: str = "",
+    tests: list[dict[str, Any]] | None = None,
+    title: str = "Morpheus Wire - Test Report",
+    events_json: Path | None = None,
+    api_logs_json: Path | None = None,
+    subprocess_log: Path | None = None,
+    prompts_jsonl: Path | None = None,
+    continuity_jsonl: Path | None = None,
+) -> dict[str, Any]:
+    """Build the ``Test_report`` PDF. Returns a summary dict (counts + output +
+    render engine used). ``project_dir`` is optional: when omitted (e.g. a unit
+    test session that produced no project) the report still records the test
+    outcomes and an empty-project skeleton."""
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+
+    if project_dir is not None:
+        obs = collect_observability(
+            project_dir=Path(project_dir),
+            project_id=project_id,
+            job_key=job_key,
+            events_json=events_json,
+            api_logs_json=api_logs_json,
+            subprocess_log=subprocess_log,
+            prompts_jsonl=prompts_jsonl,
+            continuity_jsonl=continuity_jsonl,
+        )
+    else:
+        # Empty skeleton: a tests-only report (no pipeline project this session).
+        obs = collect_observability(project_dir=output.parent, project_id=project_id or "(no project)", job_key=job_key)
+        obs.frames = []
+        obs.images = {}
+        obs.media_refs = []
+
+    html_doc = _build_html(obs, title=title, tests=tests)
+    engine = "chromium"
+    if not _render_html_to_pdf(html_doc, output):
+        engine = "fpdf2"
+        _render_fpdf_fallback(obs, output, title=title, tests=tests)
+
+    summary = obs.summary_counts()
+    summary.update({"output": str(output), "render_engine": engine, "test_count": len(tests or [])})
+    return summary
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Generate the Test_report PDF for a pipeline project.")
+    parser.add_argument("--project", type=Path, default=None, help="project directory to report on")
+    parser.add_argument("--output", type=Path, default=None, help="output PDF path (default: docs/tests/Test_report_<id>_<ts>.pdf)")
+    parser.add_argument("--project-id", default="")
+    parser.add_argument("--job-key", default="")
+    parser.add_argument("--prompts-jsonl", type=Path)
+    parser.add_argument("--continuity-jsonl", type=Path)
+    parser.add_argument("--events-json", type=Path)
+    parser.add_argument("--api-logs-json", type=Path)
+    args = parser.parse_args()
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    pid = args.project_id or (args.project.name if args.project else "session")
+    output = args.output or (DEFAULT_TEST_REPORTS_DIR / f"Test_report_{pid}_{stamp}.pdf")
+
+    summary = generate_test_report(
+        output=output,
+        project_dir=args.project,
+        project_id=args.project_id,
+        job_key=args.job_key,
+        prompts_jsonl=args.prompts_jsonl,
+        continuity_jsonl=args.continuity_jsonl,
+        events_json=args.events_json,
+        api_logs_json=args.api_logs_json,
+    )
+    print(json.dumps({"status": "ok", **summary}, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
