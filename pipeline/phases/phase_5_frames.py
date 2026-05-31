@@ -532,28 +532,41 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             generated += 1
             continue
 
-        # STEP 4: the per-frame medium is now the directional CALCULATOR renders
-        # (engine top-down + camera-POV blocking diagrams, attached by the
-        # reference collector) plus the cardinal location variant — NOT the
-        # prior-frame ladder. The ladder is DISABLED by default; set
-        # MORPHEUSWIRE_PHASE5_PRIOR_FRAME_LADDER=1 to restore the legacy behaviour.
-        if os.getenv("MORPHEUSWIRE_PHASE5_PRIOR_FRAME_LADDER", "0").strip().lower() in {
-            "1",
-            "true",
-            "yes",
+        # Prior-frame continuity anchor (ON by default; set
+        # MORPHEUSWIRE_PHASE5_PRIOR_FRAME_LADDER=0 to disable). The immediately
+        # prior generated frame in the SAME scene is appended as the LAST
+        # reference image — after the canonical cast/location/directional refs,
+        # which stay authoritative — so the model holds background, time-of-day,
+        # and window/exterior continuity from the previous shot instead of
+        # drifting shot-to-shot. Scene-scoped: a scene's opening frame anchors to
+        # nothing (a new scene legitimately changes location/time/camera).
+        # Lookback defaults to 1 (the immediate prior frame); raise
+        # MORPHEUSWIRE_PHASE5_PRIOR_FRAME_LOOKBACK for a deeper ladder.
+        if os.getenv("MORPHEUSWIRE_PHASE5_PRIOR_FRAME_LADDER", "1").strip().lower() not in {
+            "0",
+            "false",
+            "no",
+            "off",
         }:
+            try:
+                _lookback = max(1, int(os.getenv("MORPHEUSWIRE_PHASE5_PRIOR_FRAME_LOOKBACK", "1")))
+            except ValueError:
+                _lookback = 1
             prior_refs = _prior_frame_ladder_references(
                 graph,
                 frame_id,
                 project_dir=cfg.project_dir,
-                lookback=FRAME_CONTINUITY_LOOKBACK,
+                lookback=_lookback,
                 frame_image_path_fn=frame_image_path,
+                same_scene_only=True,
             )
             if prior_refs:
-                prompt_data = _apply_frame_continuity_ladder(prompt_data, prior_frames=prior_refs)
+                prompt_data = _apply_frame_continuity_ladder(
+                    prompt_data, prior_frames=prior_refs, append=True
+                )
                 log(
-                    f"  [{i}/{total}] {frame_id}: continuity ladder includes "
-                    f"{len(prior_refs)} prior frame(s): {', '.join(fid for fid, _rel in prior_refs)}"
+                    f"  [{i}/{total}] {frame_id}: prior-frame continuity anchor (last ref) = "
+                    f"{', '.join(fid for fid, _rel in prior_refs)}"
                 )
 
         log(

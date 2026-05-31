@@ -55,6 +55,13 @@ def field_text(obj: Any, field: str) -> str:
     return str(getattr(obj, field, "") or "").strip()
 
 
+def _frame_scene_id(graph: Any, frame_id: str) -> str:
+    frame = getattr(graph, "frames", {}).get(frame_id)
+    if frame is None:
+        return ""
+    return str(getattr(frame, "scene_id", "") or getattr(frame, "beat_id", "") or "").strip()
+
+
 def prior_frame_ladder_references(
     graph: Any,
     frame_id: str,
@@ -62,13 +69,19 @@ def prior_frame_ladder_references(
     project_dir: Path,
     lookback: int = FRAME_CONTINUITY_LOOKBACK,
     frame_image_path_fn: Callable[[str], str] | None = None,
+    same_scene_only: bool = False,
 ) -> list[tuple[str, str]]:
-    """Return up to four immediately prior composed frame refs.
+    """Return up to ``lookback`` immediately prior composed frame refs.
 
-    Phase 5 uses this as the single continuity route. The returned order is
-    most-recent first: previous frame, two-back, three-back, four-back. The
-    current frame's cast-visible state and state-level entity references remain
-    authoritative; these prior frames are visual continuity locks.
+    Phase 5 uses this as the continuity route. The returned order is most-recent
+    first: previous frame, two-back, three-back, four-back. The current frame's
+    cast-visible state and state-level entity references remain authoritative;
+    these prior frames are visual continuity locks.
+
+    ``same_scene_only`` stops the walk at a scene boundary so a scene's opening
+    frame never anchors to the PREVIOUS scene's look — a new scene legitimately
+    changes location, time-of-day, and camera, so the continuity lock applies
+    only within a continuous run of shots in the same scene.
     """
     order = list(getattr(graph, "frame_order", []) or [])
     try:
@@ -79,8 +92,11 @@ def prior_frame_ladder_references(
         from media.paths import frame_image_path as _frame_image_path
 
         frame_image_path_fn = _frame_image_path
+    current_scene = _frame_scene_id(graph, frame_id) if same_scene_only else ""
     refs: list[tuple[str, str]] = []
     for candidate_id in reversed(order[max(0, current_idx - max(0, lookback)):current_idx]):
+        if same_scene_only and _frame_scene_id(graph, candidate_id) != current_scene:
+            break  # crossed a scene boundary — stop the continuity walk
         candidate = getattr(graph, "frames", {}).get(candidate_id)
         candidate_rel = str(getattr(candidate, "composed_image_path", "") or "").strip()
         if not candidate_rel:
@@ -89,7 +105,7 @@ def prior_frame_ladder_references(
         candidate_path = project_dir / candidate_rel
         if candidate_path.exists() and candidate_path.stat().st_size > 1000:
             refs.append((candidate_id, candidate_rel))
-        if len(refs) >= FRAME_CONTINUITY_LOOKBACK:
+        if len(refs) >= max(1, lookback):
             break
     return refs
 
@@ -98,7 +114,17 @@ def apply_frame_continuity_ladder(
     prompt_data: dict,
     *,
     prior_frames: list[tuple[str, str]],
+    append: bool = False,
 ) -> dict:
+    """Add prior generated frame(s) to ``reference_images`` as continuity locks.
+
+    ``append=False`` (legacy): prior frames are PREPENDED as the primary image
+    inputs. ``append=True``: prior frames are added LAST, after the canonical
+    cast/location/directional references — so those stay authoritative and the
+    prior frame acts as a soft temporal anchor (the recommended placement: it
+    holds background/time-of-day/window continuity from the previous shot
+    without dominating identity/location).
+    """
     updated = dict(prompt_data)
     refs: list[str] = []
     seen: set[str] = set()
@@ -109,22 +135,30 @@ def apply_frame_continuity_ladder(
             refs.append(normalized)
             seen.add(normalized)
 
-    for _frame_id, previous_rel in prior_frames[:FRAME_CONTINUITY_LOOKBACK]:
-        add_ref(previous_rel)
-    for rel in list(updated.get("reference_images") or []):
-        add_ref(str(rel))
+    prior = prior_frames[:FRAME_CONTINUITY_LOOKBACK]
+    if append:
+        for rel in list(updated.get("reference_images") or []):
+            add_ref(str(rel))
+        for _frame_id, previous_rel in prior:
+            add_ref(previous_rel)
+    else:
+        for _frame_id, previous_rel in prior:
+            add_ref(previous_rel)
+        for rel in list(updated.get("reference_images") or []):
+            add_ref(str(rel))
 
     updated["reference_images"] = refs
     updated["continuity_ladder_references"] = [
         {"frame_id": previous_frame_id, "path": previous_rel}
-        for previous_frame_id, previous_rel in prior_frames[:FRAME_CONTINUITY_LOOKBACK]
+        for previous_frame_id, previous_rel in prior
     ]
-    frame_list = ", ".join(previous_frame_id for previous_frame_id, _rel in prior_frames[:FRAME_CONTINUITY_LOOKBACK])
+    frame_list = ", ".join(previous_frame_id for previous_frame_id, _rel in prior)
+    slot = "last" if append else "first"
     ladder_lines = [
         "",
         "CONTINUITY LADDER:",
-        f"Use the first image inputs from prior frames {frame_list} as temporal continuity locks, ordered most recent to older.",
-        "Preserve established architecture, lighting direction, background geography, character identities, wardrobe continuity, positions, scale, and relative blocking unless this current frame explicitly changes them.",
+        f"Use the {slot} image input(s) from prior frame(s) {frame_list} as temporal continuity locks, ordered most recent to older.",
+        "Preserve established architecture, lighting direction, background geography, time of day, window/exterior views, character identities, wardrobe continuity, positions, scale, and relative blocking unless this current frame explicitly changes them.",
         "The current frame's cast_visible state, active state ids, location/sub-location, prop state ids, shot description, and state-level reference images remain authoritative.",
         "Change only the action, expression, camera move, or framing required by the current frame packet.",
     ]
