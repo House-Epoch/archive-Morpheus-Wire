@@ -356,6 +356,9 @@ def adapt_input_for_model(model: str, base_input: dict) -> dict:
     - p-image: prompt/aspect_ratio/seed/disable_safety_checker (no output_format)
     - grok-imagine-video: prompt/image/duration/resolution/aspect_ratio/mode
     - grok-imagine-r2v: prompt/reference_images/duration/resolution/aspect_ratio
+    - gpt-image-2: prompt/input_images/aspect_ratio(1:1|3:2|2:3)/quality/
+      output_format/moderation/background/number_of_images/openai_api_key;
+      renames image_input->input_images, drops resolution/safety_filter_level/seed
     """
     inp = dict(base_input)
 
@@ -370,6 +373,29 @@ def adapt_input_for_model(model: str, base_input: dict) -> dict:
 
     elif model == "google/nano-banana":
         allowed = {"prompt", "image_input", "aspect_ratio", "output_format"}
+        inp = {k: v for k, v in inp.items() if k in allowed}
+
+    elif model == "openai/gpt-image-2":
+        # gpt-image-2's schema differs from nano-banana: conditioning images
+        # arrive as `input_images` (not `image_input`), there is no
+        # resolution/safety_filter_level/seed, and quality is a tier
+        # (low/medium/high/auto). Rename the conditioning key, then whitelist
+        # the accepted params so nano-banana-only fields are dropped.
+        # `openai_api_key` is optional — when absent Replicate bills the call
+        # via REPLICATE_API_TOKEN, matching how every other model here is paid.
+        if "image_input" in inp and "input_images" not in inp:
+            inp["input_images"] = inp.pop("image_input")
+        allowed = {
+            "prompt",
+            "input_images",
+            "aspect_ratio",
+            "quality",
+            "number_of_images",
+            "output_format",
+            "background",
+            "moderation",
+            "openai_api_key",
+        }
         inp = {k: v for k, v in inp.items() if k in allowed}
 
     elif model == "prunaai/p-image":
