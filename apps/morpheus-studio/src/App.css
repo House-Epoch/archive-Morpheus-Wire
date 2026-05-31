@@ -8119,7 +8119,9 @@
 }
 
 .entity-grid-cast {
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  /* Five cast cards per row (smaller cards). minmax(0, 1fr) lets them shrink
+     below their content width so exactly five fit without overflow. */
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .cast-state-panel {
@@ -8353,6 +8355,28 @@
 
 .entity-card-cast {
   min-width: 0;
+  /* Every cast card is a uniform 9:16 box whether empty or occupied.
+     Previously only .has-image cards got the aspect-ratio, so an empty card
+     was sized by its content (image area + the info block beneath it) and
+     rendered taller than its populated siblings. Pinning the ratio here makes
+     empty and occupied cards identical in size. */
+  aspect-ratio: 9 / 16;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Empty cast card: the image area fills the 9:16 box and the name/info row
+   sits inside it at the bottom, so the empty card never grows past the
+   occupied card's height. */
+.entity-card-cast:not(.has-image) .entity-card-image.cast {
+  aspect-ratio: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.entity-card-cast:not(.has-image) .entity-card-info {
+  flex: 0 0 auto;
 }
 
 .entity-card:hover {
