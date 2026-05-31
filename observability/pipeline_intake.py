@@ -328,6 +328,14 @@ class PipelineObservability:
     media_refs: list[str]
     # {"frames": {frame_id: rel_path}, "cast"/"locations"/"props": {id: rel_path}}
     images: dict[str, dict[str, str]] = field(default_factory=dict)
+    # Directional-engine per-frame blocking renders: {frame_id: {"topdown": rel,
+    # "cam": rel, "renderer": {...}}} from frames/blocking/. The engine's
+    # deterministic spatial ops, visualized.
+    directional_blocking: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Stage-2 node-REP agent-to-agent coordination: the wave doc (sensitivities
+    # one agent raised for another to honor) + the tier-call summary.
+    rep_wave: dict[str, Any] = field(default_factory=dict)
+    rep_summary: dict[str, Any] = field(default_factory=dict)
 
     # Drift signal: scenes whose frames disagree on time-of-day.
     @property
@@ -452,6 +460,33 @@ def _discover_images(project_dir: Path) -> dict[str, dict[str, str]]:
     }
 
 
+def _discover_directional_blocking(project_dir: Path) -> dict[str, dict[str, Any]]:
+    """Per-frame directional-engine blocking renders from frames/blocking/.
+
+    The engine writes a top-down schematic and a camera-POV render per frame
+    (``<fid>_topdown.png`` / ``<fid>_cam.png``) plus a ``<fid>.renderers.json``
+    saying whether each view is a real 3D ``capture`` or the ``svg`` raster
+    fallback. Returns ``{frame_id: {"topdown": rel|None, "cam": rel|None,
+    "renderer": {...}}}`` so the report can show the engine's spatial ops.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    base = project_dir / "frames" / "blocking"
+    if not base.exists():
+        return out
+    for path in sorted(base.glob("*_topdown.png")):
+        fid = path.name[: -len("_topdown.png")]
+        out.setdefault(fid, {})["topdown"] = path.relative_to(project_dir).as_posix()
+    for path in sorted(base.glob("*_cam.png")):
+        fid = path.name[: -len("_cam.png")]
+        out.setdefault(fid, {})["cam"] = path.relative_to(project_dir).as_posix()
+    for path in sorted(base.glob("*.renderers.json")):
+        fid = path.name[: -len(".renderers.json")]
+        renderer = load_json(path)
+        if isinstance(renderer, dict):
+            out.setdefault(fid, {})["renderer"] = renderer
+    return out
+
+
 def _phase_views(
     project_dir: Path,
     events: list[dict[str, Any]],
@@ -511,6 +546,10 @@ def collect_observability(
     graph = load_json(project_dir / "graph" / "narrative_graph.json") or {}
     images = _discover_images(project_dir)
     frames = _frame_views(graph, project_dir, images) if graph else []
+    directional_blocking = _discover_directional_blocking(project_dir)
+    # Stage-2 node-REP agent-to-agent coordination wave + tier-call summary.
+    rep_wave = load_json(project_dir / "creative_output" / "phase2_node_rep_wave.json") or {}
+    rep_summary = load_json(project_dir / "creative_output" / "phase2_node_rep_summary.json") or {}
 
     events = load_json_rows(events_json) or collect_local_events(project_dir)
     api_logs = load_json_rows(api_logs_json)
@@ -558,6 +597,9 @@ def collect_observability(
         log_tails=log_tails,
         media_refs=media_refs,
         images=images,
+        directional_blocking=directional_blocking,
+        rep_wave=rep_wave if isinstance(rep_wave, dict) else {},
+        rep_summary=rep_summary if isinstance(rep_summary, dict) else {},
     )
 
 
