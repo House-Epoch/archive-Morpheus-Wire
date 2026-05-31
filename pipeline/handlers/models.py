@@ -214,6 +214,14 @@ class LocationGridInput(HandlerInput):
     # sub gets its own directional grid. Absent → root-location path unchanged.
     root_floorplan: Optional[dict[str, Any]] = None
     sub_anchor: Optional[dict[str, Any]] = None
+    # Optional per-cardinal DIRECTIONAL ANCHORS — ``{north|east|south|west: text}``
+    # describing what the camera sees facing each way (typically derived from the
+    # location's authored ``northfacing``/``eastfacing``/… view fields via
+    # ``location_grid.directional_anchors_from_views``). These are the richest
+    # continuity input: they pin the "what lies toward each direction" content the
+    # grid prompt's continuity protections reference. Absent → anchors fall back to
+    # floorplan-derived panels, then the preset template.
+    directional_anchors: Optional[dict[str, str]] = None
 
 
 class LocationGridOutput(HandlerOutput):

@@ -112,13 +112,23 @@ def test_build_grid_prompt_uses_floorplan_panels_and_conditioning_note() -> None
     assert "N/E/W/S corner label" in prompt
 
 
-def test_build_grid_prompt_legacy_path_unchanged_without_floorplan() -> None:
-    # No floorplan + no rough grid → exactly the legacy preset behaviour.
-    legacy = build_grid_prompt(base_prompt="a windmill", template_type="exterior")
-    # Uses generic preset panel text...
-    assert "front-facing wide establishing shot" in legacy
-    # ...and adds no conditioning-reference note.
-    assert "reference image is attached" not in legacy
+def test_build_grid_prompt_preset_path_uses_rotate_in_place_and_protections() -> None:
+    # No floorplan + no rough grid → the preset path, now framed rotate-in-place
+    # with the continuity protections (this is the continuity fix).
+    preset = build_grid_prompt(base_prompt="a windmill", template_type="exterior")
+    # Generic preset panel text is rotate-in-place ("looking <dir> across the
+    # location"), not the old orbit "front/right/left/back wide shot".
+    assert "looking north across the location" in preset
+    assert "front-facing wide establishing shot" not in preset
+    # Rotate-in-place framing + the three continuity protections are present.
+    assert "rotating to face each compass direction" in preset
+    assert "Whatever lies to the LEFT in the NORTH view is the WEST view" in preset
+    assert "CONTINUITY PROTECTIONS" in preset
+    assert "share the north-east corner" in preset or "north-east corner" in preset
+    assert "One light, one moment" in preset
+    # ...and adds no conditioning-reference note when no rough grid is supplied.
+    assert "reference image is attached" not in preset
+    assert "SKELETON" not in preset
     # Unknown template with no floorplan still raises (legacy contract).
     with pytest.raises(ValueError):
         build_grid_prompt(base_prompt="x", template_type="does_not_exist")

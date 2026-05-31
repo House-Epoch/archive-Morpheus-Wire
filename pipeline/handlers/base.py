@@ -345,6 +345,32 @@ def classify_replicate_error(error_msg: str, logs: str = "") -> dict[str, Any]:
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 
+# gpt-image-2 only offers three aspect ratios. Map any nano-banana aspect to the
+# closest one: wide/landscape -> 3:2, tall/portrait -> 2:3, square/unknown -> 1:1.
+_GPT_IMAGE_LANDSCAPE = {"16:9", "21:9", "3:2", "4:3", "5:4", "match_input_image"}
+_GPT_IMAGE_PORTRAIT = {"9:16", "2:3", "3:4", "4:5"}
+
+
+def _gpt_image_aspect_ratio(aspect: str) -> str:
+    """Snap an arbitrary aspect ratio onto gpt-image-2's {1:1, 3:2, 2:3}."""
+    a = (aspect or "").strip()
+    if a in _GPT_IMAGE_LANDSCAPE:
+        return "3:2"
+    if a in _GPT_IMAGE_PORTRAIT:
+        return "2:3"
+    return "1:1"
+
+
+def _gpt_image_quality(resolution: str) -> str:
+    """Map a nano-banana resolution string onto gpt-image-2's quality enum."""
+    r = (resolution or "").strip().lower()
+    if r in {"4k", "2k"}:
+        return "high"
+    if r in {"1k", "720p"}:
+        return "medium"
+    return "high"
+
+
 def adapt_input_for_model(model: str, base_input: dict) -> dict:
     """
     Strip or inject parameters to match each model's accepted schema.
@@ -371,6 +397,35 @@ def adapt_input_for_model(model: str, base_input: dict) -> dict:
     elif model == "google/nano-banana":
         allowed = {"prompt", "image_input", "aspect_ratio", "output_format"}
         inp = {k: v for k, v in inp.items() if k in allowed}
+
+    elif model == "openai/gpt-image-2":
+        # gpt-image-2 has a different contract from the nano-banana family:
+        #   * conditioning images go in `input_images` (not `image_input`)
+        #   * it has NO seed and NO `resolution`; image fidelity is `quality`
+        #   * aspect_ratio is limited to {1:1, 3:2, 2:3} — there is no 16:9/21:9
+        # We translate the nano-shaped pred_input the handlers build so the same
+        # call site can target gpt-image-2 via MORPHEUSWIRE_LOCATION_GRID_MODEL.
+        gpt = dict(inp)
+        if "image_input" in gpt and "input_images" not in gpt:
+            gpt["input_images"] = gpt["image_input"]
+        # Closest supported aspect: landscape -> 3:2, portrait -> 2:3, else 1:1.
+        gpt["aspect_ratio"] = _gpt_image_aspect_ratio(str(gpt.get("aspect_ratio", "") or ""))
+        gpt.setdefault("quality", _gpt_image_quality(str(inp.get("resolution", "") or "")))
+        fmt = str(gpt.get("output_format", "") or "").lower()
+        gpt["output_format"] = "jpeg" if fmt == "jpg" else (fmt if fmt in {"png", "jpeg", "webp"} else "png")
+        allowed = {
+            "prompt",
+            "input_images",
+            "aspect_ratio",
+            "quality",
+            "background",
+            "output_format",
+            "output_compression",
+            "moderation",
+            "number_of_images",
+            "user_id",
+        }
+        inp = {k: v for k, v in gpt.items() if k in allowed}
 
     elif model == "prunaai/p-image":
         # p-image only accepts: prompt, aspect_ratio, seed, width, height,

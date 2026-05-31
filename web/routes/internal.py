@@ -148,6 +148,11 @@ class GenerateLocationGridRequest(BaseModel):
     # ``sub_anchor``. Absent → root-location path unchanged.
     root_floorplan: Optional[dict] = None
     sub_anchor: Optional[dict] = None
+    # Optional per-cardinal DIRECTIONAL ANCHORS — ``{north|east|south|west: text}``
+    # describing what the camera sees facing each way (e.g. derived from the
+    # location's authored northfacing/eastfacing/… view fields). Drives the grid
+    # prompt's continuity protections. Absent → floorplan/preset anchors are used.
+    directional_anchors: Optional[dict] = None
 
 
 class BatchGenerateImageRequest(BaseModel):

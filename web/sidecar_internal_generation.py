@@ -1057,6 +1057,7 @@ async def generate_location_grid(req: Any, *, deps: InternalGenerationHandlerDep
                 floorplan=getattr(req, "floorplan", None),
                 root_floorplan=getattr(req, "root_floorplan", None),
                 sub_anchor=getattr(req, "sub_anchor", None),
+                directional_anchors=getattr(req, "directional_anchors", None),
             ))
     finally:
         await handler.close()
@@ -1141,6 +1142,7 @@ async def batch_generate_location_grid(
                 floorplan=getattr(item, "floorplan", None),
                 root_floorplan=getattr(item, "root_floorplan", None),
                 sub_anchor=getattr(item, "sub_anchor", None),
+                directional_anchors=getattr(item, "directional_anchors", None),
             ))
         batch = await handler.generate_batch(inputs, req.max_concurrent)
     finally:

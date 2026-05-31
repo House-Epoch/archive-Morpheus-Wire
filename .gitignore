@@ -85,3 +85,8 @@ media/__pycache__/
 # Local CLI orchestrator sandbox run artifacts
 .run_projects/
 .obs_run_*/
+
+# Location-grid experiment lab outputs (real generated PNGs — large + ephemeral).
+# The harness scripts under scripts/experiments/ are committed; their generated
+# grids/slices/manifests are not.
+scripts/experiments/out/

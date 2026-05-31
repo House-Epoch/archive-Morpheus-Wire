@@ -22,6 +22,7 @@ Output: Single composite grid image.
 from __future__ import annotations
 
 import logging
+import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -182,25 +183,25 @@ PRESET_TEMPLATES: dict[str, list[PanelDesc]] = {
         PanelDesc(
             direction="NORTH",
             position="Top-left",
-            view_desc="front-facing wide establishing shot",
+            view_desc="wide establishing view looking north across the location",
             label_corner="bottom-right inner corner",
         ),
         PanelDesc(
             direction="EAST",
             position="Top-right",
-            view_desc="right-side wide shot",
+            view_desc="wide view looking east across the location",
             label_corner="bottom-left inner corner",
         ),
         PanelDesc(
             direction="WEST",
             position="Bottom-left",
-            view_desc="left-side wide shot",
+            view_desc="wide view looking west across the location",
             label_corner="top-right inner corner",
         ),
         PanelDesc(
             direction="SOUTH",
             position="Bottom-right",
-            view_desc="rear/back wide shot",
+            view_desc="wide view looking south across the location",
             label_corner="top-left inner corner",
         ),
     ],
@@ -232,12 +233,39 @@ PRESET_TEMPLATES: dict[str, list[PanelDesc]] = {
     ],
 }
 
+# ── Continuity language ────────────────────────────────────────────
+# These two blocks are the validated "continuity protections": the rotate-in-place
+# framing fixes the mental model (one camera spinning in one spot, NOT four
+# separate establishing shots), and the protections enforce the spatial logic that
+# makes the four cells read as ONE place. Experiment notes:
+# scripts/experiments/location_grid_lab.py — swapping the old vague rule for these
+# turned four disconnected postcards into a coherent rotation on both
+# nano-banana-pro and openai/gpt-image-2.
+_ROTATE_IN_PLACE_FRAMING = (
+    "These four panels are ONE camera standing in a single fixed spot and rotating "
+    "to face each compass direction — they are NOT four different places or four "
+    "establishing shots. It is the SAME location every time: identical structures, "
+    "terrain, materials, scale, colour palette and lighting. Nothing is added, "
+    "removed, resized or relocated between panels; the only thing that changes is "
+    "which way the camera faces. Whatever lies to the LEFT in the NORTH view is the "
+    "WEST view, and whatever lies to the RIGHT in the NORTH view is the EAST view."
+)
+
 _DIRECTIONAL_CONTINUITY_RULE = (
-    "Generate each direction as a continuous view of the same location. "
-    "Apply spatial logic and consistency from the neighboring directions: "
-    "left and right relationships must line up across NORTH, EAST, WEST, and SOUTH, "
-    "so each panel reads as the same place from a different camera-facing angle. "
-    "Keep environment, structure, materials, scale, lighting, and major landmarks consistent."
+    "CONTINUITY PROTECTIONS — these must hold across all four panels. "
+    "(1) Shared corners: whatever sits at the RIGHT edge of NORTH must reappear at "
+    "the LEFT edge of EAST (they share the north-east corner); whatever sits at the "
+    "LEFT edge of NORTH must reappear at the RIGHT edge of WEST (shared north-west "
+    "corner); EAST's right edge meets SOUTH's left edge, SOUTH's right edge meets "
+    "WEST's left edge, and turning right four times returns to NORTH. "
+    "(2) One light, one moment: a single fixed sun / key light — its glow, shadow "
+    "direction and sky gradient rotate consistently and are never re-placed per "
+    "panel. "
+    "(3) One footprint: a landmark on the right of one facing appears on the left "
+    "of the next clockwise facing; the ground plane and horizon height stay "
+    "continuous so the four panels describe ONE coherent space. "
+    "Keep environment, structure, materials, scale, lighting, and major landmarks "
+    "consistent."
 )
 
 # Fixed panel layout shared by the preset templates and the floorplan-derived
@@ -502,12 +530,63 @@ def _render_cardinal_panels(
 # ── Prompt Builder ────────────────────────────────────────────────
 
 
+def _normalize_anchor_keys(anchors: dict | None) -> dict[str, str]:
+    """Lower-case + strip a caller's directional-anchor dict to {north: text}."""
+    if not isinstance(anchors, dict):
+        return {}
+    out: dict[str, str] = {}
+    for k, v in anchors.items():
+        key = str(k or "").strip().lower()
+        text = str(v or "").strip()
+        if key in {"north", "east", "south", "west"} and text:
+            out[key] = text
+    return out
+
+
+# Map a cardinal to the authored ``LocationNode``/``SubLocationNode`` view field
+# that describes what the camera sees facing that way. Mirrors
+# ``pipeline.graph.directional.CAM_DIRECTION_TO_VIEW_ATTR`` but for the four
+# horizontal cardinals only (the grid has no above/low cell).
+_CARDINAL_VIEW_ATTR: dict[str, str] = {
+    "north": "northfacing",
+    "east": "eastfacing",
+    "south": "southfacing",
+    "west": "westfacing",
+}
+
+
+def directional_anchors_from_views(location_like: object | None) -> dict[str, str]:
+    """Build ``{north|east|south|west: text}`` anchors from authored view fields.
+
+    Reads ``northfacing`` / ``eastfacing`` / ``southfacing`` / ``westfacing`` off a
+    ``LocationNode`` / ``SubLocationNode`` (or a plain dict carrying those keys) so
+    the grid prompt's directional anchors can be driven by the SAME authored
+    directional descriptions the frame pipeline already resolves
+    (:func:`pipeline.graph.directional.resolve_directional_view`). Only non-empty
+    fields are returned, so a partially-authored location still contributes what it
+    has and the rest falls back to floorplan/preset anchors. Never raises.
+    """
+    if location_like is None:
+        return {}
+    out: dict[str, str] = {}
+    for cardinal, attr in _CARDINAL_VIEW_ATTR.items():
+        if isinstance(location_like, dict):
+            value = location_like.get(attr)
+        else:
+            value = getattr(location_like, attr, "")
+        text = str(value or "").strip()
+        if text:
+            out[cardinal] = text
+    return out
+
+
 def build_grid_prompt(
     base_prompt: str,
     template_type: str = "exterior",
     media_style: str = "",
     floorplan: dict | None = None,
     rough_grid_path: Path | str | None = None,
+    directional_anchors: dict | None = None,
 ) -> str:
     """
     Assemble the full 2x2 grid prompt from a base location description
@@ -521,12 +600,26 @@ def build_grid_prompt(
         │  WEST    │  SOUTH   │
         └──────────┴──────────┘
 
-    When ``floorplan`` (JSON ``Floorplan.model_dump()``) is supplied and yields
-    usable per-cardinal panels, those derived panels are used instead of the
-    generic preset template, so each panel renders the intended cardinal wall
-    (desc + openings + landmarks). When ``rough_grid_path`` is given a line is
-    added telling the model the attached reference image is a rough top-down/
-    directional layout to match. Both are additive: absent → legacy behaviour.
+    The prompt frames the four cells as ONE camera rotating in a single fixed spot
+    (rotate-in-place), so left-of-NORTH reads as WEST and right-of-NORTH reads as
+    EAST, and then applies the explicit continuity protections
+    (:data:`_ROTATE_IN_PLACE_FRAMING` + :data:`_DIRECTIONAL_CONTINUITY_RULE`) that
+    make the four cells describe one coherent place instead of four disconnected
+    establishing shots.
+
+    Per-cardinal DIRECTIONAL ANCHORS — "what lies toward each direction" — are the
+    spatial backbone. They are sourced, in priority order, from:
+
+      1. ``directional_anchors`` — an explicit ``{north|east|south|west: text}``
+         map (e.g. derived from a location's authored ``northfacing`` / ``eastfacing``
+         / … view fields). This is the richest "building power" input.
+      2. ``floorplan`` — when supplied and it yields usable per-cardinal panels
+         (wall ``desc`` + openings + landmark objects), those drive each anchor.
+      3. the preset ``template_type`` panels (generic fallback).
+
+    When ``rough_grid_path`` is given a strict cell-preserving conditioning block is
+    appended (the attached image is the exact 2x2 SKELETON to re-render inside).
+    All three anchor sources and the rough grid are additive.
 
     Raises:
         ValueError: If *template_type* is not a registered preset AND no
@@ -542,18 +635,27 @@ def build_grid_prompt(
             f"Available: {available}"
         )
 
+    anchors = _normalize_anchor_keys(directional_anchors)
+
     panel_lines: list[str] = []
     for p in panels:
+        # Explicit caller anchor wins; otherwise the panel's own view_desc (from the
+        # floorplan wall or the preset) is the directional anchor. This is the
+        # "what lies toward each direction" content the continuity rules reference.
+        anchor = anchors.get(p.direction.lower()) or p.view_desc
         panel_lines.append(
-            f"{p.position} panel: {p.direction} view — {p.view_desc}. "
+            f"{p.position} panel — looking {p.direction}: {anchor}. "
             f"Label '{p.direction}' at {p.label_corner}."
         )
 
     parts = [
-        f"Generate a 2x2 grid image showing four directional views of {base_prompt}.",
-        _DIRECTIONAL_CONTINUITY_RULE,
+        f"A 2x2 directional reference grid of {base_prompt}.",
+        _ROTATE_IN_PLACE_FRAMING,
         "",
+        "What lies toward each direction (keep these consistent as the camera turns):",
         *panel_lines,
+        "",
+        _DIRECTIONAL_CONTINUITY_RULE,
         "",
         (
             "Directional label layout is fixed and must be followed exactly: "
@@ -596,6 +698,24 @@ def build_grid_prompt(
 
 # ── Handler ───────────────────────────────────────────────────────
 
+# Env var that points the directional grid at a different generator than the
+# route default. Set e.g. MORPHEUSWIRE_LOCATION_GRID_MODEL=openai/gpt-image-2.
+LOCATION_GRID_MODEL_ENV = "MORPHEUSWIRE_LOCATION_GRID_MODEL"
+
+
+def resolve_location_grid_model(default_model: str) -> str:
+    """Return the location-grid model, honouring the env override when set.
+
+    Default is the route primary (google/nano-banana-pro: fast, ultra-wide
+    capable). An operator can point the grid at a higher-fidelity generator — e.g.
+    ``MORPHEUSWIRE_LOCATION_GRID_MODEL=openai/gpt-image-2``, which in our continuity
+    experiments held the four cardinal cells to one coherent place most strongly
+    (at the cost of speed). :func:`pipeline.handlers.base.adapt_input_for_model`
+    translates this handler's nano-banana-shaped pred_input to whatever the chosen
+    model accepts.
+    """
+    return (os.getenv(LOCATION_GRID_MODEL_ENV) or default_model or "").strip() or default_model
+
 
 class LocationGridHandler(BaseHandler):
     """Generate 2x2 directional grid via nano-banana-pro (16:9, 2K)."""
@@ -606,7 +726,7 @@ class LocationGridHandler(BaseHandler):
         t0 = time.monotonic()
         route = MODEL_ROUTES[self.handler_name]
         spec = RESOLUTION_SPECS[self.handler_name]
-        model = route.primary  # google/nano-banana-pro
+        model = resolve_location_grid_model(route.primary)
 
         # ── Output path ───────────────────────────────────────
         out_dir = inp.output_dir / "locations"
@@ -655,6 +775,7 @@ class LocationGridHandler(BaseHandler):
                 media_style=inp.media_style,
                 floorplan=prompt_floorplan,
                 rough_grid_path=rough_grid_path,
+                directional_anchors=inp.directional_anchors,
             )
         except ValueError as exc:
             return LocationGridOutput(
