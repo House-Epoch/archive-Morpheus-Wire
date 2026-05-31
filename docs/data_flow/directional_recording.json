@@ -1,0 +1,130 @@
+{
+  "seed": "floorplan'd tea-house, 2 cast, 3 shots (master + 2 OTS)",
+  "node_engine": true,
+  "camera_facing_sequence": [
+    "north",
+    "west",
+    "east"
+  ],
+  "frames": [
+    {
+      "frame_id": "f_001",
+      "camera_intent": {
+        "mode": "global",
+        "x": 0.0,
+        "z": 0.9,
+        "facing": "north",
+        "on": "",
+        "ots": "",
+        "angle": "",
+        "dist": 0.0
+      },
+      "camera_facing_engine": "north",
+      "location_reference": "loc_teahouse_north.png",
+      "renders": [
+        "cam",
+        "topdown"
+      ],
+      "blocking": [
+        {
+          "cast_id": "cast_nova",
+          "position": "frame_left_third",
+          "depth": "midground",
+          "body_facing": "profile_right",
+          "head_facing": "profile_right",
+          "eye_direction": "at_target"
+        },
+        {
+          "cast_id": "cast_kenji",
+          "position": "frame_right_third",
+          "depth": "midground",
+          "body_facing": "profile_left",
+          "head_facing": "profile_left",
+          "eye_direction": "at_target"
+        }
+      ]
+    },
+    {
+      "frame_id": "f_002",
+      "camera_intent": {
+        "mode": "focus",
+        "x": 0.0,
+        "z": 0.0,
+        "facing": "",
+        "on": "cast_nova",
+        "ots": "cast_kenji",
+        "angle": "",
+        "dist": 0.0
+      },
+      "camera_facing_engine": "west",
+      "location_reference": "loc_teahouse_west.png",
+      "renders": [
+        "cam",
+        "topdown"
+      ],
+      "blocking": [
+        {
+          "cast_id": "cast_nova",
+          "position": "frame_center",
+          "depth": "midground",
+          "body_facing": "forward",
+          "head_facing": "forward",
+          "eye_direction": "at_target"
+        },
+        {
+          "cast_id": "cast_kenji",
+          "position": "frame_center",
+          "depth": "foreground",
+          "body_facing": "backward",
+          "head_facing": "backward",
+          "eye_direction": "at_target"
+        }
+      ]
+    },
+    {
+      "frame_id": "f_003",
+      "camera_intent": {
+        "mode": "focus",
+        "x": 0.0,
+        "z": 0.0,
+        "facing": "",
+        "on": "cast_kenji",
+        "ots": "cast_nova",
+        "angle": "",
+        "dist": 0.0
+      },
+      "camera_facing_engine": "east",
+      "location_reference": "loc_teahouse_east.png",
+      "renders": [
+        "cam",
+        "topdown"
+      ],
+      "blocking": [
+        {
+          "cast_id": "cast_nova",
+          "position": "frame_center",
+          "depth": "foreground",
+          "body_facing": "backward",
+          "head_facing": "backward",
+          "eye_direction": "at_target"
+        },
+        {
+          "cast_id": "cast_kenji",
+          "position": "frame_center",
+          "depth": "midground",
+          "body_facing": "forward",
+          "head_facing": "forward",
+          "eye_direction": "at_target"
+        }
+      ]
+    }
+  ],
+  "contact_record_count": 21,
+  "contact_taxonomy": {
+    "camera_facing::engine": 3,
+    "frame_cast_blocking::engine": 6,
+    "directional_solve::engine": 3,
+    "cardinal_location_ref::engine": 3,
+    "frame_blocking_render::engine": 6
+  }
+}

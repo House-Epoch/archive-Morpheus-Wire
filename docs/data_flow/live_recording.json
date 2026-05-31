@@ -1,0 +1,80 @@
+{
+  "llm_model": "grok-latest",
+  "image_model": "grok-imagine-image-pro",
+  "llm_probe": {
+    "latency_s": 3.15,
+    "response": "live grok online"
+  },
+  "images": [
+    {
+      "asset": "cast/composites/cast_nova_ref.png",
+      "ok": true,
+      "model": "grok-imagine-image-pro",
+      "latency_s": 4.49,
+      "refs_sent": 0,
+      "bytes": 180037,
+      "response_id": null,
+      "error": null
+    },
+    {
+      "asset": "locations/primary/loc_rooftop.png",
+      "ok": true,
+      "model": "grok-imagine-image-pro",
+      "latency_s": 4.84,
+      "refs_sent": 0,
+      "bytes": 324331,
+      "response_id": null,
+      "error": null
+    },
+    {
+      "asset": "props/generated/prop_signal_pager.png",
+      "ok": true,
+      "model": "grok-imagine-image-pro",
+      "latency_s": 3.84,
+      "refs_sent": 0,
+      "bytes": 237922,
+      "response_id": null,
+      "error": null
+    },
+    {
+      "asset": "frames/composed/f_001_gen.png",
+      "ok": true,
+      "model": "grok-imagine-image-pro",
+      "latency_s": 5.97,
+      "refs_sent": 1,
+      "bytes": 295576,
+      "response_id": null,
+      "error": null
+    },
+    {
+      "asset": "frames/composed/f_002_gen.png",
+      "ok": true,
+      "model": "grok-imagine-image-pro",
+      "latency_s": 7.22,
+      "refs_sent": 2,
+      "bytes": 220703,
+      "response_id": null,
+      "error": null
+    }
+  ],
+  "rep_refine": [
+    {
+      "frame_id": "f_001",
+      "latency_s": 7.16,
+      "refined_by": "rep-video",
+      "status": "complete",
+      "rep_duration": 5,
+      "rep_video_prompt_before": "",
+      "rep_video_prompt_after": "Wide eye-level static shot holds on Nova standing tense frame-left on the service rooftop at night, beginning in her neutral scanning pose as she slowly turns her head left to right, gaze sweeping the glowing city district below with subtle weight shifts in her stance, hard side-right cool-blue practicals carving her silhouette against vent housings and distant haze, faint wind stirring her ponytail, ambient traffic wash and pulsing tower beacons filling the exposed lonely frame as the silence stretches before any signal arrives."
+    },
+    {
+      "frame_id": "f_002",
+      "latency_s": 4.96,
+      "refined_by": "rep-video",
+      "status": "complete",
+      "rep_duration": 6,
+      "rep_video_prompt_before": "",
+      "rep_video_prompt_after": "Nova's hands grip the pager firmly as its red alert light pulses rhythmically; her tense expression deepens with realization while she whispers \"They're early\" in a hushed, slow tone. Gentle slow-push camera motion tightens focus on the vibrating device and her hands amid the night city glow, with faint traffic wash in the air."
+    }
+  ]
+}

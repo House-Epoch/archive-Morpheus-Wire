@@ -71,6 +71,9 @@ docs/Architecture/*
 # scripts/pipeline_data_flow_probe.py.
 !docs/data_flow/
 !docs/data_flow/**
+# ...but never the probe's throwaway run dirs (recreated each run).
+docs/data_flow/.probe_run/
+docs/data_flow/.directional_run/
 
 # IDE
 .idea/

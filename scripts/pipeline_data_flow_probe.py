@@ -41,6 +41,8 @@ import logging
 import os
 import shutil
 import sys
+import tempfile
+import time
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -312,6 +314,263 @@ def record_landing(work_dir: Path) -> list[dict[str, Any]]:
     return artifacts
 
 
+# ─── Directional engine recording (opt-in, mechanical) ──────────────────────
+# The directional engine is a deterministic geometry solver: location.floorplan
+# + frame.scene_intent -> camera_facing + per-entity screen blocking, a top-down
+# / camera blocking render, and a continuity-contact ledger. The smoke seed
+# carries neither floorplan nor scene_intent, so the engine no-ops there. This
+# builds a minimal floorplan'd 2-cast scene (a master + two over-the-shoulder
+# shots) so the engine actually solves and we can record what it lands. Needs
+# Node.js for the solve; cairosvg renders the PNG fallback.
+
+_DIR_LOC = "loc_teahouse"
+_DIR_VARIANT_COLORS = {"north": (200, 30, 30), "east": (30, 200, 30),
+                       "west": (30, 30, 200), "south": (200, 200, 30)}
+
+
+def directional_available() -> bool:
+    try:
+        from pipeline.directional import DirectionalProvider
+        DirectionalProvider().ping()
+        return True
+    except Exception:  # noqa: bare-except-ok - any failure means "engine unavailable"
+        return False
+
+
+def _build_directional_graph() -> Any:
+    from pipeline.graph.schema import (
+        BeatNode, CastNode, FrameNode, LocationNode, NarrativeGraph, ProjectNode, Provenance,
+    )
+    from pipeline.graph.schema_support import (
+        CameraIntent, EntityPlacement, Floorplan, FloorplanObject, FloorplanWall,
+        FrameCastVisible, FrameSceneIntent,
+    )
+    prov = Provenance(source_prose_chunk="directional probe", generated_by="pipeline_data_flow_probe")
+    floorplan = Floorplan(
+        grid_width=8.0, grid_depth=8.0,
+        walls=[FloorplanWall(side=s, desc=f"{s} wall") for s in ("north", "south", "east", "west")],
+        objects=[FloorplanObject(object_id="prop_table", desc="a low tea table", x=0.0, z=0.0, landmark=True)],
+    )
+
+    def placements() -> list:
+        return [
+            EntityPlacement(entity_id="cast_nova", x=-0.4, z=0.0, facing="cast_kenji", looking_at="cast_kenji"),
+            EntityPlacement(entity_id="cast_kenji", x=0.4, z=0.0, facing="cast_nova", looking_at="cast_nova"),
+        ]
+
+    def frame(fid: str, seq: int, cam: Any) -> Any:
+        return FrameNode(
+            frame_id=fid, scene_id="beat_1", parent_beat_id="beat_1", sequence_index=seq,
+            location_id=_DIR_LOC, shot_description=f"{fid} tea-house shot",
+            cast_ids=["cast_nova", "cast_kenji"],
+            # Authored blocking left EMPTY so any populated value is engine-sourced.
+            cast_visible=[
+                FrameCastVisible(cast_id="cast_nova", state="base", active_state_tag="base"),
+                FrameCastVisible(cast_id="cast_kenji", state="base", active_state_tag="base"),
+            ],
+            camera_facing="",  # left empty -> only the engine can populate it
+            scene_intent=FrameSceneIntent(placements=placements(), camera=cam), provenance=prov,
+        )
+
+    return NarrativeGraph(
+        project=ProjectNode(project_id="directional_probe", title="Directional Probe"),
+        beats={"beat_1": BeatNode(beat_id="beat_1", provenance=prov)},
+        cast={
+            "cast_nova": CastNode(cast_id="cast_nova", name="Nova", provenance=prov),
+            "cast_kenji": CastNode(cast_id="cast_kenji", name="Kenji", provenance=prov),
+        },
+        locations={_DIR_LOC: LocationNode(location_id=_DIR_LOC, name="Tea House",
+                                          floorplan=floorplan, provenance=prov)},
+        frames={
+            "f_001": frame("f_001", 0, CameraIntent(mode="global", x=0.0, z=0.9, facing="north")),
+            "f_002": frame("f_002", 1, CameraIntent(mode="focus", on="cast_nova", ots="cast_kenji")),
+            "f_003": frame("f_003", 2, CameraIntent(mode="focus", on="cast_kenji", ots="cast_nova")),
+        },
+        frame_order=["f_001", "f_002", "f_003"],
+    )
+
+
+def run_directional(out_dir: Path) -> dict[str, Any]:
+    """Drive the directional engine on a floorplan'd scene; record what lands."""
+    from PIL import Image
+    from pipeline.graph.prompt_assembler import frame_prompt_node_to_handler_prompt
+    from pipeline.graph.directional_bridge import render_frame_blocking
+    from observability.continuity_report import read_records
+
+    sample_dir = out_dir / "directional_sample"
+    if sample_dir.exists():
+        shutil.rmtree(sample_dir)
+    sample_dir.mkdir(parents=True, exist_ok=True)
+
+    work = out_dir / ".directional_run"
+    if work.exists():
+        shutil.rmtree(work)
+    (work / "locations" / "variants").mkdir(parents=True, exist_ok=True)
+    for facing, color in _DIR_VARIANT_COLORS.items():
+        Image.new("RGB", (32, 32), color).save(work / "locations" / "variants" / f"{_DIR_LOC}_{facing}.png")
+
+    contact_dir = work / "continuity"
+    # Point contact logging at the temp dir, but restore the prior value in the
+    # finally so later phases (e.g. --live) don't keep writing into — and thus
+    # recreate — this throwaway dir after we clean it up.
+    prior_report_dir = os.environ.get("MORPHEUSWIRE_CONTINUITY_REPORT_DIR")
+    os.environ["MORPHEUSWIRE_CONTINUITY_REPORT_DIR"] = str(contact_dir)
+
+    try:
+        graph = _build_directional_graph()
+        frames: list[dict[str, Any]] = []
+        for fid in graph.frame_order:
+            # The real Phase-5 per-frame prep path: solves geometry, projects
+            # blocking, resolves the cardinal location pointer, emits contacts.
+            prep = frame_prompt_node_to_handler_prompt(graph, fid, project_dir=work)
+            renders = render_frame_blocking(graph, fid, work)
+            frame = graph.frames[fid]
+            loc_refs = [str(r) for r in prep.get("reference_images", [])
+                        if "locations/variants/" in str(r).replace("\\", "/")]
+            for kind, rel in renders.items():
+                src = Path(rel) if Path(rel).is_absolute() else work / rel
+                if src.exists():
+                    shutil.copy(src, sample_dir / f"{fid}_{kind}.png")
+            cam = frame.scene_intent.camera if frame.scene_intent else None
+            frames.append({
+                "frame_id": fid,
+                "camera_intent": cam.model_dump() if cam else {},
+                "camera_facing_engine": frame.camera_facing,
+                "location_reference": Path(loc_refs[0]).name if loc_refs else None,
+                "renders": sorted(renders.keys()),
+                "blocking": [
+                    {"cast_id": cv.cast_id, "position": cv.position, "depth": cv.depth,
+                     "body_facing": cv.body_facing, "head_facing": cv.head_facing,
+                     "eye_direction": cv.eye_direction}
+                    for cv in frame.cast_visible
+                ],
+            })
+
+        records = read_records(contact_dir)
+        jsonl = contact_dir / "continuity_contacts.jsonl"
+        if jsonl.exists():
+            shutil.copy(jsonl, sample_dir / "continuity_contacts.jsonl")
+
+        taxonomy: Counter = Counter()
+        for rec in records:
+            taxonomy[f"{rec.get('contact_point')}::{rec.get('source')}"] += 1
+
+        return {
+            "seed": "floorplan'd tea-house, 2 cast, 3 shots (master + 2 OTS)",
+            "node_engine": True,
+            "camera_facing_sequence": [f["camera_facing_engine"] for f in frames],
+            "frames": frames,
+            "contact_record_count": len(records),
+            "contact_taxonomy": dict(taxonomy),
+        }
+    finally:
+        if prior_report_dir is None:
+            os.environ.pop("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", None)
+        else:
+            os.environ["MORPHEUSWIRE_CONTINUITY_REPORT_DIR"] = prior_report_dir
+        shutil.rmtree(work, ignore_errors=True)
+
+
+# ─── Live API tail (opt-in; real paid Replicate/xAI calls) ──────────────────
+# Exercises the generation tail the mechanical core stops short of: a real grok
+# chat probe, real xAI image generation for each reference + frame (the frame
+# consumes the references), and the real multimodal grok-vision REP refine that
+# *looks at* the generated frame and authors the motion prompt. Records metadata
+# only (model, latency, bytes, response, before/after refine text); the binary
+# media is written to a temp dir and intentionally NOT persisted to the report.
+
+def run_live_tail() -> dict[str, Any]:
+    import asyncio
+
+    work = Path(tempfile.mkdtemp(prefix="dataflow_live_"))
+    store = GraphStore(work)
+    store.save(build_live_smoke_graph(work))
+    graph = store.load()
+    materialize_all(graph, work)
+    assemble_all_prompts(graph, work)
+
+    from pipeline.handlers.xai_image import XAIImageHandler
+    from pipeline.handlers.models import XAIImageInput
+    from pipeline.graph.prompt_assembler.refiner import refine_rep_video_prompt
+    from pipeline.llm.xai_client import XAIClient, DEFAULT_MODEL, resolve_model_alias
+
+    record: dict[str, Any] = {
+        "llm_model": resolve_model_alias(DEFAULT_MODEL),
+        "image_model": None,
+        "llm_probe": None,
+        "images": [],
+        "rep_refine": [],
+        "media_dir": str(work),
+    }
+
+    async def _gen(handler: Any, prompt_json: dict[str, Any]) -> dict[str, Any]:
+        out_path = work / prompt_json["out_path"]
+        refs = [work / r for r in prompt_json.get("ref_images", []) if (work / r).exists()]
+        inp = XAIImageInput(prompt=prompt_json["prompt"], output_path=out_path,
+                            aspect_ratio=prompt_json.get("size", "landscape_16_9"),
+                            resolution="1k", reference_images=refs)
+        t0 = time.time()
+        out = await handler.generate(inp)
+        return {"asset": prompt_json["out_path"], "ok": out.success, "model": out.model_used,
+                "latency_s": round(time.time() - t0, 2), "refs_sent": len(refs),
+                "bytes": out_path.stat().st_size if out.success and out_path.exists() else 0,
+                "response_id": out.response_id, "error": out.error}
+
+    async def _run() -> None:
+        client = XAIClient()
+        t0 = time.time()
+        txt = await client.generate_text(prompt="Reply with exactly: live grok online",
+                                         system_prompt="Obey literally.", task_hint="dataflow_probe",
+                                         temperature=0.0, max_tokens=16)
+        record["llm_probe"] = {"latency_s": round(time.time() - t0, 2), "response": txt}
+
+        handler = XAIImageHandler(replicate_token=os.getenv("REPLICATE_API_TOKEN", ""),
+                                  xai_key=os.getenv("XAI_API_KEY", ""))
+        try:
+            for rel in ("cast/prompts/cast_nova_composite.json",
+                        "locations/prompts/loc_rooftop_location.json",
+                        "props/prompts/prop_signal_pager_prop.json"):
+                record["images"].append(await _gen(handler, json.loads((work / rel).read_text())))
+            marked = store.load()
+            marked.cast["cast_nova"].composite_path = "cast/composites/cast_nova_ref.png"
+            marked.locations["loc_rooftop"].primary_image_path = "locations/primary/loc_rooftop.png"
+            marked.props["prop_signal_pager"].image_path = "props/generated/prop_signal_pager.png"
+            store.save(marked)
+            assemble_all_prompts(marked, work)
+            for fid in marked.frame_order:
+                prompt_json = json.loads((work / "frames" / "prompts" / f"{fid}_image.json").read_text())
+                image = await _gen(handler, prompt_json)
+                record["images"].append(image)
+                if image["ok"]:
+                    frame_graph = store.load()
+                    frame_graph.frames[fid].composed_image_path = prompt_json["out_path"]
+                    frame_graph.frames[fid].status = "generated"
+                    store.save(frame_graph)
+                    assemble_all_prompts(frame_graph, work)
+            for fid in store.load().frame_order:
+                vp_path = work / "video" / "prompts" / f"{fid}_video.json"
+                if not vp_path.exists():
+                    continue
+                video_prompt = json.loads(vp_path.read_text())
+                before = video_prompt.get("rep_video_prompt", "")
+                t0 = time.time()
+                refined = await refine_rep_video_prompt(video_prompt, work, api_key="")
+                record["rep_refine"].append({
+                    "frame_id": fid, "latency_s": round(time.time() - t0, 2),
+                    "refined_by": refined.get("refined_by"),
+                    "status": refined.get("rep_video_prompt_status"),
+                    "rep_duration": refined.get("rep_duration"),
+                    "rep_video_prompt_before": before,
+                    "rep_video_prompt_after": refined.get("rep_video_prompt", ""),
+                })
+        finally:
+            await handler.close()
+
+    asyncio.run(_run())
+    record["image_model"] = next((i["model"] for i in record["images"] if i.get("model")), None)
+    return record
+
+
 # ─── Emit ────────────────────────────────────────────────────────────────────
 
 def write_csv(path: Path, artifacts: list[dict[str, Any]]) -> int:
@@ -406,6 +665,63 @@ def write_markdown(path: Path, summary: dict[str, Any]) -> None:
         "`field_inventory.csv`; the structured form (with per-artifact field lists) "
         "is in `landing_manifest.json`. The recorded project tree is under `sample_run/`.")
     add("")
+
+    directional = summary.get("directional")
+    if directional:
+        add("## Directional engine output (deterministic geometry solve)")
+        add("")
+        add(f"Seed: {directional['seed']}. The engine resolves `camera_facing` and "
+            "projects per-entity screen blocking from `location.floorplan` + "
+            "`frame.scene_intent` — no LLM. Evidence + renders under `directional_sample/`.")
+        add("")
+        add(f"**camera_facing swap across shots:** `{directional['camera_facing_sequence']}` "
+            "(master → over-the-shoulder-left → over-the-shoulder-right).")
+        add("")
+        add("| Frame | camera_facing | Cast | position | depth | body_facing |")
+        add("|---|---|---|---|---|---|")
+        for frame in directional["frames"]:
+            for block in frame["blocking"]:
+                add(f"| `{frame['frame_id']}` | {frame['camera_facing_engine']} | "
+                    f"{block['cast_id']} | {block['position']} | {block['depth']} | "
+                    f"{block['body_facing']} |")
+        add("")
+        add(f"**Continuity contacts:** {directional['contact_record_count']} records "
+            "(`directional_sample/continuity_contacts.jsonl`), by `point::source`:")
+        add("")
+        for key, count in sorted(directional["contact_taxonomy"].items()):
+            add(f"- `{key}` × {count}")
+        add("")
+
+    live = summary.get("live")
+    if live:
+        ok_images = sum(1 for i in live["images"] if i.get("ok"))
+        add("## Live API tail (real paid generation calls)")
+        add("")
+        add(f"- **LLM connectivity** (`{live['llm_model']}`): "
+            f"response `{live['llm_probe']['response']!r}` in {live['llm_probe']['latency_s']}s")
+        add(f"- **Image generation** (`{live['image_model']}`): "
+            f"{ok_images}/{len(live['images'])} succeeded")
+        add("")
+        add("| Asset | ok | latency_s | bytes | refs_sent |")
+        add("|---|:--:|--:|--:|--:|")
+        for image in live["images"]:
+            add(f"| `{image['asset']}` | {'✓' if image['ok'] else '✗'} | "
+                f"{image['latency_s']} | {image['bytes']:,} | {image['refs_sent']} |")
+        add("")
+        if live["rep_refine"]:
+            add("**Live multimodal REP refine** — grok-vision reads each generated frame "
+                "and authors the motion prompt (deterministic assembly leaves it empty):")
+            add("")
+            for refine in live["rep_refine"]:
+                before = "∅ (empty)" if not refine["rep_video_prompt_before"] else "(present)"
+                add(f"- `{refine['frame_id']}` — {refine['latency_s']}s, "
+                    f"`{refine['status']}`, duration={refine['rep_duration']}s; "
+                    f"before: {before}; after: {len(refine['rep_video_prompt_after'])} chars")
+            add("")
+            first = live["rep_refine"][0]
+            add(f"> Example ({first['frame_id']}): "
+                f"{first['rep_video_prompt_after']}")
+            add("")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -413,7 +729,22 @@ def _kv(mapping: dict[str, Any]) -> str:
     return ", ".join(f"{key}={value}" for key, value in mapping.items())
 
 
-def build_report(out_dir: Path, work_dir: Path | None = None) -> dict[str, Any]:
+def build_report(
+    out_dir: Path,
+    work_dir: Path | None = None,
+    *,
+    directional: bool = False,
+    live: bool = False,
+) -> dict[str, Any]:
+    # This probe runs throwaway projects; it must not push graph snapshots or
+    # telemetry to the shared Supabase project DB — the ephemeral project_id
+    # isn't a real row, so the snapshot upsert fails an FK check. Neutralise
+    # persistence (from_env returns None without these) so the probe stays a
+    # pure local recorder. xAI/Replicate generation calls are unaffected — they
+    # hit the providers directly, not Supabase.
+    for _supabase_var in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"):
+        os.environ.pop(_supabase_var, None)
+
     out_dir.mkdir(parents=True, exist_ok=True)
     owns_work_dir = work_dir is None
     if owns_work_dir:
@@ -438,6 +769,21 @@ def build_report(out_dir: Path, work_dir: Path | None = None) -> dict[str, Any]:
         "schema_surface": surface,
     }
 
+    if directional:
+        directional_record = run_directional(out_dir)
+        (out_dir / "directional_recording.json").write_text(
+            json.dumps(directional_record, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+        summary["directional"] = directional_record
+
+    if live:
+        live_record = run_live_tail()
+        live_record.pop("media_dir", None)  # the binaries are not persisted
+        (out_dir / "live_recording.json").write_text(
+            json.dumps(live_record, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+        summary["live"] = live_record
+
     (out_dir / "landing_manifest.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8"
     )
@@ -450,7 +796,10 @@ def build_report(out_dir: Path, work_dir: Path | None = None) -> dict[str, Any]:
     sample_dir = out_dir / "sample_run"
     if sample_dir.exists():
         shutil.rmtree(sample_dir)
-    shutil.copytree(work_dir, sample_dir, ignore=shutil.ignore_patterns(".probe_run"))
+    shutil.copytree(
+        work_dir, sample_dir,
+        ignore=shutil.ignore_patterns(".probe_run", ".directional_run", "*.png", "*.mp4", "*.jpg"),
+    )
 
     if owns_work_dir:
         shutil.rmtree(work_dir, ignore_errors=True)
@@ -473,13 +822,31 @@ def main() -> int:
         default=None,
         help="Where to run the pipeline core (default: a temp dir under --out).",
     )
+    parser.add_argument(
+        "--directional", action="store_true",
+        help="Also drive the deterministic directional engine (needs Node.js) and "
+             "record its camera_facing/blocking solve + continuity contacts + renders.",
+    )
+    parser.add_argument(
+        "--live", action="store_true",
+        help="Also run the REAL generation tail (paid xAI image + grok LLM REP refine) "
+             "on the recorded prompts. Requires XAI_API_KEY + REPLICATE_API_TOKEN.",
+    )
     parser.add_argument("--quiet", action="store_true", help="Silence pipeline WARNING logs.")
     args = parser.parse_args()
 
     if args.quiet:
         logging.disable(logging.WARNING)
 
-    summary = build_report(args.out.resolve(), args.work_dir)
+    if args.directional and not directional_available():
+        print("WARNING: --directional requested but the Node directional engine is "
+              "unavailable; skipping the directional recording.", file=sys.stderr)
+        args.directional = False
+
+    summary = build_report(
+        args.out.resolve(), args.work_dir,
+        directional=args.directional, live=args.live,
+    )
     run = summary["run"]
     print(f"Recorded {summary['totals']['files']} artifacts "
           f"({summary['totals']['leaf_field_paths']} leaf field paths, "
@@ -488,6 +855,15 @@ def main() -> int:
     print(f"  materialize: {_kv(run['materialize_counts'])}")
     print(f"  prompts:     {_kv(run['prompt_counts'])}")
     print(f"  schema:      {summary['schema_surface']['totals']}")
+    if "directional" in summary:
+        print(f"  directional: camera_facing={summary['directional']['camera_facing_sequence']}, "
+              f"{summary['directional']['contact_record_count']} contacts")
+    if "live" in summary:
+        live = summary["live"]
+        ok_images = sum(1 for i in live["images"] if i.get("ok"))
+        print(f"  live:        LLM={live['llm_probe']['response']!r}, "
+              f"{ok_images}/{len(live['images'])} images via {live['image_model']}, "
+              f"{len(live['rep_refine'])} REP refine(s)")
     return 0
 
 

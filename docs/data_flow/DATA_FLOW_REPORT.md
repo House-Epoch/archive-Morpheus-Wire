@@ -3,13 +3,17 @@
 **A data-analyst pass over what the Morpheus Wire generation pipeline builds,
 which fields are created, and a map of everything that lands.**
 
-- Author surface: data analysis of the pipeline core
-- Method: a single mechanical recording of a local, API-free pipeline run
+- Method: a mechanical recording of a local pipeline run — a deterministic core,
+  the directional geometry engine (§7), and a real live API tail (§8)
 - Recorder: [`scripts/pipeline_data_flow_probe.py`](../../scripts/pipeline_data_flow_probe.py)
+  (`--directional`, `--live`)
 - Mechanical companion (generated, regenerable): [`MECHANICAL_RECORDING.md`](./MECHANICAL_RECORDING.md)
 - Evidence: [`landing_manifest.json`](./landing_manifest.json) ·
   [`field_inventory.csv`](./field_inventory.csv) ·
-  [`schema_surface.json`](./schema_surface.json) · [`sample_run/`](./sample_run/)
+  [`schema_surface.json`](./schema_surface.json) · [`sample_run/`](./sample_run/) ·
+  [`directional_recording.json`](./directional_recording.json) ·
+  [`directional_sample/`](./directional_sample/) ·
+  [`live_recording.json`](./live_recording.json)
 
 ---
 
@@ -32,10 +36,19 @@ flattened into 6 node-export files and then **fanned out into per-entity and
 per-frame prompt packets** — the video prompt alone explodes a frame into
 **81–93 fields** of derived motion, dialogue-timing, and duration metadata.
 
-The recording also surfaced **two concrete data-quality findings** (§9):
+Two layers beyond the static map make this concrete rather than paper-only. The
+**directional engine** (§7) deterministically solves `camera_facing` — it swaps
+`north → west → east` across a master and two over-the-shoulder shots and
+projects per-entity blocking, emitting 21 continuity contacts that are **100%
+`source=engine`** (zero silent LLM/fallback drift). The **live API tail** (§8)
+runs the real generation chain — grok LLM + xAI image — and exposes a field the
+schema map can't: `rep_video_prompt` is born **empty** at assembly and authored
+by a Phase-6 **grok-vision** pass that *looks at the rendered frame*.
+
+The recording also surfaced **two concrete data-quality findings** (§11):
 authored cast appearance silently collapsing to `"lean"` because it was
 written into deprecated fields, and the per-field provenance instrument
-shipping empty in this run.
+shipping empty in the core (deterministic-assembly) run.
 
 ---
 
@@ -60,23 +73,32 @@ assemble_all_prompts(graph, dir) # → frames/prompts/  video/prompts/
                                  #   cast/prompts/  locations/prompts/  props/prompts/
 ```
 
-**No Replicate, no xAI, no Supabase, no network.** Reference-image, frame, and
-video *generation* are the API-bound tail and are intentionally out of scope —
-this report maps the **data** the pipeline produces, which is fully
-determined before the tail runs. The seed is the maintained
-`build_live_smoke_graph` fixture (a 2-frame rooftop scene: 1 cast, 1 location,
-1 prop, 1 dialogue line), so the recording reflects a real pipeline input
-rather than an ad-hoc graph.
+The default core makes **no network calls** — it maps the **data** the pipeline
+produces, which is fully determined before any media generates. The seed is the
+maintained `build_live_smoke_graph` fixture (a 2-frame rooftop scene: 1 cast,
+1 location, 1 prop, 1 dialogue line), so the recording reflects a real pipeline
+input rather than an ad-hoc graph.
 
-Reproduce:
+The recorder has **three layers**, each adding a slice of "everything that
+lands":
+
+| Layer | Flag | What it adds | Cost |
+|---|---|---|---|
+| **Mechanical core** | (default) | graph → exports → prompt packets; full field inventory + schema surface | none (no network) |
+| **Directional engine** | `--directional` | the deterministic geometry solve (`camera_facing` + blocking), continuity contacts, blocking renders (§7) | Node.js, local only |
+| **Live API tail** | `--live` | real xAI image generation + real grok LLM actions on the recorded prompts (§8) | paid xAI/Replicate |
 
 ```bash
-python3 scripts/pipeline_data_flow_probe.py        # writes docs/data_flow/
+python3 scripts/pipeline_data_flow_probe.py                       # core only
+python3 scripts/pipeline_data_flow_probe.py --directional         # + engine solve
+python3 scripts/pipeline_data_flow_probe.py --directional --live  # + real generation
 ```
 
-> Re-running regenerates the four machine artifacts and `sample_run/`.
-> Some recorded values are intentionally volatile per run (ISO timestamps,
-> the `cast_bible` version stamp); the field *shape* is stable.
+> The directional layer is deterministic and free (Node + cairosvg); the live
+> layer makes paid calls and needs `XAI_API_KEY` + `REPLICATE_API_TOKEN`. Some
+> recorded values are volatile per run (timestamps, byte sizes, latencies, the
+> `cast_bible` version stamp); the field *shape* is stable. This report's
+> numbers are from the run dated in `MECHANICAL_RECORDING.md`.
 
 ---
 
@@ -247,7 +269,7 @@ A single authored field becomes the visual-style stamp on **6 downstream
 prompt surfaces** — the clearest 1-to-many in the pipeline, and the reason a
 style change at onboarding propagates everywhere without re-touching entities.
 
-### Thread C — cast appearance (a field-mapping gap — see §9.1)
+### Thread C — cast appearance (a field-mapping gap — see §11.1)
 
 ```
 graph: cast.cast_nova.identity.build = "lean"   (the ONE populated active field)
@@ -257,11 +279,109 @@ graph: cast.cast_nova.identity.build = "lean"   (the ONE populated active field)
 
 The seed *also* authored a full sentence — "lean woman with shoulder-length
 auburn hair and a hard watchful stare" — but into `identity.physical_description`,
-a **deprecated/excluded** field (§9.1). It never reaches the prompt.
+a **deprecated/excluded** field (§11.1). It never reaches the prompt.
 
 ---
 
-## 7. Schema surface — the declared field catalog
+## 7. Directional engine output — deterministic geometry, not LLM guessing
+
+The smoke seed carries no `floorplan` or `scene_intent`, so one subsystem stays
+silent in the core recording: the **directional engine**. It is the pipeline's
+answer to *"where is the camera and who stands where"* — a **deterministic**,
+Node-backed geometry solver that turns a location's top-down `floorplan` plus a
+frame's `scene_intent` (cast/prop room XY + camera placement) into
+`camera_facing` and per-entity screen blocking. No LLM guesses spatial relations.
+
+To record what it lands, the probe's `--directional` mode builds a minimal
+floorplan'd scene — a tea house, two cast across a table, three shots (a master
+plus two over-the-shoulder reverses) — and drives the real Phase-5 prep path
+(`frame_prompt_node_to_handler_prompt` → `apply_frame_geometry` →
+`render_frame_blocking`). Output: `directional_recording.json`; contacts +
+renders under `directional_sample/`.
+
+**The camera swaps deterministically.** Authoring left `camera_facing` *empty*
+on every frame; the engine resolved it, and it flips with the shot — and every
+blocking value below is engine-sourced (the authored blocking was empty):
+
+| Frame | shot | camera_facing | Nova | Kenji |
+|---|---|:--:|---|---|
+| `f_001` | master (cam south→north) | **north** | frame_left_third · profile_right | frame_right_third · profile_left |
+| `f_002` | OTS onto Nova (over Kenji) | **west** | frame_center · **forward** | foreground · backward |
+| `f_003` | OTS onto Kenji (over Nova) | **east** | foreground · backward | frame_center · **forward** |
+
+The master holds both in profile across the table; each OTS reverse pivots the
+cardinal axis 90° and puts the focal subject `forward` (facing camera) with the
+shoulder subject `foreground/backward` (occluding). Computed, not authored.
+
+**What the engine lands:**
+- **onto the graph** — `frame.camera_facing` + per-cast `position / depth /
+  head_facing / body_facing / eye_direction` projected onto `FrameCastVisible`.
+- **the cardinal location pointer** — each frame resolves to the tagged cardinal
+  reference matching its solved facing (`loc_teahouse_{north,west,east}.png`):
+  the camera-view swap that keeps the background consistent with the camera.
+- **on disk** — a top-down schematic + a camera-POV render per frame
+  (`frames/blocking/{frame_id}_{topdown,cam}.png`; cairosvg raster fallback when
+  the Node/Chromium 3D capture is unavailable). Samples in `directional_sample/`.
+- **the continuity-contact ledger** (`continuity_contacts.jsonl`) — **21 records
+  this run, every one `source=engine`**: `directional_solve` ×3, `camera_facing`
+  ×3, `cardinal_location_ref` ×3, `frame_cast_blocking` ×6, `frame_blocking_render`
+  ×6.
+
+That ledger is the analyst's audit surface: each contact is stamped
+`engine` / `llm` / `fallback` / `mechanical`, so a real project can be swept for
+any frame whose geometry silently degraded to an LLM guess or an empty fallback.
+This run has **zero** non-engine sources — the load-bearing "no silent drift"
+signal.
+
+---
+
+## 8. Live API tail — the recording is not paper-only
+
+Everything above is determined *before* any media generates. To prove the data
+actually drives real output, the probe's `--live` mode runs the **real**
+generation tail on the recorded prompts — real xAI image generation and real
+grok LLM calls, no mocks. Output: `live_recording.json` (metadata only; the
+binary media is not committed). The probe makes **no Supabase writes** — the
+generation calls hit xAI/Replicate directly.
+
+**Live LLM action** (`grok-latest`): a probe returns `live grok online` in ~3s
+through the pipeline's own `XAIClient` (the circuit-breaker + telemetry path).
+
+**Live image generation** (`grok-imagine-image-pro`) — the real Phase-4→5
+reference-driven chain: 3 entity references generated text-to-image, then each
+frame generated *using the resolved references as a reference sheet*:
+
+| Asset | refs_sent | ~bytes | ~latency |
+|---|--:|--:|--:|
+| cast composite (Nova) | 0 | 180 KB | 4.5s |
+| location (rooftop) | 0 | 324 KB | 4.8s |
+| prop (pager) | 0 | 238 KB | 3.8s |
+| frame `f_001` | 1 | 296 KB | 6.0s |
+| frame `f_002` | **2** | 221 KB | 7.2s |
+
+`f_002` consumed 2 references (location + prop; the cast had no direct state
+reference in this seed) — the real reference-driven frame path, not naive
+text-to-image. (Renders shown in the PR thread.)
+
+**Live multimodal LLM action — a field created by *looking at* the image.** The
+sharpest data-flow point the live tail exposes: deterministic assembly leaves
+`rep_video_prompt` **empty (`∅`)**; it is *Phase 6* that fills it, via a
+**grok-vision** pass that reads the generated frame and authors the motion prompt.
+
+| Frame | `rep_video_prompt` before | after | duration |
+|---|:--:|--:|--:|
+| `f_001` | ∅ (empty) | 535 chars | 5s |
+| `f_002` | ∅ (empty) | 329 chars | 6s |
+
+So this field's provenance is *a multimodal LLM that looked at a generated
+image* — lineage the static schema map cannot show, and the reason the
+deterministic recording alone is necessary but not sufficient. It composes with
+§6 Thread A: the dialogue line is video-only at assembly time, and the live REP
+pass weaves it into the motion prompt with the rendered frame in view.
+
+---
+
+## 9. Schema surface — the declared field catalog
 
 Introspecting the 33 pydantic node models (`schema_surface.json`):
 
@@ -294,7 +414,7 @@ Two structural reads:
 
 ---
 
-## 8. Provenance instrumentation
+## 10. Provenance instrumentation
 
 The graph ships **two** provenance mechanisms, both fully active in the schema:
 
@@ -312,15 +432,15 @@ schema but the seed fixture constructs nodes without stamping it — so in this
 recording, field-level lineage is *traceable by design but not yet populated*.
 In the production flow it is the deterministic Phase-3 parser and Phase-2
 writers that stamp it; a fixture-built graph skips that. Worth confirming the
-real run populates it (see §9).
+real run populates it (see §11).
 
 ---
 
-## 9. Analyst observations & findings
+## 11. Analyst observations & findings
 
 Ordered by how much a downstream consumer would care.
 
-### 9.1 — Authored cast appearance collapses to one word *(data-loss, verify)*
+### 11.1 — Authored cast appearance collapses to one word *(data-loss, verify)*
 
 In the recorded run, the cast member's materialized `appearance` is the
 literal string **`"lean"`** and the cast-bible `description` is just
@@ -334,11 +454,11 @@ stature/upperbody/lowerbody` — eight of which were empty.
 This is a **field-mapping gap between what gets authored and what gets read.**
 Likely the seed fixture predates the structured-identity convention (the real
 Phase-2 node-REP writes head/eyes/hair/face, not the free-text field). Either
-way it is exactly the failure class the per-field provenance system (§8) was
+way it is exactly the failure class the per-field provenance system (§10) was
 built to catch, and a good argument for a validator that flags "node has
 deprecated description fields populated but active structured fields empty."
 
-### 9.2 — The video prompt is the heaviest derived surface
+### 11.2 — The video prompt is the heaviest derived surface
 
 `assemble_video_prompt` turns a frame into **81–93 fields** — duration model
 (`duration_model_min/max_seconds`, `duration_allocation_details`), dialogue
@@ -348,7 +468,7 @@ timing (`estimated_speech_seconds`, `dialogue_word_count`,
 (`f_001`, 81). For cost/latency analysis, the video packet — not the image
 packet — is where per-frame complexity concentrates.
 
-### 9.3 — `cast_bible/latest.json` duplicates the latest version file
+### 11.3 — `cast_bible/latest.json` duplicates the latest version file
 
 `graph/cast_bible/latest.json` and
 `graph/cast_bible/versions/cast_bible_<ts>.json` are **byte-identical**
@@ -356,7 +476,7 @@ packet — is where per-frame complexity concentrates.
 history entry), but worth noting for anyone sizing storage: the bible is
 written twice per assembly.
 
-### 9.4 — The manifest preserves unknown runtime fields
+### 11.4 — The manifest preserves unknown runtime fields
 
 `materialize_manifest` projects a fixed key set but **re-attaches any
 unrecognized keys** already on an existing frame record (`runtime_fields`).
@@ -364,23 +484,23 @@ Good for resilience (a later phase's annotations survive re-materialization),
 but it means `project_manifest.json` can accumulate fields no single writer
 owns — a thing to watch when auditing manifest schema drift.
 
-### 9.5 — Snake_case → camelCase rename at the materialize boundary
+### 11.5 — Snake_case → camelCase rename at the materialize boundary
 
 The graph is snake_case (`media_style_prefix`); the manifest and prompt
 packets are camelCase (`mediaStylePrefix`). The rename is the
 graph→export boundary. Anyone joining graph data to manifest data must map
 names — there is no shared field-name namespace across the boundary.
 
-### 9.6 — 20% of the declared schema is deprecated
+### 11.6 — 20% of the declared schema is deprecated
 
-101 of 494 fields are excluded (§7). This is healthy for a migrating schema
+101 of 494 fields are excluded (§9). This is healthy for a migrating schema
 *if* it keeps shrinking; it becomes a liability if writers keep populating the
-excluded fields (cf. 9.1). A periodic re-run of this recorder makes the trend
+excluded fields (cf. 11.1). A periodic re-run of this recorder makes the trend
 measurable.
 
 ---
 
-## 10. Artifact index
+## 12. Artifact index
 
 | File | What |
 |---|---|
@@ -389,7 +509,10 @@ measurable.
 | [`field_inventory.csv`](./field_inventory.csv) | One row per (artifact × field × type × sample) |
 | [`schema_surface.json`](./schema_surface.json) | Per-model active/deprecated field catalog |
 | [`sample_run/`](./sample_run/) | The actual project tree that landed |
-| [`../../scripts/pipeline_data_flow_probe.py`](../../scripts/pipeline_data_flow_probe.py) | The recorder |
+| [`directional_recording.json`](./directional_recording.json) | §7 engine solve: camera_facing + blocking + contact taxonomy |
+| [`directional_sample/`](./directional_sample/) | §7 `continuity_contacts.jsonl` + top-down/cam blocking renders |
+| [`live_recording.json`](./live_recording.json) | §8 live tail metadata: LLM probe, image gen, REP refine before/after |
+| [`../../scripts/pipeline_data_flow_probe.py`](../../scripts/pipeline_data_flow_probe.py) | The recorder (`--directional`, `--live`) |
 
 *Counts in this report are from the recording dated in
 `MECHANICAL_RECORDING.md`; re-run the probe to refresh both together.*

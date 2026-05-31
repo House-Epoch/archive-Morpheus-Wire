@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-05-31T03:46:35.651307+00:00",
+  "generated_at": "2026-05-31T04:11:24.203326+00:00",
   "run": {
     "seed": "tests.test_pipeline_smoke_e2e.build_live_smoke_graph",
     "project_id": "sw_pipeline_smoke_live",
@@ -995,7 +995,7 @@
         {
           "path": "version",
           "type": "string",
-          "sample": "2026-05-31T03:46:35.634322+00:00"
+          "sample": "2026-05-31T04:11:24.186666+00:00"
         },
         {
           "path": "run_id",
@@ -1010,7 +1010,7 @@
       ]
     },
     {
-      "path": "graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json",
+      "path": "graph/cast_bible/versions/cast_bible_20260531T041124188019Z.json",
       "bytes": 1992,
       "producer": "ReferenceImageCollector.build_cast_bible",
       "phase": "Phase 3 (prompt assembly)",
@@ -1178,7 +1178,7 @@
         {
           "path": "version",
           "type": "string",
-          "sample": "2026-05-31T03:46:35.634322+00:00"
+          "sample": "2026-05-31T04:11:24.186666+00:00"
         },
         {
           "path": "run_id",
@@ -1692,7 +1692,7 @@
         {
           "path": "cast.cast_nova.provenance.created_at",
           "type": "string",
-          "sample": "2026-05-31T03:46:35.611460+00:00"
+          "sample": "2026-05-31T04:11:24.168822+00:00"
         },
         {
           "path": "cast.cast_nova.provenance.last_modified_at",
@@ -1867,7 +1867,7 @@
         {
           "path": "locations.loc_rooftop.provenance.created_at",
           "type": "string",
-          "sample": "2026-05-31T03:46:35.611730+00:00"
+          "sample": "2026-05-31T04:11:24.169057+00:00"
         },
         {
           "path": "locations.loc_rooftop.provenance.last_modified_at",
@@ -2007,7 +2007,7 @@
         {
           "path": "props.prop_signal_pager.provenance.created_at",
           "type": "string",
-          "sample": "2026-05-31T03:46:35.611782+00:00"
+          "sample": "2026-05-31T04:11:24.169087+00:00"
         },
         {
           "path": "props.prop_signal_pager.provenance.last_modified_at",
@@ -2087,7 +2087,7 @@
         {
           "path": "beats.scene_01.provenance.created_at",
           "type": "string",
-          "sample": "2026-05-31T03:46:35.611806+00:00"
+          "sample": "2026-05-31T04:11:24.169147+00:00"
         },
         {
           "path": "beats.scene_01.provenance.last_modified_at",
@@ -2567,7 +2567,7 @@
         {
           "path": "frames.f_001.provenance.created_at",
           "type": "string",
-          "sample": "2026-05-31T03:46:35.611830+00:00"
+          "sample": "2026-05-31T04:11:24.169180+00:00"
         },
         {
           "path": "frames.f_001.provenance.last_modified_at",
@@ -3147,7 +3147,7 @@
         {
           "path": "frames.f_002.provenance.created_at",
           "type": "string",
-          "sample": "2026-05-31T03:46:35.611929+00:00"
+          "sample": "2026-05-31T04:11:24.169300+00:00"
         },
         {
           "path": "frames.f_002.provenance.last_modified_at",
@@ -3750,7 +3750,7 @@
         {
           "path": "castBible.version",
           "type": "string",
-          "sample": "2026-05-31T03:46:35.628532+00:00"
+          "sample": "2026-05-31T04:11:24.181859+00:00"
         },
         {
           "path": "castBible.runId",
@@ -3870,7 +3870,7 @@
         {
           "path": "frames[].castBibleSnapshot.version",
           "type": "string",
-          "sample": "2026-05-31T03:46:35.628532+00:00"
+          "sample": "2026-05-31T04:11:24.181859+00:00"
         },
         {
           "path": "frames[].castBibleSnapshot.run_id",
@@ -4435,7 +4435,7 @@
         {
           "path": "cast_bible_snapshot.version",
           "type": "string",
-          "sample": "2026-05-31T03:46:35.634322+00:00"
+          "sample": "2026-05-31T04:11:24.186666+00:00"
         },
         {
           "path": "cast_bible_snapshot.run_id",
@@ -4904,7 +4904,7 @@
         {
           "path": "cast_bible_snapshot.version",
           "type": "string",
-          "sample": "2026-05-31T03:46:35.634322+00:00"
+          "sample": "2026-05-31T04:11:24.186666+00:00"
         },
         {
           "path": "cast_bible_snapshot.run_id",
@@ -8389,5 +8389,215 @@
       "deprecated": 101,
       "total": 494
     }
+  },
+  "directional": {
+    "seed": "floorplan'd tea-house, 2 cast, 3 shots (master + 2 OTS)",
+    "node_engine": true,
+    "camera_facing_sequence": [
+      "north",
+      "west",
+      "east"
+    ],
+    "frames": [
+      {
+        "frame_id": "f_001",
+        "camera_intent": {
+          "mode": "global",
+          "x": 0.0,
+          "z": 0.9,
+          "facing": "north",
+          "on": "",
+          "ots": "",
+          "angle": "",
+          "dist": 0.0
+        },
+        "camera_facing_engine": "north",
+        "location_reference": "loc_teahouse_north.png",
+        "renders": [
+          "cam",
+          "topdown"
+        ],
+        "blocking": [
+          {
+            "cast_id": "cast_nova",
+            "position": "frame_left_third",
+            "depth": "midground",
+            "body_facing": "profile_right",
+            "head_facing": "profile_right",
+            "eye_direction": "at_target"
+          },
+          {
+            "cast_id": "cast_kenji",
+            "position": "frame_right_third",
+            "depth": "midground",
+            "body_facing": "profile_left",
+            "head_facing": "profile_left",
+            "eye_direction": "at_target"
+          }
+        ]
+      },
+      {
+        "frame_id": "f_002",
+        "camera_intent": {
+          "mode": "focus",
+          "x": 0.0,
+          "z": 0.0,
+          "facing": "",
+          "on": "cast_nova",
+          "ots": "cast_kenji",
+          "angle": "",
+          "dist": 0.0
+        },
+        "camera_facing_engine": "west",
+        "location_reference": "loc_teahouse_west.png",
+        "renders": [
+          "cam",
+          "topdown"
+        ],
+        "blocking": [
+          {
+            "cast_id": "cast_nova",
+            "position": "frame_center",
+            "depth": "midground",
+            "body_facing": "forward",
+            "head_facing": "forward",
+            "eye_direction": "at_target"
+          },
+          {
+            "cast_id": "cast_kenji",
+            "position": "frame_center",
+            "depth": "foreground",
+            "body_facing": "backward",
+            "head_facing": "backward",
+            "eye_direction": "at_target"
+          }
+        ]
+      },
+      {
+        "frame_id": "f_003",
+        "camera_intent": {
+          "mode": "focus",
+          "x": 0.0,
+          "z": 0.0,
+          "facing": "",
+          "on": "cast_kenji",
+          "ots": "cast_nova",
+          "angle": "",
+          "dist": 0.0
+        },
+        "camera_facing_engine": "east",
+        "location_reference": "loc_teahouse_east.png",
+        "renders": [
+          "cam",
+          "topdown"
+        ],
+        "blocking": [
+          {
+            "cast_id": "cast_nova",
+            "position": "frame_center",
+            "depth": "foreground",
+            "body_facing": "backward",
+            "head_facing": "backward",
+            "eye_direction": "at_target"
+          },
+          {
+            "cast_id": "cast_kenji",
+            "position": "frame_center",
+            "depth": "midground",
+            "body_facing": "forward",
+            "head_facing": "forward",
+            "eye_direction": "at_target"
+          }
+        ]
+      }
+    ],
+    "contact_record_count": 21,
+    "contact_taxonomy": {
+      "camera_facing::engine": 3,
+      "frame_cast_blocking::engine": 6,
+      "directional_solve::engine": 3,
+      "cardinal_location_ref::engine": 3,
+      "frame_blocking_render::engine": 6
+    }
+  },
+  "live": {
+    "llm_model": "grok-latest",
+    "image_model": "grok-imagine-image-pro",
+    "llm_probe": {
+      "latency_s": 3.15,
+      "response": "live grok online"
+    },
+    "images": [
+      {
+        "asset": "cast/composites/cast_nova_ref.png",
+        "ok": true,
+        "model": "grok-imagine-image-pro",
+        "latency_s": 4.49,
+        "refs_sent": 0,
+        "bytes": 180037,
+        "response_id": null,
+        "error": null
+      },
+      {
+        "asset": "locations/primary/loc_rooftop.png",
+        "ok": true,
+        "model": "grok-imagine-image-pro",
+        "latency_s": 4.84,
+        "refs_sent": 0,
+        "bytes": 324331,
+        "response_id": null,
+        "error": null
+      },
+      {
+        "asset": "props/generated/prop_signal_pager.png",
+        "ok": true,
+        "model": "grok-imagine-image-pro",
+        "latency_s": 3.84,
+        "refs_sent": 0,
+        "bytes": 237922,
+        "response_id": null,
+        "error": null
+      },
+      {
+        "asset": "frames/composed/f_001_gen.png",
+        "ok": true,
+        "model": "grok-imagine-image-pro",
+        "latency_s": 5.97,
+        "refs_sent": 1,
+        "bytes": 295576,
+        "response_id": null,
+        "error": null
+      },
+      {
+        "asset": "frames/composed/f_002_gen.png",
+        "ok": true,
+        "model": "grok-imagine-image-pro",
+        "latency_s": 7.22,
+        "refs_sent": 2,
+        "bytes": 220703,
+        "response_id": null,
+        "error": null
+      }
+    ],
+    "rep_refine": [
+      {
+        "frame_id": "f_001",
+        "latency_s": 7.16,
+        "refined_by": "rep-video",
+        "status": "complete",
+        "rep_duration": 5,
+        "rep_video_prompt_before": "",
+        "rep_video_prompt_after": "Wide eye-level static shot holds on Nova standing tense frame-left on the service rooftop at night, beginning in her neutral scanning pose as she slowly turns her head left to right, gaze sweeping the glowing city district below with subtle weight shifts in her stance, hard side-right cool-blue practicals carving her silhouette against vent housings and distant haze, faint wind stirring her ponytail, ambient traffic wash and pulsing tower beacons filling the exposed lonely frame as the silence stretches before any signal arrives."
+      },
+      {
+        "frame_id": "f_002",
+        "latency_s": 4.96,
+        "refined_by": "rep-video",
+        "status": "complete",
+        "rep_duration": 6,
+        "rep_video_prompt_before": "",
+        "rep_video_prompt_after": "Nova's hands grip the pager firmly as its red alert light pulses rhythmically; her tense expression deepens with realization while she whispers \"They're early\" in a hushed, slow tone. Gentle slow-push camera motion tightens focus on the vibrating device and her hands amid the night city glow, with faint traffic wash in the air."
+      }
+    ]
   }
 }

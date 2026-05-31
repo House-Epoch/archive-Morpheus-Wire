@@ -52,7 +52,7 @@
     }
   ],
   "castBible": {
-    "version": "2026-05-31T03:46:35.628532+00:00",
+    "version": "2026-05-31T04:11:24.181859+00:00",
     "runId": null,
     "sequenceId": "sw_pipeline_smoke_live",
     "characterCount": 1,
@@ -81,7 +81,7 @@
       "repVideoPrompt": "",
       "promptNode": null,
       "castBibleSnapshot": {
-        "version": "2026-05-31T03:46:35.628532+00:00",
+        "version": "2026-05-31T04:11:24.181859+00:00",
         "run_id": null,
         "sequence_id": "sw_pipeline_smoke_live",
         "frame_id": "f_001",
@@ -145,7 +145,7 @@
       "repVideoPrompt": "",
       "promptNode": null,
       "castBibleSnapshot": {
-        "version": "2026-05-31T03:46:35.628532+00:00",
+        "version": "2026-05-31T04:11:24.181859+00:00",
         "run_id": null,
         "sequence_id": "sw_pipeline_smoke_live",
         "frame_id": "f_002",
