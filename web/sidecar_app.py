@@ -2290,12 +2290,14 @@ async def _spawn_pipeline_phase_job(
                                 + timedelta(seconds=_PRELAUNCH_HOLD_SECONDS)
                             ).isoformat(),
                         )
-                    except Exception:  # noqa: bare-except-ok
+                    except Exception as exc:  # noqa: bare-except-ok
                         # Best-effort hold extension; the short enqueue hold still
                         # bounds worst-case starvation if this write fails.
                         log_exception(
                             LOGGER,
-                            "Failed to extend prelaunch hold",
+                            "prelaunch_hold_extend_failed",
+                            exc,
+                            level=logging.WARNING,
                             project_id=project_id,
                             job_name=job_name,
                         )
