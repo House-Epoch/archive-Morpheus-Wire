@@ -9,7 +9,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 from pipeline.frame_contract import frame_missing_fields
-from pipeline.node_declaration_checks import graph_node_declaration_gaps
+from pipeline.node_declaration_checks import (
+    graph_node_declaration_gaps,
+    heal_graph_node_declarations,
+)
 
 
 def write_parser_seed_sidecar(store: Any, graph: Any, *, log_warn: Callable[[str], None]) -> None:
@@ -49,7 +52,20 @@ def manifest_language_frame_count(project_dir: Path) -> int:
     return len(re.findall(r"^//:\s*Frames\b", text, flags=re.MULTILINE | re.IGNORECASE))
 
 
-def phase_3_simplified_contract_gaps(project_dir: Path, graph: Any) -> list[str]:
+def phase_3_structural_contract_gaps(project_dir: Path, graph: Any) -> list[str]:
+    """Return ONLY the structural gaps that mean the graph cannot produce frames.
+
+    These are the legacy-shaped / broken-output gaps the Phase-3 contract exists
+    to hard-stop (its docstring: "Hard-stop legacy-shaped graph output before
+    Phase 4 burns media jobs"): no frames, a manifest/graph frame-count mismatch,
+    empty beats or prompt-node maps, frames missing canonical fields, or no cast
+    anywhere. A graph with these CANNOT be repaired by continuing, so they remain
+    fatal.
+
+    Declaration-completeness gaps (cast/sublocation/scene coherence) are returned
+    separately by :func:`graph_node_declaration_gaps` and are treated as advisory
+    by the contract (heal-or-warn), never as a hard stop.
+    """
     frames = list((getattr(graph, "frames", {}) or {}).values())
     if not frames:
         return ["graph has no frames"]
@@ -83,8 +99,22 @@ def phase_3_simplified_contract_gaps(project_dir: Path, graph: Any) -> list[str]
     if frames and cast_visible_count == 0:
         gaps.append("all frames have empty cast_visible/cast_ids")
 
-    gaps.extend(graph_node_declaration_gaps(graph))
+    return gaps
 
+
+def phase_3_simplified_contract_gaps(project_dir: Path, graph: Any) -> list[str]:
+    """All Phase-3 contract gaps — structural (fatal) + declaration (advisory).
+
+    Kept as the combined surface for quality reporting and back-compat. Callers
+    deciding whether to HARD-STOP must use :func:`phase_3_structural_contract_gaps`
+    so a healable/advisory declaration gap never crashes the run.
+    """
+    gaps = phase_3_structural_contract_gaps(project_dir, graph)
+    # `phase_3_structural_contract_gaps` short-circuits to ["graph has no frames"]
+    # when there are no frames; declaration checks are meaningless then.
+    if (getattr(graph, "frames", {}) or {}):
+        gaps = list(gaps)
+        gaps.extend(graph_node_declaration_gaps(graph))
     return gaps
 
 
@@ -97,13 +127,41 @@ def ensure_phase_3_simplified_contract(
     log_ok: Callable[[str], None],
     log_warn: Callable[[str], None],
 ) -> None:
-    """Hard-stop legacy-shaped graph output before Phase 4 burns media jobs."""
+    """Hard-stop legacy-shaped graph output before Phase 4 burns media jobs.
+
+    Only STRUCTURAL gaps (graph cannot produce frames) hard-stop. Declaration-
+    completeness gaps are first surgically self-healed where possible
+    (:func:`heal_graph_node_declarations`); any that remain are logged as
+    non-blocking advisories and the run CONTINUES — they no longer fail the
+    status / require manual intervention.
+    """
     from pipeline.graph.store import GraphStore
 
     store = GraphStore(project_dir)
     graph = store.load()
-    gaps = phase_3_simplified_contract_gaps(project_dir, graph)
-    if not gaps:
+
+    # Surgical self-heal first so a healable declaration gap (e.g. a cast with
+    # only a base state) never trips the contract at all.
+    healed = heal_graph_node_declarations(graph)
+    if healed:
+        store.save(graph)
+        log_ok(
+            f"Phase 3 self-healed {len(healed)} declaration gap(s) surgically; continuing: "
+            + " | ".join(healed[:8])
+        )
+
+    structural = phase_3_structural_contract_gaps(project_dir, graph)
+    if not structural:
+        declaration = (
+            graph_node_declaration_gaps(graph)
+            if (getattr(graph, "frames", {}) or {})
+            else []
+        )
+        if declaration:
+            log_warn(
+                "Phase 3 declaration advisories (non-blocking, run continues): "
+                + " | ".join(declaration[:8])
+            )
         log_ok(
             "Phase 3 simplified graph contract verified: "
             f"{len(graph.beats)} beat(s), {len(graph.frames)} frame(s), "
@@ -112,23 +170,24 @@ def ensure_phase_3_simplified_contract(
         return
 
     log_warn(
-        "Phase 3 simplified graph contract incomplete; rebuilding graph from manifest before Phase 4. "
-        + " | ".join(gaps[:8])
+        "Phase 3 simplified graph contract structurally incomplete; rebuilding graph from manifest before Phase 4. "
+        + " | ".join(structural[:8])
     )
     rebuilt_graph, rebuilt_store, origin = build_or_resume_graph(
         project_dir,
         rebuild_forced=True,
         run_id=pipeline_run_id,
     )
+    heal_graph_node_declarations(rebuilt_graph)
     rebuilt_store.save(rebuilt_graph)
     run_phase_3_postprocessing(project_dir)
 
     verified_graph = GraphStore(project_dir).load()
-    remaining = phase_3_simplified_contract_gaps(project_dir, verified_graph)
-    if remaining:
+    remaining_structural = phase_3_structural_contract_gaps(project_dir, verified_graph)
+    if remaining_structural:
         raise RuntimeError(
             "Phase 3 simplified graph contract did not converge after rebuild: "
-            + " | ".join(remaining[:12])
+            + " | ".join(remaining_structural[:12])
         )
     log_ok(
         "Phase 3 simplified graph contract healed from manifest "
