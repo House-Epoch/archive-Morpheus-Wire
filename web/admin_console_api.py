@@ -550,6 +550,12 @@ async def team_export_csv(
         },
     )
 
+    # usage_jobs.estimated_cost_usd is always 0; overlay real per-job cost from
+    # token_usage children so the exported cost column reflects actual spend.
+    csv_job_cost = _cost_by_job(
+        await _token_cost_rows_for_jobs([str(r.get("id")) for r in jobs if r.get("id")])
+    )
+
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow([
@@ -568,7 +574,7 @@ async def team_export_csv(
             row.get("started_at", ""),
             row.get("completed_at", ""),
             row.get("duration_ms", ""),
-            row.get("estimated_cost_usd", ""),
+            round(csv_job_cost.get(str(row.get("id")), 0.0), 6),
             row.get("frame_id", ""),
             row.get("asset_id", ""),
             row.get("run_id", ""),
@@ -2598,16 +2604,15 @@ async def anomaly_detection_endpoint(
                 params={
                     "team_id": f"eq.{team_id}",
                     "created_at": f"gte.{since_7d}",
-                    "select": "estimated_cost_usd,created_at",
+                    "select": "id,created_at",
                     "limit": "5000",
                 },
             )
-            daily_costs: dict[str, float] = {}
-            for row in usage_rows:
-                cost = float(row.get("estimated_cost_usd") or 0)
-                ts = str(row.get("created_at") or "")[:10]
-                if ts:
-                    daily_costs[ts] = daily_costs.get(ts, 0) + cost
+            # usage_jobs.estimated_cost_usd is always 0; derive daily spend from
+            # token_usage children (joined on usage_job_id) of these jobs.
+            daily_costs: dict[str, float] = dict(
+                _cost_by_day(await _token_cost_rows_for_jobs([str(r.get("id")) for r in usage_rows]))
+            )
             if daily_costs:
                 sorted_days = sorted(daily_costs.keys())
                 historical_daily_costs = [daily_costs[d] for d in sorted_days[:-1]] if len(sorted_days) > 1 else []
@@ -2736,16 +2741,21 @@ async def cost_recommendations_endpoint(
             params={
                 "team_id": f"eq.{team_id}",
                 "created_at": f"gte.{since_30d}",
-                "select": "job_type,status,estimated_cost_usd,handler,metadata",
+                "select": "id,job_type,status,estimated_cost_usd,handler,metadata",
                 "limit": "5000",
             },
         )
 
-        total_cost = sum(float(r.get("estimated_cost_usd") or 0) for r in usage_rows)
+        # usage_jobs.estimated_cost_usd is always 0; overlay real per-job cost
+        # from token_usage children so the waste analysis sees actual spend.
+        _job_cost = await _job_cost_overlay(usage_rows)
+
+        def _cost_of(r: dict[str, Any]) -> float:
+            return _job_cost.get(str(r.get("id")), 0.0)
+
+        total_cost = sum(_cost_of(r) for r in usage_rows)
         failed_cost = sum(
-            float(r.get("estimated_cost_usd") or 0)
-            for r in usage_rows
-            if r.get("status") in ("failed", "error")
+            _cost_of(r) for r in usage_rows if r.get("status") in ("failed", "error")
         )
         if total_cost > 0 and failed_cost / total_cost > 0.05:
             recommendations.append({
@@ -2766,7 +2776,7 @@ async def cost_recommendations_endpoint(
         handler_costs: dict[str, dict[str, float]] = {}
         for r in usage_rows:
             handler = str(r.get("handler") or r.get("job_type") or "unknown")
-            cost = float(r.get("estimated_cost_usd") or 0)
+            cost = _cost_of(r)
             failed = r.get("status") in ("failed", "error")
             if handler not in handler_costs:
                 handler_costs[handler] = {"total": 0, "failed": 0, "count": 0}
@@ -3461,7 +3471,11 @@ async def agent_query(
         except HTTPException:
             rows = []
 
+        # usage_jobs.estimated_cost_usd is always 0; overlay real per-job cost
+        # summed from token_usage children (joined on usage_job_id).
+        job_cost = await _job_cost_overlay(rows)
         for row in rows:
+            cost = job_cost.get(str(row.get("id")), 0.0)
             results.append({
                 "table": "costs",
                 "id": row.get("id"),
@@ -3470,7 +3484,8 @@ async def agent_query(
                 "timestamp": row.get("created_at"),
                 "title": row.get("job_type"),
                 "status": row.get("status"),
-                "summary": f"${float(row.get('estimated_cost_usd') or 0):.4f} — {row.get('handler') or 'unknown'}",
+                "summary": f"${cost:.4f} — {row.get('handler') or 'unknown'}",
+                "estimated_cost_usd": round(cost, 6),
                 "data": row,
             })
 
@@ -3498,6 +3513,64 @@ async def agent_query(
         "filters": filters,
         "generated_at": datetime.now(timezone.utc).isoformat(),
     })
+
+
+async def _token_cost_rows_for_jobs(
+    job_ids: list[str], *, chunk: int = 200
+) -> list[dict[str, Any]]:
+    """Fetch token_usage cost rows for the given usage_job_ids (chunked by URL).
+
+    ``morpheuswire_usage_jobs.estimated_cost_usd`` is never populated — real cost
+    is recorded per API call in ``morpheuswire_token_usage`` and linked back via
+    ``usage_job_id``. The caller passes job ids it has ALREADY team/RLS-scoped, so
+    the child token rows inherit that scoping (no extra team filter needed here).
+    Returns raw ``{usage_job_id, estimated_cost_usd, created_at}`` rows.
+    """
+    ids = [str(j) for j in job_ids if j]
+    rows: list[dict[str, Any]] = []
+    for i in range(0, len(ids), chunk):
+        batch = ids[i : i + chunk]
+        try:
+            rows.extend(
+                await _pgrest_service_get(
+                    "morpheuswire_token_usage",
+                    params={
+                        "select": "usage_job_id,estimated_cost_usd,created_at",
+                        "usage_job_id": "in.(" + ",".join(batch) + ")",
+                        "limit": "100000",
+                    },
+                )
+            )
+        except HTTPException:
+            continue
+    return rows
+
+
+def _cost_by_job(token_rows: list[dict[str, Any]]) -> dict[str, float]:
+    """Sum token_usage cost grouped by usage_job_id."""
+    out: dict[str, float] = defaultdict(float)
+    for row in token_rows:
+        jid = row.get("usage_job_id")
+        if jid:
+            out[str(jid)] += float(row.get("estimated_cost_usd") or 0)
+    return out
+
+
+def _cost_by_day(token_rows: list[dict[str, Any]]) -> dict[str, float]:
+    """Sum token_usage cost grouped by YYYY-MM-DD (created_at)."""
+    out: dict[str, float] = defaultdict(float)
+    for row in token_rows:
+        day = str(row.get("created_at") or "")[:10]
+        if day:
+            out[day] += float(row.get("estimated_cost_usd") or 0)
+    return out
+
+
+async def _job_cost_overlay(job_rows: list[dict[str, Any]]) -> dict[str, float]:
+    """{usage_job_id: real_cost} for a list of usage_job rows (by their ids)."""
+    return _cost_by_job(
+        await _token_cost_rows_for_jobs([str(r.get("id")) for r in job_rows if r.get("id")])
+    )
 
 
 def _cost_period_bounds(period: str | None) -> tuple[str, datetime, datetime]:
