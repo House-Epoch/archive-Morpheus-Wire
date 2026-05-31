@@ -1,0 +1,3211 @@
+{
+  "groups": {
+    "Project / World": {
+      "ProjectNode": {
+        "fields": [
+          {
+            "name": "project_id",
+            "type": "str",
+            "required": true,
+            "deprecated": false
+          },
+          {
+            "name": "title",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "pipeline",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "creative_freedom",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "creative_freedom_permission",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "creative_freedom_failure_modes",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "dialogue_policy",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "frame_budget",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "output_size",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "output_size_label",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "frame_range",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "scene_range",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "media_style",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "media_style_prefix",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "aspect_ratio",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "style",
+            "type": "list",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "genre",
+            "type": "list",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "mood",
+            "type": "list",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "extra_details",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "source_files",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "provenance",
+            "type": "Provenance",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 18,
+        "deprecated_count": 3,
+        "total_count": 21
+      },
+      "WorldContext": {
+        "fields": [
+          {
+            "name": "era",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "current_period",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "calendar_system",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "culture",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "clothing_norms",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "traditions",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "social_norms",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "governance",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "laws",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "social_structure",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "biome",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "regions",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "climate",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "technology_level",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "technology_items",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "infrastructure",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "central_conflict",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "conflict_factions",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "conflict_stakes",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "world_description",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "visuals",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "genre",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "mood",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "themes",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "species",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "species_traits",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "architecture_style",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "color_palette",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "lighting_style",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "flora_desc",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "principles",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "species_records",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "provenance",
+            "type": "Provenance",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 9,
+        "deprecated_count": 24,
+        "total_count": 33
+      },
+      "VisualDirection": {
+        "fields": [
+          {
+            "name": "media_style",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "style_direction",
+            "type": "list",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "genre_influence",
+            "type": "list",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "mood_palette",
+            "type": "list",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "visual_tone_per_act",
+            "type": "dict",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "style_prefix",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "provenance",
+            "type": "Provenance",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 3,
+        "deprecated_count": 4,
+        "total_count": 7
+      }
+    },
+    "Cast": {
+      "CastNode": {
+        "fields": [
+          {
+            "name": "cast_id",
+            "type": "str",
+            "required": true,
+            "deprecated": false
+          },
+          {
+            "name": "name",
+            "type": "str",
+            "required": true,
+            "deprecated": false
+          },
+          {
+            "name": "display_name",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "source_name",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "entity_type",
+            "type": "EntityType",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "species",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "age",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "summary",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "identity",
+            "type": "CastIdentity",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "age_variants",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "voice",
+            "type": "CastVoice",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "personality",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "role",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "arc_summary",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "story_summary",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "voice_notes",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "relationships",
+            "type": "list",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "importance_score",
+            "type": "float",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "dialogue_line_count",
+            "type": "int",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "scene_count",
+            "type": "int",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "first_appearance",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "scenes_present",
+            "type": "list",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "composite_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "composite_status",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "storage_object_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "storage_bucket",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "state_variants",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "provenance",
+            "type": "Provenance",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 16,
+        "deprecated_count": 12,
+        "total_count": 28
+      },
+      "CastIdentity": {
+        "fields": [
+          {
+            "name": "species",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "age_descriptor",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "gender",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "ethnicity",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "head",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "eyes",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "hair",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "face",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "build",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "stature",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "upperbody",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "lowerbody",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "skin",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "hair_length",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "hair_style",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "hair_color",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "clothing",
+            "type": "list",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "clothing_style",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "clothing_fabric",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "clothing_fit",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "footwear",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "accessories",
+            "type": "list",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "physical_description",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "wardrobe_description",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "era",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "cultural_grounding",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          }
+        ],
+        "active_count": 16,
+        "deprecated_count": 10,
+        "total_count": 26
+      },
+      "CastVoice": {
+        "fields": [
+          {
+            "name": "voice_description",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "quality_prefix",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "tone",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "pitch",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "accent",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "delivery_style",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "tempo",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "emotional_range",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "vocal_style",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          }
+        ],
+        "active_count": 0,
+        "deprecated_count": 9,
+        "total_count": 9
+      },
+      "CastStateVariant": {
+        "fields": [
+          {
+            "name": "parent_node_id",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "state_tag",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "summary",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "description",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "clothing",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "top",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "bottom",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "headwear",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "footwear",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "accessory",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "condition",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "derived_from",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "image_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "media_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "trigger_frame",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "active_through",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "state_phase",
+            "type": "Literal",
+            "required": false,
+            "deprecated": true
+          }
+        ],
+        "active_count": 14,
+        "deprecated_count": 3,
+        "total_count": 17
+      },
+      "CastAgeVariant": {
+        "fields": [
+          {
+            "name": "tag",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "owner",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "summary",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "height",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "build",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "hair_length",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "hair_color",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "image_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "media_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "states",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 9,
+        "deprecated_count": 1,
+        "total_count": 10
+      }
+    },
+    "Location": {
+      "LocationNode": {
+        "fields": [
+          {
+            "name": "location_id",
+            "type": "str",
+            "required": true,
+            "deprecated": false
+          },
+          {
+            "name": "name",
+            "type": "str",
+            "required": true,
+            "deprecated": false
+          },
+          {
+            "name": "entity_type",
+            "type": "EntityType",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "summary",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "description",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "size",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "structures",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "appearance",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "northfacing",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "southfacing",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "eastfacing",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "westfacing",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "exterior_view",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "floorplan",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "atmosphere",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "narrative_purpose",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "story_summary",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "material_palette",
+            "type": "list",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "architecture_keywords",
+            "type": "list",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "flora",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "location_type",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "era",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "culture",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "technology_level",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "world_description",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "architecture_style",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "principles",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "mood_per_scene",
+            "type": "dict",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "time_of_day_variants",
+            "type": "list",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "scenes_used",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "primary_image_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "image_status",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "storage_object_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "storage_bucket",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "direction_variants",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "provenance",
+            "type": "Provenance",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 26,
+        "deprecated_count": 10,
+        "total_count": 36
+      },
+      "SubLocationNode": {
+        "fields": [
+          {
+            "name": "location_id",
+            "type": "str",
+            "required": true,
+            "deprecated": false
+          },
+          {
+            "name": "name",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "parent_location_id",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "summary",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "description",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "size",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "structures",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "appearance",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "northfacing",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "southfacing",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "eastfacing",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "westfacing",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "exterior_view",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "era",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "culture",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "technology_level",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "world_description",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "architecture_style",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "principles",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "scenes_used",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "primary_image_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "media_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "storage_object_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "storage_bucket",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "position_x",
+            "type": "float",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "position_z",
+            "type": "float",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "floorplan",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "direction_variants",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "landmarks",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "provenance",
+            "type": "Provenance",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 30,
+        "deprecated_count": 0,
+        "total_count": 30
+      },
+      "Floorplan": {
+        "fields": [
+          {
+            "name": "grid_width",
+            "type": "float",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "grid_depth",
+            "type": "float",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "walls",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "objects",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 4,
+        "deprecated_count": 0,
+        "total_count": 4
+      },
+      "LocationDirectionVariant": {
+        "fields": [
+          {
+            "name": "parent_node_id",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "state_tag",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "description",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "image_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "media_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 4,
+        "deprecated_count": 1,
+        "total_count": 5
+      },
+      "LandmarkRecord": {
+        "fields": [
+          {
+            "name": "tag",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "visual_description",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "wall_or_floor",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "fixed_or_movable",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 4,
+        "deprecated_count": 0,
+        "total_count": 4
+      }
+    },
+    "Prop": {
+      "PropNode": {
+        "fields": [
+          {
+            "name": "prop_id",
+            "type": "str",
+            "required": true,
+            "deprecated": false
+          },
+          {
+            "name": "name",
+            "type": "str",
+            "required": true,
+            "deprecated": false
+          },
+          {
+            "name": "entity_type",
+            "type": "EntityType",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "description",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "summary",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "appearance",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "use",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "states",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "narrative_significance",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "story_summary",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "material_context",
+            "type": "list",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "state_variants",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "era",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "culture",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "technology_level",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "world_description",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "architecture_style",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "principles",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "associated_cast",
+            "type": "list",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "scenes_used",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "introduction_frame",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "image_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "image_status",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "storage_object_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "storage_bucket",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "provenance",
+            "type": "Provenance",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 18,
+        "deprecated_count": 8,
+        "total_count": 26
+      },
+      "PropStateVariant": {
+        "fields": [
+          {
+            "name": "parent_node_id",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "state_tag",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "name",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "summary",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "description",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "appearance",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "operation",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "use",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "states",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "derived_from",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "image_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "media_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 11,
+        "deprecated_count": 1,
+        "total_count": 12
+      }
+    },
+    "Beat / Frame": {
+      "BeatNode": {
+        "fields": [
+          {
+            "name": "beat_id",
+            "type": "str",
+            "required": true,
+            "deprecated": false
+          },
+          {
+            "name": "time_of_day",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "cast_present",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "primary_location",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "props_present",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "frame_ids",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "staging_plan",
+            "type": "dict",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "provenance",
+            "type": "Provenance",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 7,
+        "deprecated_count": 1,
+        "total_count": 8
+      },
+      "FrameNode": {
+        "fields": [
+          {
+            "name": "frame_id",
+            "type": "str",
+            "required": true,
+            "deprecated": false
+          },
+          {
+            "name": "scene_id",
+            "type": "str",
+            "required": true,
+            "deprecated": false
+          },
+          {
+            "name": "sequence_index",
+            "type": "int",
+            "required": true,
+            "deprecated": false
+          },
+          {
+            "name": "parent_beat_id",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "remake",
+            "type": "bool",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "cast_visible",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "cast_ids",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "prop_visible",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "prop_ids",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "dialogue",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "text_coordinate",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "speaker_tag",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "tone_delivery",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "dialogue_environment",
+            "type": "FrameDialogueEnvironment",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "camera_facing",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "sfx_description",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "atmospheric_sound_description",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "shot_description",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "lighting",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "emotion",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "location_condition_modifiers",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "location_atmosphere_override",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "location_lighting_override",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "location_damage_level",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "narrative_beat",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "source_text",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "location_id",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "time_of_day",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "framing_tier",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "is_dialogue",
+            "type": "bool",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "dialogue_ids",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "emotional_arc",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "tension_delta",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "visual_flow_element",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "frame_state",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "transition_action",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "anchor_role",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "rationale",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "suggested_duration",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "action_summary",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "video_optimized_prompt_block",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "rep_video_prompt",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "estimated_dialogue_duration_sec",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "primary_clip_duration_sec",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "video_extension_required",
+            "type": "bool",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "video_extension_count",
+            "type": "int",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "video_extension_total_duration_sec",
+            "type": "float",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "video_extension_paths",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "video_extension_prompts",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "continuity_chain",
+            "type": "bool",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "previous_frame_id",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "next_frame_id",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "composed_image_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "video_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "status",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "refs_used",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "frame_qc",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "storage_object_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "storage_bucket",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "video_storage_object_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "video_storage_bucket",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "sensitivity_hints",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "scene_intent",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "provenance",
+            "type": "Provenance",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 58,
+        "deprecated_count": 6,
+        "total_count": 64
+      },
+      "FrameCastVisible": {
+        "fields": [
+          {
+            "name": "cast_id",
+            "type": "str",
+            "required": true,
+            "deprecated": false
+          },
+          {
+            "name": "frame_id",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "position",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "depth",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "head_facing",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "body_facing",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "state",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "interaction_document",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "media_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "frame_role",
+            "type": "CastFrameRole",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "action",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "movement",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "acting_cue",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "voice_quality",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "posture",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "facing_direction",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "spatial_position",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "eye_direction",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "screen_position",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "looking_at",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "emotion",
+            "type": "str",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "emotion_intensity",
+            "type": "Optional",
+            "required": false,
+            "deprecated": true
+          },
+          {
+            "name": "clothing_state",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "clothing_current",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "injury",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "hair_state",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "active_state_tag",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "active_age",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "props_held",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "props_interacted",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "prop_relations",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "relational_position",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 24,
+        "deprecated_count": 8,
+        "total_count": 32
+      },
+      "FramePropVisible": {
+        "fields": [
+          {
+            "name": "prop_id",
+            "type": "str",
+            "required": true,
+            "deprecated": false
+          },
+          {
+            "name": "frame_id",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "holder_cast_id",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "state",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "active_state_tag",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "condition_or_action",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "media_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "condition",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "condition_detail",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "spatial_position",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "screen_position",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "visibility",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "size_hint",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "frame_role",
+            "type": "PropFrameRole",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "interacting_cast",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 15,
+        "deprecated_count": 0,
+        "total_count": 15
+      },
+      "FrameDialogueTurn": {
+        "fields": [
+          {
+            "name": "speaker_tag",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "cast_id",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "tone_delivery",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "text",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "text_coordinate",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 5,
+        "deprecated_count": 0,
+        "total_count": 5
+      },
+      "FrameDialogueEnvironment": {
+        "fields": [
+          {
+            "name": "medium",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "intensity",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "atmosphere",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "location",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "distance",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "tags",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 6,
+        "deprecated_count": 0,
+        "total_count": 6
+      },
+      "FrameSceneIntent": {
+        "fields": [
+          {
+            "name": "placements",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "camera",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 2,
+        "deprecated_count": 0,
+        "total_count": 2
+      },
+      "FrameSensitivityHints": {
+        "fields": [
+          {
+            "name": "delta_summary",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "suggest_to_next_frame",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "suggest_to_next_kind",
+            "type": "Literal",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "suggest_to_prev_frame",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "suggest_to_prev_kind",
+            "type": "Literal",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 5,
+        "deprecated_count": 0,
+        "total_count": 5
+      },
+      "FrameQCReport": {
+        "fields": [
+          {
+            "name": "status",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "issues",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "fix_tasks",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "edited",
+            "type": "bool",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "model",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "edit_model",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "evaluated_at",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "detail",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 8,
+        "deprecated_count": 0,
+        "total_count": 8
+      }
+    },
+    "Prompt packets": {
+      "CastPromptNode": {
+        "fields": [
+          {
+            "name": "cast_id",
+            "type": "str",
+            "required": true,
+            "deprecated": false
+          },
+          {
+            "name": "reference_preset",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "world_prompt",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "world_fields",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "identity_prompt",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "base_state_prompt",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "prompt_text",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "media_paths",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "state_prompts",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "state_media_paths",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 10,
+        "deprecated_count": 0,
+        "total_count": 10
+      },
+      "LocationPromptNode": {
+        "fields": [
+          {
+            "name": "location_id",
+            "type": "str",
+            "required": true,
+            "deprecated": false
+          },
+          {
+            "name": "reference_preset",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "world_prompt",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "world_fields",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "prompt_text",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "media_paths",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "sublocation_prompts",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "sublocation_media_paths",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 8,
+        "deprecated_count": 0,
+        "total_count": 8
+      },
+      "PropPromptNode": {
+        "fields": [
+          {
+            "name": "prop_id",
+            "type": "str",
+            "required": true,
+            "deprecated": false
+          },
+          {
+            "name": "reference_preset",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "world_prompt",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "world_fields",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "prompt_text",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "media_paths",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "state_prompts",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "state_media_paths",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 8,
+        "deprecated_count": 0,
+        "total_count": 8
+      },
+      "FramePromptNode": {
+        "fields": [
+          {
+            "name": "frame_id",
+            "type": "str",
+            "required": true,
+            "deprecated": false
+          },
+          {
+            "name": "parent_beat_id",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "world_prompt",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "world_fields",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "prompt_text",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "visible_cast_ids",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "visible_prop_ids",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "location_id",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "cast_media_paths",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "prop_media_paths",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "location_media_paths",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "cast_state_prompts",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "prop_state_prompts",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "location_prompt_text",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "frame",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 15,
+        "deprecated_count": 0,
+        "total_count": 15
+      },
+      "VideoPromptNode": {
+        "fields": [
+          {
+            "name": "video_prompt_id",
+            "type": "str",
+            "required": true,
+            "deprecated": false
+          },
+          {
+            "name": "frame_id",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "dialogue_turns",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "dialogue_text",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "dialogue_performance_prompt",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "rep_duration",
+            "type": "int",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "rep_duration_reason",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "rep_sensitivities",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "sfx_description",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "atmospheric_sound_description",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "shot_description",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "lighting",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "emotion",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "source_order",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "motion_prompt",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "prompt_text",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 16,
+        "deprecated_count": 0,
+        "total_count": 16
+      },
+      "BeatPromptNode": {
+        "fields": [
+          {
+            "name": "beat_id",
+            "type": "str",
+            "required": true,
+            "deprecated": false
+          },
+          {
+            "name": "world_prompt",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "world_fields",
+            "type": "dict",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "prompt_text",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "frame_prompt_ids",
+            "type": "list",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "beat",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 6,
+        "deprecated_count": 0,
+        "total_count": 6
+      }
+    },
+    "Provenance": {
+      "Provenance": {
+        "fields": [
+          {
+            "name": "source_prose_chunk",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "chunk_index",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "generated_by",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "confidence",
+            "type": "float",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "created_at",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "last_modified_at",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "last_modified_by",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "supersedes",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "run_id",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 9,
+        "deprecated_count": 0,
+        "total_count": 9
+      },
+      "FieldProvenance": {
+        "fields": [
+          {
+            "name": "written_by",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "written_at",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "run_id",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "source_chunk",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "source_path",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "confidence",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "supersedes_count",
+            "type": "int",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "prior_value_hash",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          },
+          {
+            "name": "notes",
+            "type": "Optional",
+            "required": false,
+            "deprecated": false
+          }
+        ],
+        "active_count": 9,
+        "deprecated_count": 0,
+        "total_count": 9
+      }
+    }
+  },
+  "totals": {
+    "active": 393,
+    "deprecated": 101,
+    "total": 494
+  }
+}

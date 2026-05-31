@@ -1,0 +1,70 @@
+{
+  "characters": {
+    "cast_nova": {
+      "character_id": "cast_nova",
+      "name": "Nova",
+      "description": "Nova",
+      "current_pose": {
+        "pose": "standing_neutral",
+        "modifiers": [
+          "action:reading the vibrating pager",
+          "screen_position:frame_center",
+          "spatial_position:frame_center"
+        ],
+        "frame_id": "f_002",
+        "last_seen_frame": 2,
+        "confidence": 0.8500000000000001
+      },
+      "pose_history": [
+        {
+          "pose": "standing_neutral",
+          "modifiers": [
+            "screen_position:frame_left",
+            "spatial_position:frame_left"
+          ],
+          "frame_id": "f_001",
+          "last_seen_frame": 1,
+          "confidence": 0.7500000000000001
+        }
+      ],
+      "frame_poses": {
+        "f_001": {
+          "pose": "standing_neutral",
+          "modifiers": [
+            "screen_position:frame_left",
+            "spatial_position:frame_left"
+          ],
+          "frame_id": "f_001",
+          "last_seen_frame": 1,
+          "confidence": 0.7500000000000001
+        },
+        "f_002": {
+          "pose": "standing_neutral",
+          "modifiers": [
+            "action:reading the vibrating pager",
+            "screen_position:frame_center",
+            "spatial_position:frame_center"
+          ],
+          "frame_id": "f_002",
+          "last_seen_frame": 2,
+          "confidence": 0.8500000000000001
+        }
+      },
+      "appearance_notes": {
+        "hair": "auburn shoulder-length",
+        "composite_path": "cast/composites/cast_nova_ref.png"
+      }
+    }
+  },
+  "locations": {
+    "loc_rooftop": {
+      "name": "Service Rooftop",
+      "description": "a narrow rooftop service lane boxed by vents, antennas, and a low concrete ledge",
+      "atmosphere": "",
+      "primary_image_path": "locations/primary/loc_rooftop.png"
+    }
+  },
+  "version": "2026-05-31T03:46:35.634322+00:00",
+  "run_id": null,
+  "sequence_id": "sw_pipeline_smoke_live"
+}

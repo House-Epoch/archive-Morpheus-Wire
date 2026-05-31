@@ -1,0 +1,925 @@
+artifact,layer,producer,phase,field_path,type,sample
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),castId,string,cast_nova
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),name,string,Nova
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),displayName,string,Nova
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),appearance,string,lean
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),personality,string,
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),role,string,supporting
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),arcSummary,string,
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),storySummary,string,
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),relationships[],array,[]
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),firstAppearance,null,None
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),scenesPresent[],array,[]
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),dialogueLineCount,integer,0
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),sceneCount,integer,0
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),importanceScore,number,0.0
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),voiceNotes,string,
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),referencePreset,string,single_subject_full_body
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),worldPrompt,string,
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),worldFields,object,{}
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),identityPrompt,string,lean
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),baseStatePrompt,string,
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),promptText,string,
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),statePrompts,object,{}
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),mediaPaths[],array,[]
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),stateMediaPaths,object,{}
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),identity.ageDescriptor,string,30s
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),identity.gender,string,female
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),identity.ethnicity,null,None
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),identity.head,string,
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),identity.eyes,string,
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),identity.hair,string,
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),identity.face,string,
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),identity.skin,null,None
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),identity.build,string,lean
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),identity.stature,string,
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),identity.upperbody,string,
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),identity.lowerbody,string,
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),stateVariants,object,{}
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),compositePath,string,cast/composites/cast_nova_ref.png
+cast/cast_nova.json,node_export,materialize_cast_profiles,Phase 3 (materialize),compositeStatus,string,pending
+cast/prompts/cast_nova_composite.json,reference_prompt,assemble_composite_prompt,Phase 4 handoff (reference gen),cast_id,string,cast_nova
+cast/prompts/cast_nova_composite.json,reference_prompt,assemble_composite_prompt,Phase 4 handoff (reference gen),age_tag,string,default
+cast/prompts/cast_nova_composite.json,reference_prompt,assemble_composite_prompt,Phase 4 handoff (reference gen),prompt,string,"live action, clinical midnight thriller photography with hard edge practicals and cool city spill carving subjects out of shadow. Portrait-format full-body stu…"
+cast/prompts/cast_nova_composite.json,reference_prompt,assemble_composite_prompt,Phase 4 handoff (reference gen),size,string,portrait_9_16
+cast/prompts/cast_nova_composite.json,reference_prompt,assemble_composite_prompt,Phase 4 handoff (reference gen),out_path,string,cast/composites/cast_nova_ref.png
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[],array,"[1 item(s)] e.g. {""dialogueId"": ""dlg_001"", ""beatId"": ""scene_01"", ""sceneId"": ""scene_01"", ""frameId"": ""f_002"", ""startFrame"": ""f_002"", ""endFrame"": ""f_002"", ""primaryVisualFrame"": ""f…"
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].dialogueId,string,dlg_001
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].beatId,string,scene_01
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].sceneId,string,scene_01
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].frameId,string,f_002
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].startFrame,string,f_002
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].endFrame,string,f_002
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].primaryVisualFrame,string,f_002
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].reactionFrameIds[],array,[]
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].speaker,string,Nova
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].castId,string,cast_nova
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].line,string,They're early.
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].rawLine,string,They're early.
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].performanceDirection,string,hushed
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].envTags,string,
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].envLocation,null,None
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].envDistance,null,None
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].envMedium,null,None
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].envIntensity,string,quiet
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].envAtmosphere[],array,[1 item(s)] e.g. traffic wash
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].estimatedDurationSec,null,None
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].primaryClipDurationSec,null,None
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].videoExtensionRequired,boolean,False
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].videoExtensionCount,integer,0
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].videoExtensionTotalDurationSec,number,0.0
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].videoExtensionSegmentDurationSec,null,None
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].videoExtensionPrompt,string,
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].videoExtensionPrompts[],array,[]
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].videoExtensionPaths[],array,[]
+dialogue.json,node_export,materialize_dialogue,Phase 3 (materialize),dialogue[].order,integer,0
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),frame_id,string,f_001
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),beat_id,string,scene_01
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),scene_id,string,scene_01
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),sequence_index,integer,1
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),prompt,string,{All text inside this bracket is hidden instructional context. World Context is the environment in which is seen in view but can be altered for positional and …
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),prompt_sheet_nodes_text,string,cast: Nova: cast_id: cast_nova position: frame_left depth: frame_left posture: standing state: base location_background: location_id: loc_rooftop
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),ref_images[],array,[]
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),reference_images[],array,[]
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),reference_manifest.frame_id,string,f_001
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),reference_manifest.previous_frame.path,null,None
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),reference_manifest.previous_frame.sha256,null,None
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),reference_manifest.cast_composites[],array,[]
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),reference_manifest.location_primary.path,null,None
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),reference_manifest.location_primary.sha256,null,None
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),reference_manifest.props[],array,[]
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),cast_bible_snapshot,null,None
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),position_block_tokens[],array,[]
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),size,string,landscape_16_9
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),out_path,string,frames/composed/f_001_gen.png
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),style_prefix_used,string,"live action, clinical midnight thriller photography with hard edge practicals and cool city spill carving subjects out of shadow. LIVE-ACTION RENDER LOCK: depi…"
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),dialogue_present,boolean,False
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),dialogue_coverage_roles[],array,[]
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),frame_state,string,
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),anchor_role,string,
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),creative_freedom,string,balanced
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),dialogue_policy,string,
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),directing,object,{}
+frames/prompts/f_001_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),assembled_from,string,frame_prompt_node
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),frame_id,string,f_002
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),beat_id,string,scene_01
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),scene_id,string,scene_01
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),sequence_index,integer,2
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),prompt,string,{All text inside this bracket is hidden instructional context. World Context is the environment in which is seen in view but can be altered for positional and …
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),prompt_sheet_nodes_text,string,cast: Nova: cast_id: cast_nova position: frame_center depth: frame_center posture: standing state: base action: reading the vibrating pager props_held: prop_si…
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),ref_images[],array,[]
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),reference_images[],array,[]
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),reference_manifest.frame_id,string,f_002
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),reference_manifest.previous_frame.path,null,None
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),reference_manifest.previous_frame.sha256,null,None
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),reference_manifest.cast_composites[],array,[]
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),reference_manifest.location_primary.path,null,None
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),reference_manifest.location_primary.sha256,null,None
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),reference_manifest.props[],array,[]
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),cast_bible_snapshot,null,None
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),position_block_tokens[],array,[]
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),size,string,landscape_16_9
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),out_path,string,frames/composed/f_002_gen.png
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),style_prefix_used,string,"live action, clinical midnight thriller photography with hard edge practicals and cool city spill carving subjects out of shadow. LIVE-ACTION RENDER LOCK: depi…"
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),dialogue_present,boolean,True
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),dialogue_coverage_roles[],array,[1 item(s)] e.g. dlg_001
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),frame_state,string,
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),anchor_role,string,
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),creative_freedom,string,balanced
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),dialogue_policy,string,
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),directing,object,{}
+frames/prompts/f_002_image.json,frame_prompt,assemble_image_prompt,Phase 5 handoff (frame gen),assembled_from,string,frame_prompt_node
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.character_id,string,cast_nova
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.name,string,Nova
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.description,string,Nova
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.current_pose.pose,string,standing_neutral
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.current_pose.modifiers[],array,[3 item(s)] e.g. action:reading the vibrating pager
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.current_pose.frame_id,string,f_002
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.current_pose.last_seen_frame,integer,2
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.current_pose.confidence,number,0.8500000000000001
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.pose_history[],array,"[1 item(s)] e.g. {""pose"": ""standing_neutral"", ""modifiers"": [""screen_position:frame_left"", ""spatial_position:frame_left""], ""frame_id"": ""f_001"", ""last_seen_frame"": 1, ""confidence…"
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.pose_history[].pose,string,standing_neutral
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.pose_history[].modifiers[],array,[2 item(s)] e.g. screen_position:frame_left
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.pose_history[].frame_id,string,f_001
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.pose_history[].last_seen_frame,integer,1
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.pose_history[].confidence,number,0.7500000000000001
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.frame_poses.f_001.pose,string,standing_neutral
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.frame_poses.f_001.modifiers[],array,[2 item(s)] e.g. screen_position:frame_left
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.frame_poses.f_001.frame_id,string,f_001
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.frame_poses.f_001.last_seen_frame,integer,1
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.frame_poses.f_001.confidence,number,0.7500000000000001
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.frame_poses.f_002.pose,string,standing_neutral
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.frame_poses.f_002.modifiers[],array,[3 item(s)] e.g. action:reading the vibrating pager
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.frame_poses.f_002.frame_id,string,f_002
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.frame_poses.f_002.last_seen_frame,integer,2
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.frame_poses.f_002.confidence,number,0.8500000000000001
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.appearance_notes.hair,string,auburn shoulder-length
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.appearance_notes.composite_path,string,cast/composites/cast_nova_ref.png
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),locations.loc_rooftop.name,string,Service Rooftop
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),locations.loc_rooftop.description,string,"a narrow rooftop service lane boxed by vents, antennas, and a low concrete ledge"
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),locations.loc_rooftop.atmosphere,string,
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),locations.loc_rooftop.primary_image_path,string,locations/primary/loc_rooftop.png
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),version,string,2026-05-31T03:46:35.634322+00:00
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),run_id,null,None
+graph/cast_bible/latest.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),sequence_id,string,sw_pipeline_smoke_live
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.character_id,string,cast_nova
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.name,string,Nova
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.description,string,Nova
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.current_pose.pose,string,standing_neutral
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.current_pose.modifiers[],array,[3 item(s)] e.g. action:reading the vibrating pager
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.current_pose.frame_id,string,f_002
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.current_pose.last_seen_frame,integer,2
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.current_pose.confidence,number,0.8500000000000001
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.pose_history[],array,"[1 item(s)] e.g. {""pose"": ""standing_neutral"", ""modifiers"": [""screen_position:frame_left"", ""spatial_position:frame_left""], ""frame_id"": ""f_001"", ""last_seen_frame"": 1, ""confidence…"
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.pose_history[].pose,string,standing_neutral
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.pose_history[].modifiers[],array,[2 item(s)] e.g. screen_position:frame_left
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.pose_history[].frame_id,string,f_001
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.pose_history[].last_seen_frame,integer,1
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.pose_history[].confidence,number,0.7500000000000001
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.frame_poses.f_001.pose,string,standing_neutral
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.frame_poses.f_001.modifiers[],array,[2 item(s)] e.g. screen_position:frame_left
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.frame_poses.f_001.frame_id,string,f_001
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.frame_poses.f_001.last_seen_frame,integer,1
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.frame_poses.f_001.confidence,number,0.7500000000000001
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.frame_poses.f_002.pose,string,standing_neutral
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.frame_poses.f_002.modifiers[],array,[3 item(s)] e.g. action:reading the vibrating pager
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.frame_poses.f_002.frame_id,string,f_002
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.frame_poses.f_002.last_seen_frame,integer,2
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.frame_poses.f_002.confidence,number,0.8500000000000001
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.appearance_notes.hair,string,auburn shoulder-length
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),characters.cast_nova.appearance_notes.composite_path,string,cast/composites/cast_nova_ref.png
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),locations.loc_rooftop.name,string,Service Rooftop
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),locations.loc_rooftop.description,string,"a narrow rooftop service lane boxed by vents, antennas, and a low concrete ledge"
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),locations.loc_rooftop.atmosphere,string,
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),locations.loc_rooftop.primary_image_path,string,locations/primary/loc_rooftop.png
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),version,string,2026-05-31T03:46:35.634322+00:00
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),run_id,null,None
+graph/cast_bible/versions/cast_bible_20260531T034635635755Z.json,bible,ReferenceImageCollector.build_cast_bible,Phase 3 (prompt assembly),sequence_id,string,sw_pipeline_smoke_live
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),schema_version,integer,3
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.project_id,string,sw_pipeline_smoke_live
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.title,string,Pipeline Smoke Live
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.pipeline,string,story_upload
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.creative_freedom,string,balanced
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.creative_freedom_permission,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.creative_freedom_failure_modes,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.dialogue_policy,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.frame_budget,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.output_size,string,auto
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.output_size_label,string,Auto
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.frame_range[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.scene_range[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.media_style,string,live_clear
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.media_style_prefix,string,"live action, clinical midnight thriller photography with hard edge practicals and cool city spill carving subjects out of shadow."
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.aspect_ratio,string,16:9
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.extra_details,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.source_files[],array,[1 item(s)] e.g. source_files/pitch.md
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.provenance.source_prose_chunk,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.provenance.chunk_index,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.provenance.generated_by,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.provenance.confidence,number,1.0
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.provenance.created_at,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.provenance.last_modified_at,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.provenance.last_modified_by,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.provenance.supersedes,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.provenance.run_id,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),project.field_provenance,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),world.era,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),world.culture,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),world.technology_level,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),world.world_description,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),world.visuals,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),world.architecture_style,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),world.principles,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),world.species_records[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),world.provenance.source_prose_chunk,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),world.provenance.chunk_index,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),world.provenance.generated_by,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),world.provenance.confidence,number,1.0
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),world.provenance.created_at,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),world.provenance.last_modified_at,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),world.provenance.last_modified_by,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),world.provenance.supersedes,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),world.provenance.run_id,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),world.field_provenance,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),visual.media_style,string,live_clear
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),visual.style_prefix,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),visual.provenance.source_prose_chunk,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),visual.provenance.chunk_index,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),visual.provenance.generated_by,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),visual.provenance.confidence,number,1.0
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),visual.provenance.created_at,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),visual.provenance.last_modified_at,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),visual.provenance.last_modified_by,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),visual.provenance.supersedes,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),visual.provenance.run_id,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),visual.field_provenance,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.cast_id,string,cast_nova
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.name,string,Nova
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.display_name,string,Nova
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.source_name,string,Nova
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.entity_type,string,cast
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.species,string,human
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.age,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.summary,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.identity.species,string,human
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.identity.age_descriptor,string,30s
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.identity.gender,string,female
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.identity.ethnicity,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.identity.head,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.identity.eyes,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.identity.hair,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.identity.face,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.identity.build,string,lean
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.identity.stature,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.identity.upperbody,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.identity.lowerbody,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.identity.skin,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.identity.hair_length,string,shoulder-length
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.identity.hair_style,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.identity.hair_color,string,auburn
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.age_variants,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.composite_path,string,cast/composites/cast_nova_ref.png
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.composite_status,string,pending
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.storage_object_path,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.storage_bucket,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.state_variants,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.provenance.source_prose_chunk,string,Nova is the rooftop lookout carrying the pager.
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.provenance.chunk_index,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.provenance.generated_by,string,pipeline_smoke_live
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.provenance.confidence,number,1.0
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.provenance.created_at,string,2026-05-31T03:46:35.611460+00:00
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.provenance.last_modified_at,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.provenance.last_modified_by,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.provenance.supersedes,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.provenance.run_id,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast.cast_nova.field_provenance,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.location_id,string,loc_rooftop
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.name,string,Service Rooftop
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.entity_type,string,location
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.summary,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.description,string,"a narrow rooftop service lane boxed by vents, antennas, and a low concrete ledge"
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.size,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.structures,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.appearance,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.northfacing,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.southfacing,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.eastfacing,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.westfacing,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.exterior_view,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.floorplan,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.era,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.culture,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.technology_level,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.world_description,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.architecture_style,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.scenes_used[],array,[1 item(s)] e.g. scene_01
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.primary_image_path,string,locations/primary/loc_rooftop.png
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.image_status,string,pending
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.storage_object_path,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.storage_bucket,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.direction_variants,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.provenance.source_prose_chunk,string,The rooftop overlooks the surveillance district.
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.provenance.chunk_index,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.provenance.generated_by,string,pipeline_smoke_live
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.provenance.confidence,number,1.0
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.provenance.created_at,string,2026-05-31T03:46:35.611730+00:00
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.provenance.last_modified_at,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.provenance.last_modified_by,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.provenance.supersedes,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.provenance.run_id,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),locations.loc_rooftop.field_provenance,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),sublocations,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.prop_id,string,prop_signal_pager
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.name,string,signal pager
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.entity_type,string,prop
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.description,string,a scratched black pager with a cracked green screen and a pulsing alert light
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.summary,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.appearance,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.use,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.states[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.story_summary,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.state_variants,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.era,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.culture,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.scenes_used[],array,[1 item(s)] e.g. scene_01
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.image_path,string,props/generated/prop_signal_pager.png
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.image_status,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.storage_object_path,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.storage_bucket,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.provenance.source_prose_chunk,string,Nova carries a pager that starts vibrating too early.
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.provenance.chunk_index,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.provenance.generated_by,string,pipeline_smoke_live
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.provenance.confidence,number,1.0
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.provenance.created_at,string,2026-05-31T03:46:35.611782+00:00
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.provenance.last_modified_at,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.provenance.last_modified_by,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.provenance.supersedes,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.provenance.run_id,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),props.prop_signal_pager.field_provenance,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),beats.scene_01.beat_id,string,scene_01
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),beats.scene_01.time_of_day,string,night
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),beats.scene_01.cast_present[],array,[1 item(s)] e.g. cast_nova
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),beats.scene_01.primary_location,string,loc_rooftop
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),beats.scene_01.props_present[],array,[1 item(s)] e.g. prop_signal_pager
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),beats.scene_01.frame_ids[],array,[2 item(s)] e.g. f_001
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),beats.scene_01.provenance.source_prose_chunk,string,Nova catches the warning before the contact arrives.
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),beats.scene_01.provenance.chunk_index,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),beats.scene_01.provenance.generated_by,string,pipeline_smoke_live
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),beats.scene_01.provenance.confidence,number,1.0
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),beats.scene_01.provenance.created_at,string,2026-05-31T03:46:35.611806+00:00
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),beats.scene_01.provenance.last_modified_at,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),beats.scene_01.provenance.last_modified_by,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),beats.scene_01.provenance.supersedes,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),beats.scene_01.provenance.run_id,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),beats.scene_01.field_provenance,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.frame_id,string,f_001
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.scene_id,string,scene_01
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.sequence_index,integer,1
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.parent_beat_id,string,scene_01
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.remake,boolean,False
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[],array,"[1 item(s)] e.g. {""cast_id"": ""cast_nova"", ""frame_id"": ""f_001"", ""position"": ""frame_left"", ""depth"": ""frame_left"", ""head_facing"": """", ""body_facing"": """", ""state"": ""base"", ""interact…"
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].cast_id,string,cast_nova
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].frame_id,string,f_001
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].position,string,frame_left
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].depth,string,frame_left
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].head_facing,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].body_facing,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].state,string,base
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].interaction_document,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].media_path,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].action,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].movement,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].acting_cue,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].posture,string,standing
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].eye_direction,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].clothing_state,string,base
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].clothing_current[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].injury,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].hair_state,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].active_state_tag,string,base
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].active_age,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].props_held[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].props_interacted[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].prop_relations,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_visible[].relational_position[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.cast_ids[],array,[1 item(s)] e.g. cast_nova
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.prop_visible[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.prop_ids[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.dialogue[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.text_coordinate,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.speaker_tag,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.tone_delivery,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.dialogue_environment.medium,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.dialogue_environment.intensity,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.dialogue_environment.atmosphere[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.dialogue_environment.location,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.dialogue_environment.distance,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.dialogue_environment.tags,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.camera_facing,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.sfx_description,string,distant traffic wash
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.atmospheric_sound_description,string,distant tower beacons pulsing through haze
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.shot_description,string,wide establishing shot | eye_level | static | character focus | establish the watch position before the warning lands | The silence is about to break | POV own…
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.lighting,string,side_right harsh cool_blue light motivated by district signage reflecting off steel housings; hard vent shadows cutting across the roof surface
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.emotion,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.location_condition_modifiers[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.location_atmosphere_override,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.location_lighting_override,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.location_damage_level,string,none
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.narrative_beat,string,Nova scans the district from the rooftop ledge.
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.source_text,string,Nova holds the roofline and watches the district for movement.
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.location_id,string,loc_rooftop
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.time_of_day,string,night
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.framing_tier,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.is_dialogue,boolean,False
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.dialogue_ids[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.emotional_arc,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.visual_flow_element,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.frame_state,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.transition_action,string,Nova scans the district from the rooftop ledge.
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.anchor_role,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.rationale,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.suggested_duration,integer,5
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.action_summary,string,Nova scans the district from the rooftop ledge.
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.video_optimized_prompt_block,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.rep_video_prompt,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.video_extension_required,boolean,False
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.video_extension_count,integer,0
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.video_extension_total_duration_sec,number,0.0
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.video_extension_paths[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.video_extension_prompts[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.composed_image_path,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.video_path,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.status,string,pending
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.refs_used,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.frame_qc,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.storage_object_path,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.storage_bucket,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.video_storage_object_path,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.video_storage_bucket,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.sensitivity_hints,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.scene_intent,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.provenance.source_prose_chunk,string,Nova scans the district from the rooftop ledge.
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.provenance.chunk_index,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.provenance.generated_by,string,pipeline_smoke_live
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.provenance.confidence,number,1.0
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.provenance.created_at,string,2026-05-31T03:46:35.611830+00:00
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.provenance.last_modified_at,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.provenance.last_modified_by,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.provenance.supersedes,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.provenance.run_id,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_001.field_provenance,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.frame_id,string,f_002
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.scene_id,string,scene_01
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.sequence_index,integer,2
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.parent_beat_id,string,scene_01
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.remake,boolean,False
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[],array,"[1 item(s)] e.g. {""cast_id"": ""cast_nova"", ""frame_id"": ""f_002"", ""position"": ""frame_center"", ""depth"": ""frame_center"", ""head_facing"": """", ""body_facing"": """", ""state"": ""base"", ""inte…"
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].cast_id,string,cast_nova
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].frame_id,string,f_002
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].position,string,frame_center
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].depth,string,frame_center
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].head_facing,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].body_facing,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].state,string,base
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].interaction_document,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].media_path,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].action,string,reading the vibrating pager
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].movement,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].acting_cue,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].posture,string,standing
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].eye_direction,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].clothing_state,string,base
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].clothing_current[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].injury,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].hair_state,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].active_state_tag,string,base
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].active_age,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].props_held[],array,[1 item(s)] e.g. prop_signal_pager
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].props_interacted[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].prop_relations,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_visible[].relational_position[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.cast_ids[],array,[1 item(s)] e.g. cast_nova
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.prop_visible[],array,"[1 item(s)] e.g. {""prop_id"": ""prop_signal_pager"", ""frame_id"": ""f_002"", ""holder_cast_id"": ""cast_nova"", ""state"": ""base"", ""active_state_tag"": ""base"", ""condition_or_action"": ""intac…"
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.prop_visible[].prop_id,string,prop_signal_pager
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.prop_visible[].frame_id,string,f_002
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.prop_visible[].holder_cast_id,string,cast_nova
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.prop_visible[].state,string,base
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.prop_visible[].active_state_tag,string,base
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.prop_visible[].condition_or_action,string,intact in_hand
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.prop_visible[].media_path,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.prop_visible[].condition,string,intact
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.prop_visible[].condition_detail,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.prop_visible[].spatial_position,string,in_hand
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.prop_visible[].screen_position,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.prop_visible[].visibility,string,visible
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.prop_visible[].size_hint,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.prop_visible[].frame_role,string,active_held
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.prop_visible[].interacting_cast,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.prop_ids[],array,[1 item(s)] e.g. prop_signal_pager
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.dialogue[],array,"[1 item(s)] e.g. {""speaker_tag"": ""Nova"", ""cast_id"": ""cast_nova"", ""tone_delivery"": ""hushed"", ""text"": ""They're early."", ""text_coordinate"": ""dlg_001""}"
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.dialogue[].speaker_tag,string,Nova
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.dialogue[].cast_id,string,cast_nova
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.dialogue[].tone_delivery,string,hushed
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.dialogue[].text,string,They're early.
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.dialogue[].text_coordinate,string,dlg_001
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.text_coordinate,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.speaker_tag,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.tone_delivery,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.dialogue_environment.medium,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.dialogue_environment.intensity,string,quiet
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.dialogue_environment.atmosphere[],array,[1 item(s)] e.g. traffic wash
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.dialogue_environment.location,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.dialogue_environment.distance,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.dialogue_environment.tags,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.camera_facing,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.sfx_description,string,distant traffic wash
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.atmospheric_sound_description,string,the pager's alert light strobing against damp concrete
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.shot_description,string,medium close-up | eye_level | slow_push | prop focus | pivot from surveillance into immediate threat | Nova understands the watchers are moving early | POV own…
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.lighting,string,side_right soft cool_green light motivated by pager screen spill against Nova's hands; soft ledge shadows around her coat sleeves
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.emotion,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.location_condition_modifiers[],array,[1 item(s)] e.g. fresh rain beads on the ledge
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.location_atmosphere_override,string,colder and more compressed as the pager lights her face
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.location_lighting_override,string,the pager glow adds a sharp green accent to the roofline
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.location_damage_level,string,none
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.narrative_beat,string,The pager vibrates and Nova reads the warning.
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.source_text,string,The pager vibrates in Nova's hand and she mutters that they are early.
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.location_id,string,loc_rooftop
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.time_of_day,string,night
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.framing_tier,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.is_dialogue,boolean,True
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.dialogue_ids[],array,[1 item(s)] e.g. dlg_001
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.emotional_arc,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.visual_flow_element,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.frame_state,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.transition_action,string,Nova pulls the pager from her coat and reads the alert.
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.anchor_role,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.rationale,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.suggested_duration,integer,5
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.action_summary,string,Nova pulls the pager from her coat and reads the alert.
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.video_optimized_prompt_block,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.rep_video_prompt,string,
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.video_extension_required,boolean,False
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.video_extension_count,integer,0
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.video_extension_total_duration_sec,number,0.0
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.video_extension_paths[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.video_extension_prompts[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.composed_image_path,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.video_path,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.status,string,pending
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.refs_used,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.frame_qc,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.storage_object_path,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.storage_bucket,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.video_storage_object_path,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.video_storage_bucket,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.sensitivity_hints,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.scene_intent,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.provenance.source_prose_chunk,string,Nova reads the pager warning and says they are early.
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.provenance.chunk_index,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.provenance.generated_by,string,pipeline_smoke_live
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.provenance.confidence,number,1.0
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.provenance.created_at,string,2026-05-31T03:46:35.611929+00:00
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.provenance.last_modified_at,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.provenance.last_modified_by,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.provenance.supersedes,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.provenance.run_id,null,None
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frames.f_002.field_provenance,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),dialogue,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast_prompt_nodes,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),location_prompt_nodes,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),prop_prompt_nodes,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),beat_prompt_nodes,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frame_prompt_nodes,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),video_prompt_nodes,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),edges[],array,[]
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frame_order[],array,[2 item(s)] e.g. f_001
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),beat_order[],array,[1 item(s)] e.g. scene_01
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),dialogue_order[],array,[1 item(s)] e.g. dlg_001
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),seeded_domains.world_context,boolean,False
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),seeded_domains.visual_direction,boolean,False
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),seeded_domains.cast_identity,boolean,False
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),seeded_domains.cast_voice,boolean,False
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),seeded_domains.locations,boolean,False
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),seeded_domains.props,boolean,False
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),seeded_domains.scenes,boolean,False
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),seeded_domains.frames,boolean,False
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),seeded_domains.dialogue,boolean,False
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),seeded_domains.frame_environments,boolean,False
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),seeded_domains.frame_compositions,boolean,False
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),seeded_domains.edges_relationships,boolean,False
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),seeded_domains.edges_continuity,boolean,False
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),seeded_domains.beats,boolean,False
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),cast_to_cast_relations,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),frame_completeness,object,{}
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),total_tokens_used,integer,0
+graph/narrative_graph.json,graph,GraphStore.save,Phase 1–3 (graph build),build_log[],array,[]
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),locationId,string,loc_rooftop
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),name,string,Service Rooftop
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),description,string,"a narrow rooftop service lane boxed by vents, antennas, and a low concrete ledge"
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),size,string,
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),structures,string,
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),appearance,string,
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),northfacing,string,
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),southfacing,string,
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),eastfacing,string,
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),westfacing,string,
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),exteriorView,string,
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),storySummary,string,
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),scenesUsed[],array,[1 item(s)] e.g. scene_01
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),referencePreset,string,single_environment_reference
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),worldPrompt,string,
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),worldFields,object,{}
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),promptText,string,"a narrow rooftop service lane boxed by vents, antennas, and a low concrete ledge"
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),sublocationPrompts,object,{}
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),mediaPaths[],array,[]
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),sublocationMediaPaths,object,{}
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),primaryImagePath,string,locations/primary/loc_rooftop.png
+locations/loc_rooftop.json,node_export,materialize_location_profiles,Phase 3 (materialize),imageStatus,string,pending
+locations/prompts/loc_rooftop_location.json,reference_prompt,assemble_location_prompt,Phase 4 handoff (reference gen),location_id,string,loc_rooftop
+locations/prompts/loc_rooftop_location.json,reference_prompt,assemble_location_prompt,Phase 4 handoff (reference gen),prompt,string,"live action, clinical midnight thriller photography with hard edge practicals and cool city spill carving subjects out of shadow. Cinematic wide establishing s…"
+locations/prompts/loc_rooftop_location.json,reference_prompt,assemble_location_prompt,Phase 4 handoff (reference gen),template_type,string,exterior
+locations/prompts/loc_rooftop_location.json,reference_prompt,assemble_location_prompt,Phase 4 handoff (reference gen),size,string,landscape_16_9
+locations/prompts/loc_rooftop_location.json,reference_prompt,assemble_location_prompt,Phase 4 handoff (reference gen),out_path,string,locations/primary/loc_rooftop.png
+logs/scene_coordinator/visual_analysis.json,node_export,materialize_visual_analysis,Phase 3 (materialize),mediaStyle,string,live_clear
+logs/scene_coordinator/visual_analysis.json,node_export,materialize_visual_analysis,Phase 3 (materialize),stylePrefix,string,
+logs/scene_coordinator/visual_analysis.json,node_export,materialize_visual_analysis,Phase 3 (materialize),generationPriority[],array,[4 item(s)] e.g. mood_001
+logs/scene_coordinator/visual_analysis.json,node_export,materialize_visual_analysis,Phase 3 (materialize),entitiesToSkip[],array,[]
+logs/scene_coordinator/visual_analysis.json,node_export,materialize_visual_analysis,Phase 3 (materialize),skipReason,object,{}
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),projectId,string,sw_pipeline_smoke_live
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),projectName,string,Pipeline Smoke Live
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),status,string,phase_3_ready
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),version,integer,4
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),phases.phase_0.status,string,complete
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),phases.phase_1.status,string,complete
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),phases.phase_2.status,string,complete
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),phases.phase_3.status,string,ready
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),mediaStyle,string,live_clear
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),mediaStylePrefix,string,"live action, clinical midnight thriller photography with hard edge practicals and cool city spill carving subjects out of shadow."
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frameBudget,string,auto
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),outputSize,string,auto
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),creativeFreedom,string,balanced
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),creativeFreedomPermission,string,
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),creativeFreedomFailureModes,string,
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),dialoguePolicy,string,
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),cast[],array,"[1 item(s)] e.g. {""castId"": ""cast_nova"", ""name"": ""Nova"", ""role"": ""supporting"", ""profilePath"": ""cast/cast_nova.json"", ""compositePath"": ""cast/composites/cast_nova_ref.png"", ""dial…"
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),cast[].castId,string,cast_nova
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),cast[].name,string,Nova
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),cast[].role,string,supporting
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),cast[].profilePath,string,cast/cast_nova.json
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),cast[].compositePath,string,cast/composites/cast_nova_ref.png
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),cast[].dialogueLineCount,integer,0
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),locations[],array,"[1 item(s)] e.g. {""locationId"": ""loc_rooftop"", ""name"": ""Service Rooftop"", ""profilePath"": ""locations/loc_rooftop.json"", ""primaryImagePath"": ""locations/primary/loc_rooftop.png""}"
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),locations[].locationId,string,loc_rooftop
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),locations[].name,string,Service Rooftop
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),locations[].profilePath,string,locations/loc_rooftop.json
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),locations[].primaryImagePath,string,locations/primary/loc_rooftop.png
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),props[],array,"[1 item(s)] e.g. {""propId"": ""prop_signal_pager"", ""name"": ""signal pager"", ""profilePath"": ""props/prop_signal_pager.json"", ""imagePath"": ""props/generated/prop_signal_pager.png""}"
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),props[].propId,string,prop_signal_pager
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),props[].name,string,signal pager
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),props[].profilePath,string,props/prop_signal_pager.json
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),props[].imagePath,string,props/generated/prop_signal_pager.png
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),castBible.version,string,2026-05-31T03:46:35.628532+00:00
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),castBible.runId,null,None
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),castBible.sequenceId,string,sw_pipeline_smoke_live
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),castBible.characterCount,integer,1
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),castBible.locationCount,integer,1
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[],array,"[2 item(s)] e.g. {""frameId"": ""f_001"", ""beatId"": ""scene_01"", ""sceneId"": ""scene_01"", ""sequenceIndex"": 1, ""castIds"": [""cast_nova""], ""locationId"": ""loc_rooftop"", ""propIds"": [], ""na…"
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].frameId,string,f_001
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].beatId,string,scene_01
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].sceneId,string,scene_01
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].sequenceIndex,integer,1
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].castIds[],array,[1 item(s)] e.g. cast_nova
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].locationId,string,loc_rooftop
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].propIds[],array,[]
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].narrativeBeat,string,Nova scans the district from the rooftop ledge.
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].videoOptimizedPromptBlock,string,wide establishing shot | eye_level | static | character focus | establish the watch position before the warning lands | The silence is about to break | POV own…
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].sourceText,string,Nova holds the roofline and watches the district for movement.
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].dialogue[],array,[]
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].sfxDescription,string,distant traffic wash
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].atmosphericSoundDescription,string,distant tower beacons pulsing through haze
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].shotDescription,string,wide establishing shot | eye_level | static | character focus | establish the watch position before the warning lands | The silence is about to break | POV own…
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].lighting,string,side_right harsh cool_blue light motivated by district signage reflecting off steel housings; hard vent shadows cutting across the roof surface
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].emotion,string,
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].repVideoPrompt,string,
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].promptNode,null,None
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].castBibleSnapshot.version,string,2026-05-31T03:46:35.628532+00:00
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].castBibleSnapshot.run_id,null,None
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].castBibleSnapshot.sequence_id,string,sw_pipeline_smoke_live
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].castBibleSnapshot.frame_id,string,f_001
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].castBibleSnapshot.characters[],array,"[1 item(s)] e.g. {""character_id"": ""cast_nova"", ""name"": ""Nova"", ""description"": ""Nova"", ""pose"": {""pose"": ""standing_neutral"", ""modifiers"": [""screen_position:frame_left"", ""spatial_…"
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].castBibleSnapshot.characters[].character_id,string,cast_nova
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].castBibleSnapshot.characters[].name,string,Nova
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].castBibleSnapshot.characters[].description,string,Nova
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].castBibleSnapshot.characters[].pose.pose,string,standing_neutral
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].castBibleSnapshot.characters[].pose.modifiers[],array,[2 item(s)] e.g. screen_position:frame_left
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].castBibleSnapshot.characters[].pose.frame_id,string,f_001
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].castBibleSnapshot.characters[].pose.last_seen_frame,integer,1
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].castBibleSnapshot.characters[].pose.confidence,number,0.7500000000000001
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].castBibleSnapshot.characters[].recent_pose_history[],array,[]
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].castBibleSnapshot.characters[].appearance_notes.hair,string,auburn shoulder-length
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].castBibleSnapshot.characters[].appearance_notes.composite_path,string,cast/composites/cast_nova_ref.png
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].status,string,pending
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].generatedImagePath,null,None
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].videoPath,null,None
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),frames[].frameQc,null,None
+project_manifest.json,node_export,materialize_manifest,Phase 3 (materialize),dialoguePath,string,dialogue.json
+props/prompts/prop_signal_pager_prop.json,reference_prompt,assemble_prop_prompt,Phase 4 handoff (reference gen),prop_id,string,prop_signal_pager
+props/prompts/prop_signal_pager_prop.json,reference_prompt,assemble_prop_prompt,Phase 4 handoff (reference gen),state_tag,string,base
+props/prompts/prop_signal_pager_prop.json,reference_prompt,assemble_prop_prompt,Phase 4 handoff (reference gen),prompt,string,"live action, clinical midnight thriller photography with hard edge practicals and cool city spill carving subjects out of shadow. Detailed product-shot style i…"
+props/prompts/prop_signal_pager_prop.json,reference_prompt,assemble_prop_prompt,Phase 4 handoff (reference gen),size,string,landscape_16_9
+props/prompts/prop_signal_pager_prop.json,reference_prompt,assemble_prop_prompt,Phase 4 handoff (reference gen),out_path,string,props/generated/prop_signal_pager.png
+props/prop_signal_pager.json,node_export,materialize_prop_profiles,Phase 3 (materialize),propId,string,prop_signal_pager
+props/prop_signal_pager.json,node_export,materialize_prop_profiles,Phase 3 (materialize),name,string,signal pager
+props/prop_signal_pager.json,node_export,materialize_prop_profiles,Phase 3 (materialize),description,string,a scratched black pager with a cracked green screen and a pulsing alert light
+props/prop_signal_pager.json,node_export,materialize_prop_profiles,Phase 3 (materialize),appearance,string,
+props/prop_signal_pager.json,node_export,materialize_prop_profiles,Phase 3 (materialize),use,string,
+props/prop_signal_pager.json,node_export,materialize_prop_profiles,Phase 3 (materialize),states[],array,[]
+props/prop_signal_pager.json,node_export,materialize_prop_profiles,Phase 3 (materialize),storySummary,string,
+props/prop_signal_pager.json,node_export,materialize_prop_profiles,Phase 3 (materialize),scenesUsed[],array,[1 item(s)] e.g. scene_01
+props/prop_signal_pager.json,node_export,materialize_prop_profiles,Phase 3 (materialize),referencePreset,string,single_object_reference
+props/prop_signal_pager.json,node_export,materialize_prop_profiles,Phase 3 (materialize),worldPrompt,string,
+props/prop_signal_pager.json,node_export,materialize_prop_profiles,Phase 3 (materialize),worldFields,object,{}
+props/prop_signal_pager.json,node_export,materialize_prop_profiles,Phase 3 (materialize),promptText,string,a scratched black pager with a cracked green screen and a pulsing alert light
+props/prop_signal_pager.json,node_export,materialize_prop_profiles,Phase 3 (materialize),statePrompts,object,{}
+props/prop_signal_pager.json,node_export,materialize_prop_profiles,Phase 3 (materialize),mediaPaths[],array,[]
+props/prop_signal_pager.json,node_export,materialize_prop_profiles,Phase 3 (materialize),stateMediaPaths,object,{}
+props/prop_signal_pager.json,node_export,materialize_prop_profiles,Phase 3 (materialize),imagePath,string,props/generated/prop_signal_pager.png
+source_files/onboarding_config.json,input,seed / onboarding input,Phase 0–1 (inputs),projectName,string,Pipeline Smoke Live
+source_files/onboarding_config.json,input,seed / onboarding input,Phase 0–1 (inputs),projectId,string,sw_pipeline_smoke_live
+source_files/onboarding_config.json,input,seed / onboarding input,Phase 0–1 (inputs),mediaStyle,string,live_clear
+source_files/onboarding_config.json,input,seed / onboarding input,Phase 0–1 (inputs),mediaStylePrefix,string,"live action, clinical midnight thriller photography with hard edge practicals and cool city spill carving subjects out of shadow."
+source_files/onboarding_config.json,input,seed / onboarding input,Phase 0–1 (inputs),aspectRatio,string,16:9
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),frame_id,string,f_001
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),beat_id,string,scene_01
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),scene_id,string,scene_01
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),sequence_index,integer,1
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),prompt,string,Generate a cinematic motion clip with native audio. DIALOGUE: - No spoken dialogue. Native audio should come only from ambience. - SFX: distant traffic wash - …
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),rep_video_prompt,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),prompt_sheet_video_text,string,cast: Nova: cast_id: cast_nova position: frame_left depth: frame_left posture: standing state: base location_background: location_id: loc_rooftop VISIBLE CAST:…
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),reference_images[],array,[]
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),duration,integer,5
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),recommended_duration,number,5.0
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),duration_reason,string,authored_suggested_duration_direct
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_fit_status,string,no_dialogue
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_extension_required,boolean,False
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_extension_plans[],array,[]
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),target_api,string,grok-r2v
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),input_image_path,string,frames/composed/f_001_gen.png
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue,null,None
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_line,null,None
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),speaker_tag,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),tone_delivery,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),sfx_description,string,distant traffic wash
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),atmospheric_sound_description,string,distant tower beacons pulsing through haze
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),shot_description,string,wide establishing shot | eye_level | static | character focus | establish the watch position before the warning lands | The silence is about to break | POV own…
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),voice_delivery,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_pacing,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),voice_tempo,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),estimated_speech_seconds,null,None
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),estimated_pause_seconds,null,None
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_word_count,integer,0
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_turn_count,integer,0
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_exceeds_model_max,boolean,False
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),action_summary,string,Nova scans the district from the rooftop ledge.
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_optimized_prompt_block,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),frame_state,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),transition_action,string,Nova scans the district from the rooftop ledge.
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),anchor_role,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),emotional_arc,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),transition_hint,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.version,string,2026-05-31T03:46:35.634322+00:00
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.run_id,null,None
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.sequence_id,string,sw_pipeline_smoke_live
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.frame_id,string,f_001
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[],array,"[1 item(s)] e.g. {""character_id"": ""cast_nova"", ""name"": ""Nova"", ""description"": ""Nova"", ""pose"": {""pose"": ""standing_neutral"", ""modifiers"": [""screen_position:frame_left"", ""spatial_…"
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].character_id,string,cast_nova
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].name,string,Nova
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].description,string,Nova
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].pose.pose,string,standing_neutral
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].pose.modifiers[],array,[2 item(s)] e.g. screen_position:frame_left
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].pose.frame_id,string,f_001
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].pose.last_seen_frame,integer,1
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].pose.confidence,number,0.7500000000000001
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].recent_pose_history[],array,[]
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].appearance_notes.hair,string,auburn shoulder-length
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].appearance_notes.composite_path,string,cast/composites/cast_nova_ref.png
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),position_block_tokens[],array,[]
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),shot_type,string,wide establishing shot | eye_level | static | character focus | establish the watch position before the warning lands | The silence is about to break | POV own…
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),camera_motion,string,as described
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_present,boolean,False
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_coverage_roles[],array,[]
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),creative_freedom,string,balanced
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_policy,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),duration_allocation_details[],array,[]
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),duration_model_min_seconds,integer,1
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),duration_model_max_seconds,integer,10
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),directing,object,{}
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.video_prompt_id,string,f_001
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.frame_id,string,f_001
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.dialogue_turns[],array,[]
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.dialogue_text,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.dialogue_performance_prompt,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.rep_duration,integer,5
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.rep_duration_reason,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.rep_sensitivities,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.sfx_description,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.atmospheric_sound_description,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.shot_description,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.lighting,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.emotion,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.source_order[],array,[3 item(s)] e.g. dialogue
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.motion_prompt,string,
+video/prompts/f_001_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.prompt_text,string,
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),frame_id,string,f_002
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),beat_id,string,scene_01
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),scene_id,string,scene_01
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),sequence_index,integer,2
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),prompt,string,"Generate a cinematic motion clip with native audio. DIALOGUE: - Native spoken dialogue is required in this clip. - Nova: ""They're early."" | delivery hushed, sl…"
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),rep_video_prompt,string,
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),prompt_sheet_video_text,string,cast: Nova: cast_id: cast_nova position: frame_center depth: frame_center posture: standing state: base action: reading the vibrating pager props_held: prop_si…
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),reference_images[],array,[]
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),duration,integer,5
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),recommended_duration,number,5.0
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),duration_reason,string,authored_suggested_duration_direct
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_fit_status,string,fits
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_extension_required,boolean,False
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_extension_plans[],array,[]
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),target_api,string,grok-r2v
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),input_image_path,string,frames/composed/f_002_gen.png
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue,string,They're early.
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_line,string,They're early.
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),speaker_tag,string,Nova
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),tone_delivery,string,"hushed, slow tempo, quiet projection"
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),sfx_description,string,distant traffic wash
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),atmospheric_sound_description,string,the pager's alert light strobing against damp concrete
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),shot_description,string,medium close-up | eye_level | slow_push | prop focus | pivot from surveillance into immediate threat | Nova understands the watchers are moving early | POV own…
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),voice_delivery,string,"hushed, slow tempo, quiet projection"
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_pacing,string,slow
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),voice_tempo,string,slow
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),estimated_speech_seconds,number,1.14
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),estimated_pause_seconds,number,1.45
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_word_count,integer,2
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_turn_count,integer,1
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_exceeds_model_max,boolean,False
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),action_summary,string,Nova pulls the pager from her coat and reads the alert.
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_optimized_prompt_block,string,
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),frame_state,string,
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),transition_action,string,Nova pulls the pager from her coat and reads the alert.
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),anchor_role,string,
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),emotional_arc,string,
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),transition_hint,string,
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.version,string,2026-05-31T03:46:35.634322+00:00
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.run_id,null,None
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.sequence_id,string,sw_pipeline_smoke_live
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.frame_id,string,f_002
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[],array,"[1 item(s)] e.g. {""character_id"": ""cast_nova"", ""name"": ""Nova"", ""description"": ""Nova"", ""pose"": {""pose"": ""standing_neutral"", ""modifiers"": [""action:reading the vibrating pager"", ""…"
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].character_id,string,cast_nova
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].name,string,Nova
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].description,string,Nova
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].pose.pose,string,standing_neutral
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].pose.modifiers[],array,[3 item(s)] e.g. action:reading the vibrating pager
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].pose.frame_id,string,f_002
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].pose.last_seen_frame,integer,2
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].pose.confidence,number,0.8500000000000001
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].recent_pose_history[],array,"[2 item(s)] e.g. {""pose"": ""standing_neutral"", ""modifiers"": [""screen_position:frame_left"", ""spatial_position:frame_left""], ""frame_id"": ""f_001"", ""last_seen_frame"": 1, ""confidence…"
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].recent_pose_history[].pose,string,standing_neutral
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].recent_pose_history[].modifiers[],array,[2 item(s)] e.g. screen_position:frame_left
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].recent_pose_history[].frame_id,string,f_001
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].recent_pose_history[].last_seen_frame,integer,1
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].recent_pose_history[].confidence,number,0.7500000000000001
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].appearance_notes.hair,string,auburn shoulder-length
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),cast_bible_snapshot.characters[].appearance_notes.composite_path,string,cast/composites/cast_nova_ref.png
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),position_block_tokens[],array,[]
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),shot_type,string,medium close-up | eye_level | slow_push | prop focus | pivot from surveillance into immediate threat | Nova understands the watchers are moving early | POV own…
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),camera_motion,string,as described
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_present,boolean,True
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_coverage_roles[],array,[1 item(s)] e.g. dlg_001
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),creative_freedom,string,balanced
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),dialogue_policy,string,
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),duration_allocation_details[],array,[]
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),duration_model_min_seconds,integer,1
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),duration_model_max_seconds,integer,10
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),directing,object,{}
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.video_prompt_id,string,f_002
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.frame_id,string,f_002
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.dialogue_turns[],array,"[1 item(s)] e.g. {""frame_id"": ""f_002"", ""cast_id"": """", ""speaker_id"": """", ""speaker_tag"": ""Nova"", ""tone_delivery"": ""hushed, slow tempo, quiet projection"", ""text"": ""They're early.""…"
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.dialogue_turns[].frame_id,string,f_002
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.dialogue_turns[].cast_id,string,
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.dialogue_turns[].speaker_id,string,
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.dialogue_turns[].speaker_tag,string,Nova
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.dialogue_turns[].tone_delivery,string,"hushed, slow tempo, quiet projection"
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.dialogue_turns[].text,string,They're early.
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.dialogue_turns[].text_coordinate,string,
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.dialogue_text,string,"Nova: ""They're early."" | delivery: hushed, slow tempo, quiet projection"
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.dialogue_performance_prompt,string,
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.rep_duration,integer,5
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.rep_duration_reason,string,
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.rep_sensitivities,string,
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.sfx_description,string,
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.atmospheric_sound_description,string,
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.shot_description,string,
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.lighting,string,
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.emotion,string,
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.source_order[],array,[3 item(s)] e.g. dialogue
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.motion_prompt,string,
+video/prompts/f_002_video.json,video_prompt,assemble_video_prompt,Phase 6 handoff (video gen),video_prompt_node.prompt_text,string,"Nova: ""They're early."" | delivery: hushed, slow tempo, quiet projection"

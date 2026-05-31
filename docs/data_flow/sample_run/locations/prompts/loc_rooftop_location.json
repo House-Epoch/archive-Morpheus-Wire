@@ -1,0 +1,7 @@
+{
+  "location_id": "loc_rooftop",
+  "prompt": "live action, clinical midnight thriller photography with hard edge practicals and cool city spill carving subjects out of shadow. Cinematic wide establishing shot. Service Rooftop: Service Rooftop a narrow rooftop service lane boxed by vents, antennas, and a low concrete ledge. Single coherent reference image only. No split panels, no labels, no collage, no character presence. Environmental focus with production-design clarity.",
+  "template_type": "exterior",
+  "size": "landscape_16_9",
+  "out_path": "locations/primary/loc_rooftop.png"
+}

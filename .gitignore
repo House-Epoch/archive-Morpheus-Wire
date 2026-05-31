@@ -64,6 +64,13 @@ docs/Architecture/*
 !docs/Architecture/README.md
 !docs/Architecture/run_architecture_reports.sh
 !docs/Architecture/run_architecture_reports.bat
+# Data-flow evaluation: a committed analysis deliverable (report + the
+# mechanical recording + the recorded sample_run/ tree). Re-include the whole
+# subtree — the `**` negation also overrides the global `logs/` rule above for
+# the recorded `sample_run/logs/` path. Refresh via
+# scripts/pipeline_data_flow_probe.py.
+!docs/data_flow/
+!docs/data_flow/**
 
 # IDE
 .idea/

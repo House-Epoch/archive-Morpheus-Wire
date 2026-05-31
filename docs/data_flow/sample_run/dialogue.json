@@ -1,0 +1,37 @@
+{
+  "dialogue": [
+    {
+      "dialogueId": "dlg_001",
+      "beatId": "scene_01",
+      "sceneId": "scene_01",
+      "frameId": "f_002",
+      "startFrame": "f_002",
+      "endFrame": "f_002",
+      "primaryVisualFrame": "f_002",
+      "reactionFrameIds": [],
+      "speaker": "Nova",
+      "castId": "cast_nova",
+      "line": "They're early.",
+      "rawLine": "They're early.",
+      "performanceDirection": "hushed",
+      "envTags": "",
+      "envLocation": null,
+      "envDistance": null,
+      "envMedium": null,
+      "envIntensity": "quiet",
+      "envAtmosphere": [
+        "traffic wash"
+      ],
+      "estimatedDurationSec": null,
+      "primaryClipDurationSec": null,
+      "videoExtensionRequired": false,
+      "videoExtensionCount": 0,
+      "videoExtensionTotalDurationSec": 0.0,
+      "videoExtensionSegmentDurationSec": null,
+      "videoExtensionPrompt": "",
+      "videoExtensionPrompts": [],
+      "videoExtensionPaths": [],
+      "order": 0
+    }
+  ]
+}

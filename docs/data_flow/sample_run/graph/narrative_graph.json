@@ -1,0 +1,520 @@
+{
+  "schema_version": 3,
+  "project": {
+    "project_id": "sw_pipeline_smoke_live",
+    "title": "Pipeline Smoke Live",
+    "pipeline": "story_upload",
+    "creative_freedom": "balanced",
+    "creative_freedom_permission": "",
+    "creative_freedom_failure_modes": "",
+    "dialogue_policy": "",
+    "frame_budget": null,
+    "output_size": "auto",
+    "output_size_label": "Auto",
+    "frame_range": [],
+    "scene_range": [],
+    "media_style": "live_clear",
+    "media_style_prefix": "live action, clinical midnight thriller photography with hard edge practicals and cool city spill carving subjects out of shadow. ",
+    "aspect_ratio": "16:9",
+    "extra_details": "",
+    "source_files": [
+      "source_files/pitch.md"
+    ],
+    "provenance": {
+      "source_prose_chunk": "",
+      "chunk_index": null,
+      "generated_by": "",
+      "confidence": 1.0,
+      "created_at": null,
+      "last_modified_at": null,
+      "last_modified_by": null,
+      "supersedes": null,
+      "run_id": null
+    },
+    "field_provenance": {}
+  },
+  "world": {
+    "era": null,
+    "culture": null,
+    "technology_level": null,
+    "world_description": null,
+    "visuals": null,
+    "architecture_style": null,
+    "principles": null,
+    "species_records": [],
+    "provenance": {
+      "source_prose_chunk": "",
+      "chunk_index": null,
+      "generated_by": "",
+      "confidence": 1.0,
+      "created_at": null,
+      "last_modified_at": null,
+      "last_modified_by": null,
+      "supersedes": null,
+      "run_id": null
+    },
+    "field_provenance": {}
+  },
+  "visual": {
+    "media_style": "live_clear",
+    "style_prefix": "",
+    "provenance": {
+      "source_prose_chunk": "",
+      "chunk_index": null,
+      "generated_by": "",
+      "confidence": 1.0,
+      "created_at": null,
+      "last_modified_at": null,
+      "last_modified_by": null,
+      "supersedes": null,
+      "run_id": null
+    },
+    "field_provenance": {}
+  },
+  "cast": {
+    "cast_nova": {
+      "cast_id": "cast_nova",
+      "name": "Nova",
+      "display_name": "Nova",
+      "source_name": "Nova",
+      "entity_type": "cast",
+      "species": "human",
+      "age": "",
+      "summary": "",
+      "identity": {
+        "species": "human",
+        "age_descriptor": "30s",
+        "gender": "female",
+        "ethnicity": null,
+        "head": "",
+        "eyes": "",
+        "hair": "",
+        "face": "",
+        "build": "lean",
+        "stature": "",
+        "upperbody": "",
+        "lowerbody": "",
+        "skin": null,
+        "hair_length": "shoulder-length",
+        "hair_style": null,
+        "hair_color": "auburn"
+      },
+      "age_variants": {},
+      "composite_path": "cast/composites/cast_nova_ref.png",
+      "composite_status": "pending",
+      "storage_object_path": null,
+      "storage_bucket": null,
+      "state_variants": {},
+      "provenance": {
+        "source_prose_chunk": "Nova is the rooftop lookout carrying the pager.",
+        "chunk_index": null,
+        "generated_by": "pipeline_smoke_live",
+        "confidence": 1.0,
+        "created_at": "2026-05-31T03:46:35.611460+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null,
+        "run_id": null
+      },
+      "field_provenance": {}
+    }
+  },
+  "locations": {
+    "loc_rooftop": {
+      "location_id": "loc_rooftop",
+      "name": "Service Rooftop",
+      "entity_type": "location",
+      "summary": "",
+      "description": "a narrow rooftop service lane boxed by vents, antennas, and a low concrete ledge",
+      "size": "",
+      "structures": "",
+      "appearance": "",
+      "northfacing": "",
+      "southfacing": "",
+      "eastfacing": "",
+      "westfacing": "",
+      "exterior_view": "",
+      "floorplan": null,
+      "era": "",
+      "culture": "",
+      "technology_level": "",
+      "world_description": "",
+      "architecture_style": "",
+      "scenes_used": [
+        "scene_01"
+      ],
+      "primary_image_path": "locations/primary/loc_rooftop.png",
+      "image_status": "pending",
+      "storage_object_path": null,
+      "storage_bucket": null,
+      "direction_variants": {},
+      "provenance": {
+        "source_prose_chunk": "The rooftop overlooks the surveillance district.",
+        "chunk_index": null,
+        "generated_by": "pipeline_smoke_live",
+        "confidence": 1.0,
+        "created_at": "2026-05-31T03:46:35.611730+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null,
+        "run_id": null
+      },
+      "field_provenance": {}
+    }
+  },
+  "sublocations": {},
+  "props": {
+    "prop_signal_pager": {
+      "prop_id": "prop_signal_pager",
+      "name": "signal pager",
+      "entity_type": "prop",
+      "description": "a scratched black pager with a cracked green screen and a pulsing alert light",
+      "summary": "",
+      "appearance": "",
+      "use": "",
+      "states": [],
+      "story_summary": "",
+      "state_variants": {},
+      "era": "",
+      "culture": "",
+      "scenes_used": [
+        "scene_01"
+      ],
+      "image_path": "props/generated/prop_signal_pager.png",
+      "image_status": null,
+      "storage_object_path": null,
+      "storage_bucket": null,
+      "provenance": {
+        "source_prose_chunk": "Nova carries a pager that starts vibrating too early.",
+        "chunk_index": null,
+        "generated_by": "pipeline_smoke_live",
+        "confidence": 1.0,
+        "created_at": "2026-05-31T03:46:35.611782+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null,
+        "run_id": null
+      },
+      "field_provenance": {}
+    }
+  },
+  "beats": {
+    "scene_01": {
+      "beat_id": "scene_01",
+      "time_of_day": "night",
+      "cast_present": [
+        "cast_nova"
+      ],
+      "primary_location": "loc_rooftop",
+      "props_present": [
+        "prop_signal_pager"
+      ],
+      "frame_ids": [
+        "f_001",
+        "f_002"
+      ],
+      "provenance": {
+        "source_prose_chunk": "Nova catches the warning before the contact arrives.",
+        "chunk_index": null,
+        "generated_by": "pipeline_smoke_live",
+        "confidence": 1.0,
+        "created_at": "2026-05-31T03:46:35.611806+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null,
+        "run_id": null
+      },
+      "field_provenance": {}
+    }
+  },
+  "frames": {
+    "f_001": {
+      "frame_id": "f_001",
+      "scene_id": "scene_01",
+      "sequence_index": 1,
+      "parent_beat_id": "scene_01",
+      "remake": false,
+      "cast_visible": [
+        {
+          "cast_id": "cast_nova",
+          "frame_id": "f_001",
+          "position": "frame_left",
+          "depth": "frame_left",
+          "head_facing": "",
+          "body_facing": "",
+          "state": "base",
+          "interaction_document": "",
+          "media_path": null,
+          "action": "",
+          "movement": "",
+          "acting_cue": "",
+          "posture": "standing",
+          "eye_direction": "",
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": "",
+          "hair_state": "",
+          "active_state_tag": "base",
+          "active_age": "",
+          "props_held": [],
+          "props_interacted": [],
+          "prop_relations": {},
+          "relational_position": []
+        }
+      ],
+      "cast_ids": [
+        "cast_nova"
+      ],
+      "prop_visible": [],
+      "prop_ids": [],
+      "dialogue": [],
+      "text_coordinate": "",
+      "speaker_tag": "",
+      "tone_delivery": "",
+      "dialogue_environment": {
+        "medium": null,
+        "intensity": null,
+        "atmosphere": [],
+        "location": null,
+        "distance": null,
+        "tags": ""
+      },
+      "camera_facing": "",
+      "sfx_description": "distant traffic wash",
+      "atmospheric_sound_description": "distant tower beacons pulsing through haze",
+      "shot_description": "wide establishing shot | eye_level | static | character focus | establish the watch position before the warning lands | The silence is about to break | POV owner: cast_nova | Nova is exposed on the roof with no cover | She is waiting for a signal that does not come fast enough | Hold the whole roof to expose how alone she is",
+      "lighting": "side_right harsh cool_blue light motivated by district signage reflecting off steel housings; hard vent shadows cutting across the roof surface",
+      "emotion": "",
+      "location_condition_modifiers": [],
+      "location_atmosphere_override": "",
+      "location_lighting_override": "",
+      "location_damage_level": "none",
+      "narrative_beat": "Nova scans the district from the rooftop ledge.",
+      "source_text": "Nova holds the roofline and watches the district for movement.",
+      "location_id": "loc_rooftop",
+      "time_of_day": "night",
+      "framing_tier": null,
+      "is_dialogue": false,
+      "dialogue_ids": [],
+      "emotional_arc": null,
+      "visual_flow_element": null,
+      "frame_state": "",
+      "transition_action": "Nova scans the district from the rooftop ledge.",
+      "anchor_role": "",
+      "rationale": "",
+      "suggested_duration": 5,
+      "action_summary": "Nova scans the district from the rooftop ledge.",
+      "video_optimized_prompt_block": "",
+      "rep_video_prompt": "",
+      "video_extension_required": false,
+      "video_extension_count": 0,
+      "video_extension_total_duration_sec": 0.0,
+      "video_extension_paths": [],
+      "video_extension_prompts": [],
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "refs_used": null,
+      "frame_qc": null,
+      "storage_object_path": null,
+      "storage_bucket": null,
+      "video_storage_object_path": null,
+      "video_storage_bucket": null,
+      "sensitivity_hints": null,
+      "scene_intent": null,
+      "provenance": {
+        "source_prose_chunk": "Nova scans the district from the rooftop ledge.",
+        "chunk_index": null,
+        "generated_by": "pipeline_smoke_live",
+        "confidence": 1.0,
+        "created_at": "2026-05-31T03:46:35.611830+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null,
+        "run_id": null
+      },
+      "field_provenance": {}
+    },
+    "f_002": {
+      "frame_id": "f_002",
+      "scene_id": "scene_01",
+      "sequence_index": 2,
+      "parent_beat_id": "scene_01",
+      "remake": false,
+      "cast_visible": [
+        {
+          "cast_id": "cast_nova",
+          "frame_id": "f_002",
+          "position": "frame_center",
+          "depth": "frame_center",
+          "head_facing": "",
+          "body_facing": "",
+          "state": "base",
+          "interaction_document": "",
+          "media_path": null,
+          "action": "reading the vibrating pager",
+          "movement": "",
+          "acting_cue": "",
+          "posture": "standing",
+          "eye_direction": "",
+          "clothing_state": "base",
+          "clothing_current": [],
+          "injury": "",
+          "hair_state": "",
+          "active_state_tag": "base",
+          "active_age": "",
+          "props_held": [
+            "prop_signal_pager"
+          ],
+          "props_interacted": [],
+          "prop_relations": {},
+          "relational_position": []
+        }
+      ],
+      "cast_ids": [
+        "cast_nova"
+      ],
+      "prop_visible": [
+        {
+          "prop_id": "prop_signal_pager",
+          "frame_id": "f_002",
+          "holder_cast_id": "cast_nova",
+          "state": "base",
+          "active_state_tag": "base",
+          "condition_or_action": "intact in_hand",
+          "media_path": null,
+          "condition": "intact",
+          "condition_detail": "",
+          "spatial_position": "in_hand",
+          "screen_position": "",
+          "visibility": "visible",
+          "size_hint": "",
+          "frame_role": "active_held",
+          "interacting_cast": {}
+        }
+      ],
+      "prop_ids": [
+        "prop_signal_pager"
+      ],
+      "dialogue": [
+        {
+          "speaker_tag": "Nova",
+          "cast_id": "cast_nova",
+          "tone_delivery": "hushed",
+          "text": "They're early.",
+          "text_coordinate": "dlg_001"
+        }
+      ],
+      "text_coordinate": "",
+      "speaker_tag": "",
+      "tone_delivery": "",
+      "dialogue_environment": {
+        "medium": null,
+        "intensity": "quiet",
+        "atmosphere": [
+          "traffic wash"
+        ],
+        "location": null,
+        "distance": null,
+        "tags": ""
+      },
+      "camera_facing": "",
+      "sfx_description": "distant traffic wash",
+      "atmospheric_sound_description": "the pager's alert light strobing against damp concrete",
+      "shot_description": "medium close-up | eye_level | slow_push | prop focus | pivot from surveillance into immediate threat | Nova understands the watchers are moving early | POV owner: cast_nova | The warning has arrived too late to feel safe | The unseen watchers hold the tempo | The pager compresses the time Nova has left | Push toward the pager as the warning lands | Let Nova's hands absorb the shock of the alert | coat pocket to eye line | reaction target: prop_signal_pager",
+      "lighting": "side_right soft cool_green light motivated by pager screen spill against Nova's hands; soft ledge shadows around her coat sleeves",
+      "emotion": "",
+      "location_condition_modifiers": [
+        "fresh rain beads on the ledge"
+      ],
+      "location_atmosphere_override": "colder and more compressed as the pager lights her face",
+      "location_lighting_override": "the pager glow adds a sharp green accent to the roofline",
+      "location_damage_level": "none",
+      "narrative_beat": "The pager vibrates and Nova reads the warning.",
+      "source_text": "The pager vibrates in Nova's hand and she mutters that they are early.",
+      "location_id": "loc_rooftop",
+      "time_of_day": "night",
+      "framing_tier": null,
+      "is_dialogue": true,
+      "dialogue_ids": [
+        "dlg_001"
+      ],
+      "emotional_arc": null,
+      "visual_flow_element": null,
+      "frame_state": "",
+      "transition_action": "Nova pulls the pager from her coat and reads the alert.",
+      "anchor_role": "",
+      "rationale": "",
+      "suggested_duration": 5,
+      "action_summary": "Nova pulls the pager from her coat and reads the alert.",
+      "video_optimized_prompt_block": "",
+      "rep_video_prompt": "",
+      "video_extension_required": false,
+      "video_extension_count": 0,
+      "video_extension_total_duration_sec": 0.0,
+      "video_extension_paths": [],
+      "video_extension_prompts": [],
+      "composed_image_path": null,
+      "video_path": null,
+      "status": "pending",
+      "refs_used": null,
+      "frame_qc": null,
+      "storage_object_path": null,
+      "storage_bucket": null,
+      "video_storage_object_path": null,
+      "video_storage_bucket": null,
+      "sensitivity_hints": null,
+      "scene_intent": null,
+      "provenance": {
+        "source_prose_chunk": "Nova reads the pager warning and says they are early.",
+        "chunk_index": null,
+        "generated_by": "pipeline_smoke_live",
+        "confidence": 1.0,
+        "created_at": "2026-05-31T03:46:35.611929+00:00",
+        "last_modified_at": null,
+        "last_modified_by": null,
+        "supersedes": null,
+        "run_id": null
+      },
+      "field_provenance": {}
+    }
+  },
+  "dialogue": {},
+  "cast_prompt_nodes": {},
+  "location_prompt_nodes": {},
+  "prop_prompt_nodes": {},
+  "beat_prompt_nodes": {},
+  "frame_prompt_nodes": {},
+  "video_prompt_nodes": {},
+  "edges": [],
+  "frame_order": [
+    "f_001",
+    "f_002"
+  ],
+  "beat_order": [
+    "scene_01"
+  ],
+  "dialogue_order": [
+    "dlg_001"
+  ],
+  "seeded_domains": {
+    "world_context": false,
+    "visual_direction": false,
+    "cast_identity": false,
+    "cast_voice": false,
+    "locations": false,
+    "props": false,
+    "scenes": false,
+    "frames": false,
+    "dialogue": false,
+    "frame_environments": false,
+    "frame_compositions": false,
+    "edges_relationships": false,
+    "edges_continuity": false,
+    "beats": false
+  },
+  "cast_to_cast_relations": {},
+  "frame_completeness": {},
+  "total_tokens_used": 0,
+  "build_log": []
+}

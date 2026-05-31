@@ -1,0 +1,101 @@
+{
+  "frame_id": "f_001",
+  "beat_id": "scene_01",
+  "scene_id": "scene_01",
+  "sequence_index": 1,
+  "prompt": "Generate a cinematic motion clip with native audio.\n\nDIALOGUE:\n- No spoken dialogue. Native audio should come only from ambience.\n- SFX: distant traffic wash\n- Atmosphere: distant tower beacons pulsing through haze\n\nACTING:\n- Nova scans the district from the rooftop ledge.\n- cast_nova (Nova): position: frame_left | depth: frame_left | posture: standing | state: base\n\nCAMERA:\n- Shot description: wide establishing shot | eye_level | static | character focus | establish the watch position before the warning lands | The silence is about to break | POV owner: cast_nova | Nova is exposed on the roof with no cover | She is waiting for a signal that does not come fast enough | Hold the whole roof to expose how alone she is\n- Motion: as described\n- Motion physics: live-action\n\nMOTION:\n- Maintain physically continuous motion from the target frame.\n\nNEGATIVE CONSTRAINTS:\n- No subtitles, captions, speech bubbles, lyric text, labels, watermarks, or UI overlays.\n- Keep identities, wardrobe, blocking, and location consistent with the reference images and prompt-sheet-video.",
+  "rep_video_prompt": "",
+  "prompt_sheet_video_text": "cast:\nNova:\n  cast_id: cast_nova\n  position: frame_left\n  depth: frame_left\n  posture: standing\n  state: base\n\nlocation_background:\n  location_id: loc_rooftop\n\nVISIBLE CAST:\n- cast_nova (Nova): position: frame_left | depth: frame_left | posture: standing | state: base\n\nLOCATION:\n- loc_rooftop\n\nFRAME VISUAL:\n- wide establishing shot | eye_level | static | character focus | establish the watch position before the warning lands | The silence is about to break | POV owner: cast_nova | Nova is exposed on the roof with no cover | She is waiting for a signal that does not come fast enough | Hold the whole roof to expose how alone she is\n\nFRAME AUDIO:\n- distant traffic wash\n- distant tower beacons pulsing through haze",
+  "reference_images": [],
+  "duration": 5,
+  "recommended_duration": 5.0,
+  "duration_reason": "authored_suggested_duration_direct",
+  "dialogue_fit_status": "no_dialogue",
+  "dialogue_extension_required": false,
+  "dialogue_extension_plans": [],
+  "target_api": "grok-r2v",
+  "input_image_path": "frames/composed/f_001_gen.png",
+  "dialogue": null,
+  "dialogue_line": null,
+  "speaker_tag": "",
+  "tone_delivery": "",
+  "sfx_description": "distant traffic wash",
+  "atmospheric_sound_description": "distant tower beacons pulsing through haze",
+  "shot_description": "wide establishing shot | eye_level | static | character focus | establish the watch position before the warning lands | The silence is about to break | POV owner: cast_nova | Nova is exposed on the roof with no cover | She is waiting for a signal that does not come fast enough | Hold the whole roof to expose how alone she is",
+  "voice_delivery": "",
+  "dialogue_pacing": "",
+  "voice_tempo": "",
+  "estimated_speech_seconds": null,
+  "estimated_pause_seconds": null,
+  "dialogue_word_count": 0,
+  "dialogue_turn_count": 0,
+  "dialogue_exceeds_model_max": false,
+  "action_summary": "Nova scans the district from the rooftop ledge.",
+  "video_optimized_prompt_block": "",
+  "frame_state": "",
+  "transition_action": "Nova scans the district from the rooftop ledge.",
+  "anchor_role": "",
+  "emotional_arc": "",
+  "transition_hint": "",
+  "cast_bible_snapshot": {
+    "version": "2026-05-31T03:46:35.634322+00:00",
+    "run_id": null,
+    "sequence_id": "sw_pipeline_smoke_live",
+    "frame_id": "f_001",
+    "characters": [
+      {
+        "character_id": "cast_nova",
+        "name": "Nova",
+        "description": "Nova",
+        "pose": {
+          "pose": "standing_neutral",
+          "modifiers": [
+            "screen_position:frame_left",
+            "spatial_position:frame_left"
+          ],
+          "frame_id": "f_001",
+          "last_seen_frame": 1,
+          "confidence": 0.7500000000000001
+        },
+        "recent_pose_history": [],
+        "appearance_notes": {
+          "hair": "auburn shoulder-length",
+          "composite_path": "cast/composites/cast_nova_ref.png"
+        }
+      }
+    ]
+  },
+  "position_block_tokens": [],
+  "shot_type": "wide establishing shot | eye_level | static | character focus | establish the watch position before the warning lands | The silence is about to break | POV owner: cast_nova | Nova is exposed on the roof with no cover | She is waiting for a signal that does not come fast enough | Hold the whole roof to expose how alone she is",
+  "camera_motion": "as described",
+  "dialogue_present": false,
+  "dialogue_coverage_roles": [],
+  "creative_freedom": "balanced",
+  "dialogue_policy": "",
+  "duration_allocation_details": [],
+  "duration_model_min_seconds": 1,
+  "duration_model_max_seconds": 10,
+  "directing": {},
+  "video_prompt_node": {
+    "video_prompt_id": "f_001",
+    "frame_id": "f_001",
+    "dialogue_turns": [],
+    "dialogue_text": "",
+    "dialogue_performance_prompt": "",
+    "rep_duration": 5,
+    "rep_duration_reason": "",
+    "rep_sensitivities": "",
+    "sfx_description": "",
+    "atmospheric_sound_description": "",
+    "shot_description": "",
+    "lighting": "",
+    "emotion": "",
+    "source_order": [
+      "dialogue",
+      "speaker_id",
+      "tone_delivery"
+    ],
+    "motion_prompt": "",
+    "prompt_text": ""
+  }
+}

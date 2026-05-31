@@ -1,0 +1,204 @@
+{
+  "projectId": "sw_pipeline_smoke_live",
+  "projectName": "Pipeline Smoke Live",
+  "status": "phase_3_ready",
+  "version": 4,
+  "phases": {
+    "phase_0": {
+      "status": "complete"
+    },
+    "phase_1": {
+      "status": "complete"
+    },
+    "phase_2": {
+      "status": "complete"
+    },
+    "phase_3": {
+      "status": "ready"
+    }
+  },
+  "mediaStyle": "live_clear",
+  "mediaStylePrefix": "live action, clinical midnight thriller photography with hard edge practicals and cool city spill carving subjects out of shadow. ",
+  "frameBudget": "auto",
+  "outputSize": "auto",
+  "creativeFreedom": "balanced",
+  "creativeFreedomPermission": "",
+  "creativeFreedomFailureModes": "",
+  "dialoguePolicy": "",
+  "cast": [
+    {
+      "castId": "cast_nova",
+      "name": "Nova",
+      "role": "supporting",
+      "profilePath": "cast/cast_nova.json",
+      "compositePath": "cast/composites/cast_nova_ref.png",
+      "dialogueLineCount": 0
+    }
+  ],
+  "locations": [
+    {
+      "locationId": "loc_rooftop",
+      "name": "Service Rooftop",
+      "profilePath": "locations/loc_rooftop.json",
+      "primaryImagePath": "locations/primary/loc_rooftop.png"
+    }
+  ],
+  "props": [
+    {
+      "propId": "prop_signal_pager",
+      "name": "signal pager",
+      "profilePath": "props/prop_signal_pager.json",
+      "imagePath": "props/generated/prop_signal_pager.png"
+    }
+  ],
+  "castBible": {
+    "version": "2026-05-31T03:46:35.628532+00:00",
+    "runId": null,
+    "sequenceId": "sw_pipeline_smoke_live",
+    "characterCount": 1,
+    "locationCount": 1
+  },
+  "frames": [
+    {
+      "frameId": "f_001",
+      "beatId": "scene_01",
+      "sceneId": "scene_01",
+      "sequenceIndex": 1,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [],
+      "narrativeBeat": "Nova scans the district from the rooftop ledge.",
+      "videoOptimizedPromptBlock": "wide establishing shot | eye_level | static | character focus | establish the watch position before the warning lands | The silence is about to break | POV owner: cast_nova | Nova is exposed on the roof with no cover | She is waiting for a signal that does not come fast enough | Hold the whole roof to expose how alone she is",
+      "sourceText": "Nova holds the roofline and watches the district for movement.",
+      "dialogue": [],
+      "sfxDescription": "distant traffic wash",
+      "atmosphericSoundDescription": "distant tower beacons pulsing through haze",
+      "shotDescription": "wide establishing shot | eye_level | static | character focus | establish the watch position before the warning lands | The silence is about to break | POV owner: cast_nova | Nova is exposed on the roof with no cover | She is waiting for a signal that does not come fast enough | Hold the whole roof to expose how alone she is",
+      "lighting": "side_right harsh cool_blue light motivated by district signage reflecting off steel housings; hard vent shadows cutting across the roof surface",
+      "emotion": "",
+      "repVideoPrompt": "",
+      "promptNode": null,
+      "castBibleSnapshot": {
+        "version": "2026-05-31T03:46:35.628532+00:00",
+        "run_id": null,
+        "sequence_id": "sw_pipeline_smoke_live",
+        "frame_id": "f_001",
+        "characters": [
+          {
+            "character_id": "cast_nova",
+            "name": "Nova",
+            "description": "Nova",
+            "pose": {
+              "pose": "standing_neutral",
+              "modifiers": [
+                "screen_position:frame_left",
+                "spatial_position:frame_left"
+              ],
+              "frame_id": "f_001",
+              "last_seen_frame": 1,
+              "confidence": 0.7500000000000001
+            },
+            "recent_pose_history": [],
+            "appearance_notes": {
+              "hair": "auburn shoulder-length",
+              "composite_path": "cast/composites/cast_nova_ref.png"
+            }
+          }
+        ]
+      },
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null,
+      "frameQc": null
+    },
+    {
+      "frameId": "f_002",
+      "beatId": "scene_01",
+      "sceneId": "scene_01",
+      "sequenceIndex": 2,
+      "castIds": [
+        "cast_nova"
+      ],
+      "locationId": "loc_rooftop",
+      "propIds": [
+        "prop_signal_pager"
+      ],
+      "narrativeBeat": "The pager vibrates and Nova reads the warning.",
+      "videoOptimizedPromptBlock": "medium close-up | eye_level | slow_push | prop focus | pivot from surveillance into immediate threat | Nova understands the watchers are moving early | POV owner: cast_nova | The warning has arrived too late to feel safe | The unseen watchers hold the tempo | The pager compresses the time Nova has left | Push toward the pager as the warning lands | Let Nova's hands absorb the shock of the alert | coat pocket to eye line | reaction target: prop_signal_pager",
+      "sourceText": "The pager vibrates in Nova's hand and she mutters that they are early.",
+      "dialogue": [
+        {
+          "speaker_tag": "Nova",
+          "cast_id": "cast_nova",
+          "tone_delivery": "hushed",
+          "text": "They're early.",
+          "text_coordinate": "dlg_001"
+        }
+      ],
+      "sfxDescription": "distant traffic wash",
+      "atmosphericSoundDescription": "the pager's alert light strobing against damp concrete",
+      "shotDescription": "medium close-up | eye_level | slow_push | prop focus | pivot from surveillance into immediate threat | Nova understands the watchers are moving early | POV owner: cast_nova | The warning has arrived too late to feel safe | The unseen watchers hold the tempo | The pager compresses the time Nova has left | Push toward the pager as the warning lands | Let Nova's hands absorb the shock of the alert | coat pocket to eye line | reaction target: prop_signal_pager",
+      "lighting": "side_right soft cool_green light motivated by pager screen spill against Nova's hands; soft ledge shadows around her coat sleeves",
+      "emotion": "",
+      "repVideoPrompt": "",
+      "promptNode": null,
+      "castBibleSnapshot": {
+        "version": "2026-05-31T03:46:35.628532+00:00",
+        "run_id": null,
+        "sequence_id": "sw_pipeline_smoke_live",
+        "frame_id": "f_002",
+        "characters": [
+          {
+            "character_id": "cast_nova",
+            "name": "Nova",
+            "description": "Nova",
+            "pose": {
+              "pose": "standing_neutral",
+              "modifiers": [
+                "action:reading the vibrating pager",
+                "screen_position:frame_center",
+                "spatial_position:frame_center"
+              ],
+              "frame_id": "f_002",
+              "last_seen_frame": 2,
+              "confidence": 0.8500000000000001
+            },
+            "recent_pose_history": [
+              {
+                "pose": "standing_neutral",
+                "modifiers": [
+                  "screen_position:frame_left",
+                  "spatial_position:frame_left"
+                ],
+                "frame_id": "f_001",
+                "last_seen_frame": 1,
+                "confidence": 0.7500000000000001
+              },
+              {
+                "pose": "standing_neutral",
+                "modifiers": [
+                  "screen_position:frame_left",
+                  "spatial_position:frame_left"
+                ],
+                "frame_id": "f_001",
+                "last_seen_frame": 1,
+                "confidence": 0.7500000000000001
+              }
+            ],
+            "appearance_notes": {
+              "hair": "auburn shoulder-length",
+              "composite_path": "cast/composites/cast_nova_ref.png"
+            }
+          }
+        ]
+      },
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null,
+      "frameQc": null
+    }
+  ],
+  "dialoguePath": "dialogue.json"
+}

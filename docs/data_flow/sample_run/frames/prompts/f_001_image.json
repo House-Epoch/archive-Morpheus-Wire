@@ -1,0 +1,36 @@
+{
+  "frame_id": "f_001",
+  "beat_id": "scene_01",
+  "scene_id": "scene_01",
+  "sequence_index": 1,
+  "prompt": "{All text inside this bracket is hidden instructional context. World Context is the environment in which is seen in view but can be altered for positional and camera depth detials. You are to use your sensibilities in logic possible realistic physics and interactions, optimal cinematic composition, and stylistic defining the story. N1F is to be unique compositionally and focus as all f_xxx_gen.PNG images only sharing world and entity identity. Entity Context is provided with cast images textually tagged to identify cast visually by name. You are to bring their likeness and appearance preserving identities while freely manipulating them to provide any anlge view, or lack of view to meet the frames optimal aesthetic. You will be given an image that roughly places the cast and items on scene use it as positional data as a spacial context, you have full right to manipulate and tranlsate the objects how they would appear in real life by common knowledge or action. New image output is to never feature: reference image name tags, subtitles, broken physics. You are allowed to override all context to provide better world sensitive image output and superior visual professional appeal and contextual value in full display, all context is guidance for last known truths. For any television, document, phone, tablet, or visual display ensure that it is facing the correct direction, and does not have to have its face visible directly facing the camera, its content can be skewed and obstructed for the frame, glitchy physics, un supported weight, inconsistent depth}\nlive action, clinical midnight thriller photography with hard edge practicals and cool city spill carving subjects out of shadow. LIVE-ACTION RENDER LOCK: depict as a real human being photographed on a film set — real skin, real hair, real fabric, cinematic photorealism with natural lighting and lens depth. Realize any non-human, alien, or fantastical traits as practical prosthetics, makeup, contact lenses, and wardrobe worn by a human performer — never as a drawing. Absolutely not anime, not manga, not cel-shaded, not illustrated, not a cartoon, not a stylized 3D or CGI character.\nwide establishing shot | eye_level | static | character focus | establish the watch position before the warning lands | The silence is about to break | POV owner: cast_nova | Nova is exposed on the roof with no cover | She is waiting for a signal that does not come fast enough | Hold the whole roof to expose how alone she is\n\nDRIVING SHOT DESCRIPTION:\n- wide establishing shot | eye_level | static | character focus | establish the watch position before the warning lands | The silence is about to break | POV owner: cast_nova | Nova is exposed on the roof with no cover | She is waiting for a signal that does not come fast enough | Hold the whole roof to expose how alone she is\n\nSUBJECT COUNT:\n- Exactly 1 visible subject(s).\n\nVISIBLE CAST:\n- cast_nova (Nova): position: frame_left | depth: frame_left | posture: standing | state: base",
+  "prompt_sheet_nodes_text": "cast:\nNova:\n  cast_id: cast_nova\n  position: frame_left\n  depth: frame_left\n  posture: standing\n  state: base\n\nlocation_background:\n  location_id: loc_rooftop",
+  "ref_images": [],
+  "reference_images": [],
+  "reference_manifest": {
+    "frame_id": "f_001",
+    "previous_frame": {
+      "path": null,
+      "sha256": null
+    },
+    "cast_composites": [],
+    "location_primary": {
+      "path": null,
+      "sha256": null
+    },
+    "props": []
+  },
+  "cast_bible_snapshot": null,
+  "position_block_tokens": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_001_gen.png",
+  "style_prefix_used": "live action, clinical midnight thriller photography with hard edge practicals and cool city spill carving subjects out of shadow. LIVE-ACTION RENDER LOCK: depict as a real human being photographed on a film set — real skin, real hair, real fabric, cinematic photorealism with natural lighting and lens depth. Realize any non-human, alien, or fantastical traits as practical prosthetics, makeup, contact lenses, and wardrobe worn by a human performer — never as a drawing. Absolutely not anime, not manga, not cel-shaded, not illustrated, not a cartoon, not a stylized 3D or CGI character. ",
+  "dialogue_present": false,
+  "dialogue_coverage_roles": [],
+  "frame_state": "",
+  "anchor_role": "",
+  "creative_freedom": "balanced",
+  "dialogue_policy": "",
+  "directing": {},
+  "assembled_from": "frame_prompt_node"
+}

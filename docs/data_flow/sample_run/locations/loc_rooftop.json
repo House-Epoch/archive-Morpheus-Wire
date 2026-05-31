@@ -1,0 +1,26 @@
+{
+  "locationId": "loc_rooftop",
+  "name": "Service Rooftop",
+  "description": "a narrow rooftop service lane boxed by vents, antennas, and a low concrete ledge",
+  "size": "",
+  "structures": "",
+  "appearance": "",
+  "northfacing": "",
+  "southfacing": "",
+  "eastfacing": "",
+  "westfacing": "",
+  "exteriorView": "",
+  "storySummary": "",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "referencePreset": "single_environment_reference",
+  "worldPrompt": "",
+  "worldFields": {},
+  "promptText": "a narrow rooftop service lane boxed by vents, antennas, and a low concrete ledge",
+  "sublocationPrompts": {},
+  "mediaPaths": [],
+  "sublocationMediaPaths": {},
+  "primaryImagePath": "locations/primary/loc_rooftop.png",
+  "imageStatus": "pending"
+}

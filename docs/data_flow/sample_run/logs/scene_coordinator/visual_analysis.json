@@ -1,0 +1,12 @@
+{
+  "mediaStyle": "live_clear",
+  "stylePrefix": "",
+  "generationPriority": [
+    "mood_001",
+    "cast_nova",
+    "loc_rooftop",
+    "prop_signal_pager"
+  ],
+  "entitiesToSkip": [],
+  "skipReason": {}
+}
