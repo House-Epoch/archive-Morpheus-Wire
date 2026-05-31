@@ -31,9 +31,7 @@ from pipeline.runtime.timer import Timer
 from media.paths import frame_image_path
 from pipeline.frame_continuity import (
     FRAME_CONTINUITY_LOOKBACK,
-    apply_frame_continuity_ladder as _apply_frame_continuity_ladder,
     existing_frame_image_reuse_reason as _existing_frame_image_reuse_reason,
-    prior_frame_ladder_references as _prior_frame_ladder_references,
 )
 
 
@@ -93,7 +91,7 @@ def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -
 
     context.log(
         "Generating final frames from FramePromptNode packets in strict sequence "
-        f"with up to {context.frame_continuity_lookback} prior-frame continuity inputs..."
+        "(each frame composed fresh from canonical references; no prior-frame input)..."
     )
     generated, skipped, failed = context.generate_final_frames(dry_run)
     context.log_ok(f"Final frame generation done: {generated} generated, {skipped} skipped, {failed} failed")
@@ -532,42 +530,11 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             generated += 1
             continue
 
-        # Prior-frame continuity anchor (ON by default; set
-        # MORPHEUSWIRE_PHASE5_PRIOR_FRAME_LADDER=0 to disable). The immediately
-        # prior generated frame in the SAME scene is appended as the LAST
-        # reference image — after the canonical cast/location/directional refs,
-        # which stay authoritative — so the model holds background, time-of-day,
-        # and window/exterior continuity from the previous shot instead of
-        # drifting shot-to-shot. Scene-scoped: a scene's opening frame anchors to
-        # nothing (a new scene legitimately changes location/time/camera).
-        # Lookback defaults to 1 (the immediate prior frame); raise
-        # MORPHEUSWIRE_PHASE5_PRIOR_FRAME_LOOKBACK for a deeper ladder.
-        if os.getenv("MORPHEUSWIRE_PHASE5_PRIOR_FRAME_LADDER", "1").strip().lower() not in {
-            "0",
-            "false",
-            "no",
-            "off",
-        }:
-            try:
-                _lookback = max(1, int(os.getenv("MORPHEUSWIRE_PHASE5_PRIOR_FRAME_LOOKBACK", "1")))
-            except ValueError:
-                _lookback = 1
-            prior_refs = _prior_frame_ladder_references(
-                graph,
-                frame_id,
-                project_dir=cfg.project_dir,
-                lookback=_lookback,
-                frame_image_path_fn=frame_image_path,
-                same_scene_only=True,
-            )
-            if prior_refs:
-                prompt_data = _apply_frame_continuity_ladder(
-                    prompt_data, prior_frames=prior_refs, append=True
-                )
-                log(
-                    f"  [{i}/{total}] {frame_id}: prior-frame continuity anchor (last ref) = "
-                    f"{', '.join(fid for fid, _rel in prior_refs)}"
-                )
+        # NOTE: the prior generated frame is intentionally NOT fed back as a
+        # reference. Each frame (N1F) is composed fresh from the canonical
+        # cast/location/directional references + the frame preset prompt;
+        # continuity is held by the data-level time-of-day / atmosphere
+        # forward-fill (pipeline/graph/runtime_state.py), not a prior-frame image.
 
         log(
             f"  [{i}/{total}] {frame_id}: generating final frame "
