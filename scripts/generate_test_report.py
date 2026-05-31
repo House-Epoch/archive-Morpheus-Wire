@@ -556,15 +556,135 @@ def _logs_section(obs: PipelineObservability) -> str:
     return "\n".join(out)
 
 
+def _rep_wave_section(obs: PipelineObservability) -> str:
+    """Stage-2 node-REP AGENT-TO-AGENT communications: the field sensitivities one
+    frame-contract agent raised for adjacent agents/nodes to honor (eye-line,
+    continuity, shot rhythm), the reconciled decisions, and the tier-call summary.
+    The visible inter-agent message log (phase2_node_rep_wave.json / _summary.json)."""
+    wave = obs.rep_wave or {}
+    summary = obs.rep_summary or {}
+    if not wave and not summary:
+        return ""
+    out = ['<div class="section"><h2>Agent-to-Agent Communications (Stage-2 node-REP wave)</h2>']
+    out.append('<div class="muted" style="font-size:8px">Each frame-contract agent emits '
+               'sensitivities \u2014 fields it needs adjacent agents/nodes to preserve. The '
+               'deterministic REP wave reconciles them into applied adjustments. This is the '
+               'inter-agent message log.</div>')
+    chips = [
+        ("protocol", wave.get("protocol", "-")),
+        ("waves", wave.get("wave_count", "-")),
+        ("scenes", wave.get("scenes", "-")),
+        ("frames", wave.get("frames", "-")),
+        ("sensitivities", wave.get("sensitivities_reported", len(wave.get("sensitivities") or []))),
+        ("adjustments", len(wave.get("adjustments_applied") or []) if isinstance(wave.get("adjustments_applied"), list) else wave.get("adjustments_applied", "-")),
+    ]
+    out.append('<div class="chips">' + "".join(
+        f'<span class="chip">{_esc(k)}: <b>{_esc(v)}</b></span>' for k, v in chips) + "</div>")
+    tier = summary.get("tier_calls") or {}
+    if tier:
+        out.append("<h3>Tier calls (T0 spatial/set \u2192 T1 stage/prose \u2192 T2 frame contracts \u2192 REP wave)</h3>")
+        rows = "".join(f"<tr><td>{_esc(k)}</td><td>{_esc(v)}</td></tr>" for k, v in tier.items() if v)
+        out.append(f"<table><tr><th>tier metric</th><th>count</th></tr>{rows}</table>")
+    sens = [s for s in (wave.get("sensitivities") or []) if isinstance(s, dict)]
+    if sens:
+        out.append(f"<h3>Sensitivities raised ({len(sens)}) \u2014 agent \u2192 target</h3>")
+        out.append("<table><tr>"
+                   "<th style='width:120px'>from agent</th><th style='width:120px'>node</th>"
+                   "<th style='width:64px'>severity</th><th style='width:120px'>field</th>"
+                   "<th>proposed (\u2192 target) \u00b7 reason</th><th style='width:46px'>applied</th></tr>")
+        for s in sens[:160]:
+            applied = s.get("applied")
+            ac = "present" if applied else "absent"
+            tgt = s.get("communication_target") or s.get("relation_axis") or ""
+            body = (f"<b>\u2192 {_esc(tgt)}</b> {_esc(s.get('proposed_value'), 240)}"
+                    f"<div class='kv muted'>{_esc(s.get('reason'), 240)}</div>")
+            out.append(
+                f"<tr><td>{_esc(s.get('agent_id'))}</td>"
+                f"<td>{_esc(s.get('node_id'), 60)}</td>"
+                f"<td>{_esc(s.get('severity'))}</td>"
+                f"<td>{_esc(s.get('field'), 60)}</td>"
+                f"<td>{body}</td>"
+                f"<td class='{ac}'>{'yes' if applied else 'no'}</td></tr>"
+            )
+        if len(sens) > 160:
+            out.append(f'<div class="muted">\u2026+{len(sens) - 160} more sensitivities</div>')
+    decisions = [d for d in (wave.get("decisions") or []) if isinstance(d, dict)]
+    if decisions:
+        out.append(f"<h3>Reconciled decisions ({len(decisions)})</h3>")
+        for d in decisions[:60]:
+            out.append(f'<div class="kv">{_esc(d.get("node_id") or d.get("field") or "")}: '
+                       f'{_esc(d.get("decision") or d.get("resolution") or d.get("value"), 200)}</div>')
+    out.append("</div>")
+    return "\n".join(out)
+
+
+def _directional_section(obs: PipelineObservability) -> str:
+    """Directional-engine OPS: the deterministic per-frame blocking the engine
+    solved \u2014 top-down schematic + camera-POV render per frame (with renderer
+    provenance: real 3D capture vs svg raster) \u2014 plus the engine/llm/fallback
+    contact-source split. Where the engine's spatial decisions are shown."""
+    from collections import Counter
+
+    blocking = obs.directional_blocking or {}
+    dist = obs.contact_source_distribution
+    if not blocking and not dist:
+        return ""
+    out = ['<div class="section"><h2>Directional Engine Ops (per-frame blocking + source split)</h2>']
+    out.append('<div class="muted" style="font-size:8px">The directional engine deterministically '
+               'solves each frame\'s camera facing + cast/prop blocking from the room floorplan, then '
+               'renders a top-down schematic and a camera-POV diagram \u2014 driving the dissected '
+               'location cell + cast positions the image model receives.</div>')
+    if dist:
+        out.append("<h3>Contact-point source split (engine vs llm vs fallback)</h3>")
+        out.append("<table><tr><th>contact point</th><th>engine</th><th>llm</th><th>fallback</th><th>other</th></tr>")
+        for cp in sorted(dist):
+            c = dist[cp]
+            other = sum(v for k, v in c.items() if k not in ("engine", "llm", "fallback"))
+            out.append(
+                f'<tr><td>{_esc(cp)}</td>'
+                f'<td class="tag-engine">{_esc(c.get("engine", 0))}</td>'
+                f'<td class="tag-llm">{_esc(c.get("llm", 0))}</td>'
+                f'<td class="tag-fallback">{_esc(c.get("fallback", 0))}</td>'
+                f'<td>{_esc(other)}</td></tr>'
+            )
+        out.append("</table>")
+    if blocking:
+        prov = Counter()
+        for b in blocking.values():
+            r = b.get("renderer") or {}
+            for view in ("topdown", "cam"):
+                prov[str(r.get(view) or "missing")] += 1
+        prov_txt = ", ".join(f"{k}={v}" for k, v in prov.items())
+        out.append(f"<h3>Per-frame blocking renders ({len(blocking)} frames) "
+                   f"<span class='muted'>renderer: {_esc(prov_txt)}</span></h3>")
+        out.append("<table><tr><th style='width:60px'>frame</th>"
+                   "<th>top-down schematic</th><th>camera-POV blocking</th></tr>")
+        for fid in sorted(blocking):
+            b = blocking[fid]
+            td = _thumb_data_uri(obs.project_dir / b["topdown"], max_edge=GALLERY_THUMB_EDGE) if b.get("topdown") else None
+            cam = _thumb_data_uri(obs.project_dir / b["cam"], max_edge=GALLERY_THUMB_EDGE) if b.get("cam") else None
+            r = b.get("renderer") or {}
+            td_html = (f'<img class="thumb" style="width:200px;height:auto" src="{td}"/>'
+                       f'<div class="refcap">{_esc(r.get("topdown", ""))}</div>') if td else '<span class="muted">\u2014</span>'
+            cam_html = (f'<img class="thumb" style="width:200px;height:auto" src="{cam}"/>'
+                        f'<div class="refcap">{_esc(r.get("cam", ""))}</div>') if cam else '<span class="muted">\u2014</span>'
+            out.append(f"<tr><td><b>{_esc(fid)}</b></td><td>{td_html}</td><td>{cam_html}</td></tr>")
+        out.append("</table>")
+    out.append("</div>")
+    return "\n".join(out)
+
+
 def _build_html(obs: PipelineObservability, *, title: str, tests: list[dict[str, Any]] | None) -> str:
     body = "\n".join(
         s for s in (
             _section_header(obs, title=title),
             _tests_section(tests),
             _phases_section(obs),
+            _rep_wave_section(obs),
             _graph_section(obs),
             _inputs_section(obs),
             _frames_section(obs),
+            _directional_section(obs),
             _api_section(obs),
             _contacts_section(obs),
             _gallery_section(obs),
