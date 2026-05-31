@@ -216,6 +216,151 @@ class FrameSensitivityHints(BaseModel):
     ] = "none"
 
 
+# ── Room-intent scene model (deterministic directional engine input) ───────────
+# The LLM authors the INTENT — a static top-down floorplan (Phase 1) and per-frame
+# cast/camera placement (Phase 2) — and the engine solves screen geometry
+# (camera_facing, blocking, 2D composition) from it. Additive + optional: when a
+# floorplan / scene_intent is absent the legacy LLM screen-space path is used, so
+# old graphs and un-modelled scenes still load and render.
+
+
+# Keyword → opening TYPE inference for bare-string openings (legacy room_intent.json
+# authors openings as plain prose strings, e.g. "a paper window"). Ordered: the first
+# keyword whose token appears in the lowercased string wins; otherwise "passage".
+_OPENING_TYPE_KEYWORDS: tuple[tuple[str, str], ...] = (
+    ("window", "window"),
+    ("door", "door"),
+    ("arch", "arch"),
+)
+
+
+def _infer_opening_type(desc: str) -> str:
+    """Infer a FloorplanOpening.type from a bare opening-description string.
+
+    Mirrors the engine's vocabulary (door|window|arch|passage). Matches on
+    keyword substrings; falls back to "passage" (the generic gap) when nothing
+    matches. Case-insensitive; never raises."""
+    text = str(desc or "").lower()
+    for keyword, otype in _OPENING_TYPE_KEYWORDS:
+        if keyword in text:
+            return otype
+    return "passage"
+
+
+class FloorplanOpening(BaseModel):
+    """A typed wall opening with a position along the wall (Phase 1 geometry).
+
+    The directional engine reads ``type``/``offset``/``desc`` per opening so each
+    door/window/arch/passage carries a shape and a spot along the wall instead of
+    stacking at wall-center. ``offset`` runs -1..1 along the wall (0 = center).
+    Windows are implicitly lifted off the floor (see directional_bridge)."""
+
+    type: str = "passage"                                # door | window | arch | passage
+    desc: str = ""                                       # prose describing the opening
+    offset: float = 0.0                                  # -1..1 position along the wall (0 = center)
+
+
+class FloorplanWall(BaseModel):
+    side: str = ""                                       # north | south | east | west
+    desc: str = ""                                       # what is on this wall
+    openings: list[FloorplanOpening] = Field(default_factory=list)  # typed windows / doors / passages
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_openings(cls, data: Any) -> Any:
+        """Coerce each opening into a FloorplanOpening (backward-compatible).
+
+        Existing room_intent.json authors ``openings`` as plain STRINGS; new
+        authors may pass dicts/FloorplanOpening. A bare string becomes
+        ``FloorplanOpening(type=<inferred-from-keywords>, desc=<string>,
+        offset=0.0)`` so old graphs keep loading. Additive + fail-safe: a
+        non-mapping ``data`` or a malformed entry is passed through untouched so
+        pydantic raises its normal validation error rather than this validator."""
+        if not isinstance(data, dict):
+            return data
+        raw = data.get("openings")
+        if not isinstance(raw, (list, tuple)):
+            return data
+        coerced: list[Any] = []
+        for op in raw:
+            if isinstance(op, str):
+                coerced.append(
+                    {"type": _infer_opening_type(op), "desc": op, "offset": 0.0}
+                )
+            else:
+                coerced.append(op)
+        out = dict(data)
+        out["openings"] = coerced
+        return out
+
+
+class FloorplanObject(BaseModel):
+    object_id: str = ""
+    name: str = ""                                       # short nameable label, e.g. "desk", "go board"
+    desc: str = ""
+    x: float = 0.0                                       # top-down room coords, normalized -1..1
+    z: float = 0.0
+    landmark: bool = False
+    rationale: str = ""                                  # why this object exists, e.g. "desk: supports the authored computer"
+    shape: str = "box"                                   # rough form: box|low_box|cylinder|pillar|sphere|cone
+    size: str = "medium"                                 # small | medium | large (rough footprint)
+
+
+class Floorplan(BaseModel):
+    """LLM-authored top-down location model (Phase 1 'block out the location')."""
+
+    grid_width: float = 8.0
+    grid_depth: float = 8.0
+    walls: list[FloorplanWall] = Field(default_factory=list)
+    objects: list[FloorplanObject] = Field(default_factory=list)
+
+
+class EntityPlacement(BaseModel):
+    entity_id: str = ""                                  # cast_* or prop_* id
+    x: float = 0.0                                       # top-down room coords -1..1
+    z: float = 0.0
+    facing: str = ""                                     # target entity id, or cardinal/relative
+    looking_at: str = ""                                 # target entity id
+    shape: str = ""                                      # prop rough form: box|low_box|cylinder|pillar|sphere|cone ("" -> cast capsule)
+    size: str = ""                                       # small | medium | large (rough footprint)
+    # Authored body posture (Posture vocab). Drives the engine's render BUCKET:
+    #   FULL height   — standing|walking|running|leaning|hunched|striking
+    #   HALF height   — sitting|crouching|kneeling
+    #   HORIZONTAL    — lying|falling
+    # Default "standing" -> the legacy full-height standing capsule.
+    posture: str = "standing"
+    # Authored support surface for the body's base:
+    #   "floor"        — y=0, default (legacy behavior)
+    #   <structure id> — snap the base to that structure's TOP (its height)
+    #   a wall         — "north"/"south"/"east"/"west" or "<side>_wall" for a
+    #                    wall-cling (base on the wall plane, body flat to wall)
+    # The engine resolves base_y from this; default "floor" -> base_y=0.
+    surface: str = "floor"
+
+
+class CameraIntent(BaseModel):
+    mode: str = "global"                                 # global (master) | focus (OTS / insert)
+    x: float = 0.0
+    z: float = 0.0
+    facing: str = ""                                     # cardinal hint (global) — engine confirms
+    on: str = ""                                         # focal subject (focus mode)
+    ots: str = ""                                        # over-the-shoulder subject (focus mode)
+    angle: str = ""                                      # focus framing: front|back|left|right (camera orbits `on`)
+    dist: float = 0.0                                    # focus camera distance from subject (0 -> engine default)
+
+
+class FrameSceneIntent(BaseModel):
+    """LLM-authored per-frame staging: cast/prop room positions + camera.
+
+    The directional engine solves camera_facing + per-entity screen geometry +
+    the 2D composition from this. Empty means the engine is not driven for this
+    frame and the legacy LLM screen-space path applies.
+    """
+
+    placements: list[EntityPlacement] = Field(default_factory=list)
+    camera: Optional[CameraIntent] = None
+
+
 class CastStateVariant(BaseModel):
     """A named visual state variant for a cast member."""
     parent_node_id: str = ""
@@ -244,6 +389,45 @@ class CastStateVariant(BaseModel):
 # Resolve the forward reference on CastAgeVariant.states now that
 # CastStateVariant is defined.
 CastAgeVariant.model_rebuild()
+
+
+class LocationDirectionVariant(BaseModel):
+    """A persisted CANONICAL directional view of a (sub)location — one cardinal
+    facing of its directional 2x2 grid, dissected into a standalone cell and stored
+    FIRST-CLASS on the node (mirrors :class:`CastStateVariant` / :class:`PropStateVariant`).
+
+    WHAT IT IS
+        The per-(sub)location, per-direction location-reference image the frame
+        pipeline hands the image model. ``state_tag`` is the cardinal facing
+        (``north`` | ``east`` | ``west`` | ``south``); ``media_path`` is the canonical
+        path ``locations/variants/{location_id}_{facing}.png`` produced by
+        :func:`media.paths.location_variant_path`. It is the SAME image the grid
+        tagger cuts — but recorded ON THE NODE so it is durable and addressable
+        rather than an ephemeral on-disk crop that has to be re-cut on demand.
+
+    HOW IT IS USED (the pointing contract — identical to cast/prop state variants)
+        1. STORE: ``LocationNode.direction_variants[facing]`` /
+           ``SubLocationNode.direction_variants[facing]`` hold this record.
+        2. POINT: :meth:`ReferenceImageCollector._resolve_location` resolves the
+           frame's ``camera_facing`` (directional-engine solve, else authored),
+           looks up ``node.direction_variants[facing].media_path`` and returns it
+           as the frame's single location reference — PREFERRED over the ephemeral
+           grid-cut lookup.
+        3. PERSIST: :func:`pipeline.graph.runtime_state.mark_location_direction_variant_asset`
+           writes these after :func:`extract_directional_location_variants` cuts the
+           grid (Phase-4), so they survive the asset unlink-after-sync.
+        4. SURFACE: the studio Locations tab reads ``media_path`` for the cells.
+
+        ADDITIVE + FAIL-SAFE: when ``direction_variants`` is empty the resolver
+        falls back to the deterministic grid-cut path unchanged — zero behaviour
+        change for graphs that predate this field.
+    """
+    parent_node_id: str = ""
+    state_tag: str = ""        # cardinal facing: north | east | west | south
+    description: str = ""
+    image_path: Optional[str] = Field(default=None, exclude=True)
+    media_path: Optional[str] = None
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
 class PropStateVariant(BaseModel):

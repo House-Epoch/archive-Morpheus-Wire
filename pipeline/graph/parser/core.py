@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from pipeline.graph.api import get_frame_cast_records
-from pipeline.graph.directional import normalize_camera_facing
+from pipeline.graph.directional import normalize_camera_facing, resolve_camera_facing
 from pipeline.graph.frame_dialogue import dialogue_records_by_id
 try:
     from pipeline.graph.manifest_parser_v3 import parse_manifest_v3 as _parse_manifest_v3
@@ -3564,12 +3564,30 @@ def extract_frame_markers(
                 time_of_day=current_time_of_day,
                 cast_visible=frame_cast_states,
                 cast_ids=list(cast_ids),
-                camera_facing=normalize_camera_facing(cam),
+                # Deterministic floor: never leave camera_facing empty (an empty
+                # facing drops the frame to the root grid composite instead of a
+                # targeted direction cell). resolve_camera_facing falls back to a
+                # stable cardinal by sequence index when nothing is authored; the
+                # directional engine still overrides this when scene_intent solves.
+                camera_facing=resolve_camera_facing(cam, frame_counter - 1),
                 sfx_description=marker_fields.get('background_sound', '').strip(),
                 provenance=_make_provenance(
                     source_text[:200] if source_text else marker_content or "(cc_parser)"
                 ),
             )
+            try:
+                from observability.continuity_report import record_contact
+                # source="llm" when the marker authored a recognizable facing;
+                # "deterministic_fallback" when resolve_camera_facing supplied the
+                # cardinal floor — so backfilled (would-have-dropped) frames stay
+                # visible in the contact ledger instead of looking authored.
+                _authored = bool(normalize_camera_facing(cam))
+                record_contact("camera_facing", frame_id=str(frame_id),
+                               source=("llm" if _authored else "deterministic_fallback"),
+                               cam_direction_hint=str(cam or ""),
+                               resolved=str(frame_node.camera_facing or ""))
+            except Exception:  # noqa: BLE001 - observability never breaks the run
+                pass
             if suggested_duration_marker:
                 try:
                     frame_node.suggested_duration = int(float(suggested_duration_marker))
@@ -4557,8 +4575,17 @@ def _apply_frame_contracts(
                 )
             except Exception:  # noqa: bare-except-ok
                 ok = False
-            if not ok and hasattr(frame, attr):
-                setattr(frame, attr, cleaned)
+            if not ok:
+                if hasattr(frame, attr):
+                    setattr(frame, attr, cleaned)
+                else:
+                    # LOUD-NOT-SILENT: the model authored content for a field
+                    # that no longer exists on the node — surface the loss as a
+                    # measurable desync warning instead of dropping it silently.
+                    warnings.append(
+                        f"WARN: frame {frame.frame_id}: dropped authored value for "
+                        f"unknown/removed field '{attr}' (FRAME_CONTRACT, {len(cleaned)} chars)"
+                    )
 
         def _append_frame_text(attr: str, label: str, value: str) -> None:
             cleaned = value.strip()
@@ -4567,6 +4594,12 @@ def _apply_frame_contracts(
             # Skip fields the model no longer declares (e.g. a removed field
             # name arriving from stale data) instead of raising on setattr.
             if not hasattr(frame, attr):
+                # LOUD-NOT-SILENT: surface the dropped authored content so the
+                # prompt<->schema desync is visible and driveable to zero.
+                warnings.append(
+                    f"WARN: frame {frame.frame_id}: dropped authored '{label or attr}' — "
+                    f"target field '{attr}' removed/unknown ({len(cleaned)} chars)"
+                )
                 return
             line = f"{label}: {cleaned}" if label else cleaned
             existing = getattr(frame, attr, "")
@@ -4658,14 +4691,23 @@ def _apply_frame_contracts(
                 continue
 
             if key in {
-                "environment.materials_present",
                 "environment.foreground_objects",
                 "environment.midground_detail",
+            }:
+                # Foreground/midground are FRAME-SPECIFIC staging that a static
+                # location reference image cannot carry (the actor's immediate
+                # surroundings change shot to shot). Fold them into the shot
+                # description instead of dropping authored detail.
+                field = key.split(".", 1)[1]
+                _append_frame_text("shot_description", field.replace("_", " "), value)
+                continue
+
+            if key in {
+                "environment.materials_present",
                 "environment.background_depth",
             }:
-                # Per-frame visual background text is no longer materialized;
-                # the location reference image carries the background. These
-                # contract keys are recognized but intentionally dropped.
+                # True background material/depth IS carried by the location
+                # reference image; recognized but intentionally dropped.
                 continue
 
             if key.startswith("background."):
@@ -5928,6 +5970,115 @@ def validate(graph: NarrativeGraph, warnings: list[str]) -> list[str]:
     return issues
 
 
+def _attach_location_floorplans(
+    project_dir: Path,
+    location_nodes: "list[LocationNode | SubLocationNode]",
+    warnings: list[str],
+) -> None:
+    """Attach the room-intent floorplan sidecar onto (sub)location.floorplan.
+
+    The structured floorplan (top-down walls/openings/objects) is carried out of
+    the text manifest DSL as a JSON sidecar (creative_output/room_intent.json,
+    keyed by location_id). Here it is hydrated into Floorplan and stamped onto the
+    matching ROOT location AND SUB-location node (the Phase-2 set-designer authors
+    a floorplan per scene-(sub)location, so a sub that is a distinct room gets its
+    OWN geometry — and thus its own distinct directional grid). Additive +
+    fail-safe: a missing/unreadable sidecar or a malformed entry leaves `floorplan`
+    as None and the legacy LLM screen-space path applies unchanged.
+    """
+    try:
+        from pipeline import manifest_language as _ml
+
+        sidecar = _ml.load_floorplan_sidecar(project_dir)
+    except Exception as exc:  # noqa: bare-except-ok — sidecar read must never break parsing
+        warnings.append(
+            f"WARN: room-intent floorplan sidecar unreadable: {type(exc).__name__}: {exc}"
+        )
+        return
+    if not sidecar:
+        return
+
+    from pipeline.graph.schema_support import Floorplan
+
+    for node in location_nodes:
+        payload = sidecar.get(getattr(node, "location_id", None))
+        if not isinstance(payload, dict) or not payload:
+            continue
+        try:
+            node.floorplan = Floorplan(**payload)
+        except Exception as exc:  # noqa: bare-except-ok — one bad floorplan must not block others
+            warnings.append(
+                f"WARN: room-intent floorplan for '{node.location_id}' skipped: "
+                f"{type(exc).__name__}: {exc}"
+            )
+
+
+def _attach_frame_scene_intents(
+    project_dir: Path,
+    frames: list[FrameNode],
+    warnings: list[str],
+) -> None:
+    """Attach the frame-intent sidecar onto FrameNode.scene_intent.
+
+    The per-frame cast/camera placement (the room-intent the LLM authors as
+    structured coords) is carried out of the text manifest DSL as a JSON sidecar
+    (creative_output/frame_intent.json, keyed by frame_id). Here it is hydrated
+    into FrameSceneIntent and stamped onto the matching FrameNode. The directional
+    engine then solves camera_facing + per-cast blocking from this + the location
+    floorplan. Additive + fail-safe: a missing/unreadable sidecar or a malformed
+    entry leaves `scene_intent` as None and the legacy LLM screen-space path
+    applies unchanged. Mirrors _attach_location_floorplans.
+    """
+    try:
+        from pipeline import manifest_language as _ml
+
+        sidecar = _ml.load_frame_intent_sidecar(project_dir)
+    except Exception as exc:  # noqa: bare-except-ok — sidecar read must never break parsing
+        warnings.append(
+            f"WARN: frame-intent sidecar unreadable: {type(exc).__name__}: {exc}"
+        )
+        return
+    if not sidecar:
+        return
+
+    from pipeline.graph.schema_support import FrameSceneIntent
+
+    def _set(node, payload):
+        if not isinstance(payload, dict) or not payload:
+            return
+        try:
+            node.scene_intent = FrameSceneIntent(**payload)
+        except Exception as exc:  # noqa: bare-except-ok — one bad intent must not block others
+            warnings.append(
+                f"WARN: frame-intent for '{getattr(node, 'frame_id', '?')}' skipped: "
+                f"{type(exc).__name__}: {exc}"
+            )
+
+    # Path 1 — direct frame_id match (when the producer keys by the final id).
+    direct = [n for n in frames if isinstance(sidecar.get(getattr(n, "frame_id", None)), dict)]
+    if direct:
+        for node in direct:
+            _set(node, sidecar.get(getattr(node, "frame_id", None)))
+        return
+
+    # Path 2 — ORDER-BASED alignment. Phase-2 TIER-0 keys the sidecar by
+    # scene-local ids (scene_NN__fNNN) while FrameNodes carry global ids (f_NNN);
+    # both are emitted in scene-then-frame order, so the i-th sidecar entry
+    # (sorted by its zero-padded key) maps to the i-th frame (by sequence_index).
+    # Only align when the counts match — otherwise alignment is unsafe and we
+    # leave scene_intent None (legacy path), loudly.
+    ordered_keys = sorted(sidecar.keys())
+    ordered_frames = sorted(frames, key=lambda n: (int(getattr(n, "sequence_index", 0) or 0)))
+    if len(ordered_keys) != len(ordered_frames):
+        warnings.append(
+            f"WARN: frame-intent count {len(ordered_keys)} != {len(ordered_frames)} frames; "
+            "scene_intent not attached (order-align unsafe, legacy path applies)"
+        )
+        return
+    for key, node in zip(ordered_keys, ordered_frames):
+        _set(node, sidecar.get(key))
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # PUBLIC INTERFACE
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -6006,6 +6157,14 @@ def parse_cc_output(
     world:          WorldContext       = skel_data.get('world') or WorldContext()
     name_map:       dict[str, str]     = skel_data['name_map']
 
+    # Attach the room-intent floorplan sidecar onto root LocationNodes AND
+    # SUB-location nodes (a sub that is a distinct room authors its own floorplan,
+    # keyed by its own id in the sidecar — hydrating it here gives the sub its own
+    # directional grid). The structured top-down geometry is carried as JSON (not
+    # the text DSL) — see _attach_location_floorplans. Fail-safe: no sidecar ->
+    # floorplan stays None.
+    _attach_location_floorplans(project_dir, [*location_nodes, *sublocation_nodes], warnings)
+
     # ── Step 2: Parse creative output ────────────────────────────────────────
     co_data = parse_creative_output(creative_text, skeleton_text, name_map, warnings)
     scenes:         dict[str, BeatNode]      = co_data['scenes']
@@ -6015,6 +6174,13 @@ def parse_cc_output(
     prop_states:    list[FramePropVisible]     = co_data.get('prop_states', [])
     location_states: list[dict[str, Any]]      = co_data.get('location_states', [])
     dialogue_records: list[dict[str, Any]] = co_data['dialogue']
+
+    # Attach the per-frame scene-intent sidecar onto FrameNodes. The structured
+    # cast/camera placement is carried as JSON (not the text DSL) — see
+    # _attach_frame_scene_intents. Fail-safe: no sidecar -> scene_intent stays None
+    # and the legacy LLM screen-space path applies unchanged. Mirrors the
+    # _attach_location_floorplans call above.
+    _attach_frame_scene_intents(project_dir, frames, warnings)
 
     _reconcile_cast_entities_and_scene_presence(
         cast_nodes=cast_nodes,

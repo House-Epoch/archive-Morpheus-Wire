@@ -165,6 +165,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "project_script_failed",
     "projection_generated",
     "proxy_runtime_http_upstream_failed",
+    "proxy_runtime_http_upstream_unavailable",
     "proxy_runtime_ws_unhandled",
     "queue_position_lookup_failed",
     "r2v_downsample_sync_failed",

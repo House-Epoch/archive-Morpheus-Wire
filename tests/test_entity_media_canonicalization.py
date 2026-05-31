@@ -340,7 +340,14 @@ def test_phase4_prop_state_work_items_edit_from_base_prop_reference(tmp_path: Pa
     assert "green screen actively glowing" in item["prompt"]
 
 
-def test_phase4_location_state_work_items_edit_from_parent_location_reference(tmp_path: Path) -> None:
+def test_phase4_location_state_work_items_retired_for_first_class_sublocations(tmp_path: Path) -> None:
+    """Sub-locations are now FIRST-CLASS: they generate their own directional 2x2
+    grid through the MAIN locations loop (``_iter_entity_ids('locations')`` ->
+    ``/internal/generate-location-grid`` with ``root_floorplan`` + ``sub_anchor``).
+    The legacy parent edit-image path (``_build_location_state_work_items``) is
+    retired to a no-op to avoid double-generation; it must return ``([], [])`` and
+    the sub-location id must appear in the main locations enumeration instead.
+    """
     module = _load_graph_generate_assets_module()
     graph = build_live_smoke_graph(tmp_path)
     _write_image(tmp_path / "locations/primary/loc_rooftop.png")
@@ -354,21 +361,17 @@ def test_phase4_location_state_work_items_edit_from_parent_location_reference(tm
         eastfacing="city skyline visible past the mast",
     )
 
+    # The legacy edit-image work-item builder is retired to a stable no-op.
     work_items, projected = module._build_location_state_work_items(graph, tmp_path, skip_existing=False)
-
+    assert work_items == []
     assert projected == []
-    assert len(work_items) == 1
-    item = work_items[0]
-    assert item["category"] == "location_state"
-    assert item["base_abs"] == tmp_path / "locations/primary/loc_rooftop.png"
-    assert item["out_rel"] == "locations/primary/loc_rooftop_antenna_bay.png"
-    assert "source image as the LocationIdentity lock" in item["prompt"]
-    assert "Generate this sublocation in the same 2x2 directional grid style as the owning location" in item["prompt"]
-    assert "Generate a 2x2 grid image" in item["prompt"]
-    assert "NORTH = top-left panel" in item["prompt"]
-    assert "tight service bay around the antenna mast" in item["prompt"]
-    assert "Single coherent environmental reference only" not in item["prompt"]
-    assert "No split panels" not in item["prompt"]
+
+    # The sub-location is instead enumerated by the MAIN locations loop, so it
+    # generates its own grid through the same /internal/generate-location-grid path
+    # as root locations (root ids + sub-location ids).
+    location_ids = module._iter_entity_ids(graph, "locations")
+    assert "loc_rooftop" in location_ids
+    assert "loc_rooftop_antenna_bay" in location_ids
 
 
 def test_cast_age_variant_assets_mark_nested_media_paths(tmp_path: Path) -> None:

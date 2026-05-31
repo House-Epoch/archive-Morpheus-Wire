@@ -1,0 +1,585 @@
+/**
+ * Deterministic directional engine.
+ *
+ * One shared top-down scene model anchors three things that used to be guessed
+ * independently by separate agents:
+ *
+ *   1. the camera's cardinal facing (north/south/east/west/above/low),
+ *   2. each cast/prop's on-screen placement (screen position, facing, depth,
+ *      off-screen, a top-down block token), and
+ *   3. the location's per-cardinal "what the camera sees" view text + landmarks.
+ *
+ * Pure geometry — no three.js / DOM. The renderer (directional-renderer.js)
+ * consumes the same scene model; the Node provider (provider.js) is the I/O
+ * boundary; the Python adapter (engine.py) is the pipeline-facing client.
+ *
+ * World convention (top-down XZ plane, Y up):
+ *   north = (0,-1)   south = (0,+1)   east = (+1,0)   west = (-1,0)
+ * A camera with forward F has screen-right R = (-F.z, F.x), so a subject on the
+ * viewer's right sits at +R. (Face north → right = east; face east → right =
+ * south; etc.)
+ */
+
+'use strict';
+
+// ---------------------------------------------------------------------------
+// Output vocabularies — MUST mirror pipeline/graph/phase2_node_rep.py.
+// ---------------------------------------------------------------------------
+const CAM_DIRECTION_VOCAB = ['north', 'south', 'east', 'west', 'above', 'low'];
+const SCREEN_POS_VOCAB = [
+  'frame_left_third', 'frame_left_quarter', 'frame_center',
+  'frame_right_quarter', 'frame_right_third',
+  'background', 'midground', 'foreground', 'off_screen',
+];
+const FACING_VOCAB = [
+  'forward', 'backward',
+  'profile_left', 'profile_right',
+  'three_quarter_left', 'three_quarter_right',
+  'down', 'up',
+];
+const EYE_DIR_VOCAB = [
+  'forward', 'at_camera', 'closed',
+  'glancing_left', 'glancing_right', 'glancing_up', 'glancing_down',
+  'at_target',
+];
+const DEPTH_TOKENS = ['foreground', 'midground', 'background'];
+
+const CARDINAL_VEC = {
+  north: { x: 0, z: -1 },
+  south: { x: 0, z: 1 },
+  east: { x: 1, z: 0 },
+  west: { x: -1, z: 0 },
+};
+
+// Horizontal half-FOV. tan(half) sets the edge of frame in normalized units;
+// 30° half (60° total) is a natural "normal" cinema lens.
+const HALF_FOV_RAD = (30 * Math.PI) / 180;
+const TAN_HALF_FOV = Math.tan(HALF_FOV_RAD);
+
+// ---------------------------------------------------------------------------
+// Vector helpers (XZ plane).
+// ---------------------------------------------------------------------------
+const sub = (a, b) => ({ x: a.x - b.x, z: a.z - b.z });
+const add = (a, b) => ({ x: a.x + b.x, z: a.z + b.z });
+const scale = (a, s) => ({ x: a.x * s, z: a.z * s });
+const dot = (a, b) => a.x * b.x + a.z * b.z;
+const len = (a) => Math.hypot(a.x, a.z);
+function norm(a) {
+  const l = len(a);
+  return l < 1e-9 ? { x: 0, z: 0 } : { x: a.x / l, z: a.z / l };
+}
+// screen-right for a given forward vector
+const rightOf = (f) => ({ x: -f.z, z: f.x });
+
+function nearestCardinal(vec) {
+  const v = norm(vec);
+  let best = 'north';
+  let bestDot = -Infinity;
+  for (const [name, cv] of Object.entries(CARDINAL_VEC)) {
+    const d = dot(v, cv);
+    if (d > bestDot) { bestDot = d; best = name; }
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------------
+// Anchor registry — maps anchor names to world positions.
+//
+// Anchor grammar:
+//   "<baseId>"            center of a structure / opening / entity
+//   "<baseId>:<n|s|e|w>"  one cardinal step off that base (toward that wall)
+//   raw {x, z}            literal coordinate (passed straight through)
+// baseId may name a structure, a wall opening, or another entity.
+// ---------------------------------------------------------------------------
+function gridExtent(env) {
+  const g = (env && env.grid) || {};
+  const width = Number(g.width) || 10;
+  const depth = Number(g.depth) || 10;
+  return { width, depth, halfW: width / 2, halfD: depth / 2 };
+}
+
+function wallOpenings(env) {
+  // Return [{id, side, type, desc, pos}] for every opening on every wall.
+  const { halfW, halfD } = gridExtent(env);
+  const out = [];
+  for (const wall of (env.walls || [])) {
+    const side = String(wall.side || '').toLowerCase();
+    const openings = wall.openings || [];
+    openings.forEach((op, i) => {
+      const offset = Number(op.offset) || 0; // -1..1 along the wall
+      let pos;
+      if (side === 'north') pos = { x: offset * halfW, z: -halfD };
+      else if (side === 'south') pos = { x: offset * halfW, z: halfD };
+      else if (side === 'east') pos = { x: halfW, z: offset * halfD };
+      else if (side === 'west') pos = { x: -halfW, z: offset * halfD };
+      else pos = { x: 0, z: 0 };
+      const id = op.id || `${side}_${op.type || 'opening'}_${i}`;
+      out.push({ id, side, type: op.type || 'opening', desc: op.desc || '', pos });
+    });
+  }
+  return out;
+}
+
+function buildAnchorRegistry(env, entities) {
+  const reg = new Map();
+  const margin = 0.9; // world units to step off a base for ":n/s/e/w"
+
+  // Structures.
+  for (const s of (env.structures || [])) {
+    if (!s.id) continue;
+    const pos = s.pos || { x: 0, z: 0 };
+    reg.set(s.id, { x: Number(pos.x) || 0, z: Number(pos.z) || 0 });
+  }
+  // Wall openings.
+  for (const op of wallOpenings(env)) {
+    reg.set(op.id, op.pos);
+  }
+  // Entities (so anchors can be cast/prop-relative, e.g. focus targets).
+  for (const e of (entities || [])) {
+    if (e && e.id && e.pos) {
+      reg.set(e.id, { x: Number(e.pos.x) || 0, z: Number(e.pos.z) || 0 });
+    }
+  }
+  return { reg, margin };
+}
+
+function resolveAnchor(name, registry, fallback) {
+  if (name && typeof name === 'object' && 'x' in name && 'z' in name) {
+    return { x: Number(name.x) || 0, z: Number(name.z) || 0 };
+  }
+  const raw = String(name || '').trim();
+  if (!raw) return fallback || { x: 0, z: 0 };
+
+  const [base, side] = raw.split(':');
+  let pos = registry.reg.get(base);
+  if (!pos) {
+    // Unknown base — maybe a bare cardinal used as a position seed.
+    if (CARDINAL_VEC[base]) pos = scale(CARDINAL_VEC[base], registry.margin);
+    else return fallback || { x: 0, z: 0 };
+  }
+  if (side) {
+    const card = { n: 'north', s: 'south', e: 'east', w: 'west' }[side[0]];
+    if (card) pos = add(pos, scale(CARDINAL_VEC[card], registry.margin));
+  }
+  return { x: pos.x, z: pos.z };
+}
+
+// ---------------------------------------------------------------------------
+// Camera resolution.
+//   { mode:"global", pos:<anchor|xz>, facing:"north"|... }
+//   { mode:"focus",  on:<entityId>, angle:"front"|"back"|"left"|"right",
+//                     dist:<units>, ots:<entityId?> }
+// Returns { pos, forward, right, facingCardinal, vertical:"level"|"above"|"low" }
+// ---------------------------------------------------------------------------
+function resolveCamera(camera, registry, entityPos) {
+  const cam = camera || {};
+  const vertical = cam.facing === 'above' ? 'above'
+    : cam.facing === 'low' ? 'low' : 'level';
+
+  if (cam.mode === 'focus' && cam.on) {
+    const target = entityPos.get(cam.on) || { x: 0, z: 0 };
+    let pos;
+    if (cam.ots && entityPos.get(cam.ots)) {
+      // Over-the-shoulder: the camera sits BEHIND the shoulder subject (on the
+      // far side from the focal subject), looking back at the focal subject —
+      // so the shoulder subject reads as a foreground occlusion.
+      const shoulder = entityPos.get(cam.ots);
+      const behind = norm(sub(shoulder, target)); // target → shoulder, extended
+      const gap = Number(cam.dist) || 1.2;
+      pos = add(shoulder, scale(behind, gap));
+    } else {
+      const angle = String(cam.angle || 'front').toLowerCase();
+      // Camera sits on the opposite side of the subject from the named view and
+      // looks back at it (front => south of subject => faces north, etc.).
+      // Intercardinals place the camera on a 45° diagonal; `forward` (and thus
+      // facingCardinal via nearestCardinal) then snaps to the nearest WORLD
+      // cardinal for the location-view lookup, so 8 camera angles reuse the 4
+      // cardinal location views without rotating the world cardinals.
+      const k = 0.70710678; // 1/sqrt(2)
+      const ANGLE_VEC = {
+        front: { x: 0, z: 1 }, back: { x: 0, z: -1 },
+        left: { x: -1, z: 0 }, right: { x: 1, z: 0 },
+        'front-right': { x: k, z: k }, 'front-left': { x: -k, z: k },
+        'back-right': { x: k, z: -k }, 'back-left': { x: -k, z: -k },
+      };
+      const v = ANGLE_VEC[angle] || ANGLE_VEC.front;
+      const dist = Number(cam.dist) || 3;
+      pos = add(target, scale(v, dist));
+    }
+    const forward = norm(sub(target, pos));
+    return {
+      pos, forward, right: rightOf(forward),
+      facingCardinal: nearestCardinal(forward), vertical,
+    };
+  }
+
+  // Global mode.
+  const pos = resolveAnchor(cam.pos, registry, { x: 0, z: registry ? 0 : 0 });
+  const facing = String(cam.facing || 'north').toLowerCase();
+  const card = CARDINAL_VEC[facing] ? facing
+    : (facing === 'above' || facing === 'low') ? (cam.lookCardinal || 'north')
+      : 'north';
+  const forward = CARDINAL_VEC[card];
+  return {
+    pos, forward, right: rightOf(forward),
+    facingCardinal: card, vertical,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Vertical base resolution from an entity's `surface`.
+//   "floor" / empty / unknown -> 0 (default; same as today)
+//   a STRUCTURE id present in env.structures -> that structure's TOP (its
+//      `height` field; default ~0.5) so a sitting cast lands ON the table/chair.
+//   a WALL ("north"/"south"/"east"/"west" or "<side>_wall") -> a lifted value
+//      (~half the wall height, default ~1.2) for a wall-cling (the Spider-Man
+//      case): base on the wall plane, lifted, body flat to the wall.
+// Additive + fail-safe: never throws; unknown surface -> 0.
+// ---------------------------------------------------------------------------
+const DEFAULT_STRUCTURE_HEIGHT = 0.5;
+const DEFAULT_WALL_CLING_Y = 1.2;
+const WALL_SIDES = new Set(['north', 'south', 'east', 'west']);
+
+function resolveSurfaceBaseY(env, surface) {
+  const raw = String(surface == null ? '' : surface).trim().toLowerCase();
+  if (!raw || raw === 'floor') return 0;
+
+  // Wall-cling: a bare cardinal or "<side>_wall".
+  const side = raw.endsWith('_wall') ? raw.slice(0, -'_wall'.length) : raw;
+  if (WALL_SIDES.has(side)) {
+    for (const wall of ((env && env.walls) || [])) {
+      if (String(wall.side || '').toLowerCase() === side) {
+        const h = Number(wall.height);
+        if (Number.isFinite(h) && h > 0) return h / 2;
+        break;
+      }
+    }
+    return DEFAULT_WALL_CLING_Y;
+  }
+
+  // Structure top: match against the raw (case-preserving) surface id.
+  const rawId = String(surface == null ? '' : surface).trim();
+  for (const s of ((env && env.structures) || [])) {
+    if (s && s.id === rawId) {
+      const h = Number(s.height);
+      return Number.isFinite(h) && h > 0 ? h : DEFAULT_STRUCTURE_HEIGHT;
+    }
+  }
+
+  // Unknown surface — fail safe to floor.
+  return 0;
+}
+
+// ---------------------------------------------------------------------------
+// Per-entity solve.
+// ---------------------------------------------------------------------------
+function screenBucket(xNorm) {
+  if (xNorm < -0.6) return 'frame_left_third';
+  if (xNorm < -0.2) return 'frame_left_quarter';
+  if (xNorm <= 0.2) return 'frame_center';
+  if (xNorm <= 0.6) return 'frame_right_quarter';
+  return 'frame_right_third';
+}
+
+function depthBucket(fwdDist, sceneScale) {
+  const ratio = fwdDist / Math.max(sceneScale, 1e-6);
+  if (ratio < 0.33) return 'foreground';
+  if (ratio < 0.7) return 'midground';
+  return 'background';
+}
+
+/**
+ * Facing relative to camera. headingRad: 0 = facing toward camera, ±π = away,
+ * +π/2 = facing the viewer's right, -π/2 = facing the viewer's left.
+ */
+function facingBucket(headingRad) {
+  const a = headingRad;
+  const abs = Math.abs(a);
+  const deg = (abs * 180) / Math.PI;
+  if (deg <= 22.5) return 'forward';        // toward camera
+  if (deg >= 157.5) return 'backward';      // away
+  const side = a >= 0 ? 'right' : 'left';
+  if (deg <= 67.5) return `three_quarter_${side}`;
+  return `profile_${side}`;                 // 67.5..157.5 reads as profile
+}
+
+function solveEntity(entity, cam, sceneScale, registry, env) {
+  const pos = entity.pos
+    ? { x: Number(entity.pos.x) || 0, z: Number(entity.pos.z) || 0 }
+    : resolveAnchor(entity.anchor, registry, { x: 0, z: 0 });
+
+  const d = sub(pos, cam.pos);
+  const fwdDist = dot(d, cam.forward);
+  const rt = dot(d, cam.right);
+
+  let screen_position;
+  let off_screen = false;
+  let xNorm = 0;
+  if (fwdDist <= 1e-6) {
+    off_screen = true; // behind the camera
+    screen_position = 'off_screen';
+  } else {
+    xNorm = (rt / fwdDist) / TAN_HALF_FOV;
+    if (Math.abs(xNorm) > 1.0) {
+      off_screen = true;
+      screen_position = 'off_screen';
+    } else {
+      screen_position = screenBucket(xNorm);
+    }
+  }
+
+  const depth = off_screen ? 'off_screen' : depthBucket(fwdDist, sceneScale);
+
+  // Entity facing → a world vector, then relative to the camera.
+  let facingVec = null;
+  const f = entity.facing;
+  if (f && CARDINAL_VEC[String(f).toLowerCase()]) {
+    facingVec = CARDINAL_VEC[String(f).toLowerCase()];
+  } else if (f === 'camera') {
+    facingVec = norm(sub(cam.pos, pos));
+  } else if (f && registry.reg.has(String(f))) {
+    facingVec = norm(sub(registry.reg.get(String(f)), pos)); // face a target
+  } else if (entity.facingVec) {
+    facingVec = norm(entity.facingVec);
+  }
+
+  let head_facing = 'forward';
+  let body_facing = 'forward';
+  let heading = 0;
+  if (facingVec && len(facingVec) > 1e-6) {
+    const faceFwd = dot(facingVec, cam.forward);
+    const faceRt = dot(facingVec, cam.right);
+    // heading 0 = toward camera (facingVec opposite to camera forward).
+    heading = Math.atan2(faceRt, -faceFwd);
+    body_facing = facingBucket(heading);
+    head_facing = body_facing;
+  }
+
+  // Eye direction: looking_at a target / camera / nothing.
+  let eye_direction = 'forward';
+  const look = entity.looking_at;
+  if (look === 'camera') eye_direction = 'at_camera';
+  else if (look && (registry.reg.has(String(look)) || look === 'scene')) {
+    eye_direction = look === 'scene' ? 'forward' : 'at_target';
+  } else if (facingVec) {
+    eye_direction = head_facing === 'forward' ? 'at_camera' : 'forward';
+  }
+
+  // Top-down block token: discrete grid cell on the world plane (column×row),
+  // independent of camera — useful for the StagingBlockMap overhead view.
+  const { halfW, halfD } = (registry.extent || { halfW: 5, halfD: 5 });
+  const col = Math.max(0, Math.min(3, Math.floor(((pos.x + halfW) / (2 * halfW)) * 4)));
+  const row = Math.max(0, Math.min(3, Math.floor(((pos.z + halfD) / (2 * halfD)) * 4)));
+  const position_block_token = `col${col}_row${row}`;
+
+  const solved = {
+    id: entity.id,
+    kind: entity.kind || 'cast',
+    world_pos: { x: round(pos.x), z: round(pos.z) },
+    screen_position,
+    position_block_token,
+    depth,
+    head_facing,
+    body_facing,
+    eye_direction,
+    off_screen,
+    screen_x_norm: round(xNorm),
+    forward_distance: round(fwdDist),
+  };
+  // Pass-through identity stamps (registry color hex + display name) so the
+  // renderer can color/label each shape by the named subject it represents.
+  // Additive + backward-compatible: absent when the caller did not stamp them.
+  if (entity.color != null) solved.color = entity.color;
+  if (entity.label != null) solved.label = entity.label;
+  // Pass-through rough form: a prop's logical shape + size so the renderer draws
+  // its real solid (a Go board = a low flat box) rather than a person capsule.
+  if (entity.shape != null) solved.shape = entity.shape;
+  if (entity.size != null) solved.size = entity.size;
+  // Pass-through posture + vertical base: an entity now carries a `posture`
+  // (standing|sitting|...; render bucket FULL/HALF/HORIZONTAL is the renderer's
+  // job) and a `surface` (floor | structure id | wall) that lifts its base off
+  // the floor so a sitting cast lands ON the table top and a wall-cling sits on
+  // the wall plane. Backward-compatible: no posture/surface -> standing on the
+  // floor (base_y 0), exactly as today. Fail-safe: never throws on missing.
+  solved.posture = entity.posture || 'standing';
+  solved.surface = entity.surface || 'floor';
+  solved.base_y = round(resolveSurfaceBaseY(env, solved.surface));
+  return solved;
+}
+
+const round = (n) => Math.round(n * 1000) / 1000;
+
+// ---------------------------------------------------------------------------
+// Frame solve (public).
+// ---------------------------------------------------------------------------
+function solveFrame(env, entities, camera) {
+  const ents = entities || [];
+  const registry = buildAnchorRegistry(env, ents);
+  registry.extent = gridExtent(env);
+
+  // Resolve every entity's world position first (needed for focus camera +
+  // target-facing).
+  const entityPos = new Map();
+  for (const e of ents) {
+    const p = e.pos
+      ? { x: Number(e.pos.x) || 0, z: Number(e.pos.z) || 0 }
+      : resolveAnchor(e.anchor, registry, { x: 0, z: 0 });
+    entityPos.set(e.id, p);
+    registry.reg.set(e.id, p); // make entities resolvable as anchors/targets
+  }
+
+  const cam = resolveCamera(camera, registry, entityPos);
+  // Keep the camera INSIDE the room. A focus camera placed `dist` from a subject
+  // standing near a wall can land BEYOND the wall — the solid wall mesh then sits
+  // between the camera and the scene and occludes everything (the POV renders
+  // empty save the depth-test-off labels). Clamp the camera to just inside the
+  // grid bounds and re-aim it at its focus target so the shot still frames the
+  // subject from within the room.
+  {
+    const _ext = gridExtent(env);
+    const _mx = Math.max(0.1, _ext.halfW - 0.3);
+    const _mz = Math.max(0.1, _ext.halfD - 0.3);
+    const _cx = Math.max(-_mx, Math.min(_mx, cam.pos.x));
+    const _cz = Math.max(-_mz, Math.min(_mz, cam.pos.z));
+    if (_cx !== cam.pos.x || _cz !== cam.pos.z) {
+      cam.pos = { x: _cx, z: _cz };
+      const _t = (camera && camera.mode === 'focus' && camera.on) ? entityPos.get(camera.on) : null;
+      if (_t) {
+        cam.forward = norm(sub(_t, cam.pos));
+        cam.right = rightOf(cam.forward);
+        cam.facingCardinal = nearestCardinal(cam.forward);
+      }
+    }
+  }
+  const { width, depth } = gridExtent(env);
+  const sceneScale = Math.max(width, depth);
+
+  const solved = ents.map((e) => solveEntity(e, cam, sceneScale, registry, env));
+
+  return {
+    camera_facing: cam.vertical === 'level' ? cam.facingCardinal : cam.vertical,
+    camera: {
+      pos: { x: round(cam.pos.x), z: round(cam.pos.z) },
+      forward: { x: round(cam.forward.x), z: round(cam.forward.z) },
+      cardinal: cam.facingCardinal,
+      vertical: cam.vertical,
+    },
+    entities: solved,
+    visible_features: visibleFeatures(env, cam),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// "What the camera sees": structures/openings within the forward half-space
+// and roughly inside the horizontal FOV.
+// ---------------------------------------------------------------------------
+function visibleFeatures(env, cam) {
+  const feats = [];
+  const consider = [];
+  for (const s of (env.structures || [])) {
+    if (s.id && s.pos) consider.push({ id: s.id, desc: s.desc || s.id, pos: s.pos });
+  }
+  for (const op of wallOpenings(env)) {
+    consider.push({ id: op.id, desc: op.desc || `${op.type} on ${op.side} wall`, pos: op.pos });
+  }
+  // The wall the camera faces is always "behind/at" the far side — include it.
+  for (const wall of (env.walls || [])) {
+    const side = String(wall.side || '').toLowerCase();
+    if (side === cam.facingCardinal && wall.desc) {
+      feats.push({ id: `${side}_wall`, desc: wall.desc, where: 'ahead' });
+    }
+  }
+  for (const c of consider) {
+    const d = sub(c.pos, cam.pos);
+    const fwd = dot(d, cam.forward);
+    if (fwd <= 0) continue; // behind camera
+    const rt = dot(d, cam.right);
+    const xNorm = (rt / fwd) / TAN_HALF_FOV;
+    if (Math.abs(xNorm) > 1.4) continue; // generous edge for context
+    feats.push({
+      id: c.id,
+      desc: c.desc,
+      where: xNorm < -0.33 ? 'left' : xNorm > 0.33 ? 'right' : 'center',
+    });
+  }
+  return feats;
+}
+
+// ---------------------------------------------------------------------------
+// Location view derivation (public).
+// Per cardinal wall: the wall description + any opening/structure toward it.
+// ---------------------------------------------------------------------------
+function deriveLocationViews(env) {
+  const { halfW, halfD } = gridExtent(env);
+  const wallBySide = {};
+  for (const wall of (env.walls || [])) {
+    wallBySide[String(wall.side || '').toLowerCase()] = wall;
+  }
+  const openings = wallOpenings(env);
+
+  function viewFor(side) {
+    const parts = [];
+    const wall = wallBySide[side];
+    if (wall && wall.desc) parts.push(wall.desc);
+    for (const op of openings) {
+      if (op.side === side && op.desc) parts.push(op.desc);
+    }
+    // Structures sitting toward this wall (in the half-space toward it).
+    for (const s of (env.structures || [])) {
+      if (!s.pos || !s.desc) continue;
+      const toward = {
+        north: s.pos.z < -halfD * 0.15,
+        south: s.pos.z > halfD * 0.15,
+        east: s.pos.x > halfW * 0.15,
+        west: s.pos.x < -halfW * 0.15,
+      }[side];
+      if (toward) parts.push(s.desc);
+    }
+    return parts.join('; ');
+  }
+
+  const views = {
+    northfacing: viewFor('north'),
+    southfacing: viewFor('south'),
+    eastfacing: viewFor('east'),
+    westfacing: viewFor('west'),
+  };
+
+  // Exterior view: prefer an explicit env.exterior, else describe through the
+  // largest opening (window/arch).
+  let exterior_view = env.exterior || '';
+  if (!exterior_view) {
+    const windowish = openings.find((o) => o.type === 'window' || o.type === 'arch');
+    if (windowish && windowish.desc) exterior_view = `through ${windowish.desc}`;
+  }
+
+  // Landmarks: prominent named structures with their cardinal placement.
+  const landmarks = (env.structures || [])
+    .filter((s) => s.id && (s.landmark || s.desc))
+    .map((s) => {
+      const p = s.pos || { x: 0, z: 0 };
+      const side = Math.abs(p.x) > Math.abs(p.z)
+        ? (p.x >= 0 ? 'east' : 'west')
+        : (p.z >= 0 ? 'south' : 'north');
+      return { id: s.id, description: s.desc || s.id, side };
+    });
+
+  return { ...views, exterior_view, landmarks };
+}
+
+module.exports = {
+  CAM_DIRECTION_VOCAB,
+  SCREEN_POS_VOCAB,
+  FACING_VOCAB,
+  EYE_DIR_VOCAB,
+  DEPTH_TOKENS,
+  HALF_FOV_RAD,
+  solveFrame,
+  deriveLocationViews,
+  // internals exposed for the renderer + tests
+  _internal: {
+    buildAnchorRegistry, resolveAnchor, resolveCamera, solveEntity,
+    visibleFeatures, gridExtent, wallOpenings, nearestCardinal,
+    screenBucket, facingBucket, depthBucket, resolveSurfaceBaseY,
+  },
+};

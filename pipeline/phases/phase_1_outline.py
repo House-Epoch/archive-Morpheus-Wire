@@ -303,16 +303,21 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
                 "\n\nCORRECTION REQUIREMENTS FROM PREVIOUS ATTEMPT:\n"
                 + "\n".join(f"- {issue}" for issue in prior_issues[:40])
                 + "\nRepair the Stage 1 node declarations that are missing required data "
-                "while preserving valid story structure and ids. Rewrite the complete "
-                "skeleton JSON construction block, but target only the missing cast "
-                "states, sublocations, and other declaration fields named above. "
-                "Do not include frames.\n"
+                "while preserving valid story structure and ids. Cast and locations are "
+                "required; add any that are genuinely absent by inferring the natural, "
+                "story-consistent entities the scene implies. Declare the props the story "
+                "actively stages, but a prop-light or dialogue-only scene may legitimately "
+                "have a minimal or empty props record -- do NOT fabricate worn accessories "
+                "to satisfy the gate, and do NOT bind one object into every frame. Emit the "
+                "///Props section even when it is minimal. Rewrite the complete skeleton JSON "
+                "construction block, targeting the missing records, cast states, "
+                "sublocations, and declaration fields named above. Do not include frames.\n"
             )
         prompt = (
             "SOURCE DOCUMENT -- emit only the Manifest skeleton JSON construction block. Do not include frames.\n"
             f"GLOBAL FRAME BUDGET: {frame_budget_label}\n"
             "\n"
-            + _charter_text()
+            + _charter_text(creative_freedom)
             + "\n\n## Active Tier Values\n"
             f"creativeFreedom: {creative_freedom}\n"
             f"dialoguePolicy: {dialogue_policy}\n"
@@ -381,7 +386,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
             f"TARGET BEAT ID: {beat_id}\n"
             f"TARGET FRAME COUNT FOR THIS BEAT: {target_count}\n"
             "\n"
-            + _charter_text()
+            + _charter_text(creative_freedom)
             + "\n\n## Active Tier Values\n"
             f"creativeFreedom: {creative_freedom}\n"
             f"dialoguePolicy: {dialogue_policy}\n"
@@ -593,6 +598,28 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
             break
         for issue in issues:
             log_warn(issue)
+
+    # Surgical self-heal + severity split before the hard gate. The cleanup wave
+    # above repairs syntax; here we (1) heal mechanically-repairable gaps (inject
+    # a minimal ///Props section for a props-light story) and (2) demote
+    # completeness/specificity issues (e.g. a frame on a root location that has
+    # sublocations — still valid, keeps landmark collection) to non-blocking
+    # advisories. Only genuine structural issues hard-fail, mirroring the Phase-3
+    # structural-vs-declaration split. The run continues instead of stopping for
+    # gaps a human would just warn-and-continue on.
+    if issues:
+        _healed_text, _heal_actions = _manifest_language._manifest_heal_document(base)
+        if _heal_actions:
+            manifest_text = _healed_text
+            for action in _heal_actions:
+                log_ok(f"Manifest self-heal: {action}")
+            issues = _manifest_language._manifest_document_issues(base)
+
+    if issues:
+        advisory_issues = [i for i in issues if _manifest_language._manifest_issue_is_advisory(i)]
+        issues = [i for i in issues if not _manifest_language._manifest_issue_is_advisory(i)]
+        for adv in advisory_issues:
+            log_warn(f"Manifest advisory (non-blocking, continuing): {adv}")
 
     if issues or build_failures:
         for issue in issues + build_failures:

@@ -12,6 +12,9 @@ __pycache__/
 venv/
 .venv/
 
+# Local output of scripts/validate_warmth_tiers.py (live API renders + reports)
+scripts/_warmth_validation/
+
 # Node / web app
 node_modules/
 dist/
@@ -78,3 +81,7 @@ experimenting/
 %SystemDrive%/
 # Media cache
 media/__pycache__/
+
+# Local CLI orchestrator sandbox run artifacts
+.run_projects/
+.obs_run_*/

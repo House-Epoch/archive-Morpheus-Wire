@@ -247,3 +247,105 @@ def test_prompt_pair_subject_count_flags_current_people_count():
         and issue.severity == IssueSeverity.ERROR
         for issue in issues
     )
+
+
+def test_prompt_pair_subject_count_ignores_emotion_intensity_decimal():
+    """Regression: blocking lines render an emotion-intensity scalar next to the
+    frame_role token (e.g. "cast_mei watchful 0.6 subject sitting"). The "6" in
+    "0.6 subject" must NOT be read as "6 subjects" — that false positive hard-
+    failed a real Phase-3 run on the two-shot frame f_014.
+    """
+    from pipeline.graph.validators.prompt_pair import (
+        FramePromptEvidence,
+        IssueSeverity,
+        PromptPairCategory,
+        PromptPairValidator,
+    )
+
+    validator = PromptPairValidator()
+    image_prompt = {
+        "frame_id": "f_014",
+        "scene_id": "beat_4",
+        "dialogue_coverage_roles": [],
+        "dialogue_present": False,
+        "prompt": "medium two-shot; SUBJECT COUNT:\n- Exactly 2 visible subject(s).",
+    }
+    video_prompt = {
+        "frame_id": "f_014",
+        "scene_id": "beat_4",
+        "dialogue_coverage_roles": [],
+        "dialogue_present": False,
+        "dialogue_fit_status": "no_dialogue",
+        "prompt": "Do not exceed 2 visible subject(s).",
+    }
+    frame_prompt = FramePromptEvidence(
+        frame_id="f_014",
+        scene_id="beat_4",
+        location_id="loc_lu_xian_mei_room",
+        subject_count=2,
+        visible_cast_ids=["cast_mei", "cast_min_zhu"],
+        visible_prop_ids=[],
+        current_beat="Mei and Min Zhu seated opposite at the Go table",
+        video_optimized_prompt_block=(
+            "medium two-shot, cast_mei watchful 0.6 subject sitting, "
+            "cast_min_zhu watchful 0.6 object sitting, tense silence"
+        ),
+        shot_description="medium_two_shot; two figures facing across low table",
+        continuity_deltas=[],
+        dialogue_turn_count=0,
+    )
+
+    issues = validator.validate(image_prompt, video_prompt, frame_prompt)
+
+    assert not [
+        issue
+        for issue in issues
+        if issue.category == PromptPairCategory.SUBJECT_COUNT_CONSISTENCY
+        and issue.severity == IssueSeverity.ERROR
+    ]
+
+
+def test_prompt_pair_dialogue_fit_accepts_authored_duration_status():
+    """`authored_duration_may_truncate_dialogue` is emitted by prompt_assembler
+    and must be a recognised dialogue_fit_status (no "Unrecognised" warning).
+    """
+    from pipeline.graph.validators.prompt_pair import (
+        FramePromptEvidence,
+        PromptPairValidator,
+    )
+
+    validator = PromptPairValidator()
+    image_prompt = {
+        "frame_id": "f_006",
+        "scene_id": "beat_2",
+        "dialogue_coverage_roles": ["cast_mei"],
+        "dialogue_present": True,
+        "prompt": "SUBJECT COUNT:\n- Exactly 1 visible subject(s).",
+    }
+    video_prompt = {
+        "frame_id": "f_006",
+        "scene_id": "beat_2",
+        "dialogue_coverage_roles": ["cast_mei"],
+        "dialogue_present": True,
+        "dialogue_fit_status": "authored_duration_may_truncate_dialogue",
+        "prompt": "Do not exceed 1 visible subject(s).",
+    }
+    frame_prompt = FramePromptEvidence(
+        frame_id="f_006",
+        scene_id="beat_2",
+        location_id="loc_1",
+        subject_count=1,
+        visible_cast_ids=["cast_mei"],
+        visible_prop_ids=[],
+        current_beat="Mei speaks",
+        video_optimized_prompt_block="cast_mei speaking",
+        shot_description="medium single",
+        continuity_deltas=[],
+        dialogue_turn_count=1,
+    )
+
+    issues = validator.validate(image_prompt, video_prompt, frame_prompt)
+
+    assert not [
+        issue for issue in issues if "Unrecognised dialogue_fit_status" in issue.description
+    ]

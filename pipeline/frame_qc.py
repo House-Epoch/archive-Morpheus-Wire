@@ -68,8 +68,14 @@ _SYSTEM_PROMPT = (
     "- wrong_cast: a visible character does not match their canonical cast "
     "reference (wrong face/identity, a different person, a character who must "
     "not be present, or a required character missing).\n"
-    "- wrong_location: the environment does not match the canonical location "
-    "reference.\n"
+    "- wrong_location: the environment is not the canonical location for this "
+    "shot. NOTE: the location reference is a DIRECTIONAL view — the same place "
+    "seen facing a specific world cardinal (north/south/east/west) — and the "
+    "camera deterministically changes direction between shots. A different "
+    "cardinal VIEW of the SAME room (a different wall / window / background in "
+    "frame) is CORRECT and must NOT be flagged. Flag wrong_location ONLY when the "
+    "environment is a genuinely different place that cannot be reconciled as THIS "
+    "location seen from the shot's camera direction.\n"
     "- wrong_outfit: a character's wardrobe does not match the outfit/state "
     "defined for this frame.\n"
     "- broken_physics: physically impossible or broken anatomy/staging — extra "
@@ -186,10 +192,36 @@ def _build_user_prompt(expected_summary: str, ref_labels: list[str]) -> str:
     lines = [
         "Image 1 is the generated frame to evaluate.",
     ]
+    has_cont = any(str(lbl).lower().startswith("continuity") for lbl in ref_labels)
     if ref_labels:
-        lines.append("Canonical references (ground truth), in attached order:")
+        lines.append("Attached images, in order:")
         for idx, label in enumerate(ref_labels, start=2):
-            lines.append(f"  Image {idx}: {label}")
+            tag = "CONTINUITY" if str(label).lower().startswith("continuity") else "GROUND TRUTH"
+            lines.append(f"  Image {idx}: [{tag}] {label}")
+        lines.append("")
+        lines.append(
+            "GROUND-TRUTH references are the canonical cast/location/prop identity + "
+            "setting; judge wrong_cast / wrong_location / wrong_outfit against THESE."
+        )
+        if has_cont:
+            lines.append(
+                "CONTINUITY images are the immediately preceding composed frames (with "
+                "their authored context in the scene detail below). Use them to keep "
+                "wardrobe state, time-of-day, lighting, and camera/staging flow "
+                "consistent — but they are NOT the identity/location ground truth: do "
+                "NOT flag, or correct toward them, a deliberate new camera angle or a "
+                "legitimate move to the next setting."
+            )
+            lines.append(
+                "LOCATION CONTINUITY: within the same scene the preceding frames are the "
+                "SAME place seen from different deterministic camera directions. Verify "
+                "this frame reads as a rational continuation of that location — the same "
+                "room/space viewed from its camera direction, with consistent fixed "
+                "features (walls, windows, large furniture, exterior beyond the windows). "
+                "Flag wrong_location only if it CANNOT be reconciled as the same place "
+                "(e.g. an unrelated environment), not merely because the visible wall or "
+                "background changed with the camera direction."
+            )
     lines.append("")
     lines.append("Expected for this frame:")
     lines.append(expected_summary.strip() or "(no extra scene detail provided)")

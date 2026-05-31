@@ -31,9 +31,7 @@ from pipeline.runtime.timer import Timer
 from media.paths import frame_image_path
 from pipeline.frame_continuity import (
     FRAME_CONTINUITY_LOOKBACK,
-    apply_frame_continuity_ladder as _apply_frame_continuity_ladder,
     existing_frame_image_reuse_reason as _existing_frame_image_reuse_reason,
-    prior_frame_ladder_references as _prior_frame_ladder_references,
 )
 
 
@@ -93,7 +91,7 @@ def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -
 
     context.log(
         "Generating final frames from FramePromptNode packets in strict sequence "
-        f"with up to {context.frame_continuity_lookback} prior-frame continuity inputs..."
+        "(each frame composed fresh from canonical references; no prior-frame input)..."
     )
     generated, skipped, failed = context.generate_final_frames(dry_run)
     context.log_ok(f"Final frame generation done: {generated} generated, {skipped} skipped, {failed} failed")
@@ -224,6 +222,17 @@ def _frame_qc_expected_summary(graph: Any, frame_id: str) -> str:
         label = cid
         if state:
             label += f" in outfit/state '{state}'"
+        # Expected blocking: where the cast sits in frame + their posture, so the
+        # QC can catch wrong screen position and wrong posture (standing vs
+        # sitting/kneeling) — not just identity/outfit. These come from the
+        # directional-engine blocking when room-intent drives the frame, else the
+        # authored screen-space.
+        position = str(getattr(cv, "position", "") or getattr(cv, "screen_position", "") or "").strip()
+        posture = str(getattr(cv, "posture", "") or getattr(cv, "action", "") or "").strip()
+        if position:
+            label += f", positioned at {position}"
+        if posture:
+            label += f", posture: {posture}"
         cast_lines.append(label)
     if not cast_lines:
         cast_lines = [str(c) for c in (getattr(frame, "cast_ids", []) or [])]
@@ -235,9 +244,28 @@ def _frame_qc_expected_summary(graph: Any, frame_id: str) -> str:
         )
     else:
         parts.append("No specific named cast are required in this frame.")
+
+    # Scene plan / story context FIRST, so the QC judges the frame against what
+    # the beat is meant to depict — not only against the canonical location
+    # image. Without this the QC "corrects" story-correct frames (it forced
+    # Mei's balcony-overlooking-the-flower-shop beats into the stage interior
+    # because the exterior view didn't match the interior reference).
+    beat = str(getattr(frame, "narrative_beat", "") or getattr(frame, "source_text", "") or "").strip()
+    if beat:
+        parts.append(f"Story beat this frame depicts (the authoritative intent): {beat[:600]}")
+
     location_id = str(getattr(frame, "location_id", "") or "").strip()
     if location_id:
-        parts.append(f"Location must match reference: {location_id}.")
+        parts.append(
+            f"Setting: the cast physically occupy '{location_id}'; match that "
+            "room's materials, architecture, and lighting to its reference image. "
+            "IMPORTANT — judge the location by the space the cast OCCUPY, not by "
+            "the background alone: if the story beat above has them at a window, "
+            "balcony, doorway, threshold, or looking outward, then an exterior or "
+            "adjacent-space view behind them is CORRECT and must NOT be flagged as "
+            "wrong_location. Only flag wrong_location when the cast are clearly in "
+            "a different room than the beat calls for."
+        )
     held = str(getattr(frame, "frame_state", "") or "").strip()
     if held:
         parts.append(f"Held pose / staging (physics): {held}")
@@ -245,6 +273,55 @@ def _frame_qc_expected_summary(graph: Any, frame_id: str) -> str:
     if shot:
         parts.append(f"Shot intent: {shot}")
     return "\n".join(parts)
+
+
+def _frame_qc_continuity(graph: Any, frame_id: str, project_dir: Path, lookback: int = 3) -> tuple[str, list[tuple[str, str]]]:
+    """Up-to-`lookback` PRECEDING frames as a CONTINUITY channel for the QC.
+
+    Returns (continuity_text, continuity_refs): the prior frames' node context
+    (beat, location, camera_facing, cast) as text, plus their composed-frame
+    images labelled ``continuity:`` so the QC keeps wardrobe/time/lighting/camera
+    flow consistent when judging + correcting — WITHOUT treating prior frames as
+    the location/identity ground truth (the canonical cast/location/prop refs
+    remain that). Fail-safe: returns ("", []) on any gap.
+    """
+    frame = getattr(graph, "frames", {}).get(frame_id) if graph is not None else None
+    if frame is None:
+        return "", []
+    seq = int(getattr(frame, "sequence_index", 0) or 0)
+    prior = [f for f in (getattr(graph, "frames", {}) or {}).values()
+             if int(getattr(f, "sequence_index", 0) or 0) < seq]
+    prior.sort(key=lambda f: int(getattr(f, "sequence_index", 0) or 0))
+    prior = prior[-max(0, lookback):]
+    if not prior:
+        return "", []
+    composed = Path(project_dir) / "frames" / "composed"
+    lines: list[str] = []
+    refs: list[tuple[str, str]] = []
+    for pf in prior:
+        pfid = str(getattr(pf, "frame_id", "") or "")
+        beat = str(getattr(pf, "narrative_beat", "") or getattr(pf, "source_text", "") or "").strip()
+        loc = str(getattr(pf, "location_id", "") or "")
+        cf = str(getattr(pf, "camera_facing", "") or "")
+        cast = ", ".join(
+            str(getattr(cv, "cast_id", "") or "")
+            for cv in (getattr(pf, "cast_visible", []) or [])
+            if str(getattr(cv, "cast_id", "") or "")
+        )
+        lines.append(f"- {pfid}: location {loc}, camera_facing {cf}, cast [{cast}] — {beat[:140]}")
+        img = composed / f"{pfid}_gen.png"
+        try:
+            if img.exists() and img.stat().st_size > 1000:
+                refs.append((f"continuity: preceding frame {pfid}", str(img)))
+        except OSError:
+            pass
+    text = (
+        "PRECEDING FRAMES (continuity context — keep wardrobe state, time-of-day, "
+        "lighting, and camera/staging flow consistent with these; they are NOT the "
+        "location/identity ground truth, and a deliberate new camera angle or moving "
+        "to the next authored setting is correct):\n" + "\n".join(lines)
+    )
+    return text, refs
 
 
 def _frame_qc_references(worker_result: dict) -> list[tuple[str, str]]:
@@ -289,6 +366,14 @@ def _run_inline_frame_qc(
 
     references = _frame_qc_references(worker_result)
     expected = _frame_qc_expected_summary(graph, frame_id)
+    # Continuity channel: the last <=3 frames + their node context, so a
+    # correction stays consistent with the established flow (and the QC sees what
+    # the frame should look like in sequence, not just in isolation).
+    cont_text, cont_refs = _frame_qc_continuity(graph, frame_id, cfg.project_dir)
+    if cont_text:
+        expected = f"{expected}\n\n{cont_text}"
+    if cont_refs:
+        references = references + cont_refs
     sidecar_url = (
         os.environ.get("SW_SERVER_URL")
         or os.environ.get("MORPHEUSWIRE_SIDECAR_URL")
@@ -445,19 +530,11 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             generated += 1
             continue
 
-        prior_refs = _prior_frame_ladder_references(
-            graph,
-            frame_id,
-            project_dir=cfg.project_dir,
-            lookback=FRAME_CONTINUITY_LOOKBACK,
-            frame_image_path_fn=frame_image_path,
-        )
-        if prior_refs:
-            prompt_data = _apply_frame_continuity_ladder(prompt_data, prior_frames=prior_refs)
-            log(
-                f"  [{i}/{total}] {frame_id}: continuity ladder includes "
-                f"{len(prior_refs)} prior frame(s): {', '.join(fid for fid, _rel in prior_refs)}"
-            )
+        # NOTE: the prior generated frame is intentionally NOT fed back as a
+        # reference. Each frame (N1F) is composed fresh from the canonical
+        # cast/location/directional references + the frame preset prompt;
+        # continuity is held by the data-level time-of-day / atmosphere
+        # forward-fill (pipeline/graph/runtime_state.py), not a prior-frame image.
 
         log(
             f"  [{i}/{total}] {frame_id}: generating final frame "

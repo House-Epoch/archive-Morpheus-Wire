@@ -64,6 +64,10 @@ _VALID_FIT_STATUSES: frozenset[str] = frozenset({
     "span_allocated",
     "capped_to_model_max",
     "extension_required",
+    # Emitted by prompt_assembler when the authored shot duration may clip the
+    # dialogue span (core.py:1990 / 3157). It is a recognised writer status, so
+    # the validator must not flag it as "unrecognised".
+    "authored_duration_may_truncate_dialogue",
 })
 
 # Subtitle/caption markers that must not appear in image prompts
@@ -93,12 +97,18 @@ _DECLARED_SUBJECT_RE = re.compile(
     rf"\b(?:exactly|do not exceed)\s+({_NUMBER_PATTERN})\s+visible subject",
     re.IGNORECASE,
 )
+# The ``(?<![\d.])`` lookbehind keeps a decimal fragment from being read as a
+# head-count: per-cast blocking lines render an emotion-intensity scalar next to
+# the frame_role token (e.g. "cast_mei watchful 0.6 subject sitting"), so without
+# the guard "0.6 subject" matched as "6 subjects" -> a false SUBJECT_COUNT
+# contradiction that hard-failed Phase 3. Real counts ("three people",
+# "group of 8") are unaffected.
 _GROUP_COUNT_RE = re.compile(
-    rf"\b(?:group|ensemble|cluster|crowd)\s+of\s+({_NUMBER_PATTERN})\b",
+    rf"\b(?:group|ensemble|cluster|crowd)\s+of\s+(?<![\d.])({_NUMBER_PATTERN})\b",
     re.IGNORECASE,
 )
 _PEOPLE_COUNT_RE = re.compile(
-    rf"\b({_NUMBER_PATTERN})\s+(?:person|people|subject|subjects|faces)\b",
+    rf"(?<![\d.])\b({_NUMBER_PATTERN})\s+(?:person|people|subject|subjects|faces)\b",
     re.IGNORECASE,
 )
 _COLLECTIVE_VISIBLE_TOKENS: tuple[str, ...] = (

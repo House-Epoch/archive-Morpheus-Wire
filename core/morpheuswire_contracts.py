@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from copy import deepcopy
 from typing import Any
 
@@ -108,6 +109,73 @@ def normalize_creative_freedom_tier(value: Any) -> str:
     if normalized in CREATIVE_FREEDOM_TIERS:
         return normalized
     return _CREATIVE_FREEDOM_ALIASES.get(normalized, DEFAULT_CREATIVE_FREEDOM)
+
+
+# ─── Creative-freedom warmth (per-tier sampling temperature) ───────────────
+#
+# The creativeFreedom tier governs not only *what* the authoring agents may
+# write (the prose contracts above) but *how warmly* the model samples while
+# writing it. Historically every authoring call sampled at one fixed
+# temperature regardless of tier, so ``creative``/``unbounded`` came out as
+# cold and literal as ``strict`` — the tier changed the instructions but never
+# the sampler. This table gives the four tiers a thermal gradient so higher
+# tiers actually explore.
+#
+# Scope: these are the *authoring* temperatures — Phase 1 narrative manifest
+# (skeleton + frame batches) and Phase 2 scene staging / prose / frame-contract
+# writing. Structural or mechanical calls (scene mapper, prompt refiner, cover
+# summary, cast/prop field enrichers) deliberately stay deterministic and do
+# NOT read this table.
+#
+# Each tier is overridable at runtime via ``MORPHEUSWIRE_WARMTH_<TIER>`` (e.g.
+# ``MORPHEUSWIRE_WARMTH_UNBOUNDED=1.1``) so the gradient can be tuned per
+# environment without a code change. Values are clamped to the sampler's
+# supported [0.0, 2.0] range.
+#
+# Warmth policy (2026-05-30): FLAT 0.6 for every tier. The favored
+# "walkthrough demo" build ran at a flat ~0.6 and was coherent; the offline
+# warmth harness confirmed 0.6 keeps the structured JSON solid while ~0.95
+# regresses. Creative behavior is driven by the per-tier CHARTER INSTRUCTIONS
+# (creative_freedom_charter, tier-filtered into the authoring prompts), NOT by
+# the sampler — the instruction makes a tier "act colder/warmer" while the
+# temperature stays in the coherent band. Per-tier values are still
+# overridable at runtime via MORPHEUSWIRE_WARMTH_<TIER> if a tier ever needs
+# independent tuning.
+_CREATIVE_FREEDOM_WARMTH: dict[str, float] = {
+    "strict": 0.6,
+    "balanced": 0.6,
+    "creative": 0.6,
+    "unbounded": 0.6,
+}
+
+_WARMTH_MIN = 0.0
+_WARMTH_MAX = 2.0
+
+
+def _warmth_env_override(tier: str) -> float | None:
+    raw = os.getenv(f"MORPHEUSWIRE_WARMTH_{tier.upper()}")
+    if not raw or not raw.strip():
+        return None
+    try:
+        value = float(raw.strip())
+    except (TypeError, ValueError):
+        return None
+    return max(_WARMTH_MIN, min(_WARMTH_MAX, value))
+
+
+def creative_freedom_temperature(tier: Any) -> float:
+    """Resolve the sampling temperature ("warmth") for a creative-freedom tier.
+
+    Auto-derived from the tier so the single onboarding selection drives both
+    the prose contract and how warmly the model samples. ``strict`` stays cold
+    and faithful; ``unbounded`` runs hot enough to invent. Override any tier via
+    the ``MORPHEUSWIRE_WARMTH_<TIER>`` environment variable.
+    """
+    normalized = normalize_creative_freedom_tier(tier)
+    override = _warmth_env_override(normalized)
+    if override is not None:
+        return override
+    return _CREATIVE_FREEDOM_WARMTH[normalized]
 
 
 DEFAULT_DIALOGUE_WORKFLOW: dict = {

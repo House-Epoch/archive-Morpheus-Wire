@@ -2,14 +2,15 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable, Optional
 
-from media.paths import validate_graph_media_path
+from media.paths import location_variant_path, safe_state_tag, validate_graph_media_path
 from core.telemetry import iso_now
 
 from .materializer import materialize_manifest
 from .reference_collector import resolve_cast_state_reference_path
 from .schema import NarrativeGraph, Provenance
+from .schema_enums import TimeOfDay
 from .schema_support import resolve_cast_state_tag
 from .store import GraphStore
 
@@ -401,6 +402,102 @@ def propagate_prop_state_continuity(graph: NarrativeGraph) -> int:
     return changed
 
 
+def _coerce_time_of_day(value: Any) -> Optional[TimeOfDay]:
+    """Coerce an enum / str / None into a TimeOfDay, or None when unrecognized."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, TimeOfDay):
+        return value
+    token = str(getattr(value, "value", value) or "").strip().lower()
+    try:
+        return TimeOfDay(token)
+    except ValueError:
+        return None
+
+
+def propagate_time_of_day_continuity(graph: NarrativeGraph) -> int:
+    """Forward-fill ``time_of_day`` across the frames of a scene.
+
+    time_of_day is scene-stable by default (the scene establishes it; a frame
+    overrides only for a deliberate time-passage beat), but writers routinely
+    omit it on later frames — leaving them at None, which drops the time anchor
+    and lets the rendered look drift shot-to-shot (the test_21 frames 12-14
+    symptom). This carries the scene's time_of_day (and any mid-scene override)
+    forward so every frame in a continuous scene shares one time of day.
+
+    Per-scene scope: resets at each scene boundary, seeded from the scene/beat's
+    declared ``time_of_day`` so a scene's opening frame inherits the baseline.
+    Only fills OMISSIONS — an explicitly authored per-frame time_of_day is kept
+    and becomes the new carry-forward value. Mirrors
+    :func:`propagate_cast_state_continuity`.
+    """
+    frames = getattr(graph, "frames", {}) or {}
+    order = [fid for fid in (getattr(graph, "frame_order", None) or []) if fid in frames]
+    seen = set(order)
+    order.extend(fid for fid in frames if fid not in seen)
+
+    beats = getattr(graph, "beats", {}) or {}
+    changed = 0
+    last_tod: Optional[TimeOfDay] = None
+    current_scene = object()  # sentinel: differs from any real scene_id
+    for frame_id in order:
+        frame = frames.get(frame_id)
+        if frame is None:
+            continue
+        scene_id = str(getattr(frame, "scene_id", "") or "")
+        if scene_id != current_scene:
+            current_scene = scene_id
+            beat = beats.get(scene_id)
+            last_tod = _coerce_time_of_day(getattr(beat, "time_of_day", None)) if beat is not None else None
+        authored = _coerce_time_of_day(getattr(frame, "time_of_day", None))
+        if authored is not None:
+            last_tod = authored
+        elif last_tod is not None:
+            frame.time_of_day = last_tod
+            changed += 1
+    return changed
+
+
+def propagate_location_atmosphere_continuity(graph: NarrativeGraph) -> int:
+    """Forward-fill per-frame location atmosphere/lighting overrides within a scene.
+
+    ``location_atmosphere_override`` / ``location_lighting_override`` are per-frame
+    environment deviations authored once and meant to persist (a scene that turns
+    smoky or dims stays that way), but writers omit them on later frames, reverting
+    the look to the location default and drifting the background shot-to-shot. This
+    carries the last authored value per field forward within the scene.
+
+    Per-scene scope; an empty field is treated as omitted (inherit the prior
+    value), a non-empty field as a new authored value (carry it forward). Mirrors
+    :func:`propagate_cast_state_continuity`.
+    """
+    frames = getattr(graph, "frames", {}) or {}
+    order = [fid for fid in (getattr(graph, "frame_order", None) or []) if fid in frames]
+    seen = set(order)
+    order.extend(fid for fid in frames if fid not in seen)
+
+    fields = ("location_atmosphere_override", "location_lighting_override")
+    changed = 0
+    last: dict[str, str] = {}
+    current_scene = object()  # sentinel
+    for frame_id in order:
+        frame = frames.get(frame_id)
+        if frame is None:
+            continue
+        scene_id = str(getattr(frame, "scene_id", "") or "")
+        if scene_id != current_scene:
+            current_scene = scene_id
+            last = {}
+        for field in fields:
+            authored = str(getattr(frame, field, "") or "").strip()
+            if authored:
+                last[field] = authored
+            elif last.get(field):
+                setattr(frame, field, last[field])
+                changed += 1
+    return changed
+
+
 def refresh_frame_cast_media_paths(
     graph: NarrativeGraph,
     *,
@@ -551,6 +648,50 @@ def mark_location_asset(
     touch_provenance(location.provenance, run_id=run_id, actor=actor, phase=phase)
 
 
+def mark_location_direction_variant_asset(
+    graph: NarrativeGraph,
+    location_id: str,
+    direction: str,
+    *,
+    run_id: str = "",
+    actor: str = "",
+    phase: str = "",
+) -> bool:
+    """Persist a (sub)location's CANONICAL directional cell onto the node.
+
+    Records ``node.direction_variants[facing] = LocationDirectionVariant(...)`` with
+    ``media_path`` = the canonical ``locations/variants/{id}_{facing}.png`` path, so
+    the cardinal cell is FIRST-CLASS node state (durable across asset
+    unlink-after-sync) rather than an ephemeral on-disk crop the resolver must
+    re-cut. Mirrors :func:`mark_cast_variant_asset` / :func:`mark_prop_variant_asset`
+    and resolves ROOT or SUB-location nodes. Returns True when stamped, False when
+    the node is absent. The cell IMAGE is produced by
+    :func:`pipeline.handlers.location_grid.extract_directional_location_variants`;
+    this only records the durable pointer that ``_resolve_location`` prefers.
+    """
+    node = graph.locations.get(location_id)
+    if node is None:
+        node = (getattr(graph, "sublocations", {}) or {}).get(location_id)
+    if node is None or not hasattr(node, "direction_variants"):
+        return False
+    facing = safe_state_tag(direction)
+    if not facing:
+        raise ValueError(f"Missing direction tag for location variant {location_id}")
+    from .schema import LocationDirectionVariant
+
+    media = location_variant_path(location_id, facing)
+    variant = node.direction_variants.get(facing)
+    if variant is None:
+        variant = LocationDirectionVariant(parent_node_id=location_id, state_tag=facing)
+        node.direction_variants[facing] = variant
+    variant.parent_node_id = variant.parent_node_id or location_id
+    variant.state_tag = facing
+    variant.media_path = media
+    variant.image_path = media
+    touch_provenance(node.provenance, run_id=run_id, actor=actor, phase=phase)
+    return True
+
+
 def mark_prop_asset(
     graph: NarrativeGraph,
     prop_id: str,
@@ -675,6 +816,8 @@ def save_graph_projection(
     graph_store = store or GraphStore(project_path)
     propagate_cast_state_continuity(graph)
     propagate_prop_state_continuity(graph)
+    propagate_time_of_day_continuity(graph)
+    propagate_location_atmosphere_continuity(graph)
     backfill_frame_dialogue_cast_ids(graph)
     propagate_dialogue_environment_continuity(graph)
     refresh_frame_cast_media_paths(graph, project_dir=project_path)

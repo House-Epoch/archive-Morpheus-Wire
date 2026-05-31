@@ -290,6 +290,55 @@ def _build_cast_state_variants(
     return variants
 
 
+_DIRECTIONAL_CELL_ORDER = ("north", "east", "west", "south")
+_DIRECTIONAL_CELL_LABELS = {
+    "north": "North",
+    "east": "East",
+    "west": "West",
+    "south": "South",
+}
+
+
+def _build_location_directional_cells(
+    project_dir: Path,
+    location_id: str,
+    *,
+    grid_available: bool = False,
+    direction_variants: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Build the four cardinal direction cells (N/E/W/S) for a location or
+    sub-location's Locations-tab 2x2.
+
+    Prefers the node's PERSISTED ``direction_variants[facing].media_path`` (the
+    first-class canonical pointer written by mark_location_direction_variant_asset)
+    and otherwise falls back to the canonical dissected path via
+    ``location_variant_path`` (the same writer/reader contract the tagger + per-frame
+    resolver use). A cell is ``available`` when: its node variant is recorded, OR the
+    local file exists, OR its (sub)location grid is present (locally/in storage) — the
+    runtime file-proxy serves it from storage even after local files are unlinked
+    post-sync, so cloud/cold-pod cells stay visible.
+    """
+    from media.paths import location_variant_path
+
+    dv = direction_variants if isinstance(direction_variants, dict) else {}
+    cells: list[dict[str, Any]] = []
+    for facing in _DIRECTIONAL_CELL_ORDER:
+        rec = dv.get(facing) if isinstance(dv.get(facing), dict) else None
+        persisted_rel = str((rec or {}).get("media_path") or "").strip()
+        rel = persisted_rel or location_variant_path(location_id, facing)
+        local = _asset_available(project_dir, rel, None)
+        cells.append(
+            {
+                "direction": facing,
+                "label": _DIRECTIONAL_CELL_LABELS[facing],
+                "relPath": rel,
+                "imageUrl": _project_file_url(project_dir, rel),
+                "available": bool(local or grid_available or bool(persisted_rel)),
+            }
+        )
+    return cells
+
+
 def _build_prop_state_variants(
     project_dir: Path,
     graph_item: dict[str, Any],
@@ -444,6 +493,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "storySummary": _entity_story_summary("location", graph_item, item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": item.get("imageStatus") or graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "directionalCells": _build_location_directional_cells(project_dir, location_id, grid_available=_asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")), direction_variants=graph_item.get("direction_variants")),
                 "metadata": graph_item,
             }
         )
@@ -475,6 +525,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "storySummary": _entity_story_summary("location", graph_item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "directionalCells": _build_location_directional_cells(project_dir, location_id, grid_available=_asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")), direction_variants=graph_item.get("direction_variants")),
                 "metadata": graph_item,
             }
         )
@@ -515,6 +566,7 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "storySummary": _entity_story_summary("location", graph_item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
+                "directionalCells": _build_location_directional_cells(project_dir, sublocation_id, grid_available=_asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")), direction_variants=graph_item.get("direction_variants")),
                 "metadata": metadata,
             }
         )

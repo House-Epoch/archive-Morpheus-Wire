@@ -83,18 +83,38 @@ def load_system_prompt(rel_path: str, *, fallback: Optional[str] = None) -> str:
     return _INCLUDE_RE.sub(_include, text)
 
 
-@functools.lru_cache(maxsize=1)
-def creative_freedom_charter_text() -> str:
+_CHARTER_TIERS = ("strict", "balanced", "creative", "unbounded")
+
+
+@functools.lru_cache(maxsize=8)
+def creative_freedom_charter_text(tier: str | None = None) -> str:
     """Return the shared Creative Freedom Charter, cached after first read.
 
-    Injected at build time into the four narrative-shaping agents
-    (prose_writer, scene_stager, frame_contract_writer, Phase 1 manifest)
-    so each LLM call sees the full per-tier behavioral mandate.
+    Injected at build time into the narrative-shaping agents (prose_writer,
+    scene_stager, frame_contract_writer, Phase 1 manifest). When ``tier`` is
+    supplied, the per-tier mandate tables are filtered to ONLY the active
+    tier's rows so the agent sees its own contract without the prompt bloat —
+    and cross-tier permission bleed — of all four rows. ``tier=None`` returns
+    the full charter (used for cache-fingerprinting and back-compat).
     """
-    return load_system_prompt(
+    full = load_system_prompt(
         "shared/creative_freedom_charter.md",
         fallback="(creative freedom charter missing)",
     )
+    active = str(tier or "").strip().lower()
+    if active not in _CHARTER_TIERS:
+        return full
+    other_tokens = {f"`{t}`" for t in _CHARTER_TIERS if t != active}
+    kept: list[str] = []
+    for line in full.splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith("|"):
+            cells = stripped.split("|")
+            first = cells[1].strip() if len(cells) > 1 else ""
+            if first in other_tokens:
+                continue  # drop other tiers' data rows; keep headers/separators/prose
+        kept.append(line)
+    return "\n".join(kept)
 
 
 __all__ = ["load_system_prompt", "creative_freedom_charter_text"]

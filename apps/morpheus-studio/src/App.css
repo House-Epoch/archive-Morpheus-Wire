@@ -8119,7 +8119,9 @@
 }
 
 .entity-grid-cast {
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  /* Five cast cards per row (smaller cards). minmax(0, 1fr) lets them shrink
+     below their content width so exactly five fit without overflow. */
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .cast-state-panel {
@@ -8194,6 +8196,150 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+/* ──────────────────────────────────────────────────────────────────────
+   Location cardinal-cell grid — the four dissected directional views
+   (north, east, west, south) surfaced per location AND per sub-location.
+   Mirrors the entity-card visual language (rounded, subtle border, dark
+   gradient) but lays the cells out as a fixed 2x2 spatial map:
+     north = top-left,  east = top-right,
+     west  = bottom-left, south = bottom-right.
+   ────────────────────────────────────────────────────────────────────── */
+.location-group {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.location-cardinal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, auto);
+  gap: 10px;
+  max-width: 720px;
+}
+
+.location-cardinal-cell {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+  transition: border-color 180ms ease, transform 180ms ease;
+}
+
+.location-cardinal-cell.is-available:hover {
+  border-color: var(--accent-border);
+  transform: translateY(-2px);
+}
+
+.location-cardinal-cell .overflow-media-slot,
+.location-cardinal-cell .media-image-wrapper,
+.location-cardinal-cell img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: block;
+}
+
+.location-cardinal-cell img,
+.location-cardinal-cell .media-image {
+  object-fit: cover;
+  object-position: center center;
+}
+
+.location-cardinal-cell-label {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(7, 12, 18, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--text-primary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  backdrop-filter: blur(10px);
+}
+
+.location-cardinal-cell.is-pending {
+  border-style: dashed;
+}
+
+.location-cardinal-cell-pending {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--text-muted);
+  background: var(--bg-tertiary);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Sub-location grouping — each sub sits under its parent root with a
+   labeled header, then its own 2x2 cardinal grid. */
+.location-sublocation-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-left: 14px;
+  border-left: 2px solid var(--border-subtle);
+}
+
+.location-sublocation-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.location-sublocation-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+}
+
+/* Root-location header above its dissected-cell grid (cells-alone view). A touch
+   more prominent than a sub-location header + a divider so each location group
+   reads clearly without the old composite card. */
+.location-root-header {
+  margin-bottom: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.location-root-header .location-sublocation-name {
+  font-size: 15px;
+}
+
+.location-sublocation-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.location-sublocation-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(101, 211, 255, 0.18);
+  border: 1px solid rgba(101, 211, 255, 0.45);
+  color: var(--accent-strong);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .entity-card {
   position: relative;
   border-radius: 20px;
@@ -8209,6 +8355,28 @@
 
 .entity-card-cast {
   min-width: 0;
+  /* Every cast card is a uniform 9:16 box whether empty or occupied.
+     Previously only .has-image cards got the aspect-ratio, so an empty card
+     was sized by its content (image area + the info block beneath it) and
+     rendered taller than its populated siblings. Pinning the ratio here makes
+     empty and occupied cards identical in size. */
+  aspect-ratio: 9 / 16;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Empty cast card: the image area fills the 9:16 box and the name/info row
+   sits inside it at the bottom, so the empty card never grows past the
+   occupied card's height. */
+.entity-card-cast:not(.has-image) .entity-card-image.cast {
+  aspect-ratio: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.entity-card-cast:not(.has-image) .entity-card-info {
+  flex: 0 0 auto;
 }
 
 .entity-card:hover {

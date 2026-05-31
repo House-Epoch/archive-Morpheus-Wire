@@ -197,6 +197,23 @@ class LocationGridInput(HandlerInput):
     template_type: str = "exterior"  # Preset template key (see location_grid.py)
     media_style: str = ""  # Optional style line injected into prompt
     output_dir: Path  # Handler writes to {output_dir}/locations/
+    # Optional LLM-authored top-down room model (Floorplan.model_dump()), carried
+    # as JSON — NOT routed through the text manifest DSL. When present the handler
+    # derives per-cardinal panel descriptions from the matching wall and renders a
+    # rough directional grid PNG (via the directional engine) to condition the
+    # nano-banana generation so each panel shows the intended cardinal geometry.
+    # Absent/empty → legacy generic preset-template path is used unchanged.
+    floorplan: Optional[dict[str, Any]] = None
+    # SUB-LOCATION generation (sublocations are first-class). When this input is for
+    # a sub-location, ``location_id`` IS the sublocation id (so the grid + variants
+    # land under the sub's own canonical paths), ``root_floorplan`` carries the
+    # parent root's Floorplan JSON (the sub borrows the root geometry), and
+    # ``sub_anchor`` is the LLM-authored normalized {x, z} position of the sub
+    # within that root room. The handler builds the directional env from
+    # ``root_floorplan`` and positions the cardinal cameras at ``sub_anchor`` so the
+    # sub gets its own directional grid. Absent → root-location path unchanged.
+    root_floorplan: Optional[dict[str, Any]] = None
+    sub_anchor: Optional[dict[str, Any]] = None
 
 
 class LocationGridOutput(HandlerOutput):

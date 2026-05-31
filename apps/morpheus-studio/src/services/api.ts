@@ -941,7 +941,7 @@ async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
   // Cast / location / prop cards are square — use the entity-specific
   // transforms so the CDN serves a 640x640 (preview) and 320x320
   // (thumbnail) variant instead of letterboxing a 16:9 derivation.
-  const [imageUrl, thumbnailUrl, stateVariants] = await Promise.all([
+  const [imageUrl, thumbnailUrl, stateVariants, directionalCells] = await Promise.all([
     resolveProjectMediaUrl(normalized.imageUrl, MEDIA_ENTITY_PREVIEW_TRANSFORM),
     resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl, MEDIA_ENTITY_THUMBNAIL_TRANSFORM),
     Promise.all(
@@ -950,12 +950,24 @@ async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
         imageUrl: await resolveProjectMediaUrl(variant.imageUrl, MEDIA_ENTITY_PREVIEW_TRANSFORM),
       })),
     ),
+    // Location (and sub-location) cardinal cells resolve through the same
+    // media-URL resolver as stateVariants so each dissected cell gets a
+    // signed/transformed preview URL. The backend always emits 4 cells in
+    // canonical order; unavailable cells carry an imageUrl that may point at
+    // a not-yet-existing file, so the UI gates on `available`.
+    Promise.all(
+      (normalized.directionalCells || []).map(async (cell) => ({
+        ...cell,
+        imageUrl: await resolveProjectMediaUrl(cell.imageUrl, MEDIA_ENTITY_PREVIEW_TRANSFORM),
+      })),
+    ),
   ]);
   return {
     ...normalized,
     imageUrl,
     thumbnailUrl,
     stateVariants,
+    directionalCells,
   };
 }
 

@@ -957,14 +957,18 @@ def _build_prompt_location_invariants(graph: NarrativeGraph, location_id: str) -
         location = (getattr(graph, "sublocations", {}) or {}).get(location_id)
     if location is None:
         return []
+    # Post-outline, the directional VIEW image (resolved per camera_facing) is the
+    # single source of truth for what is visible. The LLM-authored free-prose
+    # `description`/`appearance` ("what is visible" prose) is intentionally DROPPED
+    # here so it cannot conflict with the locked directional view; only the location
+    # identity (name), factual geometry (size/structures), and the engine's
+    # directional-view fields feed the frame prompt.
     text = " | ".join(
         str(part).strip()
         for part in [
             getattr(location, "name", ""),
-            getattr(location, "description", ""),
             getattr(location, "size", ""),
             getattr(location, "structures", ""),
-            getattr(location, "appearance", ""),
             getattr(location, "northfacing", ""),
             getattr(location, "southfacing", ""),
             getattr(location, "eastfacing", ""),

@@ -1,0 +1,637 @@
+"""Bridge: LLM room-intent → deterministic directional engine.
+
+Maps the LLM-authored room-intent (LocationNode.floorplan + FrameNode.scene_intent)
+onto the directional engine's solve_frame(env, entities, camera) input, solves the
+geometry, and exposes the per-entity projection onto the active FrameCastVisible
+blocking fields. Optional/additive: returns None when no room-intent is authored,
+so the legacy LLM screen-space path applies unchanged.
+
+This module is the only place that couples the graph schema to the engine; the
+engine package (pipeline/directional) stays graph-agnostic.
+"""
+from __future__ import annotations
+
+from typing import Any, Mapping, Optional
+
+
+def resolve_floorplan_location(graph: Any, location_id: str) -> Any:
+    """Return the location whose ``floorplan`` should drive ``location_id``'s frames.
+
+    Room-intent is authored at ROOT-location granularity (the floorplan +
+    directional grid live on the root), but frames carry SUB-location ids
+    (``loc_lu_xian_stage``). So a sub-location without its own floorplan resolves
+    to its parent root's floorplan-bearing node — that is the room the engine
+    solves against and whose cardinal grid variants the frame points at. Returns
+    the location itself when it already owns a floorplan, the parent root when it
+    doesn't, or the original (possibly floorplan-less) node as a last resort.
+    Fail-safe: never raises.
+    """
+    try:
+        subs = getattr(graph, "sublocations", {}) or {}
+        locs = getattr(graph, "locations", {}) or {}
+        loc = subs.get(location_id) or locs.get(location_id)
+        if loc is not None and getattr(loc, "floorplan", None) is not None:
+            return loc
+        parent_id = str(getattr(loc, "parent_location_id", "") or "") if loc is not None else ""
+        if parent_id:
+            root = locs.get(parent_id)
+            if root is not None and getattr(root, "floorplan", None) is not None:
+                return root
+        # Last resort: any root whose id is a prefix of the sub id (handles
+        # sublocation ids like loc_lu_xian_stage -> loc_lu_xian when
+        # parent_location_id was not stamped).
+        if loc is None or getattr(loc, "floorplan", None) is None:
+            for rid, rnode in sorted(locs.items(), key=lambda kv: len(kv[0]), reverse=True):
+                if getattr(rnode, "floorplan", None) is not None and str(location_id).startswith(rid):
+                    return rnode
+        return loc
+    except Exception:  # noqa: BLE001 - resolution must never break the run
+        return None
+
+
+def _half_extents(floorplan_or_env: Any) -> tuple[float, float]:
+    """Return (half_width, half_depth) world half-extents for a floorplan or env.
+
+    Accepts either a ``Floorplan`` model (grid_width/grid_depth attrs) or an
+    already-built engine ``env`` dict ({"grid": {"width", "depth"}}).
+    """
+    if isinstance(floorplan_or_env, Mapping):
+        grid = floorplan_or_env.get("grid") or {}
+        return float(grid.get("width", 8.0)) / 2.0, float(grid.get("depth", 8.0)) / 2.0
+    return (float(getattr(floorplan_or_env, "grid_width", 8.0)) / 2.0,
+            float(getattr(floorplan_or_env, "grid_depth", 8.0)) / 2.0)
+
+
+def _to_world(value: Any, half: float) -> float:
+    """Map an authored NORMALIZED coordinate (-1..1, 0,0=room center) to a world
+    coordinate scaled by the room's half-extent.
+
+    Every coordinate the room-intent pipeline authors — floorplan objects, cast
+    placements, and the per-frame camera — is normalized to -1..1 (the cold
+    item-placer clamps to this range and the agent prompts specify it). The
+    engine + renderer, by contrast, work in WORLD units sized by the floorplan
+    grid (and ``cardinal_camera`` already uses half-extents). Without this scale,
+    an authored x=1.0 would land at 1 world-unit (near center of a 12-wide room)
+    instead of the wall, collapsing all blocking toward the middle. ``±1`` now
+    maps to the walls.
+    """
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        v = 0.0
+    return v * float(half)
+
+
+# Rough footprint (world units: width, depth, height) per size keyword. Keeps the
+# blocking render's object sizing legible without authoring exact dimensions.
+_SIZE_DIMS: dict[str, tuple[float, float, float]] = {
+    "small": (0.6, 0.6, 0.7),
+    "medium": (1.1, 1.1, 1.2),
+    "large": (1.8, 1.8, 1.8),
+}
+
+
+def _size_dims(size: Any) -> tuple[float, float, float]:
+    return _SIZE_DIMS.get(str(size or "medium").strip().lower(), _SIZE_DIMS["medium"])
+
+
+def _stamp_identity(entity: dict, registry: Optional[Mapping[str, Any]]) -> dict:
+    """Attach ``color`` (hex) + ``label`` (name) onto one engine entity dict.
+
+    Looks the entity's ``id`` up in the identity registry (the
+    ``{node_id: {name, color: {hex}}}`` map from
+    :mod:`pipeline.graph.color_index`) and stamps the hex color + display name so
+    the directional renderer can color/label the shape by its named subject.
+
+    Additive + fail-safe: no registry, no matching entry, or a malformed entry
+    leaves the entity untouched and the renderer's hardcoded default applies.
+    Never raises; never mutates ``registry``.
+    """
+    if not registry:
+        return entity
+    try:
+        entry = registry.get(str(entity.get("id") or ""))
+    except Exception:  # noqa: BLE001 - registry lookup must never break the run
+        return entity
+    if not isinstance(entry, Mapping):
+        return entity
+    color = entry.get("color")
+    if isinstance(color, Mapping) and color.get("hex"):
+        entity["color"] = str(color["hex"])
+    if entry.get("name"):
+        entity["label"] = str(entry["name"])
+    return entity
+
+
+def _opening_dict(opening: Any) -> dict:
+    """Map one ``FloorplanOpening`` → an engine wall-opening dict.
+
+    Preserves the authored ``type``/``offset``/``desc`` (the engine's
+    ``wallOpenings`` reads each) instead of the prior hardcoded
+    ``type="opening"``/``offset=0`` that stacked every opening at wall-center.
+    Adds an ``elevation`` field — ``"lifted"`` for windows (they sit off the
+    ground) else ``"floor"`` — so the renderer knows a window isn't at floor
+    level. Fail-safe: any malformed field falls back to a floor-level passage."""
+    otype = str(getattr(opening, "type", "") or "passage")
+    try:
+        offset = float(getattr(opening, "offset", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        offset = 0.0
+    elevation = "lifted" if otype == "window" else "floor"
+    return {
+        "type": otype,
+        "desc": str(getattr(opening, "desc", "") or ""),
+        "offset": offset,
+        "elevation": elevation,
+    }
+
+
+def build_env_from_floorplan(
+    floorplan: Any,
+    location_id: str = "loc",
+    *,
+    registry: Optional[Mapping[str, Any]] = None,
+) -> Optional[dict]:
+    """Map a `Floorplan` (top-down room model) → engine ``env`` JSON.
+
+    This is the floorplan half of :func:`build_engine_inputs`, exposed on its own
+    so callers that only have a location (no per-frame scene_intent) — e.g. the
+    Phase-2 location-grid rough render — can still build the deterministic
+    directional ``env`` from the authored geometry. Returns None when no floorplan
+    is authored so the legacy text-only path applies.
+    """
+    if not floorplan:
+        return None
+    half_w, half_d = _half_extents(floorplan)
+    return {
+        "id": str(location_id or "loc"),
+        "grid": {"width": float(getattr(floorplan, "grid_width", 8.0)),
+                 "depth": float(getattr(floorplan, "grid_depth", 8.0))},
+        "walls": [
+            {"side": w.side, "desc": w.desc,
+             "openings": [_opening_dict(o) for o in (w.openings or [])]}
+            for w in (floorplan.walls or [])
+        ],
+        "structures": [
+            _stamp_identity(
+                _with_shape(
+                    {"id": o.object_id,
+                     "pos": {"x": _to_world(o.x, half_w), "z": _to_world(o.z, half_d)},
+                     "desc": o.desc, "landmark": bool(o.landmark)},
+                    getattr(o, "shape", "") or "box", getattr(o, "size", "") or "medium",
+                ),
+                registry,
+            )
+            for o in (floorplan.objects or [])
+        ],
+    }
+
+
+def _with_shape(entity: dict, shape: str, size: str) -> dict:
+    """Attach a logical ``shape`` + numeric ``size`` {w,d,h} (from a size keyword)
+    so the renderer draws the object as its real form (a Go board = a low flat
+    box) instead of a default person-capsule."""
+    w, d, h = _size_dims(size)
+    entity["shape"] = str(shape or "box")
+    entity["size"] = {"w": w, "d": d, "h": h}
+    entity["height"] = h
+    return entity
+
+
+def cardinal_camera(env: dict, facing: str, anchor: Optional[Mapping] = None) -> dict:
+    """Build a global-mode camera that looks toward the named cardinal wall.
+
+    The engine's global camera takes ``pos`` + ``facing`` (cardinal). To *see* the
+    north wall the camera sits toward the opposite (south) edge of the grid and
+    faces north, so the wall fills the frame. Used to render each panel of the
+    rough directional location grid from a single shared floorplan.
+
+    ``anchor`` (a SUB-location's authored normalized ``{x, z}`` position within the
+    room, -1..1 with room-center origin) shifts the camera along the axis
+    PERPENDICULAR to its facing so the wall-elevation view is laterally centered on
+    the sub's spot — the retreat depth is unchanged. This is the only addition to
+    the core wall-elevation logic; absent → room-centered exactly as before, so
+    root-location grids are byte-for-byte unchanged.
+    """
+    face = str(facing or "north").lower()
+    grid = (env or {}).get("grid") or {}
+    half_w = float(grid.get("width", 8.0)) / 2.0
+    half_d = float(grid.get("depth", 8.0)) / 2.0
+    # Stand near the wall opposite the one we want to look at.
+    back = 0.85  # fraction of the half-extent to retreat toward the far edge
+    pos = {
+        "north": {"x": 0.0, "z": half_d * back},
+        "south": {"x": 0.0, "z": -half_d * back},
+        "east": {"x": -half_w * back, "z": 0.0},
+        "west": {"x": half_w * back, "z": 0.0},
+    }.get(face, {"x": 0.0, "z": half_d * back})
+    if anchor:
+        # Sub-location lateral positioning: keep the retreat depth, slide the camera
+        # along the lateral axis to the sub's authored spot (clamped to the room).
+        if face in ("north", "south"):
+            ax = _to_world(anchor.get("x", 0.0), half_w)
+            pos = {"x": max(-half_w, min(half_w, ax)), "z": pos["z"]}
+        else:
+            az = _to_world(anchor.get("z", 0.0), half_d)
+            pos = {"x": pos["x"], "z": max(-half_d, min(half_d, az))}
+    return {"mode": "global", "pos": pos, "facing": face}
+
+
+def build_engine_inputs(
+    location: Any,
+    frame: Any,
+    *,
+    registry: Optional[Mapping[str, Any]] = None,
+) -> Optional[tuple[dict, list, dict]]:
+    """Map (location.floorplan, frame.scene_intent) → engine (env, entities, camera).
+
+    Returns None unless a floorplan, scene_intent, and camera are all present.
+
+    When an identity ``registry`` is supplied, each engine entity (and every
+    floorplan structure) is stamped with its ``color`` (hex) + ``label`` (name)
+    so the directional renderer colors/labels the shape by its named subject.
+    Additive + fail-safe: a missing registry leaves entities un-stamped and the
+    renderer's hardcoded default applies.
+    """
+    floorplan = getattr(location, "floorplan", None)
+    intent = getattr(frame, "scene_intent", None)
+    if not floorplan or not intent or not getattr(intent, "camera", None):
+        return None
+
+    env = build_env_from_floorplan(
+        floorplan,
+        str(getattr(location, "location_id", "") or "loc"),
+        registry=registry,
+    )
+    # Authored placements + camera are NORMALIZED (-1..1); scale to world by the
+    # same half-extents the floorplan structures + cardinal_camera use, so cast
+    # and camera reach the walls instead of collapsing toward room center.
+    half_w, half_d = _half_extents(env)
+
+    entities = []
+    for p in (intent.placements or []):
+        kind = "cast" if str(p.entity_id).startswith("cast_") else "prop"
+        ent = {"id": p.entity_id, "kind": kind,
+               "pos": {"x": _to_world(p.x, half_w), "z": _to_world(p.z, half_d)},
+               "facing": p.facing or "", "looking_at": p.looking_at or ""}
+        # Pass the authored posture + surface through untouched (mirrors the
+        # shape/size attachment below). No geometry here — the engine resolves
+        # the render bucket + base_y from these. Fail-safe defaults keep an
+        # unauthored entity rendering as a standing capsule on the floor.
+        ent["posture"] = getattr(p, "posture", "") or "standing"
+        ent["surface"] = getattr(p, "surface", "") or "floor"
+        # Props carry a logical shape so the renderer draws a real object, not a
+        # person capsule (default low_box = a flat surface like a board/table).
+        # Cast carry no shape -> the renderer's capsule (a standing figure).
+        if kind == "prop":
+            ent = _with_shape(ent, getattr(p, "shape", "") or "low_box",
+                              getattr(p, "size", "") or "small")
+        entities.append(_stamp_identity(ent, registry))
+
+    cam = intent.camera
+    if (cam.mode or "global") == "focus":
+        # Focus mode frames the `on` subject (camera orbits it by `angle`/`dist`,
+        # or sits behind `ots` for over-the-shoulder), so the subject stays
+        # on-screen and cycling `angle` per frame swaps camera_facing through the
+        # cardinals. dist is in WORLD units (engine default 3 when 0/absent).
+        camera = {"mode": "focus", "on": cam.on or "", "ots": cam.ots or "",
+                  "angle": str(getattr(cam, "angle", "") or ""),
+                  "dist": float(getattr(cam, "dist", 0.0) or 0.0)}
+    else:
+        camera = {"mode": "global",
+                  "pos": {"x": _to_world(cam.x, half_w), "z": _to_world(cam.z, half_d)},
+                  "facing": cam.facing or "north"}
+    return env, entities, camera
+
+
+def solve_frame_geometry(
+    location: Any,
+    frame: Any,
+    provider: Any = None,
+    *,
+    registry: Optional[Mapping[str, Any]] = None,
+) -> Optional[dict]:
+    """Solve the frame's screen geometry from its room-intent. None → legacy path.
+
+    An optional identity ``registry`` is threaded through so the solved entities
+    carry ``color``/``label`` for the renderer. Fail-safe when ``registry`` is None.
+    """
+    inputs = build_engine_inputs(location, frame, registry=registry)
+    if inputs is None:
+        return None
+    env, entities, camera = inputs
+    if provider is None:
+        from pipeline.directional import DirectionalProvider
+        provider = DirectionalProvider()
+    return provider.solve_frame(env, entities, camera)
+
+
+def blocking_by_entity(solve: dict) -> dict[str, dict]:
+    """Project an engine solve onto {entity_id: FrameCastVisible blocking fields}."""
+    from pipeline.directional import to_frame_cast_fields
+    out: dict[str, dict] = {}
+    for e in (solve or {}).get("entities", []) or []:
+        eid = e.get("id")
+        if eid:
+            out[str(eid)] = to_frame_cast_fields(e)
+    return out
+
+
+def render_frame_blocking(
+    graph: Any,
+    frame_id: str,
+    project_dir: Any,
+    *,
+    provider: Any = None,
+    registry: Optional[Mapping[str, Any]] = None,
+) -> dict[str, str]:
+    """Render the per-frame CALCULATOR diagrams (top-down + camera POV) to disk.
+
+    STEP 4 — the per-frame "medium" is the directional engine's deterministic
+    blocking diagram, not the prior-frame ladder. When the frame carries a
+    ``scene_intent`` and its location has a ``floorplan``, this builds the engine
+    (env, entities, camera), solves the geometry, and renders two PNGs into the
+    project::
+
+        frames/blocking/{frame_id}_topdown.png   # global top-down schematic
+        frames/blocking/{frame_id}_cam.png        # the frame's camera POV
+
+    Each colored shape is stamped from the identity ``registry`` (cast vs object
+    palette) so the downstream frame prompt's color key maps shape -> named
+    subject. The top-down view is rendered from a global camera looking north so
+    the whole room/blocking reads; the camera POV uses the frame's authored
+    camera.
+
+    Returns a ``{kind: abs_path_str}`` mapping for whichever views rendered
+    (e.g. ``{"topdown": ..., "cam": ...}``); an empty dict when no room-intent is
+    authored or rendering is unavailable. Fully additive + fail-safe: any missing
+    input or render error returns ``{}`` and never breaks the run.
+    """
+    from pathlib import Path as _Path
+
+    frame = getattr(graph, "frames", {}).get(frame_id) if graph is not None else None
+    if frame is None or getattr(frame, "scene_intent", None) is None:
+        return {}
+
+    location_id = str(getattr(frame, "location_id", "") or "")
+    location = resolve_floorplan_location(graph, location_id)
+    if location is None or getattr(location, "floorplan", None) is None:
+        return {}
+
+    try:
+        inputs = build_engine_inputs(location, frame, registry=registry)
+    except Exception:  # noqa: BLE001 - bridge build must never break the run
+        inputs = None
+    if inputs is None:
+        return {}
+    env, entities, camera = inputs
+
+    if provider is None:
+        try:
+            from pipeline.directional import DirectionalProvider
+
+            provider = DirectionalProvider()
+        except Exception:  # noqa: BLE001 - engine unavailable -> legacy path
+            return {}
+
+    blocking_dir = _Path(project_dir) / "frames" / "blocking"
+    try:
+        blocking_dir.mkdir(parents=True, exist_ok=True)
+    except Exception:  # noqa: BLE001
+        return {}
+
+    out: dict[str, str] = {}
+    # Renderer provenance per view: "capture" = the true 3D camera-POV render
+    # (puppeteer + three), "svg" = the cairosvg-rasterized TOP-DOWN schematic
+    # fallback. The renderer's own contract says the SVG is "NEVER sent to the
+    # image model" — so the frame-prompt assembler must be able to tell the two
+    # apart and attach ONLY a real POV capture as a generation reference. We
+    # persist this next to the renders so the reader doesn't have to re-derive it.
+    renderers: dict[str, str] = {}
+    # Top-down: a global camera looking north shows the full room + all blocking.
+    topdown_camera = cardinal_camera(env, "north")
+    cam_views: tuple[tuple[str, dict], ...] = (
+        ("topdown", topdown_camera),
+        ("cam", camera),
+    )
+    for kind, cam in cam_views:
+        out_path = blocking_dir / f"{frame_id}_{kind}.png"
+        try:
+            provider.render_capture(  # type: ignore[attr-defined]
+                env, entities, cam, str(out_path),
+                opts={"width": 768, "height": 432},
+            )
+            if out_path.exists() and out_path.stat().st_size > 0:
+                out[kind] = str(out_path)
+                renderers[kind] = "capture"
+                continue
+        except Exception:  # noqa: BLE001 - fall through to SVG raster
+            pass
+        # Fallback: pure SVG schematic rasterized via cairosvg.
+        try:
+            import cairosvg
+
+            res = provider.render_svg(env, entities, cam)  # type: ignore[attr-defined]
+            svg = res.get("svg") if isinstance(res, dict) else None
+            if svg:
+                cairosvg.svg2png(
+                    bytestring=svg.encode("utf-8"),
+                    write_to=str(out_path),
+                    output_width=768, output_height=432,
+                )
+                if out_path.exists() and out_path.stat().st_size > 0:
+                    out[kind] = str(out_path)
+                    renderers[kind] = "svg"
+        except Exception:  # noqa: BLE001 - additive: skip this view
+            pass
+
+    if out:
+        try:
+            import json as _json
+
+            (blocking_dir / f"{frame_id}.renderers.json").write_text(
+                _json.dumps(renderers), encoding="utf-8"
+            )
+        except Exception:  # noqa: BLE001 - provenance sidecar is best-effort
+            pass
+        try:
+            from observability.continuity_report import record_contact
+
+            record_contact(
+                "frame_blocking_render", source="engine",
+                frame_id=str(frame_id), location_id=location_id,
+                views=sorted(out.keys()),
+                renderers=renderers,
+            )
+        except Exception:  # noqa: BLE001 - observability never breaks the run
+            pass
+    return out
+
+
+def resolve_frame_pov_reference(
+    graph: Any,
+    frame_id: str,
+    project_dir: Any,
+    *,
+    registry: Optional[Mapping[str, Any]] = None,
+    capture_only: bool = True,
+) -> Optional[str]:
+    """Return the frame's camera-POV blocking render path, or None.
+
+    This is the directional engine's render FROM the frame's camera pointing
+    direction (``frames/blocking/{frame_id}_cam.png``) — the "camera view image"
+    a frame should receive alongside its cardinal location reference. It renders
+    on demand via :func:`render_frame_blocking`, then returns the ``cam`` path
+    ONLY when it was produced by the true 3D capture renderer (puppeteer + three).
+    The top-down SVG fallback is a schematic the renderer contract says must never
+    reach the image model, so with ``capture_only`` (default) it is filtered out
+    and ``None`` is returned. Fully fail-safe: returns ``None`` on any error.
+    """
+    from pathlib import Path as _Path
+
+    try:
+        rendered = render_frame_blocking(graph, frame_id, project_dir, registry=registry)
+    except Exception:  # noqa: BLE001 - render must never break assembly
+        rendered = {}
+
+    # Fail closed: only the render THIS call produced is a valid reference for the
+    # current graph. We deliberately do NOT fall back to an on-disk
+    # ``{frame_id}_cam.png`` — a stale capture from a prior run (e.g. before the
+    # frame lost ``scene_intent`` or changed its camera/location, or when the
+    # current render fails) must never be attached as a live directional reference.
+    cam_path = rendered.get("cam") if isinstance(rendered, dict) else None
+    if not cam_path:
+        return None
+
+    if capture_only:
+        # ``render_frame_blocking`` (re)writes ``{frame_id}.renderers.json`` every
+        # time it emits output, so when ``cam_path`` is set the provenance sidecar
+        # corresponds to THIS render attempt — not a previous one.
+        renderer = "svg"
+        try:
+            import json as _json
+
+            meta = _Path(project_dir) / "frames" / "blocking" / f"{frame_id}.renderers.json"
+            if meta.exists():
+                renderer = str(
+                    _json.loads(meta.read_text(encoding="utf-8")).get("cam", "svg")
+                )
+        except Exception:  # noqa: BLE001 - missing/garbled provenance -> treat as svg
+            renderer = "svg"
+        if renderer != "capture":
+            return None
+    return cam_path
+
+
+def apply_frame_geometry(
+    graph: Any,
+    frame_id: str,
+    *,
+    provider: Any = None,
+) -> Optional[dict]:
+    """Solve a frame's room-intent geometry and PROJECT it onto the graph.
+
+    This is the STEP-5 wiring point: the single mechanical pass that makes the
+    JSON room-intent (``location.floorplan`` + ``frame.scene_intent``) actually
+    drive frame generation. When both are present it:
+
+      1. resolves ``frame.camera_facing`` from the deterministic engine solve
+         (recording ``CP_CAMERA_FACING`` with ``source=engine``), replacing any
+         LLM-prose camera direction; and
+      2. projects ``blocking_by_entity`` onto the matching ``FrameCastVisible``
+         records' active blocking fields — ``position``/``depth``/
+         ``head_facing``/``body_facing``/``eye_direction`` — recording one
+         ``CP_BLOCKING`` (``source=engine``) per projected entity.
+
+    Additive + fail-safe by contract:
+
+      * Returns ``None`` (mutating nothing) when the frame carries no
+        ``scene_intent``/``camera`` or the location has no ``floorplan`` — the
+        legacy LLM screen-space path then applies unchanged.
+      * The directional engine and the observability ledger are each wrapped so
+        a failure in either NEVER breaks a pipeline run.
+
+    Returns the engine solve dict (so callers can reuse it), or ``None``.
+    """
+    frame = getattr(graph, "frames", {}).get(frame_id) if graph is not None else None
+    if frame is None:
+        return None
+    if getattr(frame, "scene_intent", None) is None:
+        return None
+
+    location_id = str(getattr(frame, "location_id", "") or "")
+    location = resolve_floorplan_location(graph, location_id)
+    if location is None or getattr(location, "floorplan", None) is None:
+        return None
+
+    try:
+        solve = solve_frame_geometry(location, frame, provider=provider)
+    except Exception:  # noqa: BLE001 - engine failure must not break the run
+        solve = None
+    if solve is None:
+        return None
+
+    from observability.continuity_report import (
+        CP_BLOCKING,
+        CP_CAMERA_FACING,
+        SRC_ENGINE,
+        record_contact,
+    )
+
+    project_id = str(getattr(getattr(graph, "project", None), "project_id", "") or "")
+
+    # (1) camera_facing: engine is the source of truth when room-intent exists.
+    engine_facing = str(solve.get("camera_facing", "") or "").strip()
+    if engine_facing:
+        frame.camera_facing = engine_facing
+        try:
+            record_contact(
+                CP_CAMERA_FACING,
+                frame_id=str(frame_id),
+                source=SRC_ENGINE,
+                project_id=project_id,
+                location_id=location_id,
+                camera_facing=engine_facing,
+            )
+        except Exception:  # noqa: BLE001 - observability never breaks the run
+            pass
+
+    # (2) per-entity blocking: project the solve onto the matching cast records.
+    blocking = blocking_by_entity(solve)
+    cast_visible_by_id = {
+        str(getattr(item, "cast_id", "") or ""): item
+        for item in (getattr(frame, "cast_visible", []) or [])
+        if str(getattr(item, "cast_id", "") or "")
+    }
+    for entity_id, fields in blocking.items():
+        item = cast_visible_by_id.get(entity_id)
+        if item is None:
+            continue
+        for field_name, value in fields.items():
+            if value:
+                setattr(item, field_name, value)
+        try:
+            record_contact(
+                CP_BLOCKING,
+                frame_id=str(frame_id),
+                source=SRC_ENGINE,
+                project_id=project_id,
+                location_id=location_id,
+                entity_id=entity_id,
+                **fields,
+            )
+        except Exception:  # noqa: BLE001 - observability never breaks the run
+            pass
+
+    return solve
+
+
+__all__ = [
+    "build_env_from_floorplan",
+    "cardinal_camera",
+    "build_engine_inputs",
+    "solve_frame_geometry",
+    "blocking_by_entity",
+    "render_frame_blocking",
+    "apply_frame_geometry",
+]
