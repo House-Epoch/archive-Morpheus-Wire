@@ -566,12 +566,20 @@ _DEJAVU_SANS_MONO = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
 
 class AuditPDF(FPDF):
     def __init__(self):
-        super().__init__()
+        super().__init__(format="letter")  # standard US-Letter page
         self.set_margins(15, 15, 15)
         self.add_font("DejaVu", "", _DEJAVU_SANS)
         self.add_font("DejaVu", "B", _DEJAVU_SANS_BOLD)
         self.add_font("DejaVu", "I", _DEJAVU_SANS_OBLIQUE)
         self.add_font("DejaVuMono", "", _DEJAVU_SANS_MONO)
+
+    def multi_cell(self, *args, **kwargs):  # type: ignore[override]
+        # fpdf2's multi_cell defaults new_x=RIGHT, which leaves the cursor at the
+        # right margin so the NEXT line char-wraps into a sliver off the page.
+        # Force a left-margin reset for every call so all content stays on-page.
+        kwargs.setdefault("new_x", "LMARGIN")
+        kwargs.setdefault("new_y", "NEXT")
+        return super().multi_cell(*args, **kwargs)
 
     def header(self):
         self.set_font("DejaVu", "B", 12)
