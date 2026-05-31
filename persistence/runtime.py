@@ -436,6 +436,13 @@ _background_loop_lock = _bg_threading.Lock()
 # schedule_checkpoint_sync) are best-effort observability; the next
 # worker run's periodic sync_project_tree catches up.
 _shutting_down: bool = False
+# In-flight fire-and-forget futures scheduled onto the background loop. Tracked so
+# shutdown_persistence() can DRAIN them before the loop is torn down — otherwise a
+# snapshot still awaiting an httpx round-trip gets its loop closed mid-flight,
+# raising "RuntimeError: Event loop is closed" (the graph_snapshot_sync_failed x32
+# noise seen on direct orchestrator runs, which never called shutdown_persistence).
+_inflight_futures: "set" = set()
+_inflight_lock = _bg_threading.Lock()
 
 
 def _get_background_loop() -> "asyncio.AbstractEventLoop":
@@ -462,7 +469,7 @@ def _get_background_loop() -> "asyncio.AbstractEventLoop":
         return _background_loop
 
 
-def shutdown_persistence() -> None:
+def shutdown_persistence(*, drain_timeout: float = 20.0) -> None:
     """Mark persistence shutting down and stop the background loop.
 
     Worker finally-blocks call this right before asyncio.run() returns.
@@ -472,6 +479,16 @@ def shutdown_persistence() -> None:
     """
     global _shutting_down
     _shutting_down = True
+    # Drain in-flight fire-and-forget work (graph/manifest snapshot syncs) BEFORE
+    # stopping the loop, so an awaiting httpx call isn't cut off with "Event loop
+    # is closed". Bounded so a hung upload can never block process exit.
+    with _inflight_lock:
+        pending = [f for f in _inflight_futures if not f.done()]
+    for fut in pending:
+        try:
+            fut.result(timeout=drain_timeout)
+        except Exception:  # noqa: bare-except-ok - best-effort drain; never block exit
+            pass
     with _background_loop_lock:
         loop = _background_loop
         if loop is not None and not loop.is_closed():
@@ -500,7 +517,13 @@ def _fire_and_forget(coro_factory) -> None:
         pass
     try:
         bg_loop = _get_background_loop()
-        asyncio.run_coroutine_threadsafe(coro_factory(), bg_loop)
+        fut = asyncio.run_coroutine_threadsafe(coro_factory(), bg_loop)
+        # Track the future so shutdown can drain in-flight work; auto-remove on done.
+        with _inflight_lock:
+            _inflight_futures.add(fut)
+        fut.add_done_callback(
+            lambda f: _inflight_futures.discard(f)  # noqa: bare-except-ok - set discard never raises
+        )
     except Exception:
         logging.getLogger("SupabasePersistence").exception(
             "persistence_background_schedule_failed"

@@ -27,12 +27,15 @@ def pytest_configure(config):
     run_dir = Path(os.getenv("MORPHEUSWIRE_OBS_RUN_DIR") or (Path("/tmp") / f"mw_obs_{int(time.time())}"))
     try:
         run_dir.mkdir(parents=True, exist_ok=True)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: bare-except-ok
         return
     # Only set if the operator hasn't pinned their own capture dirs.
     os.environ.setdefault("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", str(run_dir))
     os.environ.setdefault("MORPHEUSWIRE_PROMPT_TRACE_DIR", str(run_dir))
     config._mw_obs_run_dir = str(run_dir)
+    # Stamp the session start so sessionfinish can find the pipeline project(s)
+    # this run produced and emit the rich Test_report over the freshest one.
+    config._mw_session_start = time.time()
 
 
 _MW_TEST_OUTCOMES: list = []
@@ -51,6 +54,32 @@ def pytest_runtest_logreport(report):
             "detail": (str(report.longrepr)[:2000]
                        if report.outcome != "passed" and getattr(report, "longrepr", None) else ""),
         })
+
+
+def _discover_session_project_dir(session_start: float) -> Path | None:
+    """Find the freshest pipeline project produced during this test session.
+
+    A pipeline (e2e) test writes a project tree with ``graph/narrative_graph.json``
+    under ``tests/projects/`` (or ``projects/``). We pick the one whose graph was
+    written during the session so the Test_report covers the run that just
+    happened. Returns None for unit-only sessions (so they pay no Chromium cost).
+    """
+    roots = [REPO_ROOT / "tests" / "projects", REPO_ROOT / "projects", REPO_ROOT / ".run_projects"]
+    best: Path | None = None
+    best_mtime = session_start - 2.0  # small skew tolerance
+    for root in roots:
+        if not root.exists():
+            continue
+        graphs = list(root.glob("*/graph/narrative_graph.json")) + list(root.glob("*/*/graph/narrative_graph.json"))
+        for graph in graphs:
+            try:
+                mtime = graph.stat().st_mtime
+            except OSError:
+                continue
+            if mtime >= best_mtime:
+                best_mtime = mtime
+                best = graph.parent.parent
+    return best
 
 
 def pytest_sessionfinish(session, exitstatus):
@@ -73,5 +102,30 @@ def pytest_sessionfinish(session, exitstatus):
             continuity=contacts if (contacts and contacts.exists()) else None,
         )
         print(f"\n[observability] test debrief ({len(_MW_TEST_OUTCOMES)} tests) -> {out}")
-    except Exception as exc:  # noqa: BLE001 - observability must never break the suite
+    except Exception as exc:  # noqa: bare-except-ok - observability must never break the suite
         print(f"\n[observability] debrief skipped: {exc}")
+
+    # Rich Test_report (HTML/Chromium): the canonical per-run observability PDF,
+    # written to docs/tests/ (gitignored artifact). Emitted only when this session
+    # produced a pipeline project, so unit-only runs stay fast. Fail-safe.
+    try:
+        from scripts.generate_test_report import generate_test_report, DEFAULT_TEST_REPORTS_DIR
+
+        session_start = float(getattr(session.config, "_mw_session_start", 0.0) or 0.0)
+        project_dir = _discover_session_project_dir(session_start) if session_start else None
+        if project_dir is not None:
+            stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+            report_out = DEFAULT_TEST_REPORTS_DIR / f"Test_report_{project_dir.name}_{stamp}.pdf"
+            summary = generate_test_report(
+                output=report_out,
+                project_dir=project_dir,
+                project_id=project_dir.name,
+                job_key="pytest-session",
+                tests=list(_MW_TEST_OUTCOMES),
+                prompts_jsonl=prompts if (prompts and prompts.exists()) else None,
+                continuity_jsonl=contacts if (contacts and contacts.exists()) else None,
+            )
+            print(f"[observability] Test_report ({summary.get('render_engine')}, "
+                  f"{summary.get('frame_count')} frames) -> {report_out}")
+    except Exception as exc:  # noqa: bare-except-ok - observability must never break the suite
+        print(f"\n[observability] Test_report skipped: {exc}")

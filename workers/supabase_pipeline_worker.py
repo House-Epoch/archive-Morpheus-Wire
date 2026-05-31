@@ -3983,6 +3983,99 @@ async def _run_claimed_job_body(
                         error=str(_full_row_exc),
                     )
 
+            # Canonical Test_report (HTML/Chromium: thumbnails, strawman graph,
+            # per-frame INPUT refs + prompt, directional-engine ops, and the
+            # Stage-2 agent-to-agent REP wave). DUAL OUTPUT, same report:
+            #   - HOSTED/web deploy -> write into the project's reports/ dir and
+            #     register via insert_pipeline_report(report_kind="test_report")
+            #     so the Admin Console "Reports" tab surfaces it.
+            #   - LOCAL run -> drop under docs/tests/ so every localhost live-API
+            #     run leaves a timestamped PDF on disk.
+            # Best-effort subprocess + fail-safe: a Chromium crash never takes
+            # down the worker loop.
+            try:
+                _hosted = _hosted_worker_runtime_detected()
+                if _hosted:
+                    _tr_dir = report_dir  # project reports/ (synced + admin-console visible)
+                else:
+                    _tr_dir = APP_DIR / "docs" / "tests"
+                _tr_dir.mkdir(parents=True, exist_ok=True)
+                test_report_path = _tr_dir / f"Test_report_{job_key}_{_utc_iso()}.pdf"
+                test_report_cmd = [
+                    sys.executable,
+                    str(APP_DIR / "scripts" / "generate_test_report.py"),
+                    "--project", str(project_dir),
+                    "--project-id", project_id,
+                    "--job-key", job_key,
+                    "--output", str(test_report_path),
+                ]
+                proc_test_report = subprocess.run(
+                    test_report_cmd,
+                    capture_output=True,
+                    text=True,
+                    timeout=300,
+                )
+                _tr_ok = proc_test_report.returncode == 0 and test_report_path.exists()
+                if _tr_ok:
+                    log_event(
+                        LOGGER,
+                        logging.INFO,
+                        "worker_test_report_generated",
+                        project_id=project_id,
+                        job_key=job_key,
+                        report_path=str(test_report_path),
+                        destination="admin_console" if _hosted else "docs/tests",
+                    )
+                else:
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "worker_test_report_failed",
+                        project_id=project_id,
+                        job_key=job_key,
+                        returncode=proc_test_report.returncode,
+                        stderr=(proc_test_report.stderr or "")[-500:] or None,
+                    )
+                # On the hosted/web path, register the report so the Admin Console
+                # lists it (mirrors the full_pipeline_outputs_log registration).
+                if _hosted:
+                    try:
+                        await persistence.insert_pipeline_report(
+                            project_id=project_id,
+                            job_key=job_key,
+                            phase_completed=target_phase,
+                            report_path=str(test_report_path.relative_to(project_dir)),
+                            report_kind="test_report",
+                            findings_summary={"render": "html_chromium"},
+                            local_pdf_path=test_report_path if _tr_ok else None,
+                        )
+                    except Exception as _tr_row_exc:  # noqa: bare-except-ok - registration is best-effort
+                        log_event(
+                            LOGGER,
+                            logging.WARNING,
+                            "worker_test_report_row_write_failed",
+                            project_id=project_id,
+                            job_key=job_key,
+                            error=str(_tr_row_exc),
+                        )
+            except subprocess.TimeoutExpired:
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "worker_test_report_timeout",
+                    project_id=project_id,
+                    job_key=job_key,
+                )
+            except Exception as _test_report_exc:  # noqa: bare-except-ok - observability must never break the worker
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "worker_test_report_exception",
+                    project_id=project_id,
+                    job_key=job_key,
+                    error=str(_test_report_exc),
+                )
+
             if usage_handle is not None and tracker is not None:
                 try:
                     await tracker.complete_job(
