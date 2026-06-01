@@ -88,7 +88,9 @@ class GraphSnapshots(Projects):
         if cache is None:
             cache = {}
             self._graph_snapshot_checksum_cache = cache
-        cache_key = (payload["project_id"], "current")
+        # Key on the actual snapshot_kind we're writing (only "current"
+        # exists today) so the cache stays correct if other kinds appear.
+        cache_key = (payload["project_id"], payload["snapshot_kind"])
         if cache.get(cache_key) == digest:
             return payload
         # No caller consumes the returned row, so skip the read-back
