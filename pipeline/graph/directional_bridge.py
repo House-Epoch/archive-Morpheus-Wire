@@ -417,7 +417,8 @@ def build_engine_inputs(
         # cardinals. dist is in WORLD units (engine default 3 when 0/absent).
         camera = {"mode": "focus", "on": cam.on or "", "ots": cam.ots or "",
                   "angle": str(getattr(cam, "angle", "") or ""),
-                  "dist": float(getattr(cam, "dist", 0.0) or 0.0)}
+                  "dist": float(getattr(cam, "dist", 0.0) or 0.0),
+                  "also": list(getattr(cam, "also", []) or [])}
     else:
         camera = {"mode": "global",
                   "pos": {"x": _to_world(cam.x, half_w), "z": _to_world(cam.z, half_d)},

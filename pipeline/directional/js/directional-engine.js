@@ -209,13 +209,39 @@ function resolveCamera(camera, registry, entityPos) {
         'back-right': { x: k, z: -k }, 'back-left': { x: -k, z: -k },
       };
       const v = ANGLE_VEC[angle] || ANGLE_VEC.front;
-      const dist = Number(cam.dist) || 3;
-      pos = add(target, scale(v, dist));
+      let dist = Number(cam.dist) || 3;
+      // Two-shot: aim at the centroid of {focal + present co-principals} and
+      // widen dist so the lateral spread fits the FOV. Identical to the
+      // single-subject path when `also` is absent/empty. Fixed 3-iter solve
+      // (forward depends on pos depends on dist) — pure, deterministic.
+      const also = Array.isArray(cam.also)
+        ? cam.also.map((id) => entityPos.get(id)).filter(Boolean) : [];
+      let look = target;
+      if (also.length) {
+        const pts = [target, ...also];
+        look = scale(pts.reduce((acc, p) => add(acc, p), { x: 0, z: 0 }), 1 / pts.length);
+        for (let it = 0; it < 3; it++) {
+          pos = add(look, scale(v, dist));
+          const fwd = norm(sub(look, pos));
+          const rt = rightOf(fwd);
+          let maxLat = 0;
+          for (const p of pts) maxLat = Math.max(maxLat, Math.abs(dot(sub(p, look), rt)));
+          const needDist = (maxLat / TAN_HALF_FOV);
+          dist = Math.max(Number(cam.dist) || 3, needDist * 1.15);
+        }
+      }
+      pos = add(look, scale(v, dist));
+      cam.aimAt = look;  // remembered for the clamp re-aim (B5/C1)
     }
-    const forward = norm(sub(target, pos));
+    const aimAt = cam.aimAt || target;
+    const forward = norm(sub(aimAt, pos));
     return {
       pos, forward, right: rightOf(forward),
       facingCardinal: nearestCardinal(forward), vertical,
+      // Aim point (centroid for a two-shot, else the focal target). The in-room
+      // clamp (C1) slides the camera back along the LOOK ray toward THIS point so
+      // distinct angles stay distinct instead of collapsing into a corner.
+      aimAt,
     };
   }
 
@@ -445,16 +471,29 @@ function solveFrame(env, entities, camera) {
     const _ext = gridExtent(env);
     const _mx = Math.max(0.1, _ext.halfW - 0.3);
     const _mz = Math.max(0.1, _ext.halfD - 0.3);
-    const _cx = Math.max(-_mx, Math.min(_mx, cam.pos.x));
-    const _cz = Math.max(-_mz, Math.min(_mz, cam.pos.z));
-    if (_cx !== cam.pos.x || _cz !== cam.pos.z) {
-      cam.pos = { x: _cx, z: _cz };
-      const _t = (camera && camera.mode === 'focus' && camera.on) ? entityPos.get(camera.on) : null;
-      if (_t) {
-        cam.forward = norm(sub(_t, cam.pos));
-        cam.right = rightOf(cam.forward);
-        cam.facingCardinal = nearestCardinal(cam.forward);
-      }
+    const _t = (camera && camera.mode === 'focus' && camera.on)
+      ? (cam.aimAt || entityPos.get(camera.on)) : null;
+    const _inBox = (p) => p.x >= -_mx && p.x <= _mx && p.z >= -_mz && p.z <= _mz;
+    if (_t && !_inBox(cam.pos)) {
+      // Slide the camera along its LOOK ray toward the aim point until it
+      // re-enters the box — instead of axis-clamping into a corner, which maps
+      // distinct angles to the SAME point and collapses the cast solve. The look
+      // DIRECTION is preserved, so each focus angle stays distinct.
+      const dir = norm(sub(cam.pos, _t)); // unit: aim -> camera (look-from)
+      let tmax = len(sub(cam.pos, _t));
+      if (dir.x > 1e-9) tmax = Math.min(tmax, (_mx - _t.x) / dir.x);
+      else if (dir.x < -1e-9) tmax = Math.min(tmax, (-_mx - _t.x) / dir.x);
+      if (dir.z > 1e-9) tmax = Math.min(tmax, (_mz - _t.z) / dir.z);
+      else if (dir.z < -1e-9) tmax = Math.min(tmax, (-_mz - _t.z) / dir.z);
+      tmax = Math.max(0.05, tmax);
+      cam.pos = add(_t, scale(dir, tmax));
+      cam.forward = norm(sub(_t, cam.pos));
+      cam.right = rightOf(cam.forward);
+      cam.facingCardinal = nearestCardinal(cam.forward);
+    } else if (!_t) {
+      const _cx = Math.max(-_mx, Math.min(_mx, cam.pos.x));
+      const _cz = Math.max(-_mz, Math.min(_mz, cam.pos.z));
+      if (_cx !== cam.pos.x || _cz !== cam.pos.z) cam.pos = { x: _cx, z: _cz };
     }
   }
   const { width, depth } = gridExtent(env);
