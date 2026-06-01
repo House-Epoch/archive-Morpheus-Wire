@@ -167,6 +167,27 @@ def test_dangling_home_self_heals_to_host(monkeypatch):
     _assert_pos(prop["pos"], 0.0, 0.6)  # self-healed to host coords
 
 
+def test_claim_on_cast_id_is_ignored(monkeypatch):
+    monkeypatch.delenv("MORPHEUSWIRE_STABLE_LAYER", raising=False)
+    # claimed_props are for PROPS; an author-error claim on a cast id must NOT pin
+    # the cast member as a prop or drop its real placement.
+    fp = Floorplan(
+        grid_width=8.0, grid_depth=6.0,
+        objects=[FloorplanObject(
+            object_id="obj_go_board", name="go board", desc="board",
+            x=_HOST_X, z=_HOST_Z, landmark=True, shape="low_box", size="small",
+            claimed_props=[FloorplanClaimedProp(prop_id="cast_a")],
+        )],
+    )
+    frame = _frame(CameraIntent(mode="global", x=0.0, z=-0.9, facing="north"),
+                   [EntityPlacement(entity_id="cast_a", x=0.5, z=0.5, facing="north")])
+    _env, entities, _cam = build_engine_inputs(_location(fp), frame)
+    cast = [e for e in entities if e.get("id") == "cast_a"]
+    assert len(cast) == 1, "cast_a present exactly once"
+    assert cast[0]["kind"] == "cast", "cast_a stays a CAST from its placement, not pinned as a prop"
+    _assert_pos(cast[0]["pos"], 2.0, 1.5)  # honors the placement (0.5*4, 0.5*3), not host
+
+
 def test_gate_off_restores_legacy_per_frame_placement(monkeypatch):
     monkeypatch.setenv("MORPHEUSWIRE_STABLE_LAYER", "0")
     fp = _floorplan(home="")

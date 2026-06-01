@@ -174,6 +174,17 @@ def test_gate_off_keeps_claimed_prop_in_placements(monkeypatch) -> None:
     assert "prop_cup" in ids, "gate off -> legacy: claimed prop still cold-placed"
 
 
+def test_claim_on_cast_id_does_not_skip_cast(monkeypatch) -> None:
+    # An author-error claim on a cast id must NOT remove the cast member from the
+    # deterministic spread (claimed_props are for props only).
+    monkeypatch.delenv("MORPHEUSWIRE_STABLE_LAYER", raising=False)
+    fp = _teahouse_floorplan()
+    fp.objects[0].claimed_props = [FloorplanClaimedProp(prop_id="cast_nova")]
+    intent = cold_place_items(_skeleton("frame_001"), fp, [], {})
+    ids = {p["entity_id"] for p in intent["placements"]}
+    assert "cast_nova" in ids, "a cast id claimed by error must still be placed"
+
+
 def test_cold_skip_then_bridge_pin_yields_claimed_prop_exactly_once(monkeypatch) -> None:
     # The PR-3 handshake end-to-end: the cold placer DROPS the claimed prop, and the
     # directional bridge RE-INTRODUCES it pinned — net exactly one, no loss, no dup.

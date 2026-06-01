@@ -2601,10 +2601,22 @@ def _set_designer_schema() -> dict[str, Any]:
                                         "additionalProperties": False,
                                         "required": ["prop_id", "home", "shape", "size"],
                                         "properties": {
-                                            "prop_id": {"type": "string", "minLength": 1},
-                                            # "" = sit on this object; a mark_id; or
-                                            # "<object_id>:<n|s|e|w>" (anchor grammar).
-                                            "home": {"type": "string"},
+                                            "prop_id": {"type": "string", "minLength": 1,
+                                                        "description": "the prop_* id this claim pins"},
+                                            # Description is read by the model: the home is an
+                                            # ANCHOR EXPRESSION, never a descriptive word.
+                                            "home": {
+                                                "type": "string",
+                                                "description": (
+                                                    "Where the prop sits, as an ANCHOR EXPRESSION — "
+                                                    "exactly one of: an EMPTY string \"\" = ON this "
+                                                    "object's surface (the common case); a mark_id you "
+                                                    "authored in marks[]; or \"<object_id>:<n|s|e|w>\" to "
+                                                    "step off another structure. Do NOT put a descriptive "
+                                                    "word here (not \"surface\", \"table\", \"on\", etc.) — "
+                                                    "use \"\" for the on-the-object case."
+                                                ),
+                                            },
                                             "shape": {"type": "string",
                                                       "enum": ["box", "low_box", "cylinder",
                                                                "pillar", "sphere", "cone"]},
@@ -4082,12 +4094,13 @@ _SET_DESIGN_ROUND_FOCUS: tuple[str, ...] = (
     "supporting furniture/surface/seat/fixture exists — add any missing supporter. "
     "Every object must keep a NAME and a rationale. "
     "STABLE LAYER: for every prop in prop_in_scene, CLAIM it on the object it "
-    "physically rests on via that object's `claimed_props` (prop_id, plus an optional "
-    "`home` = a mark_id or \"<object_id>:<n|s|e|w>\"; leave `home` empty to sit ON the "
-    "claiming object). Author named `marks` for any focal blocking point not tied to a "
-    "single object. These positions are PINNED for the WHOLE scene — author them ONCE "
-    "and keep all prior marks/claimed_props VERBATIM; never rename, renumber, or move "
-    "them.",
+    "physically rests on via that object's `claimed_props`. Set `home` to an EMPTY "
+    "STRING \"\" for the common case (the prop sits ON its claiming object); only use a "
+    "mark_id or \"<object_id>:<n|s|e|w>\" when it sits somewhere else. `home` is an "
+    "anchor expression — NEVER a descriptive word (not \"surface\", \"table\", \"on\"). "
+    "Author named `marks` for any focal blocking point not tied to a single object. "
+    "These positions are PINNED for the WHOLE scene — author them ONCE and keep all "
+    "prior marks/claimed_props VERBATIM; never rename, renumber, or move them.",
 )
 
 

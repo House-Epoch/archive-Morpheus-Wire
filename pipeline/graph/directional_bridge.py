@@ -342,6 +342,11 @@ def build_engine_inputs(
                 pid = str(getattr(c, "prop_id", "") or "").strip()
                 if not pid:
                     continue
+                if pid.startswith("cast_"):
+                    # claimed_props are for PROPS; a cast id here is author error.
+                    # Ignore it so a cast member isn't pinned/dropped as a prop.
+                    logger.debug("stable-layer: ignoring claim on cast id %s (props only)", pid)
+                    continue
                 ent: dict = {"id": pid, "kind": "prop"}
                 home = str(getattr(c, "home", "") or "").strip()
                 hx, hz = getattr(c, "home_x", None), getattr(c, "home_z", None)
