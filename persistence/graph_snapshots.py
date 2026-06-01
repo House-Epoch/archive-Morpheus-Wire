@@ -72,12 +72,36 @@ class GraphSnapshots(Projects):
             },
             "updated_at": _utc_now(),
         }
-        rows = await self.upsert_rows(
+        # Skip the write when this process already pushed a byte-identical
+        # graph. The `current` snapshot row holds the entire narrative graph
+        # (a multi-MB JSONB), and a single `sync_project_tree` pass asks for
+        # the same snapshot two-to-three times back-to-back (`project_ensure`
+        # -> `tree_sync` -> storage-pointer patch) on top of a periodic
+        # re-sync that usually has nothing new to write. Rewriting the full
+        # TOASTed blob each time is what drives the row past Postgres'
+        # `statement_timeout` (error 57014) and bloats the table — which then
+        # times out the hydrate read too. The cache is per-process and only
+        # set after a confirmed write, so the DB provably already holds any
+        # checksum we skip. Cross-process last-writer-wins on the shared
+        # `current` row is unchanged.
+        cache = getattr(self, "_graph_snapshot_checksum_cache", None)
+        if cache is None:
+            cache = {}
+            self._graph_snapshot_checksum_cache = cache
+        cache_key = (payload["project_id"], "current")
+        if cache.get(cache_key) == digest:
+            return payload
+        # No caller consumes the returned row, so skip the read-back
+        # (`return_representation=False`) to keep the heavy `graph` blob out
+        # of the response and shorten the statement's lock hold.
+        await self.upsert_rows(
             MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE,
             payload,
             on_conflict="project_id,snapshot_kind",
+            return_representation=False,
         )
-        return rows[0] if rows else payload
+        cache[cache_key] = digest
+        return payload
 
     async def record_graph_op(
         self,
