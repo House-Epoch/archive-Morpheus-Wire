@@ -130,6 +130,12 @@ function buildAnchorRegistry(env, entities) {
     const pos = s.pos || { x: 0, z: 0 };
     reg.set(s.id, { x: Number(pos.x) || 0, z: Number(pos.z) || 0 });
   }
+  // Marks (Phase B stable layer) — named points usable as anchor bases, exactly
+  // like structures, so a claimed prop's `home` mark resolves to a fixed (x,z).
+  for (const m of (env.marks || [])) {
+    if (!m || !m.id || !m.pos) continue;
+    reg.set(m.id, { x: Number(m.pos.x) || 0, z: Number(m.pos.z) || 0 });
+  }
   // Wall openings.
   for (const op of wallOpenings(env)) {
     reg.set(op.id, op.pos);
