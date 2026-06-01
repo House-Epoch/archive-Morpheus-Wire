@@ -51,6 +51,8 @@ import math
 import re
 from typing import Any, Mapping, Optional, Sequence
 
+from pipeline.graph.directional_bridge import stable_layer_enabled
+
 # Cardinal rotation order used to vary the camera per frame.
 _CARDINALS = ["north", "east", "south", "west"]
 _VALID_FACINGS = set(_CARDINALS) | {"above", "low"}
@@ -316,6 +318,35 @@ def _floorplan_structures(floorplan: Any) -> list[tuple[str, float, float]]:
     return out
 
 
+def _claimed_prop_ids(floorplan: Any) -> set[str]:
+    """Prop ids CLAIMED on the floorplan stable layer (Phase B).
+
+    A claimed prop is PINNED by the floorplan (directional_bridge owns its
+    position), so the deterministic placer must NOT also spread it on the ring —
+    doing so would consume a slot and perturb the other entities' placement, only
+    for the bridge to drop it. Loosely typed + fail-safe, mirroring
+    :func:`_floorplan_structures`: returns an empty set for any absent/malformed
+    floorplan."""
+    objects: Any = None
+    if floorplan is not None:
+        objects = getattr(floorplan, "objects", None)
+        if objects is None and isinstance(floorplan, Mapping):
+            objects = floorplan.get("objects")
+    out: set[str] = set()
+    for obj in (objects or []):
+        if isinstance(obj, Mapping):
+            claims = obj.get("claimed_props")
+        else:
+            claims = getattr(obj, "claimed_props", None)
+        for c in (claims or []):
+            pid = (c.get("prop_id") if isinstance(c, Mapping)
+                   else getattr(c, "prop_id", "")) or ""
+            pid = str(pid).strip()
+            if pid:
+                out.add(pid)
+    return out
+
+
 def _nearest_seat(
     x: float, z: float, structures: Sequence[tuple[str, float, float]]
 ) -> str:
@@ -366,6 +397,17 @@ def cold_place_items(
     scene_seed = _scene_seed(frame_id)    # per-SCENE — drives placement (cast stay put across the scene)
 
     entity_ids = _visible_entity_ids(skeleton_frame)
+
+    # Stable layer (Phase B): a prop CLAIMED on the floorplan is PINNED by the
+    # directional bridge (host coords / a mark / a literal). Drop it from the
+    # deterministic spread so it neither takes a ring slot (perturbing the other
+    # entities) nor lands at a per-frame position the bridge would just discard.
+    # Gated by the SAME flag the bridge uses — when OFF, the prop must stay here
+    # (the bridge won't pin it) so it isn't lost from the scene entirely.
+    if stable_layer_enabled():
+        claimed_ids = _claimed_prop_ids(floorplan)
+        if claimed_ids:
+            entity_ids = [eid for eid in entity_ids if eid not in claimed_ids]
 
     # Authored structured placements on the skeleton (highest priority).
     authored = _placement_index(skeleton_frame.get("cast_placements"))
