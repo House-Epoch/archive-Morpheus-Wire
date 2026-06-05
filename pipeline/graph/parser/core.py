@@ -2197,6 +2197,11 @@ def _manifest_translate_beats(
                     lighting_contract["motivated_source"],
                     lighting_contract["shadow_behavior"],
                 ),
+                # Constrained re-point of the legacy Background_Visual_Description
+                # entry -> the revived background_visual field: happenings /
+                # atmosphere free text ONLY (no room geometry). See
+                # location_integration_plan.md Part B.
+                "background_visual": background_visual,
                 "sfx_description": background_sound,
                 "atmospheric_sound_description": atmosphere_sound,
                 "dialogue.coverage": "primary" if dialogue_blocks else "none",
@@ -4645,6 +4650,7 @@ def _apply_frame_contracts(
                 "lighting",
                 "sfx_description",
                 "atmospheric_sound_description",
+                "background_visual",
             }:
                 _set_frame_text(key, value)
                 continue

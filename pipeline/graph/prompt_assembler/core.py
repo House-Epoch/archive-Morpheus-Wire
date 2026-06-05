@@ -2880,6 +2880,10 @@ def _assemble_image_prompt_from_frame_prompt_node(
         _format_section("HELD POSE (still anchor)", held_pose_lines),
         _format_section("DIALOGUE DELIVERY (visible cue only)", delivery_lines),
         _format_section("CAMERA FACING + LOCATION VIEW (locked)", _frame_directional_view_lines(graph, frame)),
+        _format_section(
+            "ATMOSPHERE / HAPPENINGS OVERLAY (on top of the locked location; does not change geometry)",
+            [getattr(frame, "background_visual", "")],
+        ),
         _format_section("BLOCKING COLOR KEY", color_key_lines),
         _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
         _format_section("VISIBLE CAST", visible_cast_lines),
@@ -3304,6 +3308,9 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
                 frame_scalar("sfx_description"),
                 frame_scalar("atmospheric_sound_description"),
             ]),
+            _format_section("FRAME ATMOSPHERE (happenings overlay on the locked location)", [
+                frame_scalar("background_visual"),
+            ]),
         ]
         if section
     )
@@ -3375,6 +3382,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "tone_delivery": tone_delivery_text,
         "sfx_description": frame_scalar("sfx_description"),
         "atmospheric_sound_description": frame_scalar("atmospheric_sound_description"),
+        "background_visual": frame_scalar("background_visual"),
         "shot_description": frame_scalar("shot_description"),
         "voice_delivery": dialogue_delivery,
         "dialogue_pacing": dialogue_pacing,

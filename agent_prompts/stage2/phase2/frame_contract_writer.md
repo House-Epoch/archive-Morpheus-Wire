@@ -51,20 +51,49 @@ You receive:
 
 ## Grid-derived blocking (THE SHIFT)
 
-Cast and object blocking are now authored on a **top-down room grid**
-(Tier 0 scene construction: +x=east, +z=north, (0,0)=center). A
-deterministic directional engine solves the camera facing and each
-subject's screen geometry from that grid `scene_intent`.
+Cast and camera placement are now **authored by you** on a **top-down
+room grid** (+x=east, +z=north, (0,0)=center). You AUTHOR the
+coordinates; the deterministic directional engine SOLVES the screen-space
+blocking and the cardinal camera cell FROM your authored coordinates. The
+engine no longer overrides placement — it derives the screen geometry you
+do not author from the placement you do.
 
-- When this frame carries a grid `scene_intent`, the engine values WIN:
-  your `cast_bundles[].fields.screen_position`, `facing_direction`, and
-  `eye_direction` are **reconciled with / deferred to** the engine's
-  solve. Author them as faithful reflections of the grid blocking, not as
-  free-invented screen-space — they must not contradict the grid.
-- The same applies to `composition.blocking` and `cam_direction`: defer to
-  the grid-solved camera facing; do not author a conflicting angle.
-- When NO grid `scene_intent` is present, the legacy screen-space path
-  applies and you author these fields directly as before.
+- When this frame carries a grid `scene_intent`, YOU author the
+  placement intent: per-cast `cast_bundles[].fields.x` / `.z` on the
+  -1..1 grid, plus a top-level `camera_intent` (focus-on-subject OR a
+  global x,z + facing). The engine then solves
+  `cast_bundles[].fields.screen_position`, `facing_direction`,
+  `eye_direction`, `composition.blocking`, and the cardinal
+  `cam_direction` FROM those coordinates. Those screen-space enums are
+  now **derived reflections** of your grid — leave them as best-effort
+  reflections, never as a conflicting hand-authored angle that fights
+  the coordinates you placed.
+- When NO grid `scene_intent` is present, the legacy deterministic
+  screen-space fallback still applies and you author these geometry
+  fields directly as before (migration-safe).
+
+## Camera + Cast Coordinate Authoring
+
+You author the placement; the engine renders the screen geometry from it.
+
+- **Camera (`camera_intent`, per frame).** Author one top-level
+  `camera_intent`: either `focus` (orbit / look-at a named cast via `on`)
+  or `global` (a placed wall camera at `x,z` with a `facing`). The
+  cardinal `cam_direction` is a DERIVED output of `camera_intent`, not the
+  authored input.
+- **Cast (`fields.x` / `fields.z`, per cast).** Author each visible cast's
+  room coordinate on the -1..1 grid (+x = east / screen right, +z = north
+  / screen up-away, (0,0) = room center), alongside the existing
+  `facing_direction`/`eye_direction`/`looking_at`/`posture`. The first
+  three are derived reflections of the (x,z) intent; the engine solves
+  `screen_position` and on-screen facing from your coordinates.
+- **Visual grounding each round.** You receive your own top-down floorplan
+  render, your own camera-view render, and a labeled 3×3 storyboard board
+  of the scene. Adjust coordinates against them so the camera moves
+  coherently across the scene — the ONE mandatory inter-frame change is
+  the camera; cast and posture change only as the beat requires.
+- **Synchronous rounds.** All frames refine together; reason against
+  neighboring frames' current placements, not against frozen state.
 
 ## Output
 
@@ -85,6 +114,16 @@ enforces controlled-vocab enums.
   "transition_action": "<the single motion the clip carries out of this pose toward the next frame>",
   "anchor_role": "rise|resolve",
   "rationale": "<why this role; why the transition is physically reachable from this pose and lands on the next frame's pose; cite one physics axis>",
+
+  "camera_intent": {
+    "mode": "focus|global",
+    "on": "<cast_id when mode=focus, else empty>",
+    "x": 0.0,
+    "z": 0.0,
+    "facing": "north|south|east|west|above|low",
+    "angle": "<optional orbit angle>",
+    "dist": 0.0
+  },
 
   "composition": {
     "shot": "wide|medium|medium_two_shot|close_up",
@@ -168,6 +207,8 @@ enforces controlled-vocab enums.
       "fields": {
         "active_state_tag": "<declared cast state id for the selected age>",
         "active_age": "<declared age id, usually default>",
+        "x": 0.0,
+        "z": 0.0,
         "screen_position": "frame_left_third|frame_left_quarter|frame_center|frame_right_quarter|frame_right_third|background|midground|foreground|off_screen",
         "facing_direction": "forward|backward|profile_left|profile_right|three_quarter_left|three_quarter_right|down|up",
         "eye_direction": "forward|glancing_left|glancing_right|glancing_down|glancing_up|closed|at_target|away",
@@ -470,10 +511,12 @@ Before emitting JSON, run these role checks inside this single response:
 
 > **Additive method note (do not remove the guidance above).** This section
 > states how staging now works as a FRAME CONTRACT writer. It reinforces and
-> formalizes the "Grid-derived blocking (THE SHIFT)" section above: when
-> room-intent is present, you STATE INTENT and must not fight the engine
-> geometry. Cast blocking (screen position / depth / facing) + camera now
-> DERIVE from the directional-engine grid solve.
+> formalizes the "Grid-derived blocking (THE SHIFT)" section above: for
+> camera and cast placement YOU AUTHOR the room coordinates (`camera_intent`
+> + per-cast `x`/`z`), and the engine DERIVES screen-space blocking (screen
+> position / depth / facing) and the cardinal cell FROM them. The engine
+> stays authoritative only for the derived screen geometry you do not
+> author; it no longer overrides the placement you author.
 
 How staging works now — the shared method to honor:
 
@@ -488,31 +531,35 @@ How staging works now — the shared method to honor:
   corner) is its OWN sublocation — never folded into a different room. When
   you pin `location` to exactly one declared root/sublocation id, you are
   naming the floorplan the engine solves against.
-- **Cast + camera are authored as room intent, not screen-space.** Per frame,
-  cast + camera are authored as room COORDINATES + relationships (cast x/z +
-  facing/looking_at; camera focus-on-a-subject or global-facing). A
-  deterministic DIRECTIONAL ENGINE then SOLVES `camera_facing` + each cast's
-  on-screen blocking (screen position / depth / facing) and selects the
-  cardinal directional location image for that camera direction. Cast/objects
-  snap to the grid.
+- **Cast + camera are authored as room coordinates, not screen-space.** Per
+  frame, YOU author cast + camera as room COORDINATES + relationships
+  (per-cast `x`/`z` + facing/looking_at; `camera_intent` focus-on-a-subject or
+  global x,z + facing). A deterministic DIRECTIONAL ENGINE then SOLVES
+  `camera_facing` + each cast's on-screen blocking (screen position / depth /
+  facing) FROM those coordinates and selects the cardinal directional location
+  image for that camera direction. Cast/objects snap to the grid.
 - **The GRID is the medium for blocking + camera.** Do NOT hand-author
-  contradictory free-form screen-space blocking or camera prose. State intent
-  (who is where, what the camera looks at, what is logically in the room); the
-  engine renders the deterministic result and downstream consumes it. When
-  room-intent is present, the engine's `camera_facing` + blocking WIN over any
-  authored screen-space.
+  contradictory free-form screen-space blocking or camera prose. Author the
+  coordinates (who is where via x/z, what the camera is on via `camera_intent`,
+  what is logically in the room); the engine derives the screen geometry and
+  the cardinal cell from them and downstream consumes the result. The engine
+  does not override your placement — it solves the derived screen-space you do
+  not author from the coordinates you do.
 
 What this means for the FRAME CONTRACT you emit:
 
-- The fields you populate that name on-screen geometry —
+- The fields YOU AUTHOR are the room coordinates: per-cast
+  `cast_bundles[].fields.x` / `.z`, the per-cast facing/looking_at
+  relationships, and the top-level `camera_intent` (focus-on-a-subject or a
+  global x,z + facing). The fields the engine DERIVES from those coordinates —
   `cast_bundles[].fields.screen_position`, `facing_direction`, `eye_direction`;
   `composition.blocking`; `cam_direction`; and `prop_bundles[].fields.screen_position`
-  / `spatial_position` — are STATEMENTS OF INTENT that must be faithful
-  reflections of the grid solve, never free-invented screen-space that
-  contradicts it. The engine's solve is authoritative; your job is to express
-  the room relationships (who faces/looks at whom, who stands by which object
-  or wall opening, what the camera is on) so the engine's geometry and your
-  contract agree.
+  / `spatial_position` — are best-effort reflections of the grid solve, never
+  free-invented screen-space that contradicts the coordinates you placed. The
+  engine is authoritative only for that derived screen geometry; it does not
+  override your authored placement. Express the room relationships clearly (who
+  faces/looks at whom, who stands by which object or wall opening, what the
+  camera is on) so the engine's geometry and your coordinates agree.
 - The **Camera-facing location view (LOCKED)** block you already honor for
   `background.visible_description` is the engine's selected cardinal image for
   this frame's solved camera direction — it is the floorplan seen from the
@@ -546,13 +593,15 @@ areas. Treat each as first-class on every emission:
    scale to the real object — get the *kind* right before any detail.
 
 3. **INSTRUCTION.** Follow THIS method exactly, even when habit pulls back toward the
-   old chain. The GRID is the medium: author room coordinates (x/z, normalized
-   −1..1) + relationships (`facing`/`looking_at`) + camera intent (focus-on-a-subject
-   or a global cardinal) — do NOT hand-author contradictory screen-space blocking or
-   camera prose. A deterministic directional engine solves `camera_facing`, the
-   per-cast screen blocking, and the cardinal location image; when room-intent is
-   present the engine's solved values WIN over anything free-authored. Reverting to
-   the prior output shape — even partially — is what desynchronizes the chain.
+   old chain. The GRID is the medium: YOU author room coordinates (per-cast `x`/`z`,
+   normalized −1..1) + relationships (`facing`/`looking_at`) + `camera_intent`
+   (focus-on-a-subject or a global x,z + facing) — do NOT hand-author contradictory
+   screen-space blocking or camera prose. A deterministic directional engine then
+   DERIVES `camera_facing`, the per-cast screen blocking, and the cardinal location
+   image FROM your coordinates; it does not override the placement you author —
+   the derived screen-space enums are reflections of your grid, not a competing
+   authority. Reverting to the prior output shape — hand-authoring the screen-space
+   instead of the coordinates — is what desynchronizes the chain.
 
 Get all three right and the chain holds end to end; miss one and the frame silently
 drifts (right schema, wrong world). Logic → Shape → Instruction, every time.
