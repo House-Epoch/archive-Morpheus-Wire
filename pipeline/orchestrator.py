@@ -116,12 +116,6 @@ from pipeline import phase_reuse as _phase_reuse
 from pipeline.cast_identity_quality import (
     is_aggregate_cast_identifier as _cast_is_aggregate_cast_identifier,
 )
-from pipeline.frame_continuity import (
-    FRAME_CONTINUITY_LOOKBACK,
-    apply_frame_continuity_ladder as _apply_frame_continuity_ladder,
-    existing_frame_image_reuse_reason as _existing_frame_image_reuse_reason,
-    prior_frame_ladder_references as _prior_frame_ladder_references,
-)
 from core.morpheuswire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
