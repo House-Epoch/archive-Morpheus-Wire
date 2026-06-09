@@ -14,6 +14,7 @@ frame.
 #include shared/world_grounding.md
 #include shared/wardrobe_craft.md
 #include shared/physical_craft.md
+#include shared/writing_craft.md
 
 ---
 
@@ -81,6 +82,14 @@ You author the placement; the engine renders the screen geometry from it.
   or `global` (a placed wall camera at `x,z` with a `facing`). The
   cardinal `cam_direction` is a DERIVED output of `camera_intent`, not the
   authored input.
+- **`facing` is honored in BOTH camera modes.** It is the cardinal the
+  camera looks toward. On a `focus` camera it is the BACKGROUND
+  contract: the engine orbits the lens to the opposite side of the `on`
+  subject so the named wall reads BEHIND them, and that cardinal selects
+  the frame's location reference cell. `focus` + `facing: west` =
+  subject framed against the west wall. VARY `facing` across a
+  multi-wall scene — holding one facing makes every frame show the same
+  wall. `angle` is only the orbit fallback when `facing` is empty.
 - **Cast (`fields.x` / `fields.z`, per cast).** Author each visible cast's
   room coordinate on the -1..1 grid (+x = east / screen right, +z = north
   / screen up-away, (0,0) = room center), alongside the existing
@@ -120,8 +129,8 @@ enforces controlled-vocab enums.
     "on": "<cast_id when mode=focus, else empty>",
     "x": 0.0,
     "z": 0.0,
-    "facing": "north|south|east|west|above|low",
-    "angle": "<optional orbit angle>",
+    "facing": "<cardinal the camera LOOKS TOWARD in BOTH modes — in focus mode this wall becomes the BACKGROUND behind `on`>",
+    "angle": "<focus orbit fallback, used only when facing is empty>",
     "dist": 0.0
   },
 

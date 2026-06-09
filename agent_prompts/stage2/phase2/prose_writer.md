@@ -7,6 +7,7 @@ frame markers another agent will emit. You do NOT write parser
 markers, FRAME_CONTRACT blocks, or schema-shaped fields.
 
 #include shared/world_grounding.md
+#include shared/writing_craft.md
 
 ---
 

@@ -15,7 +15,6 @@ agent_prompts/
 ├── manifest_hermetic_frame.md           Active Phase 1 per-beat frame prompt
 ├── manifest_agent_prompt.md             Retired monolithic manifest prompt; pending deletion if no compatibility validator needs it
 ├── creative_coordinator.md              Retired Phase 1 outline prompt
-├── writing_guide.md                     Cross-cutting writing-style guide
 │
 ├── shared/                              Legacy craft modules retained for compatibility
 │   ├── world_grounding.md               Era / cultural / consistency-directive discipline
@@ -23,7 +22,8 @@ agent_prompts/
 │   ├── cinematic_grammar.md             Shot grammar, eye-line, reaction, blocking, composition
 │   ├── voice_craft.md                   Tone / pitch / accent / delivery_style craft
 │   ├── wardrobe_craft.md                Period-aware wardrobe-stylist craft
-│   └── physical_craft.md                Anatomy / hair / skin / build craft
+│   ├── physical_craft.md                Anatomy / hair / skin / build craft
+│   └── writing_craft.md                 Cross-cutting visual-first writing craft (six elements, act-while-talk, dialogue/solo/background)
 │
 └── stage2/phase2/                       Active Stage 2 node-REP prompts
     ├── scene_stager.md                  Scene-level frame plan writer
