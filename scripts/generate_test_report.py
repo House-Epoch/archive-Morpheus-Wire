@@ -77,10 +77,21 @@ def _thumb_data_uri(path: Path, *, max_edge: int) -> str | None:
             im = im.convert("RGB")
             im.thumbnail((max_edge, max_edge))
             buf = io.BytesIO()
-            im.save(buf, format="JPEG", quality=72, optimize=True)
+            # Deliberately LOW-quality thumbnails: the report is a mechanical
+            # full collection of every media artifact, so per-image weight must
+            # stay tiny for the PDF to remain shippable.
+            im.save(buf, format="JPEG", quality=55, optimize=True)
         return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
     except Exception:  # noqa: bare-except-ok - a bad image must never break the report
         return None
+
+
+def _read_text(path: Path, limit: int = 2000) -> str:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace").strip()
+        return text[:limit] + (f" …(+{len(text) - limit} chars)" if len(text) > limit else "")
+    except Exception:  # noqa: bare-except-ok
+        return ""
 
 
 def _launch_browser(play):
@@ -420,7 +431,8 @@ def _api_section(obs: PipelineObservability) -> str:
     kinds = Counter(str(c.get("kind") or "?") for c in calls)
     out.append('<div class="chips">' + "".join(
         f'<span class="chip">{_esc(k)}: <b>{_esc(n)}</b></span>' for k, n in kinds.items()) + "</div>")
-    for c in calls[-60:]:
+    # The disclosure contract: ALL operations, not a sampled tail.
+    for c in calls:
         kind = c.get("kind") or "call"
         caller = c.get("caller") or "-"
         model = c.get("model") or c.get("provider") or "-"
@@ -724,17 +736,274 @@ def _directional_section(obs: PipelineObservability) -> str:
     return "\n".join(out)
 
 
+# ── stage-ordered full mechanical disclosure ─────────────────────────────────
+# The permanent Test_report contract: not a debrief — a complete mechanical
+# collection of ALL operations in pipeline order. Every agent communication is
+# logged per stage, and every media artifact (references, grids, cells,
+# directional planning renders, frames) appears INLINE where it was used, as a
+# low-quality thumbnail.
+
+_STAGE_BUCKETS: list[tuple[str, tuple[str, ...]]] = [
+    ("stage1", ("phase_1", "phase1")),
+    ("stage2", ("phase_2", "phase2")),
+    ("stage3", ("phase_3", "phase3", "parser")),
+    ("stage4", ("phase_4", "phase4", "location_grid", "cast_image", "prop", "reference")),
+    ("stage5", ("phase_5", "phase5", "frame")),
+    ("video", ("video",)),
+]
+
+
+def _stage_of_call(call: dict[str, Any]) -> str:
+    caller = str(call.get("caller") or "").lower()
+    kind = str(call.get("kind") or "").lower()
+    for stage, needles in _STAGE_BUCKETS:
+        if any(n in caller for n in needles):
+            return stage
+    # Sidecar replicate calls arrive caller="unknown"; classify media calls to
+    # stage4/5 by kind so they are not lost from the disclosure.
+    if "replicate" in kind:
+        return "stage4"
+    return "other"
+
+
+def _agent_ops_html(calls: list[dict[str, Any]], *, body_limit: int = 1100) -> str:
+    """EVERY agent communication in a bucket: sent » / « received, in order."""
+    if not calls:
+        return '<div class="muted">No agent communications captured for this stage.</div>'
+    out: list[str] = []
+    for i, c in enumerate(calls, 1):
+        kind = c.get("kind") or "call"
+        caller = c.get("caller") or "-"
+        model = c.get("model") or c.get("provider") or "-"
+        err = c.get("error")
+        sent = c.get("system") or ""
+        msgs = c.get("messages") or c.get("prompt") or c.get("input") or ""
+        msgs_s = msgs if isinstance(msgs, str) else json.dumps(msgs, default=str, ensure_ascii=False)
+        sent_s = (f"[system]\n{sent}\n\n[messages]\n{msgs_s}" if sent else msgs_s)
+        recv = c.get("response_text") or c.get("response") or c.get("output") or ""
+        recv_s = recv if isinstance(recv, str) else json.dumps(recv, default=str, ensure_ascii=False)
+        hdr = f"#{i} · {_esc(kind)} · agent={_esc(caller)} · model={_esc(model)}"
+        if err:
+            hdr += ' · <span class="absent">ERROR</span>'
+        out.append(f'<div class="api"><h3>{hdr}</h3>')
+        out.append(f'<div class="kv"><b>&raquo; sent</b></div><div class="mono">{_esc(sent_s, body_limit)}</div>')
+        out.append(f'<div class="kv"><b>&laquo; received</b></div><div class="mono">{_esc(recv_s, body_limit)}</div>')
+        if err:
+            out.append(f'<div class="mono absent">{_esc(err, 400)}</div>')
+        out.append("</div>")
+    return "\n".join(out)
+
+
+def _stage1_section(obs: PipelineObservability, calls: list[dict[str, Any]]) -> str:
+    out = ['<div class="section"><h2>Stage 1 — Hermetic Manifest (agent ops + outputs)</h2>']
+    out.append('<div class="muted" style="font-size:8px">Every Stage-1 agent communication in '
+               'operation order, followed by the stage outputs (outline skeleton + manifest).</div>')
+    out.append(_agent_ops_html(calls))
+    for rel, label in (("creative_output/outline_skeleton.md", "outline_skeleton.md (stage output)"),
+                       ("creative_output/manifest.md", "manifest.md (stage output)")):
+        text = _read_text(obs.project_dir / rel, limit=2600)
+        if text:
+            out.append(f"<h3>{_esc(label)}</h3><div class='mono'>{_esc(text)}</div>")
+    out.append("</div>")
+    return "\n".join(out)
+
+
+def _stage2_section(obs: PipelineObservability, calls: list[dict[str, Any]]) -> str:
+    """Stage-2 node-REP: ALL agent communications per wave, with the directional
+    planning renders (engine top-down + camera-POV) inline — these are the
+    visuals the authoring agents plan against."""
+    out = ['<div class="section"><h2>Stage 2 — node-REP (agent ops per wave + planning renders)</h2>']
+    out.append('<div class="muted" style="font-size:8px">All Stage-2 writer/REP agent '
+               'communications, then the directional engine renders used for planning and '
+               'inter-agent communication (top-down + camera-POV per frame).</div>')
+    out.append(_agent_ops_html(calls))
+    blocking = obs.directional_blocking or {}
+    if blocking:
+        out.append(f"<h3>Directional planning renders used in authoring ({len(blocking)} frames)</h3>")
+        out.append('<div class="gallery">')
+        for fid in sorted(blocking):
+            b = blocking[fid]
+            for key, label in (("topdown", "top-down"), ("cam", "camera-POV")):
+                rel = b.get(key)
+                if not rel:
+                    continue
+                uri = _thumb_data_uri(obs.project_dir / rel, max_edge=GALLERY_THUMB_EDGE)
+                if uri:
+                    out.append(f'<div class="gitem"><img src="{uri}"/>'
+                               f'<div class="gcap">{_esc(fid)} · {label}</div></div>')
+        out.append("</div>")
+    out.append("</div>")
+    return "\n".join(out)
+
+
+def _location_build_section(obs: PipelineObservability) -> str:
+    """Location building output per wave: per (sub)location — the generation
+    INPUT (prompt JSON + floorplan), the returned primary 2x2 grid, and the four
+    dissected cardinal cells, inline in build order."""
+    prompts_dir = obs.project_dir / "locations" / "prompts"
+    primary_dir = obs.project_dir / "locations" / "primary"
+    variants_dir = obs.project_dir / "locations" / "variants"
+    if not primary_dir.exists() and not prompts_dir.exists():
+        return ""
+    out = ['<div class="section"><h2>Location Building — per wave (input » grid » cells)</h2>']
+    out.append('<div class="muted" style="font-size:8px">For each (sub)location wave: the exact '
+               'generation input (prompt + floorplan geometry), the returned 2x2 directional grid, '
+               'and the four dissected cardinal cells the frames consume.</div>')
+    loc_ids: list[str] = sorted(p.stem for p in primary_dir.glob("*.png")) if primary_dir.exists() else []
+    if not loc_ids and prompts_dir.exists():
+        loc_ids = sorted(p.stem.replace("_location", "") for p in prompts_dir.glob("*_location.json"))
+    for wave_idx, lid in enumerate(loc_ids, 1):
+        out.append(f"<h3>wave {wave_idx} · {_esc(lid)}</h3>")
+        pj = prompts_dir / f"{lid}_location.json"
+        if pj.exists():
+            try:
+                data = json.loads(pj.read_text(encoding="utf-8"))
+            except Exception:  # noqa: bare-except-ok
+                data = {}
+            prompt = str(data.get("prompt") or "")
+            fp = data.get("floorplan")
+            out.append(f'<div class="kv"><b>generation input ({_esc(pj.name)})</b></div>')
+            out.append(f'<div class="mono">{_esc(prompt, 1400)}</div>')
+            if fp:
+                out.append(f'<div class="kv muted">floorplan: '
+                           f'{_esc(json.dumps(fp, default=str, ensure_ascii=False), 700)}</div>')
+        grid = primary_dir / f"{lid}.png"
+        cells = [(d, variants_dir / f"{lid}_{d}.png") for d in ("north", "east", "south", "west")]
+        out.append('<div class="gallery">')
+        guri = _thumb_data_uri(grid, max_edge=FRAME_THUMB_EDGE) if grid.exists() else None
+        if guri:
+            out.append(f'<div class="gitem"><img src="{guri}"/><div class="gcap">2x2 grid (returned)</div></div>')
+        for d, cp in cells:
+            if cp.exists():
+                curi = _thumb_data_uri(cp, max_edge=GALLERY_THUMB_EDGE)
+                if curi:
+                    out.append(f'<div class="gitem"><img src="{curi}"/><div class="gcap">cell · {d}</div></div>')
+            else:
+                out.append(f'<div class="gitem"><div class="gcap absent">cell {d} MISSING</div></div>')
+        out.append("</div>")
+    if not loc_ids:
+        out.append('<div class="muted">No location builds found.</div>')
+    out.append("</div>")
+    return "\n".join(out)
+
+
+def _reference_inputs_section(obs: PipelineObservability) -> str:
+    """EVERY reference image with its generation input: cast composites and
+    state variants, prop bases and state variants — prompt sidecar inline with
+    the output thumbnail."""
+    out = ['<div class="section"><h2>Reference Images — inputs &raquo; outputs (all)</h2>']
+    out.append('<div class="muted" style="font-size:8px">Each generated reference with the exact '
+               'prompt that produced it (from the per-asset prompt sidecars).</div>')
+    any_row = False
+
+    def _row(img: Path, prompt_text: str, label: str) -> str:
+        nonlocal any_row
+        uri = _thumb_data_uri(img, max_edge=GALLERY_THUMB_EDGE) if img.exists() else None
+        img_html = (f'<img class="thumb" style="width:120px;height:auto" src="{uri}"/>'
+                    if uri else '<span class="absent">image missing</span>')
+        any_row = True
+        return (f"<tr><td style='width:128px'>{img_html}<div class='gcap'>{_esc(label)}</div></td>"
+                f"<td class='mono' style='font-size:7px'>{_esc(prompt_text, 1100) or '<span class=muted>no prompt sidecar</span>'}</td></tr>")
+
+    rows: list[str] = []
+    # Cast composites (base identity sheets).
+    cast_prompts = obs.project_dir / "cast" / "prompts"
+    for pj in sorted(cast_prompts.glob("*_composite.json")) if cast_prompts.exists() else []:
+        cid = pj.stem.replace("_composite", "")
+        try:
+            data = json.loads(pj.read_text(encoding="utf-8"))
+            ptext = str(data.get("prompt") or json.dumps(data, default=str)[:1100])
+        except Exception:  # noqa: bare-except-ok
+            ptext = _read_text(pj, 1100)
+        rows.append(_row(obs.project_dir / "cast" / "composites" / f"{cid}_ref.png", ptext,
+                         f"cast composite · {cid}"))
+    # Cast state variants.
+    cv_prompts = obs.project_dir / "cast" / "variants" / "prompts"
+    for pt in sorted(cv_prompts.glob("*_prompt.txt")) if cv_prompts.exists() else []:
+        stem = pt.name[: -len("_prompt.txt")]
+        rows.append(_row(obs.project_dir / "cast" / "variants" / f"{stem}.png",
+                         _read_text(pt, 1100), f"cast variant · {stem}"))
+    # Prop bases.
+    prop_prompts = obs.project_dir / "props" / "prompts"
+    for pj in sorted(prop_prompts.glob("*_prop.json")) if prop_prompts.exists() else []:
+        pid = pj.stem.replace("_prop", "")
+        try:
+            data = json.loads(pj.read_text(encoding="utf-8"))
+            ptext = str(data.get("prompt") or json.dumps(data, default=str)[:1100])
+        except Exception:  # noqa: bare-except-ok
+            ptext = _read_text(pj, 1100)
+        rows.append(_row(obs.project_dir / "props" / "generated" / f"{pid}.png", ptext,
+                         f"prop base · {pid}"))
+    # Prop state variants.
+    pv_prompts = obs.project_dir / "props" / "variants" / "prompts"
+    for pt in sorted(pv_prompts.glob("*_prompt.txt")) if pv_prompts.exists() else []:
+        stem = pt.name[: -len("_prompt.txt")]
+        rows.append(_row(obs.project_dir / "props" / "variants" / f"{stem}.png",
+                         _read_text(pt, 1100), f"prop variant · {stem}"))
+    if rows:
+        out.append("<table><tr><th style='width:128px'>output (thumb)</th><th>generation input (prompt)</th></tr>")
+        out.extend(rows)
+        out.append("</table>")
+    if not any_row:
+        out.append('<div class="muted">No reference prompt sidecars found.</div>')
+    out.append("</div>")
+    return "\n".join(out)
+
+
+def _video_prompts_section(obs: PipelineObservability) -> str:
+    """The staged video prompts (text only — no video is generated for tests):
+    per frame, the full motion prompt + the references it stages."""
+    vdir = obs.project_dir / "video" / "prompts"
+    files = sorted(vdir.glob("*_video.json")) if vdir.exists() else []
+    if not files:
+        return ""
+    out = ['<div class="section"><h2>Video Prompts — staged (no video generated)</h2>']
+    out.append('<div class="muted" style="font-size:8px">The per-frame motion prompts staged for '
+               'video generation: target model, duration, references, and the full prompt text.</div>')
+    for vf in files:
+        try:
+            data = json.loads(vf.read_text(encoding="utf-8"))
+        except Exception:  # noqa: bare-except-ok
+            continue
+        fid = str(data.get("frame_id") or vf.stem.replace("_video", ""))
+        refs = str(data.get("reference_images") or "")
+        meta = (f"target: {_esc(data.get('target_api'))} · duration: {_esc(data.get('duration'))}s · "
+                f"shot: {_esc(data.get('shot_description'), 110)}")
+        # The staged input image is the composed frame — show it inline.
+        in_img = str(data.get("input_image_path") or "")
+        uri = _thumb_data_uri(obs.project_dir / in_img, max_edge=GALLERY_THUMB_EDGE) if in_img else None
+        img_html = (f'<img class="thumb" style="width:112px;height:auto" src="{uri}"/>' if uri else "")
+        out.append(f"<h3>{_esc(fid)}</h3><div class='kv muted'>{meta}</div>")
+        out.append(f"<table><tr><td style='width:120px'>{img_html}<div class='gcap'>input frame</div></td>"
+                   f"<td class='mono' style='font-size:7px'>{_esc(str(data.get('prompt') or ''), 1500)}"
+                   f"<div class='kv muted'>refs: {_esc(refs, 300)}</div></td></tr></table>")
+    out.append("</div>")
+    return "\n".join(out)
+
+
 def _build_html(obs: PipelineObservability, *, title: str, tests: list[dict[str, Any]] | None) -> str:
+    # Bucket every captured agent communication by pipeline stage so each stage
+    # section logs ITS operations inline, in order.
+    by_stage: dict[str, list[dict[str, Any]]] = {}
+    for call in obs.prompt_calls or []:
+        by_stage.setdefault(_stage_of_call(call), []).append(call)
+
     body = "\n".join(
         s for s in (
             _section_header(obs, title=title),
             _tests_section(tests),
             _phases_section(obs),
+            _inputs_section(obs),
+            # ── stage-ordered full mechanical disclosure ──
+            _stage1_section(obs, by_stage.get("stage1", [])),
+            _stage2_section(obs, by_stage.get("stage2", [])),
             _rep_wave_section(obs),
             _graph_section(obs),
-            _inputs_section(obs),
-            _frames_section(obs),
+            _location_build_section(obs),
+            _reference_inputs_section(obs),
             _directional_section(obs),
+            _frames_section(obs),
+            _video_prompts_section(obs),
             _api_section(obs),
             _contacts_section(obs),
             _gallery_section(obs),
