@@ -223,6 +223,16 @@ class GraphStore:
         self.cast_bible_versions_dir = self.cast_bible_dir / "versions"
         self.cast_bible_latest_path = self.cast_bible_dir / "latest.json"
         self._graph: Optional[NarrativeGraph] = None
+        # Default-on continuity observability: every phase reaches its project
+        # through a GraphStore, so this is the one choke point that knows the
+        # project dir before any contact point fires. The env override
+        # (MORPHEUSWIRE_CONTINUITY_REPORT_DIR) still wins inside the recorder.
+        try:
+            from observability.continuity_report import set_default_report_dir
+
+            set_default_report_dir(self.project_dir / "logs")
+        except Exception:  # noqa: BLE001 - observability never breaks the run
+            pass
         # Fingerprint of the last successfully-saved graph JSON. Used by
         # checkpoint() to cheaply skip redundant writes when the graph is
         # unchanged since the last save — lets mutation sites call

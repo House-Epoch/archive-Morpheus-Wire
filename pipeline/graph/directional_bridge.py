@@ -459,6 +459,7 @@ def render_frame_blocking(
 
             record_contact(
                 "frame_blocking_render", source="engine",
+                report_dir=blocking_dir.parent.parent / "logs",
                 frame_id=str(frame_id), location_id=location_id,
                 views=sorted(out.keys()),
                 renderers=renderers,

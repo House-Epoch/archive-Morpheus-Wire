@@ -59,6 +59,35 @@ def _trunc(v: Any, n: int = 1400) -> str:
     return s if len(s) <= n else s[:n] + f"\n…<truncated {len(s)-n} chars>"
 
 
+_EMBED_CACHE_DIR: Path | None = None
+
+
+def _embed_source(path: Path, max_px: int = 1280) -> Path:
+    """Downsample to a JPEG for embedding — reportlab embeds the ORIGINAL file
+    bytes regardless of display size, so feeding it 4K PNGs balloons the PDF
+    by orders of magnitude. Cached per run; falls back to the original path."""
+    global _EMBED_CACHE_DIR
+    try:
+        with PILImage.open(path) as im:
+            w, h = im.size
+            if max(w, h) <= max_px and path.stat().st_size <= 300_000:
+                return path
+            if _EMBED_CACHE_DIR is None:
+                import tempfile
+
+                _EMBED_CACHE_DIR = Path(tempfile.mkdtemp(prefix="mw_pdf_embed_"))
+            out = _EMBED_CACHE_DIR / f"{abs(hash(str(path)))}_{path.stem[:40]}.jpg"
+            if not out.exists():
+                scale = min(max_px / max(w, h), 1.0)
+                resized = im.convert("RGB").resize(
+                    (max(1, int(w * scale)), max(1, int(h * scale))), PILImage.LANCZOS
+                )
+                resized.save(out, format="JPEG", quality=80, optimize=True)
+            return out
+    except Exception:  # noqa: BLE001 - embedding falls back to the original
+        return path
+
+
 def _img_flowable(path: Path, max_w: float = AVAIL_W, cap: str = "", ss=None):
     try:
         with PILImage.open(path) as im:
@@ -69,7 +98,7 @@ def _img_flowable(path: Path, max_w: float = AVAIL_W, cap: str = "", ss=None):
         if ih > 4.2 * inch:
             ih = 4.2 * inch
             iw = ih * (w / h)
-        flow = [Image(str(path), width=iw, height=ih)]
+        flow = [Image(str(_embed_source(path)), width=iw, height=ih)]
         if cap and ss:
             flow.append(Paragraph(cap, ss["cap"]))
         return flow
@@ -309,6 +338,212 @@ def _per_frame_attached_references(project_dir: Path, ss) -> list:
     return flow
 
 
+# ── ADDITIVE (2026-06-09): full asset inventory + directional builds ──────────
+# The showcase sections: EVERY image asset in the project (thumbnail grid with
+# path · size · sha prefix, grouped by category) and the per-(sub)location
+# directional BUILD state (floorplan → grid composite → 4 cardinal cells, with
+# the actual images). Mechanical and fail-safe like everything else here.
+
+_ASSET_CATEGORIES: tuple[tuple[str, str], ...] = (
+    ("Cast images", "cast"),
+    ("Prop images", "props"),
+    ("Location primaries / grids", "locations/primary"),
+    ("Cardinal location cells", "locations/variants"),
+    ("Location prompts media", "locations/states"),
+    ("Directional blocking renders", "frames/blocking"),
+    ("Reference packs (as-sent to the model)", "frames/ref_packs"),
+    ("Composed frames (generated output)", "frames/composed"),
+    ("Other generated frames media", "frames/generated"),
+    ("Misc assets", "assets"),
+    ("Creative output", "creative_output"),
+)
+_IMG_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+_THUMBS_PER_ROW = 3
+
+
+def _sha12(path: Path) -> str:
+    try:
+        import hashlib
+
+        h = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()[:12]
+    except Exception:  # noqa: BLE001
+        return "?"
+
+
+def _thumb_cell(path: Path, project_dir: Path, ss, max_w: float):
+    rel = str(path.relative_to(project_dir)).replace("\\", "/")
+    size_kb = path.stat().st_size / 1024 if path.exists() else 0
+    cap = f"{rel}<br/>{size_kb:,.0f} KB · sha {_sha12(path)}"
+    try:
+        with PILImage.open(path) as im:
+            w, h = im.size
+        scale = min(max_w / w, (1.45 * inch) / h, 1.0)
+        # Thumbnails only need ~360px — embed a downsampled JPEG, never the 4K original.
+        return [Image(str(_embed_source(path, max_px=360)), width=w * scale, height=h * scale),
+                Paragraph(cap, ss["cap"])]
+    except Exception as exc:  # noqa: BLE001
+        return [Paragraph(f"[unreadable: {rel} — {exc}]", ss["small"])]
+
+
+def _asset_inventory(project_dir: Path, ss) -> list:
+    """EVERY image asset in the project: thumbnail · path · size · sha prefix,
+    grouped by category, plus a table of non-image artifacts (video/audio)."""
+    project_dir = Path(project_dir)
+    flow = [Paragraph("Asset Inventory (all project images)", ss["h1b"])]
+    flow.append(Paragraph(
+        "Every image file under the project tree, grouped by category. Captions "
+        "carry path · size · sha256 prefix so any asset in any other section of "
+        "this report (or in a generation request) can be matched byte-for-byte.",
+        ss["cap"]))
+    cell_w = AVAIL_W / _THUMBS_PER_ROW - 6
+    total = 0
+    seen: set[Path] = set()
+    for title, sub in _ASSET_CATEGORIES:
+        root = project_dir / sub
+        if not root.exists():
+            continue
+        imgs = sorted(
+            p for p in root.rglob("*")
+            if p.is_file() and p.suffix.lower() in _IMG_EXTS
+        )
+        if not imgs:
+            continue
+        seen.update(imgs)
+        total += len(imgs)
+        flow.append(Paragraph(f"{title} — {len(imgs)} file(s) under {sub}/", ss["h2b"]))
+        for i in range(0, len(imgs), _THUMBS_PER_ROW):
+            row = imgs[i : i + _THUMBS_PER_ROW]
+            cells = [_thumb_cell(p, project_dir, ss, cell_w) for p in row]
+            while len(cells) < _THUMBS_PER_ROW:
+                cells.append("")
+            t = Table([cells], colWidths=[AVAIL_W / _THUMBS_PER_ROW] * _THUMBS_PER_ROW)
+            t.setStyle(TableStyle([
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 3),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+            ]))
+            flow.append(t)
+            flow.append(Spacer(1, 4))
+    # Images anywhere else in the tree the category globs missed.
+    strays = sorted(
+        p for p in project_dir.rglob("*")
+        if p.is_file() and p.suffix.lower() in _IMG_EXTS and p not in seen
+        and ".tmp" not in p.parts and "logs" not in p.parts
+    )
+    if strays:
+        total += len(strays)
+        flow.append(Paragraph(f"Uncategorized images — {len(strays)} file(s)", ss["h2b"]))
+        for i in range(0, len(strays), _THUMBS_PER_ROW):
+            row = strays[i : i + _THUMBS_PER_ROW]
+            cells = [_thumb_cell(p, project_dir, ss, cell_w) for p in row]
+            while len(cells) < _THUMBS_PER_ROW:
+                cells.append("")
+            t = Table([cells], colWidths=[AVAIL_W / _THUMBS_PER_ROW] * _THUMBS_PER_ROW)
+            t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
+            flow.append(t)
+            flow.append(Spacer(1, 4))
+    # Non-image artifacts (video/audio) — listed, not embedded.
+    media = sorted(
+        p for p in project_dir.rglob("*")
+        if p.is_file() and p.suffix.lower() in {".mp4", ".webm", ".mov", ".mp3", ".wav", ".flac"}
+    )
+    if media:
+        flow.append(Paragraph(f"Non-image artifacts — {len(media)} file(s)", ss["h2b"]))
+        data = [["path", "size (KB)", "sha256[:12]"]]
+        for p in media[:200]:
+            rel = str(p.relative_to(project_dir)).replace("\\", "/")
+            data.append([rel[-70:], f"{p.stat().st_size/1024:,.0f}", _sha12(p)])
+        t = Table(data, colWidths=[4.6 * inch, 0.9 * inch, 1.3 * inch])
+        t.setStyle(TableStyle([
+            ("FONTSIZE", (0, 0), (-1, -1), 7),
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1b2230")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#9fb4d8")),
+        ]))
+        flow.append(t)
+    flow.insert(2, Paragraph(f"<b>{total}</b> image file(s) inventoried.", ss["small"]))
+    return flow
+
+
+def _directional_builds(project_dir: Path, ss) -> list:
+    """Per-(sub)location directional BUILD state: floorplan → grid → 4 cells.
+
+    Loads the graph (fail-safe) for floorplan presence, then shows the grid
+    composite and each cardinal cell that exists on disk, flagging gaps — the
+    'builds' half of the directional ops story (the ops half is the ledger)."""
+    project_dir = Path(project_dir)
+    flow = [Paragraph("Directional Builds (floorplan → grid → cardinal cells)", ss["h1b"])]
+    geometry: dict[str, str] = {}
+    all_loc_ids: list[str] = []
+    try:
+        from pipeline.graph.store import GraphStore
+
+        graph = GraphStore(str(project_dir)).load()
+        locs = getattr(graph, "locations", {}) or {}
+        subs = getattr(graph, "sublocations", {}) or {}
+        all_loc_ids = list(locs.keys()) + list(subs.keys())
+        for lid, l in locs.items():
+            if getattr(l, "floorplan", None) is not None:
+                geometry[lid] = "root"
+        for sid, s in subs.items():
+            parent = locs.get(str(getattr(s, "parent_location_id", "") or ""))
+            if getattr(s, "floorplan", None) is not None or (
+                parent is not None and getattr(parent, "floorplan", None) is not None
+            ):
+                geometry[sid] = "sub"
+    except Exception as exc:  # noqa: BLE001 - disk-only fallback below
+        flow.append(Paragraph(f"[graph unavailable — disk-only view: {exc}]", ss["small"]))
+    if not all_loc_ids:
+        primary_dir = project_dir / "locations" / "primary"
+        all_loc_ids = sorted(p.stem for p in primary_dir.glob("*.png")) if primary_dir.exists() else []
+    flow.append(Paragraph(
+        f"{len(all_loc_ids)} (sub)location(s); {len(geometry)} geometry-bearing "
+        "(carry/inherit a floorplan, so the engine can solve them). A location "
+        "with NO floorplan row is the audit_30f failure shape — the engine never "
+        "engages and every frame degrades to the composite.", ss["cap"]))
+    for lid in sorted(all_loc_ids):
+        kind = geometry.get(lid, "—  (NO floorplan)")
+        grid = project_dir / "locations" / "primary" / f"{lid}.png"
+        cells = {
+            d: project_dir / "locations" / "variants" / f"{lid}_{d}.png"
+            for d in ("north", "east", "west", "south")
+        }
+        n_cells = sum(1 for p in cells.values() if p.exists())
+        status = "OK" if (grid.exists() and n_cells == 4) else (
+            f"INCOMPLETE — grid={'yes' if grid.exists() else 'NO'}, cells={n_cells}/4"
+        )
+        flow.append(Paragraph(f"{lid} · {kind} · {status}", ss["h2b"]))
+        if grid.exists():
+            flow.extend(_img_flowable(grid, max_w=AVAIL_W * 0.62, cap=f"{lid} · 2x2 grid composite (build source)", ss=ss))
+            flow.append(Spacer(1, 3))
+        cell_imgs = [(d, p) for d, p in cells.items() if p.exists()]
+        if cell_imgs:
+            w = AVAIL_W / 4 - 6
+            row = []
+            for d, p in cell_imgs:
+                try:
+                    with PILImage.open(p) as im:
+                        iw, ih = im.size
+                    scale = min(w / iw, (1.3 * inch) / ih, 1.0)
+                    row.append([Image(str(_embed_source(p, max_px=360)), width=iw * scale, height=ih * scale),
+                                Paragraph(f"{d} · {p.name}", ss["cap"])])
+                except Exception:  # noqa: BLE001
+                    row.append(Paragraph(f"[unreadable {p.name}]", ss["small"]))
+            while len(row) < 4:
+                row.append("")
+            t = Table([row], colWidths=[AVAIL_W / 4] * 4)
+            t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
+            flow.append(t)
+        flow.append(Spacer(1, 8))
+    if not all_loc_ids:
+        flow.append(Paragraph("No locations found in this project.", ss["small"]))
+    return flow
+
+
 def _contact_ledger(continuity_path: Path | None, ss) -> list:
     """The mechanical all-contact ledger: every continuity contact point + its source signal."""
     flow = [Paragraph("Contact-Point Ledger (engine | llm | fallback)", ss["h1b"])]
@@ -449,6 +684,13 @@ def build_report(out: Path, *, tests=None, trace: Path | None = None, continuity
         sections.append(_contact_ledger(continuity, ss))
     if include_formulas:
         sections.append(_direction_formulas(ss))
+    # ADDITIVE: the showcase sections — per-(sub)location directional BUILDS
+    # (floorplan → grid → cells, with images) and the FULL asset inventory
+    # (every image in the project, thumbnail + path + size + sha). Gated on
+    # project_dir so trace-only invocations are unchanged.
+    if project_dir is not None and Path(project_dir).exists():
+        sections.append(_directional_builds(Path(project_dir), ss))
+        sections.append(_asset_inventory(Path(project_dir), ss))
     # ADDITIVE: per-frame directional blocking renders, gated on at least one
     # existing PNG so a project without renders never emits an empty section.
     _block_list = [
