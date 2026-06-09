@@ -3118,6 +3118,13 @@ async def _run_claimed_job_body(
     env["MORPHEUSWIRE_CURRENT_PROJECT_ID"] = project_id
     env["MORPHEUSWIRE_CURRENT_RUN_ID"] = job_key
     env["MORPHEUSWIRE_CURRENT_PHASE"] = f"phase_{target_phase}"
+    if usage_handle is not None:
+        # Internal-API clients forward this to the sidecar as the
+        # X-MorpheusWire-Usage-Job-Id header so media cost rows carry
+        # usage_job_id and the admin-console per-job cost overlay can
+        # attach media spend to this pipeline_run. The id itself must
+        # travel: usage_jobs.run_id holds the job_key, not a join key.
+        env["MORPHEUSWIRE_CURRENT_USAGE_JOB_ID"] = usage_handle.id
     env["MORPHEUSWIRE_FULL_PIPELINE_OBSERVABILITY"] = "1" if full_observability_enabled else "0"
     if target_phase == 6 and (
         payload.get("forcePhase6Regeneration")

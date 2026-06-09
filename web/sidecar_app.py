@@ -692,6 +692,10 @@ ui_route_audit_middleware = create_ui_route_audit_middleware(
     _sidecar_audit_middleware_dependencies()
 )
 app.middleware("http")(ui_route_audit_middleware)
+# Pipeline-run cost rollup: bind the forwarded usage_job id (planted by the
+# worker, forwarded by orchestrator internal-API clients) so media cost rows
+# written during /internal/* generations carry usage_job_id.
+app.middleware("http")(_sidecar_internal_generation.usage_job_binding_middleware)
 
 
 # ---------------------------------------------------------------------------
