@@ -2729,7 +2729,13 @@ async def _run_spatial_distance_agent(
         + "\nAuthor on the GRID: +x=east, +z=north, (0,0)=center, all coords in -1..1. "
         "Record cast/object DISTANCES + relationships as spatial_sensitivities. "
         "Do NOT use screen-space terms (frame_left, background, over-the-shoulder); a "
-        "deterministic step derives those from the grid. Be sparse and motivated.\n"
+        "deterministic step derives those from the grid. Be sparse and motivated. "
+        "When two or more cast SHARE a surface or landmark in a beat (kneel/sit at the "
+        "same table, stand at the same counter), pin them ADJACENT to that surface on "
+        "OPPOSITE sides within a tight radius (about 0.2-0.35 from the surface center), "
+        "NOT in opposite room corners. Their x/z must straddle the surface center "
+        "(surface at (0,0) -> one at (-0.3,0), the other at (0.3,0)). Keep co-present "
+        "cast within ~0.6 of each other so a single shot frames both.\n"
     )
     async with sem:
         return await llm.generate_json(
@@ -2801,7 +2807,11 @@ async def _run_set_designer_agent(
         "coords in -1..1. Author all four cardinal walls. Enforce object/prop LOGIC: "
         "for every prop in prop_in_scene that needs a surface, seat, or fixture to be "
         "physically possible, add the supporting object. Give every object a NAME and a "
-        "rationale (why it exists). Do not invent cast.\n"
+        "rationale (why it exists). Do not invent cast. "
+        "When you add a seat/cushion/chair a specific cast uses at a surface (e.g. a "
+        "kneeling cushion at a table), author its x/z ADJACENT to that surface (within "
+        "~0.2-0.4 of the surface center), on the side that cast occupies — never in a "
+        "far room corner. The seat must be physically AT the surface it serves.\n"
     )
     # Distinct cache key per round so a caching LLM doesn't serve round-N-1's
     # answer back for round N. Round 0 of a single-pass run keeps the legacy key.

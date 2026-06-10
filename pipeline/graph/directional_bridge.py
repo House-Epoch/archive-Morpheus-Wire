@@ -440,7 +440,8 @@ def build_engine_inputs(
         camera = {"mode": "focus", "on": cam.on or "", "ots": cam.ots or "",
                   "facing": str(getattr(cam, "facing", "") or ""),
                   "angle": str(getattr(cam, "angle", "") or ""),
-                  "dist": float(getattr(cam, "dist", 0.0) or 0.0)}
+                  "dist": float(getattr(cam, "dist", 0.0) or 0.0),
+                  "also": list(getattr(cam, "also", []) or [])}
     else:
         camera = {"mode": "global",
                   "pos": {"x": _to_world(cam.x, half_w), "z": _to_world_z(cam.z, half_d)},

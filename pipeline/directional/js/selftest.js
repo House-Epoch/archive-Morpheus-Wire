@@ -66,5 +66,49 @@ check('has landmark', views.landmarks.length >= 1, true);
 console.log('northfacing:', JSON.stringify(views.northfacing));
 console.log('southfacing:', JSON.stringify(views.southfacing));
 
+// --- (B) two-shot focus: both principals framed on every cardinal angle. ---
+// A 6x6 room, principals flanked tight around the centre table; focus on Nova
+// with Kenji declared via `also` -> the engine aims at their centroid and widens
+// so BOTH stay on-screen, and the four angles read four distinct facing pairs.
+const smallEnv = {
+  id: 'teahouse_small', grid: { width: 6, depth: 6 },
+  walls: [
+    { side: 'north', desc: 'a shoji screen wall' },
+    { side: 'south', desc: 'a hanging scroll wall' },
+    { side: 'east', desc: 'an alcove' },
+    { side: 'west', desc: 'a sliding door' },
+  ],
+  structures: [{ id: 'obj_table', pos: { x: 0, z: 0 }, desc: 'a low table', landmark: true }],
+};
+const flank = [
+  { id: 'cast_nova', kind: 'cast', pos: { x: -0.6, z: 0 }, facing: 'cast_kenji', looking_at: 'cast_kenji' },
+  { id: 'cast_kenji', kind: 'cast', pos: { x: 0.6, z: 0 }, facing: 'cast_nova', looking_at: 'cast_nova' },
+];
+console.log('--- two-shot focus (on Nova, also Kenji), four cardinal angles ---');
+const pairSet = new Set();
+for (const angle of ['front', 'right', 'back', 'left']) {
+  const s = eng.solveFrame(smallEnv, flank, { mode: 'focus', on: 'cast_nova', also: ['cast_kenji'], angle, dist: 2.4 });
+  const nova = s.entities.find((e) => e.id === 'cast_nova');
+  const kenji = s.entities.find((e) => e.id === 'cast_kenji');
+  check(`kenji on-screen @${angle}`, kenji.off_screen, false);
+  check(`nova on-screen @${angle}`, nova.off_screen, false);
+  pairSet.add(`${nova.body_facing}|${kenji.body_facing}`);
+}
+check('4 distinct facing pairs across angles', pairSet.size, 4);
+
+// --- (C) angle de-degeneracy: a corner subject's back vs left must differ. ---
+// The old per-axis clamp collapsed back & left onto the SAME corner point (same
+// facing). The look-ray clamp preserves the look DIRECTION, so they differ.
+const corner = [
+  { id: 'cast_solo', kind: 'cast', pos: { x: -3, z: -3 }, facing: 'north' },
+];
+const backSolve = eng.solveFrame(smallEnv, corner, { mode: 'focus', on: 'cast_solo', angle: 'back', dist: 2.4 });
+const leftSolve = eng.solveFrame(smallEnv, corner, { mode: 'focus', on: 'cast_solo', angle: 'left', dist: 2.4 });
+const backFacing = backSolve.entities.find((e) => e.id === 'cast_solo').body_facing;
+const leftFacing = leftSolve.entities.find((e) => e.id === 'cast_solo').body_facing;
+console.log('--- corner-subject de-degeneracy (back vs left) ---');
+console.log('back facing:', backFacing, '| left facing:', leftFacing);
+check('corner back != left body_facing', backFacing !== leftFacing, true);
+
 console.log(`\n${failures === 0 ? 'ALL PASS' : failures + ' FAILURES'}`);
 process.exit(failures === 0 ? 0 : 1);

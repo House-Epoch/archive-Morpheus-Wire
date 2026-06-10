@@ -389,6 +389,11 @@ class CameraIntent(BaseModel):
     ots: str = ""                                        # over-the-shoulder subject (focus mode)
     angle: str = ""                                      # focus orbit fallback when no cardinal facing: front|back|left|right (world-absolute)
     dist: float = 0.0                                    # focus camera distance from subject (0 -> engine default)
+    # Other beat principals to KEEP IN FRAME alongside `on` (focus mode). The
+    # engine aims at the centroid of {on + present `also`} and widens dist so the
+    # lateral spread fits the FOV. Default-empty -> single-subject behavior, so
+    # already-persisted sidecars (no `also`) decode unchanged.
+    also: list[str] = Field(default_factory=list)
 
 
 class FrameSceneIntent(BaseModel):
