@@ -456,7 +456,7 @@ authoritative source.
 
 ## Graph-level
 
-- **NarrativeGraph.cast_to_cast_relations** — `dict[beat_id → list[str]]`. Carved by the context-pack assembler from each beat's broader `spatial_relations`: any prose relation that mentions ≥2 cast tags from CAST_PRESENT gets promoted into a beat-keyed list. Frame agents read this section as an advisory constraint on which cast appears together in a frame and how they face each other.
+- **NarrativeGraph.cast_to_cast_relations** — `dict[frame_id → list[str]]`. Carved by the context-pack assembler from each frame's broader `spatial_relations`: any prose relation that mentions ≥2 cast tags from CAST_PRESENT gets promoted into a frame-keyed list (beat-keyed entries are read only as a legacy-snapshot fallback). Frame agents read this section as an advisory constraint on which cast appears together in a frame and how they face each other.
 
 ## FrameCastVisible (per cast appearance, post-deprecation)
 

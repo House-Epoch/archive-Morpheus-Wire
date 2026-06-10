@@ -492,15 +492,18 @@ class FrameCastVisible(BaseModel):
       interaction_document, action, movement, acting_cue, posture,
       eye_direction, clothing_state, clothing_current, injury, hair_state,
       active_state_tag, props_held, props_interacted, prop_relations
+    PERSISTED PRESENCE/PERFORMANCE FIELDS (audit G1 — these used to be
+    ``exclude=True`` which erased them on every ``model_dump_json`` save, so a
+    reload turned every cast member into BACKGROUND and dropped all eyeline /
+    emotion state. They are now serialized; downstream validators and prompt
+    assembly branch on them):
+      frame_role, looking_at, emotion, emotion_intensity
     DEPRECATED (excluded from operational schema, kept aliased for back-compat
     via the validator below):
-      frame_role, voice_quality (→ tone_delivery on FrameNode),
+      voice_quality (→ tone_delivery on FrameNode),
       facing_direction (→ head_facing + body_facing),
-      spatial_position (→ depth + position),
-      screen_position (→ position),
-      looking_at (→ eye_direction),
-      emotion (→ frame-level emotion on FrameNode),
-      emotion_intensity (not tracked)
+      spatial_position (→ depth),
+      screen_position (→ position)
     """
 
     cast_id: str
@@ -513,8 +516,10 @@ class FrameCastVisible(BaseModel):
     interaction_document: str = ""
     media_path: Optional[str] = None
 
-    # DEPRECATED — frame_role no longer authored.
-    frame_role: CastFrameRole = Field(default=CastFrameRole.BACKGROUND, exclude=True)
+    # Presence contract — SUBJECT / BACKGROUND / PARTIAL / REFERENCED. Must be
+    # persisted (audit G1): REFERENCED cast are off-screen and must never be
+    # rendered or counted as visible subjects after a reload.
+    frame_role: CastFrameRole = CastFrameRole.BACKGROUND
     action: str = ""
     movement: str = ""
     acting_cue: str = ""
@@ -528,12 +533,13 @@ class FrameCastVisible(BaseModel):
     eye_direction: str = ""
     # DEPRECATED — covered by position.
     screen_position: str = Field(default="", exclude=True)
-    # DEPRECATED — covered by eye_direction.
-    looking_at: str = Field(default="", exclude=True)
-    # DEPRECATED — frame-level emotion lives on FrameNode.emotion.
-    emotion: str = Field(default="", exclude=True)
-    # DEPRECATED — not tracked.
-    emotion_intensity: Optional[float] = Field(default=None, exclude=True)
+    # Eyeline target token (cast_*/prop_*/camera/distance). Persisted (G1):
+    # eyeline continuity checks go vacuous without it after a reload.
+    looking_at: str = ""
+    # Per-cast emotion for this frame. Persisted (G1).
+    emotion: str = ""
+    # Per-cast emotion intensity scalar (0..1). Persisted (G1).
+    emotion_intensity: Optional[float] = None
     clothing_state: str = "base"
     clothing_current: list[str] = Field(default_factory=list)
     injury: str = ""
@@ -554,7 +560,7 @@ class FrameCastVisible(BaseModel):
     # the authoritative blocking fields above (position, depth, head_facing,
     # body_facing, posture) remain the source of truth. The context-pack
     # assembler scans these lines for ≥2 cast tags from CAST_PRESENT to
-    # carve `NarrativeGraph.cast_to_cast_relations` keyed per beat — see
+    # carve `NarrativeGraph.cast_to_cast_relations` keyed per frame — see
     # `pipeline.graph.context_packs.build_frame_context_pack`.
     relational_position: list[str] = Field(default_factory=list)
 
@@ -569,10 +575,14 @@ class FrameCastVisible(BaseModel):
         self.state = canonical_state
         if not self.screen_position:
             self.screen_position = self.position
+        # depth and spatial_position carry the depth vocabulary
+        # (foreground/midground/background). Never backfill either from the
+        # horizontal `position` field (audit G9): "depth: frame_left" is a
+        # contradictory spatial directive.
         if not self.spatial_position:
-            self.spatial_position = self.depth or self.position
+            self.spatial_position = self.depth
         if not self.position:
-            self.position = self.screen_position or self.spatial_position
+            self.position = self.screen_position
         if not self.depth:
             self.depth = self.spatial_position
         if not self.eye_direction:
