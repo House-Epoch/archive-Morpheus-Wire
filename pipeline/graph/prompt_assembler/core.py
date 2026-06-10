@@ -2219,6 +2219,31 @@ def _frame_order_neighbor(graph: NarrativeGraph, frame_id: str, offset: int) -> 
     return graph.frames.get(order[target])
 
 
+def _frame_referenced_cast_ids(frame: dict | FrameNode) -> set[str]:
+    """Cast ids whose frame_role marks them off-screen (REFERENCED).
+
+    Mentioned-but-absent cast (a voice on the phone, someone named in
+    dialogue) must never be listed as VISIBLE CAST or counted in
+    "Exactly N visible subject(s)" (audit G2/G11).
+    """
+    referenced: set[str] = set()
+    raw_visible = (
+        frame.get("cast_visible", []) if isinstance(frame, dict)
+        else getattr(frame, "cast_visible", [])
+    ) or []
+    for item in raw_visible:
+        if isinstance(item, dict):
+            cast_id = str(item.get("cast_id") or "")
+            role = item.get("frame_role")
+        else:
+            cast_id = str(getattr(item, "cast_id", "") or "")
+            role = getattr(item, "frame_role", None)
+        role_value = str(getattr(role, "value", role) or "").strip().lower()
+        if cast_id and role_value == "referenced":
+            referenced.add(cast_id)
+    return referenced
+
+
 def _frame_visible_cast_ids(
     graph: NarrativeGraph,
     frame: FrameNode,
@@ -2232,7 +2257,12 @@ def _frame_visible_cast_ids(
         str(getattr(item, "cast_id", "") or "")
         for item in getattr(frame, "cast_visible", []) or []
     )
-    return [cast_id for cast_id in _dedupe_prompt_paths(ids) if cast_id in graph.cast or cast_id]
+    referenced = _frame_referenced_cast_ids(frame)
+    return [
+        cast_id
+        for cast_id in _dedupe_prompt_paths(ids)
+        if cast_id in graph.cast and cast_id not in referenced
+    ]
 
 
 def _frame_visible_prop_ids(
@@ -2248,7 +2278,7 @@ def _frame_visible_prop_ids(
         str(getattr(item, "prop_id", "") or "")
         for item in getattr(frame, "prop_visible", []) or []
     )
-    return [prop_id for prop_id in _dedupe_prompt_paths(ids) if prop_id in graph.props or prop_id]
+    return [prop_id for prop_id in _dedupe_prompt_paths(ids) if prop_id in graph.props]
 
 
 def _frame_dialogue_turns(frame: FrameNode) -> list:
@@ -2280,6 +2310,37 @@ def _frame_dialogue_present(frame: FrameNode) -> bool:
 
 def _frame_dialogue_coordinates(frame: FrameNode) -> list[str]:
     return frame_dialogue_ids(frame)
+
+
+def _frame_dialogue_coverage_roles(
+    graph: NarrativeGraph,
+    frame_id: str,
+    dialogue_records: list[dict[str, Any]],
+) -> list[str]:
+    """Actual dialogue coverage roles for this frame (audit G4).
+
+    The RESTAGING_GUARD validator matches `dialogue_coverage_roles` against
+    role strings (speaker_sync / listener_reaction / bridge_coverage / ...),
+    so this key must carry roles — the dialogue text-coordinate ids live
+    under `dialogue_coverage_ids`. Both assemblers derive roles from the
+    same `_dialogue_records_for_prompt` source so the pair stays in parity.
+    """
+    roles: list[str] = []
+    for record in dialogue_records:
+        span_frames = _span_frame_ids(
+            graph,
+            str(record.get("start_frame") or record.get("frame_id") or ""),
+            str(
+                record.get("end_frame")
+                or record.get("start_frame")
+                or record.get("frame_id")
+                or ""
+            ),
+        ) or [frame_id]
+        role = _dialogue_role_for_frame(record, frame_id, span_frames)
+        if role and role not in roles:
+            roles.append(role)
+    return roles
 
 
 def _dialogue_record_text(record: dict[str, Any]) -> str:
@@ -2832,19 +2893,26 @@ def _assemble_image_prompt_from_frame_prompt_node(
         _compact_text(style_prefix),
     ]
     # Inter-cast relations carved by the context-pack assembler at FCP
-    # build time (`graph.cast_to_cast_relations[beat_id]`). When present
-    # the frame agent treats these as advisory constraints on which cast
-    # MUST appear in VISIBLE CAST and how they face each other — the
-    # authoritative per-cast blocking still comes from FrameCastVisible.
+    # build time (`graph.cast_to_cast_relations[frame_id]`, audit G7 —
+    # beat-keyed entries are read only as a legacy fallback for snapshots
+    # carved before the per-frame keying). When present the frame agent
+    # treats these as advisory constraints on which cast MUST appear in
+    # VISIBLE CAST and how they face each other — the authoritative
+    # per-cast blocking still comes from FrameCastVisible.
     beat_id_for_relations = _frame_beat_id(frame) or getattr(frame, "scene_id", "")
     cast_to_cast_lines: list[str] = []
     relations_map = getattr(graph, "cast_to_cast_relations", {}) or {}
-    if beat_id_for_relations and beat_id_for_relations in relations_map:
-        cast_to_cast_lines = [
-            str(rel).strip()
-            for rel in relations_map.get(beat_id_for_relations, [])
-            if str(rel or "").strip()
-        ]
+    if frame_id in relations_map:
+        relations_source = relations_map.get(frame_id, [])
+    elif beat_id_for_relations and beat_id_for_relations in relations_map:
+        relations_source = relations_map.get(beat_id_for_relations, [])
+    else:
+        relations_source = []
+    cast_to_cast_lines = [
+        str(rel).strip()
+        for rel in relations_source
+        if str(rel or "").strip()
+    ]
 
     # Reciprocal Keyframe Model: the image is the held anchor pose. Render the
     # frozen pose (frame_state), never the motion the video clip will carry.
@@ -2859,8 +2927,14 @@ def _assemble_image_prompt_from_frame_prompt_node(
         )
     # B4: dialogue delivery shapes the visible expression/staging (not the
     # spoken words — the still never renders text).
+    # Dialogue presence is computed from the SAME union the video assembler
+    # uses — frame-owned turns OR span/legacy-registry records (audit G5):
+    # a bridge frame inside a dialogue span needs staged dialogue, and the
+    # prompt-pair validator hard-errors on an image/video mismatch.
+    dialogue_records = _dialogue_records_for_prompt(graph, frame_id)
+    dialogue_present = _frame_dialogue_present(frame) or bool(dialogue_records)
     delivery_lines: list[str] = []
-    if _frame_dialogue_present(frame):
+    if dialogue_present:
         tone = str(getattr(frame, "tone_delivery", "") or "").strip()
         env = getattr(frame, "dialogue_environment", None)
         medium = str(getattr(env, "medium", "") or "").strip() if env is not None else ""
@@ -2880,6 +2954,10 @@ def _assemble_image_prompt_from_frame_prompt_node(
         _format_section("HELD POSE (still anchor)", held_pose_lines),
         _format_section("DIALOGUE DELIVERY (visible cue only)", delivery_lines),
         _format_section("CAMERA FACING + LOCATION VIEW (locked)", _frame_directional_view_lines(graph, frame)),
+        _format_section(
+            "ATMOSPHERE / HAPPENINGS OVERLAY (on top of the locked location; does not change geometry)",
+            [getattr(frame, "background_visual", "")],
+        ),
         _format_section("BLOCKING COLOR KEY", color_key_lines),
         _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
         _format_section("VISIBLE CAST", visible_cast_lines),
@@ -2913,8 +2991,9 @@ def _assemble_image_prompt_from_frame_prompt_node(
         "size": SIZE_PRESET_MAP.get(graph.project.aspect_ratio, "landscape_16_9"),
         "out_path": frame_image_path(frame_id),
         "style_prefix_used": style_prefix,
-        "dialogue_present": _frame_dialogue_present(frame),
-        "dialogue_coverage_roles": _frame_dialogue_coordinates(frame),
+        "dialogue_present": dialogue_present,
+        "dialogue_coverage_roles": _frame_dialogue_coverage_roles(graph, frame_id, dialogue_records),
+        "dialogue_coverage_ids": _frame_dialogue_coordinates(frame),
         "frame_state": str(getattr(frame, "frame_state", "") or ""),
         "anchor_role": str(getattr(frame, "anchor_role", "") or ""),
         "creative_freedom": normalize_creative_freedom_tier(
@@ -3129,6 +3208,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     lead_lines = ["Generate a cinematic motion clip with native audio."]
 
     dialogue_turn_lines: list[str] = []
+    dialogue_turn_payloads: list[dict[str, str]] = []
     dialogue_line_all: list[str] = []
     speaker_tags: list[str] = []
     tone_delivery_values: list[str] = []
@@ -3193,6 +3273,16 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
             if delivery:
                 detail += f" | delivery {delivery}"
             dialogue_turn_lines.append(detail)
+            # Per-turn payload for VideoPromptNode (audit G6): keeps speaker
+            # attribution per turn instead of collapsing a multi-speaker
+            # exchange into one merged "Sarah, Marshall: ..." line.
+            dialogue_turn_payloads.append({
+                "text": line_text,
+                "cast_id": cast_id,
+                "speaker_tag": speaker_name,
+                "tone_delivery": delivery,
+                "text_coordinate": str(dialogue_record.get("dialogue_id") or ""),
+            })
 
     dialogue_lines: list[str] = []
     if dialogue_present:
@@ -3304,6 +3394,9 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
                 frame_scalar("sfx_description"),
                 frame_scalar("atmospheric_sound_description"),
             ]),
+            _format_section("FRAME ATMOSPHERE (happenings overlay on the locked location)", [
+                frame_scalar("background_visual"),
+            ]),
         ]
         if section
     )
@@ -3371,10 +3464,12 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "input_image_path": (frame.get("composed_image_path") if isinstance(frame, dict) else getattr(frame, "composed_image_path", None)) or frame_image_path(frame_id),
         "dialogue": dialogue_text or None,
         "dialogue_line": dialogue_text or None,
+        "dialogue_turns": dialogue_turn_payloads,
         "speaker_tag": speaker_tag_text,
         "tone_delivery": tone_delivery_text,
         "sfx_description": frame_scalar("sfx_description"),
         "atmospheric_sound_description": frame_scalar("atmospheric_sound_description"),
+        "background_visual": frame_scalar("background_visual"),
         "shot_description": frame_scalar("shot_description"),
         "voice_delivery": dialogue_delivery,
         "dialogue_pacing": dialogue_pacing,
@@ -3401,7 +3496,8 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "shot_type": frame_scalar("shot_description"),
         "camera_motion": camera_movement,
         "dialogue_present": dialogue_present,
-        "dialogue_coverage_roles": _frame_dialogue_coordinates(frame),
+        "dialogue_coverage_roles": _frame_dialogue_coverage_roles(graph, frame_id, dialogue_records),
+        "dialogue_coverage_ids": _frame_dialogue_coordinates(frame),
         "creative_freedom": normalize_creative_freedom_tier(
             getattr(graph.project, "creative_freedom", "")
         ),

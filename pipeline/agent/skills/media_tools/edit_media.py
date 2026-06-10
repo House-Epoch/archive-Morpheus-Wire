@@ -20,6 +20,7 @@ from uuid import uuid4
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from core.usage_tracking import usage_job_forward_headers
 from pipeline.agent.skills.media_tools._schema import EditMediaResult, MediaRef
 from pipeline.agent.operations.media_tools.revisions import ensure_media_head_local
 
@@ -123,7 +124,7 @@ async def run_edit_media(
     own_client = http_client is None
     client = http_client or httpx.AsyncClient(timeout=DEFAULT_TIMEOUT_SECONDS)
     try:
-        response = await client.post(f"{sidecar_url}/internal/edit-image", json=body)
+        response = await client.post(f"{sidecar_url}/internal/edit-image", json=body, headers=usage_job_forward_headers())
         response.raise_for_status()
         result = response.json()
     finally:

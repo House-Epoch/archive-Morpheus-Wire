@@ -402,3 +402,70 @@ def test_persisted_sublocation_direction_variant_is_preferred(tmp_path: Path, mo
     assert cardinals
     assert cardinals[-1]["payload"].get("note") == "persisted direction_variant"
     assert cardinals[-1]["payload"]["location_id"] == sub_id
+
+
+# ── Strict mode: degrade paths raise instead of silently shipping a fallback ───
+
+
+def _build_degraded_graph() -> NarrativeGraph:
+    """No scene_intent, EMPTY camera_facing — the exact shape of the audit_30f
+    failure (every frame degraded to the grid composite)."""
+    graph = _build_graph("west")
+    graph.frames["f_001"].scene_intent = None
+    graph.frames["f_001"].camera_facing = ""
+    return graph
+
+
+def test_strict_mode_raises_on_grid_composite_fallback(tmp_path: Path, monkeypatch) -> None:
+    """STRICT: a frame about to ship the 4-panel grid composite fails loudly."""
+    from pipeline.graph.reference_collector import DirectionalDegradeError
+
+    monkeypatch.setenv("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", str(tmp_path / "continuity"))
+    monkeypatch.setenv("MORPHEUSWIRE_DIRECTIONAL_STRICT", "1")
+    project_dir = tmp_path / "proj"
+    # Grid composite exists; NO cardinal variants; no resolvable facing.
+    primary = project_dir / "locations" / "primary" / f"{_LOCATION_ID}.png"
+    primary.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (64, 64), (90, 90, 90)).save(primary)
+
+    collector = ReferenceImageCollector(_build_degraded_graph(), project_dir)
+    with pytest.raises(DirectionalDegradeError, match="grid composite"):
+        collector._resolve_location("f_001")
+
+
+def test_non_strict_grid_composite_fallback_still_returns(tmp_path: Path, monkeypatch) -> None:
+    """Default (production) behavior unchanged: the composite is returned fail-safe,
+    with the SRC_FALLBACK contact recorded."""
+    report_dir = tmp_path / "continuity"
+    monkeypatch.setenv("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", str(report_dir))
+    monkeypatch.delenv("MORPHEUSWIRE_DIRECTIONAL_STRICT", raising=False)
+    project_dir = tmp_path / "proj"
+    primary = project_dir / "locations" / "primary" / f"{_LOCATION_ID}.png"
+    primary.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (64, 64), (90, 90, 90)).save(primary)
+
+    collector = ReferenceImageCollector(_build_degraded_graph(), project_dir)
+    resolved = collector._resolve_location("f_001")
+
+    assert resolved == primary
+    from observability.continuity_report import SRC_FALLBACK
+
+    fallbacks = [
+        r for r in read_records(report_dir)
+        if r.get("contact_point") == CP_CARDINAL_LOCATION and r.get("source") == SRC_FALLBACK
+    ]
+    assert fallbacks, "expected the degrade to be recorded as SRC_FALLBACK"
+
+
+def test_strict_mode_raises_on_primary_failsafe(tmp_path: Path, monkeypatch) -> None:
+    """STRICT: no grid, no variants, no facing — the bare-primary fail-safe raises."""
+    from pipeline.graph.reference_collector import DirectionalDegradeError
+
+    monkeypatch.setenv("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", str(tmp_path / "continuity"))
+    monkeypatch.setenv("MORPHEUSWIRE_DIRECTIONAL_STRICT", "1")
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir(parents=True, exist_ok=True)  # nothing on disk at all
+
+    collector = ReferenceImageCollector(_build_degraded_graph(), project_dir)
+    with pytest.raises(DirectionalDegradeError, match="fail-safe"):
+        collector._resolve_location("f_001")

@@ -39,8 +39,8 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
         upscale="prunaai/p-image-upscale",
     ),
     "location_grid": ModelRoute(
-        primary="google/nano-banana-pro",
-        # No fallback — direct to Pro per spec
+        primary="openai/gpt-image-2",
+        # No fallback — direct to gpt-image-2 per spec
     ),
     "frame": ModelRoute(
         primary="google/nano-banana-2",
@@ -64,6 +64,7 @@ class ResolutionSpec(BaseModel):
     aspect_ratio: Optional[str] = None
     resolution: Optional[str] = None  # "1K", "2K", "4K", "720p"
     target_megapixels: Optional[float] = None
+    quality: Optional[str] = None  # gpt-image-2 tier: "low"/"medium"/"high"/"auto"
 
 
 # All nano-banana-pro and nano-banana-2 generations now run at 1K
@@ -84,7 +85,12 @@ class ResolutionSpec(BaseModel):
 # contact sheets instead of one isolated character.
 RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
     "cast_image": ResolutionSpec(aspect_ratio="9:16", target_megapixels=1.0),
-    "location_grid": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
+    # location_grid runs on openai/gpt-image-2, which has no 1K/2K resolution
+    # knob and can't do 16:9 — it takes a quality tier plus a 1:1/3:2/2:3 aspect.
+    # 3:2 is the closest landscape to the old 16:9; quality "high" stands in for
+    # the previous 1K. `resolution` is kept nominal so cost/output reporting that
+    # records the per-handler resolution string stays populated.
+    "location_grid": ResolutionSpec(aspect_ratio="3:2", resolution="1K", quality="high"),
     "frame": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
     "video_clip": ResolutionSpec(resolution="720p"),
     "xai_image": ResolutionSpec(aspect_ratio="16:9", resolution="1k"),
@@ -187,8 +193,8 @@ class LocationGridInput(HandlerInput):
     """
     Input for location reference image generation.
 
-    Model: google/nano-banana-pro (direct, NO fallback chain).
-    Aspect: 16:9 | Resolution: 2K (2048x1152 equivalent).
+    Model: openai/gpt-image-2 (direct, NO fallback chain).
+    Aspect: 3:2 | Quality: high.
     Grid: 2x2 directional views (NORTH, EAST, WEST, SOUTH).
     """
 

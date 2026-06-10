@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import textwrap
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -35,6 +36,23 @@ class PackedReferenceSet:
     prompt_text: str
     prompt_sheet_image: Path | None = None
     prompt_sheet_nodes_image: Path | None = None
+    # Mechanical provenance manifest, one entry per packed reference IN SEND
+    # ORDER: {packed, packed_sha256, packed_bytes, bucket, sources[],
+    # source_sha256[]}. Entries with packed="" record source refs that were
+    # DROPPED by single-slot buckets (location/directional keep only [0]) —
+    # the harness asserts against this instead of guessing what shipped.
+    provenance: list[dict] = field(default_factory=list)
+
+
+def _sha256(path: Path) -> str:
+    try:
+        h = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except Exception:  # noqa: BLE001 - provenance is observability, never fatal
+        return ""
 
 
 def _classify_ref(path: Path) -> str:
@@ -202,15 +220,50 @@ def build_reference_pack(
             )
 
     packed_refs: list[Path] = []
+    provenance: list[dict] = []
 
-    previous_refs = buckets["previous"][:4]
-    for idx, previous_ref in enumerate(previous_refs, start=1):
+    def _prov(packed: Path, bucket: str, sources: list[Path]) -> Path:
+        """Record what shipped: packed file + sha, and the exact source files."""
+        provenance.append(
+            {
+                "packed": packed.name,
+                "packed_sha256": _sha256(packed),
+                "packed_bytes": packed.stat().st_size if packed.exists() else 0,
+                "bucket": bucket,
+                "sources": [str(s) for s in sources],
+                "source_sha256": [_sha256(s) for s in sources],
+            }
+        )
+        return packed
+
+    def _prov_dropped(bucket: str, sources: list[Path]) -> None:
+        """Record source refs a single-slot bucket silently dropped."""
+        if sources:
+            provenance.append(
+                {
+                    "packed": "",
+                    "bucket": bucket,
+                    "dropped": True,
+                    "sources": [str(s) for s in sources],
+                }
+            )
+
+    # Send order: the directional blocking guide (camera view) ships FIRST so
+    # it owns framing and subject positioning; canonical identity/world refs
+    # follow; prompt sheets next; prior-frame continuity guides ship LAST so
+    # they anchor background/lighting/time-of-day WITHOUT locking blocking.
+    if buckets["directional"]:
+        _prov_dropped("directional", buckets["directional"][1:])
         packed_refs.append(
-            _resize_to_box(
-                previous_ref,
-                pack_dir / f"previous_{idx}.jpg",
-                PREVIOUS_MAX,
-                PREVIOUS_MAX,
+            _prov(
+                _resize_to_box(
+                    buckets["directional"][0],
+                    pack_dir / "directional.jpg",
+                    DIRECTIONAL_MAX,
+                    DIRECTIONAL_MAX,
+                ),
+                "directional",
+                [buckets["directional"][0]],
             )
         )
 
@@ -219,37 +272,40 @@ def build_reference_pack(
         cast_refs = buckets["cast"]
         if len(cast_refs) == 1:
             packed_cast_refs.append(
-                _resize_to_box(cast_refs[0], pack_dir / "cast.jpg", CAST_CELL, CAST_CELL)
+                _prov(
+                    _resize_to_box(cast_refs[0], pack_dir / "cast.jpg", CAST_CELL, CAST_CELL),
+                    "cast",
+                    [cast_refs[0]],
+                )
             )
         else:
             for idx, cast_ref in enumerate(cast_refs, start=1):
                 packed_cast_refs.append(
-                    _resize_to_box(
-                        cast_ref,
-                        pack_dir / f"cast_{idx:02d}.jpg",
-                        CAST_CELL,
-                        CAST_CELL,
+                    _prov(
+                        _resize_to_box(
+                            cast_ref,
+                            pack_dir / f"cast_{idx:02d}.jpg",
+                            CAST_CELL,
+                            CAST_CELL,
+                        ),
+                        "cast",
+                        [cast_ref],
                     )
                 )
         packed_refs.extend(packed_cast_refs)
 
     if buckets["location"]:
+        _prov_dropped("location", buckets["location"][1:])
         packed_refs.append(
-            _resize_to_box(
-                buckets["location"][0],
-                pack_dir / "location.jpg",
-                LOCATION_MAX,
-                LOCATION_MAX,
-            )
-        )
-
-    if buckets["directional"]:
-        packed_refs.append(
-            _resize_to_box(
-                buckets["directional"][0],
-                pack_dir / "directional.jpg",
-                DIRECTIONAL_MAX,
-                DIRECTIONAL_MAX,
+            _prov(
+                _resize_to_box(
+                    buckets["location"][0],
+                    pack_dir / "location.jpg",
+                    LOCATION_MAX,
+                    LOCATION_MAX,
+                ),
+                "location",
+                [buckets["location"][0]],
             )
         )
 
@@ -257,28 +313,56 @@ def build_reference_pack(
         prop_refs = buckets["prop"]
         if len(prop_refs) == 1:
             packed_refs.append(
-                _resize_to_box(prop_refs[0], pack_dir / "prop.jpg", PROP_CELL, PROP_CELL)
+                _prov(
+                    _resize_to_box(prop_refs[0], pack_dir / "prop.jpg", PROP_CELL, PROP_CELL),
+                    "prop",
+                    [prop_refs[0]],
+                )
             )
         else:
             packed_refs.append(
-                _sheet_image(
+                _prov(
+                    _sheet_image(
+                        prop_refs,
+                        pack_dir / "prop_sheet.jpg",
+                        cell=PROP_CELL,
+                        columns=min(3, len(prop_refs)),
+                    ),
+                    "prop",
                     prop_refs,
-                    pack_dir / "prop_sheet.jpg",
-                    cell=PROP_CELL,
-                    columns=min(3, len(prop_refs)),
                 )
             )
 
     for idx, path in enumerate(buckets["misc"], start=1):
         packed_refs.append(
-            _resize_to_box(path, pack_dir / f"misc_{idx}.jpg", MISC_MAX, MISC_MAX)
+            _prov(
+                _resize_to_box(path, pack_dir / f"misc_{idx}.jpg", MISC_MAX, MISC_MAX),
+                "misc",
+                [path],
+            )
         )
 
     if overflow_prompt:
         prompt_sheet_image = _prompt_sheet(overflow_prompt, pack_dir / "prompt_sheet.png")
-        packed_refs.append(prompt_sheet_image)
+        packed_refs.append(_prov(prompt_sheet_image, "prompt_sheet", []))
     if prompt_sheet_nodes_image:
-        packed_refs.append(prompt_sheet_nodes_image)
+        packed_refs.append(_prov(prompt_sheet_nodes_image, "prompt_sheet_nodes", []))
+
+    previous_refs = buckets["previous"][:4]
+    _prov_dropped("previous", buckets["previous"][4:])
+    for idx, previous_ref in enumerate(previous_refs, start=1):
+        packed_refs.append(
+            _prov(
+                _resize_to_box(
+                    previous_ref,
+                    pack_dir / f"previous_{idx}.jpg",
+                    PREVIOUS_MAX,
+                    PREVIOUS_MAX,
+                ),
+                "previous",
+                [previous_ref],
+            )
+        )
 
     # Reference-protocol preamble (operator A/B). Nano-banana flattens
     # every `image_input` entry into one bag, so the model can't infer
@@ -286,8 +370,8 @@ def build_reference_pack(
     # sheet. We don't have ip-adapter slots on this model — the
     # next-best lever is a short prompt-text preamble that names the
     # role of each image in the order they're passed. The order matches
-    # packed_refs construction above: previous frame → cast states →
-    # location → prop → misc → prompt sheets.
+    # packed_refs construction above: directional (camera view) → cast
+    # states → location → prop → misc → prompt sheets → previous frames.
     #
     # Operators can disable the preamble by setting
     # MORPHEUSWIRE_FRAME_REF_PROTOCOL_PREAMBLE=0 to compare quality.
@@ -297,9 +381,12 @@ def build_reference_pack(
     if preamble_enabled and packed_refs:
         protocol_lines: list[str] = ["Reference protocol (in order):"]
         idx = 1
-        for previous_idx, _previous_ref in enumerate(previous_refs, start=1):
-            suffix = "most recent" if previous_idx == 1 else f"{previous_idx} back"
-            protocol_lines.append(f"  {idx}. previous-frame continuity guide ({suffix})")
+        if buckets["directional"]:
+            protocol_lines.append(
+                f"  {idx}. directional blocking guide (camera-POV layout — match the camera "
+                "framing, subject screen positions, and facing; it defines spatial blocking, "
+                "NOT the final art style or rendering)"
+            )
             idx += 1
         for cast_ref_index, _cast_ref in enumerate(packed_cast_refs, start=1):
             protocol_lines.append(
@@ -309,18 +396,27 @@ def build_reference_pack(
         if buckets["location"]:
             protocol_lines.append(f"  {idx}. location reference (architecture, materials, lighting)")
             idx += 1
-        if buckets["directional"]:
-            protocol_lines.append(
-                f"  {idx}. directional blocking guide (camera-POV layout — match the camera "
-                "framing, subject screen positions, and facing; it defines spatial blocking, "
-                "NOT the final art style or rendering)"
-            )
-            idx += 1
         if buckets["prop"]:
             protocol_lines.append(f"  {idx}. prop reference (object identity, condition)")
             idx += 1
         if buckets["misc"]:
             protocol_lines.append(f"  {idx}. additional context references")
+            idx += len(buckets["misc"])
+        if prompt_sheet_image is not None:
+            protocol_lines.append(f"  {idx}. prompt overflow sheet (rendered prompt text, not scene imagery)")
+            idx += 1
+        if prompt_sheet_nodes_image is not None:
+            protocol_lines.append(f"  {idx}. frame packet sheet (rendered frame instructions, not scene imagery)")
+            idx += 1
+        for previous_idx, _previous_ref in enumerate(previous_refs, start=1):
+            suffix = "most recent" if previous_idx == 1 else f"{previous_idx} back"
+            protocol_lines.append(
+                f"  {idx}. previous-frame continuity guide ({suffix}) — match its background "
+                "architecture, lighting, time of day, and window/exterior views; do NOT copy "
+                "its camera framing or subject positions (the directional blocking guide and "
+                "the frame packet own positioning)"
+            )
+            idx += 1
         truncated_prompt = "\n".join(protocol_lines) + "\n\n" + truncated_prompt
 
     return PackedReferenceSet(
@@ -328,6 +424,7 @@ def build_reference_pack(
         prompt_text=truncated_prompt,
         prompt_sheet_image=prompt_sheet_image,
         prompt_sheet_nodes_image=prompt_sheet_nodes_image,
+        provenance=provenance,
     )
 
 

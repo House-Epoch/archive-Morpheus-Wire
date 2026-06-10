@@ -100,7 +100,10 @@ def test_track_replicate_cost_records_video_generation_metadata(monkeypatch) -> 
     assert metadata["output_asset_path"] == "video/clips/f_001.mp4"
 
 
-def test_model_chain_retries_safety_flagged_prediction_before_returning_success() -> None:
+def test_model_chain_does_not_repost_safety_flagged_payload_to_same_model() -> None:
+    """W8: a safety flag is deterministic for an unchanged (model, input)
+    pair — the chain must move to the NEXT model instead of re-POSTing the
+    identical payload to the model that just flagged it."""
     calls: list[str] = []
 
     async def run() -> tuple[dict[str, Any], str]:
@@ -108,7 +111,7 @@ def test_model_chain_retries_safety_flagged_prediction_before_returning_success(
 
         async def predict(model: str, _pred_input: dict[str, Any], *, extra_headers: dict | None = None) -> dict[str, Any]:
             calls.append(model)
-            if len(calls) < 3:
+            if model == "google/nano-banana-2":
                 return {
                     "id": f"pred-{len(calls)}",
                     "status": "succeeded",
@@ -116,7 +119,7 @@ def test_model_chain_retries_safety_flagged_prediction_before_returning_success(
                     "nsfw_content_detected": True,
                 }
             return {
-                "id": "pred-3",
+                "id": "pred-pro",
                 "status": "succeeded",
                 "output": ["https://example.test/out.png"],
             }
@@ -131,9 +134,9 @@ def test_model_chain_retries_safety_flagged_prediction_before_returning_success(
 
     prediction, model = asyncio.run(run())
 
-    assert model == "google/nano-banana-2"
-    assert prediction["id"] == "pred-3"
-    assert calls == ["google/nano-banana-2", "google/nano-banana-2", "google/nano-banana-2"]
+    assert model == "google/nano-banana-pro"
+    assert prediction["id"] == "pred-pro"
+    assert calls == ["google/nano-banana-2", "google/nano-banana-pro"]
 
 
 def test_cast_image_chain_falls_back_after_safety_filter() -> None:
@@ -168,9 +171,9 @@ def test_cast_image_chain_falls_back_after_safety_filter() -> None:
 
     assert model == "google/nano-banana-2"
     assert prediction["id"] == "cast-rescue"
+    # W8: exactly one attempt on the flagging model before falling back —
+    # identical re-POSTs were deterministic re-flags (3x billing).
     assert calls == [
-        "prunaai/p-image",
-        "prunaai/p-image",
         "prunaai/p-image",
         "google/nano-banana-2",
     ]

@@ -208,7 +208,8 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
     assert "dlg_direct_001" not in prompt_data["prompt"]
     assert "soft relay hum" not in prompt_data["prompt"]
     assert "quiet room tone" not in prompt_data["prompt"]
-    assert prompt_data["dialogue_coverage_roles"] == ["dlg_direct_001"]
+    assert prompt_data["dialogue_coverage_ids"] == ["dlg_direct_001"]
+    assert prompt_data["dialogue_coverage_roles"] == ["speaker_sync"]
 
 
 def test_image_and_video_prompts_resolve_dialogue_from_frame_coordinates(tmp_path: Path) -> None:
@@ -234,10 +235,13 @@ def test_image_and_video_prompts_resolve_dialogue_from_frame_coordinates(tmp_pat
     video_prompt = assemble_video_prompt(graph, "f_001", project_dir=tmp_path)
 
     assert image_prompt["dialogue_present"] is True
-    assert image_prompt["dialogue_coverage_roles"] == ["dlg_legacy_001"]
+    assert image_prompt["dialogue_coverage_ids"] == ["dlg_legacy_001"]
+    assert image_prompt["dialogue_coverage_roles"] == ["speaker_sync"]
     assert "Coordinate-backed dialogue lands here" not in image_prompt["prompt"]
     assert video_prompt["dialogue_present"] is True
-    assert video_prompt["dialogue_coverage_roles"] == ["dlg_legacy_001"]
+    assert video_prompt["dialogue_coverage_ids"] == ["dlg_legacy_001"]
+    assert video_prompt["dialogue_coverage_roles"] == ["speaker_sync"]
+    assert video_prompt["dialogue_coverage_roles"] == image_prompt["dialogue_coverage_roles"]
     assert video_prompt["dialogue_line"] == "Coordinate-backed dialogue lands here."
     assert 'Nova: "Coordinate-backed dialogue lands here."' in video_prompt["prompt"]
 
@@ -462,7 +466,8 @@ def test_video_prompt_reads_frame_owned_dialogue_and_audio(tmp_path: Path) -> No
     assert video_prompt["dialogue_line"] == "They're early."
     assert video_prompt["sfx_description"] == "relay hum"
     assert video_prompt["atmospheric_sound_description"] == "wind in the antenna mast"
-    assert video_prompt["dialogue_coverage_roles"] == ["dlg_audio_001"]
+    assert video_prompt["dialogue_coverage_ids"] == ["dlg_audio_001"]
+    assert video_prompt["dialogue_coverage_roles"] == ["speaker_sync"]
 
 
 def test_video_prompt_uses_suggested_duration_as_direct_video_duration(tmp_path: Path) -> None:

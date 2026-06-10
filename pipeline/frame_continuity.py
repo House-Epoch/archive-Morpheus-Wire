@@ -154,14 +154,29 @@ def apply_frame_continuity_ladder(
     ]
     frame_list = ", ".join(previous_frame_id for previous_frame_id, _rel in prior)
     slot = "last" if append else "first"
-    ladder_lines = [
-        "",
-        "CONTINUITY LADDER:",
-        f"Use the {slot} image input(s) from prior frame(s) {frame_list} as temporal continuity locks, ordered most recent to older.",
-        "Preserve established architecture, lighting direction, background geography, time of day, window/exterior views, character identities, wardrobe continuity, positions, scale, and relative blocking unless this current frame explicitly changes them.",
-        "The current frame's cast_visible state, active state ids, location/sub-location, prop state ids, shot description, and state-level reference images remain authoritative.",
-        "Change only the action, expression, camera move, or framing required by the current frame packet.",
-    ]
+    if append:
+        # Appended anchor: the prior frame holds world/lighting continuity
+        # only. Positioning is owned by the directional blocking guide and
+        # the frame packet — telling the model to preserve positions from
+        # the prior frame is what locked blocking shot-to-shot.
+        ladder_lines = [
+            "",
+            "CONTINUITY LADDER:",
+            f"Use the {slot} image input(s) from prior frame(s) {frame_list} as temporal continuity locks, ordered most recent to older.",
+            "Preserve established architecture, lighting direction, background geography, time of day, window/exterior views, character identities, and wardrobe continuity unless this current frame explicitly changes them.",
+            "Do NOT copy camera framing, subject screen positions, or blocking from the prior frame(s); the directional blocking guide and the current frame packet are authoritative for positioning.",
+            "The current frame's cast_visible state, active state ids, location/sub-location, prop state ids, shot description, and state-level reference images remain authoritative.",
+            "Change only the action, expression, camera move, or framing required by the current frame packet.",
+        ]
+    else:
+        ladder_lines = [
+            "",
+            "CONTINUITY LADDER:",
+            f"Use the {slot} image input(s) from prior frame(s) {frame_list} as temporal continuity locks, ordered most recent to older.",
+            "Preserve established architecture, lighting direction, background geography, time of day, window/exterior views, character identities, wardrobe continuity, positions, scale, and relative blocking unless this current frame explicitly changes them.",
+            "The current frame's cast_visible state, active state ids, location/sub-location, prop state ids, shot description, and state-level reference images remain authoritative.",
+            "Change only the action, expression, camera move, or framing required by the current frame packet.",
+        ]
     updated["prompt"] = str(updated.get("prompt") or "").rstrip() + "\n".join(ladder_lines)
     return updated
 

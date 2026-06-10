@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from pipeline import phase6_video_media
+
 
 TRANSITION_MODEL = "bytedance/seedance-2.0-fast"
 TRANSITION_DURATION = -1
@@ -49,6 +51,14 @@ class Phase6TransitionContext:
     log_warn: Callable[[str], None]
     log_err: Callable[[str], None]
     live_log: Callable[..., None]
+    # Checkpoint-validity probe for existing transition outputs (W6).
+    # Defaults to the ffprobe-backed validator; injectable for tests.
+    video_file_is_valid: Callable[[Path], bool] | None = None
+
+
+def _transition_output_valid(context: Phase6TransitionContext, path: Path) -> bool:
+    validator = context.video_file_is_valid or phase6_video_media.video_file_is_valid
+    return bool(validator(path))
 
 
 def transition_manifest_path(project_dir: Path) -> Path:
@@ -296,13 +306,41 @@ def run_phase6_clip_transitions(
         return {"complete": 0, "skipped_failed": 0, "skipped_cache": 0, "skipped_missing_source": 0}
 
     existing_records = transition_record_by_pair(context.project_dir)
-    records_by_pair: dict[str, dict[str, Any]] = {}
+    # Seed from the existing manifest (O10): an interrupt mid-run must not
+    # lose prior complete records for pairs that have not been re-processed
+    # yet -- every incremental manifest write below includes these seeds.
+    # Only pairs in the current timeline are kept so removed frames do not
+    # leave stale records behind.
+    current_pair_ids = {pair.pair_id for pair in pairs}
+    records_by_pair: dict[str, dict[str, Any]] = {
+        pair_id: record
+        for pair_id, record in existing_records.items()
+        if pair_id in current_pair_ids
+    }
     stats = {"complete": 0, "skipped_failed": 0, "skipped_cache": 0, "skipped_missing_source": 0}
     started_at = datetime.now(timezone.utc).timestamp()
 
     context.log(f"Rendering {len(pairs)} clip transition(s) from adjacent timeline pairs")
     for index, pair in enumerate(pairs, 1):
+        cached_record = existing_records.get(pair.pair_id)
         if pair.previous_clip_path is None or pair.next_clip_path is None:
+            if (
+                not force_regenerate
+                and transition_record_is_exportable(cached_record)
+                and _transition_output_valid(context, pair.output_path)
+            ):
+                # O10: the source clip vanished, but this pair was already
+                # completed and its output mp4 is intact -- keep the complete
+                # record instead of demoting it to skipped_missing_source.
+                records_by_pair[pair.pair_id] = cached_record
+                stats["skipped_cache"] += 1
+                _write_transition_manifest(context.project_dir, list(records_by_pair.values()))
+                context.live_log(
+                    f"  [Transition {index}/{len(pairs)}] {pair.pair_id} source clip missing - "
+                    "keeping previously completed transition",
+                    color="yellow",
+                )
+                continue
             record = _record_for_pair(
                 context.project_dir,
                 pair,
@@ -316,12 +354,10 @@ def run_phase6_clip_transitions(
             context.log_warn(f"  [{index}/{len(pairs)}] {pair.pair_id}: missing source clip - transition skipped")
             continue
 
-        cached_record = existing_records.get(pair.pair_id)
         if (
             not force_regenerate
-            and pair.output_path.exists()
-            and pair.output_path.stat().st_size > 5000
             and transition_record_is_exportable(cached_record)
+            and _transition_output_valid(context, pair.output_path)
         ):
             record = _record_for_pair(
                 context.project_dir,

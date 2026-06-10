@@ -130,6 +130,12 @@ function buildAnchorRegistry(env, entities) {
     const pos = s.pos || { x: 0, z: 0 };
     reg.set(s.id, { x: Number(pos.x) || 0, z: Number(pos.z) || 0 });
   }
+  // Marks (Phase B stable layer) — named points usable as anchor bases, exactly
+  // like structures, so a claimed prop's `home` mark resolves to a fixed (x,z).
+  for (const m of (env.marks || [])) {
+    if (!m || !m.id || !m.pos) continue;
+    reg.set(m.id, { x: Number(m.pos.x) || 0, z: Number(m.pos.z) || 0 });
+  }
   // Wall openings.
   for (const op of wallOpenings(env)) {
     reg.set(op.id, op.pos);
@@ -178,6 +184,7 @@ function resolveCamera(camera, registry, entityPos) {
 
   if (cam.mode === 'focus' && cam.on) {
     const target = entityPos.get(cam.on) || { x: 0, z: 0 };
+    const facing = String(cam.facing || '').toLowerCase();
     let pos;
     if (cam.ots && entityPos.get(cam.ots)) {
       // Over-the-shoulder: the camera sits BEHIND the shoulder subject (on the
@@ -188,13 +195,23 @@ function resolveCamera(camera, registry, entityPos) {
       const gap = Number(cam.dist) || 1.2;
       pos = add(shoulder, scale(behind, gap));
     } else {
-      const angle = String(cam.angle || 'front').toLowerCase();
-      // Camera sits on the opposite side of the subject from the named view and
-      // looks back at it (front => south of subject => faces north, etc.).
-      // Intercardinals place the camera on a 45° diagonal; `forward` (and thus
-      // facingCardinal via nearestCardinal) then snaps to the nearest WORLD
-      // cardinal for the location-view lookup, so 8 camera angles reuse the 4
-      // cardinal location views without rotating the world cardinals.
+      // Orbit direction `v` (unit vector from the AIM POINT toward the camera):
+      //
+      // 1. Authored BACKGROUND contract: a cardinal `facing` on a focus camera
+      //    means "the camera looks toward this wall" — exactly as in global
+      //    mode — so the orbit position is derived FROM it: the camera sits on
+      //    the opposite side of the subject and the `facing` wall reads as the
+      //    background behind them. This is what keys the per-frame cardinal
+      //    location cell, so varied authored facings yield varied backgrounds.
+      //    Takes precedence over `angle` (agents fill angle with a boilerplate
+      //    "front" while deliberately varying `facing`).
+      // 2. Legacy `angle` orbit otherwise: the camera sits on the opposite side
+      //    of the subject from the named view and looks back at it (front =>
+      //    south of subject => faces north, etc.). Intercardinals place the
+      //    camera on a 45° diagonal; `forward` (and thus facingCardinal via
+      //    nearestCardinal) then snaps to the nearest WORLD cardinal for the
+      //    location-view lookup, so 8 camera angles reuse the 4 cardinal
+      //    location views without rotating the world cardinals.
       const k = 0.70710678; // 1/sqrt(2)
       const ANGLE_VEC = {
         front: { x: 0, z: 1 }, back: { x: 0, z: -1 },
@@ -202,14 +219,42 @@ function resolveCamera(camera, registry, entityPos) {
         'front-right': { x: k, z: k }, 'front-left': { x: -k, z: k },
         'back-right': { x: k, z: -k }, 'back-left': { x: -k, z: -k },
       };
-      const v = ANGLE_VEC[angle] || ANGLE_VEC.front;
-      const dist = Number(cam.dist) || 3;
-      pos = add(target, scale(v, dist));
+      const v = CARDINAL_VEC[facing]
+        ? scale(CARDINAL_VEC[facing], -1)
+        : (ANGLE_VEC[String(cam.angle || 'front').toLowerCase()] || ANGLE_VEC.front);
+      let dist = Number(cam.dist) || 3;
+      // Two-shot: aim at the centroid of {focal + present co-principals} and
+      // widen dist so the lateral spread fits the FOV. Identical to the
+      // single-subject path when `also` is absent/empty. Fixed 3-iter solve
+      // (forward depends on pos depends on dist) — pure, deterministic.
+      const also = Array.isArray(cam.also)
+        ? cam.also.map((id) => entityPos.get(id)).filter(Boolean) : [];
+      let look = target;
+      if (also.length) {
+        const pts = [target, ...also];
+        look = scale(pts.reduce((acc, p) => add(acc, p), { x: 0, z: 0 }), 1 / pts.length);
+        for (let it = 0; it < 3; it++) {
+          pos = add(look, scale(v, dist));
+          const fwd = norm(sub(look, pos));
+          const rt = rightOf(fwd);
+          let maxLat = 0;
+          for (const p of pts) maxLat = Math.max(maxLat, Math.abs(dot(sub(p, look), rt)));
+          const needDist = (maxLat / TAN_HALF_FOV);
+          dist = Math.max(Number(cam.dist) || 3, needDist * 1.15);
+        }
+      }
+      pos = add(look, scale(v, dist));
+      cam.aimAt = look;  // remembered for the clamp re-aim (B5/C1)
     }
-    const forward = norm(sub(target, pos));
+    const aimAt = cam.aimAt || target;
+    const forward = norm(sub(aimAt, pos));
     return {
       pos, forward, right: rightOf(forward),
       facingCardinal: nearestCardinal(forward), vertical,
+      // Aim point (centroid for a two-shot, else the focal target). The in-room
+      // clamp (C1) slides the camera back along the LOOK ray toward THIS point so
+      // distinct angles stay distinct instead of collapsing into a corner.
+      aimAt,
     };
   }
 
@@ -342,6 +387,20 @@ function solveEntity(entity, cam, sceneScale, registry, env) {
   } else if (entity.facingVec) {
     facingVec = norm(entity.facingVec);
   }
+  // Screen-space facing tokens from the authoring agents ('forward',
+  // 'profile_left', ...) carry no world direction — but `looking_at` does.
+  // Deterministic fallback: you FACE what you LOOK AT; 'forward' means
+  // toward the camera. Without this every authored frame solved facingVec
+  // null and the renders carried zero cast-orientation information.
+  if (!facingVec || len(facingVec) <= 1e-6) {
+    const look = entity.looking_at;
+    const fl = String(f || '').toLowerCase();
+    if (look === 'camera' || fl === 'forward' || fl === 'at_camera') {
+      facingVec = norm(sub(cam.pos, pos));
+    } else if (look && registry.reg.has(String(look))) {
+      facingVec = norm(sub(registry.reg.get(String(look)), pos));
+    }
+  }
 
   let head_facing = 'forward';
   let body_facing = 'forward';
@@ -386,6 +445,13 @@ function solveEntity(entity, cam, sceneScale, registry, env) {
     screen_x_norm: round(xNorm),
     forward_distance: round(fwdDist),
   };
+  // World-space facing vector for the RENDERER: head_facing/body_facing are
+  // camera-relative buckets, useless for drawing which way the figure points
+  // in the room. Without this the 3D capture's cast capsules are rotationally
+  // symmetric — zero facing information reaches the image model. Additive.
+  if (facingVec && len(facingVec) > 1e-6) {
+    solved.world_facing = { x: round(facingVec.x), z: round(facingVec.z) };
+  }
   // Pass-through identity stamps (registry color hex + display name) so the
   // renderer can color/label each shape by the named subject it represents.
   // Additive + backward-compatible: absent when the caller did not stamp them.
@@ -439,16 +505,29 @@ function solveFrame(env, entities, camera) {
     const _ext = gridExtent(env);
     const _mx = Math.max(0.1, _ext.halfW - 0.3);
     const _mz = Math.max(0.1, _ext.halfD - 0.3);
-    const _cx = Math.max(-_mx, Math.min(_mx, cam.pos.x));
-    const _cz = Math.max(-_mz, Math.min(_mz, cam.pos.z));
-    if (_cx !== cam.pos.x || _cz !== cam.pos.z) {
-      cam.pos = { x: _cx, z: _cz };
-      const _t = (camera && camera.mode === 'focus' && camera.on) ? entityPos.get(camera.on) : null;
-      if (_t) {
-        cam.forward = norm(sub(_t, cam.pos));
-        cam.right = rightOf(cam.forward);
-        cam.facingCardinal = nearestCardinal(cam.forward);
-      }
+    const _t = (camera && camera.mode === 'focus' && camera.on)
+      ? (cam.aimAt || entityPos.get(camera.on)) : null;
+    const _inBox = (p) => p.x >= -_mx && p.x <= _mx && p.z >= -_mz && p.z <= _mz;
+    if (_t && !_inBox(cam.pos)) {
+      // Slide the camera along its LOOK ray toward the aim point until it
+      // re-enters the box — instead of axis-clamping into a corner, which maps
+      // distinct angles to the SAME point and collapses the cast solve. The look
+      // DIRECTION is preserved, so each focus angle stays distinct.
+      const dir = norm(sub(cam.pos, _t)); // unit: aim -> camera (look-from)
+      let tmax = len(sub(cam.pos, _t));
+      if (dir.x > 1e-9) tmax = Math.min(tmax, (_mx - _t.x) / dir.x);
+      else if (dir.x < -1e-9) tmax = Math.min(tmax, (-_mx - _t.x) / dir.x);
+      if (dir.z > 1e-9) tmax = Math.min(tmax, (_mz - _t.z) / dir.z);
+      else if (dir.z < -1e-9) tmax = Math.min(tmax, (-_mz - _t.z) / dir.z);
+      tmax = Math.max(0.05, tmax);
+      cam.pos = add(_t, scale(dir, tmax));
+      cam.forward = norm(sub(_t, cam.pos));
+      cam.right = rightOf(cam.forward);
+      cam.facingCardinal = nearestCardinal(cam.forward);
+    } else if (!_t) {
+      const _cx = Math.max(-_mx, Math.min(_mx, cam.pos.x));
+      const _cz = Math.max(-_mz, Math.min(_mz, cam.pos.z));
+      if (_cx !== cam.pos.x || _cz !== cam.pos.z) cam.pos = { x: _cx, z: _cz };
     }
   }
   const { width, depth } = gridExtent(env);

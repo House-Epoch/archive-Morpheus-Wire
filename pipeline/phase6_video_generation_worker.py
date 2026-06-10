@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from pipeline import phase6_video_extension
 from pipeline import whisper_check
 from pipeline.phase6_video_refine import GenerationQueueItem
 from pipeline.video_api_audit import file_metadata, write_video_generation_step_audit
@@ -185,11 +186,14 @@ def _dialogue_family_plans(
     )
     if total_chunk_count <= 0:
         return [dict(plan)]
-    extension_cap = whisper_check.dialogue_single_turn_extension_segment_cap(
+    # Shared with the worklist's expected-filename prediction (O18): both
+    # sides must agree on capacity or predicted final filenames desync from
+    # actual outputs.
+    family_chunk_capacity = phase6_video_extension.dialogue_family_chunk_capacity(
         primary_clip_seconds=primary_clip_seconds,
         segment_seconds=segment_seconds,
+        max_total_seconds=plan.get("single_turn_max_duration_sec"),
     )
-    family_chunk_capacity = max(1, extension_cap + 1)
     family_plans: list[dict[str, Any]] = []
     for family_index, start_chunk in enumerate(range(0, total_chunk_count, family_chunk_capacity)):
         family_chunk_count = min(family_chunk_capacity, total_chunk_count - start_chunk)
@@ -398,6 +402,7 @@ def process_generation_item(
     )
     final_video_path = out_path
     extension_failed = False
+    extension_failure_stage = ""
     stats_delta = {"generated": 0, "gen_skipped": 0, "gen_failed": 0, "extended": 0, "extension_failed": 0}
     video_updates: dict[str, str] = {}
     if (
@@ -452,6 +457,7 @@ def process_generation_item(
                 stats_delta["extended"] += 1
         else:
             extension_failed = True
+            extension_failure_stage = "primary dialogue extension"
             stats_delta["extension_failed"] += 1
             context.log_err(f"  {fid} dialogue extension failed (exit={ext_result.returncode})")
 
@@ -523,6 +529,7 @@ def process_generation_item(
             )
             if family_image_result is not None and family_image_result.returncode != 0:
                 extension_failed = True
+                extension_failure_stage = f"family {family_index} image generation"
                 stats_delta["extension_failed"] += 1
                 context.log_err(
                     f"  {fid} frame extension {family_index} image generation failed "
@@ -531,6 +538,7 @@ def process_generation_item(
                 break
             if not context.dry_run and not family_image_path.exists():
                 extension_failed = True
+                extension_failure_stage = f"family {family_index} image generation"
                 stats_delta["extension_failed"] += 1
                 context.log_err(
                     f"  {fid} frame extension {family_index} image generation failed "
@@ -583,6 +591,7 @@ def process_generation_item(
             )
             if family_result is not None and family_result.returncode != 0:
                 extension_failed = True
+                extension_failure_stage = f"family {family_index} video generation"
                 stats_delta["extension_failed"] += 1
                 context.log_err(
                     f"  {fid} frame extension {family_index} failed "
@@ -642,6 +651,7 @@ def process_generation_item(
                 )
                 if family_ext_result is not None and family_ext_result.returncode != 0:
                     extension_failed = True
+                    extension_failure_stage = f"family {family_index} dialogue extension"
                     stats_delta["extension_failed"] += 1
                     context.log_err(
                         f"  {fid} frame extension {family_index} dialogue extension failed "
@@ -680,6 +690,7 @@ def process_generation_item(
             final_video_path = stitched_out_path
         else:
             extension_failed = True
+            extension_failure_stage = "family concat"
             stats_delta["extension_failed"] += 1
             context.log_err(
                 f"  {fid} frame extension concat failed (exit={concat_result.returncode})"
@@ -687,27 +698,44 @@ def process_generation_item(
 
     status = "complete"
     color = context.cyan
-    if result is None:
+    if extension_failed:
+        # O9: a partial clip (e.g. family-0 of a multi-family dialogue turn)
+        # must never be persisted as the frame's final video -- the rest of
+        # the authored dialogue would be silently dropped from the final cut.
+        # Do not record video_updates; count the frame as failed so the clip
+        # gate blocks until the operator heals it.
+        stats_delta["gen_failed"] += 1
+        status = f"failed (dialogue extension: {extension_failure_stage or 'unknown stage'})"
+        color = context.red
+        context.log_err(
+            f"  {fid}: dialogue extension failed at {extension_failure_stage or 'unknown stage'} -- "
+            "partial clip NOT recorded as final video; frame counted as failed"
+        )
+    elif result is None:
         stats_delta["gen_skipped"] += 1
         if final_video_path.exists():
             rel_path = context.project_relative_path(context.project_dir, final_video_path) or str(final_video_path)
             for update_fid in update_frame_ids:
                 video_updates[update_fid] = rel_path
-        if extension_failed:
-            status = "skipped (extension failed)"
-            color = context.yellow
-        else:
-            status = "skipped" if not dialogue_completion_plan else "dialogue verified/extended"
-            color = context.yellow if not dialogue_completion_plan else context.cyan
+        status = "skipped" if not dialogue_completion_plan else "dialogue verified/extended"
+        color = context.yellow if not dialogue_completion_plan else context.cyan
     elif result.returncode == 0:
-        stats_delta["generated"] += 1
-        if final_video_path.exists():
-            rel_path = context.project_relative_path(context.project_dir, final_video_path) or str(final_video_path)
-            for update_fid in update_frame_ids:
-                video_updates[update_fid] = rel_path
-        if extension_failed:
-            status = "generated (extension failed)"
-            color = context.yellow
+        if final_video_path.exists() or context.dry_run:
+            stats_delta["generated"] += 1
+            if final_video_path.exists():
+                rel_path = context.project_relative_path(context.project_dir, final_video_path) or str(final_video_path)
+                for update_fid in update_frame_ids:
+                    video_updates[update_fid] = rel_path
+        else:
+            # W7: a zero-exit generation that produced no file is a failure,
+            # not a success.
+            stats_delta["gen_failed"] += 1
+            status = "failed (no output file)"
+            color = context.red
+            context.log_err(
+                f"  {fid} clip generation reported success but produced no video file "
+                f"({final_video_path})"
+            )
     else:
         stats_delta["gen_failed"] += 1
         status = f"failed (exit={result.returncode})"
@@ -723,6 +751,7 @@ def process_generation_item(
             "video_updates": video_updates,
             "final_video": file_metadata(final_video_path),
             "extension_failed": extension_failed,
+            "extension_failure_stage": extension_failure_stage,
             "family_video_paths": [file_metadata(path) for path in family_video_paths],
         },
         summary=f"status={status} final={_relative_or_absolute(context, final_video_path)}",

@@ -83,13 +83,19 @@ def _engine_available() -> bool:
 # Coords are top-down NORMALIZED room coords (cold_place_items clamps to -1..1;
 # the directional bridge scales them by the floorplan grid extent). Mei to the
 # west, Lin to the east -> an across-the-board master two-shot.
+# Pinned COHERENTLY astride the board (spread 0.6 <= the co-framing incoherence
+# threshold ~0.66, each within 0.6 of the surface) so the deterministic
+# co-framing floor leaves these healthy advisory pins UNTOUCHED — the wiring
+# chain still proves a real left/right master two-shot end-to-end. (The prior
+# ±0.5 spread of 1.0 would now be re-flanked tight; that repair is covered by
+# tests/test_scene_construction.py::test_two_principals_coframed_around_table.)
 _CANNED_SPATIAL = [
     {"node_id": "cast_mei", "kind": "spatial_distance", "field": "spatial_position",
-     "proposed_value": {"x": -0.5, "z": 0.0},
+     "proposed_value": {"x": -0.3, "z": 0.0},
      "relationship": "across the board from cast_lin",
      "reason": "the wager is a face-off"},
     {"node_id": "cast_lin", "kind": "spatial_distance", "field": "spatial_position",
-     "proposed_value": {"x": 0.5, "z": 0.0},
+     "proposed_value": {"x": 0.3, "z": 0.0},
      "relationship": "across the board from cast_mei",
      "reason": "the wager is a face-off"},
 ]
@@ -126,7 +132,9 @@ def _skeleton_frame() -> dict:
         "cast_visible": [{"id": "cast_mei"}, {"id": "cast_lin"}],
         "props": [{"id": "prop_go_board"}],
         # Global camera near the south edge looking north -> a master two-shot.
-        "camera_intent": {"mode": "global", "x": 0.0, "z": 4.0, "facing": "north"},
+        # AUTHORED (agent) convention: +z = north, so the south edge is negative
+        # z (the bridge flips authored z into engine space where north = -z).
+        "camera_intent": {"mode": "global", "x": 0.0, "z": -4.0, "facing": "north"},
     }
 
 
@@ -193,10 +201,12 @@ def test_grid_blocking_chain_end_to_end(tmp_path: Path, monkeypatch) -> None:
     )
     assert intent_json["placements"], "cold placement must yield grid placements"
     by_id = {p["entity_id"]: p for p in intent_json["placements"]}
-    # The spatial sensitivities pinned the cast onto the authored grid x.
+    # The spatial sensitivities pinned the cast onto the authored grid x. The
+    # co-framing floor leaves these coherent pins untouched (spread 0.6, each
+    # within 0.6 of the board), so they pass through exactly as authored.
     assert {"cast_mei", "cast_lin", "prop_go_board"}.issubset(by_id)
-    assert by_id["cast_mei"]["x"] == pytest.approx(-0.5, abs=1e-6)
-    assert by_id["cast_lin"]["x"] == pytest.approx(0.5, abs=1e-6)
+    assert by_id["cast_mei"]["x"] == pytest.approx(-0.3, abs=1e-6)
+    assert by_id["cast_lin"]["x"] == pytest.approx(0.3, abs=1e-6)
     # The set-designer placement pinned the prop onto the grid centre.
     assert by_id["prop_go_board"]["x"] == pytest.approx(0.0, abs=1e-6)
     # Camera honored the authored intent (north master two-shot).
@@ -241,10 +251,14 @@ def test_grid_blocking_chain_end_to_end(tmp_path: Path, monkeypatch) -> None:
         assert graph.frames[_FRAME_ID].camera_facing == "north"
 
         # Per-entity blocking projected onto the (initially empty) cast records.
+        # mei WEST / lin EAST of the board => a left/right master two-shot, each
+        # turned toward the other. The tighter coherent ±0.3 pins (world ±1.2 in
+        # an 8-wide room) read as left/right QUARTER rather than the old ±0.5
+        # (world ±2.0) thirds — same composition, narrower spread.
         cv_by_id = {cv.cast_id: cv for cv in graph.frames[_FRAME_ID].cast_visible}
         mei, lin = cv_by_id["cast_mei"], cv_by_id["cast_lin"]
-        assert mei.position == "frame_left_third"
-        assert lin.position == "frame_right_third"
+        assert mei.position == "frame_left_quarter"
+        assert lin.position == "frame_right_quarter"
         assert mei.body_facing == "profile_right"
         assert lin.body_facing == "profile_left"
 

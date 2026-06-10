@@ -78,13 +78,19 @@ class _CannedLLM:
         if cache_key.startswith("spatial_distance:"):
             return {
                 "scene_id": "scene_01",
+                # Coherent pins astride the centre table (spread 0.6 <= the
+                # co-framing incoherence threshold ~0.66, each within 0.6 of the
+                # surface) so the deterministic co-framing floor leaves these
+                # healthy advisory pins UNTOUCHED — the spatial sensitivity still
+                # wins. (A wider/corner-flung pair would now be re-flanked tight;
+                # see tests/test_scene_construction.py.)
                 "spatial_sensitivities": [
                     {"node_id": "cast_mei", "kind": "spatial_distance",
-                     "field": "spatial_position", "x": -0.4, "z": 0.0,
+                     "field": "spatial_position", "x": -0.3, "z": 0.0,
                      "relationship": "across the board from cast_lin",
                      "reason": "the wager is a face-off", "confidence": 0.8},
                     {"node_id": "cast_lin", "kind": "spatial_distance",
-                     "field": "spatial_position", "x": 0.4, "z": 0.0,
+                     "field": "spatial_position", "x": 0.3, "z": 0.0,
                      "relationship": "across the board from cast_mei",
                      "reason": "the wager is a face-off", "confidence": 0.8},
                 ],
@@ -166,10 +172,11 @@ def test_tier0_frame_intents_are_valid_and_grid_blocked(tmp_path: Path) -> None:
         assert intent.camera is not None
         eids = {p.entity_id for p in intent.placements}
         assert {"cast_mei", "cast_lin"}.issubset(eids)
-        # Cast pinned to the authored grid x (the spatial sensitivity won).
+        # Cast pinned to the authored grid x (the coherent spatial sensitivity
+        # won — the co-framing floor leaves these healthy pins untouched).
         by_id = {p.entity_id: p for p in intent.placements}
-        assert by_id["cast_mei"].x == pytest.approx(-0.4, abs=1e-6)
-        assert by_id["cast_lin"].x == pytest.approx(0.4, abs=1e-6)
+        assert by_id["cast_mei"].x == pytest.approx(-0.3, abs=1e-6)
+        assert by_id["cast_lin"].x == pytest.approx(0.3, abs=1e-6)
 
 
 def test_tier0_registry_maps_cast_to_distinct_colors(tmp_path: Path) -> None:

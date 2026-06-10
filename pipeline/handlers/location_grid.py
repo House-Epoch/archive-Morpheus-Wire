@@ -1,8 +1,8 @@
 """
 Location Grid Handler — Generate 2x2 directional location reference images.
 
-Model: google/nano-banana-pro (direct, NO fallback chain per spec).
-Aspect: 16:9 | Resolution: 2K (2048x1152 equivalent).
+Model: openai/gpt-image-2 (direct, NO fallback chain per spec).
+Aspect: 3:2 | Quality: high.
 Grid: 2x2 — NORTH (front), EAST (right), WEST (left), SOUTH (back).
 Input: Location definition + preset template.
 Output: Single composite grid image.
@@ -11,8 +11,8 @@ Output: Single composite grid image.
 @AI_DEPENDS: handlers/base.py:BaseHandler,adapt_input_for_model
 @AI_DEPENDS: handlers/models.py:LocationGridInput,LocationGridOutput
 @AI_WARN: Cell extraction assumes the generated image is a uniform grid.
-@AI_REASONING: No fallback chain — user spec says "direct to pro".
-    We call nano-banana-pro directly via _replicate_predict instead
+@AI_REASONING: No fallback chain — user spec says "direct to gpt-image-2".
+    We call openai/gpt-image-2 directly via _replicate_predict instead
     of _run_model_chain. Tenacity retry still handles transient HTTP
     errors (429/500/503) at the call level.
     Template system injects directional panel descriptions into the
@@ -108,6 +108,9 @@ def extract_directional_location_variants(
     """
     variants_dir = grid_path.parent.parent / "variants"
     variants_dir.mkdir(parents=True, exist_ok=True)
+    # Project logs dir for default-on contact logging: the grid lives at
+    # <project>/locations/primary/<id>.png, so logs is two levels up + /logs.
+    contact_dir = grid_path.parent.parent.parent / "logs"
 
     out: dict[str, dict[str, str]] = {}
     with Image.open(grid_path) as grid:
@@ -150,6 +153,7 @@ def extract_directional_location_variants(
                 record_contact(
                     CP_LOCATION_GRID_CUT,
                     source=SRC_MECHANICAL,
+                    report_dir=contact_dir,
                     location_id=str(location_id),
                     direction=direction,
                     variant=tag,
@@ -598,7 +602,7 @@ def build_grid_prompt(
 
 
 class LocationGridHandler(BaseHandler):
-    """Generate 2x2 directional grid via nano-banana-pro (16:9, 2K)."""
+    """Generate 2x2 directional grid via openai/gpt-image-2 (3:2, high)."""
 
     handler_name = "location_grid"
 
@@ -606,7 +610,7 @@ class LocationGridHandler(BaseHandler):
         t0 = time.monotonic()
         route = MODEL_ROUTES[self.handler_name]
         spec = RESOLUTION_SPECS[self.handler_name]
-        model = route.primary  # google/nano-banana-pro
+        model = route.primary  # openai/gpt-image-2
 
         # ── Output path ───────────────────────────────────────
         out_dir = inp.output_dir / "locations"
@@ -671,21 +675,27 @@ class LocationGridHandler(BaseHandler):
             grid_prompt,
         )
 
-        # ── Build prediction input — direct to Pro, no chain ──
+        # ── Build prediction input — direct to gpt-image-2, no chain ──
+        # gpt-image-2 takes a quality tier (not a 1K/2K resolution) and a
+        # `moderation` knob instead of safety_filter_level; "low" mirrors the
+        # permissive "block_only_high" posture the grid used before.
+        # adapt_input_for_model drops anything gpt-image-2 won't accept (seed)
+        # and renames image_input -> input_images.
         pred_input: dict = {
             "prompt": grid_prompt,
-            "aspect_ratio": spec.aspect_ratio,      # "16:9"
-            "resolution": spec.resolution,           # "2K"
+            "aspect_ratio": spec.aspect_ratio,      # "3:2"
+            "quality": spec.quality,                 # "high"
             "output_format": inp.output_format,
-            "safety_filter_level": "block_only_high",
+            "moderation": "low",
         }
         if inp.seed is not None:
             pred_input["seed"] = inp.seed
 
         # Pass the rough directional grid as a CONDITIONING reference image so the
-        # model anchors each cardinal panel to the intended geometry. nano-banana
-        # consumes conditioning via `image_input` (a list of image URIs). Best
-        # effort: an upload failure degrades gracefully to text-only conditioning.
+        # model anchors each cardinal panel to the intended geometry. We stage it
+        # under `image_input`; adapt_input_for_model renames it to gpt-image-2's
+        # `input_images` (a list of image URIs). Best effort: an upload failure
+        # degrades gracefully to text-only conditioning.
         if rough_grid_path is not None and rough_grid_path.exists():
             try:
                 image_uris = await self.upload_many([rough_grid_path])
@@ -795,11 +805,11 @@ class LocationGridHandler(BaseHandler):
             await self.download_output(output_url, output_path)
         extract_directional_location_variants(output_path, inp.location_id)
         logger.info(
-            "Location grid generated for %s [%s] at %s %s",
+            "Location grid generated for %s [%s] at %s quality=%s",
             inp.location_id,
             inp.template_type,
             spec.aspect_ratio,
-            spec.resolution,
+            spec.quality,
         )
 
         return LocationGridOutput(

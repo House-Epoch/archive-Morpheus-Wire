@@ -11,7 +11,47 @@ engine package (pipeline/directional) stays graph-agnostic.
 """
 from __future__ import annotations
 
+import logging
+import os
 from typing import Any, Mapping, Optional
+
+logger = logging.getLogger(__name__)
+
+_CARDINALS = frozenset({"north", "south", "east", "west"})
+
+
+def stable_layer_enabled() -> bool:
+    """Phase B: pin CLAIMED_PROPS to the floorplan stable layer (default ON).
+
+    Set ``MORPHEUSWIRE_STABLE_LAYER=0`` to fall back to legacy per-frame prop
+    placement (each frame re-positions its props) — the rollback path while the
+    stable layer is being validated.
+    """
+    return os.getenv(
+        "MORPHEUSWIRE_STABLE_LAYER", "1"
+    ).strip().lower() not in {"0", "false", "no", "off"}
+
+
+def _anchor_base(home: str) -> str:
+    """The base token of an anchor expression — ``"go_board:n"`` -> ``"go_board"``."""
+    return str(home or "").split(":", 1)[0].strip()
+
+
+def _anchor_bases(env: Optional[Mapping[str, Any]]) -> set[str]:
+    """Every name the engine's anchor registry can resolve: structure ids + mark
+    ids (both stamped into ``env``) plus the bare cardinals. Used to fail a claimed
+    prop's dangling ``home`` back to its host object instead of emitting an anchor
+    the engine would silently resolve to room-center (0,0)."""
+    bases: set[str] = set(_CARDINALS)
+    for s in ((env or {}).get("structures") or []):
+        sid = str((s or {}).get("id") or "").strip()
+        if sid:
+            bases.add(sid)
+    for m in ((env or {}).get("marks") or []):
+        mid = str((m or {}).get("id") or "").strip()
+        if mid:
+            bases.add(mid)
+    return bases
 
 
 def resolve_floorplan_location(graph: Any, location_id: str) -> Any:
@@ -60,6 +100,21 @@ def _half_extents(floorplan_or_env: Any) -> tuple[float, float]:
         return float(grid.get("width", 8.0)) / 2.0, float(grid.get("depth", 8.0)) / 2.0
     return (float(getattr(floorplan_or_env, "grid_width", 8.0)) / 2.0,
             float(getattr(floorplan_or_env, "grid_depth", 8.0)) / 2.0)
+
+
+def _to_world_z(value: Any, half: float) -> float:
+    """Map an authored NORMALIZED z (-1..1) to ENGINE world z — WITH the axis flip.
+
+    The entire authoring layer (frame_contract_writer / set_designer prompts,
+    the cold placer, the storyboard grounding renders) uses a map convention:
+    +z = NORTH ("an object against the north wall sits at high +z"). The engine
+    + 3D renderer + grid-cut layout use screen convention: NORTH = -z. This is
+    the single conversion boundary; without the flip every authored camera and
+    placement lands depth-MIRRORED (a 'shot from the south door' solves jammed
+    against the north wall with the whole cast behind the lens — live evidence:
+    directional_local_live_001 f_007). x needs no flip (+x = east on both sides).
+    """
+    return -_to_world(value, half)
 
 
 def _to_world(value: Any, half: float) -> float:
@@ -176,22 +231,40 @@ def build_env_from_floorplan(
             _stamp_identity(
                 _with_shape(
                     {"id": o.object_id,
-                     "pos": {"x": _to_world(o.x, half_w), "z": _to_world(o.z, half_d)},
+                     "pos": {"x": _to_world(o.x, half_w), "z": _to_world_z(o.z, half_d)},
                      "desc": o.desc, "landmark": bool(o.landmark)},
                     getattr(o, "shape", "") or "box", getattr(o, "size", "") or "medium",
+                    getattr(o, "height", None),
                 ),
                 registry,
             )
             for o in (floorplan.objects or [])
         ],
+        # Stable-layer MARKS (Phase B): named points the engine's anchor registry
+        # resolves to a fixed (x,z). They are NOT drawn meshes — they seed the
+        # registry so a claimed prop's `home` mark resolves identically every shot.
+        "marks": [
+            {"id": m.mark_id,
+             "pos": {"x": _to_world(m.x, half_w), "z": _to_world_z(m.z, half_d)},
+             "desc": getattr(m, "desc", "") or ""}
+            for m in (getattr(floorplan, "marks", None) or [])
+        ],
     }
 
 
-def _with_shape(entity: dict, shape: str, size: str) -> dict:
+def _with_shape(entity: dict, shape: str, size: str, height: Any = None) -> dict:
     """Attach a logical ``shape`` + numeric ``size`` {w,d,h} (from a size keyword)
     so the renderer draws the object as its real form (a Go board = a low flat
-    box) instead of a default person-capsule."""
+    box) instead of a default person-capsule. An explicit authored ``height``
+    (world units, Phase B) overrides the size-keyword height when > 0."""
     w, d, h = _size_dims(size)
+    if height is not None:
+        try:
+            hv = float(height)
+            if hv > 0:
+                h = hv
+        except (TypeError, ValueError):
+            pass
     entity["shape"] = str(shape or "box")
     entity["size"] = {"w": w, "d": d, "h": h}
     entity["height"] = h
@@ -232,7 +305,8 @@ def cardinal_camera(env: dict, facing: str, anchor: Optional[Mapping] = None) ->
             ax = _to_world(anchor.get("x", 0.0), half_w)
             pos = {"x": max(-half_w, min(half_w, ax)), "z": pos["z"]}
         else:
-            az = _to_world(anchor.get("z", 0.0), half_d)
+            # Anchor z is AUTHORED (+z=north convention) — flip into engine space.
+            az = _to_world_z(anchor.get("z", 0.0), half_d)
             pos = {"x": pos["x"], "z": max(-half_d, min(half_d, az))}
     return {"mode": "global", "pos": pos, "facing": face}
 
@@ -268,11 +342,73 @@ def build_engine_inputs(
     # and camera reach the walls instead of collapsing toward room center.
     half_w, half_d = _half_extents(env)
 
+    # ── Stable layer (Phase B): pin CLAIMED props from the floorplan ──────────
+    # A prop CLAIMED on a floorplan object is PINNED for the whole scene: its
+    # position comes ONLY from the floorplan (literal home_x/home_z, a mark/anchor
+    # `home`, or — default — the host object's coords), never from a per-frame
+    # placement. Same floorplan -> identical coords in every shot, zero per-shot
+    # input. Per-frame placements of a claimed prop are dropped below. Gated by
+    # MORPHEUSWIRE_STABLE_LAYER so the legacy per-frame behavior is recoverable.
+    claimed: dict[str, dict] = {}
+    if stable_layer_enabled():
+        known_bases = _anchor_bases(env)
+        for o in (getattr(floorplan, "objects", None) or []):
+            # Same conversion as the env structure stamp above — z is FLIPPED at
+            # the authoring->engine boundary, so the pin lands ON its host object.
+            host = {"x": _to_world(o.x, half_w), "z": _to_world_z(o.z, half_d)}
+            for c in (getattr(o, "claimed_props", None) or []):
+                pid = str(getattr(c, "prop_id", "") or "").strip()
+                if not pid:
+                    continue
+                if pid.startswith("cast_"):
+                    # claimed_props are for PROPS; a cast id here is author error.
+                    # Ignore it so a cast member isn't pinned/dropped as a prop.
+                    logger.debug("stable-layer: ignoring claim on cast id %s (props only)", pid)
+                    continue
+                ent: dict = {"id": pid, "kind": "prop"}
+                home = str(getattr(c, "home", "") or "").strip()
+                hx, hz = getattr(c, "home_x", None), getattr(c, "home_z", None)
+                if (hx is None) != (hz is None):
+                    # Only one of the literal pair authored — not a usable override;
+                    # log so a half-authored literal doesn't silently fall through.
+                    logger.debug(
+                        "stable-layer: prop %s has a half-specified literal home "
+                        "(home_x=%s, home_z=%s); ignoring it", pid, hx, hz,
+                    )
+                if hx is not None and hz is not None:
+                    # Explicit literal override wins (authored z -> flipped engine z).
+                    ent["pos"] = {"x": _to_world(hx, half_w), "z": _to_world_z(hz, half_d)}
+                elif home and _anchor_base(home) in known_bases:
+                    # A resolvable mark / "<object>:<side>" / cardinal anchor.
+                    # Emit `anchor` and NOT `pos` (the engine prefers pos over anchor).
+                    ent["anchor"] = home
+                else:
+                    if home:
+                        logger.debug(
+                            "stable-layer: prop %s home %r is unresolvable; pinning to "
+                            "host object coords instead of a dangling anchor", pid, home,
+                        )
+                    # Empty home OR a dangling reference -> sit on the host object.
+                    # Never emit a dangling anchor the engine silently centers at (0,0).
+                    ent["pos"] = dict(host)
+                ent = _with_shape(ent, getattr(c, "shape", "") or "low_box",
+                                  getattr(c, "size", "") or "small")
+                if pid in claimed:
+                    logger.debug(
+                        "stable-layer: prop %s claimed by more than one object; "
+                        "last claim wins", pid,
+                    )
+                claimed[pid] = _stamp_identity(ent, registry)
+
     entities = []
     for p in (intent.placements or []):
+        # A claimed prop is pinned by the stable layer; ignore any per-frame
+        # placement that would otherwise re-position it.
+        if str(p.entity_id) in claimed:
+            continue
         kind = "cast" if str(p.entity_id).startswith("cast_") else "prop"
         ent = {"id": p.entity_id, "kind": kind,
-               "pos": {"x": _to_world(p.x, half_w), "z": _to_world(p.z, half_d)},
+               "pos": {"x": _to_world(p.x, half_w), "z": _to_world_z(p.z, half_d)},
                "facing": p.facing or "", "looking_at": p.looking_at or ""}
         # Pass the authored posture + surface through untouched (mirrors the
         # shape/size attachment below). No geometry here — the engine resolves
@@ -288,18 +424,27 @@ def build_engine_inputs(
                               getattr(p, "size", "") or "small")
         entities.append(_stamp_identity(ent, registry))
 
+    # Append the pinned claimed props (same coords every shot, zero per-shot input).
+    entities.extend(claimed.values())
+
     cam = intent.camera
     if (cam.mode or "global") == "focus":
-        # Focus mode frames the `on` subject (camera orbits it by `angle`/`dist`,
-        # or sits behind `ots` for over-the-shoulder), so the subject stays
-        # on-screen and cycling `angle` per frame swaps camera_facing through the
-        # cardinals. dist is in WORLD units (engine default 3 when 0/absent).
+        # Focus mode frames the `on` subject. The authored cardinal `facing` is
+        # the BACKGROUND contract — the engine biases the orbit so the camera
+        # looks toward that wall (the wall reads behind the subject), which is
+        # what keys the frame's cardinal location cell. Engine precedence:
+        # ots > cardinal facing > angle > front. Dropping `facing` here is what
+        # collapsed every focus solve to north (angle defaults to "front" =
+        # camera due south of the subject). dist is in WORLD units (engine
+        # default 3 when 0/absent).
         camera = {"mode": "focus", "on": cam.on or "", "ots": cam.ots or "",
+                  "facing": str(getattr(cam, "facing", "") or ""),
                   "angle": str(getattr(cam, "angle", "") or ""),
-                  "dist": float(getattr(cam, "dist", 0.0) or 0.0)}
+                  "dist": float(getattr(cam, "dist", 0.0) or 0.0),
+                  "also": list(getattr(cam, "also", []) or [])}
     else:
         camera = {"mode": "global",
-                  "pos": {"x": _to_world(cam.x, half_w), "z": _to_world(cam.z, half_d)},
+                  "pos": {"x": _to_world(cam.x, half_w), "z": _to_world_z(cam.z, half_d)},
                   "facing": cam.facing or "north"}
     return env, entities, camera
 
@@ -459,6 +604,7 @@ def render_frame_blocking(
 
             record_contact(
                 "frame_blocking_render", source="engine",
+                report_dir=blocking_dir.parent.parent / "logs",
                 frame_id=str(frame_id), location_id=location_id,
                 views=sorted(out.keys()),
                 renderers=renderers,

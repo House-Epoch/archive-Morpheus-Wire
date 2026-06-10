@@ -51,6 +51,8 @@ import math
 import re
 from typing import Any, Mapping, Optional, Sequence
 
+from pipeline.graph.directional_bridge import stable_layer_enabled
+
 # Cardinal rotation order used to vary the camera per frame.
 _CARDINALS = ["north", "east", "south", "west"]
 _VALID_FACINGS = set(_CARDINALS) | {"above", "low"}
@@ -66,6 +68,17 @@ _HALF_POSTURES = frozenset({"sitting", "crouching", "kneeling"})
 # cast's (x,z) to count as the seat it rests on. A tight radius so we only snap
 # to a structure the author actually placed the cast AT, not a distant object.
 _SEAT_SNAP_RADIUS = 0.22
+# Tight flank radius: the LARGEST normalized offset from a shared surface that
+# keeps BOTH principals inside the 60° focus FOV across all four cardinal orbit
+# angles at the default focus dist 2.4 in a 6x6 room. 0.20 is the boundary;
+# 0.30+ pushes the 2nd principal off-screen on front/back (verified by
+# replicating resolveCamera+solveEntity). Coupled to focus_dist/FOV — if either
+# the focus dist or the engine's HALF_FOV_RAD (30°) changes, re-derive this. See (B).
+FLANK_RADIUS = 0.18
+# Pairwise spread above which a co-present, NON-authored cast pair is treated as
+# incoherent and re-flanked. Between the healthy flank (~0.36) and the broken
+# corners (~2.83).
+_COFRAME_INCOHERENCE_DIST = 2.0 * FLANK_RADIUS + 0.30
 # Focus-camera orbit angles cycled per frame so the engine swaps camera_facing
 # (and therefore the location's directional view) every shot while keeping the
 # focal subject framed. Eight 45° steps give denser camera variety than the four
@@ -316,6 +329,126 @@ def _floorplan_structures(floorplan: Any) -> list[tuple[str, float, float]]:
     return out
 
 
+def _floorplan_object_meta(floorplan: Any) -> dict[str, dict[str, Any]]:
+    """Extract ``{object_id: {landmark, shape, size}}`` for each floorplan object.
+
+    Sibling of :func:`_floorplan_structures` (same Mapping/attr dual access,
+    same fail-safe contract). Used by :func:`_primary_surface` to rank candidate
+    shared surfaces (a landmark / table-like / large object the cast flank). The
+    metadata comes off ``FloorplanObject.landmark/.shape/.size`` — CameraIntent
+    exposes none of these. Returns an empty dict for any absent/malformed
+    floorplan.
+    """
+    objects: Any = None
+    if floorplan is not None:
+        objects = getattr(floorplan, "objects", None)
+        if objects is None and isinstance(floorplan, Mapping):
+            objects = floorplan.get("objects")
+    out: dict[str, dict[str, Any]] = {}
+    for obj in (objects or []):
+        if isinstance(obj, Mapping):
+            oid = str(obj.get("object_id") or obj.get("id") or "").strip()
+            landmark = obj.get("landmark")
+            shape = obj.get("shape")
+            size = obj.get("size")
+        else:
+            oid = str(getattr(obj, "object_id", "") or getattr(obj, "id", "") or "").strip()
+            landmark = getattr(obj, "landmark", None)
+            shape = getattr(obj, "shape", None)
+            size = getattr(obj, "size", None)
+        if not oid:
+            continue
+        out[oid] = {"landmark": bool(landmark), "shape": shape, "size": size}
+    return out
+
+
+def _primary_surface(
+    structures: list[tuple[str, float, float]],
+    floorplan: Any,
+    cast_centroid: tuple[float, float],
+) -> Optional[tuple[str, float, float]]:
+    """Deterministically pick the shared surface two cast flank.
+
+    Order: prefer floorplan objects flagged landmark==True; among candidates
+    prefer table-like shapes ('low_box','box') and largest size
+    ('large'>'medium'>'small'); tie-break by distance to the cast centroid, then
+    by object_id sort. Returns (oid, x, z) in normalized coords or None.
+    Pure function of (floorplan, structures, centroid).
+    """
+    objs = _floorplan_object_meta(floorplan)  # {oid: {landmark,shape,size}}
+    cx, cz = cast_centroid
+    _SIZE = {"large": 3, "medium": 2, "small": 1}
+
+    def _key(item: tuple[str, float, float]) -> tuple:
+        oid, x, z = item
+        m = objs.get(oid, {})
+        landmark = 1 if m.get("landmark") else 0
+        tablelike = 1 if str(m.get("shape") or "").lower() in ("low_box", "box") else 0
+        size = _SIZE.get(str(m.get("size") or "").lower(), 0)
+        d2 = (x - cx) ** 2 + (z - cz) ** 2
+        # Higher landmark/tablelike/size win; nearer centroid wins; id sort last.
+        return (-landmark, -tablelike, -size, round(d2, 6), oid)
+
+    cands = sorted(structures, key=_key)
+    return cands[0] if cands else None
+
+
+def _flank_around(
+    center: tuple[float, float], members: list[str], seed: int, radius: float
+) -> dict[str, tuple[float, float]]:
+    """Place members on opposite sides of ``center`` along a scene-seed-stable
+    lateral axis. Left/right slot assignment is by sorted(member ids) so the
+    arrangement is byte-identical across every frame of the scene and across
+    re-runs. 2 members straddle the center; 3+ form a shallow symmetric arc.
+    Pure function of (center, members, seed, radius).
+    """
+    cx, cz = center
+    ids = sorted(members)
+    # Scene-seed picks the lateral axis (x-straddle vs z-straddle), stable per scene.
+    axis_x = (seed % 2 == 0)
+    out: dict[str, tuple[float, float]] = {}
+    n = len(ids)
+    if n == 0:
+        return out
+    # offsets symmetric about 0 in [-radius, +radius]
+    for k, eid in enumerate(ids):
+        frac = 0.0 if n == 1 else (k / (n - 1)) * 2.0 - 1.0  # -1..+1
+        off = frac * radius
+        out[eid] = (_clamp(cx + off), _clamp(cz)) if axis_x else (_clamp(cx), _clamp(cz + off))
+    return out
+
+
+def _claimed_prop_ids(floorplan: Any) -> set[str]:
+    """Prop ids CLAIMED on the floorplan stable layer (Phase B).
+
+    A claimed prop is PINNED by the floorplan (directional_bridge owns its
+    position), so the deterministic placer must NOT also spread it on the ring —
+    doing so would consume a slot and perturb the other entities' placement, only
+    for the bridge to drop it. Loosely typed + fail-safe, mirroring
+    :func:`_floorplan_structures`: returns an empty set for any absent/malformed
+    floorplan."""
+    objects: Any = None
+    if floorplan is not None:
+        objects = getattr(floorplan, "objects", None)
+        if objects is None and isinstance(floorplan, Mapping):
+            objects = floorplan.get("objects")
+    out: set[str] = set()
+    for obj in (objects or []):
+        if isinstance(obj, Mapping):
+            claims = obj.get("claimed_props")
+        else:
+            claims = getattr(obj, "claimed_props", None)
+        for c in (claims or []):
+            pid = (c.get("prop_id") if isinstance(c, Mapping)
+                   else getattr(c, "prop_id", "")) or ""
+            pid = str(pid).strip()
+            # claimed_props are for PROPS; never skip a cast member off the spread
+            # because of an author-error claim on a cast id (mirrors the bridge guard).
+            if pid and not pid.startswith("cast_"):
+                out.add(pid)
+    return out
+
+
 def _nearest_seat(
     x: float, z: float, structures: Sequence[tuple[str, float, float]]
 ) -> str:
@@ -367,6 +500,17 @@ def cold_place_items(
 
     entity_ids = _visible_entity_ids(skeleton_frame)
 
+    # Stable layer (Phase B): a prop CLAIMED on the floorplan is PINNED by the
+    # directional bridge (host coords / a mark / a literal). Drop it from the
+    # deterministic spread so it neither takes a ring slot (perturbing the other
+    # entities) nor lands at a per-frame position the bridge would just discard.
+    # Gated by the SAME flag the bridge uses — when OFF, the prop must stay here
+    # (the bridge won't pin it) so it isn't lost from the scene entirely.
+    if stable_layer_enabled():
+        claimed_ids = _claimed_prop_ids(floorplan)
+        if claimed_ids:
+            entity_ids = [eid for eid in entity_ids if eid not in claimed_ids]
+
     # Authored structured placements on the skeleton (highest priority).
     authored = _placement_index(skeleton_frame.get("cast_placements"))
     set_index = _placement_index(set_design)
@@ -376,6 +520,10 @@ def cold_place_items(
     structures = _floorplan_structures(floorplan)
 
     placements: list[dict] = []
+    # Entities whose (x,z) came from AUTHORED branch-(1) cast_placements. These
+    # are sacrosanct — the co-framing floor below only re-flanks ADVISORY tiers
+    # (set-designer / spatial pin / ring), never an operator-authored placement.
+    authored_xz: set[str] = set()
     n = len(entity_ids)
     for i, eid in enumerate(entity_ids):
         x: Optional[float] = None
@@ -395,6 +543,7 @@ def cold_place_items(
             xz = _coerce_xz(rec)
             if xz is not None:
                 x, z = xz
+                authored_xz.add(eid)
             facing = str(rec.get("facing") or facing)
             looking_at = str(rec.get("looking_at") or looking_at)
             # Carry an authored posture/surface through untouched (mirrors the
@@ -422,7 +571,17 @@ def cold_place_items(
         if x is None or z is None:
             x, z = _ring_position(i, n, scene_seed)
 
-        # Posture default: standing (full-height capsule) — the legacy render.
+        # Posture: authored wins; else infer a HALF posture from the spatial
+        # record's relationship/reason text (conservative — only clear
+        # kneel/sit/crouch tokens), else standing. Lets the existing
+        # _nearest_seat seat-snap fire for LLM-spatial cast (today posture
+        # defaults to standing, so that snap is dead code for them).
+        if not posture and eid in spatial_index:
+            _rel = str(spatial_index[eid].get("reason")
+                       or spatial_index[eid].get("relationship") or "").lower()
+            if any(t in _rel for t in ("kneel", "sitting", " sit", "crouch", "seated")):
+                posture = "kneeling" if "kneel" in _rel else (
+                    "crouching" if "crouch" in _rel else "sitting")
         posture = posture or "standing"
 
         # Surface resolution. An authored surface always wins. Otherwise, when
@@ -444,6 +603,41 @@ def cold_place_items(
             "posture": posture,
             "surface": surface,
         })
+
+    # ── Deterministic co-framing floor ──────────────────────────────────────
+    # ANY upstream advisory tier (bad spatial pin / ring) can fling two co-present
+    # cast to opposite corners (the teahouse (-1,-1)/(1,1) case). When 2+ NON-
+    # authored cast share the frame, a shared surface exists, and their spread is
+    # incoherent, re-flank them tight around that surface so the focus camera
+    # frames both. Authored (branch-1) cast are sacrosanct and untouched. Pure
+    # function of (floorplan, placements, scene_seed) -> byte-identical across the
+    # scene's frames.
+    cast_pl = [p for p in placements if str(p["entity_id"]).startswith("cast_")]
+    advisory = [p for p in cast_pl if p["entity_id"] not in authored_xz]
+    if len(advisory) >= 2:
+        ax = [p["x"] for p in advisory]
+        az = [p["z"] for p in advisory]
+        centroid = (sum(ax) / len(ax), sum(az) / len(az))
+        surf = _primary_surface(structures, floorplan, centroid)
+        if surf is not None:
+            _, sx, sz = surf
+            max_pair = max(
+                ((a["x"] - b["x"]) ** 2 + (a["z"] - b["z"]) ** 2) ** 0.5
+                for i, a in enumerate(advisory) for b in advisory[i + 1:]
+            )
+            far_from_surface = any(
+                ((p["x"] - sx) ** 2 + (p["z"] - sz) ** 2) ** 0.5 > 0.6 for p in advisory
+            )
+            if max_pair > _COFRAME_INCOHERENCE_DIST or far_from_surface:
+                flank = _flank_around((sx, sz), [p["entity_id"] for p in advisory],
+                                      scene_seed, FLANK_RADIUS)
+                for p in advisory:
+                    nx, nz = flank[p["entity_id"]]
+                    p["x"], p["z"] = _round(_clamp(nx)), _round(_clamp(nz))
+                    # Re-resolve seat surface at the NEW position so HALF-posture
+                    # cast snap onto the table top (existing _nearest_seat path).
+                    if p["posture"] in _HALF_POSTURES:
+                        p["surface"] = _nearest_seat(p["x"], p["z"], structures) or "floor"
 
     # Default facing/looking when two cast share the frame: face each other so
     # the engine yields across-the-room profiles (the common two-shot). Only
@@ -497,11 +691,24 @@ def cold_place_items(
         mode = str(cam_intent.get("mode")).lower()
         if mode == "focus":
             authored_angle = str(cam_intent.get("angle") or "").strip()
+            # Honor authored `also` (round-tripped two-shot); else default to the
+            # other co-present cast so a re-run keeps both principals framed.
+            authored_also = cam_intent.get("also")
+            if isinstance(authored_also, (list, tuple)) and authored_also:
+                # cast-only: `also` keeps co-PRINCIPALS in frame; a stray prop id
+                # (camera_intent is additionalProperties:True) must not skew the
+                # centroid. Mirrors the cast scoping of the default branch below.
+                also = [str(a) for a in authored_also if str(a).startswith("cast_")]
+            else:
+                _on = str(cam_intent.get("on") or primary)
+                also = [p["entity_id"] for p in cast_placements
+                        if p["entity_id"] != _on]
             camera = {"mode": "focus", "x": 0.0, "z": 0.0, "facing": facing,
                       "on": str(cam_intent.get("on") or primary),
                       "ots": str(cam_intent.get("ots") or ""),
                       "angle": authored_angle or det_angle,
-                      "dist": _as_float(cam_intent.get("dist")) or focus_dist}
+                      "dist": _as_float(cam_intent.get("dist")) or focus_dist,
+                      "also": also}
         else:
             cam_xz = _coerce_xz(cam_intent)
             cam_x, cam_y = cam_xz if cam_xz is not None else _camera_pos_for_facing(facing, seed)
@@ -511,8 +718,15 @@ def cold_place_items(
     elif primary:
         # Default for cast frames: focus on the subject, swap angle per frame so
         # consecutive shots never repeat an angle and cycle the eight 45° steps.
+        # Declare the OTHER co-present cast as `also` so the engine aims at their
+        # centroid and widens to keep every principal framed (a single-subject
+        # focus camera throws a second cast off-screen). `on` stays the subject the
+        # shot is ABOUT; `also` is the cast roster only (no props).
+        co_principals = [p["entity_id"] for p in cast_placements
+                         if p["entity_id"] != primary]
         camera = {"mode": "focus", "x": 0.0, "z": 0.0, "facing": facing,
-                  "on": primary, "ots": "", "angle": det_angle, "dist": focus_dist}
+                  "on": primary, "ots": "", "angle": det_angle, "dist": focus_dist,
+                  "also": co_principals}
     else:
         # Empty / establishing frame: global cardinal master.
         cam_x, cam_y = _camera_pos_for_facing(facing, seed)
@@ -612,6 +826,9 @@ def _frame_to_skeleton(frame: Any) -> dict:
                 "facing": getattr(cam, "facing", ""),
                 "on": getattr(cam, "on", ""),
                 "ots": getattr(cam, "ots", ""),
+                # Carry co-principals forward so a re-run round-trips the two-shot
+                # framing rather than collapsing back to single-subject focus.
+                "also": list(getattr(cam, "also", []) or []),
             }
         placements = getattr(intent, "placements", None) or []
         if placements:

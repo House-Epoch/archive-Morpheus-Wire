@@ -29,6 +29,7 @@ from pipeline.graph.scene_construction import (
 )
 from pipeline.graph.schema_support import (
     Floorplan,
+    FloorplanClaimedProp,
     FloorplanObject,
     FloorplanWall,
     FrameSceneIntent,
@@ -65,11 +66,20 @@ def _skeleton(frame_id: str, *, camera_facing: str = "") -> dict:
 
 
 # Synthetic advisory inputs (loose shapes the function must tolerate).
+# Both principals pinned COHERENTLY astride the centre table (spread 0.6 <= the
+# co-framing incoherence threshold ~0.66, each within 0.6 of the surface) so the
+# deterministic co-framing floor leaves these healthy advisory pins UNTOUCHED —
+# i.e. coherent advisory placements still win. (A lone far pin + ring fallback
+# would now be re-flanked; see test_two_principals_coframed_around_table.)
 SPATIAL = [
     {"agent_id": "scene_stager", "node_id": "cast_nova", "kind": "spatial_position",
      "severity": "info", "field": "spatial_position",
-     "current_value": None, "proposed_value": {"x": -0.5, "z": 0.0},
-     "reason": "nova sits at the west seat"},
+     "current_value": None, "proposed_value": {"x": -0.3, "z": 0.0},
+     "reason": "nova at the west side of the table"},
+    {"agent_id": "scene_stager", "node_id": "cast_kenji", "kind": "spatial_position",
+     "severity": "info", "field": "spatial_position",
+     "current_value": None, "proposed_value": {"x": 0.3, "z": 0.0},
+     "reason": "kenji at the east side of the table"},
 ]
 SET_DESIGN = {
     "prop_cup": {"x": 0.1, "z": 0.0, "facing": ""},
@@ -112,10 +122,14 @@ def test_cold_place_items_returns_valid_scene_intent() -> None:
 def test_authored_and_advisory_placements_win() -> None:
     intent = cold_place_items(_skeleton("frame_001"), _teahouse_floorplan(), SPATIAL, SET_DESIGN)
     by_id = {p["entity_id"]: p for p in intent["placements"]}
-    # Spatial sensitivity pinned nova.
-    assert by_id["cast_nova"]["x"] == pytest.approx(-0.5)
+    # Coherent spatial sensitivities pin the cast astride the table; the
+    # co-framing floor leaves them untouched (spread 0.6 <= the ~0.66 threshold,
+    # each within 0.6 of the surface) so the advisory pins pass through EXACTLY.
+    assert by_id["cast_nova"]["x"] == pytest.approx(-0.3)
     assert by_id["cast_nova"]["z"] == pytest.approx(0.0)
-    # Set design pinned the cup.
+    assert by_id["cast_kenji"]["x"] == pytest.approx(0.3)
+    assert by_id["cast_kenji"]["z"] == pytest.approx(0.0)
+    # Set design pinned the cup (props are never re-flanked by the co-framing floor).
     assert by_id["prop_cup"]["x"] == pytest.approx(0.1)
 
 
@@ -123,6 +137,182 @@ def test_cold_place_items_is_deterministic() -> None:
     a = cold_place_items(_skeleton("frame_007"), _teahouse_floorplan(), [], {})
     b = cold_place_items(_skeleton("frame_007"), _teahouse_floorplan(), [], {})
     assert a == b
+
+
+# ── (A) deterministic two-principal co-framing floor ───────────────────────────
+def _coframe_floorplan() -> Floorplan:
+    """A teahouse with a landmark table at centre + two corner cushions (the
+    teahouse-run shape: the set designer dropped the seats in far corners)."""
+    return Floorplan(
+        grid_width=8.0,
+        grid_depth=8.0,
+        walls=[
+            FloorplanWall(side="north", desc="a shoji screen wall"),
+            FloorplanWall(side="south", desc="a hanging scroll wall"),
+            FloorplanWall(side="east", desc="an alcove"),
+            FloorplanWall(side="west", desc="a sliding corridor door"),
+        ],
+        objects=[
+            FloorplanObject(object_id="obj_table", name="tea table",
+                            desc="a low lacquered table", x=0.0, z=0.0,
+                            landmark=True, shape="low_box", size="large"),
+            FloorplanObject(object_id="obj_cushion_nova", name="cushion",
+                            desc="a kneeling cushion", x=-1.0, z=-1.0),
+            FloorplanObject(object_id="obj_cushion_kenji", name="cushion",
+                            desc="a kneeling cushion", x=1.0, z=-1.0),
+        ],
+    )
+
+
+# The exact failing inputs from the teahouse run: the spatial agent flung the two
+# principals to opposite corners (-1,-1)/(1,1) (~2.83 units apart) despite
+# kneeling at the shared centre table.
+_COFRAME_SPATIAL = [
+    {"node_id": "cast_nova", "kind": "spatial_distance", "field": "spatial_position",
+     "proposed_value": {"x": -1.0, "z": -1.0},
+     "relationship": "across the table from cast_kenji",
+     "reason": "nova kneels at the table"},
+    {"node_id": "cast_kenji", "kind": "spatial_distance", "field": "spatial_position",
+     "proposed_value": {"x": 1.0, "z": 1.0},
+     "relationship": "across the table from cast_nova",
+     "reason": "kenji kneels at the table"},
+]
+
+
+def test_two_principals_coframed_around_table() -> None:
+    skel = _skeleton("scene_co__f001")
+    # No props -> just the two principals; corner spatial pins.
+    skel = {"id": "scene_co__f001",
+            "cast_visible": [{"id": "cast_nova"}, {"id": "cast_kenji"}]}
+    intent = cold_place_items(skel, _coframe_floorplan(), _COFRAME_SPATIAL, {})
+    by_id = {p["entity_id"]: p for p in intent["placements"]}
+    nova, kenji = by_id["cast_nova"], by_id["cast_kenji"]
+
+    # The corner-fling (~2.83 apart) is re-flanked tight around the table.
+    dist = ((nova["x"] - kenji["x"]) ** 2 + (nova["z"] - kenji["z"]) ** 2) ** 0.5
+    assert dist <= 1.6, f"co-framed cast should be near (was ~2.83); got {dist}"
+
+    # Each principal lands near the centre table (NOT in a far corner).
+    for p in (nova, kenji):
+        assert abs(p["x"]) <= 0.8 and abs(p["z"]) <= 0.8
+
+    # The two are not collapsed onto the same point.
+    assert (nova["x"], nova["z"]) != (kenji["x"], kenji["z"])
+
+    # They straddle the surface centre: opposite signs on one axis OR both within
+    # 0.8 of x=0 (a z-straddle two-shot). Assert on position (x/z), never
+    # screen_position (Field(exclude=True) -> None on the persisted node).
+    opp_x = (nova["x"] < 0 < kenji["x"]) or (kenji["x"] < 0 < nova["x"])
+    near_x0 = abs(nova["x"]) <= 0.8 and abs(kenji["x"]) <= 0.8
+    assert opp_x or near_x0
+
+    # The kneel token (A2) inferred a HALF posture, snapped onto the table top.
+    assert nova["posture"] == "kneeling" and kenji["posture"] == "kneeling"
+    assert nova["surface"] == "obj_table" and kenji["surface"] == "obj_table"
+
+    # Determinism: byte-identical across re-runs.
+    again = cold_place_items(skel, _coframe_floorplan(), _COFRAME_SPATIAL, {})
+    assert intent == again
+
+
+def test_authored_placement_overrides_coframing() -> None:
+    # Explicit authored cast_placements are sacrosanct — the co-framing floor only
+    # touches advisory tiers (authored_xz exclusion). Author the principals in
+    # opposite corners and assert they pass through EXACTLY (no re-flank).
+    skel = {
+        "id": "scene_co__f001",
+        "cast_visible": [{"id": "cast_nova"}, {"id": "cast_kenji"}],
+        "cast_placements": [
+            {"entity_id": "cast_nova", "x": -0.9, "z": 0.9},
+            {"entity_id": "cast_kenji", "x": 0.9, "z": -0.9},
+        ],
+    }
+    intent = cold_place_items(skel, _coframe_floorplan(), _COFRAME_SPATIAL, {})
+    by_id = {p["entity_id"]: p for p in intent["placements"]}
+    assert by_id["cast_nova"]["x"] == pytest.approx(-0.9)
+    assert by_id["cast_nova"]["z"] == pytest.approx(0.9)
+    assert by_id["cast_kenji"]["x"] == pytest.approx(0.9)
+    assert by_id["cast_kenji"]["z"] == pytest.approx(-0.9)
+
+
+# ── Phase B PR 3: the cold placer cooperates with the stable layer ─────────────
+def _floorplan_claiming_cup() -> Floorplan:
+    """A teahouse whose table CLAIMS prop_cup (so it's pinned by the bridge)."""
+    fp = _teahouse_floorplan()
+    fp.objects[0].claimed_props = [FloorplanClaimedProp(prop_id="prop_cup")]
+    return fp
+
+
+def test_cold_place_items_skips_claimed_prop(monkeypatch) -> None:
+    monkeypatch.delenv("MORPHEUSWIRE_STABLE_LAYER", raising=False)  # default ON
+    intent = cold_place_items(_skeleton("frame_001"), _floorplan_claiming_cup(), [], {})
+    ids = {p["entity_id"] for p in intent["placements"]}
+    assert "prop_cup" not in ids, "a claimed prop is pinned by the bridge, not cold-placed"
+    assert {"cast_nova", "cast_kenji"} <= ids, "non-claimed entities still placed"
+
+
+def test_claimed_prop_does_not_perturb_other_entities(monkeypatch) -> None:
+    monkeypatch.delenv("MORPHEUSWIRE_STABLE_LAYER", raising=False)
+    # Skipping the claimed prop must leave the SAME spread as if it were never a
+    # visible entity — it no longer takes a ring slot that shifts the cast.
+    with_claim = cold_place_items(_skeleton("frame_001"), _floorplan_claiming_cup(), [], {})
+    cast_only = {"id": "frame_001", "cast_visible": [{"id": "cast_nova"}, {"id": "cast_kenji"}]}
+    without_prop = cold_place_items(cast_only, _teahouse_floorplan(), [], {})
+    cast_with = {p["entity_id"]: (p["x"], p["z"]) for p in with_claim["placements"]
+                 if p["entity_id"].startswith("cast_")}
+    cast_without = {p["entity_id"]: (p["x"], p["z"]) for p in without_prop["placements"]
+                    if p["entity_id"].startswith("cast_")}
+    assert cast_with == cast_without
+
+    # Contrast: with the prop UNCLAIMED it occupies a ring slot (n=3 vs 2), shifting a
+    # NON-leading cast (cast_kenji at i=1; cast_nova at i=0 is fixed since its ring
+    # angle 2*pi*0/n == 0) — confirming the skip is what removes the perturbation.
+    with_prop = cold_place_items(_skeleton("frame_001"), _teahouse_floorplan(), [], {})
+    cast_unclaimed = {p["entity_id"]: (p["x"], p["z"]) for p in with_prop["placements"]
+                      if p["entity_id"].startswith("cast_")}
+    assert "prop_cup" in {p["entity_id"] for p in with_prop["placements"]}
+    assert cast_unclaimed != cast_with, "an unclaimed prop perturbs the spread; a claimed one must not"
+
+
+def test_gate_off_keeps_claimed_prop_in_placements(monkeypatch) -> None:
+    # With the stable layer OFF the bridge won't pin the prop, so the cold placer
+    # MUST keep it (else it vanishes from the scene entirely).
+    monkeypatch.setenv("MORPHEUSWIRE_STABLE_LAYER", "0")
+    intent = cold_place_items(_skeleton("frame_001"), _floorplan_claiming_cup(), [], {})
+    ids = {p["entity_id"] for p in intent["placements"]}
+    assert "prop_cup" in ids, "gate off -> legacy: claimed prop still cold-placed"
+
+
+def test_claim_on_cast_id_does_not_skip_cast(monkeypatch) -> None:
+    # An author-error claim on a cast id must NOT remove the cast member from the
+    # deterministic spread (claimed_props are for props only).
+    monkeypatch.delenv("MORPHEUSWIRE_STABLE_LAYER", raising=False)
+    fp = _teahouse_floorplan()
+    fp.objects[0].claimed_props = [FloorplanClaimedProp(prop_id="cast_nova")]
+    intent = cold_place_items(_skeleton("frame_001"), fp, [], {})
+    ids = {p["entity_id"] for p in intent["placements"]}
+    assert "cast_nova" in ids, "a cast id claimed by error must still be placed"
+
+
+def test_cold_skip_then_bridge_pin_yields_claimed_prop_exactly_once(monkeypatch) -> None:
+    # The PR-3 handshake end-to-end: the cold placer DROPS the claimed prop, and the
+    # directional bridge RE-INTRODUCES it pinned — net exactly one, no loss, no dup.
+    monkeypatch.delenv("MORPHEUSWIRE_STABLE_LAYER", raising=False)
+    fp = _floorplan_claiming_cup()
+    intent = cold_place_items(_skeleton("frame_001"), fp, [], {})
+    assert "prop_cup" not in {p["entity_id"] for p in intent["placements"]}, "cold placer skips it"
+
+    location = SimpleNamespace(location_id="loc_teahouse", floorplan=fp)
+    frame = SimpleNamespace(
+        frame_id="frame_001", location_id="loc_teahouse",
+        scene_intent=FrameSceneIntent(**intent),
+    )
+    _env, entities, _camera = build_engine_inputs(location, frame)
+    cups = [e for e in entities if e["id"] == "prop_cup"]
+    assert len(cups) == 1, "claimed prop pinned exactly once by the bridge"
+    # obj_table (the claiming host) is at floorplan (0,0) -> world (0,0).
+    assert cups[0]["pos"] == {"x": 0.0, "z": 0.0}
+    assert "anchor" not in cups[0]
 
 
 def test_cold_place_items_fail_safe_on_empty() -> None:

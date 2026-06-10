@@ -49,9 +49,40 @@ APP_DIR = Path(
 SKILLS_DIR = APP_DIR / "pipeline" / "agent" / "skills"
 AGENT_RUNNER_CMD = [sys.executable, "-m", "pipeline.agent.runner"]
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
-PHASE_TIMEOUT = None  # No timeout — agents run until complete
+
+
+def _phase_timeout_from_env() -> int | None:
+    """Optional agent timeout (seconds) via MORPHEUSWIRE_AGENT_TIMEOUT_SECONDS.
+
+    Default None preserves the historical behavior (agents run until
+    complete); set a positive integer to bound a wedged agent.
+    """
+    raw = str(os.getenv("MORPHEUSWIRE_AGENT_TIMEOUT_SECONDS") or "").strip()
+    if not raw:
+        return None
+    try:
+        seconds = int(raw)
+    except ValueError:
+        return None
+    return seconds if seconds > 0 else None
+
+
+PHASE_TIMEOUT = _phase_timeout_from_env()
 
 _PIPELINE_LOGGER = logging.getLogger("morpheuswire-pipeline")
+
+
+class AgentRunFailure(RuntimeError):
+    """Raised when an agent fails after its retry — halts the phase.
+
+    The exception propagates out of the phase driver into the orchestrator's
+    ``_run_phase`` exception handler, which emits a ``phase_failed`` /
+    ``pipeline_failed`` event pair and stops the sidecar server in its
+    ``finally`` block — a clean halt instead of continuing the pipeline with
+    truncated/missing agent outputs (whose next consumer used to be the
+    destructive Stage-1 repair).
+    """
+
 
 _active_project_dir: Path | None = None
 
@@ -233,6 +264,23 @@ def run_agent(
             echo_stdout=stream_output,
             echo_stderr=stream_output,
         )
+        if result.returncode != 0:
+            # One automatic retry before the failure halts the phase in
+            # check_agent_result — transient agent crashes (API hiccup,
+            # truncated stream) usually clear on a clean re-run.
+            log_warn(
+                f"Agent '{agent_id}' failed (exit={result.returncode}) — "
+                "retrying once before halting the phase."
+            )
+            result = _stream_subprocess(
+                cmd,
+                cwd=project_dir,
+                env=env,
+                timeout=effective_timeout,
+                label=f"{agent_id}-retry",
+                echo_stdout=stream_output,
+                echo_stderr=stream_output,
+            )
     finally:
         # Clean up temp prompt file
         try:
@@ -247,7 +295,13 @@ def check_agent_result(
     result: subprocess.CompletedProcess,
     timer: Timer,
 ) -> None:
-    """Print timing and warn on non-zero exit (does NOT stop the pipeline)."""
+    """Print timing; raise AgentRunFailure on non-zero exit (halts the phase).
+
+    ``run_agent`` already retried the agent once before returning a failing
+    result, so a non-zero exit here means the agent failed twice. Continuing
+    with truncated/missing outputs would silently degrade story content (the
+    next consumer is the destructive Stage-1 repair), so halt explicitly.
+    """
     log(f"Agent '{agent_id}' finished in {timer.elapsed_str()}  "
         f"(exit={result.returncode})")
     if result.returncode != 0:
@@ -273,7 +327,11 @@ def check_agent_result(
                     "fields": {"agent_id": agent_id, "events_tail": tail},
                 },
             )
-        log_warn(f"Agent '{agent_id}' failed — continuing pipeline (no timeout/failure halt).")
+        raise AgentRunFailure(
+            f"Agent '{agent_id}' failed (exit={result.returncode}) after one "
+            "retry — halting phase instead of continuing with truncated/"
+            "missing agent outputs."
+        )
 
 
 __all__ = [
@@ -282,6 +340,7 @@ __all__ = [
     "AGENT_RUNNER_CMD",
     "DEFAULT_MODEL",
     "PHASE_TIMEOUT",
+    "AgentRunFailure",
     "_agent_cache_family",
     "_agent_prompt_cache_key",
     "_expand_includes",
