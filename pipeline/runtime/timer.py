@@ -27,8 +27,11 @@ class Timer:
         s = self.elapsed()
         if s < 60:
             return f"{s:.1f}s"
-        m = int(s // 60)
-        return f"{m}m {s % 60:.0f}s"
+        # Round to whole seconds BEFORE splitting so 119.7s renders as
+        # "2m 0s" instead of the impossible "1m 60s".
+        total_seconds = int(round(s))
+        m, sec = divmod(total_seconds, 60)
+        return f"{m}m {sec}s"
 
 
 __all__ = ["Timer"]

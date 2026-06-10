@@ -2299,7 +2299,7 @@ async def _spawn_pipeline_phase_job(
                         # bounds worst-case starvation if this write fails.
                         log_exception(
                             LOGGER,
-                            "Failed to extend prelaunch hold",
+                            "sidecar_prelaunch_hold_extend_failed",
                             project_id=project_id,
                             job_name=job_name,
                         )
