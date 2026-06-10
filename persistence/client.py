@@ -78,6 +78,9 @@ class SupabaseClient:
         self.settings = settings
         self._http_client = http_client
         self._owns_client = http_client is None
+        # The event loop the OWNED client was created on (None until first use).
+        # httpx pools connections on that loop; see the `client` property.
+        self._client_loop: asyncio.AbstractEventLoop | None = None
 
     @property
     def enabled(self) -> bool:
@@ -94,15 +97,40 @@ class SupabaseClient:
 
     @property
     def client(self) -> httpx.AsyncClient:
-        if self._http_client is None:
+        # Injected clients are caller-managed: never swap them out.
+        if not self._owns_client and self._http_client is not None:
+            return self._http_client
+        # OWNED clients are bound to the event loop that first used them —
+        # httpx pools connections on that loop. CLI pipeline phases each run in
+        # their own asyncio.run() loop, so a client reused across phases later
+        # touches connections bound to a CLOSED loop and every sync dies with
+        # "RuntimeError: Event loop is closed" (graph_snapshot_sync_failed /
+        # manifest_sync_failed spam). Keep one owned client PER LIVE LOOP:
+        # when the running loop differs from (or outlives) the client's loop,
+        # drop the stale client and start fresh — its dead-loop connections
+        # cannot be closed cleanly anyway and are reclaimed by GC.
+        try:
+            loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        stale = (
+            self._http_client is not None
+            and self._client_loop is not None
+            and (self._client_loop.is_closed() or (loop is not None and loop is not self._client_loop))
+        )
+        if self._http_client is None or stale:
             self._http_client = httpx.AsyncClient(timeout=120.0)
             self._owns_client = True
+            self._client_loop = loop
+        elif self._client_loop is None and loop is not None:
+            self._client_loop = loop
         return self._http_client
 
     async def aclose(self) -> None:
         if self._owns_client and self._http_client is not None:
             await self._http_client.aclose()
             self._http_client = None
+            self._client_loop = None
 
     # Retry config for transient Supabase failures. PostgREST and Storage can
     # surface brief edge/pooler failures as 502/503/504 or wrapped 400/429
