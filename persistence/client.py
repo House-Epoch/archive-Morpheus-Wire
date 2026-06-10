@@ -308,8 +308,20 @@ class SupabaseClient:
         payload: dict[str, Any] | list[dict[str, Any]],
         *,
         on_conflict: str,
+        return_representation: bool = True,
     ) -> list[dict[str, Any]]:
-        headers = self._headers({"Prefer": "resolution=merge-duplicates,return=representation"})
+        # `return=representation` makes PostgREST SELECT the upserted row(s)
+        # back and serialize them into the same response. For small rows
+        # that's free; for the graph-snapshot row (a multi-MB `graph` JSONB)
+        # it doubles the work and holds the row lock for the extra
+        # serialization, which is what tips the write past Postgres'
+        # `statement_timeout` (error 57014). Callers that don't consume the
+        # returned row pass `return_representation=False` to skip the
+        # read-back and return an empty list.
+        prefer = "resolution=merge-duplicates," + (
+            "return=representation" if return_representation else "return=minimal"
+        )
+        headers = self._headers({"Prefer": prefer})
         response = await self._request(
             "POST",
             f"/rest/v1/{table}",
@@ -317,6 +329,10 @@ class SupabaseClient:
             headers=headers,
             json=payload,
         )
+        if not return_representation:
+            # `return=minimal` responds with an empty body (HTTP 201/204);
+            # the row(s) were still upserted, there's just nothing to parse.
+            return []
         data = response.json()
         return data if isinstance(data, list) else [data]
 
