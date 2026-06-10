@@ -12,7 +12,7 @@
       "camera_intent": {
         "mode": "global",
         "x": 0.0,
-        "z": 0.9,
+        "z": -0.9,
         "facing": "north",
         "on": "",
         "ots": "",

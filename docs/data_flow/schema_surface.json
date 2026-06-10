@@ -1402,11 +1402,17 @@
             "type": "list",
             "required": false,
             "deprecated": false
+          },
+          {
+            "name": "marks",
+            "type": "list",
+            "required": false,
+            "deprecated": false
           }
         ],
-        "active_count": 4,
+        "active_count": 5,
         "deprecated_count": 0,
-        "total_count": 4
+        "total_count": 5
       },
       "LocationDirectionVariant": {
         "fields": [
@@ -1882,6 +1888,12 @@
             "deprecated": false
           },
           {
+            "name": "background_visual",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
             "name": "shot_description",
             "type": "str",
             "required": false,
@@ -2164,9 +2176,9 @@
             "deprecated": false
           }
         ],
-        "active_count": 58,
+        "active_count": 59,
         "deprecated_count": 6,
-        "total_count": 64
+        "total_count": 65
       },
       "FrameCastVisible": {
         "fields": [
@@ -2228,7 +2240,7 @@
             "name": "frame_role",
             "type": "CastFrameRole",
             "required": false,
-            "deprecated": true
+            "deprecated": false
           },
           {
             "name": "action",
@@ -2288,19 +2300,19 @@
             "name": "looking_at",
             "type": "str",
             "required": false,
-            "deprecated": true
+            "deprecated": false
           },
           {
             "name": "emotion",
             "type": "str",
             "required": false,
-            "deprecated": true
+            "deprecated": false
           },
           {
             "name": "emotion_intensity",
             "type": "Optional",
             "required": false,
-            "deprecated": true
+            "deprecated": false
           },
           {
             "name": "clothing_state",
@@ -2363,8 +2375,8 @@
             "deprecated": false
           }
         ],
-        "active_count": 24,
-        "deprecated_count": 8,
+        "active_count": 28,
+        "deprecated_count": 4,
         "total_count": 32
       },
       "FramePropVisible": {
@@ -2994,6 +3006,12 @@
             "deprecated": false
           },
           {
+            "name": "background_visual",
+            "type": "str",
+            "required": false,
+            "deprecated": false
+          },
+          {
             "name": "shot_description",
             "type": "str",
             "required": false,
@@ -3030,9 +3048,9 @@
             "deprecated": false
           }
         ],
-        "active_count": 16,
+        "active_count": 17,
         "deprecated_count": 0,
-        "total_count": 16
+        "total_count": 17
       },
       "BeatPromptNode": {
         "fields": [
@@ -3204,8 +3222,8 @@
     }
   },
   "totals": {
-    "active": 393,
-    "deprecated": 101,
-    "total": 494
+    "active": 400,
+    "deprecated": 97,
+    "total": 497
   }
 }

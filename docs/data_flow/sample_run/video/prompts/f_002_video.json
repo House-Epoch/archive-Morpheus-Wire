@@ -3,9 +3,9 @@
   "beat_id": "scene_01",
   "scene_id": "scene_01",
   "sequence_index": 2,
-  "prompt": "Generate a cinematic motion clip with native audio.\n\nDIALOGUE:\n- Native spoken dialogue is required in this clip.\n- Nova: \"They're early.\" | delivery hushed, slow tempo, quiet projection\n- SFX: distant traffic wash\n- Atmosphere: the pager's alert light strobing against damp concrete\n\nDIALOGUE COVERAGE:\n- Do not restage the room. Preserve cast positions, eyelines, prop geography, and blocking; use only expression, breath, posture, crop, angle, or a gentle push for dialogue motion.\n\nACTING:\n- Nova pulls the pager from her coat and reads the alert.\n- cast_nova (Nova): position: frame_center | depth: frame_center | posture: standing | state: base | action: reading the vibrating pager | props_held: prop_signal_pager\n\nCAMERA:\n- Shot description: medium close-up | eye_level | slow_push | prop focus | pivot from surveillance into immediate threat | Nova understands the watchers are moving early | POV owner: cast_nova | The warning has arrived too late to feel safe | The unseen watchers hold the tempo | The pager compresses the time Nova has left | Push toward the pager as the warning lands | Let Nova's hands absorb the shock of the alert | coat pocket to eye line | reaction target: prop_signal_pager\n- Motion: as described\n- Motion physics: live-action\n\nMOTION:\n- Maintain physically continuous motion from the target frame.\n\nNEGATIVE CONSTRAINTS:\n- No subtitles, captions, speech bubbles, lyric text, labels, watermarks, or UI overlays.\n- Keep identities, wardrobe, blocking, and location consistent with the reference images and prompt-sheet-video.",
+  "prompt": "Generate a cinematic motion clip with native audio.\n\nDIALOGUE:\n- Native spoken dialogue is required in this clip.\n- Nova: \"They're early.\" | delivery hushed, slow tempo, quiet projection\n- SFX: distant traffic wash\n- Atmosphere: the pager's alert light strobing against damp concrete\n\nDIALOGUE COVERAGE:\n- Do not restage the room. Preserve cast positions, eyelines, prop geography, and blocking; use only expression, breath, posture, crop, angle, or a gentle push for dialogue motion.\n\nACTING:\n- Nova pulls the pager from her coat and reads the alert.\n- cast_nova (Nova): position: frame_center | posture: standing | state: base | action: reading the vibrating pager | props_held: prop_signal_pager\n\nCAMERA:\n- Shot description: medium close-up | eye_level | slow_push | prop focus | pivot from surveillance into immediate threat | Nova understands the watchers are moving early | POV owner: cast_nova | The warning has arrived too late to feel safe | The unseen watchers hold the tempo | The pager compresses the time Nova has left | Push toward the pager as the warning lands | Let Nova's hands absorb the shock of the alert | coat pocket to eye line | reaction target: prop_signal_pager\n- Motion: as described\n- Motion physics: live-action\n\nMOTION:\n- Maintain physically continuous motion from the target frame.\n\nNEGATIVE CONSTRAINTS:\n- No subtitles, captions, speech bubbles, lyric text, labels, watermarks, or UI overlays.\n- Keep identities, wardrobe, blocking, and location consistent with the reference images and prompt-sheet-video.",
   "rep_video_prompt": "",
-  "prompt_sheet_video_text": "cast:\nNova:\n  cast_id: cast_nova\n  position: frame_center\n  depth: frame_center\n  posture: standing\n  state: base\n  action: reading the vibrating pager\n  props_held: prop_signal_pager\n\nprops:\nsignal pager:\n  prop_id: prop_signal_pager\n  holder_cast_id: cast_nova\n  state: base\n  active_state_tag: base\n  condition_or_action: intact in_hand\n\nlocation_background:\n  location_id: loc_rooftop\n\nVISIBLE CAST:\n- cast_nova (Nova): position: frame_center | depth: frame_center | posture: standing | state: base | action: reading the vibrating pager | props_held: prop_signal_pager\n\nVISIBLE PROPS:\n- prop_signal_pager (signal pager): cast_nova | in_hand | intact in_hand\n\nLOCATION:\n- loc_rooftop\n\nFRAME VISUAL:\n- medium close-up | eye_level | slow_push | prop focus | pivot from surveillance into immediate threat | Nova understands the watchers are moving early | POV owner: cast_nova | The warning has arrived too late to feel safe | The unseen watchers hold the tempo | The pager compresses the time Nova has left | Push toward the pager as the warning lands | Let Nova's hands absorb the shock of the alert | coat pocket to eye line | reaction target: prop_signal_pager\n\nFRAME AUDIO:\n- distant traffic wash\n- the pager's alert light strobing against damp concrete",
+  "prompt_sheet_video_text": "cast:\nNova:\n  cast_id: cast_nova\n  position: frame_center\n  posture: standing\n  state: base\n  action: reading the vibrating pager\n  props_held: prop_signal_pager\n\nprops:\nsignal pager:\n  prop_id: prop_signal_pager\n  holder_cast_id: cast_nova\n  state: base\n  active_state_tag: base\n  condition_or_action: intact in_hand\n\nlocation_background:\n  location_id: loc_rooftop\n\nVISIBLE CAST:\n- cast_nova (Nova): position: frame_center | posture: standing | state: base | action: reading the vibrating pager | props_held: prop_signal_pager\n\nVISIBLE PROPS:\n- prop_signal_pager (signal pager): cast_nova | in_hand | intact in_hand\n\nLOCATION:\n- loc_rooftop\n\nFRAME VISUAL:\n- medium close-up | eye_level | slow_push | prop focus | pivot from surveillance into immediate threat | Nova understands the watchers are moving early | POV owner: cast_nova | The warning has arrived too late to feel safe | The unseen watchers hold the tempo | The pager compresses the time Nova has left | Push toward the pager as the warning lands | Let Nova's hands absorb the shock of the alert | coat pocket to eye line | reaction target: prop_signal_pager\n\nFRAME AUDIO:\n- distant traffic wash\n- the pager's alert light strobing against damp concrete",
   "reference_images": [],
   "duration": 5,
   "recommended_duration": 5.0,
@@ -17,10 +17,20 @@
   "input_image_path": "frames/composed/f_002_gen.png",
   "dialogue": "They're early.",
   "dialogue_line": "They're early.",
+  "dialogue_turns": [
+    {
+      "text": "They're early.",
+      "cast_id": "cast_nova",
+      "speaker_tag": "Nova",
+      "tone_delivery": "hushed, slow tempo, quiet projection",
+      "text_coordinate": "dlg_001"
+    }
+  ],
   "speaker_tag": "Nova",
   "tone_delivery": "hushed, slow tempo, quiet projection",
   "sfx_description": "distant traffic wash",
   "atmospheric_sound_description": "the pager's alert light strobing against damp concrete",
+  "background_visual": "",
   "shot_description": "medium close-up | eye_level | slow_push | prop focus | pivot from surveillance into immediate threat | Nova understands the watchers are moving early | POV owner: cast_nova | The warning has arrived too late to feel safe | The unseen watchers hold the tempo | The pager compresses the time Nova has left | Push toward the pager as the warning lands | Let Nova's hands absorb the shock of the alert | coat pocket to eye line | reaction target: prop_signal_pager",
   "voice_delivery": "hushed, slow tempo, quiet projection",
   "dialogue_pacing": "slow",
@@ -38,7 +48,7 @@
   "emotional_arc": "",
   "transition_hint": "",
   "cast_bible_snapshot": {
-    "version": "2026-05-31T04:11:24.186666+00:00",
+    "version": "2026-06-10T02:51:58.137681+00:00",
     "run_id": null,
     "sequence_id": "sw_pipeline_smoke_live",
     "frame_id": "f_002",
@@ -52,7 +62,7 @@
           "modifiers": [
             "action:reading the vibrating pager",
             "screen_position:frame_center",
-            "spatial_position:frame_center"
+            "emotion:determined"
           ],
           "frame_id": "f_002",
           "last_seen_frame": 2,
@@ -63,21 +73,23 @@
             "pose": "standing_neutral",
             "modifiers": [
               "screen_position:frame_left",
-              "spatial_position:frame_left"
+              "looking_at:distance",
+              "emotion:wary"
             ],
             "frame_id": "f_001",
             "last_seen_frame": 1,
-            "confidence": 0.7500000000000001
+            "confidence": 0.8000000000000002
           },
           {
             "pose": "standing_neutral",
             "modifiers": [
               "screen_position:frame_left",
-              "spatial_position:frame_left"
+              "looking_at:distance",
+              "emotion:wary"
             ],
             "frame_id": "f_001",
             "last_seen_frame": 1,
-            "confidence": 0.7500000000000001
+            "confidence": 0.8000000000000002
           }
         ],
         "appearance_notes": {
@@ -92,6 +104,9 @@
   "camera_motion": "as described",
   "dialogue_present": true,
   "dialogue_coverage_roles": [
+    "speaker_sync"
+  ],
+  "dialogue_coverage_ids": [
     "dlg_001"
   ],
   "creative_freedom": "balanced",
@@ -106,12 +121,12 @@
     "dialogue_turns": [
       {
         "frame_id": "f_002",
-        "cast_id": "",
-        "speaker_id": "",
+        "cast_id": "cast_nova",
+        "speaker_id": "cast_nova",
         "speaker_tag": "Nova",
         "tone_delivery": "hushed, slow tempo, quiet projection",
         "text": "They're early.",
-        "text_coordinate": ""
+        "text_coordinate": "dlg_001"
       }
     ],
     "dialogue_text": "Nova: \"They're early.\" | delivery: hushed, slow tempo, quiet projection",
@@ -121,6 +136,7 @@
     "rep_sensitivities": "",
     "sfx_description": "",
     "atmospheric_sound_description": "",
+    "background_visual": "",
     "shot_description": "",
     "lighting": "",
     "emotion": "",

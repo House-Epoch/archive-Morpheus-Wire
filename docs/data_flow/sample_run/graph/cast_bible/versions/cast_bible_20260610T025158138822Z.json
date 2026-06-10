@@ -9,7 +9,7 @@
         "modifiers": [
           "action:reading the vibrating pager",
           "screen_position:frame_center",
-          "spatial_position:frame_center"
+          "emotion:determined"
         ],
         "frame_id": "f_002",
         "last_seen_frame": 2,
@@ -20,11 +20,12 @@
           "pose": "standing_neutral",
           "modifiers": [
             "screen_position:frame_left",
-            "spatial_position:frame_left"
+            "looking_at:distance",
+            "emotion:wary"
           ],
           "frame_id": "f_001",
           "last_seen_frame": 1,
-          "confidence": 0.7500000000000001
+          "confidence": 0.8000000000000002
         }
       ],
       "frame_poses": {
@@ -32,18 +33,19 @@
           "pose": "standing_neutral",
           "modifiers": [
             "screen_position:frame_left",
-            "spatial_position:frame_left"
+            "looking_at:distance",
+            "emotion:wary"
           ],
           "frame_id": "f_001",
           "last_seen_frame": 1,
-          "confidence": 0.7500000000000001
+          "confidence": 0.8000000000000002
         },
         "f_002": {
           "pose": "standing_neutral",
           "modifiers": [
             "action:reading the vibrating pager",
             "screen_position:frame_center",
-            "spatial_position:frame_center"
+            "emotion:determined"
           ],
           "frame_id": "f_002",
           "last_seen_frame": 2,
@@ -64,7 +66,7 @@
       "primary_image_path": "locations/primary/loc_rooftop.png"
     }
   },
-  "version": "2026-05-31T04:11:24.186666+00:00",
+  "version": "2026-06-10T02:51:58.137681+00:00",
   "run_id": null,
   "sequence_id": "sw_pipeline_smoke_live"
 }

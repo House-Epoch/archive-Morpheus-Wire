@@ -97,6 +97,9 @@ def classify_artifact(rel: str) -> dict[str, str]:
     if rel == "logs/scene_coordinator/visual_analysis.json":
         return _c("materialize_visual_analysis", "Phase 3 (materialize)", "node_export",
                   "Visual direction + entity generation-priority order")
+    if rel == "logs/continuity_contacts.jsonl":
+        return _c("observability.continuity_report.record_contact", "Phase 3–6 (observability)", "observability",
+                  "Default-on continuity contact-point ledger (engine/llm/fallback/mechanical)")
     if len(parts) == 2 and head in {"cast", "locations", "props"} and rel.endswith(".json"):
         return _c(f"materialize_{_singular(head)}_profiles", "Phase 3 (materialize)", "node_export",
                   f"Per-{_singular(head)} flat profile (graph node export)")
@@ -382,7 +385,10 @@ def _build_directional_graph() -> Any:
         locations={_DIR_LOC: LocationNode(location_id=_DIR_LOC, name="Tea House",
                                           floorplan=floorplan, provenance=prov)},
         frames={
-            "f_001": frame("f_001", 0, CameraIntent(mode="global", x=0.0, z=0.9, facing="north")),
+            # Authored in AGENT space (+z = north; directional_bridge._to_world_z
+            # flips into engine space): the master camera sits SOUTH of the
+            # table (z=-0.9) and faces north across it.
+            "f_001": frame("f_001", 0, CameraIntent(mode="global", x=0.0, z=-0.9, facing="north")),
             "f_002": frame("f_002", 1, CameraIntent(mode="focus", on="cast_nova", ots="cast_kenji")),
             "f_003": frame("f_003", 2, CameraIntent(mode="focus", on="cast_kenji", ots="cast_nova")),
         },
@@ -631,7 +637,7 @@ def write_markdown(path: Path, summary: dict[str, Any]) -> None:
     add("| Layer | Files | Fields | Bytes |")
     add("|---|--:|--:|--:|")
     for layer in ["input", "graph", "node_export", "bible", "reference_prompt",
-                  "frame_prompt", "video_prompt", "other"]:
+                  "frame_prompt", "video_prompt", "observability", "other"]:
         if by_layer.get(layer):
             add(f"| {layer} | {by_layer[layer]} | {fields_by_layer[layer]} | {bytes_by_layer[layer]:,} |")
     add("")

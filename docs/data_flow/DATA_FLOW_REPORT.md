@@ -8,6 +8,11 @@ which fields are created, and a map of everything that lands.**
 - Recorder: [`scripts/pipeline_data_flow_probe.py`](../../scripts/pipeline_data_flow_probe.py)
   (`--directional`, `--live`)
 - Mechanical companion (generated, regenerable): [`MECHANICAL_RECORDING.md`](./MECHANICAL_RECORDING.md)
+- Snapshot: **2026-06-10** — core + directional layers re-recorded against `dev`
+  after the pipeline-audit merge (PR #176) and the floorplan stable layer
+  (PR #169); the live tail (§8) is the 2026-05-31 recording (paid calls, not
+  re-run). Status of the §11 findings on current dev: see the
+  [dated addendum](#addendum--2026-06-10-re-recording-against-dev).
 - Evidence: [`landing_manifest.json`](./landing_manifest.json) ·
   [`field_inventory.csv`](./field_inventory.csv) ·
   [`schema_surface.json`](./schema_surface.json) · [`sample_run/`](./sample_run/) ·
@@ -20,21 +25,21 @@ which fields are created, and a map of everything that lands.**
 ## 1. TL;DR
 
 A single representative run of the pipeline's **API-free core**
-(`build graph → save → materialize → assemble prompts`) lands **18 files**
-carrying **924 leaf field paths** in **~57 KB** — before a single image or
-video byte is generated. Those 18 files are the entire contract the
+(`build graph → save → materialize → assemble prompts`) lands **19 files**
+carrying **950 leaf field paths** in **~59 KB** — before a single image or
+video byte is generated. Those 19 files are the entire contract the
 generation tail (reference images, frames, video) consumes.
 
-Underneath them sits a declared schema of **494 fields** across **33 node
-models**. Of those, **393 are active and 101 (20%) are deprecated** — kept
+Underneath them sits a declared schema of **497 fields** across **33 node
+models**. Of those, **400 are active and 97 (19.5%) are deprecated** — kept
 import-compatible but excluded from fresh graph JSON. One model, `CastVoice`,
 is **100% deprecated** (0 of 9 fields active).
 
 The headline data-flow shape is a **funnel then a fan-out**: one
-`NarrativeGraph` blob (418 field paths) is the single source of truth; it is
+`NarrativeGraph` blob (428 field paths) is the single source of truth; it is
 flattened into 6 node-export files and then **fanned out into per-entity and
 per-frame prompt packets** — the video prompt alone explodes a frame into
-**81–93 fields** of derived motion, dialogue-timing, and duration metadata.
+**85–102 fields** of derived motion, dialogue-timing, and duration metadata.
 
 Two layers beyond the static map make this concrete rather than paper-only. The
 **directional engine** (§7) deterministically solves `camera_facing` — it swaps
@@ -48,7 +53,10 @@ by a Phase-6 **grok-vision** pass that *looks at the rendered frame*.
 The recording also surfaced **two concrete data-quality findings** (§11):
 authored cast appearance silently collapsing to `"lean"` because it was
 written into deprecated fields, and the per-field provenance instrument
-shipping empty in the core (deterministic-assembly) run.
+shipping empty in the core (deterministic-assembly) run. The 2026-06-10
+re-recording (see addendum) shows the audit merge fixed the excluded
+*presence* fields on `FrameCastVisible`, while the cast-identity collapse
+and the empty `FieldProvenance` map still reproduce.
 
 ---
 
@@ -132,21 +140,21 @@ and fanned out from one canonical object**. The phases that cost money (4, 5,
 ```
                  INPUT                    SOURCE OF TRUTH                 EXPORTS                           HANDOFF PACKETS
    source_files/onboarding_config   ──▶   graph/narrative_graph.json ──┬──▶  cast/{id}.json          ──▶   cast/prompts/{id}_composite.json   ─▶ Phase 4
-   source_files/pitch.md                  (418 field paths,            │     locations/{id}.json     ──▶   locations/prompts/{id}_location.json ─▶ Phase 4
+   source_files/pitch.md                  (428 field paths,            │     locations/{id}.json     ──▶   locations/prompts/{id}_location.json ─▶ Phase 4
                                            1 blob = everything)        │     props/{id}.json         ──▶   props/prompts/{id}_prop.json        ─▶ Phase 4
                                                                        │     dialogue.json           ──▶   frames/prompts/{id}_image.json     ─▶ Phase 5
                                                                        │     visual_analysis.json    ──▶   video/prompts/{id}_video.json      ─▶ Phase 6
                                                                        └──▶  project_manifest.json
                                                                              graph/cast_bible/*.json
-        2 files / 5 fields                1 file / 418 fields                6 files / 190 fields + 2/66      7 files / 245 fields
+        2 files / 6 fields                1 file / 428 fields                6 files / 190 fields + 2/66      7 files / 260 fields
               GraphStore.save               materialize_all                          assemble_all_prompts
 ```
 
 Three movements, each measured directly from the recording:
 
-1. **Funnel (input → graph).** Two onboarding files (5 fields) plus the
+1. **Funnel (input → graph).** Two onboarding files (6 fields) plus the
    upstream creative phases collapse into **one** `narrative_graph.json` —
-   418 distinct leaf paths, every cast/location/prop/beat/frame/dialogue node
+   428 distinct leaf paths, every cast/location/prop/beat/frame/dialogue node
    in a single keyed-registry blob. This is the only file the whole pipeline
    treats as authoritative.
 
@@ -158,8 +166,8 @@ Three movements, each measured directly from the recording:
    copy — see §6.
 
 3. **Fan-out (graph → prompt packets).** `assemble_all_prompts` expands the
-   graph into 7 prompt files (245 field paths). This is where field count
-   *grows*: a frame node becomes a 28-field image packet **and** an 81–93
+   graph into 7 prompt files (260 field paths). This is where field count
+   *grows*: a frame node becomes a 29-field image packet **and** an 85–102
    field video packet, each stamped with the project style prefix, resolved
    reference paths, and (for video) a full dialogue-timing/duration model.
 
@@ -174,20 +182,21 @@ counts are distinct leaf paths; full inventory in `field_inventory.csv`.
 
 | Layer | Files | Fields | Bytes | What it is |
 |---|--:|--:|--:|---|
-| input | 2 | 5 | 422 | onboarding config + source prose |
-| graph | 1 | 418 | 16,252 | the canonical `NarrativeGraph` |
-| node_export | 6 | 190 | 11,343 | flat profiles + manifest + dialogue + visual analysis |
-| bible | 2 | 66 | 3,984 | versioned cast/location appearance bible |
+| input | 2 | 6 | 445 | onboarding config + source prose |
+| graph | 1 | 428 | 16,564 | the canonical `NarrativeGraph` |
+| node_export | 6 | 190 | 11,408 | flat profiles + manifest + dialogue + visual analysis |
+| bible | 2 | 66 | 4,020 | versioned cast/location appearance bible |
 | reference_prompt | 3 | 15 | 3,148 | cast/location/prop reference prompts → Phase 4 |
-| frame_prompt | 2 | 56 | 9,959 | image-generation prompts → Phase 5 |
-| video_prompt | 2 | 174 | 13,322 | video-generation prompts → Phase 6 |
-| **Total** | **18** | **924** | **58,430** | |
+| frame_prompt | 2 | 58 | 9,583 | image-generation prompts → Phase 5 |
+| video_prompt | 2 | 187 | 13,720 | video-generation prompts → Phase 6 |
+| observability | 1 | 0 | 1,140 | default-on continuity contact ledger (JSONL) |
+| **Total** | **19** | **950** | **60,028** | |
 
 ### Every artifact
 
 | Artifact | Layer | Fields | Producer | Consumed by |
 |---|---|--:|---|---|
-| `graph/narrative_graph.json` | graph | 418 | `GraphStore.save` | everything |
+| `graph/narrative_graph.json` | graph | 428 | `GraphStore.save` | everything |
 | `project_manifest.json` | node_export | 78 | `materialize_manifest` | web studio + all phases |
 | `cast/cast_nova.json` | node_export | 39 | `materialize_cast_profiles` | reference + frame gen |
 | `graph/cast_bible/latest.json` | bible | 33 | `build_cast_bible` | frame prompt snapshots |
@@ -196,20 +205,21 @@ counts are distinct leaf paths; full inventory in `field_inventory.csv`.
 | `locations/loc_rooftop.json` | node_export | 22 | `materialize_location_profiles` | reference + frame gen |
 | `props/prop_signal_pager.json` | node_export | 16 | `materialize_prop_profiles` | reference + frame gen |
 | `logs/scene_coordinator/visual_analysis.json` | node_export | 5 | `materialize_visual_analysis` | generation priority |
-| `frames/prompts/f_001_image.json` | frame_prompt | 28 | `assemble_image_prompt` | Phase 5 |
-| `frames/prompts/f_002_image.json` | frame_prompt | 28 | `assemble_image_prompt` | Phase 5 |
-| `video/prompts/f_001_video.json` | video_prompt | 81 | `assemble_video_prompt` | Phase 6 |
-| `video/prompts/f_002_video.json` | video_prompt | 93 | `assemble_video_prompt` | Phase 6 |
+| `logs/continuity_contacts.jsonl` | observability | 0 | `continuity_report.record_contact` | continuity audits (§7) |
+| `frames/prompts/f_001_image.json` | frame_prompt | 29 | `assemble_image_prompt` | Phase 5 |
+| `frames/prompts/f_002_image.json` | frame_prompt | 29 | `assemble_image_prompt` | Phase 5 |
+| `video/prompts/f_001_video.json` | video_prompt | 85 | `assemble_video_prompt` | Phase 6 |
+| `video/prompts/f_002_video.json` | video_prompt | 102 | `assemble_video_prompt` | Phase 6 |
 | `cast/prompts/cast_nova_composite.json` | reference_prompt | 5 | `assemble_composite_prompt` | Phase 4 |
 | `locations/prompts/loc_rooftop_location.json` | reference_prompt | 5 | `assemble_location_prompt` | Phase 4 |
 | `props/prompts/prop_signal_pager_prop.json` | reference_prompt | 5 | `assemble_prop_prompt` | Phase 4 |
-| `source_files/onboarding_config.json` | input | 5 | seed / onboarding | Phase 0–1 |
+| `source_files/onboarding_config.json` | input | 6 | seed / onboarding | Phase 0–1 |
 | `source_files/pitch.md` | input | 0 | seed / onboarding | Phase 1 |
 
 **Read of the distribution:** 45% of all landed fields live in the single
-graph blob (418/924). The next densest surface is the **video prompt** — two
-frames produce 174 fields, more than the entire 6-file node-export layer
-(190). Image prompts are comparatively lean (28 each): a still needs
+graph blob (428/950). The next densest surface is the **video prompt** — two
+frames produce 187 fields, nearly as many as the entire 6-file node-export
+layer (190). Image prompts are comparatively lean (29 each): a still needs
 composition and references; a clip needs motion, audio, dialogue performance,
 and a duration model.
 
@@ -249,8 +259,9 @@ graph    frames.f_002.dialogue[].text            = "They're early."
 ```
 
 The spoken line is deliberately **absent from the image prompt** and present
-only in the video packet (verified: the string `They're early` appears 6× in
-the video prompt, 0× in the image prompt). Clean separation of concerns — the
+only in the video packet (verified: the string `They're early` appears 7× in
+the video prompt — now including the per-turn `dialogue_turns[].text` — and
+0× in the image prompt). Clean separation of concerns — the
 still carries composition; the clip carries audio and performance.
 
 ### Thread B — one onboarding field fans out to every prompt
@@ -385,25 +396,25 @@ pass weaves it into the motion prompt with the rendered frame in view.
 
 Introspecting the 33 pydantic node models (`schema_surface.json`):
 
-- **494 fields** declared, across **7 domains**.
-- **393 active** vs **101 deprecated** (`Field(exclude=True)` — readable on
-  old graphs, omitted from fresh JSON). **20% of the declared surface is
+- **497 fields** declared, across **7 domains**.
+- **400 active** vs **97 deprecated** (`Field(exclude=True)` — readable on
+  old graphs, omitted from fresh JSON). **19.5% of the declared surface is
   deprecated debt.**
 
 | Domain | Active | Deprecated | Notably |
 |---|--:|--:|---|
 | Project / World | 30 | 31 | `WorldContext` 9 active / 24 deprecated |
 | Cast | 55 | 35 | `CastVoice` **0 active / 9 deprecated (fully retired)** |
-| Location | 68 | 11 | directional/floorplan geometry mostly active |
+| Location | 69 | 11 | directional/floorplan geometry mostly active |
 | Prop | 29 | 9 | |
-| Beat / Frame | 130 | 15 | `FrameNode` is the heaviest node: 58 active / 64 total |
-| Prompt packets | 63 | 0 | output packets carry no dead fields |
+| Beat / Frame | 135 | 11 | `FrameNode` is the heaviest node: 59 active / 65 total |
+| Prompt packets | 64 | 0 | output packets carry no dead fields |
 | Provenance | 18 | 0 | node-level + per-field instruments |
-| **Total** | **393** | **101** | 20% of declared surface deprecated |
+| **Total** | **400** | **97** | 19.5% of declared surface deprecated |
 
 Two structural reads:
 
-- **The output layer is clean.** All 6 prompt-packet models (63 fields) and
+- **The output layer is clean.** All 6 prompt-packet models (64 fields) and
   both provenance models are 100% active — the surfaces that touch the
   generation APIs carry no deprecated cruft.
 - **The debt is concentrated upstream** in the world/cast description models.
@@ -460,19 +471,20 @@ deprecated description fields populated but active structured fields empty."
 
 ### 11.2 — The video prompt is the heaviest derived surface
 
-`assemble_video_prompt` turns a frame into **81–93 fields** — duration model
+`assemble_video_prompt` turns a frame into **85–102 fields** — duration model
 (`duration_model_min/max_seconds`, `duration_allocation_details`), dialogue
 timing (`estimated_speech_seconds`, `dialogue_word_count`,
-`dialogue_exceeds_model_max`), and a nested `video_prompt_node`. The frame
-*with* dialogue (`f_002`, 93) carries 12 more fields than the silent frame
-(`f_001`, 81). For cost/latency analysis, the video packet — not the image
+`dialogue_exceeds_model_max`), per-turn `dialogue_turns[]` (speaker, tone
+delivery, text coordinate), and a nested `video_prompt_node`. The frame
+*with* dialogue (`f_002`, 102) carries 17 more fields than the silent frame
+(`f_001`, 85). For cost/latency analysis, the video packet — not the image
 packet — is where per-frame complexity concentrates.
 
 ### 11.3 — `cast_bible/latest.json` duplicates the latest version file
 
 `graph/cast_bible/latest.json` and
 `graph/cast_bible/versions/cast_bible_<ts>.json` are **byte-identical**
-(1,992 B, 33 fields each). Intentional (a stable pointer + an immutable
+(2,010 B, 33 fields each). Intentional (a stable pointer + an immutable
 history entry), but worth noting for anyone sizing storage: the bible is
 written twice per assembly.
 
@@ -491,12 +503,51 @@ packets are camelCase (`mediaStylePrefix`). The rename is the
 graph→export boundary. Anyone joining graph data to manifest data must map
 names — there is no shared field-name namespace across the boundary.
 
-### 11.6 — 20% of the declared schema is deprecated
+### 11.6 — ~20% of the declared schema is deprecated
 
-101 of 494 fields are excluded (§9). This is healthy for a migrating schema
+97 of 497 fields are excluded (§9). This is healthy for a migrating schema
 *if* it keeps shrinking; it becomes a liability if writers keep populating the
 excluded fields (cf. 11.1). A periodic re-run of this recorder makes the trend
 measurable.
+
+### Addendum — 2026-06-10 (re-recording against dev)
+
+The core + directional layers were re-recorded after `dev` absorbed the
+pipeline-audit merge (PR #176) and the floorplan stable layer (PR #169). The
+live tail (§8) was **not** re-run (paid calls); its numbers remain from
+2026-05-31. Status of the findings above, as actually observed in this run:
+
+- **11.1 — partially FIXED on dev.** The audit removed `Field(exclude=True)`
+  from the four `FrameCastVisible` presence fields (`frame_role`,
+  `looking_at`, `emotion`, `emotion_intensity`): the model moved from
+  24 active / 8 deprecated to **28 active / 4 deprecated**, and this
+  recording shows the authored values now *persisting* in fresh graph JSON
+  (`frames.f_00X.cast_visible[].frame_role/looking_at/emotion/
+  emotion_intensity` land in `narrative_graph.json`; they were dropped in
+  the 2026-05-31 snapshot). **Still standing:** the cast-identity half —
+  `CastIdentity.physical_description` / `wardrobe_description` remain
+  `exclude=True`, and this run still materializes `appearance: "lean"` and
+  bible `description: "Nova"` from the lone populated structured field.
+- **§10 / FieldProvenance — still stands.** Re-verified in this run: the
+  `field_provenance` map is `{}` on all 9 nodes (0 `field_provenance.*`
+  leaf paths in the inventory).
+- **11.6 — the deprecated share is shrinking:** 101/494 (20.4%) →
+  **97/497 (19.5%)**.
+- **New dev surfaces this snapshot captures:** (a) the default-on continuity
+  contact ledger now lands in the *core* run (`logs/continuity_contacts.jsonl`,
+  new `observability` layer — for this floorplan-less seed all 4 records are
+  `cardinal_location_ref::fallback`, the no-silent-drift visibility of §7
+  working on a degraded path); (b) frame prompts add `dialogue_coverage_ids[]`
+  alongside `dialogue_coverage_roles[]`; (c) video prompts add per-turn
+  `dialogue_turns[]` (speaker tag, tone delivery, text coordinate) and
+  `background_visual`; (d) `FrameNode`/`VideoPromptNode` gain
+  `background_visual` and `Floorplan` gains `marks` (497 declared fields, up
+  from 494). The headline counts moved 18 → 19 files, 924 → 950 leaf paths.
+- **§7 directional probe seed** was re-authored to PR #169's agent-space
+  z-convention (+z = north; `directional_bridge._to_world_z` is the flip
+  boundary) — the master camera is authored at `z=-0.9` (south of the table)
+  now. The solve is unchanged: `north → west → east`, 21 contacts, 100%
+  `source=engine`.
 
 ---
 
