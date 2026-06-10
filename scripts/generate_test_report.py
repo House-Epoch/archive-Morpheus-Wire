@@ -86,10 +86,28 @@ def _thumb_data_uri(path: Path, *, max_edge: int) -> str | None:
         return None
 
 
-def _read_text(path: Path, limit: int = 2000) -> str:
+import re as _re
+
+_BASE64_BLOB_RE = _re.compile(r"data:image/[a-zA-Z+]+;base64,[A-Za-z0-9+/=\\]{64,}")
+_BARE_B64_RE = _re.compile(r"[A-Za-z0-9+/]{400,}={0,2}")
+
+
+def _strip_binary(text: str) -> str:
+    """Remove base64 image payloads from API bodies. Prompt TEXT is never
+    truncated — but binary blobs are not prompts; the actual images appear as
+    thumbnails in the Reference/Location/Frames sections."""
+    text = _BASE64_BLOB_RE.sub("[image payload omitted — see thumbnail sections]", text)
+    return _BARE_B64_RE.sub("[binary payload omitted]", text)
+
+
+def _read_text(path: Path, limit: int | None = None) -> str:
+    """Read a text artifact for the disclosure. Default is UNTRUNCATED — the
+    report contract is the complete data; the page grows down, never sideways."""
     try:
         text = path.read_text(encoding="utf-8", errors="replace").strip()
-        return text[:limit] + (f" …(+{len(text) - limit} chars)" if len(text) > limit else "")
+        if limit is not None and len(text) > limit:
+            return text[:limit] + f" …(+{len(text) - limit} chars)"
+        return text
     except Exception:  # noqa: bare-except-ok
         return ""
 
@@ -212,9 +230,14 @@ h3 { font-size: 10.5px; margin: 8px 0 2px 0; color: #3a4660; }
 .chips { margin: 4px 0 2px 0; }
 .chip { display: inline-block; border: 1px solid #c7d0e0; border-radius: 9px; padding: 1px 7px;
         margin: 1px 3px 1px 0; font-size: 8.5px; color: #34415c; }
-table { width: 100%; border-collapse: collapse; margin: 3px 0; }
-th, td { border: 1px solid #d6dce8; padding: 3px 5px; text-align: left; vertical-align: top; font-size: 8.6px; }
+/* Page-fit guarantees: fixed table layout + anywhere-wrapping means no cell,
+   token, or image can ever push content past the Letter page edge — the page
+   grows DOWN (length does not matter), never sideways. */
+table { width: 100%; border-collapse: collapse; margin: 3px 0; table-layout: fixed; }
+th, td { border: 1px solid #d6dce8; padding: 3px 5px; text-align: left; vertical-align: top;
+         font-size: 8.6px; word-break: break-word; overflow-wrap: anywhere; }
 th { background: #1b2230; color: #fff; font-size: 8.6px; }
+img, svg { max-width: 100%; height: auto; }
 tr, .card, .frame-row, .gitem, .api { break-inside: avoid; }
 .section { break-inside: auto; }
 img.thumb { display: block; border: 1px solid #c7d0e0; border-radius: 2px; }
@@ -227,8 +250,8 @@ img.thumb { display: block; border: 1px solid #c7d0e0; border-radius: 2px; }
 .kv { font-size: 8.6px; }
 .kv b { color: #34415c; }
 .mono { font-family: "DejaVu Sans Mono", Menlo, monospace; font-size: 8px; white-space: pre-wrap;
-        word-break: break-word; background: #f5f7fb; border: 1px solid #e3e8f1; border-radius: 3px;
-        padding: 3px 5px; margin: 2px 0; }
+        word-break: break-word; overflow-wrap: anywhere; background: #f5f7fb;
+        border: 1px solid #e3e8f1; border-radius: 3px; padding: 3px 5px; margin: 2px 0; }
 .present { color: #1e8449; } .absent { color: #b03a2e; }
 .tag-engine { color: #1e8449; } .tag-llm { color: #b9770e; } .tag-fallback { color: #b03a2e; }
 /* Full prompt text: NO truncation, NO height clamp — the box grows vertically
@@ -331,7 +354,7 @@ def _inputs_section(obs: PipelineObservability) -> str:
     out = ['<div class="section"><h2>Stage Inputs (onboarding + source)</h2>']
     if obs.onboarding:
         rows = "".join(
-            f"<tr><td>{_esc(k)}</td><td>{_esc(v, 200)}</td></tr>"
+            f"<tr><td>{_esc(k)}</td><td>{_esc(v)}</td></tr>"
             for k, v in obs.onboarding.items()
             if not isinstance(v, (dict, list))
         )
@@ -339,11 +362,11 @@ def _inputs_section(obs: PipelineObservability) -> str:
     else:
         out.append('<div class="muted">No onboarding_config.json found.</div>')
     if obs.pitch:
-        out.append("<h3>source_files/pitch.md (head)</h3>")
-        out.append(f'<div class="mono">{_esc(obs.pitch, 1400)}</div>')
+        out.append("<h3>source_files/pitch.md</h3>")
+        out.append(f'<div class="mono">{_esc(obs.pitch)}</div>')
     if obs.manifest_md:
-        out.append("<h3>creative_output/manifest.md (head)</h3>")
-        out.append(f'<div class="mono">{_esc(obs.manifest_md, 1400)}</div>')
+        out.append("<h3>creative_output/manifest.md</h3>")
+        out.append(f'<div class="mono">{_esc(obs.manifest_md)}</div>')
     out.append("</div>")
     return "\n".join(out)
 
@@ -438,17 +461,17 @@ def _api_section(obs: PipelineObservability) -> str:
         model = c.get("model") or c.get("provider") or "-"
         err = c.get("error")
         sent = c.get("prompt") or c.get("input") or c.get("messages") or ""
-        sent_s = sent if isinstance(sent, str) else json.dumps(sent, default=str, ensure_ascii=False)
+        sent_s = _strip_binary(sent if isinstance(sent, str) else json.dumps(sent, default=str, ensure_ascii=False))
         recv = c.get("response_text") or c.get("response") or c.get("output") or ""
-        recv_s = recv if isinstance(recv, str) else json.dumps(recv, default=str, ensure_ascii=False)
+        recv_s = _strip_binary(recv if isinstance(recv, str) else json.dumps(recv, default=str, ensure_ascii=False))
         hdr = f'{_esc(kind)} · caller={_esc(caller)} · model={_esc(model)}'
         if err:
             hdr += ' · <span class="absent">ERROR</span>'
         out.append(f'<div class="api"><h3>{hdr}</h3>')
-        out.append(f'<div class="kv"><b>&raquo; sent</b></div><div class="mono">{_esc(sent_s, 900)}</div>')
-        out.append(f'<div class="kv"><b>&laquo; received</b></div><div class="mono">{_esc(recv_s, 900)}</div>')
+        out.append(f'<div class="kv"><b>&raquo; sent</b></div><div class="mono">{_esc(sent_s)}</div>')
+        out.append(f'<div class="kv"><b>&laquo; received</b></div><div class="mono">{_esc(recv_s)}</div>')
         if err:
-            out.append(f'<div class="mono absent">{_esc(err, 400)}</div>')
+            out.append(f'<div class="mono absent">{_esc(err)}</div>')
         out.append("</div>")
     out.append("</div>")
     return "\n".join(out)
@@ -604,28 +627,26 @@ def _rep_wave_section(obs: PipelineObservability) -> str:
                    "<th style='width:120px'>from agent</th><th style='width:120px'>node</th>"
                    "<th style='width:64px'>severity</th><th style='width:120px'>field</th>"
                    "<th>proposed (\u2192 target) \u00b7 reason</th><th style='width:46px'>applied</th></tr>")
-        for s in sens[:160]:
+        for s in sens:
             applied = s.get("applied")
             ac = "present" if applied else "absent"
             tgt = s.get("communication_target") or s.get("relation_axis") or ""
-            body = (f"<b>\u2192 {_esc(tgt)}</b> {_esc(s.get('proposed_value'), 240)}"
-                    f"<div class='kv muted'>{_esc(s.get('reason'), 240)}</div>")
+            body = (f"<b>\u2192 {_esc(tgt)}</b> {_esc(s.get('proposed_value'))}"
+                    f"<div class='kv muted'>{_esc(s.get('reason'))}</div>")
             out.append(
                 f"<tr><td>{_esc(s.get('agent_id'))}</td>"
-                f"<td>{_esc(s.get('node_id'), 60)}</td>"
+                f"<td>{_esc(s.get('node_id'))}</td>"
                 f"<td>{_esc(s.get('severity'))}</td>"
-                f"<td>{_esc(s.get('field'), 60)}</td>"
+                f"<td>{_esc(s.get('field'))}</td>"
                 f"<td>{body}</td>"
                 f"<td class='{ac}'>{'yes' if applied else 'no'}</td></tr>"
             )
-        if len(sens) > 160:
-            out.append(f'<div class="muted">\u2026+{len(sens) - 160} more sensitivities</div>')
     decisions = [d for d in (wave.get("decisions") or []) if isinstance(d, dict)]
     if decisions:
         out.append(f"<h3>Reconciled decisions ({len(decisions)})</h3>")
-        for d in decisions[:60]:
+        for d in decisions:
             out.append(f'<div class="kv">{_esc(d.get("node_id") or d.get("field") or "")}: '
-                       f'{_esc(d.get("decision") or d.get("resolution") or d.get("value"), 200)}</div>')
+                       f'{_esc(d.get("decision") or d.get("resolution") or d.get("value"))}</div>')
     out.append("</div>")
     return "\n".join(out)
 
@@ -766,8 +787,9 @@ def _stage_of_call(call: dict[str, Any]) -> str:
     return "other"
 
 
-def _agent_ops_html(calls: list[dict[str, Any]], *, body_limit: int = 1100) -> str:
-    """EVERY agent communication in a bucket: sent » / « received, in order."""
+def _agent_ops_html(calls: list[dict[str, Any]], *, body_limit: int | None = None) -> str:
+    """EVERY agent communication in a bucket: sent » / « received, in order.
+    UNTRUNCATED by default — the full prompt and full response, verbatim."""
     if not calls:
         return '<div class="muted">No agent communications captured for this stage.</div>'
     out: list[str] = []
@@ -779,9 +801,9 @@ def _agent_ops_html(calls: list[dict[str, Any]], *, body_limit: int = 1100) -> s
         sent = c.get("system") or ""
         msgs = c.get("messages") or c.get("prompt") or c.get("input") or ""
         msgs_s = msgs if isinstance(msgs, str) else json.dumps(msgs, default=str, ensure_ascii=False)
-        sent_s = (f"[system]\n{sent}\n\n[messages]\n{msgs_s}" if sent else msgs_s)
+        sent_s = _strip_binary(f"[system]\n{sent}\n\n[messages]\n{msgs_s}" if sent else msgs_s)
         recv = c.get("response_text") or c.get("response") or c.get("output") or ""
-        recv_s = recv if isinstance(recv, str) else json.dumps(recv, default=str, ensure_ascii=False)
+        recv_s = _strip_binary(recv if isinstance(recv, str) else json.dumps(recv, default=str, ensure_ascii=False))
         hdr = f"#{i} · {_esc(kind)} · agent={_esc(caller)} · model={_esc(model)}"
         if err:
             hdr += ' · <span class="absent">ERROR</span>'
@@ -789,8 +811,42 @@ def _agent_ops_html(calls: list[dict[str, Any]], *, body_limit: int = 1100) -> s
         out.append(f'<div class="kv"><b>&raquo; sent</b></div><div class="mono">{_esc(sent_s, body_limit)}</div>')
         out.append(f'<div class="kv"><b>&laquo; received</b></div><div class="mono">{_esc(recv_s, body_limit)}</div>')
         if err:
-            out.append(f'<div class="mono absent">{_esc(err, 400)}</div>')
+            out.append(f'<div class="mono absent">{_esc(err)}</div>')
         out.append("</div>")
+    return "\n".join(out)
+
+
+def _visual_overview_section(obs: PipelineObservability) -> str:
+    """FIRST section after the header: every generated frame + the scene boards
+    as one visual strip, so the report's media is visible immediately instead of
+    buried behind the agent-op text walls."""
+    out = ['<div class="section"><h2>Visual Overview — generated frames + scene boards</h2>']
+    any_img = False
+    if obs.frames:
+        out.append("<h3>Generated frames (output strip)</h3><div class='gallery'>")
+        for fr in obs.frames:
+            if not fr.composed_image_rel:
+                continue
+            uri = _thumb_data_uri(obs.project_dir / fr.composed_image_rel, max_edge=GALLERY_THUMB_EDGE)
+            if uri:
+                any_img = True
+                out.append(f'<div class="gitem"><img src="{uri}"/>'
+                           f'<div class="gcap">{_esc(fr.frame_id)} · cam {_esc(fr.camera_facing)}</div></div>')
+        out.append("</div>")
+    boards = sorted((obs.project_dir / "creative_output" / "stage2_grounding" / "frames" / "grounding").glob("*__board__*.png")) \
+        if (obs.project_dir / "creative_output" / "stage2_grounding").exists() else []
+    if boards:
+        out.append("<h3>Stage-2 scene storyboard boards (3x3 planning strips)</h3><div class='gallery'>")
+        for b in boards:
+            uri = _thumb_data_uri(b, max_edge=FRAME_THUMB_EDGE)
+            if uri:
+                any_img = True
+                out.append(f'<div class="gitem" style="width:180px"><img style="width:180px" src="{uri}"/>'
+                           f'<div class="gcap">{_esc(b.name)}</div></div>')
+        out.append("</div>")
+    if not any_img:
+        out.append('<div class="muted">No generated media found for this run.</div>')
+    out.append("</div>")
     return "\n".join(out)
 
 
@@ -801,7 +857,7 @@ def _stage1_section(obs: PipelineObservability, calls: list[dict[str, Any]]) -> 
     out.append(_agent_ops_html(calls))
     for rel, label in (("creative_output/outline_skeleton.md", "outline_skeleton.md (stage output)"),
                        ("creative_output/manifest.md", "manifest.md (stage output)")):
-        text = _read_text(obs.project_dir / rel, limit=2600)
+        text = _read_text(obs.project_dir / rel)
         if text:
             out.append(f"<h3>{_esc(label)}</h3><div class='mono'>{_esc(text)}</div>")
     out.append("</div>")
@@ -809,29 +865,62 @@ def _stage1_section(obs: PipelineObservability, calls: list[dict[str, Any]]) -> 
 
 
 def _stage2_section(obs: PipelineObservability, calls: list[dict[str, Any]]) -> str:
-    """Stage-2 node-REP: ALL agent communications per wave, with the directional
-    planning renders (engine top-down + camera-POV) inline — these are the
-    visuals the authoring agents plan against."""
-    out = ['<div class="section"><h2>Stage 2 — node-REP (agent ops per wave + planning renders)</h2>']
-    out.append('<div class="muted" style="font-size:8px">All Stage-2 writer/REP agent '
-               'communications, then the directional engine renders used for planning and '
-               'inter-agent communication (top-down + camera-POV per frame).</div>')
-    out.append(_agent_ops_html(calls))
-    blocking = obs.directional_blocking or {}
-    if blocking:
-        out.append(f"<h3>Directional planning renders used in authoring ({len(blocking)} frames)</h3>")
-        out.append('<div class="gallery">')
-        for fid in sorted(blocking):
-            b = blocking[fid]
-            for key, label in (("topdown", "top-down"), ("cam", "camera-POV")):
-                rel = b.get(key)
-                if not rel:
+    """Stage-2 node-REP: the per-wave PLANNING VISUALS first (the floorplan,
+    solved camera-view, and 3x3 storyboard board each authoring agent receives),
+    then ALL agent communications — with a per-call marker for whether grounding
+    images were actually attached (the silent text-degrade is the bug signal)."""
+    out = ['<div class="section"><h2>Stage 2 — node-REP (planning renders + agent ops per wave)</h2>']
+    out.append('<div class="muted" style="font-size:8px">The synchronous frame-authoring loop: '
+               'each round every agent receives its frame\'s top-down floorplan, its solved '
+               'camera-view, and the scene\'s labeled 3x3 storyboard (all frames in the scene) so '
+               'it plans cast (x,z) + camera against the other frames\' decisions. The grounding '
+               'renders are shown here exactly as produced per wave.</div>')
+
+    # (1) The grounding renders the agents plan against, grouped per frame.
+    gdir = obs.project_dir / "creative_output" / "stage2_grounding" / "frames" / "grounding"
+    renders = sorted(gdir.glob("*.png")) if gdir.exists() else []
+    if renders:
+        by_frame: dict[str, list[Path]] = {}
+        for p in renders:
+            stem = p.name
+            key = stem.split("__board__")[0] if "__board__" in stem else stem.rsplit("_", 1)[0]
+            by_frame.setdefault(key, []).append(p)
+        out.append(f"<h3>Per-wave planning renders ({len(renders)} images)</h3>")
+        for key in sorted(by_frame):
+            out.append(f'<div class="kv"><b>{_esc(key)}</b></div><div class="gallery">')
+            for p in sorted(by_frame[key]):
+                uri = _thumb_data_uri(p, max_edge=GALLERY_THUMB_EDGE)
+                if not uri:
                     continue
-                uri = _thumb_data_uri(obs.project_dir / rel, max_edge=GALLERY_THUMB_EDGE)
-                if uri:
-                    out.append(f'<div class="gitem"><img src="{uri}"/>'
-                               f'<div class="gcap">{_esc(fid)} · {label}</div></div>')
-        out.append("</div>")
+                kind = ("3x3 board" if "__board__" in p.name
+                        else "camera view" if "camview" in p.name
+                        else "floorplan" if "floorplan" in p.name else p.name)
+                out.append(f'<div class="gitem"><img src="{uri}"/><div class="gcap">{_esc(kind)} · {_esc(p.name)}</div></div>')
+            out.append("</div>")
+    else:
+        out.append('<div class="muted absent">No stage2_grounding renders found — the authoring '
+                   'loop ran text-only (single-round legacy mode or rendering failed).</div>')
+
+    # (2) Whether the images actually REACHED the agents (mechanical, from the
+    # phase2_vision_grounding contacts; absence on a multi-round run means the
+    # agents planned blind — the exact failure the text-only adapter caused).
+    vision = [r for r in (obs.contacts or [])
+              if r.get("contact_point") == "phase2_vision_grounding"]
+    if vision:
+        attached = sum(1 for r in vision if r.get("source") == "engine")
+        degraded = sum(1 for r in vision if r.get("source") == "fallback")
+        cls = "present" if degraded == 0 else "absent"
+        out.append(f'<div class="kv"><b>Vision grounding delivery:</b> '
+                   f'<span class="{cls}">{attached} turn(s) received images · '
+                   f'{degraded} turn(s) DEGRADED to text</span></div>')
+    elif renders:
+        out.append('<div class="kv absent"><b>Vision grounding delivery:</b> no '
+                   'phase2_vision_grounding contacts — renders were produced but there is no '
+                   'evidence any agent received them (pre-fix run or blind adapter).</div>')
+
+    # (3) Every Stage-2 agent communication, untruncated.
+    out.append(f"<h3>Agent communications ({len(calls)})</h3>")
+    out.append(_agent_ops_html(calls))
     out.append("</div>")
     return "\n".join(out)
 
@@ -863,10 +952,10 @@ def _location_build_section(obs: PipelineObservability) -> str:
             prompt = str(data.get("prompt") or "")
             fp = data.get("floorplan")
             out.append(f'<div class="kv"><b>generation input ({_esc(pj.name)})</b></div>')
-            out.append(f'<div class="mono">{_esc(prompt, 1400)}</div>')
+            out.append(f'<div class="mono">{_esc(prompt)}</div>')
             if fp:
-                out.append(f'<div class="kv muted">floorplan: '
-                           f'{_esc(json.dumps(fp, default=str, ensure_ascii=False), 700)}</div>')
+                out.append(f'<div class="mono muted">floorplan: '
+                           f'{_esc(json.dumps(fp, default=str, ensure_ascii=False))}</div>')
         grid = primary_dir / f"{lid}.png"
         cells = [(d, variants_dir / f"{lid}_{d}.png") for d in ("north", "east", "south", "west")]
         out.append('<div class="gallery">')
@@ -903,7 +992,7 @@ def _reference_inputs_section(obs: PipelineObservability) -> str:
                     if uri else '<span class="absent">image missing</span>')
         any_row = True
         return (f"<tr><td style='width:128px'>{img_html}<div class='gcap'>{_esc(label)}</div></td>"
-                f"<td class='mono' style='font-size:7px'>{_esc(prompt_text, 1100) or '<span class=muted>no prompt sidecar</span>'}</td></tr>")
+                f"<td class='mono' style='font-size:7px'>{_esc(prompt_text) or '<span class=muted>no prompt sidecar</span>'}</td></tr>")
 
     rows: list[str] = []
     # Cast composites (base identity sheets).
@@ -912,9 +1001,9 @@ def _reference_inputs_section(obs: PipelineObservability) -> str:
         cid = pj.stem.replace("_composite", "")
         try:
             data = json.loads(pj.read_text(encoding="utf-8"))
-            ptext = str(data.get("prompt") or json.dumps(data, default=str)[:1100])
+            ptext = str(data.get("prompt") or json.dumps(data, default=str, ensure_ascii=False))
         except Exception:  # noqa: bare-except-ok
-            ptext = _read_text(pj, 1100)
+            ptext = _read_text(pj)
         rows.append(_row(obs.project_dir / "cast" / "composites" / f"{cid}_ref.png", ptext,
                          f"cast composite · {cid}"))
     # Cast state variants.
@@ -922,16 +1011,16 @@ def _reference_inputs_section(obs: PipelineObservability) -> str:
     for pt in sorted(cv_prompts.glob("*_prompt.txt")) if cv_prompts.exists() else []:
         stem = pt.name[: -len("_prompt.txt")]
         rows.append(_row(obs.project_dir / "cast" / "variants" / f"{stem}.png",
-                         _read_text(pt, 1100), f"cast variant · {stem}"))
+                         _read_text(pt), f"cast variant · {stem}"))
     # Prop bases.
     prop_prompts = obs.project_dir / "props" / "prompts"
     for pj in sorted(prop_prompts.glob("*_prop.json")) if prop_prompts.exists() else []:
         pid = pj.stem.replace("_prop", "")
         try:
             data = json.loads(pj.read_text(encoding="utf-8"))
-            ptext = str(data.get("prompt") or json.dumps(data, default=str)[:1100])
+            ptext = str(data.get("prompt") or json.dumps(data, default=str, ensure_ascii=False))
         except Exception:  # noqa: bare-except-ok
-            ptext = _read_text(pj, 1100)
+            ptext = _read_text(pj)
         rows.append(_row(obs.project_dir / "props" / "generated" / f"{pid}.png", ptext,
                          f"prop base · {pid}"))
     # Prop state variants.
@@ -939,7 +1028,7 @@ def _reference_inputs_section(obs: PipelineObservability) -> str:
     for pt in sorted(pv_prompts.glob("*_prompt.txt")) if pv_prompts.exists() else []:
         stem = pt.name[: -len("_prompt.txt")]
         rows.append(_row(obs.project_dir / "props" / "variants" / f"{stem}.png",
-                         _read_text(pt, 1100), f"prop variant · {stem}"))
+                         _read_text(pt), f"prop variant · {stem}"))
     if rows:
         out.append("<table><tr><th style='width:128px'>output (thumb)</th><th>generation input (prompt)</th></tr>")
         out.extend(rows)
@@ -968,15 +1057,15 @@ def _video_prompts_section(obs: PipelineObservability) -> str:
         fid = str(data.get("frame_id") or vf.stem.replace("_video", ""))
         refs = str(data.get("reference_images") or "")
         meta = (f"target: {_esc(data.get('target_api'))} · duration: {_esc(data.get('duration'))}s · "
-                f"shot: {_esc(data.get('shot_description'), 110)}")
+                f"shot: {_esc(data.get('shot_description'))}")
         # The staged input image is the composed frame — show it inline.
         in_img = str(data.get("input_image_path") or "")
         uri = _thumb_data_uri(obs.project_dir / in_img, max_edge=GALLERY_THUMB_EDGE) if in_img else None
         img_html = (f'<img class="thumb" style="width:112px;height:auto" src="{uri}"/>' if uri else "")
         out.append(f"<h3>{_esc(fid)}</h3><div class='kv muted'>{meta}</div>")
         out.append(f"<table><tr><td style='width:120px'>{img_html}<div class='gcap'>input frame</div></td>"
-                   f"<td class='mono' style='font-size:7px'>{_esc(str(data.get('prompt') or ''), 1500)}"
-                   f"<div class='kv muted'>refs: {_esc(refs, 300)}</div></td></tr></table>")
+                   f"<td class='mono' style='font-size:7px'>{_esc(str(data.get('prompt') or ''))}"
+                   f"<div class='kv muted'>refs: {_esc(refs)}</div></td></tr></table>")
     out.append("</div>")
     return "\n".join(out)
 
@@ -991,6 +1080,7 @@ def _build_html(obs: PipelineObservability, *, title: str, tests: list[dict[str,
     body = "\n".join(
         s for s in (
             _section_header(obs, title=title),
+            _visual_overview_section(obs),
             _tests_section(tests),
             _phases_section(obs),
             _inputs_section(obs),
