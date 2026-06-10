@@ -43,15 +43,30 @@ into it.
 
 ## Dynamic angles
 
+`composition.angle` is a strict 4-token enum — these are the ONLY
+emittable values:
+
 | angle      | reads as                                          | best use                                |
 |------------|---------------------------------------------------|-----------------------------------------|
 | eye_level  | neutral, observational                            | dialogue, reportage, default            |
 | low        | power, authority, intimidation, hero entrance     | hero shot, villain reveal, monument     |
 | high       | vulnerability, surveillance, smallness            | victim POV, character isolation, reveal of constrained position |
 | dutch      | disorientation, instability, dread                | use SPARINGLY; horror, vertigo, unstable mind |
-| over_the_shoulder | intimacy, connection, presence                | dialogue exchange, witnessing            |
-| pov        | subjective experience                             | put audience inside a character's eyes   |
-| birds_eye  | god-view, fate, geographic clarity                | establish geography, mark scale          |
+
+Classic film-school angles that are NOT angle tokens map onto other
+fields instead — never emit them as `composition.angle`:
+
+- **over-the-shoulder** → `shot_variation.shot_type: over_shoulder`
+  (or `dirty_single` for a dirty foreground), usually with
+  `partial_subjects` naming the shoulder/head held partial.
+- **POV / subjective** → there is no `pov` token; approximate with a
+  tight `shot_variation.shot_type: close_single` or
+  `reaction_insert` plus an `eye_direction: at_camera` counterpart
+  on the watched subject, and say why in `variation_reason`.
+- **bird's-eye / god-view** → not an angle; it is a camera intent.
+  Use the `above` camera facing (`camera_intent.facing: above` /
+  `cam_direction: above`, which selects the location's
+  exterior/overhead view) with `composition.angle: high`.
 
 Pattern check: angle distribution should reflect the scene's
 power_dynamic and mood. A scene flagged `mood=tense, ominous` with
@@ -77,8 +92,12 @@ geometry MUST be consistent:
   (off-screen-left or off-screen-right) — a profile_left looker
   implies the target is on the left.
 - `eye_direction = at_target` requires `looking_at` to be a
-  resolvable id. `eye_direction = forward` with `looking_at` set is
-  a weak frame; either reinforce eye-line or null `looking_at`.
+  resolvable id. `eye_direction = forward` with `looking_at` set to
+  a cast/prop id is a weak frame; either reinforce the eye-line or
+  retarget `looking_at` to a generic environment noun (`scene`,
+  `horizon`, `distance`). `looking_at` is schema-required and must
+  NEVER be empty/null — when nothing specific holds the gaze, use a
+  generic environment target (see controlled_vocabularies.md).
 
 Across two adjacent frames showing the same conversation, the
 eye-line direction should *flip* between speaker shots (the 180°
@@ -173,8 +192,9 @@ the speaker or action source `frame_role = object` when visible.
 
 ## Shot type discipline
 
-Use the schema's controlled vocabulary (see `controlled_vocabularies.md`).
-Collapse the film-school full set into these canonical values:
+`composition.shot` is a strict 4-token enum (mirrored in code as
+`SHOT_VOCAB` in `pipeline/graph/phase2_node_rep.py`). Collapse the
+film-school full set into these canonical values:
 
 ```
 close_up        — face, detail, object insert, or extreme close-up
@@ -182,6 +202,12 @@ medium          — waist-up / head-and-torso dialogue scale
 medium_two_shot — two cast in shared frame
 wide            — full figure, environment-with-figure, or extreme wide
 ```
+
+The finer-grained coverage labels live in
+`shot_variation.shot_type` (also strict): `wide_master`,
+`medium_single`, `medium_two_shot`, `close_single`, `dirty_single`,
+`over_shoulder`, `profile_pair`, `reaction_insert`, `prop_insert`,
+`environmental_insert`.
 
 Variation rule: don't repeat the same shot type for more than 2
 adjacent frames. The "TV coverage" trap is shooting
@@ -192,21 +218,23 @@ medium-medium-medium-medium for an entire scene.
 ## Shot-grammar coverage rules per scene
 
 A scene that has dialogue exchanges should carry at minimum:
-- 1 establishing shot (WS or EWS) at the start
-- 1 close-up (CU or MCU) at the emotional peak
-- 1 reaction shot (CU of the listener) for each major beat turn
+- 1 establishing shot (`shot: wide`, often
+  `shot_type: wide_master`) at the start
+- 1 close-up (`shot: close_up`) at the emotional peak
+- 1 reaction shot (`close_up` of the listener,
+  `shot_type: reaction_insert`) for each major beat turn
 - 1 wider shot at scene end to mark exit / transition
 
 A scene that has action should carry at minimum:
-- 1 wide that establishes geography / spatial relations
-- 1 medium that captures the action verb
-- 1 close-up that lands the impact / cost / consequence
+- 1 `wide` that establishes geography / spatial relations
+- 1 `medium` that captures the action verb
+- 1 `close_up` that lands the impact / cost / consequence
 - 1 reaction shot showing the bystander or victim's response
 
 If the scene's `mood` declaration is `tense, ominous, charged`,
 bias toward dynamic angles (low / high / dutch) and tighter shots
-(MCU / CU). If the mood is `inspirational, expansive`, bias toward
-wide shots and low/eye-level angles.
+(`medium` / `close_up`). If the mood is `inspirational, expansive`,
+bias toward `wide` shots and low/eye-level angles.
 
 ---
 
@@ -237,8 +265,8 @@ shouldn't lit like a kitchen.
 - Same screen_position for the same cast across consecutive frames
 - Eye-line breaks in 180° conversation coverage
 - Dutch angles outside of horror/disorientation contexts
-- "Establishing shots" that don't establish (WS that doesn't reveal
-  geography or set mood)
+- "Establishing shots" that don't establish (a wide that doesn't
+  reveal geography or set mood)
 - `frame_center` for casual subjects (reserved for confrontation /
   isolation / symmetry)
 - Wardrobe/prop visible in a frame but absent from

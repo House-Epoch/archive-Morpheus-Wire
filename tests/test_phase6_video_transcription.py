@@ -255,7 +255,7 @@ def test_transcribe_video_audio_extracts_audio_and_falls_back_to_openai(tmp_path
 
     def replicate_transcriber(frame_id, audio_path, *, model):
         calls.append(("replicate", frame_id, audio_path, model))
-        return ""
+        return None  # transcription FAILED -> fall back to OpenAI
 
     def openai_transcriber(frame_id, audio_path, *, model):
         calls.append(("openai", frame_id, audio_path, model))
@@ -284,7 +284,37 @@ def test_transcribe_video_audio_extracts_audio_and_falls_back_to_openai(tmp_path
     ]
 
 
-def test_transcribe_video_audio_returns_empty_when_extract_fails(tmp_path) -> None:
+def test_transcribe_video_audio_treats_genuinely_empty_transcript_as_empty(tmp_path) -> None:
+    """O17: '' is a real (silent) transcript -- no fallback, no failure."""
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    openai_calls: list[tuple] = []
+
+    def extract_video_audio(source_path, audio_path, *, dry_run):
+        audio_path.parent.mkdir(parents=True, exist_ok=True)
+        audio_path.write_bytes(b"audio")
+        return subprocess.CompletedProcess([], 0)
+
+    transcript = transcribe_video_audio(
+        "f_006",
+        source,
+        context=_context(
+            env_get={"OPENAI_API_KEY": "openai-token"}.get,
+            extract_video_audio=extract_video_audio,
+            replicate_transcriber=lambda frame_id, audio_path, *, model: "",
+            openai_transcriber=lambda frame_id, audio_path, *, model: openai_calls.append((frame_id,)) or "x",
+        ),
+        enabled=True,
+        provider="replicate",
+        model="model-name",
+    )
+
+    assert transcript == ""
+    assert openai_calls == []
+
+
+def test_transcribe_video_audio_returns_none_when_extract_fails(tmp_path) -> None:
+    """O17: a transcription failure must be None, never an empty transcript."""
     source = tmp_path / "source.mp4"
     source.write_bytes(b"video")
     warnings: list[str] = []
@@ -301,5 +331,44 @@ def test_transcribe_video_audio_returns_empty_when_extract_fails(tmp_path) -> No
         model="whisper-1",
     )
 
-    assert transcript == ""
-    assert warnings == ["  f_005: audio extraction failed \u2014 using full remaining dialogue"]
+    assert transcript is None
+    assert warnings == ["  f_005: audio extraction failed \u2014 transcription unavailable"]
+
+
+def test_transcribe_audio_failures_return_none_not_empty(tmp_path) -> None:
+    audio = tmp_path / "clip.wav"
+    audio.write_bytes(b"audio")
+    failed_client = FakeHttpClient(post_responses=[FakeResponse({"status": "failed", "error": "boom"})])
+
+    assert (
+        transcribe_audio_with_replicate(
+            "f_007",
+            audio,
+            context=_context(
+                env_get={"REPLICATE_API_TOKEN": "token"}.get,
+                http_client_factory=lambda *, timeout: failed_client,
+            ),
+            model="owner/model:version_123",
+        )
+        is None
+    )
+    # No token -> transcription unavailable -> None (failure), not "".
+    assert (
+        transcribe_audio_with_replicate(
+            "f_008",
+            audio,
+            context=_context(env_get={}.get),
+            model="owner/model:version_123",
+        )
+        is None
+    )
+    # No OpenAI key -> None.
+    assert (
+        transcribe_audio_with_openai(
+            "f_009",
+            audio,
+            context=_context(env_get={}.get),
+            model="whisper-1",
+        )
+        is None
+    )

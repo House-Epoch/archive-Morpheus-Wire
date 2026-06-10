@@ -22,13 +22,19 @@ areas. Treat each as first-class on every emission:
    scale to the real object — get the *kind* right before any detail.
 
 3. **INSTRUCTION.** Follow THIS method exactly, even when habit pulls back toward the
-   old chain. The GRID is the medium: author room coordinates (x/z, normalized
-   −1..1) + relationships (`facing`/`looking_at`) + camera intent (focus-on-a-subject
-   or a global cardinal) — do NOT hand-author contradictory screen-space blocking or
-   camera prose. A deterministic directional engine solves `camera_facing`, the
-   per-cast screen blocking, and the cardinal location image; when room-intent is
-   present the engine's solved values WIN over anything free-authored. Reverting to
-   the prior output shape — even partially — is what desynchronizes the chain.
+   old chain. The GRID is the medium: the PLACEMENT is authored — room coordinates
+   (x/z, normalized −1..1) + relationships (`facing`/`looking_at`) + camera intent
+   (focus-on-a-subject or a placed camera with a cardinal facing) — and a
+   deterministic directional engine DERIVES the screen geometry FROM that placement:
+   `camera_facing`, each cast's on-screen blocking (screen position / depth / facing /
+   eye direction), and the cardinal location image. The engine never overrides the
+   authored placement; it is authoritative ONLY for that derived screen geometry, so
+   when room-intent is present the engine's solved screen-space replaces any
+   hand-authored screen-space enums. Author the coordinates, treat screen-space
+   fields as best-effort reflections of them, and do NOT hand-author screen-space
+   blocking or camera prose that fights the coordinates. Reverting to the prior
+   output shape — authoring screen-space instead of coordinates — is what
+   desynchronizes the chain.
 
 Get all three right and the chain holds end to end; miss one and the frame silently
 drifts (right schema, wrong world). Logic → Shape → Instruction, every time.

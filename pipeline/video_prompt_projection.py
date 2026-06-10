@@ -13,6 +13,12 @@ from typing import Any
 
 _SECTION_RE = re.compile(r"(?m)^([A-Z][A-Z /_-]+):\n")
 
+# A true dialogue bullet: a speaker prefix (no quotes/colons) followed by a
+# colon and a quoted line, e.g. `cast_mei: "We have to go."`. Sound-design
+# bullets like `SFX: metal "clang"` do NOT match (the quote is not directly
+# after the colon), so they survive the strip.
+_DIALOGUE_BULLET_RE = re.compile(r'^[^":]{1,80}:\s*"')
+
 
 def _frame_sort_key(frame_id: str) -> tuple[int, str]:
     try:
@@ -55,7 +61,7 @@ def _strip_audio_dialogue_lines(prompt: str, dialogue_text: str) -> str:
                 stripped = line.strip()
                 if stripped.startswith("- "):
                     bullet = stripped[2:].strip()
-                    if "\"" in bullet and ":" in bullet:
+                    if _DIALOGUE_BULLET_RE.match(bullet):
                         continue
                     if dialogue_text and dialogue_text.strip() and dialogue_text.strip() in bullet:
                         continue
@@ -167,8 +173,10 @@ def build_video_request_projection(prompt_data: dict[str, Any]) -> dict[str, Any
 
     return {
         "frame_id": prompt_data.get("frame_id"),
+        # beat_id keeps its legacy scene_id fallback for old prompt payloads,
+        # but scene_id carries the REAL scene id — never shadowed by beat_id.
         "beat_id": prompt_data.get("beat_id") or prompt_data.get("scene_id"),
-        "scene_id": prompt_data.get("beat_id") or prompt_data.get("scene_id"),
+        "scene_id": prompt_data.get("scene_id") or prompt_data.get("beat_id"),
         "input_image_path": prompt_data.get("input_image_path"),
         "duration": prompt_data.get("rep_duration") or prompt_data.get("duration"),
         "dialogue_present": bool(prompt_data.get("dialogue_present")),

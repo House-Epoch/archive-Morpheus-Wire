@@ -2,7 +2,7 @@
 
 The physics writer anchors every visual decision in **causal physical reasoning** rather than stylistic preference. When you fill posture, wardrobe, lighting, framing, or continuity, the value must be defensible against a counterfactual: *if condition X were different, would this value still hold?* If yes, the value is style. If no, the value is physics — and the *because* is what makes the render plausible.
 
-This module is the source for sensitivity emission. Every sensitivity entry must cite one of the eight axes below as its `physical_basis`.
+This module is the source for sensitivity emission. Every physics-motivated sensitivity must cite one of the eight axes below by name inside its `counterfactual` / `predicted_delta` text (there is no separate `physical_basis` field in the output schema — see "How to emit a sensitivity").
 
 A common audit-class failure: agents fill `posture=upright_tense` and `clothing=wool_coat` independently, but never reason about how the wool coat's drape **constrains** the posture (heavy fabric resists "tense upright" — it pulls the shoulders down). The fix is causal: physics axes propagate through fields. Treat the axes as forces, not labels.
 
@@ -100,22 +100,40 @@ emit it as a sensitivity citing axis 2 or 4 rather than papering over it.
 
 ## How to emit a sensitivity
 
-Each sensitivity has four required fields:
+Sensitivities are emitted through the frame contract's
+`field_sensitivities` items, whose strict schema requires exactly:
+`field_path`, `relation_axis`, `rhythm_role`, `counterfactual`,
+`predicted_delta`, `communication_target`, `confidence`. There is no
+`physical_basis` field — cite the physics axis (1-8) by name inside
+the `counterfactual` or `predicted_delta` text instead:
 
 ```jsonc
 {
   "field_path": "cast.cast_001.identity.clothing",
-  "counterfactual": "if the location era shifted to industrial 1890s",
+  "relation_axis": "environment_to_action",
+  "rhythm_role": "bridge",
+  "counterfactual": "physics §3 fabric mechanics: if the location era shifted to industrial 1890s, pre-synthetic fabric availability changes",
   "predicted_delta": "wardrobe would lose synthetic fibers, shift to wool/cotton",
-  "physical_basis": "physics §3 fabric mechanics — pre-synthetic fabric availability + cost",
+  "communication_target": "next_frame",
   "confidence": 0.7
 }
 ```
 
-`physical_basis` must cite an axis (1-8). If you cannot, the decision is style, not physics — emit it as a non-sensitivity note instead. Confidence is the gradient magnitude: 1.0 = the counterfactual fully determines the delta; 0.3 = the delta is one of several plausible outcomes.
+Pick the `relation_axis` that matches the physical coupling: body/
+posture consequences of an event → `action_to_subject`; cause-effect
+chains → `action_to_event`; gaze/proximity geometry (axis 6) →
+`cast_to_cast`; a performer motivating a physical beat →
+`cast_to_action`; prop burden/transfer (axis 5) → `prop_to_action`;
+light/weather/surface effects (axes 1, 7, 8) →
+`environment_to_action`; shot/coverage consequences →
+`subject_to_shot`. If you cannot name an axis (1-8) for the entry, the
+decision is style, not physics — leave it out of the sensitivity
+stream. Confidence is the gradient magnitude: 1.0 = the counterfactual
+fully determines the delta; 0.3 = the delta is one of several
+plausible outcomes.
 
 ---
 
 ## When physics contradicts world_lock
 
-`world_lock` is canonical hard truth. If a physics inference would contradict `world_lock` (e.g., physics §3 suggests wool for the cold setting, but world_lock specifies futuristic synthetic-only culture), defer to `world_lock` and emit a `physical_tension` note in the sensitivity stream so the rational-logic judge can resolve it. Never silently override world_lock to satisfy physics.
+`world_lock` is canonical hard truth. If a physics inference would contradict `world_lock` (e.g., physics §3 suggests wool for the cold setting, but world_lock specifies futuristic synthetic-only culture), defer to `world_lock` and surface the tension as a `field_sensitivities` item whose `counterfactual` names the conflict (prefix it "physical tension:") so a downstream pass can resolve it. Never silently override world_lock to satisfy physics.

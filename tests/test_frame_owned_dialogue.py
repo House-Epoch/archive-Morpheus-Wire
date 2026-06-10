@@ -251,7 +251,8 @@ def test_prompt_assembler_reads_frame_owned_dialogue_extension_plan() -> None:
 
     video_prompt = assemble_video_prompt(graph, "f_001")
 
-    assert video_prompt["dialogue_coverage_roles"] == ["dlg_f_001_01"]
+    assert video_prompt["dialogue_coverage_ids"] == ["dlg_f_001_01"]
+    assert video_prompt["dialogue_coverage_roles"] == ["speaker_sync"]
     assert video_prompt["dialogue_extension_required"] is True
     assert video_prompt["dialogue_extension_plans"][0]["dialogue_text"] == "They're early."
     assert video_prompt["dialogue_extension_plans"][0]["extension_count"] == 1

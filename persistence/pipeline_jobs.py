@@ -47,6 +47,24 @@ _PIPELINE_PAYLOAD_PRESERVED_KEYS = (
     "rebuildSource",
     "forcePhase6Regeneration",
     "force_phase6_regeneration",
+    # Reclaim-policy / circuit-breaker state. The 2-second running heartbeat
+    # replaces the JSONB payload wholesale; before these were preserved, the
+    # first heartbeat wiped `last_claim_at`/`circuit_breaker` and the
+    # exponential reclaim backoff (`_is_backoff_elapsed` in the worker)
+    # failed open — failing jobs re-claimed at full poll speed. The
+    # `status == "queued"` reset path below intentionally bypasses this
+    # preservation, so requeues still clear dead-letter context.
+    "attempt_count",
+    "last_claim_at",
+    "last_worker_host",
+    "last_worker_name",
+    "circuit_breaker",
+    "failure_cause",
+    "failure_detail",
+    "prior_failure_cause",
+    "dead_lettered",
+    "dead_lettered_at",
+    "dead_lettered_by",
 )
 
 _PIPELINE_DISPATCH_REVISION_KEYS = {
@@ -233,6 +251,70 @@ class PipelineJobs(GraphSnapshots):
             row["owner_email"] = owner_email_clean
         rows = await self.upsert_rows(MORPHEUSWIRE_PIPELINE_JOBS_TABLE, row, on_conflict="project_id,job_key")
         return rows[0] if rows else row
+
+    async def update_pipeline_job_if_owned(
+        self,
+        *,
+        project_id: str,
+        job_key: str,
+        worker_name: str | None,
+        status: str = "running",
+        progress: int | None = None,
+        message: str | None = None,
+        active_phase: int | None = None,
+        target_phase: int | None = None,
+        payload: dict[str, Any] | None = None,
+    ) -> bool:
+        """Heartbeat-style update that only lands while ownership still holds.
+
+        Unlike ``update_pipeline_job`` (an unconditional upsert that can stamp
+        a row back after another actor transitioned it), this issues a
+        filtered PATCH: the row must still be in ``status`` and still claimed
+        by ``worker_name``. ``worker_name=None`` matches an *unclaimed* row
+        (``worker_name IS NULL``) — used by recovery heartbeats on a released
+        ``queued`` row. Returns ``True`` when a row matched and was updated,
+        ``False`` when ownership was lost (another worker re-claimed the job,
+        a repair pass re-queued it, or the row vanished). Callers must treat
+        ``False`` like a cancellation and stop the local run instead of
+        retrying with the unconditional writer.
+        """
+        row: dict[str, Any] = {"updated_at": _utc_now()}
+        if progress is not None:
+            row["progress"] = int(progress)
+        if message is not None:
+            row["message"] = message
+        if active_phase is not None:
+            row["active_phase"] = active_phase
+        if target_phase is not None:
+            row["target_phase"] = target_phase
+        if payload is not None:
+            payload_out = dict(payload)
+            try:
+                existing_rows = await self.select_rows(
+                    MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+                    columns="payload",
+                    filters={
+                        "project_id": f"eq.{project_id}",
+                        "job_key": f"eq.{job_key}",
+                        "limit": "1",
+                    },
+                )
+            except Exception:  # noqa: bare-except-ok
+                existing_rows = []
+            if existing_rows:
+                _preserve_pipeline_payload_metadata(existing_rows[0].get("payload"), payload_out)
+            else:
+                # Still strip the clear-marker so it never lands in the row.
+                payload_out.pop(_CLEAR_DISPATCH_REVISION_METADATA_KEY, None)
+            row["payload"] = payload_out
+        filters = {
+            "project_id": f"eq.{project_id}",
+            "job_key": f"eq.{job_key}",
+            "status": f"eq.{status}",
+            "worker_name": f"eq.{worker_name}" if worker_name else "is.null",
+        }
+        rows = await self.update_rows(MORPHEUSWIRE_PIPELINE_JOBS_TABLE, row, filters=filters)
+        return bool(rows)
 
     _PROJECT_OWNER_CACHE_TTL_SECONDS = 300.0
 

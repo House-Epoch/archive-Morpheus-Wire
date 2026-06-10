@@ -336,6 +336,31 @@ class SupabaseClient:
         data = response.json()
         return data if isinstance(data, list) else [data]
 
+    async def update_rows(
+        self,
+        table: str,
+        payload: dict[str, Any],
+        *,
+        filters: dict[str, str],
+    ) -> list[dict[str, Any]]:
+        """Filtered PATCH. Returns the updated rows (empty when no row matched).
+
+        Unlike ``upsert_rows`` this never inserts: the PostgREST filters act as
+        an optimistic-concurrency condition, so callers can detect "0 rows
+        matched" (e.g. a job row no longer owned by this worker) from the
+        empty representation.
+        """
+        headers = self._headers({"Prefer": "return=representation"})
+        response = await self._request(
+            "PATCH",
+            f"/rest/v1/{table}",
+            params=filters,
+            headers=headers,
+            json=payload,
+        )
+        data = response.json()
+        return data if isinstance(data, list) else [data]
+
     async def select_rows(
         self,
         table: str,

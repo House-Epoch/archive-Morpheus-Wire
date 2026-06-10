@@ -48,14 +48,25 @@ LOCAL_FRAME_RENDER_SIZES = {
 }
 
 
+# Sentinel directives that route a frame to local (non-model) rendering.
+# Matching is ANCHORED to the start of the stripped prompt: a substring match
+# anywhere in the prompt meant any authored prompt merely *quoting* one of
+# these phrases (e.g. shot notes mentioning "a white loading spinner centered
+# on pure black") silently shipped a locally drawn frame instead of a
+# generated one. Callers that want local rendering must lead the prompt with
+# the sentinel phrase.
+_LOCAL_FRAME_SENTINELS: tuple[tuple[str, str], ...] = (
+    ("output clean pure black only", "pure_black"),
+    ("white loading spinner centered on pure black", "loading_wheel"),
+    ("authored title-card insert", "title_card"),
+)
+
+
 def _local_frame_mode(prompt: str) -> str | None:
-    lowered = prompt.lower()
-    if "output clean pure black only" in lowered:
-        return "pure_black"
-    if "white loading spinner centered on pure black" in lowered:
-        return "loading_wheel"
-    if "authored title-card insert" in lowered:
-        return "title_card"
+    lowered = (prompt or "").strip().lower()
+    for sentinel, mode in _LOCAL_FRAME_SENTINELS:
+        if lowered.startswith(sentinel):
+            return mode
     return None
 
 
@@ -278,6 +289,7 @@ class FrameHandler(BaseHandler):
 
         # Run model chain: nano-banana-2 -> nano-banana-pro
         downshifted = False
+        rescue_resolution: str | None = None
         model_used = ""
 
         try:
@@ -347,9 +359,14 @@ class FrameHandler(BaseHandler):
                 detail = classify_replicate_error(error_msg, logs)
 
             if detail["failure_type"] == "UPSTREAM_TRANSIENT":
+                has_downshift = (
+                    (spec.resolution or "").upper() in BaseHandler._CAPACITY_RESCUE_DOWNSHIFTS
+                )
                 logger.info(
-                    "Chain failed at 4K for %s — attempting capacity rescue (2K + fallback)",
+                    "Chain failed at %s for %s — attempting capacity rescue (allow_fallback%s)",
+                    spec.resolution or "default",
                     inp.frame_id,
+                    " + downshift" if has_downshift else "",
                 )
                 rescue = await self._try_capacity_rescue(
                     pred_input,
@@ -364,11 +381,14 @@ class FrameHandler(BaseHandler):
                     },
                 )
                 if rescue:
-                    prediction, model_used = rescue
-                    downshifted = True
+                    prediction, model_used, rescue_resolution = rescue
+                    downshifted = bool(rescue_resolution) and (
+                        rescue_resolution != (spec.resolution or "").upper()
+                    )
                     logger.info(
-                        "Capacity rescue succeeded for %s at 2K via %s",
+                        "Capacity rescue succeeded for %s at %s via %s",
                         inp.frame_id,
+                        rescue_resolution or spec.resolution or "default",
                         model_used,
                     )
 
@@ -435,7 +455,14 @@ class FrameHandler(BaseHandler):
                 )
             await self.download_output(output_url, output_path)
 
-        actual_res = "2K" if downshifted else (spec.resolution or "4K")
+        if downshifted and rescue_resolution:
+            actual_res = rescue_resolution
+        elif downshifted:
+            # xAI rescue path — resolution tier is the xAI handler's, not a
+            # known nano-banana tier; report the next tier down from spec.
+            actual_res = "2K"
+        else:
+            actual_res = spec.resolution or "4K"
         logger.info(
             "Frame %s generated at %s %s via %s%s",
             inp.frame_id,

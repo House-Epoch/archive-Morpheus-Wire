@@ -1,6 +1,6 @@
 """Part A — the SYNCHRONOUS per-scene frame-authoring round loop.
 
-Covers location_integration_plan.md Part A §4.3/§4.4:
+Covers docs/archive/location_integration_plan.md Part A §4.3/§4.4:
   * authored camera_intent + per-cast (x,z) surface onto the cold-placement
     skeleton (the contract -> scene_intent path);
   * the loop runs N synchronous rounds (all frames advance together) and routes

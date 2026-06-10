@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import os
 import re
@@ -29,6 +30,8 @@ from pipeline.llm.xai_client import (
     image_path_to_data_url,
     resolve_model_alias,
 )
+
+_MANIFEST_LOGGER = logging.getLogger("morpheuswire-pipeline")
 
 APP_DIR = Path(os.getenv("MORPHEUSWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
 PROJECTS_DIR = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
@@ -2711,6 +2714,16 @@ def _manifest_resolve_cast_reference(
     declared_cast: set[str],
     cast_states: dict[str, set[str]],
 ) -> str:
+    """Resolve a cast reference to a DECLARED cast id, or '' when unresolved.
+
+    Never fabricates a canonical id: when a state alias is ambiguous (owned by
+    multiple cast members) or the reference matches nothing declared, this
+    returns '' so the caller keeps the authored token in place. The manifest
+    gate (`_manifest_contract_issues`) then reports the undeclared/non-
+    canonical reference through the normal issue path and the healer wave
+    repairs it — instead of a phantom `cast_<alias>` entering cast_present/
+    dialogue with no identity sheet, composite, or wardrobe.
+    """
     token = _manifest_gate_norm_key(raw)
     if not token:
         return ""
@@ -2723,15 +2736,35 @@ def _manifest_resolve_cast_reference(
     # `batman` as the cast id even though the skeleton declared
     # cast_bruce_wayne with a `batman` state. Prefer the unique state owner
     # over creating a duplicate cast_batman closure node.
+    alias = token.removeprefix("cast_")
     state_matches = [
         cast_id
         for cast_id, states in cast_states.items()
-        if token in states and token != "base"
+        if alias in states and alias != "base"
     ]
     if len(state_matches) == 1:
         return state_matches[0]
+    if len(state_matches) > 1:
+        _MANIFEST_LOGGER.warning(
+            "manifest_cast_reference_ambiguous token=%s owners=%s",
+            token,
+            ",".join(sorted(state_matches)),
+            extra={
+                "event": "manifest_cast_reference_ambiguous",
+                "fields": {"token": token, "owners": sorted(state_matches)},
+            },
+        )
+        return ""
 
-    return canonical
+    _MANIFEST_LOGGER.warning(
+        "manifest_cast_reference_unknown token=%s",
+        token,
+        extra={
+            "event": "manifest_cast_reference_unknown",
+            "fields": {"token": token},
+        },
+    )
+    return ""
 
 
 def _manifest_rewrite_cast_field_line(
@@ -2742,10 +2775,13 @@ def _manifest_rewrite_cast_field_line(
     cast_states: dict[str, set[str]],
 ) -> str:
     if key == "cast_present":
+        # Keep unresolved tokens verbatim: the manifest gate flags them as
+        # undeclared/non-canonical so the healer wave can repair them —
+        # never fabricate a canonical id or silently drop the reference.
         rewritten = [
-            _manifest_resolve_cast_reference(tag, declared_cast, cast_states)
+            _manifest_resolve_cast_reference(tag, declared_cast, cast_states) or tag
             for tag in tags
-            if _manifest_resolve_cast_reference(tag, declared_cast, cast_states)
+            if str(tag).strip()
         ]
         return "/:cast_present" + "".join(f"::{tag}" for tag in dict.fromkeys(rewritten))
 

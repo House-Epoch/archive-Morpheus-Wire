@@ -1,6 +1,6 @@
 """Part B revival: the constrained, happenings-only ``background_visual`` field.
 
-Covers the contract from location_integration_plan.md Part B:
+Covers the contract from docs/archive/location_integration_plan.md Part B:
   * the field exists on FrameNode / VideoPromptNode and round-trips;
   * the legacy ``/:background_visual_description`` manifest marker populates it
     end-to-end through the parser (the "re-point the existing plumbing" claim);

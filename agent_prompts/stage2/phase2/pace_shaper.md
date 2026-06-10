@@ -1,5 +1,14 @@
 # Pace Shaper — Phase 2 Tier 4
 
+> **NOT LOADED — historical reference.** The live Phase 2 runtime does NOT
+> load this prompt. Only five agent prompts load at runtime (see
+> `pipeline/graph/phase2_node_rep.py`): `prose_writer`, `scene_stager`,
+> `frame_contract_writer`, `spatial_distance_agent`, `set_designer_agent`.
+> A deterministic pacing pass in `phase2_node_rep.py` reuses this file's
+> agent_id label (`pace_shaper`) when recording the sensitivities it
+> applies, but no LLM receives this text. Kept for a possible re-wiring;
+> do not treat its contracts as live.
+
 You are the **PACE SHAPER** for one scene. Your single job:
 review the scene's full frame sequence and emit adjustment
 proposals for two craft concerns:
@@ -54,8 +63,8 @@ proposals for two craft concerns:
 ## Curve target
 
 For an N-frame scene with `pacing` ∈ {`measured`, `slow-burn`,
-`kinetic`, `revealing`, `explosive`, `climactic`}, the intensity
-arc should approximate:
+`kinetic`, `revealing`, `explosive`} (the scene stager's canonical
+pacing set), the intensity arc should approximate:
 
 | Pacing | Frame 1 | Mid | Peak | Close |
 |--------|---------|-----|------|-------|
@@ -64,7 +73,10 @@ arc should approximate:
 | kinetic | 0.5 | 0.7 | 0.9 | 0.7 |
 | explosive | 0.4 | 0.7 | 0.95 | 0.8 |
 | revealing | 0.3 | 0.5 | 0.8 (reveal frame) | 0.6 |
-| climactic | 0.6 | 0.8 | 1.0 | 0.85 |
+
+A climax scene is normally declared `explosive` (or `kinetic`);
+there is no separate `climactic` pacing token — for a scene-level
+climax push the peak toward 1.0 within the declared pacing's arc.
 
 These are guidelines, not gospel. Adjust based on what the
 frames are *doing* (a frame whose `directing.dramatic_purpose

@@ -11,31 +11,52 @@ code deploys because those active prompts live in markdown files.
 ```
 agent_prompts/
 ├── README.md                            (this file)
-├── manifest_hermetic_skeleton.md        Active Phase 1 graph skeleton prompt
-├── manifest_hermetic_frame.md           Active Phase 1 per-beat frame prompt
+├── manifest_hermetic_skeleton.md        ACTIVE — Phase 1 graph skeleton prompt
+├── manifest_hermetic_frame.md           ACTIVE — Phase 1 per-beat frame prompt
+├── manifest_canonical_cleanup.md        ACTIVE — manifest cleanup pass prompt
 ├── manifest_agent_prompt.md             Retired monolithic manifest prompt; pending deletion if no compatibility validator needs it
-├── creative_coordinator.md              Retired Phase 1 outline prompt
 │
-├── shared/                              Legacy craft modules retained for compatibility
+├── shared/                              Craft modules inlined via #include
 │   ├── world_grounding.md               Era / cultural / consistency-directive discipline
 │   ├── controlled_vocabularies.md       Central enum reference (postures, eye-direction, etc.)
 │   ├── cinematic_grammar.md             Shot grammar, eye-line, reaction, blocking, composition
+│   ├── physics_grounding.md             Causal physical reasoning + sensitivity emission
+│   ├── output_chain_discipline.md       Canonical Logic/Shape/Instruction text (copied inline into agent prompts; keep copies in sync)
+│   ├── creative_freedom_charter.md      Per-tier creative mandate (injected at build time)
+│   ├── field_definitions.md             Field-by-field authoring contract reference
 │   ├── voice_craft.md                   Tone / pitch / accent / delivery_style craft
 │   ├── wardrobe_craft.md                Period-aware wardrobe-stylist craft
 │   ├── physical_craft.md                Anatomy / hair / skin / build craft
 │   └── writing_craft.md                 Cross-cutting visual-first writing craft (six elements, act-while-talk, dialogue/solo/background)
 │
-└── stage2/phase2/                       Active Stage 2 node-REP prompts
-    ├── scene_stager.md                  Scene-level frame plan writer
-    ├── prose_writer.md                  Parser-facing creative output projection writer
-    ├── frame_contract_writer.md         Per-frame contract writer
-    ├── cast_state_tracker.md            Cast continuity tracker
-    ├── prop_continuity_tracker.md       Prop continuity tracker
-    ├── per_cast_bundle_writer.md        Per-cast frame bundle writer
-    ├── per_prop_bundle_writer.md        Per-prop frame bundle writer
-    ├── eyeline_coordinator.md           Eyeline and facing coordinator
-    └── pace_shaper.md                   Duration and pacing shaper
+└── stage2/phase2/                       Stage 2 node-REP prompts
+    │                                    ACTIVE (the ONLY five loaded at runtime —
+    │                                    see phase2_node_rep.py run entry):
+    ├── prose_writer.md                  ACTIVE — scene prose + dialogue writer (Tier 1)
+    ├── scene_stager.md                  ACTIVE — scene-level frame marker writer (Tier 1)
+    ├── frame_contract_writer.md         ACTIVE — per-frame contract writer incl. all cast/prop bundles (Tier 2)
+    ├── spatial_distance_agent.md        ACTIVE — grid-blocking spatial sensitivities (Tier 0)
+    ├── set_designer_agent.md            ACTIVE — top-down floorplan + set dressing (Tier 0)
+    │
+    │                                    NOT LOADED — historical reference only
+    │                                    (each carries a banner; deterministic
+    │                                    passes in phase2_node_rep.py reuse some
+    │                                    of these agent_id labels):
+    ├── per_cast_bundle_writer.md        NOT LOADED — role absorbed by frame_contract_writer
+    ├── per_prop_bundle_writer.md        NOT LOADED — role absorbed by frame_contract_writer
+    ├── eyeline_coordinator.md           NOT LOADED — deterministic eyeline-repair pass reuses the label
+    ├── pace_shaper.md                   NOT LOADED — deterministic pacing pass reuses the label
+    ├── prop_continuity_tracker.md       NOT LOADED — deterministic pass runs as prop_continuity_coordinator
+    └── cast_state_tracker.md            NOT LOADED — no live replacement (see Known gaps)
 ```
+
+## Known gaps
+
+- **Wardrobe-state continuity has no checking agent.** The retired
+  `cast_state_tracker.md` is not loaded and no deterministic pass
+  replaces it — nothing currently verifies that `active_state_tag`
+  transitions (wet/torn/bloodied/etc.) line up with declared states and
+  trigger beats across frames.
 
 ## Loading model
 
@@ -49,10 +70,14 @@ from validated JSON construction blocks, not the model-authored contract.
 
 The active Phase 1 pipeline loads `manifest_hermetic_skeleton.md` for
 the graph skeleton pass and `manifest_hermetic_frame.md` for per-beat
-frame waves. The active Phase 2 pipeline loads the Stage 2 node-REP
-prompts under `stage2/phase2/` and any `#include <shared/X.md>` craft
-files they reference. The retired prose REP prompt was removed; Phase 2
-no longer falls back to scene-draft prose workers.
+frame waves. The active Phase 2 pipeline loads exactly FIVE Stage 2
+node-REP prompts under `stage2/phase2/` — `prose_writer.md`,
+`scene_stager.md`, `frame_contract_writer.md`,
+`spatial_distance_agent.md`, `set_designer_agent.md` — plus any
+`#include <shared/X.md>` craft files they reference. The other six
+`stage2/phase2/` files are NOT loaded (see the layout above). The
+retired prose REP prompt was removed; Phase 2 no longer falls back to
+scene-draft prose workers.
 
 This means:
 - **Editing `manifest_hermetic_skeleton.md` changes node and field

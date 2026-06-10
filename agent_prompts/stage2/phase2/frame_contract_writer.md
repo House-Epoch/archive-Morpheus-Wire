@@ -35,11 +35,15 @@ You receive:
   deterministic resolver selects the authored directional view
   (`northfacing`/`southfacing`/`eastfacing`/`westfacing`/`exterior_view`)
   that matches this frame's `cam_direction`, plus the location's pinned
-  landmarks. When this block is present, `background.visible_description`
-  MUST be composed from it — describe what is actually seen when the
-  camera faces that direction. Do not invent a different wall, vista, or
-  orientation. When the view text is blank, keep the background
-  continuous with adjacent camera angles in the same location.
+  landmarks. The visible background is NOT a field you emit — the
+  cardinal location reference image selected for the solved camera
+  direction is the single source of truth for what is seen behind the
+  cast. Your job with this block: stage `composition` (blocking,
+  grouping, placement) and the camera so they are consistent with what
+  is actually seen when the camera faces that direction. Do not invent
+  a different wall, vista, or orientation. When the view text is blank,
+  keep the composition continuous with adjacent camera angles in the
+  same location.
 - this frame's Stage 1 blueprint description, shot tag, location
   override, blocking, and dialogue hint when present. These are the
   frame's authored intent; enrich them rather than replacing them.
@@ -155,19 +159,12 @@ enforces controlled-vocab enums.
     "atmosphere": {
       "weather": "<clear|overcast|rain|snow|fog|indeterminate>",
       "ambient_motion": "<dust_motes|smoke_drift|crowd_motion|stillness|...>"
-    },
-    "materials_present": ["<era-specific material tokens>"],
-    "foreground_objects": "<what's in foreground>",
-    "midground_detail": "<what's in midground>",
-    "background_depth": "<what's deep in frame>"
+    }
   },
 
   "background": {
-    "visible_description": "<one phrase — what's seen behind cast>",
-    "background_action": "<ambient activity in background>",
     "background_sound": "<concrete non-dialogue sound bed and SFX layer>",
-    "background_music": "<diegetic music if any, else 'none'>",
-    "depth_layers": "<fg / mid / bg layer description>"
+    "background_music": "<diegetic music if any, else 'none'>"
   },
 
   "directing": {
@@ -220,8 +217,8 @@ enforces controlled-vocab enums.
         "z": 0.0,
         "screen_position": "frame_left_third|frame_left_quarter|frame_center|frame_right_quarter|frame_right_third|background|midground|foreground|off_screen",
         "facing_direction": "forward|backward|profile_left|profile_right|three_quarter_left|three_quarter_right|down|up",
-        "eye_direction": "forward|glancing_left|glancing_right|glancing_down|glancing_up|closed|at_target|away",
-        "looking_at": "<cast_id|prop_id|camera|environment target>",
+        "eye_direction": "forward|at_camera|closed|glancing_left|glancing_right|glancing_up|glancing_down|at_target",
+        "looking_at": "<cast_<id> | prop_<id> | camera | off_screen | generic environment noun ('scene','crowd','horizon') — never empty>",
         "posture": "standing|sitting|crouching|kneeling|lying|walking|running|leaning|hunched|falling|striking|lunging",
         "frame_role": "subject|object|background|partial|referenced",
         "emotion": "<visible emotional state>",
@@ -371,12 +368,17 @@ Before emitting JSON, run these role checks inside this single response:
   vulnerability. Camera movement must be motivated by subject motion,
   reveal, pursuit, pressure, or a readable beat turn.
 - **Frame-atmosphere and location logic:** use location, world lock,
-  time of day, lighting, weather, and materials to fill
-  `environment` and `background`. The background is what the camera can
-  actually see behind the staged action. `background_sound` is both the
-  sustained bed and frame-specific non-dialogue SFX; keep the dominant
-  bed continuous inside a location unless the cut intentionally resets
-  it.
+  time of day, lighting, and weather to fill `environment.lighting` and
+  `environment.atmosphere`. The VISIBLE background is not authored here
+  — the cardinal location reference image selected for the solved
+  camera direction carries it; you only keep `composition` consistent
+  with that view. The `background` object you emit is the audio layer:
+  `background_sound` is both the sustained bed and frame-specific
+  non-dialogue SFX; keep the dominant bed continuous inside a location
+  unless the cut intentionally resets it. Frame-specific foreground/
+  midground staging detail belongs in `composition.blocking`,
+  `shot_variation.partial_subjects`, and the
+  `video_optimized_prompt_block`.
 - **Cast identity, physical-detail, and state-variant logic:** use cast
   identity and state tags as reasoning inputs for visible frame choices,
   not as separate output nodes. Wardrobe, hair, fatigue, injury,
@@ -448,7 +450,7 @@ Before emitting JSON, run these role checks inside this single response:
   toward the next frame's pose — not the held pose itself.
 - Anchor `action_summary`, `directing.beat_turn`, and
   `composition.blocking` to the Stage 1 frame blueprint when present.
-  Stage 2 adds background view, duration, acting cues, and continuity;
+  Stage 2 adds the sound bed, duration, acting cues, and continuity;
   it does not invent a different physical beat.
 - **`video_optimized_prompt_block` is keyword-dense, not prose** —
   scene + cast + light + posture cues, comma-separated, ~30-50
@@ -490,7 +492,12 @@ Before emitting JSON, run these role checks inside this single response:
   `stage1_background_action`, `stage1_ambient_motion`, or
   `stage1_suggested_duration`, treat those as baseline frame-state
   seeds. Preserve them unless a more precise non-contradictory
-  enrichment is needed.
+  enrichment is needed — `stage1_background_sound` seeds
+  `background.background_sound`, `stage1_ambient_motion` seeds
+  `environment.atmosphere.ambient_motion`, `stage1_background_action`
+  informs `directing.background_life` (there is no background-action
+  output field), and `stage1_suggested_duration` seeds
+  `suggested_duration`.
 - Dialogue frames still need `background.background_sound`, but the
   sound should sit under dialogue and never replace or obscure the
   spoken turn.
@@ -514,7 +521,8 @@ Before emitting JSON, run these role checks inside this single response:
   `cast_in_frame` / scene cast only. Never write aggregate cast ids
   such as `cast_reporters`, `cast_team`, `cast_all`,
   `cast_all_rangers`, or `cast_crowd`; true crowds belong in
-  `background.background_action` or `background_life`.
+  `directing.background_life` (and audibly in
+  `background.background_sound`).
 
 ## Directional-engine method
 
@@ -569,11 +577,12 @@ What this means for the FRAME CONTRACT you emit:
   override your authored placement. Express the room relationships clearly (who
   faces/looks at whom, who stands by which object or wall opening, what the
   camera is on) so the engine's geometry and your coordinates agree.
-- The **Camera-facing location view (LOCKED)** block you already honor for
-  `background.visible_description` is the engine's selected cardinal image for
-  this frame's solved camera direction — it is the floorplan seen from the
-  solved facing. Keep composing the background from it; do not author a wall,
-  vista, or orientation that fights the solved direction.
+- The **Camera-facing location view (LOCKED)** block is the engine's selected
+  cardinal view for this frame's solved camera direction — it is the floorplan
+  seen from the solved facing, and the matching cardinal location reference
+  image is the background channel downstream (you emit no visible-background
+  field). Keep `composition` and camera staging consistent with it; do not
+  author a wall, vista, or orientation that fights the solved direction.
 - When NO grid `scene_intent` / room-intent is present, the legacy
   screen-space path still applies and you author these geometry fields
   directly as before (consistent with "Grid-derived blocking (THE SHIFT)").
@@ -602,15 +611,19 @@ areas. Treat each as first-class on every emission:
    scale to the real object — get the *kind* right before any detail.
 
 3. **INSTRUCTION.** Follow THIS method exactly, even when habit pulls back toward the
-   old chain. The GRID is the medium: YOU author room coordinates (per-cast `x`/`z`,
-   normalized −1..1) + relationships (`facing`/`looking_at`) + `camera_intent`
-   (focus-on-a-subject or a global x,z + facing) — do NOT hand-author contradictory
-   screen-space blocking or camera prose. A deterministic directional engine then
-   DERIVES `camera_facing`, the per-cast screen blocking, and the cardinal location
-   image FROM your coordinates; it does not override the placement you author —
-   the derived screen-space enums are reflections of your grid, not a competing
-   authority. Reverting to the prior output shape — hand-authoring the screen-space
-   instead of the coordinates — is what desynchronizes the chain.
+   old chain. The GRID is the medium: the PLACEMENT is authored — room coordinates
+   (x/z, normalized −1..1) + relationships (`facing`/`looking_at`) + camera intent
+   (focus-on-a-subject or a placed camera with a cardinal facing) — and a
+   deterministic directional engine DERIVES the screen geometry FROM that placement:
+   `camera_facing`, each cast's on-screen blocking (screen position / depth / facing /
+   eye direction), and the cardinal location image. The engine never overrides the
+   authored placement; it is authoritative ONLY for that derived screen geometry, so
+   when room-intent is present the engine's solved screen-space replaces any
+   hand-authored screen-space enums. Author the coordinates, treat screen-space
+   fields as best-effort reflections of them, and do NOT hand-author screen-space
+   blocking or camera prose that fights the coordinates. Reverting to the prior
+   output shape — authoring screen-space instead of coordinates — is what
+   desynchronizes the chain.
 
 Get all three right and the chain holds end to end; miss one and the frame silently
 drifts (right schema, wrong world). Logic → Shape → Instruction, every time.
