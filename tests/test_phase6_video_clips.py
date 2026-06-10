@@ -10,7 +10,7 @@ from pipeline.phase6_video_clips import (
 )
 
 
-def _context(tmp_path, *, responses=None):
+def _context(tmp_path, *, responses=None, video_file_is_valid=None, log=None, log_warn=None):
     calls: list[dict] = []
     sleeps: list[float] = []
     queued = list(responses or [subprocess.CompletedProcess([], 0, stdout="ok", stderr="")])
@@ -24,12 +24,13 @@ def _context(tmp_path, *, responses=None):
         skills_dir=tmp_path / "skills",
         env={"PROJECT_DIR": str(tmp_path), "SKILLS_DIR": str(tmp_path / "skills")},
         stream_subprocess=stream_subprocess,
-        log=lambda *args: None,
-        log_warn=lambda message: None,
+        log=log or (lambda *args: None),
+        log_warn=log_warn or (lambda message: None),
         yellow="yellow",
         video_gen_retries=3,
         sleep=sleeps.append,
         python_executable="python",
+        video_file_is_valid=video_file_is_valid,
     )
     return context, calls, sleeps
 
@@ -79,6 +80,54 @@ def test_generate_video_clip_builds_command_and_retries_retryable_failure(tmp_pa
     ]
     assert result is not None
     assert result.returncode == 0
+
+
+def test_generate_video_clip_skips_only_validated_existing_clip(tmp_path) -> None:
+    out_path = tmp_path / "videos" / "f_001.mp4"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(b"x" * 6000)
+    context, calls, _sleeps = _context(tmp_path, video_file_is_valid=lambda path: True)
+
+    result = generate_video_clip(
+        "f_001",
+        tmp_path / "frames" / "f_001.png",
+        "prompt",
+        4,
+        out_path,
+        "",
+        context=context,
+    )
+
+    assert result is None
+    assert calls == []
+
+
+def test_generate_video_clip_regenerates_when_existing_clip_fails_validation(tmp_path) -> None:
+    """W6: a >5KB truncated MP4 must not be a permanent checkpoint."""
+    out_path = tmp_path / "videos" / "f_001.mp4"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(b"x" * 6000)
+    warnings: list[str] = []
+    context, calls, _sleeps = _context(
+        tmp_path,
+        video_file_is_valid=lambda path: False,
+        log_warn=warnings.append,
+    )
+
+    result = generate_video_clip(
+        "f_001",
+        tmp_path / "frames" / "f_001.png",
+        "prompt",
+        4,
+        out_path,
+        "",
+        context=context,
+    )
+
+    assert result is not None
+    assert result.returncode == 0
+    assert len(calls) == 1
+    assert any("failed validation" in message for message in warnings)
 
 
 def test_generate_video_clip_dry_run_returns_command_without_streaming(tmp_path) -> None:

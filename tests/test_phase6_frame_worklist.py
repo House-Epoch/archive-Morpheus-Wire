@@ -18,6 +18,10 @@ class FakeGraph:
         self.video_prompt_nodes: dict[str, object] = {}
 
 
+def _size_based_validator(path) -> bool:
+    return path.exists() and path.stat().st_size > 5000
+
+
 def _context(**overrides) -> FrameWorklistContext:
     values = {
         "assemble_video_prompt": lambda graph, fid, *, project_dir: {},
@@ -27,6 +31,7 @@ def _context(**overrides) -> FrameWorklistContext:
         "frame_image_path": lambda fid: f"frames/{fid}.png",
         "log": lambda message: None,
         "log_warn": lambda message: None,
+        "video_file_is_valid": _size_based_validator,
     }
     values.update(overrides)
     return FrameWorklistContext(**values)
@@ -172,6 +177,114 @@ def test_build_worklist_requeues_when_stitched_frame_extension_clip_missing(tmp_
     assert result.existing_clip_skips == 0
     assert result.video_updates == {}
     assert len(result.frame_items) == 1
+
+
+def test_build_worklist_requeues_clip_that_fails_media_validation(tmp_path) -> None:
+    """W6: a >5KB but truncated/corrupt MP4 must not be a permanent checkpoint."""
+    image_path = tmp_path / "frames" / "f_001.png"
+    _write_image(image_path)
+    prompt_dir = tmp_path / "video" / "prompts"
+    prompt_dir.mkdir(parents=True)
+    (prompt_dir / "f_001_video.json").write_text(
+        json.dumps({"input_image_path": "frames/f_001.png"}),
+        encoding="utf-8",
+    )
+    clip_path = tmp_path / "video" / "clips" / "f_001.mp4"
+    clip_path.parent.mkdir(parents=True)
+    clip_path.write_bytes(b"x" * 9000)  # big enough for the old size-only check
+    warnings: list[str] = []
+
+    result = build_phase6_frame_worklist(
+        ["f_001"],
+        graph=None,
+        project_dir=tmp_path,
+        video_prompt_dir=prompt_dir,
+        clips_dir=clip_path.parent,
+        context=_context(
+            video_file_is_valid=lambda path: False,
+            log_warn=warnings.append,
+        ),
+        dry_run=False,
+    )
+
+    assert result.existing_clip_skips == 0
+    assert result.video_updates == {}
+    assert len(result.frame_items) == 1
+    assert any("failed validation" in message for message in warnings)
+
+
+def test_build_worklist_invalidates_rep_checkpoint_when_assembled_prompt_changed(tmp_path) -> None:
+    """O12: a graph edit that changes the video prompt without re-rendering the image must invalidate the checkpoint."""
+    graph = FakeGraph()
+    image_path = tmp_path / "frames" / "f_002.png"
+    _write_image(image_path)
+    prompt_dir = tmp_path / "video" / "prompts"
+    prompt_dir.mkdir(parents=True)
+    prompt_file = prompt_dir / "f_002_video.json"
+    prompt_file.write_text(
+        json.dumps(
+            {
+                "prompt": "old assembled prompt",
+                "rep_video_prompt": "checkpoint prompt",
+                "rep_video_prompt_status": "checkpoint_reused",
+            }
+        ),
+        encoding="utf-8",
+    )
+    os.utime(image_path, (100, 100))
+    os.utime(prompt_file, (200, 200))
+
+    result = build_phase6_frame_worklist(
+        ["f_002"],
+        graph=graph,
+        project_dir=tmp_path,
+        video_prompt_dir=prompt_dir,
+        clips_dir=tmp_path / "video" / "clips",
+        context=_context(
+            assemble_video_prompt=lambda graph, fid, *, project_dir: {
+                "input_image_path": "frames/f_002.png",
+                "prompt": "NEW assembled prompt",
+            },
+        ),
+        dry_run=False,
+    )
+
+    prompt_state = result.frame_items[0][3]
+    assert "_rep_video_prompt_checkpoint_current" not in prompt_state
+    assert prompt_state.get("rep_video_prompt") != "checkpoint prompt"
+
+
+def test_build_worklist_rejects_same_second_rep_checkpoint(tmp_path) -> None:
+    """O12: mtime equal to the image mtime must not count as current (> not >=)."""
+    graph = FakeGraph()
+    image_path = tmp_path / "frames" / "f_002.png"
+    _write_image(image_path)
+    prompt_dir = tmp_path / "video" / "prompts"
+    prompt_dir.mkdir(parents=True)
+    prompt_file = prompt_dir / "f_002_video.json"
+    prompt_file.write_text(
+        json.dumps({"rep_video_prompt": "checkpoint prompt"}),
+        encoding="utf-8",
+    )
+    os.utime(image_path, (100, 100))
+    os.utime(prompt_file, (100, 100))
+
+    result = build_phase6_frame_worklist(
+        ["f_002"],
+        graph=graph,
+        project_dir=tmp_path,
+        video_prompt_dir=prompt_dir,
+        clips_dir=tmp_path / "video" / "clips",
+        context=_context(
+            assemble_video_prompt=lambda graph, fid, *, project_dir: {
+                "input_image_path": "frames/f_002.png",
+            },
+        ),
+        dry_run=False,
+    )
+
+    prompt_state = result.frame_items[0][3]
+    assert "_rep_video_prompt_checkpoint_current" not in prompt_state
 
 
 def test_build_worklist_regenerates_existing_clip_when_phase6_dirty(tmp_path) -> None:
