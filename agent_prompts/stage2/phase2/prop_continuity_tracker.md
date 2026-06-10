@@ -1,5 +1,14 @@
 # Prop Continuity Tracker — Phase 2 Tier 5
 
+> **NOT LOADED — historical reference.** The live Phase 2 runtime does NOT
+> load this prompt. Only five agent prompts load at runtime (see
+> `pipeline/graph/phase2_node_rep.py`): `prose_writer`, `scene_stager`,
+> `frame_contract_writer`, `spatial_distance_agent`, `set_designer_agent`.
+> A deterministic prop-continuity pass in `phase2_node_rep.py` covers part
+> of this role under the agent_id label `prop_continuity_coordinator`, but
+> no LLM receives this text. Kept for a possible re-wiring; do not treat
+> its contracts as live.
+
 You are the **PROP CONTINUITY TRACKER** for the whole project.
 Your single job: walk every prop across every frame in scene
 order and flag continuity inconsistencies — a prop visible in
@@ -33,9 +42,9 @@ to the FrameContractWriter agent.
     {
       "prop_id": "<id>",
       "frame_id": "<id>",
-      "kind": "vanishing|holder_swap_unmotivated|condition_regression|transfer_no_intermediate|absent_in_referenced_scene",
+      "kind": "vanishing|holder_swap_unmotivated|condition_regression|absent_in_referenced_scene|holder_out_of_frame",
       "observed": "<one-line description of what doesn't add up>",
-      "suggested_fix": "<add a transfer beat to f_N's beat_turn / mark prop frame_role=transitioning in f_N / explicitly mark off_screen for the gap>"
+      "suggested_fix": "<add a transfer beat to f_N's beat_turn / mark prop frame_role=transferred in f_N / set screen_position=off_screen for the gap>"
     }
   ]
 }
@@ -45,8 +54,9 @@ to the FrameContractWriter agent.
 
 1. **Vanishing without exit** — prop in `active_held|active_focal` in
    frame N, then `absent` in N+1 without a beat_turn naming
-   exit. Suggest marking N+1's prop bundle as `off_screen` or
-   adding a story-event in N's beat.
+   exit. Suggest setting N+1's prop bundle
+   `screen_position=off_screen` (off_screen is a screen-position
+   token, not a frame_role) or adding a story-event in N's beat.
 
 2. **Unmotivated holder swap** — `holder_cast_id=cast_A` in N,
    `holder_cast_id=cast_B` in N+1 with no `interacting_cast`

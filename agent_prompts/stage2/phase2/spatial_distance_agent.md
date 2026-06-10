@@ -60,7 +60,6 @@ single entity and proposes WHERE it sits relative to the room / others.
       "field": "spatial_position",
       "x": -0.4,
       "z": 0.1,
-      "posture": "sitting",
       "relationship": "close to cast_lin, facing across the low table",
       "reason": "the wager is intimate; they sit one tatami apart",
       "confidence": 0.7
@@ -88,30 +87,22 @@ single entity and proposes WHERE it sits relative to the room / others.
   a meaningful distance or relationship; leave the rest to the deterministic
   spread.
 
-## POSTURE — author the BODY state, not just the spot
+## Posture is NOT your field — pin the SPOT a posture needs
 
-Each cast member carries a **POSTURE** describing what their body is doing.
-The engine maps the posture to a render BUCKET (full-height, half-height, or
-horizontal) and to where the body's base sits, so the figure renders correctly
-— a seated character is drawn half-height ON a seat, a lying character is drawn
-horizontal:
+You do not emit a `posture` field (the schema rejects it). Body posture
+is authored downstream by the **frame contract writer** in each cast
+bundle, and the deterministic placer then snaps a seated/kneeling/
+crouching cast's base to the TOP of the nearest seat/surface object,
+while a lying cast renders horizontal on the surface they lie on.
 
-- **standing | walking | running | leaning | hunched | striking** — FULL height
-  (a standing figure; the default).
-- **sitting | crouching | kneeling** — HALF height. A seated/kneeling cast must
-  be placed AT a seat/surface object (a chair, bench, cushion, low table edge,
-  step). The engine snaps the body's BASE to that structure's TOP, so put the
-  cast's `x`/`z` ON the seat object's `x`/`z` (the set designer supplies that
-  object). Without a nearby seat the figure falls back to sitting on the floor.
-- **lying | falling** — HORIZONTAL. The body is drawn lying flat (a bed, the
-  floor, a slab); place the cast AT the surface they lie on.
-
-Add a `posture` field to a cast sensitivity whenever the beat puts the body in
-anything other than plain standing. Default standing — omit `posture` for an
-ordinary upright cast and the engine renders the legacy standing capsule. When
-you author a seated/kneeling/lying posture, make sure the set designer's
-floorplan carries the matching seat/bed/bench at the SAME grid spot, or the
-snap has nothing to land on.
+Your contribution to that handshake is the COORDINATE: when the
+scene's beat implies a non-standing body (a player seated at the
+board, a patient lying on the cot), pin that cast's `x`/`z` ON the
+supporting object's grid spot and name the support in `relationship`
+("seated at obj_low_table", "lying on obj_cot") and `reason`. The set
+designer supplies the seat/bed/bench object at that same spot; without
+a nearby support the downstream snap falls back to the floor and the
+pose reads wrong.
 
 ## Output-chain discipline — the three failure areas
 
@@ -137,13 +128,19 @@ areas. Treat each as first-class on every emission:
    scale to the real object — get the *kind* right before any detail.
 
 3. **INSTRUCTION.** Follow THIS method exactly, even when habit pulls back toward the
-   old chain. The GRID is the medium: author room coordinates (x/z, normalized
-   −1..1) + relationships (`facing`/`looking_at`) + camera intent (focus-on-a-subject
-   or a global cardinal) — do NOT hand-author contradictory screen-space blocking or
-   camera prose. A deterministic directional engine solves `camera_facing`, the
-   per-cast screen blocking, and the cardinal location image; when room-intent is
-   present the engine's solved values WIN over anything free-authored. Reverting to
-   the prior output shape — even partially — is what desynchronizes the chain.
+   old chain. The GRID is the medium: the PLACEMENT is authored — room coordinates
+   (x/z, normalized −1..1) + relationships (`facing`/`looking_at`) + camera intent
+   (focus-on-a-subject or a placed camera with a cardinal facing) — and a
+   deterministic directional engine DERIVES the screen geometry FROM that placement:
+   `camera_facing`, each cast's on-screen blocking (screen position / depth / facing /
+   eye direction), and the cardinal location image. The engine never overrides the
+   authored placement; it is authoritative ONLY for that derived screen geometry, so
+   when room-intent is present the engine's solved screen-space replaces any
+   hand-authored screen-space enums. Author the coordinates, treat screen-space
+   fields as best-effort reflections of them, and do NOT hand-author screen-space
+   blocking or camera prose that fights the coordinates. Reverting to the prior
+   output shape — authoring screen-space instead of coordinates — is what
+   desynchronizes the chain.
 
 Get all three right and the chain holds end to end; miss one and the frame silently
 drifts (right schema, wrong world). Logic → Shape → Instruction, every time.

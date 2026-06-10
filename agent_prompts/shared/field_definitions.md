@@ -46,11 +46,13 @@ specific values are the recovery mode.
 
 ## Ownership hierarchy and composite IDs (read first)
 
-Three nested ownership chains govern how the agents address everything
-the renderer draws. **Every nested entity has a canonical composite
+Three nested ownership chains govern how the graph addresses everything
+the renderer draws. Every nested entity has a canonical composite
 identifier formed by joining its owner-chain tags with single
-underscores.** Use these IDs in every cross-reference; never invent
-shorter shorthand.
+underscores — these composite IDs are **internal graph identifiers**
+(see the helpers below), NOT authoring tokens. Every live authoring
+schema expects the **bare root id** in id slots; never emit a composite
+id where a `cast_id` / `prop_id` / location id is asked for.
 
 | Owner chain | Tiers | Canonical ID format | Example |
 |---|---|---|---|
@@ -70,8 +72,12 @@ shorter shorthand.
    a base state's canonical id is `<cast_id>_default_<state_tag>`.
 
 When referring to a cast in any frame, beat, or context-pack output,
-use the full composite ID `cast_age_state`. The bare `cast_id` alone
-is ambiguous because it doesn't say which age or state is showing.
+use the **bare `cast_id`** and pin which age and state are showing
+through the bundle's dedicated fields: `active_age` (usually
+`default`) and `active_state_tag`. The composite `cast_age_state`
+form is how the graph layer indexes the variant internally — the live
+strict schemas reject it in id slots, so never write
+`cast_mei_default_base` where `cast_mei` is expected.
 
 ### Location → Sub-location → Landmark
 
