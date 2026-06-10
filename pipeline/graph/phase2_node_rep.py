@@ -820,12 +820,42 @@ async def _phase2_generate_json(
     unexpected error degrades to the text path rather than failing the frame.
     """
     paths = [str(p) for p in (image_paths or []) if p]
+
+    def _record_vision_contact(source: str, note: str) -> None:
+        # Mechanical disclosure: whether this authoring turn actually received
+        # its visual grounding. A silent text degrade here is exactly how the
+        # planning loop went blind once before (text-only adapter) — never
+        # silent again.
+        try:
+            from observability.continuity_report import record_contact
+
+            record_contact(
+                "phase2_vision_grounding",
+                source=source,
+                cache_key=str(kwargs.get("cache_key") or ""),
+                image_count=len(paths),
+                images=[Path(p).name for p in paths],
+                note=note,
+            )
+        except Exception:  # noqa: BLE001 - observability never breaks the run
+            pass
+
     if paths and hasattr(llm, "generate_json_with_images"):
         try:
-            return await llm.generate_json_with_images(image_paths=paths, **kwargs)
+            result = await llm.generate_json_with_images(image_paths=paths, **kwargs)
+            _record_vision_contact("engine", "images attached to authoring turn")
+            return result
         except TypeError:
             # Client signature mismatch -> degrade to text-only rather than fail.
             logger.warning("phase2 vision call signature mismatch; falling back to text")
+            _record_vision_contact("fallback", "vision signature mismatch — degraded to text")
+    elif paths:
+        logger.warning(
+            "phase2 authoring turn has %d grounding image(s) but the LLM adapter "
+            "exposes no generate_json_with_images — agents are planning BLIND",
+            len(paths),
+        )
+        _record_vision_contact("fallback", "adapter lacks vision method — degraded to text")
     return await llm.generate_json(**kwargs)
 
 
@@ -3048,10 +3078,15 @@ def _frame_contract_schema() -> dict[str, Any]:
                     "on": {"type": "string", "maxLength": 80},
                     "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
                     "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
-                    # Cardinal camera facing (matches scene_construction._VALID_FACINGS),
-                    # NOT the screen-relative FACING_VOCAB used for cast bodies.
+                    # Cardinal the camera LOOKS TOWARD (matches
+                    # scene_construction._VALID_FACINGS), NOT the screen-relative
+                    # FACING_VOCAB used for cast bodies. Honored in BOTH modes:
+                    # global = the wall camera's facing; focus = the background
+                    # contract (the engine orbits the camera so this wall reads
+                    # BEHIND the `on` subject and keys the cardinal location cell).
                     "facing": {"type": "string",
                                "enum": ["north", "south", "east", "west", "above", "low"]},
+                    # Focus orbit fallback used only when `facing` is empty.
                     "angle": {"type": "string", "maxLength": 40},
                     "dist": {"type": "number", "minimum": 0.0, "maximum": 10.0},
                 },
@@ -3490,6 +3525,8 @@ async def _run_frame_contract_writer(
         f"These replace separate per-cast/per-prop agents, so every same-frame field sensitivity must be emitted in field_sensitivities for downstream REP coordination.\n"
         f"Coordinate authoring (THE SHIFT): YOU author placement on the top-down grid (+x=east/+z=north/0,0=center, x,z in -1..1). "
         f"Author each cast_bundles[].fields.x/z and the top-level camera_intent (mode focus|global, on=<cast_id>, x, z, facing, angle, dist). The directional engine then SOLVES screen geometry + the cardinal cam_direction FROM your coordinates — it no longer overrides them. "
+        f"camera_intent.facing is the cardinal the camera LOOKS TOWARD in BOTH modes: for a global camera it is the wall camera's facing; for a focus camera it is the BACKGROUND contract — the engine orbits the camera to the opposite side of `on` so the named wall reads BEHIND the subject and selects that cardinal location cell. "
+        f"VARY facing across a multi-wall scene (a static facing makes every frame show the same wall); `angle` is only the orbit fallback when facing is empty. "
         f"So cast_bundles screen_position/facing_direction/eye_direction and composition.blocking become DERIVED reflections of the grid you authored; set them as best-effort reflections, never as a conflicting hand-authored screen-space angle that fights your own (x,z). When a frame carries no grid scene_intent the deterministic screen-space fallback still applies (legacy/migration-safe path).\n"
         + frame_grounding_block
         + f"Frame-to-frame action rhythm is the core philosophy: beat 1 sets up a subject/event/cast/prop/action pressure, "
@@ -6650,6 +6687,16 @@ async def run_phase2_node_rep(
 ) -> dict[str, Any]:
     """Run all 5 tiers, deterministically assemble creative_output.md,
     and write it to disk. Returns a summary dict for telemetry."""
+    # Phase 2 runs BEFORE the graph exists, so no GraphStore has set the
+    # default contact-log dir yet — set it here so the phase2_vision_grounding
+    # (and any other Stage-2) contacts land in <project>/logs like every later
+    # phase's contacts do.
+    try:
+        from observability.continuity_report import set_default_report_dir
+
+        set_default_report_dir(Path(project_dir) / "logs")
+    except Exception:  # noqa: BLE001 - observability never breaks the run
+        pass
     spawn = derive_spawn_manifest(project_dir)
     checkpoint_namespace = _spawn_checkpoint_namespace(spawn)
     sem = asyncio.Semaphore(max(1, max_concurrent))
