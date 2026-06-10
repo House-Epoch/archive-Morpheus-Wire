@@ -529,7 +529,7 @@ async def generate_one(
         endpoint=endpoint.rsplit("/", 1)[-1],
     )
     try:
-resp = await asyncio.wait_for(
+        resp = await asyncio.wait_for(
             client.post(
                 f"{SERVER_URL}{endpoint}",
                 json=body,
@@ -1353,7 +1353,7 @@ async def generate_cast_variant_one(
     }
 
     try:
-resp = await asyncio.wait_for(
+        resp = await asyncio.wait_for(
             client.post(
                 f"{SERVER_URL}/internal/edit-image",
                 json=body,
@@ -1416,6 +1416,33 @@ resp = await asyncio.wait_for(
             "age_tag": age_tag,
             "variant_tag": tag,
             "path": str(out_abs),
+        }
+    except asyncio.TimeoutError:
+        duration_ms = int((_time.monotonic() - started) * 1000)
+        # str(TimeoutError()) is empty, so the generic handler below would
+        # record a blank error. Mirror generate_one's explicit watchdog
+        # handling for a diagnosable message and marker.
+        print(
+            "[phase4_item_timeout] "
+            f"kind=cast_variant id={marker_id} timeout_s={REFERENCE_ITEM_TIMEOUT_S:.0f}",
+            flush=True,
+        )
+        _emit_marker(
+            "CHECKPOINT",
+            kind="cast_variant",
+            id=marker_id,
+            status="failed",
+            error_type="ITEM_TIMEOUT",
+            duration_ms=duration_ms,
+        )
+        return {
+            "success": False,
+            "category": "cast_variant",
+            "entity_id": cast_id,
+            "age_tag": age_tag,
+            "variant_tag": tag,
+            "path": str(out_abs),
+            "error": f"item render exceeded {REFERENCE_ITEM_TIMEOUT_S:.0f}s watchdog",
         }
     except Exception as exc:
         duration_ms = int((_time.monotonic() - started) * 1000)
@@ -1544,7 +1571,7 @@ async def generate_state_edit_one(
     }
 
     try:
-resp = await asyncio.wait_for(
+        resp = await asyncio.wait_for(
             client.post(
                 f"{SERVER_URL}/internal/edit-image",
                 json=body,
@@ -1608,6 +1635,33 @@ resp = await asyncio.wait_for(
             "parent_location_id": item.get("parent_location_id", ""),
             "path": str(out_abs),
             "base_path": str(item["base_abs"]),
+        }
+    except asyncio.TimeoutError:
+        duration_ms = int((_time.monotonic() - started) * 1000)
+        # str(TimeoutError()) is empty, so the generic handler below would
+        # record a blank error. Mirror generate_one's explicit watchdog
+        # handling for a diagnosable message and marker.
+        print(
+            "[phase4_item_timeout] "
+            f"kind={category} id={marker_id} timeout_s={REFERENCE_ITEM_TIMEOUT_S:.0f}",
+            flush=True,
+        )
+        _emit_marker(
+            "CHECKPOINT",
+            kind=category,
+            id=marker_id,
+            status="failed",
+            error_type="ITEM_TIMEOUT",
+            duration_ms=duration_ms,
+        )
+        return {
+            "success": False,
+            "category": category,
+            "entity_id": entity_id,
+            "variant_tag": tag,
+            "parent_location_id": item.get("parent_location_id", ""),
+            "path": str(out_abs),
+            "error": f"item render exceeded {REFERENCE_ITEM_TIMEOUT_S:.0f}s watchdog",
         }
     except Exception as exc:
         duration_ms = int((_time.monotonic() - started) * 1000)

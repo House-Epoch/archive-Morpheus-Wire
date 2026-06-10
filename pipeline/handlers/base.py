@@ -103,10 +103,13 @@ POLL_BACKOFF_FACTOR = 1.5
 # ~29 minutes of wall-clock, NOT 10 — the prior comment was wrong. The real
 # upper bound is POLL_MAX_WALL_S below, which trips first.
 POLL_MAX_ATTEMPTS = 120
-# Hard wall-clock ceiling on a single prediction's polling. Kept strictly
-# below the Phase-4 per-item watchdog so a wedged Replicate prediction times
-# out here (returning a {"status": "timeout"} terminal shape) before the
-# item-level watchdog has to cancel the whole render task.
+# Default hard wall-clock ceiling on a single prediction's polling. Kept
+# strictly below the Phase-4 per-item watchdog so a wedged Replicate
+# prediction times out here (returning a {"status": "timeout"} terminal
+# shape) before the item-level watchdog has to cancel the whole render task.
+# This is sized for image-class predictions; handlers whose predictions
+# legitimately run longer (e.g. video) override `poll_max_wall_s` on the
+# class — `None` disables the wall clock and leaves only the attempt bound.
 POLL_MAX_WALL_S = 540
 SAFETY_FLAG_RETRY_ATTEMPTS = 3
 
@@ -485,6 +488,12 @@ class BaseHandler(ABC):
 
     handler_name: str = ""  # Override in each subclass
 
+    # Wall-clock ceiling for _poll_prediction. The default suits image-class
+    # predictions; handlers whose predictions legitimately run longer (e.g.
+    # video, where callers budget up to 1800s) override this. `None` disables
+    # the wall clock so only POLL_MAX_ATTEMPTS (~29 min) bounds polling.
+    poll_max_wall_s: float | None = POLL_MAX_WALL_S
+
     def __init__(
         self,
         replicate_token: str,
@@ -765,23 +774,37 @@ class BaseHandler(ABC):
         url = f"{REPLICATE_API_BASE}/predictions/{prediction_id}"
         headers = self._replicate_headers(extra_headers)
         interval = POLL_INITIAL_INTERVAL_S
-        deadline = time.monotonic() + POLL_MAX_WALL_S
+        deadline = (
+            time.monotonic() + self.poll_max_wall_s
+            if self.poll_max_wall_s is not None
+            else None
+        )
         for attempt in range(1, POLL_MAX_ATTEMPTS + 1):
-            if time.monotonic() >= deadline:
-                log_event(
-                    logger,
-                    logging.WARNING,
-                    "handler_replicate_prediction_poll_wall_timeout",
-                    prediction_id=prediction_id,
-                    attempt=attempt,
-                    wall_seconds=POLL_MAX_WALL_S,
-                    **_trace_fields(extra_headers),
-                )
-                return {
-                    "status": "timeout",
-                    "error": f"Polling exceeded {POLL_MAX_WALL_S}s wall-clock deadline",
-                }
-            await asyncio.sleep(interval)
+            if deadline is not None:
+                # Sleep only up to the remaining budget so the deadline can't
+                # be overshot by a full backoff interval; the next iteration's
+                # check then trips before another GET is issued.
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    log_event(
+                        logger,
+                        logging.WARNING,
+                        "handler_replicate_prediction_poll_wall_timeout",
+                        prediction_id=prediction_id,
+                        attempt=attempt,
+                        wall_seconds=self.poll_max_wall_s,
+                        **_trace_fields(extra_headers),
+                    )
+                    return {
+                        "status": "timeout",
+                        "error": (
+                            f"Polling exceeded {self.poll_max_wall_s}s "
+                            "wall-clock deadline"
+                        ),
+                    }
+                await asyncio.sleep(min(interval, remaining))
+            else:
+                await asyncio.sleep(interval)
             interval = min(interval * POLL_BACKOFF_FACTOR, POLL_MAX_INTERVAL_S)
             try:
                 try:

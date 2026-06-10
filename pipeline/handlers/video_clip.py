@@ -163,6 +163,13 @@ class VideoClipHandler(BaseHandler):
 
     handler_name = "video_clip"
 
+    # Video predictions legitimately stay in "processing" well past the
+    # image-class 540s wall clock (callers such as sw_generate_video and
+    # project_tools budget 1800s per request). Disable the wall-clock
+    # deadline so only the attempt bound (~29 min) caps polling, matching
+    # the pre-watchdog behaviour for video.
+    poll_max_wall_s = None
+
     def _prepare_video_input_frame(self, frame_path: Path, output_dir: Path, frame_id: str) -> Path:
         """
         Downscale/compress the composed frame before sending it to xAI video.
