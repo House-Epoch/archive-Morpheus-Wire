@@ -51,6 +51,7 @@ docs/*
 !docs/ripple_protocol.md
 !docs/CLEANUP_PLAN.md
 !docs/CLEANUP_AUDIT_*.md
+!docs/PIPELINE_AUDIT_*.md
 !docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md
 !docs/MORPHEUS_AGENT_AUDIT.md
 !docs/archive/
