@@ -54,6 +54,8 @@ docs/*
 !docs/PIPELINE_AUDIT_*.md
 !docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md
 !docs/MORPHEUS_AGENT_AUDIT.md
+!docs/NB2_REFERENCE_LAB_FINDINGS.md
+!docs/nb2_reference_lab_runs.jsonl
 !docs/archive/
 docs/archive/*
 !docs/archive/*.md
