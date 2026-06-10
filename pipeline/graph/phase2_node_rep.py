@@ -803,6 +803,62 @@ class Phase2RepLLM(Protocol):
     ) -> dict[str, Any]: ...
 
 
+async def _phase2_generate_json(
+    llm: Phase2RepLLM,
+    *,
+    image_paths: list[str] | None = None,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """Route a Phase-2 worker call to the VISION endpoint when images are present.
+
+    Part A grounds frame authoring on rendered images (own floorplan + camera-view
+    + 3x3 storyboard). The live xAI client exposes ``generate_json_with_images``
+    and grok-latest is multimodal, so when ``image_paths`` is non-empty and the
+    client supports it we attach the images. Otherwise (no images, a text-only
+    test double, or a client without the vision method) fall back to the text-only
+    ``generate_json`` — never drop the call. Fail-safe: a vision-call TypeError /
+    unexpected error degrades to the text path rather than failing the frame.
+    """
+    paths = [str(p) for p in (image_paths or []) if p]
+
+    def _record_vision_contact(source: str, note: str) -> None:
+        # Mechanical disclosure: whether this authoring turn actually received
+        # its visual grounding. A silent text degrade here is exactly how the
+        # planning loop went blind once before (text-only adapter) — never
+        # silent again.
+        try:
+            from observability.continuity_report import record_contact
+
+            record_contact(
+                "phase2_vision_grounding",
+                source=source,
+                cache_key=str(kwargs.get("cache_key") or ""),
+                image_count=len(paths),
+                images=[Path(p).name for p in paths],
+                note=note,
+            )
+        except Exception:  # noqa: BLE001 - observability never breaks the run
+            pass
+
+    if paths and hasattr(llm, "generate_json_with_images"):
+        try:
+            result = await llm.generate_json_with_images(image_paths=paths, **kwargs)
+            _record_vision_contact("engine", "images attached to authoring turn")
+            return result
+        except TypeError:
+            # Client signature mismatch -> degrade to text-only rather than fail.
+            logger.warning("phase2 vision call signature mismatch; falling back to text")
+            _record_vision_contact("fallback", "vision signature mismatch — degraded to text")
+    elif paths:
+        logger.warning(
+            "phase2 authoring turn has %d grounding image(s) but the LLM adapter "
+            "exposes no generate_json_with_images — agents are planning BLIND",
+            len(paths),
+        )
+        _record_vision_contact("fallback", "adapter lacks vision method — degraded to text")
+    return await llm.generate_json(**kwargs)
+
+
 CheckpointValidator = Callable[[Any], bool]
 CheckpointJob = tuple[
     str,
@@ -821,7 +877,10 @@ def _spawn_checkpoint_namespace(spawn: dict[str, Any]) -> str:
     """Deterministic namespace under which Phase 2 worker outputs are cached; invalidates when any prompt-driving input changes."""
     from agent_prompts import creative_freedom_charter_text
     payload = {
-        "version": 6,
+        # v7: Part A — authored camera_intent/cast (x,z) coordinates + the
+        # synchronous multi-round frame-authoring loop change worker outputs;
+        # bump invalidates pre-Part-A cached contracts so the new behavior runs.
+        "version": 7,
         "scenes": spawn.get("scenes") or [],
         "cast_roster": spawn.get("cast_roster") or [],
         "prop_roster": spawn.get("prop_roster") or [],
@@ -3076,6 +3135,35 @@ def _frame_contract_schema() -> dict[str, Any]:
             "suggested_duration": {"type": "integer", "minimum": 1, "maximum": 10},
             "visual_flow_element": {"type": "string", "enum": VISUAL_FLOW_VOCAB},
             "emotional_arc": {"type": "string", "enum": EMOTIONAL_ARC_VOCAB},
+            # Part A — AUTHORED camera placement on the top-down floorplan grid.
+            # The frame agent authors the camera as intent and the directional
+            # engine SOLVES screen geometry + the cardinal cell from it (it no
+            # longer overrides the placement). `focus` orbits/looks-at the named
+            # cast; `global` is a placed wall camera at (x,z). Grid convention:
+            # +x=east, +z=north, (0,0)=center, x/z clamped -1..1. OPTIONAL (kept
+            # out of `required`): absent -> deterministic camera fallback applies
+            # (migration-safe). cam_direction stays a DERIVED output of this.
+            "camera_intent": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "mode": {"type": "string", "enum": ["focus", "global"]},
+                    "on": {"type": "string", "maxLength": 80},
+                    "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                    "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                    # Cardinal the camera LOOKS TOWARD (matches
+                    # scene_construction._VALID_FACINGS), NOT the screen-relative
+                    # FACING_VOCAB used for cast bodies. Honored in BOTH modes:
+                    # global = the wall camera's facing; focus = the background
+                    # contract (the engine orbits the camera so this wall reads
+                    # BEHIND the `on` subject and keys the cardinal location cell).
+                    "facing": {"type": "string",
+                               "enum": ["north", "south", "east", "west", "above", "low"]},
+                    # Focus orbit fallback used only when `facing` is empty.
+                    "angle": {"type": "string", "maxLength": 40},
+                    "dist": {"type": "number", "minimum": 0.0, "maximum": 10.0},
+                },
+            },
             # Reciprocal Keyframe Model — frame state ⇄ video action.
             "frame_state": {"type": "string", "minLength": 8, "maxLength": 600},
             "transition_action": {"type": "string", "minLength": 8, "maxLength": 600},
@@ -3306,6 +3394,16 @@ def _frame_contract_cast_bundle_schema() -> dict[str, Any]:
                     "eye_direction": {"type": "string", "enum": EYE_DIR_VOCAB},
                     "looking_at": {"type": "string", "minLength": 1, "maxLength": 80},
                     "posture": {"type": "string", "enum": POSTURE_VOCAB},
+                    # Part A — AUTHORED grid coordinates for this cast on the top-down
+                    # floorplan: +x=east (screen right), +z=north (up/away),
+                    # (0,0)=room center, both clamped to -1..1. The directional engine
+                    # SOLVES screen geometry FROM these instead of overriding them, so
+                    # screen_position/facing_direction become derived reflections.
+                    # OPTIONAL (kept out of `required`): when absent the deterministic
+                    # cold-placement fallback applies — migration-safe for pre-Part-A
+                    # graphs/checkpoints that never authored coordinates.
+                    "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                    "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
                     "frame_role": {"type": "string", "enum": CAST_FRAME_ROLE_VOCAB},
                     "emotion": {"type": "string", "minLength": 1, "maxLength": 40},
                     "emotion_intensity": {"type": "number", "minimum": 0.0, "maximum": 1.0},
@@ -3372,8 +3470,23 @@ async def _run_frame_contract_writer(
     system_prompt: str,
     context_files: list[dict[str, str]] | None = None,
     dialogue_policy: dict[str, Any] | None = None,
+    *,
+    round_idx: int = 0,
+    round_total: int = 1,
+    round_focus: str = "",
+    image_paths: list[str] | None = None,
+    neighbor_sensitivities: str = "",
 ) -> dict[str, Any]:
-    """Phase 2 Tier 2 worker — emit one frame's cast/prop/dialogue contract under the active creative-freedom tier."""
+    """Phase 2 Tier 2 worker — emit one frame's cast/prop/dialogue contract under the active creative-freedom tier.
+
+    Part A: when ``round_total > 1`` this is one turn of the SYNCHRONOUS per-scene
+    frame-authoring loop. ``round_focus`` frames the turn; ``image_paths`` carries
+    the visual grounding (own top-down floorplan + own solved camera-view render +
+    the labeled 3x3 storyboard board) for the vision model; ``neighbor_sensitivities``
+    is the refreshed cross-frame REP text. ``previous_contract`` carries this frame's
+    OWN prior-round contract so it self-corrects. ``round_total <= 1`` is the legacy
+    single-pass text-only behavior.
+    """
     schema = _frame_contract_schema()
     dialogue_policy = dialogue_policy or {}
     prev_block = ""
@@ -3420,6 +3533,33 @@ async def _run_frame_contract_writer(
             "When the view text is blank, stay consistent with the location's geography "
             "and keep composition continuous with adjacent camera angles.\n"
         )
+    # Part A — per-round visual grounding + round framing. Empty on single-pass
+    # (legacy text-only) runs; populated each turn of the synchronous loop.
+    frame_grounding_block = ""
+    if round_total > 1:
+        grounding_parts = [f"\n## Authoring round {round_idx + 1} of {round_total} (synchronous — all frames in the scene advance together)\n"]
+        if round_focus:
+            grounding_parts.append(round_focus + "\n")
+        if image_paths:
+            if len(image_paths) > 1:
+                grounding_parts.append(
+                    "Attached images (in order): [1] your frame's TOP-DOWN FLOORPLAN with current "
+                    "cast + camera markers; [2] your frame's solved CAMERA VIEW; [3] the scene's "
+                    "labeled 3x3 STORYBOARD board (your frame is labeled; read it left-to-right as "
+                    "the camera path). Adjust your (x,z) + camera_intent so the camera MOVES "
+                    "coherently across the scene.\n"
+                )
+            else:
+                grounding_parts.append(
+                    "Attached image: your frame's TOP-DOWN FLOORPLAN with current cast + camera "
+                    "markers. Place cast (x,z) + camera_intent onto this known room.\n"
+                )
+        if neighbor_sensitivities:
+            grounding_parts.append(
+                "\n## Neighbor-frame sensitivities (REP — what changed around you this round)\n"
+                + neighbor_sensitivities[:1200] + "\n"
+            )
+        frame_grounding_block = "".join(grounding_parts)
     prompt = (
         (context_block + "\n\n" if context_block else "")
         +
@@ -3456,9 +3596,13 @@ async def _run_frame_contract_writer(
         f"Treat non-empty Stage 1 marker fields as locked source data. Copy or reflect them exactly where the schema has the matching field; only synthesize details for fields Stage 1 left blank.\n"
         f"Emit one cast_bundles item for every cast_in_frame id and one prop_bundles item for every prop_in_frame id. "
         f"These replace separate per-cast/per-prop agents, so every same-frame field sensitivity must be emitted in field_sensitivities for downstream REP coordination.\n"
-        f"Grid-derived blocking (THE SHIFT): when this frame carries a Tier-0 grid scene_intent, the directional engine solves camera + per-subject geometry from the top-down grid (+x=east/+z=north/0,0=center). "
-        f"Your cast_bundles screen_position/facing_direction/eye_direction and composition.blocking/cam_direction must DEFER TO / be reconciled with that engine solve — author them as faithful reflections of the grid, never a conflicting free-authored screen-space angle. When no scene_intent is present, author these directly as before (legacy path).\n"
-        f"Frame-to-frame action rhythm is the core philosophy: beat 1 sets up a subject/event/cast/prop/action pressure, "
+        f"Coordinate authoring (THE SHIFT): YOU author placement on the top-down grid (+x=east/+z=north/0,0=center, x,z in -1..1). "
+        f"Author each cast_bundles[].fields.x/z and the top-level camera_intent (mode focus|global, on=<cast_id>, x, z, facing, angle, dist). The directional engine then SOLVES screen geometry + the cardinal cam_direction FROM your coordinates — it no longer overrides them. "
+        f"camera_intent.facing is the cardinal the camera LOOKS TOWARD in BOTH modes: for a global camera it is the wall camera's facing; for a focus camera it is the BACKGROUND contract — the engine orbits the camera to the opposite side of `on` so the named wall reads BEHIND the subject and selects that cardinal location cell. "
+        f"VARY facing across a multi-wall scene (a static facing makes every frame show the same wall); `angle` is only the orbit fallback when facing is empty. "
+        f"So cast_bundles screen_position/facing_direction/eye_direction and composition.blocking become DERIVED reflections of the grid you authored; set them as best-effort reflections, never as a conflicting hand-authored screen-space angle that fights your own (x,z). When a frame carries no grid scene_intent the deterministic screen-space fallback still applies (legacy/migration-safe path).\n"
+        + frame_grounding_block
+        + f"Frame-to-frame action rhythm is the core philosophy: beat 1 sets up a subject/event/cast/prop/action pressure, "
         f"and beat 2 pays it off, redirects it, or cuts to a readable reaction. Use field_sensitivities to move events forward across any concrete frame shell, composition, shot_variation, dialogue, directing, environment, background, cast.<id>.*, or prop.<id>.* field. "
         f"Every field_sensitivities item must include relation_axis and rhythm_role; use namespaced field paths such as cast.cast_nova.screen_position, never bare cast_nova.screen_position.\n"
         f"suggested_duration is the direct video generation duration for this frame's authored rise/resolve motion, clamped 1-10 seconds. "
@@ -3473,13 +3617,22 @@ async def _run_frame_contract_writer(
         f"\n## World Lock\nera: {world_lock.get('era','')}\n"
         + prev_block
     )
+    # Distinct cache key per round so a caching/checkpointing layer doesn't serve
+    # round-N-1's contract for round N. Single-pass keeps the legacy key.
+    cache_key = (
+        f"frame_contract:{frame_id}"
+        if round_total <= 1
+        else f"frame_contract:{frame_id}:r{round_idx + 1}of{round_total}"
+    )
     async with sem:
-        return await llm.generate_json(
+        return await _phase2_generate_json(
+            llm,
+            image_paths=image_paths,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
             model=PHASE2_NODE_MODEL,
             temperature=_phase2_temperature(dialogue_policy, ceiling=0.7),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
-            cache_key=f"frame_contract:{frame_id}",
+            cache_key=cache_key,
         )
 
 
@@ -4112,6 +4265,91 @@ _SET_DESIGN_ROUND_FOCUS: tuple[str, ...] = (
     "These positions are PINNED for the WHOLE scene — author them ONCE and keep all "
     "prior marks/claimed_props VERBATIM; never rename, renumber, or move them.",
 )
+
+
+def _frame_authoring_rounds() -> int:
+    """Number of SYNCHRONOUS per-scene frame-authoring rounds (clamped 1..4).
+
+    Read from MORPHEUSWIRE_FRAME_AUTHORING_ROUNDS (default 3). ``rounds <= 1`` is
+    the legacy single-pass frame-contract behavior. Higher values run the
+    Ripple-Effect synchronous loop: ALL frames in a scene finish round N before
+    any starts N+1, each round re-grounded on the prior round's solved camera /
+    storyboard so the scene settles a coherent MOVING camera (plan Part A §4.3).
+    """
+    raw = os.getenv("MORPHEUSWIRE_FRAME_AUTHORING_ROUNDS", "3")
+    try:
+        rounds = int(str(raw).strip())
+    except (TypeError, ValueError):
+        rounds = 3
+    return max(1, min(4, rounds))
+
+
+# What each synchronous frame-authoring round asks the agent to do, mirroring the
+# set-designer additive focus. Round indices beyond this list reuse the final
+# ("commit") focus. Round 1 has only the floorplan to ground on; rounds 2+ also
+# see their own solved camera-view render + the refreshed 3x3 storyboard board.
+_FRAME_ROUND_FOCUS: tuple[str, ...] = (
+    # Round 1 — place cast + camera onto the known floorplan.
+    "ROUND FOCUS (1/place): You see your frame's top-down FLOORPLAN. Place every "
+    "cast member at grid (x,z) with facing + posture, and author the camera_intent "
+    "(focus-on-subject, or a global wall camera at x,z + cardinal facing). Think "
+    "about WHERE in the room this shot is taken from. No camera view exists yet.",
+    # Round 2 — adjust for cross-frame coherence (the moving camera).
+    "ROUND FOCUS (2/coherence): You now also see your OWN solved camera-view render "
+    "and the labeled 3x3 STORYBOARD board of the scene. Adjust camera_intent so the "
+    "camera MOVES intentionally across the scene relative to your neighbors (no two "
+    "adjacent frames share a camera). Keep cast placement unless the beat demands a "
+    "change. The one mandatory inter-frame change is the camera.",
+    # Round 3 — commit the settled, moving-camera path.
+    "ROUND FOCUS (3/commit): Final pass. The storyboard should read as a continuous "
+    "left-to-right camera path. Lock camera_intent + cast (x,z); change only what the "
+    "beat requires. Resolve any remaining same-camera collisions with neighbors.",
+)
+
+
+def _contract_to_skeleton(contract: dict[str, Any], marker: dict[str, Any]) -> dict[str, Any]:
+    """Build a cold_place_items skeleton_frame from an AUTHORED frame contract.
+
+    Surfaces the agent-authored ``camera_intent`` + per-cast ``(x,z)`` / facing /
+    posture / looking_at as the TOP-PRIORITY inputs
+    :func:`pipeline.graph.scene_construction.cold_place_items` reads (it indexes
+    ``cast_placements`` by ``entity_id`` and reads ``camera_intent`` directly).
+    Cast/props with no authored coordinates are still listed under ``cast_ids`` /
+    ``prop_ids`` so they fall through to the deterministic spread (migration-safe).
+    Fail-safe: a malformed contract degrades to the marker's visibility only.
+    """
+    frame_id = str(contract.get("frame_id") or marker.get("frame_id") or "frame")
+    cast_ids = list(marker.get("cast_in_frame") or [])
+    prop_ids = list(marker.get("prop_in_frame") or [])
+    cast_placements: list[dict[str, Any]] = []
+    for bundle in (contract.get("cast_bundles") or []):
+        if not isinstance(bundle, dict):
+            continue
+        cid = str(bundle.get("cast_id") or "").strip()
+        if not cid:
+            continue
+        fields = bundle.get("fields") if isinstance(bundle.get("fields"), dict) else {}
+        rec: dict[str, Any] = {"entity_id": cid}
+        if isinstance(fields.get("x"), (int, float)):
+            rec["x"] = float(fields["x"])
+        if isinstance(fields.get("z"), (int, float)):
+            rec["z"] = float(fields["z"])
+        # facing_direction / looking_at / posture already exist on the bundle and
+        # carry straight through to the cold placer (which fills any blanks).
+        if fields.get("facing_direction"):
+            rec["facing"] = str(fields["facing_direction"])
+        if fields.get("looking_at"):
+            rec["looking_at"] = str(fields["looking_at"])
+        if fields.get("posture"):
+            rec["posture"] = str(fields["posture"])
+        cast_placements.append(rec)
+    skeleton: dict[str, Any] = {"id": frame_id, "cast_ids": cast_ids, "prop_ids": prop_ids}
+    if cast_placements:
+        skeleton["cast_placements"] = cast_placements
+    cam = contract.get("camera_intent")
+    if isinstance(cam, dict) and cam:
+        skeleton["camera_intent"] = cam
+    return skeleton
 
 
 def _record_sensitivity(
@@ -6109,6 +6347,14 @@ async def run_tier0_scene_construction(
         "frame_intents_written": len(frame_intents),
         "registry": registry,
         "set_object_ids": set_object_ids,
+        # Part A — the placement context the t2 synchronous round loop reuses to
+        # re-cold-place authored coordinates, solve geometry, and render the
+        # per-frame floorplan/camera-view grounding each round.
+        "floorplan_by_location": floorplan_by_location,
+        "floorplan_by_scene": floorplan_by_scene,
+        "scene_location": scene_location,
+        "spatial_by_scene": spatial_by_scene,
+        "setdesign_by_scene": setdesign_by_scene,
     }
 
 
@@ -6124,6 +6370,398 @@ def _tier0_color_overrides(spawn: dict[str, Any]) -> dict[str, str]:
     return {str(k): str(v) for k, v in raw.items() if str(k) and str(v)}
 
 
+# ─── Part A: synchronous per-scene frame-authoring round loop ──────────────
+
+
+def _frame_authoring_floorplan_for(scene: dict[str, Any], t0_result: dict[str, Any]) -> Any:
+    """Resolve the Floorplan model the cold placer + renders use for a scene."""
+    sid = scene["scene_id"]
+    loc = (t0_result.get("scene_location") or {}).get(sid) or str(scene.get("location") or "").strip()
+    floorplan_by_location = t0_result.get("floorplan_by_location") or {}
+    floorplan_by_scene = t0_result.get("floorplan_by_scene") or {}
+    return floorplan_by_location.get(loc) or floorplan_by_scene.get(sid)
+
+
+def _cold_place_from_contract(
+    contract: dict[str, Any],
+    marker: dict[str, Any],
+    scene: dict[str, Any],
+    t0_result: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Cold-place ONE frame's AUTHORED contract into a FrameSceneIntent.
+
+    Builds the skeleton from the contract's authored camera_intent + per-cast
+    (x,z) and runs the SAME deterministic placer the t0 sidecar uses, so authored
+    coordinates win at top priority and any blanks fall through to the spread.
+    Returns the ``{"placements":..., "camera":...}`` intent, or None on failure.
+    """
+    from pipeline.graph.scene_construction import cold_place_items
+
+    sid = scene["scene_id"]
+    floorplan = _frame_authoring_floorplan_for(scene, t0_result)
+    spatial = (t0_result.get("spatial_by_scene") or {}).get(sid) or []
+    set_design = (t0_result.get("setdesign_by_scene") or {}).get(sid) or {}
+    registry = t0_result.get("registry") or {}
+    try:
+        skeleton = _contract_to_skeleton(contract, marker)
+        return cold_place_items(skeleton, floorplan, spatial, set_design, registry=registry)
+    except Exception:  # noqa: BLE001 - a bad frame must not break the round
+        return None
+
+
+def _frame_authoring_neighbor_text(
+    scene_frame_ids: list[str], frame_id: str, best_contract: dict[str, dict[str, Any]]
+) -> str:
+    """Compact REP text describing the adjacent frames' AUTHORED camera + cast.
+
+    Surfaces the immediate previous/next frame's camera_intent + cast (x,z) so the
+    agent can MOVE the camera intentionally (no two adjacent frames share a camera)
+    and stay spatially coherent. Empty when no neighbor has authored yet.
+    """
+    try:
+        i = scene_frame_ids.index(frame_id)
+    except ValueError:
+        return ""
+    lines: list[str] = []
+    for j, rel in ((i - 1, "previous"), (i + 1, "next")):
+        if not (0 <= j < len(scene_frame_ids)):
+            continue
+        c = best_contract.get(scene_frame_ids[j])
+        if not isinstance(c, dict):
+            continue
+        cam = c.get("camera_intent") if isinstance(c.get("camera_intent"), dict) else {}
+        if cam:
+            cam_desc = (
+                f"mode={cam.get('mode', '')} on={cam.get('on', '')} "
+                f"facing={cam.get('facing', '')} (x={cam.get('x', '')},z={cam.get('z', '')})"
+            )
+        else:
+            cam_desc = "no camera authored yet"
+        cast_bits: list[str] = []
+        for b in (c.get("cast_bundles") or [])[:4]:
+            if not isinstance(b, dict):
+                continue
+            f = b.get("fields") if isinstance(b.get("fields"), dict) else {}
+            if "x" in f or "z" in f:
+                cast_bits.append(f"{b.get('cast_id', '')}@(x={f.get('x', '')},z={f.get('z', '')})")
+        cast_desc = ("cast " + ", ".join(cast_bits)) if cast_bits else ""
+        lines.append(f"{rel} frame {scene_frame_ids[j]}: camera {cam_desc}. {cast_desc}".strip())
+    return "\n".join(lines)
+
+
+def _render_frame_authoring_grounding(
+    frame_spawn: list[tuple[dict[str, Any], dict[str, Any], str]],
+    intents_by_frame: dict[str, dict[str, Any]],
+    t0_result: dict[str, Any],
+    *,
+    out_dir: Path,
+    provider: Any,
+    with_camera_view: bool,
+) -> tuple[dict[str, list[str]], dict[str, str]]:
+    """Render each frame's grounding + the per-scene 3x3 storyboard board.
+
+    Returns ``(frame_images, frame_board)``:
+      * ``frame_images[frame_id]`` = ``[floorplan]`` (round-1 grounding) or
+        ``[floorplan, camera_view]`` (``with_camera_view``).
+      * ``frame_board[frame_id]`` = the storyboard PNG for that frame's 3x3 window
+        (shared across a <=9-frame scene; per-frame sliding window when >9).
+    Fully fail-safe: any render failure leaves that artifact out rather than raising.
+    """
+    from pipeline.graph import frame_storyboard
+
+    frame_images: dict[str, list[str]] = {}
+    frame_board: dict[str, str] = {}
+    camview_by_frame: dict[str, str] = {}
+    scene_of: dict[str, dict[str, Any]] = {}
+    frames_by_scene: dict[str, list[str]] = {}
+    for scene, marker, frame_id in frame_spawn:
+        sid = scene["scene_id"]
+        scene_of[frame_id] = scene
+        frames_by_scene.setdefault(sid, []).append(frame_id)
+
+    # (1) Per-frame floorplan (+ camera-view) renders.
+    for scene, marker, frame_id in frame_spawn:
+        intent = intents_by_frame.get(frame_id)
+        if not isinstance(intent, dict):
+            continue
+        floorplan = _frame_authoring_floorplan_for(scene, t0_result)
+        try:
+            renders = frame_storyboard.render_frame_grounding(
+                floorplan, intent, out_dir=out_dir, frame_id=frame_id, provider=provider,
+            )
+        except Exception:  # noqa: BLE001 - rendering must never break the round
+            continue
+        imgs: list[str] = []
+        fp = renders.get("floorplan")
+        if fp:
+            imgs.append(str(fp))
+        if with_camera_view:
+            cv = renders.get("camera_view")
+            if cv:
+                camview_by_frame[frame_id] = str(cv)
+                imgs.append(str(cv))
+        if imgs:
+            frame_images[frame_id] = imgs
+
+    # (2) Per-scene 3x3 storyboard from the camera-views (only once they exist).
+    if with_camera_view:
+        board_cache: dict[tuple, str] = {}
+        for sid, fids in frames_by_scene.items():
+            for frame_id in fids:
+                window = frame_storyboard.select_storyboard_window(fids, frame_id)
+                key = tuple(window)
+                if key in board_cache:
+                    frame_board[frame_id] = board_cache[key]
+                    continue
+                cells = [
+                    (w, camview_by_frame.get(w)) if w else (None, None)
+                    for w in window
+                ]
+                board_name = f"{sid}__board__{frame_id}.png"
+                try:
+                    board = frame_storyboard.build_scene_storyboard(
+                        cells, out_path=out_dir / "frames" / "grounding" / board_name,
+                    )
+                except Exception:  # noqa: BLE001 - board is additive
+                    board = None
+                if board:
+                    board_cache[key] = str(board)
+                    frame_board[frame_id] = str(board)
+    return frame_images, frame_board
+
+
+def _persist_authored_frame_intents(
+    project_dir: Path,
+    frame_spawn: list[tuple[dict[str, Any], dict[str, Any], str]],
+    best_contract: dict[str, dict[str, Any]],
+    t0_result: dict[str, Any],
+) -> int:
+    """Re-cold-place the FINAL authored contracts and MERGE over the t0 sidecar.
+
+    The t0 frame-intent sidecar was built from the (empty-coordinate) skeleton, so
+    it holds the deterministic spread. After the synchronous loop settles authored
+    coordinates, re-place them and overwrite those frames in the sidecar so the
+    Phase-3 parser hydrates ``FrameNode.scene_intent`` with the AUTHORED geometry.
+    Additive + fail-safe: frames that authored nothing keep their deterministic
+    intent; any failure leaves the sidecar untouched.
+    """
+    from pipeline.manifest_language import _persist_frame_intent_sidecar
+
+    merged: dict[str, dict[str, Any]] = dict(t0_result.get("frame_intents") or {})
+    updated = 0
+    for scene, marker, frame_id in frame_spawn:
+        contract = best_contract.get(frame_id)
+        if not isinstance(contract, dict):
+            continue
+        skeleton = _contract_to_skeleton(contract, marker)
+        # Only override when the agent actually authored coordinates.
+        if not (skeleton.get("cast_placements") or skeleton.get("camera_intent")):
+            continue
+        intent = _cold_place_from_contract(contract, marker, scene, t0_result)
+        if isinstance(intent, dict) and intent.get("placements"):
+            merged[str(frame_id)] = intent
+            updated += 1
+    if updated:
+        try:
+            _persist_frame_intent_sidecar(project_dir, merged)
+        except Exception:  # noqa: BLE001 - persistence must never break the run
+            return 0
+    return updated
+
+
+async def _run_frame_authoring_rounds(
+    project_dir: Path,
+    spawn: dict[str, Any],
+    llm: Phase2RepLLM,
+    sem: asyncio.Semaphore,
+    sp_contract: str,
+    context_files: list[dict[str, str]] | None,
+    *,
+    frame_spawn: list[tuple[dict[str, Any], dict[str, Any], str]],
+    prose_by_scene: dict[str, list[str]],
+    checkpoint_namespace: str,
+    round_total: int,
+    t0_result: dict[str, Any],
+    summary: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """SYNCHRONOUS per-scene frame-authoring loop (plan Part A §4.3).
+
+    All frames finish round N before any starts N+1 (the Ripple-Effect barrier =
+    awaiting the per-round checkpoint wave). Each round re-grounds on the prior
+    round's solved camera-view + the refreshed 3x3 storyboard so the scene settles
+    a coherent MOVING camera. ``round_total <= 1`` is the legacy single parallel,
+    text-only pass. Per-frame last-good retention: a failed/stub frame keeps its
+    best prior-round contract. Returns contract_results in ``frame_spawn`` order.
+    """
+    round_total = max(1, min(4, int(round_total)))
+
+    # Scene grouping (frame ids in scene order) for boards + neighbor REP.
+    frames_by_scene: dict[str, list[str]] = {}
+    for scene, marker, frame_id in frame_spawn:
+        frames_by_scene.setdefault(scene["scene_id"], []).append(frame_id)
+
+    # Legacy prior-FRAME continuity hint (used only on round 1, as before).
+    prior_frame_hint: dict[str, dict[str, Any] | None] = {}
+    prev_by_scene: dict[str, tuple[str, dict[str, Any]]] = {}
+    for scene, marker, frame_id in frame_spawn:
+        sid = scene["scene_id"]
+        hint: dict[str, Any] | None = None
+        if sid in prev_by_scene:
+            pfid, pmk = prev_by_scene[sid]
+            hint = {
+                "frame_id": pfid,
+                "local_frame": pmk.get("local_frame"),
+                "stage1_shot_type_tag": pmk.get("shot_type_tag"),
+                "stage1_description": pmk.get("description"),
+                "cast_in_frame": pmk.get("cast_in_frame") or [],
+                "prop_in_frame": pmk.get("prop_in_frame") or [],
+                "has_dialogue": bool(pmk.get("has_dialogue")),
+            }
+        prior_frame_hint[frame_id] = hint
+        prev_by_scene[sid] = (frame_id, marker)
+
+    # One directional provider for the whole loop (Chromium startup is expensive).
+    provider: Any = None
+    grounding_dir = project_dir / "creative_output" / "stage2_grounding"
+    if round_total > 1:
+        try:
+            from pipeline.directional import DirectionalProvider
+            provider = DirectionalProvider()
+        except Exception:  # noqa: BLE001 - engine unavailable -> placeholder renders
+            provider = None
+
+    best_contract: dict[str, dict[str, Any]] = {}
+    frame_images: dict[str, list[str]] = {}
+    frame_board: dict[str, str] = {}
+
+    # Round-1 grounding = the FLOORPLAN only, rendered from the t0 deterministic
+    # intent (no camera view exists until round 1's placement is solved).
+    if round_total > 1:
+        try:
+            frame_images, _ = _render_frame_authoring_grounding(
+                frame_spawn, dict(t0_result.get("frame_intents") or {}), t0_result,
+                out_dir=grounding_dir, provider=provider, with_camera_view=False,
+            )
+        except Exception:  # noqa: BLE001 - grounding is additive
+            frame_images = {}
+
+    for round_idx in range(round_total):
+        focus = (
+            _FRAME_ROUND_FOCUS[min(round_idx, len(_FRAME_ROUND_FOCUS) - 1)]
+            if round_total > 1 else ""
+        )
+        emit_substage(
+            phase=2,
+            stage=f"2.node_rep.t2.r{round_idx + 1}",
+            label=f"Stage 2 frame authoring round {round_idx + 1}/{round_total}",
+            total=len(frame_spawn),
+        )
+        jobs: list[CheckpointJob] = []
+        for scene, marker, frame_id in frame_spawn:
+            sid = scene["scene_id"]
+            prev_contract = (
+                best_contract.get(frame_id) if round_idx > 0
+                else prior_frame_hint.get(frame_id)
+            )
+            neighbor = (
+                _frame_authoring_neighbor_text(frames_by_scene.get(sid, []), frame_id, best_contract)
+                if round_idx > 0 else ""
+            )
+            img_paths = list(frame_images.get(frame_id, []))
+            board = frame_board.get(frame_id)
+            if board:
+                img_paths.append(board)
+            tier_key = (
+                frame_id if round_total <= 1
+                else f"{frame_id}:r{round_idx + 1}of{round_total}"
+            )
+            jobs.append((
+                tier_key,
+                f"frame_contract:{frame_id}",
+                lambda scene=scene, marker=marker, frame_id=frame_id,
+                       prev_contract=prev_contract, neighbor=neighbor,
+                       img_paths=img_paths, round_idx=round_idx, focus=focus:
+                    _run_frame_contract_writer(
+                        llm, scene, marker, frame_id,
+                        prose_by_scene.get(scene["scene_id"], []),
+                        prev_contract,
+                        spawn["world_lock"], sem, sp_contract, context_files,
+                        dialogue_policy=spawn.get("dialogue_policy"),
+                        round_idx=round_idx, round_total=round_total, round_focus=focus,
+                        image_paths=img_paths or None,
+                        neighbor_sensitivities=neighbor,
+                    ),
+                lambda payload, frame_id=frame_id: (
+                    isinstance(payload, dict) and payload.get("frame_id") == frame_id
+                ),
+            ))
+
+        tier = (
+            "t2_frame_contract" if round_total <= 1
+            else f"t2_frame_contract_r{round_idx + 1}"
+        )
+        raw, checkpoint = await _run_checkpointed_jobs(
+            project_dir,
+            namespace=checkpoint_namespace,
+            tier=tier,
+            jobs=jobs,
+            progress_kind="stage2_frame_contract",
+            progress_action="frame_contract_writer",
+        )
+        summary["checkpoint_waves"][tier] = checkpoint
+
+        # BARRIER reached: fold this round's results with last-good retention.
+        for (scene, marker, frame_id), r in zip(frame_spawn, raw):
+            if isinstance(r, dict) and r.get("frame_id") == frame_id:
+                best_contract[frame_id] = r
+            # else keep the prior round's best (last-good); stubbed at the end.
+
+        # Re-ground for the NEXT round (skip after the final round).
+        if round_idx < round_total - 1:
+            intents_by_frame: dict[str, dict[str, Any]] = {}
+            for scene, marker, frame_id in frame_spawn:
+                c = best_contract.get(frame_id)
+                if isinstance(c, dict):
+                    intent = _cold_place_from_contract(c, marker, scene, t0_result)
+                    if isinstance(intent, dict):
+                        intents_by_frame[frame_id] = intent
+            try:
+                frame_images, frame_board = _render_frame_authoring_grounding(
+                    frame_spawn, intents_by_frame, t0_result,
+                    out_dir=grounding_dir, provider=provider, with_camera_view=True,
+                )
+            except Exception:  # noqa: BLE001 - grounding is additive
+                pass
+
+    # Assemble contract_results in spawn order; stub frames that never authored.
+    contract_results: list[dict[str, Any]] = []
+    t2_stubs = 0
+    for scene, marker, frame_id in frame_spawn:
+        c = best_contract.get(frame_id)
+        if not (isinstance(c, dict) and "frame_id" in c):
+            summary["errors"].append({
+                "tier": "2", "frame_id": frame_id,
+                "error": "BadShape: no valid contract after all rounds",
+                "remediation": "stub",
+            })
+            contract_results.append(_stub_frame_contract(scene, marker, frame_id))
+            t2_stubs += 1
+            continue
+        contract_results.append(c)
+    summary["tier_calls"]["t2"] = len(frame_spawn)
+    summary["tier_calls"]["t2_stubs"] = t2_stubs
+    summary["tier_calls"]["t2_rounds"] = round_total
+
+    # Persist the settled AUTHORED scene_intents over the deterministic sidecar.
+    try:
+        authored = _persist_authored_frame_intents(project_dir, frame_spawn, best_contract, t0_result)
+        summary["tier_calls"]["t2_authored_intents_persisted"] = authored
+    except Exception:  # noqa: BLE001 - persistence must never break the run
+        summary["tier_calls"]["t2_authored_intents_persisted"] = 0
+
+    return contract_results
+
+
 # ─── Top-level coordinator ─────────────────────────────────────────────────
 
 
@@ -6135,6 +6773,16 @@ async def run_phase2_node_rep(
 ) -> dict[str, Any]:
     """Run all 5 tiers, deterministically assemble creative_output.md,
     and write it to disk. Returns a summary dict for telemetry."""
+    # Phase 2 runs BEFORE the graph exists, so no GraphStore has set the
+    # default contact-log dir yet — set it here so the phase2_vision_grounding
+    # (and any other Stage-2) contacts land in <project>/logs like every later
+    # phase's contacts do.
+    try:
+        from observability.continuity_report import set_default_report_dir
+
+        set_default_report_dir(Path(project_dir) / "logs")
+    except Exception:  # noqa: BLE001 - observability never breaks the run
+        pass
     spawn = derive_spawn_manifest(project_dir)
     checkpoint_namespace = _spawn_checkpoint_namespace(spawn)
     sem = asyncio.Semaphore(max(1, max_concurrent))
@@ -6165,6 +6813,7 @@ async def run_phase2_node_rep(
     # sidecars. Additive + fail-safe: any failure falls back to stubs and the
     # downstream legacy screen-space path still applies.
     logger.info("phase2_node_rep tier 0: %d spatial_distance + %d set_designer agents", len(spawn["scenes"]), len(spawn["scenes"]))
+    t0_result: dict[str, Any] = {}
     try:
         t0_result = await run_tier0_scene_construction(
             project_dir,
@@ -6315,66 +6964,19 @@ async def run_phase2_node_rep(
     )
     # Get prose paragraphs per scene for context
     prose_by_scene: dict[str, list[str]] = {p["scene_id"]: p.get("prose_paragraphs") or [] for p in prose_results}
-    t2_jobs: list[CheckpointJob] = []
-    # Walk in order so a prior-frame context hint is available even though
-    # the frame-contract calls still dispatch in parallel.
-    previous_by_scene: dict[str, tuple[str, dict[str, Any]]] = {}
-    for scene, marker, frame_id in frame_spawn:
-        sid = scene["scene_id"]
-        previous_contract_hint: dict[str, Any] | None = None
-        if sid in previous_by_scene:
-            prev_frame_id, prev_marker = previous_by_scene[sid]
-            previous_contract_hint = {
-                "frame_id": prev_frame_id,
-                "local_frame": prev_marker.get("local_frame"),
-                "stage1_shot_type_tag": prev_marker.get("shot_type_tag"),
-                "stage1_description": prev_marker.get("description"),
-                "cast_in_frame": prev_marker.get("cast_in_frame") or [],
-                "prop_in_frame": prev_marker.get("prop_in_frame") or [],
-                "has_dialogue": bool(prev_marker.get("has_dialogue")),
-            }
-        t2_jobs.append(
-            (
-                frame_id,
-                f"frame_contract:{frame_id}",
-                lambda scene=scene, marker=marker, frame_id=frame_id, previous_contract_hint=previous_contract_hint: _run_frame_contract_writer(
-                    llm, scene, marker, frame_id,
-                    prose_by_scene.get(scene["scene_id"], []),
-                    previous_contract_hint,
-                    spawn["world_lock"], sem, sp_contract, context_files,
-                    dialogue_policy=spawn.get("dialogue_policy"),
-                ),
-                lambda payload, frame_id=frame_id: (
-                    isinstance(payload, dict)
-                    and payload.get("frame_id") == frame_id
-                ),
-            )
-        )
-        previous_by_scene[sid] = (frame_id, marker)
-    t2_raw, t2_checkpoint = await _run_checkpointed_jobs(
-        project_dir,
-        namespace=checkpoint_namespace,
-        tier="t2_frame_contract",
-        jobs=t2_jobs,
-        progress_kind="stage2_frame_contract",
-        progress_action="frame_contract_writer",
+    # Part A — SYNCHRONOUS per-scene frame-authoring loop: all frames advance
+    # round N together (barrier), each round re-grounded on the prior round's
+    # solved camera-view + 3x3 storyboard so the scene settles a coherent MOVING
+    # camera. MORPHEUSWIRE_FRAME_AUTHORING_ROUNDS<=1 = legacy single text-only pass.
+    contract_results = await _run_frame_authoring_rounds(
+        project_dir, spawn, llm, sem, sp_contract, context_files,
+        frame_spawn=frame_spawn,
+        prose_by_scene=prose_by_scene,
+        checkpoint_namespace=checkpoint_namespace,
+        round_total=_frame_authoring_rounds(),
+        t0_result=t0_result,
+        summary=summary,
     )
-    summary["checkpoint_waves"]["t2_frame_contract"] = t2_checkpoint
-    summary["tier_calls"]["t2"] = len(t2_jobs)
-    contract_results: list[dict[str, Any]] = []
-    t2_stubs = 0
-    for (scene, marker, frame_id), r in zip(frame_spawn, t2_raw):
-        if isinstance(r, Exception) or not isinstance(r, dict) or "frame_id" not in r:
-            err_kind = type(r).__name__ if isinstance(r, Exception) else "BadShape"
-            err_msg = str(r) if isinstance(r, Exception) else "missing frame_id"
-            summary["errors"].append({"tier": "2", "frame_id": frame_id,
-                                       "error": f"{err_kind}: {err_msg}",
-                                       "remediation": "stub"})
-            contract_results.append(_stub_frame_contract(scene, marker, frame_id))
-            t2_stubs += 1
-            continue
-        contract_results.append(r)
-    summary["tier_calls"]["t2_stubs"] = t2_stubs
 
     contract_by_frame: dict[str, dict[str, Any]] = {c["frame_id"]: c for c in contract_results}
 

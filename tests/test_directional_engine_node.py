@@ -85,6 +85,47 @@ def test_ots_onto_kenji_reverses_camera_east(provider: DirectionalProvider) -> N
     assert kenji["body_facing"] == "forward"
 
 
+def test_focus_facing_sets_authored_background_wall(provider: DirectionalProvider) -> None:
+    # The background contract: focus + facing=west means the camera LOOKS west,
+    # so the west wall reads behind the subject (and keys the west location cell).
+    solve = provider.solve_frame(
+        TEAHOUSE, CAST,
+        {"mode": "focus", "on": "cast_nova", "facing": "west", "angle": "front", "dist": 2.4},
+    )
+    assert solve["camera_facing"] == "west"
+    nova = _by_id(solve, "cast_nova")
+    assert nova["off_screen"] is False
+    assert nova["screen_position"] == "frame_center"
+
+
+def test_focus_facing_varies_solve_across_cardinals(provider: DirectionalProvider) -> None:
+    # The live-run regression: every focus frame collapsed to north because the
+    # authored facing was ignored. Each authored cardinal must solve to itself.
+    for facing in ("north", "south", "east", "west"):
+        solve = provider.solve_frame(
+            TEAHOUSE, CAST,
+            {"mode": "focus", "on": "cast_nova", "facing": facing, "angle": "front"},
+        )
+        assert solve["camera_facing"] == facing
+        assert _by_id(solve, "cast_nova")["off_screen"] is False
+
+
+def test_focus_without_facing_keeps_legacy_angle_orbit(provider: DirectionalProvider) -> None:
+    # Back-compat: no authored facing -> the angle orbit applies unchanged
+    # (front = camera due south of the subject, facing north).
+    solve = provider.solve_frame(TEAHOUSE, CAST, {"mode": "focus", "on": "cast_nova", "angle": "front"})
+    assert solve["camera_facing"] == "north"
+
+
+def test_ots_wins_over_focus_facing(provider: DirectionalProvider) -> None:
+    # OTS is two-subject geometry — it stays the highest-precedence focus form.
+    solve = provider.solve_frame(
+        TEAHOUSE, CAST,
+        {"mode": "focus", "on": "cast_nova", "ots": "cast_kenji", "facing": "north"},
+    )
+    assert solve["camera_facing"] == "west"
+
+
 def test_shot_reverse_shot_camera_axis_flips(provider: DirectionalProvider) -> None:
     master = provider.solve_frame(TEAHOUSE, CAST, {"mode": "global", "pos": {"x": 0, "z": 4}, "facing": "north"})
     ots = provider.solve_frame(TEAHOUSE, CAST, {"mode": "focus", "on": "cast_nova", "ots": "cast_kenji"})

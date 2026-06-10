@@ -25,15 +25,17 @@ for the canonical statement):
   • The PROP owns the STATE — each `tagged_props[*].state_id` is the
     composite `<prop_id>_<state_tag>` when the frame pins a state.
 
-`cast_to_cast_relations` is carved out of the beat's broader
+`cast_to_cast_relations` is carved out of the frame's broader
 `spatial_relations` by scanning each prose line for ≥2 cast tags from
-this beat's CAST_PRESENT — frame agents read that list as the advisory
+this frame's CAST_PRESENT — frame agents read that list as the advisory
 constraint surface on which cast appears together and how they face
-each other.
+each other. Persisted onto the graph keyed by FRAME id (beat-keyed
+entries are legacy snapshots only).
 """
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from core.morpheuswire_contracts import (
@@ -152,8 +154,12 @@ def _carve_cast_to_cast(
 ) -> list[str]:
     """Return relations that mention ≥2 cast tags from CAST_PRESENT.
 
-    Mirrors PR-86 `context_packs.py:199-204`. Lower-cases both sides for
-    a tolerant substring match (tag names are lower_snake by convention).
+    Mirrors PR-86 `context_packs.py:199-204`. Lower-cases both sides and
+    matches each tag on token boundaries (audit G7: a bare substring match
+    let `cast_mei` count as "mentioned" inside `cast_meilin`). Relation lines
+    are often underscore-joined (`cast_a_facing_cast_b_across_table`), so the
+    boundary class is "next char is not a letter/digit" — an underscore IS a
+    valid tag boundary, but a letter continuation (`cast_meilin`) is not.
     """
     if not relations or not cast_present_tags:
         return []
@@ -161,12 +167,16 @@ def _carve_cast_to_cast(
     cast_tags_lower.discard("")
     if not cast_tags_lower:
         return []
+    tag_patterns = [
+        re.compile(r"(?<![a-z0-9])" + re.escape(tag) + r"(?![a-z0-9])")
+        for tag in sorted(cast_tags_lower)
+    ]
     out: list[str] = []
     for rel in relations:
         rel_lower = (rel or "").strip().lower()
         if not rel_lower:
             continue
-        mentions = sum(1 for tag in cast_tags_lower if tag in rel_lower)
+        mentions = sum(1 for pattern in tag_patterns if pattern.search(rel_lower))
         if mentions >= 2:
             out.append(rel)
     return out
@@ -451,10 +461,12 @@ def build_frame_context_pack(
                 spatial_relations.append(text)
     cast_to_cast = _carve_cast_to_cast(spatial_relations, cast_present_tags)
 
-    # Persist the carved-out relations onto the graph keyed by beat — the
-    # frame prompt assembler reads them from there.
-    if beat_id and cast_to_cast:
-        graph.cast_to_cast_relations[beat_id] = list(cast_to_cast)
+    # Persist the carved-out relations onto the graph keyed by FRAME — the
+    # frame prompt assembler reads them from there. Keying per frame (audit
+    # G7) stops frame A's blocking from leaking into frame B of the same
+    # beat; writing unconditionally (including empty) clears stale entries
+    # when a frame is rebuilt with no inter-cast relations.
+    graph.cast_to_cast_relations[frame_id] = list(cast_to_cast)
 
     return {
         "kind": "frame_context_pack",

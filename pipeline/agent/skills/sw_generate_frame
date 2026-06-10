@@ -16,6 +16,14 @@ import httpx
 PROJECT_DIR_DEFAULT = os.getcwd()
 
 
+def _usage_job_headers() -> dict:
+    """Forward the worker-planted usage_job id so sidecar cost rows roll up
+    under the pipeline run (see core.usage_tracking.usage_job_forward_headers;
+    inlined here to keep this script dependency-free)."""
+    job_id = os.environ.get("MORPHEUSWIRE_CURRENT_USAGE_JOB_ID", "").strip()
+    return {"X-MorpheusWire-Usage-Job-Id": job_id} if job_id else {}
+
+
 def _emit_marker(marker_type: str, **fields: object) -> None:
     # Callers pass kind="frame" / kind="cast" / ... as a payload field, which
     # collided with the old positional parameter name and blew up Phase 4
@@ -91,6 +99,7 @@ def main():
         resp = httpx.post(
             f"{server_url}/internal/generate-frame",
             json=body,
+            headers=_usage_job_headers(),
             timeout=httpx.Timeout(900.0, connect=30.0),
         )
         if resp.status_code == 502:

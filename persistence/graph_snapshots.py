@@ -72,12 +72,51 @@ class GraphSnapshots(Projects):
             },
             "updated_at": _utc_now(),
         }
-        rows = await self.upsert_rows(
+        # Skip the expensive full-blob rewrite only when the row already
+        # holds this exact graph. The `current` snapshot row stores the whole
+        # narrative graph (a multi-MB JSONB), and a single `sync_project_tree`
+        # pass asks for the same snapshot two-to-three times back-to-back
+        # (`project_ensure` -> `tree_sync` -> storage-pointer patch) on top of
+        # a periodic re-sync that usually has nothing new to write. Rewriting
+        # the full TOASTed blob each time is what drove the row past Postgres'
+        # `statement_timeout` (error 57014) and bloated the table.
+        #
+        # We confirm against the DB rather than trusting a process-local memory
+        # of past writes: the persistence client is a process-wide singleton
+        # and both the worker and web paths write the shared `current` row, so
+        # a memory-only guard could skip re-publishing after another pod
+        # overwrote the row — silently dropping this process's graph and
+        # breaking last-writer-wins. The probe reads only `graph_checksum` (a
+        # small indexed column), so it does NOT detoast the multi-MB `graph`
+        # blob; it's cheap even when the table is bloated. If the stored
+        # checksum differs (someone else wrote, or nothing is stored yet) we
+        # still upsert, so last-writer-wins is preserved.
+        try:
+            existing = await self.select_rows(
+                MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE,
+                filters={
+                    "project_id": f"eq.{payload['project_id']}",
+                    "snapshot_kind": f"eq.{payload['snapshot_kind']}",
+                    "limit": "1",
+                },
+                columns="graph_checksum",
+            )
+        except Exception:  # noqa: bare-except-ok - probe is best-effort
+            # Never let the optimization suppress a write on uncertainty: if
+            # the checksum probe fails, fall through and upsert as before.
+            existing = []
+        if existing and existing[0].get("graph_checksum") == digest:
+            return payload
+        # No caller consumes the returned row, so skip the read-back
+        # (`return_representation=False`) to keep the heavy `graph` blob out
+        # of the response and shorten the statement's lock hold.
+        await self.upsert_rows(
             MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE,
             payload,
             on_conflict="project_id,snapshot_kind",
+            return_representation=False,
         )
-        return rows[0] if rows else payload
+        return payload
 
     async def record_graph_op(
         self,

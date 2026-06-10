@@ -28,30 +28,73 @@ _ACCURATE_MP4_ENCODE_ARGS = [
 ]
 
 
+DEFAULT_MIN_VIDEO_CHECKPOINT_BYTES = 5000
+
+
 @dataclass(frozen=True)
 class VideoMediaContext:
     run_ffmpeg: Callable[..., subprocess.CompletedProcess]
     run_ffprobe: Callable[..., subprocess.CompletedProcess]
 
 
-def video_duration_seconds(path: Path, *, context: VideoMediaContext) -> float:
-    probe = context.run_ffprobe(
-        [
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "default=noprint_wrappers=1:nokey=1",
-            str(path),
-        ],
-        step_label="video duration",
-        timeout=10,
-    )
+def _default_media_context() -> VideoMediaContext:
+    from media.ffmpeg_runner import run_ffmpeg, run_ffprobe
+
+    return VideoMediaContext(run_ffmpeg=run_ffmpeg, run_ffprobe=run_ffprobe)
+
+
+def video_duration_seconds(path: Path, *, context: VideoMediaContext) -> float | None:
+    """Return the container duration, or ``None`` when the probe fails.
+
+    ``None`` (unknown duration) must never be coerced to ``0.0`` by callers:
+    "extract the last N seconds" of a clip with unknown duration would
+    silently extract the *first* N seconds instead.
+    """
+    try:
+        probe = context.run_ffprobe(
+            [
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                str(path),
+            ],
+            step_label="video duration",
+            timeout=10,
+        )
+    except Exception:  # noqa: bare-except-ok — None is the explicit "unknown duration" contract
+        return None
+    if probe.returncode != 0:
+        return None
     try:
         return float((probe.stdout or "").strip())
-    except Exception:
-        return 0.0
+    except Exception:  # noqa: bare-except-ok — None is the explicit "unknown duration" contract
+        return None
+
+
+def video_file_is_valid(
+    path: Path,
+    *,
+    context: VideoMediaContext | None = None,
+    min_size_bytes: int = DEFAULT_MIN_VIDEO_CHECKPOINT_BYTES,
+) -> bool:
+    """Checkpoint-validity check for generated video artifacts.
+
+    A SIGKILL mid-ffmpeg can leave a truncated >5KB MP4 on disk, so a bare
+    size check is not enough for skip decisions. This validates that the
+    container actually parses and reports a positive duration. Intended for
+    checkpoint-skip decisions only (one cheap ffprobe per decision), not for
+    hot loops.
+    """
+    try:
+        if not path.is_file() or path.stat().st_size <= min_size_bytes:
+            return False
+    except OSError:
+        return False
+    duration = video_duration_seconds(path, context=context or _default_media_context())
+    return duration is not None and duration > 0.0
 
 
 def extract_video_tail(
@@ -62,7 +105,21 @@ def extract_video_tail(
     tail_seconds: float,
     dry_run: bool = False,
 ) -> subprocess.CompletedProcess:
-    duration = video_duration_seconds(source_path, context=context) if source_path.exists() else 0.0
+    duration = video_duration_seconds(source_path, context=context) if source_path.exists() else None
+    if duration is None:
+        if not dry_run:
+            # Unknown duration must be an explicit error: falling back to 0.0
+            # would extract the FIRST tail_seconds instead of the last.
+            return subprocess.CompletedProcess(
+                ["ffprobe", str(source_path)],
+                1,
+                stdout="",
+                stderr=(
+                    f"could not determine duration of {source_path}; "
+                    "refusing to extract video tail from an unknown position"
+                ),
+            )
+        duration = 0.0
     start = max(duration - tail_seconds, 0.0)
     tail_path.parent.mkdir(parents=True, exist_ok=True)
     return context.run_ffmpeg(

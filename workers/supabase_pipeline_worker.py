@@ -544,9 +544,13 @@ async def repair_stale_running_jobs(persistence) -> int:
             continue
         updated_at = _parse_utc_datetime(row.get("updated_at"))
         stale_age_seconds = int((now - updated_at).total_seconds()) if updated_at else None
-        # Best-effort race mitigation: re-read the row before updating to
-        # verify it's still stale. A concurrent claim may have flipped it
-        # to running with a fresh worker between our read and update.
+        # Race mitigation: re-read the row before updating to verify it's
+        # still stale. A concurrent claim may have flipped it to running
+        # with a fresh worker between our read and update. This check FAILS
+        # CLOSED: if the verification read errors (often the very Supabase
+        # flakiness that makes rows look stale in the first place) we skip
+        # repairing this job this cycle instead of flipping a possibly-live
+        # running row back to queued.
         try:
             fresh_rows = await persistence.select_rows(
                 MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
@@ -557,18 +561,31 @@ async def repair_stale_running_jobs(persistence) -> int:
                     "limit": "1",
                 },
             )
-            if fresh_rows:
-                fresh = fresh_rows[0]
-                if str(fresh.get("status") or "").strip().lower() != "running":
-                    continue
-                fresh_updated = _parse_utc_datetime(fresh.get("updated_at"))
-                if fresh_updated and (now - fresh_updated).total_seconds() < STALE_RUNNING_REQUEUE_SECONDS:
-                    continue
-                fresh_worker = str(fresh.get("worker_name") or fresh.get("claimed_by") or "").strip()
-                if fresh_worker and fresh_worker in fresh_names:
-                    continue
-        except Exception:
-            pass  # fail-open: proceed with repair
+        except Exception as verify_exc:
+            log_exception(
+                LOGGER,
+                "stale_running_lookup_failed",
+                verify_exc,
+                level=logging.WARNING,
+                project_id=project_id,
+                job_key=job_key,
+                stage="verify_reread",
+                worker_name=WORKER_NAME,
+            )
+            continue  # fail-closed: skip this job this cycle
+        if not fresh_rows:
+            # Row vanished between the listing and the re-read (project
+            # deleted/purged). Repairing would upsert it back into existence.
+            continue
+        fresh = fresh_rows[0]
+        if str(fresh.get("status") or "").strip().lower() != "running":
+            continue
+        fresh_updated = _parse_utc_datetime(fresh.get("updated_at"))
+        if fresh_updated and (now - fresh_updated).total_seconds() < STALE_RUNNING_REQUEUE_SECONDS:
+            continue
+        fresh_worker = str(fresh.get("worker_name") or fresh.get("claimed_by") or "").strip()
+        if fresh_worker and fresh_worker in fresh_names:
+            continue
         repair_payload = _clear_dispatch_revision_metadata(dict(payload))
         repair_payload.update(
             {
@@ -982,6 +999,27 @@ def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
 
 async def _current_job_row(persistence, project_id: str, job_key: str) -> dict | None:
     return await persistence.get_pipeline_job(project_id, job_key)
+
+
+def _job_ownership_lost(row: dict | None) -> bool:
+    """True when a running job row no longer belongs to this worker.
+
+    ``repair_stale_running_jobs`` on another pod may have requeued the row
+    (status flips to ``queued``, ``worker_name`` cleared) or a second worker
+    may have re-claimed it after our heartbeats failed. In both cases the
+    local subprocess must stop — stamping the row back would leave two
+    workers racing the same job (double generation, double Replicate/xAI
+    billing, last-writer-wins terminal status).
+    """
+    if not isinstance(row, dict):
+        return False
+    claimed = str(row.get("worker_name") or row.get("claimed_by") or "").strip()
+    if claimed and claimed != WORKER_NAME:
+        return True
+    row_status = str(row.get("status") or "").strip().lower()
+    if row_status and row_status != "running":
+        return True
+    return False
 
 
 # pipeline/orchestrator.py and the skills it spawns emit human log lines plus marker
@@ -3118,6 +3156,13 @@ async def _run_claimed_job_body(
     env["MORPHEUSWIRE_CURRENT_PROJECT_ID"] = project_id
     env["MORPHEUSWIRE_CURRENT_RUN_ID"] = job_key
     env["MORPHEUSWIRE_CURRENT_PHASE"] = f"phase_{target_phase}"
+    if usage_handle is not None:
+        # Internal-API clients forward this to the sidecar as the
+        # X-MorpheusWire-Usage-Job-Id header so media cost rows carry
+        # usage_job_id and the admin-console per-job cost overlay can
+        # attach media spend to this pipeline_run. The id itself must
+        # travel: usage_jobs.run_id holds the job_key, not a join key.
+        env["MORPHEUSWIRE_CURRENT_USAGE_JOB_ID"] = usage_handle.id
     env["MORPHEUSWIRE_FULL_PIPELINE_OBSERVABILITY"] = "1" if full_observability_enabled else "0"
     if target_phase == 6 and (
         payload.get("forcePhase6Regeneration")
@@ -3359,6 +3404,58 @@ async def _run_claimed_job_body(
         )
     )
     wait_task = asyncio.create_task(proc.wait())
+
+    async def _abort_for_ownership_loss(row: dict | None, *, source: str) -> None:
+        """Stop the local subprocess without writing the job row back."""
+        proc.terminate()
+        try:
+            await asyncio.wait_for(proc.wait(), timeout=5)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
+        row_status = str((row or {}).get("status") or "").strip()
+        row_worker = str(
+            (row or {}).get("worker_name") or (row or {}).get("claimed_by") or ""
+        ).strip()
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_job_interrupted",
+            project_id=project_id,
+            job_key=job_key,
+            target_phase=target_phase,
+            reason="ownership_lost",
+            source=source,
+            row_status=row_status,
+            row_worker_name=row_worker,
+        )
+        if usage_handle is not None and tracker is not None:
+            try:
+                await tracker.complete_job(
+                    usage_handle,
+                    status="canceled",
+                    metadata={"reason": "ownership_lost"},
+                )
+            except Exception as _exc:
+                LOGGER.debug(
+                    "Usage tracker complete_job (ownership lost) failed: %s", _exc, exc_info=True
+                )
+        with suppress(Exception):
+            await persistence.append_pipeline_event(
+                project_id=project_id,
+                event="worker_job_ownership_lost",
+                level="warning",
+                job_key=job_key,
+                message="Stopped local pipeline run after losing job ownership mid-run.",
+                details={
+                    "source": source,
+                    "row_status": row_status,
+                    "row_worker_name": row_worker,
+                    "target_phase": target_phase,
+                    "worker_name": WORKER_NAME,
+                },
+            )
+
     last_sync_at = time.monotonic()
     next_sync_not_before = 0.0
     sync_failures = 0
@@ -3429,6 +3526,12 @@ async def _run_claimed_job_body(
                     job_key=job_key,
                     target_phase=target_phase,
                 )
+                return
+            elif _job_ownership_lost(current):
+                # Another actor owns the row now (re-claim after our
+                # heartbeats failed, or a repair pass requeued it). Abort
+                # the local subprocess instead of stamping the row back.
+                await _abort_for_ownership_loss(current, source="mid_job_poll")
                 return
 
             active_phase, progress, message = _project_manifest_progress(project_dir, target_phase)
@@ -3519,14 +3622,27 @@ async def _run_claimed_job_body(
                         target_phase=target_phase,
                     )
                 try:
+                    # Once another worker claims the released row, stop
+                    # touching it entirely — the old unconditional
+                    # status="queued", worker_name=None rewrite could yank a
+                    # re-claimed running job back to queued (triple
+                    # execution).
+                    stuck_row_released = False
+
                     async def _stuck_sync_heartbeat(snapshot: dict[str, int]) -> None:
                         # Heartbeat during the post-requeue sync stays on the
                         # already-queued row (we must not flip it back to
                         # running just to ferry a progress message — another
-                        # worker may have already claimed it).
-                        await persistence.update_pipeline_job(
+                        # worker may have already claimed it). The write is
+                        # conditional on the row still being queued AND
+                        # unclaimed (worker_name IS NULL).
+                        nonlocal stuck_row_released
+                        if stuck_row_released:
+                            return
+                        still_unclaimed = await persistence.update_pipeline_job_if_owned(
                             project_id=project_id,
                             job_key=job_key,
+                            worker_name=None,
                             status="queued",
                             progress=progress,
                             message=(
@@ -3536,8 +3652,15 @@ async def _run_claimed_job_body(
                             active_phase=active_phase,
                             target_phase=target_phase,
                             payload=stuck_payload,
-                            worker_name=None,
                         )
+                        if not still_unclaimed:
+                            stuck_row_released = True
+                            LOGGER.info(
+                                "Stuck-recovery sync heartbeat released %s/%s: "
+                                "row re-claimed by another worker",
+                                project_id,
+                                job_key,
+                            )
 
                     await persistence.sync_project_tree(
                         project_dir,
@@ -3571,17 +3694,23 @@ async def _run_claimed_job_body(
                         },
                     )
                 return
+            # Ownership-conditional heartbeat (filtered PATCH on
+            # worker_name + status='running'). A blind upsert here used to
+            # stamp the row back after another worker re-claimed it — the
+            # double-runner scenario. 0 rows matched == ownership lost ==
+            # treat like cancellation.
+            heartbeat_owned = True
             try:
-                await persistence.update_pipeline_job(
+                heartbeat_owned = await persistence.update_pipeline_job_if_owned(
                     project_id=project_id,
                     job_key=job_key,
+                    worker_name=WORKER_NAME,
                     status="running",
                     progress=progress,
                     message=display_message,
                     active_phase=active_phase,
                     target_phase=target_phase,
                     payload=payload,
-                    worker_name=WORKER_NAME,
                 )
             except Exception as hb_exc:
                 log_exception(
@@ -3593,6 +3722,12 @@ async def _run_claimed_job_body(
                     job_key=job_key,
                     target_phase=target_phase,
                 )
+            if not heartbeat_owned:
+                await _abort_for_ownership_loss(
+                    await _current_job_row(persistence, project_id, job_key),
+                    source="running_heartbeat",
+                )
+                return
 
             now = time.monotonic()
             checkpoint_sync_requested = bool(progress_state.sync_requested and now >= next_sync_not_before)
@@ -3602,9 +3737,13 @@ async def _run_claimed_job_body(
                     progress_state.sync_requested = False
 
                     async def _mid_phase_sync_heartbeat(snapshot: dict[str, int]) -> None:
-                        await persistence.update_pipeline_job(
+                        # Conditional like the main heartbeat: if ownership was
+                        # lost mid-sync the stamp must not land. The next poll
+                        # tick (2s away) detects the loss and aborts the run.
+                        still_owned = await persistence.update_pipeline_job_if_owned(
                             project_id=project_id,
                             job_key=job_key,
+                            worker_name=WORKER_NAME,
                             status="running",
                             progress=progress,
                             message=(
@@ -3614,8 +3753,13 @@ async def _run_claimed_job_body(
                             active_phase=active_phase,
                             target_phase=target_phase,
                             payload=progress_state.snapshot_payload(target_phase=target_phase),
-                            worker_name=WORKER_NAME,
                         )
+                        if not still_owned:
+                            LOGGER.warning(
+                                "Mid-phase sync heartbeat skipped for %s/%s: job ownership lost",
+                                project_id,
+                                job_key,
+                            )
 
                     sync_result = await persistence.sync_project_tree(
                         project_dir,
@@ -3694,9 +3838,10 @@ async def _run_claimed_job_body(
             # re-claimed the job, and a fresh pipeline spawned in parallel —
             # the exact symptom behind "graph keeps looping" on prod.
             async def _sync_heartbeat(snapshot: dict[str, int]) -> None:
-                await persistence.update_pipeline_job(
+                still_owned = await persistence.update_pipeline_job_if_owned(
                     project_id=project_id,
                     job_key=job_key,
+                    worker_name=WORKER_NAME,
                     status="running",
                     progress=99,
                     message=(
@@ -3705,8 +3850,13 @@ async def _run_claimed_job_body(
                     ),
                     active_phase=target_phase,
                     target_phase=target_phase,
-                    worker_name=WORKER_NAME,
                 )
+                if not still_owned:
+                    LOGGER.warning(
+                        "Completion sync heartbeat skipped for %s/%s: job ownership lost",
+                        project_id,
+                        job_key,
+                    )
             sync_result = await persistence.sync_project_tree(
                 project_dir,
                 unlink_uploaded=True,
@@ -3720,17 +3870,35 @@ async def _run_claimed_job_body(
                 "signature": "",
                 "last_succeeded_at": _utc_iso(),
             }
-            await persistence.update_pipeline_job(
-                project_id=project_id,
-                job_key=job_key,
-                status="complete",
-                progress=100,
-                message="Pipeline job completed",
-                active_phase=target_phase,
-                target_phase=target_phase,
-                payload=final_payload,
-                worker_name=WORKER_NAME,
-            )
+            # Retry the terminal complete write with the same backoff shape as
+            # the error mark (WORKER_ERROR_MARK_RETRIES). A transient 5xx here
+            # used to escape as worker_exception AFTER
+            # sync_project_tree(unlink_uploaded=True) had already deleted the
+            # local media — finished work got marked error and fully re-run.
+            for mark_attempt in range(1, WORKER_ERROR_MARK_RETRIES + 1):
+                try:
+                    await persistence.update_pipeline_job(
+                        project_id=project_id,
+                        job_key=job_key,
+                        status="complete",
+                        progress=100,
+                        message="Pipeline job completed",
+                        active_phase=target_phase,
+                        target_phase=target_phase,
+                        payload=final_payload,
+                        worker_name=WORKER_NAME,
+                    )
+                    break
+                except Exception:
+                    if mark_attempt >= WORKER_ERROR_MARK_RETRIES:
+                        LOGGER.exception(
+                            "Failed to mark job %s/%s complete after %d attempts",
+                            project_id,
+                            job_key,
+                            mark_attempt,
+                        )
+                        raise
+                    await asyncio.sleep(0.5 * (2 ** (mark_attempt - 1)))
             await _append_worker_lifecycle_event(
                 persistence,
                 project_id=project_id,

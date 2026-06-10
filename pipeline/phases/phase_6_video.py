@@ -350,7 +350,7 @@ def _build_transcript_dialogue_extension_plan(
     )
 
 
-def _video_duration_seconds(path: Path) -> float:
+def _video_duration_seconds(path: Path) -> float | None:
     return _phase6_video_media.video_duration_seconds(path, context=_phase6_video_media_context())
 
 
@@ -454,7 +454,7 @@ def _transcribe_audio_with_openai(frame_id: str, audio_path: Path) -> str:
 
 
 def _transcribe_video_audio(frame_id: str, source_video_path: Path, *,
-                            dry_run: bool = False) -> str:
+                            dry_run: bool = False) -> str | None:
     return _phase6_video_transcription.transcribe_video_audio(
         frame_id,
         source_video_path,

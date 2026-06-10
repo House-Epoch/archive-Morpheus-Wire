@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import math
 import mimetypes
 import os
 import time
@@ -221,6 +222,55 @@ Rules for the prompt:
 REP_VIDEO_CACHE_KEY = build_prompt_cache_key("rep-video-prompt-refiner", REP_VIDEO_SYSTEM_PROMPT)
 
 _DURATION_RE = re.compile(r"///DURATION:\s*(\d+)")
+
+# REP prompt character budget (mirrors the system-prompt rule above).
+REP_VIDEO_PROMPT_MAX_CHARS = 1000
+
+# grok-video native clip bounds (kept local: refiner runs against prompt JSON,
+# not the assembler module).
+_REP_MIN_DURATION = 1
+_REP_MAX_DURATION = 10
+
+
+def _truncate_at_boundary(text: str, limit: int = REP_VIDEO_PROMPT_MAX_CHARS) -> str:
+    """Trim to ``limit`` chars at a sentence boundary, falling back to a word
+    boundary — never mid-word/mid-sentence (audit G8)."""
+    text = (text or "").strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    sentence_end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "), cut.rfind("…"))
+    if sentence_end >= limit // 2:
+        return cut[: sentence_end + 1].rstrip()
+    word_end = cut.rfind(" ")
+    if word_end > 0:
+        return cut[:word_end].rstrip()
+    return cut.rstrip()
+
+
+def _dialogue_min_duration_seconds(video_prompt: dict[str, Any]) -> float:
+    """Dialogue-timing-derived minimum clip length for this frame.
+
+    Derived from the assembler's `_estimate_dialogue_timing` outputs carried on
+    the prompt dict. 0.0 when the frame has no spoken dialogue.
+    """
+    if not str(video_prompt.get("dialogue_line") or video_prompt.get("dialogue") or "").strip():
+        return 0.0
+    try:
+        speech = float(video_prompt.get("estimated_speech_seconds") or 0.0)
+    except (TypeError, ValueError):
+        speech = 0.0
+    try:
+        pause = float(video_prompt.get("estimated_pause_seconds") or 0.0)
+    except (TypeError, ValueError):
+        pause = 0.0
+    required = speech + pause
+    if required <= 0.0:
+        try:
+            required = float(video_prompt.get("recommended_duration") or 0.0)
+        except (TypeError, ValueError):
+            required = 0.0
+    return max(0.0, required)
 
 
 # ---------------------------------------------------------------------------
@@ -588,16 +638,45 @@ async def refine_rep_video_prompt(
         video_prompt["rep_video_prompt_status"] = "skipped:rep_prompt_too_short"
         return video_prompt
 
-    if len(rep_text) > 1000:
-        rep_text = rep_text[:1000].rstrip()
+    rep_text = _truncate_at_boundary(rep_text, REP_VIDEO_PROMPT_MAX_CHARS)
+
+    # G8: never let the REP consensus shrink the clip below what the authored
+    # dialogue needs to be spoken. Clamp up to the dialogue-timing-derived
+    # minimum (capped at the model max) and keep dialogue_fit_status honest
+    # when the override changes the duration story.
+    rep_duration_reason = "rep_consensus"
+    dialogue_min = _dialogue_min_duration_seconds(video_prompt)
+    if dialogue_min > 0:
+        required = min(_REP_MAX_DURATION, max(_REP_MIN_DURATION, math.ceil(dialogue_min)))
+        if duration < required:
+            _log(
+                frame_id,
+                f"REP duration {duration}s below dialogue minimum "
+                f"{dialogue_min:.1f}s — clamping to {required}s",
+            )
+            duration = required
+            rep_duration_reason = "rep_consensus_clamped_to_dialogue_minimum"
+        if dialogue_min > _REP_MAX_DURATION and not video_prompt.get("dialogue_extension_required"):
+            video_prompt["dialogue_fit_status"] = "capped_to_model_max"
+
     video_prompt["rep_video_prompt"] = rep_text
     video_prompt["rep_duration"] = duration
-    video_prompt["rep_duration_reason"] = "rep_consensus"
+    video_prompt["rep_duration_reason"] = rep_duration_reason
     video_prompt["rep_video_prompt_model"] = GROK_VISION_MODEL
     video_prompt["rep_video_prompt_elapsed_s"] = elapsed
     video_prompt["rep_video_prompt_status"] = "complete"
     video_prompt["duration"] = duration
     video_prompt["refined_by"] = "rep-video"
+
+    # G8: rebuild the VideoPromptNode payload so node consumers see the
+    # refined motion prompt + duration instead of the stale pre-REP packet.
+    try:
+        from pipeline.graph.video_prompt_node import dump_video_prompt_node
+
+        video_prompt["video_prompt_node"] = dump_video_prompt_node(video_prompt)
+    except Exception as e:  # noqa: BLE001 — refinement result must still ship
+        _log(frame_id, f"video_prompt_node refresh failed: {e}")
+
     _log(frame_id, f"REP video prompt: {len(rep_text)} chars, duration={duration}s ({elapsed}s)")
     return video_prompt
 
@@ -625,7 +704,15 @@ async def refine_all_video_prompts(
     if not prompt_dir.exists():
         return {"refined": 0, "skipped": 0, "failed": 0, "error": "no video/prompts dir"}
 
-    json_files = sorted(prompt_dir.glob("*_video.json"))
+    # Natural (numeric) ordering — a lexicographic sort breaks the i±2 REP
+    # window past 999 frames ("f_1000" < "f_999"), see audit G17.
+    def _natural_key(path: Path) -> tuple:
+        return (
+            tuple(int(token) for token in re.findall(r"\d+", path.name)),
+            path.name,
+        )
+
+    json_files = sorted(prompt_dir.glob("*_video.json"), key=_natural_key)
     if not json_files:
         return {"refined": 0, "skipped": 0, "failed": 0}
 

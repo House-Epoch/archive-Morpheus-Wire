@@ -184,6 +184,7 @@ function resolveCamera(camera, registry, entityPos) {
 
   if (cam.mode === 'focus' && cam.on) {
     const target = entityPos.get(cam.on) || { x: 0, z: 0 };
+    const facing = String(cam.facing || '').toLowerCase();
     let pos;
     if (cam.ots && entityPos.get(cam.ots)) {
       // Over-the-shoulder: the camera sits BEHIND the shoulder subject (on the
@@ -194,13 +195,23 @@ function resolveCamera(camera, registry, entityPos) {
       const gap = Number(cam.dist) || 1.2;
       pos = add(shoulder, scale(behind, gap));
     } else {
-      const angle = String(cam.angle || 'front').toLowerCase();
-      // Camera sits on the opposite side of the subject from the named view and
-      // looks back at it (front => south of subject => faces north, etc.).
-      // Intercardinals place the camera on a 45° diagonal; `forward` (and thus
-      // facingCardinal via nearestCardinal) then snaps to the nearest WORLD
-      // cardinal for the location-view lookup, so 8 camera angles reuse the 4
-      // cardinal location views without rotating the world cardinals.
+      // Orbit direction `v` (unit vector from the AIM POINT toward the camera):
+      //
+      // 1. Authored BACKGROUND contract: a cardinal `facing` on a focus camera
+      //    means "the camera looks toward this wall" — exactly as in global
+      //    mode — so the orbit position is derived FROM it: the camera sits on
+      //    the opposite side of the subject and the `facing` wall reads as the
+      //    background behind them. This is what keys the per-frame cardinal
+      //    location cell, so varied authored facings yield varied backgrounds.
+      //    Takes precedence over `angle` (agents fill angle with a boilerplate
+      //    "front" while deliberately varying `facing`).
+      // 2. Legacy `angle` orbit otherwise: the camera sits on the opposite side
+      //    of the subject from the named view and looks back at it (front =>
+      //    south of subject => faces north, etc.). Intercardinals place the
+      //    camera on a 45° diagonal; `forward` (and thus facingCardinal via
+      //    nearestCardinal) then snaps to the nearest WORLD cardinal for the
+      //    location-view lookup, so 8 camera angles reuse the 4 cardinal
+      //    location views without rotating the world cardinals.
       const k = 0.70710678; // 1/sqrt(2)
       const ANGLE_VEC = {
         front: { x: 0, z: 1 }, back: { x: 0, z: -1 },
@@ -208,7 +219,9 @@ function resolveCamera(camera, registry, entityPos) {
         'front-right': { x: k, z: k }, 'front-left': { x: -k, z: k },
         'back-right': { x: k, z: -k }, 'back-left': { x: -k, z: -k },
       };
-      const v = ANGLE_VEC[angle] || ANGLE_VEC.front;
+      const v = CARDINAL_VEC[facing]
+        ? scale(CARDINAL_VEC[facing], -1)
+        : (ANGLE_VEC[String(cam.angle || 'front').toLowerCase()] || ANGLE_VEC.front);
       let dist = Number(cam.dist) || 3;
       // Two-shot: aim at the centroid of {focal + present co-principals} and
       // widen dist so the lateral spread fits the FOV. Identical to the
@@ -374,6 +387,20 @@ function solveEntity(entity, cam, sceneScale, registry, env) {
   } else if (entity.facingVec) {
     facingVec = norm(entity.facingVec);
   }
+  // Screen-space facing tokens from the authoring agents ('forward',
+  // 'profile_left', ...) carry no world direction — but `looking_at` does.
+  // Deterministic fallback: you FACE what you LOOK AT; 'forward' means
+  // toward the camera. Without this every authored frame solved facingVec
+  // null and the renders carried zero cast-orientation information.
+  if (!facingVec || len(facingVec) <= 1e-6) {
+    const look = entity.looking_at;
+    const fl = String(f || '').toLowerCase();
+    if (look === 'camera' || fl === 'forward' || fl === 'at_camera') {
+      facingVec = norm(sub(cam.pos, pos));
+    } else if (look && registry.reg.has(String(look))) {
+      facingVec = norm(sub(registry.reg.get(String(look)), pos));
+    }
+  }
 
   let head_facing = 'forward';
   let body_facing = 'forward';
@@ -418,6 +445,13 @@ function solveEntity(entity, cam, sceneScale, registry, env) {
     screen_x_norm: round(xNorm),
     forward_distance: round(fwdDist),
   };
+  // World-space facing vector for the RENDERER: head_facing/body_facing are
+  // camera-relative buckets, useless for drawing which way the figure points
+  // in the room. Without this the 3D capture's cast capsules are rotationally
+  // symmetric — zero facing information reaches the image model. Additive.
+  if (facingVec && len(facingVec) > 1e-6) {
+    solved.world_facing = { x: round(facingVec.x), z: round(facingVec.z) };
+  }
   // Pass-through identity stamps (registry color hex + display name) so the
   // renderer can color/label each shape by the named subject it represents.
   // Additive + backward-compatible: absent when the caller did not stamp them.

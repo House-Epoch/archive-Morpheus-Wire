@@ -59,13 +59,23 @@ from pipeline.graph.schema import (
 
 # ─── Issue builder ─────────────────────────────────────────────────────────────
 
-def _issue(severity: str, frame_id: str, check_name: str, message: str) -> dict:
-    return {
+def _issue(severity: str, frame_id: str, check_name: str, message: str, **structured) -> dict:
+    """Build an issue dict.
+
+    ``structured`` carries machine-readable fields (cast_id, dialogue_id,
+    frame_ids, ...) so `_apply_fixes` reads ids directly instead of
+    regex-extracting them back out of the human-readable message (audit G16).
+    """
+    issue = {
         "severity": severity,
         "frame_id": frame_id,
         "check_name": check_name,
         "message": message,
     }
+    for key, value in structured.items():
+        if value not in (None, ""):
+            issue[key] = value
+    return issue
 
 
 # ─── Edge index ────────────────────────────────────────────────────────────────
@@ -356,6 +366,8 @@ def _check_dialogue_coverage(graph: NarrativeGraph, idx: dict) -> list[dict]:
                 anchor,
                 "MISSING_SPOKEN_BY_EDGE",
                 f"Dialogue {dlg_id} has no SPOKEN_BY edge (cast_id={cast_id})",
+                dialogue_id=dlg_id,
+                cast_id=cast_id,
             ))
 
         # c4. Legacy DIALOGUE_SPANS edges must cover start_frame..end_frame range
@@ -375,6 +387,8 @@ def _check_dialogue_coverage(graph: NarrativeGraph, idx: dict) -> list[dict]:
                 start,
                 "MISSING_DIALOGUE_SPANS_EDGE",
                 f"Dialogue {dlg_id} missing DIALOGUE_SPANS for: {sorted(missing_spans)}",
+                dialogue_id=dlg_id,
+                missing_frame_ids=sorted(missing_spans),
             ))
 
     return issues
@@ -435,6 +449,7 @@ def _check_edge_completeness(graph: NarrativeGraph, idx: dict) -> list[dict]:
                     "MISSING_APPEARS_IN",
                     f"{label} ({cs.cast_id}) visible in {frame_id} "
                     f"but has no APPEARS_IN edge to this frame",
+                    cast_id=cs.cast_id,
                 ))
 
     return issues
@@ -989,13 +1004,14 @@ def _apply_fixes(graph: NarrativeGraph, issues: list[dict]) -> None:
                 issue["needs_re_enrichment"] = True
 
         elif check == "MISSING_APPEARS_IN":
-            # Extract cast_id from message: "{label} ({cast_id}) visible in ..."
-            cast_id = None
-            msg = issue.get("message", "")
-            import re as _re
-            m = _re.search(r"\((\S+)\) visible in", msg)
-            if m:
-                cast_id = m.group(1)
+            # Structured field attached at creation (audit G16); the regex on
+            # the human message is a fallback for legacy serialized issues only.
+            cast_id = str(issue.get("cast_id") or "") or None
+            if not cast_id:
+                import re as _re
+                m = _re.search(r"\((\S+)\) visible in", issue.get("message", ""))
+                if m:
+                    cast_id = m.group(1)
             if cast_id:
                 if not _existing_edge(graph, cast_id, EdgeType.APPEARS_IN, frame_id):
                     graph.edges.append(_make_edge(cast_id, EdgeType.APPEARS_IN, frame_id))
@@ -1004,14 +1020,20 @@ def _apply_fixes(graph: NarrativeGraph, issues: list[dict]) -> None:
                 issue["needs_re_enrichment"] = True
 
         elif check == "MISSING_SPOKEN_BY_EDGE":
-            # Extract dialogue_id from message: "Dialogue {dlg_id} has no SPOKEN_BY"
-            msg = issue.get("message", "")
-            import re as _re
-            m = _re.search(r"Dialogue(?:Node)? (\S+) has no SPOKEN_BY.*cast_id=(\S+)\)", msg)
-            if m:
-                dlg_id, cast_id = m.group(1), m.group(2)
+            dlg_id = str(issue.get("dialogue_id") or "") or None
+            cast_id = str(issue.get("cast_id") or "") or None
+            if not (dlg_id and cast_id):
+                # Legacy fallback: extract from the human-readable message.
+                import re as _re
+                m = _re.search(
+                    r"Dialogue(?:Node)? (\S+) has no SPOKEN_BY.*cast_id=(\S+)\)",
+                    issue.get("message", ""),
+                )
+                if m:
+                    dlg_id, cast_id = m.group(1), m.group(2)
+            if dlg_id and cast_id:
                 dlg = dialogue_records_by_id(graph).get(dlg_id)
-                if dlg and cast_id:
+                if dlg:
                     if not _existing_edge(graph, dlg_id, EdgeType.SPOKEN_BY, cast_id):
                         graph.edges.append(_make_edge(dlg_id, EdgeType.SPOKEN_BY, cast_id))
                     issue["auto_fixed"] = True
@@ -1019,15 +1041,23 @@ def _apply_fixes(graph: NarrativeGraph, issues: list[dict]) -> None:
             issue["needs_re_enrichment"] = True
 
         elif check == "MISSING_DIALOGUE_SPANS_EDGE":
-            # Extract dlg_id and missing frame list from message
-            msg = issue.get("message", "")
-            import re as _re
-            m_dlg = _re.search(r"Dialogue(?:Node)? (\S+) missing", msg)
-            m_frames = _re.search(r"missing DIALOGUE_SPANS for: \[(.+)\]", msg)
-            if m_dlg and m_frames:
-                dlg_id = m_dlg.group(1)
-                raw_ids = m_frames.group(1).replace("'", "").replace('"', "")
-                missing_fids = [fid.strip() for fid in raw_ids.split(",")]
+            dlg_id = str(issue.get("dialogue_id") or "") or None
+            missing_fids = [
+                str(fid).strip()
+                for fid in (issue.get("missing_frame_ids") or [])
+                if str(fid).strip()
+            ]
+            if not (dlg_id and missing_fids):
+                # Legacy fallback: extract from the human-readable message.
+                import re as _re
+                msg = issue.get("message", "")
+                m_dlg = _re.search(r"Dialogue(?:Node)? (\S+) missing", msg)
+                m_frames = _re.search(r"missing DIALOGUE_SPANS for: \[(.+)\]", msg)
+                if m_dlg and m_frames:
+                    dlg_id = m_dlg.group(1)
+                    raw_ids = m_frames.group(1).replace("'", "").replace('"', "")
+                    missing_fids = [fid.strip() for fid in raw_ids.split(",")]
+            if dlg_id and missing_fids:
                 for fid in missing_fids:
                     if fid and not _existing_edge(graph, dlg_id, EdgeType.DIALOGUE_SPANS, fid):
                         graph.edges.append(_make_edge(dlg_id, EdgeType.DIALOGUE_SPANS, fid))

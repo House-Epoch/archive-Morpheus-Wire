@@ -149,6 +149,32 @@ def test_phase6_driver_advances_when_graph_and_manifest_have_no_frames(tmp_path:
     assert not any(call[0] == "finalize" for call in calls)
 
 
+def test_phase6_driver_surfaces_missing_source_frames_in_stats_and_logs(tmp_path: Path) -> None:
+    """W7: worklist_result.missing must reach the phase outcome, not vanish."""
+    calls: list[Any] = []
+    context = _context(
+        tmp_path,
+        calls,
+        build_phase6_frame_worklist=lambda *args, **kwargs: FrameWorklistResult(
+            frame_items=[],
+            image_paths_by_fid={},
+            missing=2,
+            existing_clip_skips=0,
+            video_updates={},
+            video_prompt_nodes_updated=False,
+        ),
+    )
+
+    run_phase6_video_generation_pipeline(dry_run=False, context=context)
+
+    finalize = [call for call in calls if call[0] == "finalize"][0][1]
+    assert finalize["stats"]["missing_frame_images"] == 2
+    assert any(
+        call[0] == "err" and "2 frame(s) skipped" in call[1] and "composed frame image missing" in call[1]
+        for call in calls
+    )
+
+
 def test_phase6_driver_forces_regeneration_from_env(tmp_path: Path, monkeypatch) -> None:
     calls: list[Any] = []
 

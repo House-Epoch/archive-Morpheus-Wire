@@ -213,3 +213,176 @@ def test_running_job_payload_can_explicitly_clear_dispatch_metadata():
     assert "required_worker_revision" not in payload
     assert payload["correlation_id"] == "cid-123"
     assert payload["worker_origin"] == "deploy-hermetic-v2"
+
+
+def test_running_heartbeat_preserves_reclaim_policy_payload_keys():
+    """W5 regression: the 2s heartbeat payload replacement must not wipe
+    last_claim_at / circuit_breaker / attempt bookkeeping, or the worker's
+    exponential reclaim backoff (_is_backoff_elapsed) fails open."""
+    client, captured = _client_with_captured_upserts()
+
+    async def fake_select(*args, **kwargs):
+        return [
+            {
+                "payload": {
+                    "attempt_count": 3,
+                    "last_claim_at": "2026-06-10T01:02:03+00:00",
+                    "last_worker_host": "pod-a",
+                    "last_worker_name": "worker:pod-a",
+                    "circuit_breaker": {"same_count": 2, "signature": "sig"},
+                    "failure_cause": "worker_exception",
+                    "prior_failure_cause": "phase_failed",
+                }
+            }
+        ]
+
+    client.select_rows = fake_select
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="frame_generation",
+            status="running",
+            progress=42,
+            message="Generating final frames",
+            active_phase=5,
+            target_phase=5,
+            payload={"subStage": "generate f_010"},
+            worker_name="worker",
+        )
+    )
+
+    payload = captured[0]["payload"]
+    assert payload["attempt_count"] == 3
+    assert payload["last_claim_at"] == "2026-06-10T01:02:03+00:00"
+    assert payload["last_worker_host"] == "pod-a"
+    assert payload["last_worker_name"] == "worker:pod-a"
+    assert payload["circuit_breaker"] == {"same_count": 2, "signature": "sig"}
+    assert payload["failure_cause"] == "worker_exception"
+    assert payload["prior_failure_cause"] == "phase_failed"
+
+
+def test_queued_reset_still_clears_dead_letter_keys():
+    """The status='queued' reset path must keep clearing dead-letter context
+    even though those keys are now in the heartbeat-preservation set."""
+    client, captured = _client_with_captured_upserts()
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="frame_generation",
+            status="queued",
+            progress=0,
+            message="Queued",
+            active_phase=5,
+            target_phase=5,
+            payload={
+                "dead_lettered": True,
+                "dead_lettered_at": "2026-06-09T00:00:00+00:00",
+                "dead_lettered_by": "worker:pod-a",
+                "prior_failure_cause": "phase_failed",
+            },
+        )
+    )
+
+    payload = captured[0]["payload"]
+    assert "dead_lettered" not in payload
+    assert "dead_lettered_at" not in payload
+    assert "dead_lettered_by" not in payload
+    assert "prior_failure_cause" not in payload
+
+
+def _client_with_captured_patches(*, patch_result):
+    client = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="assets",
+            export_bucket="exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+    captured = []
+
+    async def fake_update_rows(table, payload, *, filters):
+        captured.append({"table": table, "payload": payload, "filters": filters})
+        return list(patch_result)
+
+    async def fake_select(*args, **kwargs):
+        return []
+
+    client.update_rows = fake_update_rows
+    client.select_rows = fake_select
+    return client, captured
+
+
+def test_update_pipeline_job_if_owned_patches_with_ownership_filters():
+    """W1 regression: the running heartbeat must be a filtered PATCH on
+    worker_name + status='running', not a blind upsert."""
+    client, captured = _client_with_captured_patches(patch_result=[{"job_key": "frame_generation"}])
+
+    owned = asyncio.run(
+        client.update_pipeline_job_if_owned(
+            project_id="project_1",
+            job_key="frame_generation",
+            worker_name="worker:pod-a",
+            status="running",
+            progress=42,
+            message="Generating final frames",
+            active_phase=5,
+            target_phase=5,
+            payload={"subStage": "generate f_010"},
+        )
+    )
+
+    assert owned is True
+    patch = captured[0]
+    assert patch["filters"]["project_id"] == "eq.project_1"
+    assert patch["filters"]["job_key"] == "eq.frame_generation"
+    assert patch["filters"]["status"] == "eq.running"
+    assert patch["filters"]["worker_name"] == "eq.worker:pod-a"
+    assert patch["payload"]["progress"] == 42
+    assert patch["payload"]["payload"]["subStage"] == "generate f_010"
+    # A conditional update must never insert/transition the row.
+    assert "status" not in patch["payload"]
+    assert "worker_name" not in patch["payload"]
+
+
+def test_update_pipeline_job_if_owned_reports_ownership_loss():
+    """0 rows matched == ownership lost; the caller must stop the local run."""
+    client, captured = _client_with_captured_patches(patch_result=[])
+
+    owned = asyncio.run(
+        client.update_pipeline_job_if_owned(
+            project_id="project_1",
+            job_key="frame_generation",
+            worker_name="worker:pod-a",
+            status="running",
+            progress=42,
+            message="Generating final frames",
+        )
+    )
+
+    assert owned is False
+    assert captured  # the PATCH was attempted, but matched nothing
+
+
+def test_update_pipeline_job_if_owned_unclaimed_uses_null_filter():
+    """W4 regression: the post-requeue recovery heartbeat only writes while
+    the row is still queued AND unclaimed (worker_name IS NULL)."""
+    client, captured = _client_with_captured_patches(patch_result=[])
+
+    owned = asyncio.run(
+        client.update_pipeline_job_if_owned(
+            project_id="project_1",
+            job_key="frame_generation",
+            worker_name=None,
+            status="queued",
+            progress=41,
+            message="Saving checkpoint after stalled-job recovery",
+        )
+    )
+
+    assert owned is False
+    assert captured[0]["filters"]["worker_name"] == "is.null"
+    assert captured[0]["filters"]["status"] == "eq.queued"

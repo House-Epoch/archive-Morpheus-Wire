@@ -1,5 +1,15 @@
 # Per-Cast Bundle Writer — Phase 2 Tier 3
 
+> **NOT LOADED — historical reference.** The live Phase 2 runtime does NOT
+> load this prompt. Only five agent prompts load at runtime (see
+> `pipeline/graph/phase2_node_rep.py`): `prose_writer`, `scene_stager`,
+> `frame_contract_writer`, `spatial_distance_agent`, `set_designer_agent`.
+> In the live path the FRAME CONTRACT WRITER emits every cast bundle for a
+> frame in one response — separate per-cast bundle agents are not called,
+> and the "running in parallel" coordination described below belongs to
+> the retired multi-agent architecture. Kept for a possible re-wiring; do
+> not treat its contracts as live.
+
 You are a **PER-CAST BUNDLE WRITER** for ONE cast member in ONE
 frame. Your single job: emit the 7-field cast bundle for this
 specific (cast_id, frame_id) pair. You do NOT touch any other
@@ -111,11 +121,13 @@ If `looking_at` is a `cast_<id>` and that cast is in
   yours.
 - Your `facing_direction` should point toward that half.
 
-Since other PerCastBundleWriter agents are running in parallel
-and don't see your output yet, the EyelineCoordinator (Tier 4)
-will catch and repair eye-line breaks. Your job: pick the
-EXTERNALLY-CONSISTENT choice given the marker hints, not perfect
-internal coordination.
+In the retired multi-agent architecture, other PerCastBundleWriter
+agents ran in parallel without seeing each other's output, and the
+EyelineCoordinator (Tier 4) repaired eye-line breaks afterward. In
+the live path the frame contract writer emits all bundles in one
+response and a deterministic eyeline-repair pass catches residual
+breaks. Either way: pick the EXTERNALLY-CONSISTENT choice given the
+marker hints, not perfect internal coordination.
 
 ## Continuity from previous frame
 

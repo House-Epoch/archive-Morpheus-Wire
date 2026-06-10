@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,6 +35,22 @@ logger = logging.getLogger("graph.reference_collector")
 
 _CAST_MAX = 5
 _PROP_MAX = 3
+
+# Harness/strict mode: when set, the silent-degrade location-reference paths
+# (grid composite, default cardinal, bare primary) RAISE instead of returning,
+# so a traced run fails loudly at the exact frame that lost directional
+# grounding. Production leaves this unset — fallbacks stay fail-safe but are
+# now logged at WARNING either way.
+_STRICT_ENV = "MORPHEUSWIRE_DIRECTIONAL_STRICT"
+
+
+def _directional_strict() -> bool:
+    return os.getenv(_STRICT_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+class DirectionalDegradeError(RuntimeError):
+    """A frame's location reference degraded below a direction-targeted cell
+    while MORPHEUSWIRE_DIRECTIONAL_STRICT was set."""
 
 
 def _reference_path_text(path: str | Path) -> str:
@@ -500,6 +517,10 @@ class ReferenceImageCollector:
     def __init__(self, graph: NarrativeGraph, project_dir: Path) -> None:
         self.graph = graph
         self.project_dir = Path(project_dir)
+        # Per-call contact-log target: this project's logs dir. Passed to every
+        # record_contact so contacts attribute to the right project even when a
+        # single process touches several projects (the process default can't).
+        self._contact_dir = self.project_dir / "logs"
 
     # ── Public API ────────────────────────────────────────────────────────────
 
@@ -1029,6 +1050,7 @@ class ReferenceImageCollector:
                         CP_DIRECTIONAL_SOLVE,
                         frame_id=frame_id,
                         source=SRC_ENGINE,
+                        report_dir=self._contact_dir,
                         location_id=location_id,
                         camera_facing=engine_facing,
                         entity_count=len(solve.get("entities", []) or []),
@@ -1154,6 +1176,7 @@ class ReferenceImageCollector:
                             CP_CARDINAL_LOCATION,
                             frame_id=str(frame_id),
                             source=facing_source,
+                            report_dir=self._contact_dir,
                             location_id=variant_key,
                             facing=facing,
                             variant=_ppath.name,
@@ -1191,6 +1214,7 @@ class ReferenceImageCollector:
                         CP_CARDINAL_LOCATION,
                         frame_id=str(frame_id),
                         source=facing_source,
+                        report_dir=self._contact_dir,
                         location_id=variant_key,
                         facing=facing,
                         variant=variant.name,
@@ -1210,37 +1234,67 @@ class ReferenceImageCollector:
         if variant_grid_primary.exists():
             default_variant = self._existing_default_cardinal(variant_key)
             chosen = default_variant or variant_grid_primary
+            degrade_note = (
+                "default cardinal view (no resolved facing)"
+                if default_variant
+                else "directional grid composite (no cardinal variant)"
+            )
+            # LOUD degrade: the composite is the known cause of "background
+            # doesn't reflect the location" (the model receives a 4-panel
+            # montage). Never silent again — warn always, raise under strict.
+            logger.warning(
+                "frame %s: location ref degraded to %s — location=%s facing=%r "
+                "(facing source=%s); sending %s",
+                frame_id,
+                "default cardinal" if default_variant else "GRID COMPOSITE",
+                variant_key,
+                camera_facing or "",
+                facing_source,
+                chosen.name,
+            )
             try:
                 record_contact(
                     CP_CARDINAL_LOCATION,
                     frame_id=str(frame_id),
                     source=SRC_FALLBACK,
+                    report_dir=self._contact_dir,
                     location_id=variant_key,
                     facing=(camera_facing or ""),
                     facing_source=facing_source,
                     grid_source=grid_source,
                     selected=False,
                     variant=chosen.name,
-                    note=(
-                        "default cardinal view (no resolved facing)"
-                        if default_variant
-                        else "directional grid composite (no cardinal variant)"
-                    ),
+                    note=degrade_note,
                 )
             except Exception:  # noqa: BLE001
                 pass
+            if _directional_strict():
+                raise DirectionalDegradeError(
+                    f"frame {frame_id}: {degrade_note} — location={variant_key} "
+                    f"facing={camera_facing!r} facing_source={facing_source}"
+                )
             return chosen
         if prompt_node is not None:
             media_path = str((prompt_node.location_media_paths or {}).get(frame.location_id) or "").strip()
             if media_path and _is_sublocation_reference_path(media_path, frame.location_id):
                 return self._to_absolute(media_path)
 
-        # (c) fail-safe: no cardinal variant — record the silent-degrade path.
+        # (c) fail-safe: no cardinal variant — record + warn on the degrade path.
+        logger.warning(
+            "frame %s: location ref degraded to bare primary — location=%s "
+            "facing=%r (facing source=%s); sending %s",
+            frame_id,
+            pointer_id,
+            camera_facing or "",
+            facing_source,
+            primary_path.name if primary_path is not None else "<none>",
+        )
         try:
             record_contact(
                 CP_CARDINAL_LOCATION,
                 frame_id=str(frame_id),
                 source=SRC_FALLBACK,
+                report_dir=self._contact_dir,
                 location_id=pointer_id,
                 facing=(camera_facing or ""),
                 facing_source=facing_source,
@@ -1249,6 +1303,12 @@ class ReferenceImageCollector:
             )
         except Exception:  # noqa: BLE001
             pass
+        if _directional_strict():
+            raise DirectionalDegradeError(
+                f"frame {frame_id}: primary/grid fail-safe (no cardinal variant) — "
+                f"location={pointer_id} facing={camera_facing!r} "
+                f"facing_source={facing_source}"
+            )
         return primary_path
 
     def _prop_state_tag(self, prop: Any, prop_state: Any) -> str:

@@ -102,6 +102,21 @@ def _half_extents(floorplan_or_env: Any) -> tuple[float, float]:
             float(getattr(floorplan_or_env, "grid_depth", 8.0)) / 2.0)
 
 
+def _to_world_z(value: Any, half: float) -> float:
+    """Map an authored NORMALIZED z (-1..1) to ENGINE world z — WITH the axis flip.
+
+    The entire authoring layer (frame_contract_writer / set_designer prompts,
+    the cold placer, the storyboard grounding renders) uses a map convention:
+    +z = NORTH ("an object against the north wall sits at high +z"). The engine
+    + 3D renderer + grid-cut layout use screen convention: NORTH = -z. This is
+    the single conversion boundary; without the flip every authored camera and
+    placement lands depth-MIRRORED (a 'shot from the south door' solves jammed
+    against the north wall with the whole cast behind the lens — live evidence:
+    directional_local_live_001 f_007). x needs no flip (+x = east on both sides).
+    """
+    return -_to_world(value, half)
+
+
 def _to_world(value: Any, half: float) -> float:
     """Map an authored NORMALIZED coordinate (-1..1, 0,0=room center) to a world
     coordinate scaled by the room's half-extent.
@@ -216,7 +231,7 @@ def build_env_from_floorplan(
             _stamp_identity(
                 _with_shape(
                     {"id": o.object_id,
-                     "pos": {"x": _to_world(o.x, half_w), "z": _to_world(o.z, half_d)},
+                     "pos": {"x": _to_world(o.x, half_w), "z": _to_world_z(o.z, half_d)},
                      "desc": o.desc, "landmark": bool(o.landmark)},
                     getattr(o, "shape", "") or "box", getattr(o, "size", "") or "medium",
                     getattr(o, "height", None),
@@ -230,7 +245,7 @@ def build_env_from_floorplan(
         # registry so a claimed prop's `home` mark resolves identically every shot.
         "marks": [
             {"id": m.mark_id,
-             "pos": {"x": _to_world(m.x, half_w), "z": _to_world(m.z, half_d)},
+             "pos": {"x": _to_world(m.x, half_w), "z": _to_world_z(m.z, half_d)},
              "desc": getattr(m, "desc", "") or ""}
             for m in (getattr(floorplan, "marks", None) or [])
         ],
@@ -290,7 +305,8 @@ def cardinal_camera(env: dict, facing: str, anchor: Optional[Mapping] = None) ->
             ax = _to_world(anchor.get("x", 0.0), half_w)
             pos = {"x": max(-half_w, min(half_w, ax)), "z": pos["z"]}
         else:
-            az = _to_world(anchor.get("z", 0.0), half_d)
+            # Anchor z is AUTHORED (+z=north convention) — flip into engine space.
+            az = _to_world_z(anchor.get("z", 0.0), half_d)
             pos = {"x": pos["x"], "z": max(-half_d, min(half_d, az))}
     return {"mode": "global", "pos": pos, "facing": face}
 
@@ -337,7 +353,9 @@ def build_engine_inputs(
     if stable_layer_enabled():
         known_bases = _anchor_bases(env)
         for o in (getattr(floorplan, "objects", None) or []):
-            host = {"x": _to_world(o.x, half_w), "z": _to_world(o.z, half_d)}
+            # Same conversion as the env structure stamp above — z is FLIPPED at
+            # the authoring->engine boundary, so the pin lands ON its host object.
+            host = {"x": _to_world(o.x, half_w), "z": _to_world_z(o.z, half_d)}
             for c in (getattr(o, "claimed_props", None) or []):
                 pid = str(getattr(c, "prop_id", "") or "").strip()
                 if not pid:
@@ -358,8 +376,8 @@ def build_engine_inputs(
                         "(home_x=%s, home_z=%s); ignoring it", pid, hx, hz,
                     )
                 if hx is not None and hz is not None:
-                    # Explicit literal override wins.
-                    ent["pos"] = {"x": _to_world(hx, half_w), "z": _to_world(hz, half_d)}
+                    # Explicit literal override wins (authored z -> flipped engine z).
+                    ent["pos"] = {"x": _to_world(hx, half_w), "z": _to_world_z(hz, half_d)}
                 elif home and _anchor_base(home) in known_bases:
                     # A resolvable mark / "<object>:<side>" / cardinal anchor.
                     # Emit `anchor` and NOT `pos` (the engine prefers pos over anchor).
@@ -390,7 +408,7 @@ def build_engine_inputs(
             continue
         kind = "cast" if str(p.entity_id).startswith("cast_") else "prop"
         ent = {"id": p.entity_id, "kind": kind,
-               "pos": {"x": _to_world(p.x, half_w), "z": _to_world(p.z, half_d)},
+               "pos": {"x": _to_world(p.x, half_w), "z": _to_world_z(p.z, half_d)},
                "facing": p.facing or "", "looking_at": p.looking_at or ""}
         # Pass the authored posture + surface through untouched (mirrors the
         # shape/size attachment below). No geometry here — the engine resolves
@@ -411,17 +429,22 @@ def build_engine_inputs(
 
     cam = intent.camera
     if (cam.mode or "global") == "focus":
-        # Focus mode frames the `on` subject (camera orbits it by `angle`/`dist`,
-        # or sits behind `ots` for over-the-shoulder), so the subject stays
-        # on-screen and cycling `angle` per frame swaps camera_facing through the
-        # cardinals. dist is in WORLD units (engine default 3 when 0/absent).
+        # Focus mode frames the `on` subject. The authored cardinal `facing` is
+        # the BACKGROUND contract — the engine biases the orbit so the camera
+        # looks toward that wall (the wall reads behind the subject), which is
+        # what keys the frame's cardinal location cell. Engine precedence:
+        # ots > cardinal facing > angle > front. Dropping `facing` here is what
+        # collapsed every focus solve to north (angle defaults to "front" =
+        # camera due south of the subject). dist is in WORLD units (engine
+        # default 3 when 0/absent).
         camera = {"mode": "focus", "on": cam.on or "", "ots": cam.ots or "",
+                  "facing": str(getattr(cam, "facing", "") or ""),
                   "angle": str(getattr(cam, "angle", "") or ""),
                   "dist": float(getattr(cam, "dist", 0.0) or 0.0),
                   "also": list(getattr(cam, "also", []) or [])}
     else:
         camera = {"mode": "global",
-                  "pos": {"x": _to_world(cam.x, half_w), "z": _to_world(cam.z, half_d)},
+                  "pos": {"x": _to_world(cam.x, half_w), "z": _to_world_z(cam.z, half_d)},
                   "facing": cam.facing or "north"}
     return env, entities, camera
 
@@ -581,6 +604,7 @@ def render_frame_blocking(
 
             record_contact(
                 "frame_blocking_render", source="engine",
+                report_dir=blocking_dir.parent.parent / "logs",
                 frame_id=str(frame_id), location_id=location_id,
                 views=sorted(out.keys()),
                 renderers=renderers,

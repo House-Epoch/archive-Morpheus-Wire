@@ -518,6 +518,49 @@ def test_extend_dialogue_clip_stops_at_single_turn_cap_when_tracking(tmp_path) -
     assert "single dialogue turn cap (31s)" in warnings[-1]
 
 
+def test_extend_dialogue_clip_skips_extension_when_transcription_fails(tmp_path) -> None:
+    """O17: a failed transcription (None) must not re-prompt the full dialogue."""
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    out_path = tmp_path / "final.mp4"
+    warnings: list[str] = []
+    extend_calls: list[tuple] = []
+
+    result = extend_dialogue_clip_from_remaining_text(
+        "f_011",
+        source,
+        {"dialogue_text": "already spoken line", "extension_count": 2},
+        context=_context(
+            tmp_path,
+            log_warn=warnings.append,
+            transcribe_video_audio=lambda frame_id, source_path, *, dry_run: None,
+            dialogue_transcription_can_track=lambda *, dry_run: True,
+            dialogue_completion_after_transcript=lambda dialogue, transcript, *, ending_phrase: {
+                "is_green": False,
+                "status": "needs_extension",
+                "remaining_dialogue": dialogue,
+            },
+            extend_video_clip_from_tail=lambda *args: extend_calls.append(args) or subprocess.CompletedProcess([], 0),
+        ),
+        fallback_prompt="fallback",
+        original_dialogue_text="",
+        duration=7,
+        out_path=out_path,
+        max_segments_cap=4,
+        dry_run=False,
+    )
+
+    rows = json.loads(
+        (tmp_path / "transcripts" / "f_011_dialogue_extension.json").read_text(encoding="utf-8")
+    )
+    assert result is not None
+    assert result.returncode == 0
+    assert extend_calls == []  # no re-prompt of dialogue that may already be spoken
+    assert rows[0]["transcription_failed"] is True
+    assert any("transcription failed" in message and "skipping dialogue extension" in message for message in warnings)
+    assert out_path.read_bytes() == b"video"  # clip kept as-is
+
+
 def test_extend_dialogue_clip_returns_extension_failure_and_writes_audit(tmp_path) -> None:
     source = tmp_path / "source.mp4"
     source.write_bytes(b"video")
