@@ -108,6 +108,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "handler_replicate_prediction_create_failed",
     "handler_replicate_prediction_created",
     "handler_replicate_prediction_poll_failed",
+    "handler_replicate_prediction_poll_wall_timeout",
     "handler_replicate_prediction_safety_retry",
     "handler_replicate_prediction_status",
     "http_request_failed",
