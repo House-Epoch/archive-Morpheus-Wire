@@ -16,6 +16,7 @@ from typing import Any
 
 import httpx
 
+from core.usage_tracking import usage_job_forward_headers
 from pipeline.agent.operations.edit_ledger import append_ledger_entry as _append_ledger_entry
 from pipeline.graph.api import get_frame_context, query_graph
 from pipeline.graph.prompt_assembler import assemble_image_prompt, assemble_video_prompt
@@ -3417,7 +3418,12 @@ def make_project_tool_executor(
 
     def _post_internal_api(route: str, payload: dict[str, Any], timeout: float = 600.0) -> str:
         try:
-            response = httpx.post(f"{_backend_base_url()}{route}", json=payload, timeout=timeout)
+            response = httpx.post(
+                f"{_backend_base_url()}{route}",
+                json=payload,
+                headers=usage_job_forward_headers(),
+                timeout=timeout,
+            )
             response.raise_for_status()
             return json.dumps(response.json(), ensure_ascii=False, indent=2)
         except httpx.ConnectError as exc:

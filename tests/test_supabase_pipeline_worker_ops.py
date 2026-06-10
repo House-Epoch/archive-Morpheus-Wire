@@ -36,6 +36,30 @@ def test_queue_heartbeat_stats_counts_slots_backoff_and_wait() -> None:
     assert stats["heartbeat_metadata"]["runnable_queue_depth"] == 1
 
 
+def test_job_ownership_lost_detection(monkeypatch) -> None:
+    """W1 regression: the mid-job poll must detect re-claims and requeues."""
+    monkeypatch.setattr(worker, "WORKER_NAME", "worker:pod-a")
+
+    # Still ours and still running — keep going.
+    assert worker._job_ownership_lost(
+        {"status": "running", "worker_name": "worker:pod-a"}
+    ) is False
+    # Re-claimed by another worker after our heartbeats failed.
+    assert worker._job_ownership_lost(
+        {"status": "running", "worker_name": "worker:pod-b"}
+    ) is True
+    # claimed_by fallback when worker_name is empty.
+    assert worker._job_ownership_lost(
+        {"status": "running", "worker_name": "", "claimed_by": "worker:pod-b"}
+    ) is True
+    # Requeued by a repair pass (status flipped, claim cleared).
+    assert worker._job_ownership_lost(
+        {"status": "queued", "worker_name": None}
+    ) is True
+    # Missing row is handled by the dedicated row-vanished branch.
+    assert worker._job_ownership_lost(None) is False
+
+
 @pytest.mark.asyncio
 async def test_quarantined_job_emits_pipeline_event() -> None:
     class FakePersistence:

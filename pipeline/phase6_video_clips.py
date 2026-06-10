@@ -7,7 +7,9 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Callable
+
+from pipeline import phase6_video_media
 
 
 RETRYABLE_VIDEO_TOKENS = (
@@ -36,6 +38,14 @@ class VideoClipContext:
     video_gen_retries: int = 3
     sleep: Callable[[float], None] = time.sleep
     python_executable: str = sys.executable
+    # Checkpoint-validity probe for existing video outputs (W6). Defaults to
+    # the ffprobe-backed validator; injectable for tests.
+    video_file_is_valid: Callable[[Path], bool] | None = None
+
+
+def _existing_video_checkpoint_valid(context: VideoClipContext, path: Path) -> bool:
+    validator = context.video_file_is_valid or phase6_video_media.video_file_is_valid
+    return bool(validator(path))
 
 
 def generate_video_clip(
@@ -53,8 +63,12 @@ def generate_video_clip(
 ) -> subprocess.CompletedProcess | None:
     """Generate a single video clip from a composed frame."""
     if out_path.exists() and out_path.stat().st_size > 5000:
-        context.log(f"  {frame_id}: clip exists ({out_path.stat().st_size:,}B) - skipping")
-        return None
+        if _existing_video_checkpoint_valid(context, out_path):
+            context.log(f"  {frame_id}: clip exists ({out_path.stat().st_size:,}B) - skipping")
+            return None
+        context.log_warn(
+            f"  {frame_id}: existing clip failed validation (truncated/corrupt) - regenerating"
+        )
 
     cmd = [
         context.python_executable,
@@ -123,8 +137,12 @@ def generate_transition_clip(
 ) -> subprocess.CompletedProcess | None:
     """Generate a Seedance transition clip from adjacent clip excerpts."""
     if out_path.exists() and out_path.stat().st_size > 5000:
-        context.log(f"  {transition_id}: transition exists ({out_path.stat().st_size:,}B) - skipping")
-        return None
+        if _existing_video_checkpoint_valid(context, out_path):
+            context.log(f"  {transition_id}: transition exists ({out_path.stat().st_size:,}B) - skipping")
+            return None
+        context.log_warn(
+            f"  {transition_id}: existing transition failed validation (truncated/corrupt) - regenerating"
+        )
 
     cmd = [
         context.python_executable,
@@ -174,8 +192,12 @@ def extend_video_clip(
 ) -> subprocess.CompletedProcess | None:
     """Extend an existing dialogue clip."""
     if out_path.exists() and out_path.stat().st_size > 5000:
-        context.log(f"  {frame_id}: extended clip exists ({out_path.stat().st_size:,}B) - skipping")
-        return None
+        if _existing_video_checkpoint_valid(context, out_path):
+            context.log(f"  {frame_id}: extended clip exists ({out_path.stat().st_size:,}B) - skipping")
+            return None
+        context.log_warn(
+            f"  {frame_id}: existing extended clip failed validation (truncated/corrupt) - regenerating"
+        )
     cmd = [
         context.python_executable,
         str(context.skills_dir / "sw_extend_video"),
@@ -213,6 +235,8 @@ def generate_frame_extension_image(
     dry_run: bool = False,
 ) -> subprocess.CompletedProcess | None:
     """Generate a replacement still image for a capped dialogue frame extension."""
+    # Still image (PNG), not a video container -- ffprobe duration validation
+    # does not apply here, so the size heuristic remains the skip check.
     if out_path.exists() and out_path.stat().st_size > 5000:
         context.log(f"  {frame_id}: frame-extension image exists ({out_path.stat().st_size:,}B) - skipping")
         return None

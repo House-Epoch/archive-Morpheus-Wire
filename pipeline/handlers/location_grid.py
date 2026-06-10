@@ -108,6 +108,9 @@ def extract_directional_location_variants(
     """
     variants_dir = grid_path.parent.parent / "variants"
     variants_dir.mkdir(parents=True, exist_ok=True)
+    # Project logs dir for default-on contact logging: the grid lives at
+    # <project>/locations/primary/<id>.png, so logs is two levels up + /logs.
+    contact_dir = grid_path.parent.parent.parent / "logs"
 
     out: dict[str, dict[str, str]] = {}
     with Image.open(grid_path) as grid:
@@ -150,6 +153,7 @@ def extract_directional_location_variants(
                 record_contact(
                     CP_LOCATION_GRID_CUT,
                     source=SRC_MECHANICAL,
+                    report_dir=contact_dir,
                     location_id=str(location_id),
                     direction=direction,
                     variant=tag,

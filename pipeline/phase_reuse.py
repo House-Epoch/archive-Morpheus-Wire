@@ -110,7 +110,15 @@ def phase_1_reuse_issues(project_dir: Path) -> list[str]:
 
 
 def phase_2_reuse_issues(project_dir: Path) -> list[str]:
-    return ["Phase 2 node-REP is mandatory and runs during the pipeline phase"]
+    """Validate that existing phase-2 node-REP outputs are complete and reusable.
+
+    Historically this returned an unconditional blocking issue, which meant
+    ``detect_resume_phase`` could never resume past phase 2 even when the
+    manifest marked it complete and all of its artifacts were valid. Phase 2 is
+    now evaluable like every other phase: no issues means the outputs on disk
+    satisfy the phase-2 gate and the phase can be skipped on resume.
+    """
+    return dedupe_issues(list(quality_gates.quality_gate_phase_2(project_dir)))
 
 
 def phase_3_outputs_cover_scene_drafts(project_dir: Path, phase_1_state: dict | None = None) -> bool:

@@ -17,6 +17,7 @@ import httpx
 from fastapi import HTTPException
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
+from core.cost_tracking import get_cost_tracker
 from core.media_safety import prediction_has_safety_flag, safety_flag_error
 
 
@@ -42,7 +43,7 @@ def retryable_status(exc: BaseException) -> bool:
 def _safe_response_json(response: httpx.Response) -> Any:
     try:
         return response.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok - non-JSON body falls back to text preview
         return {"text": response.text[:1200]}
 
 
@@ -334,6 +335,31 @@ async def generate_with_fallback(
         seed_val = pred_data.get("metrics", {}).get("seed") or pred_data.get("input", {}).get("seed")
         await deps.download_file(output_url, output)
 
+        # Admin Console cost row. The BaseHandler path records via
+        # _track_replicate_cost; this sidecar-local fallback chain (media
+        # tools: edit-image / fresh-generation) previously recorded nothing,
+        # so those generations were invisible to cost observability.
+        try:
+            from core.usage_tracking import get_current_context
+            usage_context = get_current_context()
+        except Exception:  # noqa: bare-except-ok - cost tracking is advisory
+            usage_context = None
+        get_cost_tracker().record_replicate(
+            model=model,
+            request_kind="image",
+            metadata={
+                "media_generation": True,
+                "generation_kind": "image",
+                "handler": "sidecar_generate_with_fallback",
+                "prediction_id": prediction_id or None,
+                "output_asset_path": output.name,
+                "aspect_ratio": aspect_ratio or None,
+                "reference_image_count": len(reference_images),
+                "request_prompt_chars": len(prompt or ""),
+            },
+            context=usage_context,
+        )
+
         elapsed = int((time.monotonic() - t0) * 1000)
         deps.log_composition(
             output_path=str(output),
@@ -522,7 +548,7 @@ async def replicate_predict(
     try:
         try:
             from observability.api_call_logger import record_api_call_async
-        except Exception:
+        except Exception:  # noqa: bare-except-ok - API-call audit is optional
             resp = await client.post(
                 f"https://api.replicate.com/v1/models/{model}/predictions",
                 json={"input": pred_input},
@@ -627,7 +653,7 @@ async def poll_replicate_prediction(
         try:
             try:
                 from observability.api_call_logger import record_api_call_async
-            except Exception:
+            except Exception:  # noqa: bare-except-ok - API-call audit is optional
                 resp = await client.get(url, headers=headers)
                 resp.raise_for_status()
                 data = resp.json()

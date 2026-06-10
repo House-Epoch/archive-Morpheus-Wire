@@ -1492,7 +1492,18 @@ class Assets(Usage):
                             self.download_storage_object(bucket, object_path),
                             timeout=12.0,
                         )
-                        target.write_bytes(content)
+                        # Temp-file + os.replace so a crash mid-write never
+                        # leaves a truncated file behind the final name —
+                        # a truncated project_manifest.json would pass the
+                        # exists() fast path forever. Mirrors the atomic
+                        # pattern in handlers/base.py:download_output.
+                        tmp_path = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+                        try:
+                            tmp_path.write_bytes(content)
+                            os.replace(tmp_path, target)
+                        finally:
+                            if tmp_path.exists():
+                                tmp_path.unlink()
                         # Stamp the local mtime to match the DB row so the
                         # next TTL tick can short-circuit via the mtime
                         # comparison above without re-reading the file.
