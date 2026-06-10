@@ -76,19 +76,23 @@ def test_phase5_frame_path_uses_single_sequential_prior_frame_route() -> None:
     assert "FRAME_GEN_CONCURRENCY" not in phase5_driver
     assert "select_frame_ladder_reference" not in phase5_driver
 
-    # Per 2c49fefb the prior composed frame is no longer a *generation*
-    # reference: each frame is composed fresh from canonical refs, and the
-    # continuity-ladder route is retired from the generation path entirely
-    # (in both the Phase 5 driver and the orchestrator).
-    assert "no prior-frame input" in phase5_driver
-    assert "intentionally NOT fed back" in phase5_body
-    assert "prior_frame_ladder_references" not in phase5_driver
-    assert "apply_frame_continuity_ladder" not in phase5_driver
+    # The prior composed frame is a soft continuity anchor, APPENDED as the
+    # LAST reference (scene-scoped, immediate prior only). The reference pack
+    # ships the directional camera-view guide first so positioning stays owned
+    # by the canonical refs + frame packet; the prior frame holds background/
+    # lighting/time-of-day continuity. (Prepending prior frames as the primary
+    # input locked blocking shot-to-shot — that route stays retired, and the
+    # orchestrator never touches the ladder.)
+    assert "prior_frame_ladder_references(" in phase5_body
+    assert "apply_frame_continuity_ladder(" in phase5_body
+    assert "append=True" in phase5_body
+    assert "same_scene_only=True" in phase5_body
+    assert "lookback=1" in phase5_body
+    assert "continuity anchor" in phase5_driver
     assert "prior_frame_ladder_references" not in runner
     assert "apply_frame_continuity_ladder" not in runner
 
-    # The sole remaining prior-frame channel is the bounded QC continuity
-    # lookback, which feeds preceding frames to the QC evaluator only.
+    # The QC evaluator keeps its own bounded prior-frame continuity lookback.
     assert "frame_continuity_lookback" in phase5_driver
     assert "FRAME_CONTINUITY_LOOKBACK" in phase5_driver
     assert "_frame_qc_continuity(" in phase5_driver

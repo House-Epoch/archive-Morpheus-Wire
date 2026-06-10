@@ -248,19 +248,22 @@ def build_reference_pack(
                 }
             )
 
-    previous_refs = buckets["previous"][:4]
-    _prov_dropped("previous", buckets["previous"][4:])
-    for idx, previous_ref in enumerate(previous_refs, start=1):
+    # Send order: the directional blocking guide (camera view) ships FIRST so
+    # it owns framing and subject positioning; canonical identity/world refs
+    # follow; prompt sheets next; prior-frame continuity guides ship LAST so
+    # they anchor background/lighting/time-of-day WITHOUT locking blocking.
+    if buckets["directional"]:
+        _prov_dropped("directional", buckets["directional"][1:])
         packed_refs.append(
             _prov(
                 _resize_to_box(
-                    previous_ref,
-                    pack_dir / f"previous_{idx}.jpg",
-                    PREVIOUS_MAX,
-                    PREVIOUS_MAX,
+                    buckets["directional"][0],
+                    pack_dir / "directional.jpg",
+                    DIRECTIONAL_MAX,
+                    DIRECTIONAL_MAX,
                 ),
-                "previous",
-                [previous_ref],
+                "directional",
+                [buckets["directional"][0]],
             )
         )
 
@@ -306,21 +309,6 @@ def build_reference_pack(
             )
         )
 
-    if buckets["directional"]:
-        _prov_dropped("directional", buckets["directional"][1:])
-        packed_refs.append(
-            _prov(
-                _resize_to_box(
-                    buckets["directional"][0],
-                    pack_dir / "directional.jpg",
-                    DIRECTIONAL_MAX,
-                    DIRECTIONAL_MAX,
-                ),
-                "directional",
-                [buckets["directional"][0]],
-            )
-        )
-
     if buckets["prop"]:
         prop_refs = buckets["prop"]
         if len(prop_refs) == 1:
@@ -360,14 +348,30 @@ def build_reference_pack(
     if prompt_sheet_nodes_image:
         packed_refs.append(_prov(prompt_sheet_nodes_image, "prompt_sheet_nodes", []))
 
+    previous_refs = buckets["previous"][:4]
+    _prov_dropped("previous", buckets["previous"][4:])
+    for idx, previous_ref in enumerate(previous_refs, start=1):
+        packed_refs.append(
+            _prov(
+                _resize_to_box(
+                    previous_ref,
+                    pack_dir / f"previous_{idx}.jpg",
+                    PREVIOUS_MAX,
+                    PREVIOUS_MAX,
+                ),
+                "previous",
+                [previous_ref],
+            )
+        )
+
     # Reference-protocol preamble (operator A/B). Nano-banana flattens
     # every `image_input` entry into one bag, so the model can't infer
     # whether a reference is a cast state, location, prop, or prompt
     # sheet. We don't have ip-adapter slots on this model — the
     # next-best lever is a short prompt-text preamble that names the
     # role of each image in the order they're passed. The order matches
-    # packed_refs construction above: previous frame → cast states →
-    # location → prop → misc → prompt sheets.
+    # packed_refs construction above: directional (camera view) → cast
+    # states → location → prop → misc → prompt sheets → previous frames.
     #
     # Operators can disable the preamble by setting
     # MORPHEUSWIRE_FRAME_REF_PROTOCOL_PREAMBLE=0 to compare quality.
@@ -377,9 +381,12 @@ def build_reference_pack(
     if preamble_enabled and packed_refs:
         protocol_lines: list[str] = ["Reference protocol (in order):"]
         idx = 1
-        for previous_idx, _previous_ref in enumerate(previous_refs, start=1):
-            suffix = "most recent" if previous_idx == 1 else f"{previous_idx} back"
-            protocol_lines.append(f"  {idx}. previous-frame continuity guide ({suffix})")
+        if buckets["directional"]:
+            protocol_lines.append(
+                f"  {idx}. directional blocking guide (camera-POV layout — match the camera "
+                "framing, subject screen positions, and facing; it defines spatial blocking, "
+                "NOT the final art style or rendering)"
+            )
             idx += 1
         for cast_ref_index, _cast_ref in enumerate(packed_cast_refs, start=1):
             protocol_lines.append(
@@ -389,18 +396,27 @@ def build_reference_pack(
         if buckets["location"]:
             protocol_lines.append(f"  {idx}. location reference (architecture, materials, lighting)")
             idx += 1
-        if buckets["directional"]:
-            protocol_lines.append(
-                f"  {idx}. directional blocking guide (camera-POV layout — match the camera "
-                "framing, subject screen positions, and facing; it defines spatial blocking, "
-                "NOT the final art style or rendering)"
-            )
-            idx += 1
         if buckets["prop"]:
             protocol_lines.append(f"  {idx}. prop reference (object identity, condition)")
             idx += 1
         if buckets["misc"]:
             protocol_lines.append(f"  {idx}. additional context references")
+            idx += len(buckets["misc"])
+        if prompt_sheet_image is not None:
+            protocol_lines.append(f"  {idx}. prompt overflow sheet (rendered prompt text, not scene imagery)")
+            idx += 1
+        if prompt_sheet_nodes_image is not None:
+            protocol_lines.append(f"  {idx}. frame packet sheet (rendered frame instructions, not scene imagery)")
+            idx += 1
+        for previous_idx, _previous_ref in enumerate(previous_refs, start=1):
+            suffix = "most recent" if previous_idx == 1 else f"{previous_idx} back"
+            protocol_lines.append(
+                f"  {idx}. previous-frame continuity guide ({suffix}) — match its background "
+                "architecture, lighting, time of day, and window/exterior views; do NOT copy "
+                "its camera framing or subject positions (the directional blocking guide and "
+                "the frame packet own positioning)"
+            )
+            idx += 1
         truncated_prompt = "\n".join(protocol_lines) + "\n\n" + truncated_prompt
 
     return PackedReferenceSet(
