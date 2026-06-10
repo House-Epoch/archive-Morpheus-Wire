@@ -342,7 +342,9 @@ def _claimed_prop_ids(floorplan: Any) -> set[str]:
             pid = (c.get("prop_id") if isinstance(c, Mapping)
                    else getattr(c, "prop_id", "")) or ""
             pid = str(pid).strip()
-            if pid:
+            # claimed_props are for PROPS; never skip a cast member off the spread
+            # because of an author-error claim on a cast id (mirrors the bridge guard).
+            if pid and not pid.startswith("cast_"):
                 out.add(pid)
     return out
 
