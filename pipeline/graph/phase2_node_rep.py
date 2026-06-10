@@ -2563,10 +2563,29 @@ def _set_designer_schema() -> dict[str, Any]:
             "floorplan": {
                 "type": "object",
                 "additionalProperties": False,
-                "required": ["grid_width", "grid_depth", "walls", "objects"],
+                # marks is required for strict mode; an empty list = no marks yet.
+                "required": ["grid_width", "grid_depth", "walls", "objects", "marks"],
                 "properties": {
                     "grid_width": {"type": "number", "minimum": 1.0},
                     "grid_depth": {"type": "number", "minimum": 1.0},
+                    # Named positioned points on the STABLE LAYER (Phase B). Authored
+                    # once the room is blocked out (round 3); empty until then. A mark is
+                    # a blocking/anchor point independent of any object; claimed props and
+                    # the directional engine's anchor grammar resolve a mark_id to (x,z).
+                    "marks": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["mark_id", "x", "z", "desc"],
+                            "properties": {
+                                "mark_id": {"type": "string", "minLength": 1},
+                                "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "desc": {"type": "string"},
+                            },
+                        },
+                    },
                     "walls": {
                         "type": "array",
                         "items": {
@@ -2609,8 +2628,12 @@ def _set_designer_schema() -> dict[str, Any]:
                         "items": {
                             "type": "object",
                             "additionalProperties": False,
+                            # xAI strict mode requires EVERY property to appear in
+                            # `required` (xai_client.py:314-316); "absent" is expressed
+                            # by an empty array / empty string, not an omitted key.
                             "required": ["object_id", "name", "desc", "x", "z",
-                                         "landmark", "rationale", "shape", "size"],
+                                         "landmark", "rationale", "shape", "size",
+                                         "claimed_props"],
                             "properties": {
                                 "object_id": {"type": "string", "minLength": 1},
                                 "name": {"type": "string", "minLength": 1},
@@ -2624,6 +2647,31 @@ def _set_designer_schema() -> dict[str, Any]:
                                                    "pillar", "sphere", "cone"]},
                                 "size": {"type": "string",
                                          "enum": ["small", "medium", "large"]},
+                                # STABLE LAYER (Phase B): props CLAIMED on this object,
+                                # pinned for the whole scene so they land at the same
+                                # coords in every shot. Empty list = no claims here.
+                                # (Explicit literal home_x/home_z + object `height` are
+                                # deferred to PR 2, where the bridge consumes them — they
+                                # would force a nullable type the strict schema avoids.)
+                                "claimed_props": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "additionalProperties": False,
+                                        "required": ["prop_id", "home", "shape", "size"],
+                                        "properties": {
+                                            "prop_id": {"type": "string", "minLength": 1},
+                                            # "" = sit on this object; a mark_id; or
+                                            # "<object_id>:<n|s|e|w>" (anchor grammar).
+                                            "home": {"type": "string"},
+                                            "shape": {"type": "string",
+                                                      "enum": ["box", "low_box", "cylinder",
+                                                               "pillar", "sphere", "cone"]},
+                                            "size": {"type": "string",
+                                                     "enum": ["small", "medium", "large"]},
+                                        },
+                                    },
+                                },
                             },
                         },
                     },
@@ -2715,7 +2763,10 @@ async def _run_set_designer_agent(
     if isinstance(prior_floorplan, dict) and prior_floorplan:
         prior_block = (
             "\n## PRIOR FLOORPLAN (refine + add, do not remove):\n"
-            f"{_json_excerpt(prior_floorplan, 4000)}\n"
+            # Budget raised 4000 -> 8000 so the STABLE LAYER (marks + claimed_props,
+            # Phase B) is not clipped mid-JSON between refine rounds — a later round
+            # cannot "keep verbatim" what truncation hid from it.
+            f"{_json_excerpt(prior_floorplan, 8000)}\n"
         )
     focus_block = f"\n## {round_focus}\n" if round_focus else ""
     prompt = (
@@ -4182,7 +4233,14 @@ _SET_DESIGN_ROUND_FOCUS: tuple[str, ...] = (
     "landmark. ADD the remaining objects and set dressing. Then run a LOGIC CHECK: "
     "for every authored prop in prop_in_scene and every implied action, ensure its "
     "supporting furniture/surface/seat/fixture exists — add any missing supporter. "
-    "Every object must keep a NAME and a rationale.",
+    "Every object must keep a NAME and a rationale. "
+    "STABLE LAYER: for every prop in prop_in_scene, CLAIM it on the object it "
+    "physically rests on via that object's `claimed_props` (prop_id, plus an optional "
+    "`home` = a mark_id or \"<object_id>:<n|s|e|w>\"; leave `home` empty to sit ON the "
+    "claiming object). Author named `marks` for any focal blocking point not tied to a "
+    "single object. These positions are PINNED for the WHOLE scene — author them ONCE "
+    "and keep all prior marks/claimed_props VERBATIM; never rename, renumber, or move "
+    "them.",
 )
 
 
@@ -6142,7 +6200,12 @@ async def run_tier0_scene_construction(
             setdesign_by_scene[sid] = {"placements": placements}
             # Build a Floorplan model for the cold placer's env scaling.
             try:
-                floorplan_by_scene[sid] = Floorplan.model_validate(fp_dict)
+                _fp = Floorplan.model_validate(fp_dict)
+                # D3: the stable layer (marks + claimed_props) is authored ONCE in the
+                # set-designer settle and is read-only thereafter. Hand downstream a
+                # deep copy so no later stage mutates the settled positions. (A defensive
+                # snapshot, not frozen=True — the bridge mutates entity dicts in place.)
+                floorplan_by_scene[sid] = _fp.model_copy(deep=True)
             except Exception:  # noqa: BLE001 - malformed floorplan -> no env (legacy)
                 floorplan_by_scene[sid] = None
 

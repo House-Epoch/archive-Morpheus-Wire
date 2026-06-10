@@ -294,6 +294,41 @@ class FloorplanWall(BaseModel):
         return out
 
 
+class FloorplanClaimedProp(BaseModel):
+    """A prop PINNED to this scene's stable layer (Phase B, two-stage directional).
+
+    Authored once by the set designer; READ-ONLY after the floorplan settles. The
+    prop sits at a fixed home for EVERY shot of the scene so per-frame placement
+    never re-invents its position (structural fix for shot-to-shot drift). ``home``
+    is resolved (in directional_bridge, before the engine) as:
+        ""                  -> inherit the claiming FloorplanObject's x/z (sits ON it)
+        "<mark_id>"         -> resolve to that FloorplanMark's x/z
+        "<object_id>:<n|s|e|w>" -> a cardinal step off a structure (anchor grammar)
+    ``home_x``/``home_z`` are an OPTIONAL explicit literal override (-1..1) that
+    WINS over ``home`` when both are set; leave all empty to inherit host coords.
+    """
+
+    prop_id: str = ""                                    # prop_* id this claim pins
+    home: str = ""                                       # mark id / "<object_id>:<side>" / "" = host object
+    home_x: Optional[float] = None                       # explicit literal override -1..1 (wins over home)
+    home_z: Optional[float] = None
+    shape: str = "low_box"                               # box|low_box|cylinder|pillar|sphere|cone
+    size: str = "small"                                  # small | medium | large (rough footprint)
+
+
+class FloorplanMark(BaseModel):
+    """A named, positioned point on the floorplan stable layer (Phase B).
+
+    Independent of any object: its x/z is its own. Used as a claimed-prop home and
+    as an anchor base (the engine's anchor registry keys structure ids today; marks
+    join them). Authored once; READ-ONLY after the floorplan settles."""
+
+    mark_id: str = ""                                    # stable name, e.g. "fireplace_focus"
+    x: float = 0.0                                       # top-down room coords, normalized -1..1
+    z: float = 0.0
+    desc: str = ""                                       # what this mark is / why it exists
+
+
 class FloorplanObject(BaseModel):
     object_id: str = ""
     name: str = ""                                       # short nameable label, e.g. "desk", "go board"
@@ -304,6 +339,8 @@ class FloorplanObject(BaseModel):
     rationale: str = ""                                  # why this object exists, e.g. "desk: supports the authored computer"
     shape: str = "box"                                   # rough form: box|low_box|cylinder|pillar|sphere|cone
     size: str = "medium"                                 # small | medium | large (rough footprint)
+    height: Optional[float] = None                       # explicit world-unit height; None -> _SIZE_DIMS fallback
+    claimed_props: list[FloorplanClaimedProp] = Field(default_factory=list)  # props pinned to this object (stable layer)
 
 
 class Floorplan(BaseModel):
@@ -313,6 +350,7 @@ class Floorplan(BaseModel):
     grid_depth: float = 8.0
     walls: list[FloorplanWall] = Field(default_factory=list)
     objects: list[FloorplanObject] = Field(default_factory=list)
+    marks: list[FloorplanMark] = Field(default_factory=list)  # named positioned points (stable layer, Phase B)
 
 
 class EntityPlacement(BaseModel):
