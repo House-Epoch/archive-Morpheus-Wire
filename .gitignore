@@ -51,11 +51,22 @@ docs/*
 !docs/ripple_protocol.md
 !docs/CLEANUP_PLAN.md
 !docs/CLEANUP_AUDIT_*.md
+!docs/PIPELINE_AUDIT_*.md
 !docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md
 !docs/MORPHEUS_AGENT_AUDIT.md
 !docs/archive/
 docs/archive/*
 !docs/archive/*.md
+!docs/archive/BV_REVIVAL.bundle
+!docs/archive/BV_REVIVAL.diff
+!docs/archive/stage2_verify_landing.png
+!docs/PROJECT_STATUS/
+docs/PROJECT_STATUS/*
+!docs/PROJECT_STATUS/*.md
+!docs/PROJECT_STATUS/archive/
+docs/PROJECT_STATUS/archive/*
+!docs/PROJECT_STATUS/archive/*.md
+!docs/PROJECT_STATUS/archive/.gitkeep
 !docs/AGENT_READ_HERE_FIRST/
 docs/AGENT_READ_HERE_FIRST/*
 !docs/AGENT_READ_HERE_FIRST/*.md
@@ -64,6 +75,14 @@ docs/Architecture/*
 !docs/Architecture/README.md
 !docs/Architecture/run_architecture_reports.sh
 !docs/Architecture/run_architecture_reports.bat
+# Test observability reports: ONLY the generated Test_report PDF artifacts are
+# ignored. Everything else under docs/tests/ stays TRACKED. The recorder CODE
+# lives outside docs/ (observability/pipeline_intake.py,
+# scripts/generate_test_report.py, tests/conftest.py, and the worker + probe
+# wiring) and is fully tracked — the recording BEHAVIOR is persistent and
+# version-controlled; only the per-run PDF output is the disposable artifact.
+!docs/tests/
+docs/tests/*.pdf
 
 # IDE
 .idea/

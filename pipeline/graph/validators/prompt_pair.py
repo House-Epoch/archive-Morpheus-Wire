@@ -307,6 +307,40 @@ def _frame_beat_id(frame: FrameNode) -> str:
     return str(getattr(frame, "beat_id", "") or getattr(frame, "parent_beat_id", "") or getattr(frame, "scene_id", "") or "")
 
 
+def _referenced_cast_ids_from_frame(frame: FrameNode) -> set[str]:
+    """Cast ids whose frame_role marks them off-screen (REFERENCED).
+
+    Mirrors the assembler-side filter (prompt_assembler/core.py) so SUBJECT
+    COUNT evidence and prompt assembly agree (audit G11/G2).
+    """
+    referenced: set[str] = set()
+    for item in getattr(frame, "cast_visible", []) or []:
+        if isinstance(item, dict):
+            cast_id = str(item.get("cast_id") or "")
+            role = item.get("frame_role")
+        else:
+            cast_id = str(getattr(item, "cast_id", "") or "")
+            role = getattr(item, "frame_role", None)
+        role_value = str(getattr(role, "value", role) or "").strip().lower()
+        if cast_id and role_value == "referenced":
+            referenced.add(cast_id)
+    return referenced
+
+
+def _token_present(label: str, text: str) -> bool:
+    """Token-boundary presence check — `cast_mei` must not be satisfied by
+    `cast_meilin` appearing in the prompt text (audit G11)."""
+    label = (label or "").strip().lower()
+    if not label or not text:
+        return False
+    return bool(
+        re.search(
+            r"(?<![a-z0-9_])" + re.escape(label) + r"(?![a-z0-9_])",
+            text.lower(),
+        )
+    )
+
+
 def _visible_cast_ids_from_frame(graph: NarrativeGraph, frame: FrameNode) -> list[str]:
     prompt_node = (getattr(graph, "frame_prompt_nodes", {}) or {}).get(frame.frame_id)
     ids: list[str] = []
@@ -317,7 +351,13 @@ def _visible_cast_ids_from_frame(graph: NarrativeGraph, frame: FrameNode) -> lis
         str(getattr(item, "cast_id", "") or "")
         for item in getattr(frame, "cast_visible", []) or []
     )
-    return list(dict.fromkeys(cast_id for cast_id in ids if cast_id))
+    referenced = _referenced_cast_ids_from_frame(frame)
+    known_cast = getattr(graph, "cast", {}) or {}
+    return list(dict.fromkeys(
+        cast_id
+        for cast_id in ids
+        if cast_id and cast_id in known_cast and cast_id not in referenced
+    ))
 
 
 def _visible_prop_ids_from_frame(graph: NarrativeGraph, frame: FrameNode) -> list[str]:
@@ -477,23 +517,29 @@ class PromptPairValidator:
                     ),
                 ))
 
-        # dialogue_coverage_roles must match exactly between both prompts
-        img_roles = sorted(image_prompt.get("dialogue_coverage_roles") or [])
-        vid_roles = sorted(video_prompt.get("dialogue_coverage_roles") or [])
-        if img_roles != vid_roles:
-            issues.append(PromptPairIssue(
-                category=PromptPairCategory.CONTINUITY_PARITY,
-                frame_id=frame_id,
-                severity=IssueSeverity.ERROR,
-                description=(
-                    f"dialogue_coverage_roles mismatch: "
-                    f"image={img_roles} vs video={vid_roles}"
-                ),
-                suggested_fix=(
-                    "Both assemblers must derive dialogue_coverage_roles from the same "
-                    "FrameNode dialogue text_coordinate fields."
-                ),
-            ))
+        # dialogue_coverage_roles (coverage role strings) and
+        # dialogue_coverage_ids (dialogue text coordinates) must each match
+        # exactly between both prompts.
+        for key, derivation in (
+            ("dialogue_coverage_roles", "dialogue coverage role"),
+            ("dialogue_coverage_ids", "FrameNode dialogue text_coordinate"),
+        ):
+            img_vals = sorted(image_prompt.get(key) or [])
+            vid_vals = sorted(video_prompt.get(key) or [])
+            if img_vals != vid_vals:
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.CONTINUITY_PARITY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.ERROR,
+                    description=(
+                        f"{key} mismatch: "
+                        f"image={img_vals} vs video={vid_vals}"
+                    ),
+                    suggested_fix=(
+                        f"Both assemblers must derive {key} from the same "
+                        f"{derivation} fields."
+                    ),
+                ))
 
         # directing dict must be present in both or absent in both
         img_has_directing = bool(image_prompt.get("directing"))
@@ -519,7 +565,7 @@ class PromptPairValidator:
         cast_labels = list(frame_prompt.visible_cast_ids)
         focal_count = min(frame_prompt.subject_count, len(cast_labels))
         for label in cast_labels[:focal_count]:
-            if label and vid_text and label.lower() not in vid_text.lower():
+            if label and vid_text and not _token_present(label, vid_text):
                 issues.append(PromptPairIssue(
                     category=PromptPairCategory.CONTINUITY_PARITY,
                     frame_id=frame_id,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 from pathlib import Path
@@ -13,6 +14,8 @@ from core.morpheuswire_contracts import minimum_scene_count_for_frame_budget
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline.cast_identity_quality import is_aggregate_cast_identifier as _cast_is_aggregate_cast_identifier
 from pipeline.llm.xai_client import SyncXAIClient, build_prompt_cache_key, resolve_model_alias
+
+_PHASE1_LOGGER = logging.getLogger("morpheuswire-pipeline")
 
 PHASE_1_HEALER_MODEL = resolve_model_alias(
     os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-latest"),
@@ -478,7 +481,18 @@ def _phase1_normalize_frame_map(
     cast_ids: list[str],
     defaults: dict[str, str],
 ) -> str:
-    existing = _parse_phase1_assignment_map(raw)
+    raw_text = str(raw or "").strip()
+    existing = _parse_phase1_assignment_map(raw_text)
+    if raw_text and not existing and "=" not in raw_text:
+        # Authored scalar value (e.g. `emotion=fearful` without a cast_id
+        # prefix). With exactly one cast member the intent is unambiguous —
+        # apply it to that cast member instead of flattening to canned
+        # defaults. With multiple cast members, keep the authored scalar
+        # untouched so validation flags the frame and the healer resolves it.
+        if len(cast_ids) == 1:
+            existing = {cast_ids[0]: raw_text.replace(",", " ").strip()}
+        else:
+            return raw_text
     default_values = _parse_phase1_assignment_map(defaults.get(field, ""))
     normalized: dict[str, str] = {}
     for index, cast_id in enumerate(cast_ids):
@@ -832,8 +846,17 @@ def _phase1_frame_blueprint_issues(text: str) -> list[str]:
         fields = _parse_pipe_tag_fields(match.group(1))
         cast_ids = _phase1_frame_cast_ids(fields)
         scene = fields.get("scene") or "unknown_scene"
-        local_frame = fields.get("local_frame") or str(index)
-        label = f"{scene} frame {local_frame}"
+        local_frame = str(fields.get("local_frame") or "").strip()
+        if local_frame:
+            label = f"{scene} frame {local_frame}"
+        else:
+            # Never substitute the GLOBAL frame ordinal for a missing
+            # local_frame: it can collide with a real frame in the same scene
+            # and route healer patches to the wrong frame. Use a sentinel the
+            # healer-targeting regex cannot parse as a local_frame, so the
+            # issue is reported but no patch is ever applied ambiguously.
+            label = f"{scene} frame ordinal#{index} (missing local_frame)"
+            issues.append(f"{label} missing required ///FRAME field local_frame")
 
         for field in (*_PHASE1_FRAME_REQUIRED_FIELDS, *_PHASE1_FRAME_LEVEL_REQUIRED_FIELDS):
             if not str(fields.get(field) or "").strip():
@@ -1035,20 +1058,81 @@ def _phase1_scene_int_ext(location_hint: str) -> str:
     return "INT"
 
 
-def _phase1_props_for_scene(summary: str, prop_ids: set[str]) -> list[str]:
-    lowered = str(summary or "").lower()
+_PHASE1_MATCH_STOPWORDS = {
+    "and",
+    "are",
+    "for",
+    "from",
+    "has",
+    "her",
+    "his",
+    "into",
+    "its",
+    "not",
+    "off",
+    "one",
+    "our",
+    "out",
+    "per",
+    "prop",
+    "props",
+    "the",
+    "their",
+    "they",
+    "this",
+    "two",
+    "was",
+    "with",
+    "you",
+}
+
+
+def _phase1_name_tokens(value: Any) -> set[str]:
+    """Tokenize an entity id/name/text into lowercase keyword tokens."""
+    tokens = {
+        token
+        for token in re.split(r"[^a-z0-9]+", str(value or "").lower())
+        if len(token) >= 3 and token not in _PHASE1_MATCH_STOPWORDS and not token.isdigit()
+    }
+    return tokens
+
+
+def _phase1_match_token_forms(token: str) -> set[str]:
+    """Singular/plural-tolerant comparison forms for one keyword token."""
+    forms = {token}
+    if token.endswith("s") and len(token) > 3:
+        forms.add(token[:-1])
+    else:
+        forms.add(token + "s")
+    return forms
+
+
+def _phase1_props_for_scene(
+    summary: str,
+    props_by_id: dict[str, str] | set[str],
+) -> list[str]:
+    """Match scene text against the project's declared props — no literals.
+
+    Keyword→prop_id mappings are derived from the declared prop ids and names
+    (tokenized), so any project's prop vocabulary matches its own scenes.
+    Accepts either an id→name mapping or a bare id set (names unavailable).
+    """
+    if isinstance(props_by_id, set):
+        props_by_id = {prop_id: "" for prop_id in props_by_id}
+    scene_tokens: set[str] = set()
+    for token in _phase1_name_tokens(summary):
+        scene_tokens.update(_phase1_match_token_forms(token))
+    if not scene_tokens:
+        return []
+
     props: list[str] = []
-    rules = (
-        ("poster", "prop_red_ranger_poster"),
-        ("dagger", "prop_dagger_message"),
-        ("solstice", "prop_solstice_coin"),
-        ("coin", "prop_power_coins"),
-        ("morph", "prop_power_coins"),
-        ("ranger", "prop_power_coins"),
-    )
-    for token, prop_id in rules:
-        if token in lowered and prop_id in prop_ids and prop_id not in props:
-            props.append(prop_id)
+    for prop_id in sorted(props_by_id):
+        keywords = _phase1_name_tokens(prop_id.removeprefix("prop_"))
+        keywords.update(_phase1_name_tokens(props_by_id.get(prop_id) or ""))
+        for keyword in keywords:
+            if _phase1_match_token_forms(keyword) & scene_tokens:
+                props.append(prop_id)
+                break
     return props
 
 
@@ -1148,6 +1232,132 @@ def _phase1_frame_cast_state_maps(
     return {key: ",".join(parts) for key, parts in field_parts.items()}
 
 
+def _phase1_continuity_frame_line(template_line: str, local_frame: int) -> str:
+    """Clone a scene's last authored ///FRAME line into a minimal follow-on frame.
+
+    Reuses the authored cast/location/staging fields (so the appended frame is
+    structurally valid and continuity-consistent) while resetting dialogue and
+    rewriting the description as an explicit continuity hold.
+    """
+    body = template_line.removeprefix("///FRAME:").strip()
+    fields, order = _phase1_parse_frame_body(body)
+    fields["local_frame"] = str(local_frame)
+    fields["has_dialogue"] = "false"
+    fields["dialogue"] = "none"
+    base_description = _phase1_tag_value(fields.get("description") or "")
+    continuation = "Hold and extend the prior action beat for continuity"
+    fields["description"] = (
+        f"{continuation}: {base_description}" if base_description else continuation
+    )
+    return _phase1_rebuild_frame_line(fields, order)
+
+
+def _phase_1_surgical_frame_budget_repair(
+    skeleton_path: Path,
+    text: str,
+    frame_budget: int,
+) -> dict[str, Any]:
+    """Meet the frame budget WITHOUT rewriting authored story content.
+
+    Used when the skeleton structure is otherwise valid (all mapped scenes
+    present, every scene has frames, no placeholder text) and the ONLY defect
+    is a frame-count/budget mismatch. Excess frames are trimmed from the END
+    of the scenes with the most frames (never below one frame per scene);
+    shortfalls are filled by appending minimal continuity frames cloned from
+    the shortest scenes' last authored frame. Every authored ///BEAT and
+    ///FRAME block is preserved — the destructive full rebuild from
+    scene_map.json is reserved for genuinely broken structure.
+    """
+    lines = text.splitlines()
+    scene_starts = [
+        index for index, line in enumerate(lines)
+        if re.match(r"^///(?:BEAT|SCENE):\s*", line)
+    ]
+    if not scene_starts:
+        return {"applied": False, "reason": "no_scene_tags"}
+
+    scenes: list[dict[str, Any]] = []
+    for position, start in enumerate(scene_starts):
+        end = scene_starts[position + 1] if position + 1 < len(scene_starts) else len(lines)
+        frame_indices = [
+            index for index in range(start + 1, end)
+            if lines[index].startswith("///FRAME:")
+        ]
+        scenes.append({"start": start, "end": end, "frames": frame_indices, "appended": 0})
+
+    # Frames outside scene blocks (before the first scene tag) are never
+    # touched but still count toward the authored total.
+    stray_frame_count = sum(
+        1 for index in range(scene_starts[0]) if lines[index].startswith("///FRAME:")
+    )
+    total_frames = stray_frame_count + sum(len(scene["frames"]) for scene in scenes)
+
+    trimmed = 0
+    appended = 0
+    remaining_excess = 0
+    if total_frames > frame_budget:
+        excess = total_frames - frame_budget
+        removable: set[int] = set()
+        while excess > 0:
+            scene = max(scenes, key=lambda item: len(item["frames"]))
+            if len(scene["frames"]) <= 1:
+                # Never trim a scene below one frame; an impossible budget is
+                # the quality gate's call, not a reason to delete scenes.
+                break
+            removable.add(scene["frames"].pop())
+            excess -= 1
+            trimmed += 1
+        remaining_excess = excess
+        if not removable:
+            return {"applied": False, "reason": "cannot_trim_below_one_frame_per_scene"}
+        lines = [line for index, line in enumerate(lines) if index not in removable]
+    elif total_frames < frame_budget:
+        deficit = frame_budget - total_frames
+        scenes_with_frames = [scene for scene in scenes if scene["frames"]]
+        if not scenes_with_frames:
+            return {"applied": False, "reason": "no_scene_frames_to_extend"}
+        appends: dict[int, list[str]] = {}
+        for _ in range(deficit):
+            scene = min(
+                scenes_with_frames,
+                key=lambda item: len(item["frames"]) + item["appended"],
+            )
+            anchor = scene["frames"][-1]
+            template_fields, _order = _phase1_parse_frame_body(
+                lines[anchor].removeprefix("///FRAME:").strip()
+            )
+            base_local = _safe_int(template_fields.get("local_frame"), len(scene["frames"]))
+            scene["appended"] += 1
+            appended += 1
+            new_local = max(base_local, len(scene["frames"])) + scene["appended"]
+            appends.setdefault(anchor, []).append(
+                _phase1_continuity_frame_line(lines[anchor], new_local)
+            )
+        next_lines: list[str] = []
+        for index, line in enumerate(lines):
+            next_lines.append(line)
+            next_lines.extend(appends.get(index, ()))
+        lines = next_lines
+    else:
+        return {"applied": False, "reason": "not_needed"}
+
+    trailing_newline = "\n" if text.endswith("\n") else ""
+    skeleton_path.write_text("\n".join(lines) + trailing_newline, encoding="utf-8")
+    result = {
+        "applied": True,
+        "mode": "surgical_frame_budget",
+        "scene_count": len(scenes),
+        "frame_count": total_frames - trimmed + appended,
+        "trimmed_frames": trimmed,
+        "appended_frames": appended,
+        "added_cast": 0,
+        "added_locations": 0,
+    }
+    if remaining_excess:
+        result["remaining_excess_frames"] = remaining_excess
+    return result
+
+
 def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]:
     """Use scene_map.json as a structural backstop for truncated Stage 1 output."""
     skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
@@ -1176,7 +1386,7 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
         block_end = scene_tags_for_repair[index + 1].start() if index + 1 < len(scene_tags_for_repair) else len(text)
         if not re.search(r"^///FRAME:\s*", text[match.end():block_end], re.MULTILINE):
             scenes_missing_frames += 1
-    needs_repair = scene_count < len(valid_mapped_scenes) or any(
+    structure_broken = scene_count < len(valid_mapped_scenes) or any(
         re.search(pattern, text, re.IGNORECASE)
         for pattern in (
             r"Repeat full block",
@@ -1184,71 +1394,158 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
             r"Additional .* follow",
             r"Continuing for all",
         )
-    ) or scenes_missing_frames > 0 or (
-        frame_budget is not None and frame_count != frame_budget
-    )
-    if not needs_repair:
+    ) or scenes_missing_frames > 0
+    budget_mismatch = frame_budget is not None and frame_count != frame_budget
+    if not structure_broken:
+        if budget_mismatch:
+            # The structure is valid; the ONLY problem is the frame budget.
+            # Repair surgically (trim/append frames) — never rebuild the
+            # whole authored skeleton over a frame-count mismatch.
+            return _phase_1_surgical_frame_budget_repair(
+                skeleton_path,
+                text,
+                int(frame_budget),
+            )
         return {"applied": False, "reason": "not_needed"}
 
     cast_fields_by_id: dict[str, dict[str, str]] = {}
     cast_id_by_name: dict[str, str] = {}
+    cast_tokens_by_id: dict[str, set[str]] = {}
     for match in re.finditer(r"^///CAST:\s*(.*)$", text, re.MULTILINE):
         fields = _merge_phase1_tag_fields(match.group(1), _phase1_block_after_tag(text, match.end()))
         cast_id = fields.get("id") or ""
         if not cast_id:
             continue
         cast_fields_by_id[cast_id] = fields
-        name_key = _compact_name(fields.get("name") or cast_id.removeprefix("cast_"))
+        display_name = fields.get("name") or cast_id.removeprefix("cast_")
+        name_key = _compact_name(display_name)
         if name_key:
             cast_id_by_name[name_key] = cast_id
+        cast_tokens_by_id[cast_id] = (
+            _phase1_name_tokens(display_name) | _phase1_name_tokens(cast_id.removeprefix("cast_"))
+        )
 
     location_fields_by_id: dict[str, dict[str, str]] = {}
     location_id_by_name: dict[str, str] = {}
+    location_tokens_by_id: dict[str, set[str]] = {}
     for match in re.finditer(r"^///LOCATION:\s*(.*)$", text, re.MULTILINE):
         fields = _merge_phase1_tag_fields(match.group(1), _phase1_block_after_tag(text, match.end()))
         location_id = fields.get("id") or ""
         if not location_id:
             continue
         location_fields_by_id[location_id] = fields
-        name_key = _compact_name(fields.get("name") or location_id.removeprefix("loc_"))
+        display_name = fields.get("name") or location_id.removeprefix("loc_")
+        name_key = _compact_name(display_name)
         if name_key:
             location_id_by_name[name_key] = location_id
-
-    prop_ids = {
-        fields.get("id") or ""
-        for fields in (
-            _merge_phase1_tag_fields(match.group(1), _phase1_block_after_tag(text, match.end()))
-            for match in re.finditer(r"^///PROP:\s*(.*)$", text, re.MULTILINE)
+        location_tokens_by_id[location_id] = (
+            _phase1_name_tokens(display_name) | _phase1_name_tokens(location_id.removeprefix("loc_"))
         )
-    }
-    prop_ids.discard("")
+
+    props_by_id: dict[str, str] = {}
+    for match in re.finditer(r"^///PROP:\s*(.*)$", text, re.MULTILINE):
+        fields = _merge_phase1_tag_fields(match.group(1), _phase1_block_after_tag(text, match.end()))
+        prop_id = fields.get("id") or ""
+        if prop_id:
+            props_by_id[prop_id] = fields.get("name") or ""
 
     extra_cast_tags: list[str] = []
     extra_location_tags: list[str] = []
+    resolution_notes: list[str] = []
+
+    def _note(message: str) -> None:
+        resolution_notes.append(message)
+        _PHASE1_LOGGER.warning(
+            "phase1_repair_entity_resolution %s", message,
+            extra={
+                "event": "phase1_repair_entity_resolution",
+                "fields": {"message": message},
+            },
+        )
 
     def cast_id_for_name(name: str) -> str:
+        """Resolve a scene-map cast hint to a declared cast id.
+
+        Order: exact normalized name match, then unique token-subset match
+        (hint tokens ⊆ declared-name tokens, e.g. "Tommy" ⊆ "Tommy Oliver" —
+        prevents minting a duplicate cast_tommy that splits one character's
+        visual identity across two cast nodes). Ambiguous hints (multiple
+        token-subset candidates) resolve to NOTHING and are recorded; a
+        synthetic cast id is minted only when no declared candidate matches,
+        and the mint is logged.
+        """
         key = _compact_name(name)
         if key in cast_id_by_name:
             return cast_id_by_name[key]
+        hint_tokens = _phase1_name_tokens(name)
+        if hint_tokens:
+            candidates = sorted(
+                candidate_id
+                for candidate_id, tokens in cast_tokens_by_id.items()
+                if tokens and hint_tokens <= tokens
+            )
+            if len(candidates) == 1:
+                cast_id_by_name[key] = candidates[0]
+                _note(
+                    f"cast hint '{name}' resolved to declared {candidates[0]} "
+                    "by unique token-subset match"
+                )
+                return candidates[0]
+            if len(candidates) > 1:
+                _note(
+                    f"cast hint '{name}' is ambiguous across declared cast "
+                    f"{', '.join(candidates)}; leaving it unbound for review"
+                )
+                return ""
         cast_id = "cast_" + _slug_id(name)
         if cast_id not in cast_fields_by_id:
             cast_fields_by_id[cast_id] = {"id": cast_id, "name": name}
             cast_id_by_name[key] = cast_id
+            cast_tokens_by_id[cast_id] = hint_tokens
             extra_cast_tags.append(_synthetic_phase1_cast_tag(cast_id, name))
+            _note(
+                f"cast hint '{name}' matched no declared cast; minted synthetic {cast_id}"
+            )
         return cast_id
 
     def location_id_for_hint(hint: str) -> str:
+        """Resolve a scene-map location hint to a declared location id.
+
+        Order: exact normalized name match, then an unambiguous SINGLE
+        candidate by whole-token subset match (e.g. "Command Center" matches
+        declared "Command Center Annex", while "Park" does NOT match
+        "Parking Garage"). When multiple declared locations match, none is
+        picked (recorded as an issue) and a synthetic location is minted
+        instead of guessing by dict order.
+        """
         key = _compact_name(hint)
         if key in location_id_by_name:
             return location_id_by_name[key]
-        for name_key, location_id in location_id_by_name.items():
-            if name_key and (name_key in key or key in name_key):
-                return location_id
+        hint_tokens = _phase1_name_tokens(hint)
+        candidates: set[str] = set()
+        if hint_tokens:
+            for location_id, tokens in location_tokens_by_id.items():
+                if tokens and (hint_tokens <= tokens or tokens <= hint_tokens):
+                    candidates.add(location_id)
+        sorted_candidates = sorted(candidates)
+        if len(sorted_candidates) == 1:
+            location_id_by_name[key] = sorted_candidates[0]
+            return sorted_candidates[0]
+        if len(sorted_candidates) > 1:
+            _note(
+                f"location hint '{hint}' is ambiguous across declared locations "
+                f"{', '.join(sorted_candidates)}; minting a synthetic location instead of guessing"
+            )
         location_id = "loc_" + _slug_id(hint)
         if location_id not in location_fields_by_id:
             location_fields_by_id[location_id] = {"id": location_id, "name": hint}
             location_id_by_name[key] = location_id
+            location_tokens_by_id[location_id] = hint_tokens
             extra_location_tags.extend(_synthetic_phase1_location_tags(location_id, hint))
+            if not sorted_candidates:
+                _note(
+                    f"location hint '{hint}' matched no declared location; minted synthetic {location_id}"
+                )
         return location_id
 
     scene_blocks: list[str] = ["## E. Per-Beat Construction Specs — ///BEAT, ///BEAT_STAGING, ///DLG Tags"]
@@ -1267,11 +1564,11 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
             for name in (raw_scene.get("cast_hint") or [])
             if str(name).strip()
         ]
-        cast_ids = [cid for cid in cast_ids if not _cast_is_aggregate_cast_identifier(cid)]
+        cast_ids = [cid for cid in cast_ids if cid and not _cast_is_aggregate_cast_identifier(cid)]
         if not cast_ids and cast_fields_by_id:
             cast_ids = [next(iter(cast_fields_by_id))]
         summary = str(raw_scene.get("summary") or "").strip()
-        props = _phase1_props_for_scene(summary + " " + title, prop_ids)
+        props = _phase1_props_for_scene(summary + " " + title, props_by_id)
         mood, pacing = _phase1_scene_mood(str(raw_scene.get("arc_position") or ""))
         time_of_day = str(raw_scene.get("time_of_day_hint") or "indeterminate").strip()
         cast_states = ",".join(f"{cid}:base" for cid in cast_ids)
@@ -1423,8 +1720,10 @@ def _phase_1_repair_skeleton_from_scene_map(project_dir: Path) -> dict[str, Any]
     skeleton_path.write_text(repaired_text, encoding="utf-8")
     return {
         "applied": True,
+        "mode": "full_rebuild",
         "scene_count": len(valid_mapped_scenes),
         "frame_count": sum(allocated_frame_counts),
         "added_cast": len(extra_cast_tags),
         "added_locations": len(extra_location_tags),
+        "entity_resolution_notes": resolution_notes,
     }

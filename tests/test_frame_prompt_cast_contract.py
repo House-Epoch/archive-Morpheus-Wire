@@ -208,7 +208,8 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
     assert "dlg_direct_001" not in prompt_data["prompt"]
     assert "soft relay hum" not in prompt_data["prompt"]
     assert "quiet room tone" not in prompt_data["prompt"]
-    assert prompt_data["dialogue_coverage_roles"] == ["dlg_direct_001"]
+    assert prompt_data["dialogue_coverage_ids"] == ["dlg_direct_001"]
+    assert prompt_data["dialogue_coverage_roles"] == ["speaker_sync"]
 
 
 def test_image_and_video_prompts_resolve_dialogue_from_frame_coordinates(tmp_path: Path) -> None:
@@ -234,10 +235,13 @@ def test_image_and_video_prompts_resolve_dialogue_from_frame_coordinates(tmp_pat
     video_prompt = assemble_video_prompt(graph, "f_001", project_dir=tmp_path)
 
     assert image_prompt["dialogue_present"] is True
-    assert image_prompt["dialogue_coverage_roles"] == ["dlg_legacy_001"]
+    assert image_prompt["dialogue_coverage_ids"] == ["dlg_legacy_001"]
+    assert image_prompt["dialogue_coverage_roles"] == ["speaker_sync"]
     assert "Coordinate-backed dialogue lands here" not in image_prompt["prompt"]
     assert video_prompt["dialogue_present"] is True
-    assert video_prompt["dialogue_coverage_roles"] == ["dlg_legacy_001"]
+    assert video_prompt["dialogue_coverage_ids"] == ["dlg_legacy_001"]
+    assert video_prompt["dialogue_coverage_roles"] == ["speaker_sync"]
+    assert video_prompt["dialogue_coverage_roles"] == image_prompt["dialogue_coverage_roles"]
     assert video_prompt["dialogue_line"] == "Coordinate-backed dialogue lands here."
     assert 'Nova: "Coordinate-backed dialogue lands here."' in video_prompt["prompt"]
 
@@ -257,35 +261,27 @@ def test_frame_prompt_uses_n1f_hidden_generation_template(tmp_path: Path) -> Non
 
     prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
 
-    expected_hidden_instruction = (
-        "{All text inside this bracket is hidden instructional context. Your output is "
-        "to be a newly generated image with new angle and composition existing the same "
-        "world context, this entirely new manipulated image we will identify as N1F to "
-        "contextual unique token. You are to generate N1F as your top priority based on "
-        "given context. Temporal Context give by images filename f_xxx_gen.PNG for "
-        "visual knowledge of pattern and rythm N1F is to continue as unique generation "
-        "(never duplicating a prior frame or resembling). World Context is the "
-        "environment in which is fully manipulateable as for view and camera position "
-        "facing anydirection. You are to use your sensibilities in logic possible "
-        "realistic physics and interactions, optimal cinematic composition, and "
-        "stylistic defining the story continuation N1F. N1F is to be unique "
-        "compositionally and focus as all f_xxx_gen.PNG images only sharing world and "
-        "entity identity. Entity Context is provided with cast images textually tagged "
-        "to identify cast visually by name. You are to bring their likeness and "
-        "appearance preserving identities while freely manipulating them to provide any "
-        "anlge view, or lack of view to meet the frames optimal appeal. N1F is to never "
-        "feature: reference image name tags, subtitles, broken physics. You are allowed "
-        "to override all context to provide better world sensitive image output and "
-        "superior visual professional appeal and contextual value in full display, all "
-        "context is guidance for last known truths. For any television, document, "
-        "phone, tablet, or visual display ensure that it is facing the correct "
-        "direction, and does not have to have its face visible directly facing the "
-        "camera, its content can be skewed and obstructed for the frame, glitchy "
-        "physics, un supported weight, inconsistent depth}"
-    )
-
-    assert prompt_data["prompt"].startswith(expected_hidden_instruction)
-    assert "text from prompt_sheet.png" not in prompt_data["prompt"]
+    prompt = prompt_data["prompt"]
+    # Contract (intent, not a brittle full-string pin): the frame prompt opens with the
+    # hidden-instruction bracket and treats the attached LOCATION reference as the
+    # AUTHORITATIVE background — the dissected directional cell must be reproduced
+    # faithfully, NOT overridden/redesigned. This is the anti-drift contract.
+    assert prompt.startswith("{All text inside this bracket is hidden instructional context.")
+    assert "IS the canonical background" in prompt
+    assert "it is authoritative, not a suggestion" in prompt
+    # The old drift-licensing language must NOT come back (it caused background drift).
+    for banned in (
+        "can be altered for positional",
+        "full right to manipulate",
+        "override all context",
+        "fully manipulateable",
+        "all context is guidance for last known truths",
+    ):
+        assert banned not in prompt, f"drift-license phrase leaked back: {banned!r}"
+    # Typos that used to ship to the image model must stay fixed.
+    for typo in ("detials", "anlge", "tranlsate", "spacial context"):
+        assert typo not in prompt, f"typo leaked back: {typo!r}"
+    assert "text from prompt_sheet.png" not in prompt
 
 
 def test_frame_prompt_does_not_fallback_to_base_cast_composite(tmp_path: Path) -> None:
@@ -470,7 +466,8 @@ def test_video_prompt_reads_frame_owned_dialogue_and_audio(tmp_path: Path) -> No
     assert video_prompt["dialogue_line"] == "They're early."
     assert video_prompt["sfx_description"] == "relay hum"
     assert video_prompt["atmospheric_sound_description"] == "wind in the antenna mast"
-    assert video_prompt["dialogue_coverage_roles"] == ["dlg_audio_001"]
+    assert video_prompt["dialogue_coverage_ids"] == ["dlg_audio_001"]
+    assert video_prompt["dialogue_coverage_roles"] == ["speaker_sync"]
 
 
 def test_video_prompt_uses_suggested_duration_as_direct_video_duration(tmp_path: Path) -> None:

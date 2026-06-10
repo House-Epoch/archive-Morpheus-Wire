@@ -239,16 +239,17 @@ def tag_image(
         else:
             img.save(tmp_path, "PNG")
         os.replace(tmp_path, image_path)
-    except FileNotFoundError as exc:
-        # The tagger races with `sync_project_tree(unlink_uploaded=True)`:
-        # the worker may unlink the source image (and its parent dir) AFTER
-        # we read it but BEFORE the os.replace lands the tagged copy. Treat
-        # this as a benign skip — the file the tagger was about to overwrite
-        # is gone anyway, and crashing the watchdog observer thread (which
-        # is what an unhandled exception here does) breaks tagging for every
-        # subsequent file in this run.
+    except (FileNotFoundError, PermissionError, OSError) as exc:
+        # The tagger races with `sync_project_tree(unlink_uploaded=True)` and
+        # with concurrent READERS of the image (the sidecar uploading it, the
+        # reference collector hashing it): the source may be unlinked after we
+        # read it (FileNotFoundError), or — Windows-specific — os.replace
+        # raises PermissionError while another process holds the destination
+        # open. Both are benign skips: crashing the watchdog observer thread
+        # (which is what an unhandled exception here does) breaks tagging for
+        # every subsequent file in this run.
         print(
-            f"[ImageTagger] Skipped tag (source removed mid-write): {image_path.name} ({exc})",
+            f"[ImageTagger] Skipped tag (write race): {image_path.name} ({type(exc).__name__}: {exc})",
             file=sys.stderr,
         )
         return False
@@ -600,10 +601,20 @@ def start_tag_watcher(project_dir: Path) -> "Observer | None":
             return True
 
         def _do_tag(self, path: Path) -> None:
-            time.sleep(0.5)
-            if path.exists() and path.stat().st_size > 0:
-                label = resolve_label(path, self.entity_type, self.proj_dir)
-                tag_image(path, label, project_dir=self.proj_dir)
+            # FAIL-SAFE BY CONTRACT: an exception escaping a watchdog handler
+            # kills the observer's dispatch thread and silently ends tagging
+            # for the rest of the run. Whatever goes wrong with ONE file
+            # (decode error, mid-write unlink, Windows lock), log and move on.
+            try:
+                time.sleep(0.5)
+                if path.exists() and path.stat().st_size > 0:
+                    label = resolve_label(path, self.entity_type, self.proj_dir)
+                    tag_image(path, label, project_dir=self.proj_dir)
+            except Exception as exc:  # noqa: BLE001 - observer thread must survive
+                print(
+                    f"[ImageTagger] Tag failed (skipped): {path.name} ({type(exc).__name__}: {exc})",
+                    file=sys.stderr,
+                )
 
         def on_created(self, event):
             if event.is_directory:

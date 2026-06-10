@@ -148,6 +148,27 @@ def extend_dialogue_clip_from_remaining_text(
             segment_transcript = context.transcribe_video_audio(
                 frame_id, current_source, dry_run=dry_run,
             )
+        if segment_transcript is None:
+            # O17: transcription FAILED (not "transcript is empty"). The clip
+            # may already contain spoken dialogue we cannot see; re-prompting
+            # the full dialogue would duplicate audio. Skip the extension for
+            # this clip instead.
+            context.log_warn(
+                f"  {frame_id}: transcription failed — skipping dialogue extension for this clip "
+                "to avoid re-prompting dialogue that may already be spoken"
+            )
+            audit_rows.append(
+                {
+                    "segment_index": extensions_attempted,
+                    "source_video": (
+                        context.project_relative_path(context.project_dir, current_source)
+                        if context.project_dir
+                        else str(current_source)
+                    ),
+                    "transcription_failed": True,
+                }
+            )
+            break
         if segment_transcript.strip():
             raw_transcript_accumulator = (
                 raw_transcript_accumulator + " " + segment_transcript

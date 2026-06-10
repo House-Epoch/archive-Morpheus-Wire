@@ -597,8 +597,101 @@ def refresh_frame_prop_media_paths(graph: NarrativeGraph) -> int:
     return changed
 
 
+def reconcile_frame_camera_facing(graph: NarrativeGraph) -> int:
+    """Make the directional ENGINE the single source of truth for camera_facing.
+
+    Per the directional contract, agents may only choose camera location/view and
+    cast location/posture — they do NOT author the rendered cardinal. The engine
+    deterministically solves the camera's world-cardinal from the frame's
+    room-intent (``scene_intent``). Historically the LLM-authored
+    ``frame.camera_facing`` text could DISAGREE with that solve (e.g. authored
+    "north" while the engine solved "south"), so the rendered directional cell,
+    the stored label, and the report all diverged — the root of directional
+    background drift.
+
+    This pass writes the engine-solved facing back onto ``frame.camera_facing`` for
+    every frame that carries a ``scene_intent``, so stored label == engine ==
+    dissected cell (``refresh_frame_location_media_paths``, run AFTER this) ==
+    report. Mirrors ``ReferenceImageCollector._resolve_camera_facing`` exactly,
+    including the above/low -> horizontal look-cardinal handling. Frames without a
+    room-intent keep their authored facing (legacy path). Fully fail-safe: any
+    engine error leaves the frame untouched and never breaks the build.
+
+    Returns the count of frames whose camera_facing was changed.
+    """
+    from pipeline.graph.directional_bridge import (
+        resolve_floorplan_location,
+        solve_frame_geometry,
+    )
+
+    changed = 0
+    for frame in (getattr(graph, "frames", {}) or {}).values():
+        if getattr(frame, "scene_intent", None) is None:
+            continue
+        location_id = str(getattr(frame, "location_id", "") or "").strip()
+        fp_loc = resolve_floorplan_location(graph, location_id)
+        if fp_loc is None:
+            continue
+        try:
+            solve = solve_frame_geometry(fp_loc, frame)
+        except Exception:  # noqa: bare-except-ok - engine failure must not break the build
+            solve = None
+        if not solve:
+            continue
+        engine_facing = str(solve.get("camera_facing", "") or "").strip()
+        # Vertical shots solve to "above"/"low" (no cardinal cell); fall back to
+        # the camera's horizontal look-cardinal so the stored facing still maps to
+        # a real directional view — identical to the reference collector.
+        if engine_facing.lower() in {"above", "low"}:
+            horizontal = str(((solve.get("camera") or {}).get("cardinal") or "")).strip()
+            if horizontal:
+                engine_facing = horizontal
+        if engine_facing and engine_facing != str(getattr(frame, "camera_facing", "") or "").strip():
+            frame.camera_facing = engine_facing
+            changed += 1
+    return changed
+
+
+def _frame_location_media_path(sublocation: object | None, frame: object | None) -> str:
+    """Resolve the per-frame location reference: the DISSECTED single-direction
+    cardinal cell matching the frame's camera_facing, NOT the whole 2x2 grid.
+
+    The frame is conditioned on one camera direction, so its background reference
+    must be the dissected cell (``locations/variants/<id>_<facing>.png``) for that
+    direction. Falls back to the location's primary image (the grid) only when no
+    directional cell is resolvable, so a project without dissection still renders.
+    """
+    if sublocation is None:
+        return ""
+    # normalize_camera_facing returns "" for missing/unknown (NOT a default tag),
+    # so a frame with no facing correctly falls back to the grid primary below
+    # instead of fabricating a "<id>_variant.png" path.
+    from pipeline.graph.directional import normalize_camera_facing
+
+    raw_facing = str(getattr(frame, "camera_facing", "") or "").strip() if frame is not None else ""
+    facing = normalize_camera_facing(raw_facing) if raw_facing else ""
+    if facing:
+        # Prefer the variant the node records (durable, survives asset unlink).
+        variants = getattr(sublocation, "direction_variants", None) or {}
+        variant = variants.get(facing)
+        variant_path = str(getattr(variant, "media_path", "") or "").strip() if variant is not None else ""
+        if variant_path:
+            return variant_path
+        # Else the canonical dissected-cell path by convention.
+        loc_id = str(getattr(sublocation, "location_id", "") or "").strip()
+        if loc_id:
+            return location_variant_path(loc_id, facing)
+    # No directional cell — fall back to the primary (grid) image.
+    return _location_media_path(sublocation)
+
+
 def refresh_frame_location_media_paths(graph: NarrativeGraph) -> int:
-    """Fill frame prompt location media from the exact FrameNode location id."""
+    """Fill frame prompt location media from the exact FrameNode location id.
+
+    Uses the per-frame DISSECTED cardinal cell (by camera_facing), not the grid,
+    so the background reference the generator receives is the single-direction
+    view — preventing the whole-grid pointer from leaking into frame gen.
+    """
     changed = 0
     prompt_nodes = getattr(graph, "frame_prompt_nodes", {}) or {}
     sublocations = getattr(graph, "sublocations", {}) or {}
@@ -612,7 +705,7 @@ def refresh_frame_location_media_paths(graph: NarrativeGraph) -> int:
                 prompt_node.location_media_paths = {}
                 changed += 1
             continue
-        desired = _location_media_path(sublocations.get(location_id))
+        desired = _frame_location_media_path(sublocations.get(location_id), frame)
         next_paths = {location_id: desired} if desired else {}
         if next_paths != (getattr(prompt_node, "location_media_paths", {}) or {}):
             prompt_node.location_media_paths = next_paths
@@ -820,6 +913,9 @@ def save_graph_projection(
     propagate_location_atmosphere_continuity(graph)
     backfill_frame_dialogue_cast_ids(graph)
     propagate_dialogue_environment_continuity(graph)
+    # Engine is the source of truth for camera_facing — reconcile BEFORE resolving
+    # the per-frame location cell so the dissected cardinal matches the engine solve.
+    reconcile_frame_camera_facing(graph)
     refresh_frame_cast_media_paths(graph, project_dir=project_path)
     refresh_frame_prop_media_paths(graph)
     refresh_frame_location_media_paths(graph)

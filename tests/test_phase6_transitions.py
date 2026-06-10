@@ -52,6 +52,7 @@ def _context(tmp_path: Path, calls: list[Any], *, generator=None) -> Phase6Trans
         log_warn=lambda message: calls.append(("warn", message)),
         log_err=lambda message: calls.append(("err", message)),
         live_log=lambda message, **kwargs: calls.append(("live", message, kwargs)),
+        video_file_is_valid=lambda path: path.exists() and path.stat().st_size > 5000,
     )
 
 
@@ -183,6 +184,101 @@ def test_missing_source_record_remains_untracked_for_phase_gate(tmp_path: Path) 
     assert record["status"] == "skipped_missing_source"
     assert transition_record_is_tracked(record) is False
     assert missing_untracked_transition_pair_ids(tmp_path, ["f_001", "f_002"]) == ["f_001__f_002"]
+
+
+def test_manifest_seeds_prior_records_so_interrupts_do_not_lose_them(tmp_path: Path) -> None:
+    """O10: incremental manifest writes must still contain prior complete records."""
+    calls: list[Any] = []
+    for fid in ("f_001", "f_002", "f_003", "f_004"):
+        _write_clip(tmp_path / f"video/clips/{fid}.mp4")
+    _write_clip(tmp_path / "video/transitions/f_003__f_004.mp4")
+    manifest_path = tmp_path / "video/transitions/manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "transitions": [
+                    {
+                        "pairId": "f_003__f_004",
+                        "status": "complete",
+                        "attemptCount": 1,
+                        "outputPath": "video/transitions/f_003__f_004.mp4",
+                    },
+                    {
+                        "pairId": "f_900__f_901",
+                        "status": "complete",
+                        "outputPath": "video/transitions/f_900__f_901.mp4",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    generate_count = {"n": 0}
+
+    def generate_then_interrupt(*args, **kwargs):
+        generate_count["n"] += 1
+        if generate_count["n"] > 1:
+            raise KeyboardInterrupt  # interrupt mid-run, after pair 1 completed
+        out_path = args[4]
+        _write_clip(out_path)
+        return subprocess.CompletedProcess([], 0, stdout="ok", stderr="")
+
+    try:
+        run_phase6_clip_transitions(
+            frame_ids=["f_001", "f_002", "f_003", "f_004"],
+            video_updates={fid: f"video/clips/{fid}.mp4" for fid in ("f_001", "f_002", "f_003", "f_004")},
+            force_regenerate=False,
+            context=_context(tmp_path, calls, generator=generate_then_interrupt),
+        )
+    except KeyboardInterrupt:
+        pass
+
+    records = {record["pairId"]: record for record in _manifest(tmp_path)["transitions"]}
+    # Pair 1 completed before the interrupt and was written incrementally.
+    assert records["f_001__f_002"]["status"] == "complete"
+    # The previously complete pair 3 record survived even though it was never
+    # re-processed this run (previously the manifest was rebuilt from {}).
+    assert records["f_003__f_004"]["status"] == "complete"
+    # Records for pairs no longer in the timeline are dropped.
+    assert "f_900__f_901" not in records
+
+
+def test_missing_source_with_prior_complete_record_keeps_complete_status(tmp_path: Path) -> None:
+    """O10: a completed transition must not be demoted when its source clip vanishes."""
+    calls: list[Any] = []
+    _write_clip(tmp_path / "video/clips/f_001.mp4")
+    # f_002 source clip is missing, but the transition output exists and was complete.
+    _write_clip(tmp_path / "video/transitions/f_001__f_002.mp4")
+    manifest_path = tmp_path / "video/transitions/manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "transitions": [
+                    {
+                        "pairId": "f_001__f_002",
+                        "status": "complete",
+                        "attemptCount": 1,
+                        "outputPath": "video/transitions/f_001__f_002.mp4",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    stats = run_phase6_clip_transitions(
+        frame_ids=["f_001", "f_002"],
+        video_updates={"f_001": "video/clips/f_001.mp4"},
+        force_regenerate=False,
+        context=_context(tmp_path, calls),
+    )
+
+    record = _manifest(tmp_path)["transitions"][0]
+    assert stats["skipped_missing_source"] == 0
+    assert stats["skipped_cache"] == 1
+    assert record["status"] == "complete"
+    assert transition_record_is_tracked(record) is True
+    assert missing_untracked_transition_pair_ids(tmp_path, ["f_001", "f_002"]) == []
 
 
 def test_transition_manifest_does_not_expose_absolute_local_paths(tmp_path: Path) -> None:
