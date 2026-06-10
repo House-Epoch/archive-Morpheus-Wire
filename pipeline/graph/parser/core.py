@@ -2197,6 +2197,11 @@ def _manifest_translate_beats(
                     lighting_contract["motivated_source"],
                     lighting_contract["shadow_behavior"],
                 ),
+                # Constrained re-point of the legacy Background_Visual_Description
+                # entry -> the revived background_visual field: happenings /
+                # atmosphere free text ONLY (no room geometry). See
+                # location_integration_plan.md Part B.
+                "background_visual": background_visual,
                 "sfx_description": background_sound,
                 "atmospheric_sound_description": atmosphere_sound,
                 "dialogue.coverage": "primary" if dialogue_blocks else "none",
@@ -2307,23 +2312,53 @@ def _resolve_cast_id(name: str, name_map: dict[str, str], warnings: list[str]) -
         if token and token in cast_name_map:
             return cast_name_map[token]
 
-    for key, val in cast_name_map.items():
-        if _compact_token(key) == compact:
-            return val
+    exact_compact_ids = sorted({
+        val for key, val in cast_name_map.items() if _compact_token(key) == compact
+    })
+    if exact_compact_ids:
+        if len(exact_compact_ids) > 1:
+            warnings.append(
+                f"WARN: name '{name}' matches multiple cast ids "
+                f"{exact_compact_ids} — resolved to '{exact_compact_ids[0]}'"
+            )
+        return exact_compact_ids[0]
 
+    # Fuzzy resolution (audit G3): collect ALL prefix/substring candidates and
+    # rank prefix > substring, then closest-length (most specific) key. Ties
+    # between distinct cast ids resolve deterministically (sorted) with a WARN
+    # instead of silently taking dict order ("Sarah" → "Sarah's Mother").
     if compact:
+        # cast_id -> best (rank, length_distance); rank 0 = prefix, 1 = substring
+        candidate_scores: dict[str, tuple[int, int]] = {}
         for key, val in cast_name_map.items():
             key_compact = _compact_token(key)
             if not key_compact:
                 continue
+            score: tuple[int, int] | None = None
             if len(compact) >= 3 and (
                 key_compact.startswith(compact) or compact.startswith(key_compact)
             ):
-                return val
-            if min(len(compact), len(key_compact)) >= 5 and (
+                score = (0, abs(len(key_compact) - len(compact)))
+            elif min(len(compact), len(key_compact)) >= 5 and (
                 compact in key_compact or key_compact in compact
             ):
-                return val
+                score = (1, abs(len(key_compact) - len(compact)))
+            if score is None:
+                continue
+            best = candidate_scores.get(val)
+            if best is None or score < best:
+                candidate_scores[val] = score
+        if candidate_scores:
+            best_score = min(candidate_scores.values())
+            best_ids = sorted(
+                cid for cid, score in candidate_scores.items() if score == best_score
+            )
+            if len(best_ids) > 1:
+                warnings.append(
+                    f"WARN: name '{name}' ties between cast ids {best_ids} — "
+                    f"resolved deterministically to '{best_ids[0]}'"
+                )
+            return best_ids[0]
 
     if normalized in name_map and str(name_map[normalized]).startswith("cast_"):
         return name_map[normalized]
@@ -2448,6 +2483,51 @@ def _extract_inline_dialogue_blocks(
     return blocks
 
 
+# Tokens that must never become standalone remote-reference name candidates
+# (audit G15: "The Stranger" used to contribute the candidate "the").
+_REFERENCE_NAME_STOPWORDS = frozenset({
+    "the", "a", "an", "and", "of", "old", "young", "big", "little",
+    "mr", "mrs", "ms", "miss", "dr", "sir", "lady", "lord", "aunt", "uncle",
+})
+
+
+def _remote_reference_candidates(raw_name: str) -> set[str]:
+    """Name tokens eligible for the phone/voice remote-reference heuristic.
+
+    The full cleaned name and its compact form always qualify; the bare first
+    word only qualifies when it is a real name token — at least 4 chars and
+    not a stopword/article/honorific (audit G15).
+    """
+    cleaned = re.sub(r'\s+', ' ', (raw_name or "").strip()).lower()
+    if not cleaned:
+        return set()
+    candidates = {cleaned}
+    compact = _compact_token(raw_name)
+    if compact:
+        candidates.add(compact)
+    first = cleaned.split()[0]
+    if len(first) >= 4 and first not in _REFERENCE_NAME_STOPWORDS:
+        candidates.add(first)
+    return candidates
+
+
+def _is_remote_referenced(lower_text: str, token: str) -> bool:
+    """True when `token` appears in an actual remote-audio construction.
+
+    Requires the name token at a word boundary AND the call cue in the same
+    clause ("a call from Sarah", "Sarah on speaker") rather than matching
+    "from <token>" anywhere in a paragraph that mentions a call elsewhere.
+    """
+    if not token:
+        return False
+    escaped = re.escape(token)
+    return bool(
+        re.search(rf"\bcall from {escaped}\b", lower_text)
+        or re.search(rf"\b(?:call|calls|calling|voicemail)\b[^.!?\n]{{0,60}}\bfrom {escaped}\b", lower_text)
+        or re.search(rf"\b{escaped} on speaker\b", lower_text)
+    )
+
+
 def _infer_referenced_cast_ids(
     source_text: str,
     cast_name_pairs: list[tuple[str, str]],
@@ -2460,23 +2540,11 @@ def _infer_referenced_cast_ids(
 
     referenced: set[str] = set()
     for raw_name, cast_id in cast_name_pairs:
-        cleaned = re.sub(r'\s+', ' ', raw_name.strip()).lower()
-        if not cleaned:
-            continue
-        candidates = {cleaned}
-        compact = _compact_token(raw_name)
-        if compact:
-            candidates.add(compact)
-        first = cleaned.split()[0]
-        candidates.add(first)
-        for token in candidates:
-            if (
-                f"call from {token}" in lower
-                or f"from {token}" in lower and "call" in lower
-                or f"{token} on speaker" in lower
-            ):
-                referenced.add(cast_id)
-                break
+        if any(
+            _is_remote_referenced(lower, token)
+            for token in _remote_reference_candidates(raw_name)
+        ):
+            referenced.add(cast_id)
     return referenced
 
 
@@ -3040,21 +3108,36 @@ def build_name_to_id_map(
     cast_nodes: list[CastNode],
     location_nodes: list[LocationNode | SubLocationNode],
     prop_nodes: list[PropNode],
+    warnings: list[str] | None = None,
 ) -> dict[str, str]:
-    """Build display-name → entity-id lookup for name resolution."""
+    """Build display-name → entity-id lookup for name resolution.
+
+    First-writer-wins with cast registered first (audit G3): a prop or
+    location sharing a display name with a cast member must not clobber the
+    cast keys — dialogue speakers and staging resolve through this map.
+    Collisions are surfaced as warnings when a ``warnings`` list is given.
+    """
     name_map: dict[str, str] = {}
+
+    def _register(keys: list[str], entity_id: str) -> None:
+        for key in keys:
+            if not key:
+                continue
+            existing = name_map.get(key)
+            if existing is None:
+                name_map[key] = entity_id
+            elif existing != entity_id and warnings is not None:
+                warnings.append(
+                    f"WARN: display-name key '{key}' already maps to '{existing}' — "
+                    f"not overwriting with '{entity_id}'"
+                )
+
     for n in cast_nodes:
-        name_map[n.name.lower().strip()] = n.cast_id
-        name_map[_slugify(n.name)] = n.cast_id
-        name_map[_compact_token(n.name)] = n.cast_id
+        _register([n.name.lower().strip(), _slugify(n.name), _compact_token(n.name)], n.cast_id)
     for n in location_nodes:
-        name_map[n.name.lower().strip()] = n.location_id
-        name_map[_slugify(n.name)] = n.location_id
-        name_map[_compact_token(n.name)] = n.location_id
+        _register([n.name.lower().strip(), _slugify(n.name), _compact_token(n.name)], n.location_id)
     for n in prop_nodes:
-        name_map[n.name.lower().strip()] = n.prop_id
-        name_map[_slugify(n.name)] = n.prop_id
-        name_map[_compact_token(n.name)] = n.prop_id
+        _register([n.name.lower().strip(), _slugify(n.name), _compact_token(n.name)], n.prop_id)
     return name_map
 
 
@@ -3067,7 +3150,7 @@ def parse_skeleton(skeleton_text: str, warnings: list[str]) -> dict:
     location_nodes, sublocation_nodes = extract_location_tags(skeleton_text, warnings)
     prop_nodes     = extract_prop_tags(skeleton_text, warnings)
     world          = extract_setting_tag(skeleton_text, warnings)
-    name_map       = build_name_to_id_map(cast_nodes, [*location_nodes, *sublocation_nodes], prop_nodes)
+    name_map       = build_name_to_id_map(cast_nodes, [*location_nodes, *sublocation_nodes], prop_nodes, warnings)
 
     return {
         'cast':         cast_nodes,
@@ -3085,10 +3168,30 @@ def parse_skeleton(skeleton_text: str, warnings: list[str]) -> dict:
 
 # ── Scene extraction ─────────────────────────────────────────────────────────
 
-def _extract_scene_map(text: str, warnings: list[str]) -> tuple[dict[str, BeatNode], list[str]]:
-    """Extract the compatibility scene map from ///BEAT or ///SCENE tags."""
+def _extract_scene_map(
+    text: str,
+    warnings: list[str],
+    name_map: dict[str, str] | None = None,
+) -> tuple[dict[str, BeatNode], list[str]]:
+    """Extract the compatibility scene map from ///BEAT or ///SCENE tags.
+
+    When ``name_map`` is provided, scene-level ``cast=`` tokens are resolved
+    through the same display-name map the frame markers use (audit G10) —
+    otherwise display names like "Sarah" stay raw and every downstream
+    cast_present lookup misses.
+    """
     scenes: dict[str, BeatNode] = {}
     scene_order: list[str] = []
+
+    def _resolve_scene_cast(tokens: list[str]) -> list[str]:
+        if name_map is None:
+            return tokens
+        resolved: list[str] = []
+        for token in tokens:
+            cast_id = _resolve_cast_id(token, name_map, warnings)
+            if cast_id not in resolved:
+                resolved.append(cast_id)
+        return resolved
 
     for m in RE_SCENE_TAG.finditer(text):
         raw = m.group(1)
@@ -3111,7 +3214,7 @@ def _extract_scene_map(text: str, warnings: list[str]) -> tuple[dict[str, BeatNo
             beat_id=scene_id,
             time_of_day=tod_str.lower(),
             primary_location=location_id,
-            cast_present=_parse_csv(fields.get('cast', '')),
+            cast_present=_resolve_scene_cast(_parse_csv(fields.get('cast', ''))),
             props_present=_parse_csv(fields.get('props', '')),
             provenance=_make_provenance(raw),
         )
@@ -3344,14 +3447,20 @@ def extract_frame_markers(
                 for cid in scenes[current_scene_id].cast_present:
                     scene_cast_defaults[cid] = 'base'
 
-            # Apply cast_states overrides from this scene header
+            # Apply cast_states overrides from this scene header. Scene
+            # grammar uses `Name:state` (vs `Name=state` on frame markers) —
+            # keep the `:` syntax but resolve the name through the same map
+            # the frame-level tokens use (audit G10), so display names like
+            # "Sarah:wet" land on the resolved cast_id instead of silently
+            # reverting the whole scene to `base`.
             cast_states_raw = fields.get('cast_states', '')
             if cast_states_raw:
                 for pair in cast_states_raw.split(','):
                     pair = pair.strip()
                     if ':' in pair:
                         c_id, _, s_tag = pair.partition(':')
-                        scene_cast_defaults[c_id.strip()] = s_tag.strip()
+                        resolved_c_id = _resolve_cast_id(c_id.strip(), name_map, warnings)
+                        scene_cast_defaults[resolved_c_id] = s_tag.strip()
 
             i += 1
             continue
@@ -3538,7 +3647,11 @@ def extract_frame_markers(
                     voice_quality=frame_voice_quality.get(c_id) or "",
                     posture=posture_value,
                     position=frame_screen_position.get(c_id) or "",
-                    depth=frame_screen_position.get(c_id) or "",
+                    # depth carries the foreground/midground/background
+                    # vocabulary; the CC marker has no depth source, so leave
+                    # it empty rather than stuffing the horizontal screen
+                    # position into it (audit G9).
+                    depth="",
                     screen_position=frame_screen_position.get(c_id) or "",
                     looking_at=frame_looking_at.get(c_id) or "",
                     body_facing=frame_facing.get(c_id) or "",
@@ -4645,6 +4758,7 @@ def _apply_frame_contracts(
                 "lighting",
                 "sfx_description",
                 "atmospheric_sound_description",
+                "background_visual",
             }:
                 _set_frame_text(key, value)
                 continue
@@ -5595,10 +5709,10 @@ def parse_creative_output(
     extraction (scene headers there are for context tracking only).
     """
     # Scene definitions: skeleton is authoritative
-    scenes, scene_order = _extract_scene_map(skeleton_text, warnings)
+    scenes, scene_order = _extract_scene_map(skeleton_text, warnings, name_map)
 
     # Merge any scene headers present only in creative output (edge case)
-    co_scenes, co_order = _extract_scene_map(creative_text, warnings)
+    co_scenes, co_order = _extract_scene_map(creative_text, warnings, name_map)
     for sid, snode in co_scenes.items():
         if sid not in scenes:
             scenes[sid] = snode
@@ -5703,17 +5817,9 @@ def _reconcile_cast_entities_and_scene_presence(
                         if state.cast_id in speaker_ids or state.frame_role == CastFrameRole.REFERENCED:
                             continue
                         raw_name = cast_name_by_id.get(state.cast_id, _display_name_from_cast_id(state.cast_id))
-                        candidates = {
-                            raw_name.lower(),
-                            _compact_token(raw_name),
-                            raw_name.lower().split()[0],
-                        }
                         if any(
-                            f"call from {token}" in call_context
-                            or f"from {token}" in call_context and "call" in call_context
-                            or f"{token} on speaker" in call_context
-                            for token in candidates
-                            if token
+                            _is_remote_referenced(call_context, token)
+                            for token in _remote_reference_candidates(raw_name)
                         ):
                             state.frame_role = CastFrameRole.REFERENCED
 

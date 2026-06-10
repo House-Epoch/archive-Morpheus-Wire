@@ -314,7 +314,34 @@ def normalize_base_url(value: str) -> str:
     return value.rstrip("/")
 
 
+# Base story for the local smoke / live pipeline run. Defaults to the Orchid
+# story; override with MORPHEUSWIRE_SMOKE_BASE_STORY=/path/to/story.md. If the
+# file is unreadable we fall back to the built-in diagnostic seed below so the
+# probe still runs.
+SMOKE_BASE_STORY_PATH = Path(
+    os.getenv("MORPHEUSWIRE_SMOKE_BASE_STORY")
+    or "/home/nikoles16/Documents/scripts/the_orchid_and_the_florist.md"
+)
+
+
+def _load_smoke_base_story() -> str | None:
+    try:
+        text = SMOKE_BASE_STORY_PATH.read_text(encoding="utf-8", errors="replace").strip()
+    except Exception:  # noqa: bare-except-ok - fall back to the built-in diagnostic seed
+        return None
+    return text or None
+
+
 def create_seed_description(frame_budget: int) -> str:
+    story = _load_smoke_base_story()
+    if story:
+        return (
+            f"Adapt the following story into about {frame_budget} cinematic frames. "
+            "Keep ids lower_snake_case. Preserve the story's characters, locations, "
+            "wardrobe/state changes, and beat order; expand it into distinct "
+            "renderable frames rather than summarizing.\n\n"
+            f"{story}"
+        )
     return f"""
 Build a compact diagnostic story for validating cast state, prop state, sublocation, and frame rendering fidelity.
 
@@ -1671,7 +1698,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--project-name", default="")
     parser.add_argument("--existing-project-id", default="")
     parser.add_argument("--analyze-only", action="store_true", help="Skip phase driving and report on an existing project state.")
-    parser.add_argument("--frame-budget", type=int, default=6)
+    parser.add_argument("--frame-budget", type=int, default=30)
     parser.add_argument("--target-phase", type=int, choices=[1, 3, 4, 5], default=4)
     parser.add_argument("--timeout-seconds", type=int, default=2400)
     parser.add_argument("--poll-interval", type=float, default=10.0)
@@ -1859,6 +1886,23 @@ def main(argv: list[str] | None = None) -> int:
             "graph": contacts.graph,
         }
         json_path, md_path = write_report(args.out_dir, args.run_id, report)
+        # Canonical Test_report (HTML/Chromium) for every local pipeline run,
+        # written to docs/tests/ (gitignored artifact). Fail-safe: an observability
+        # failure must never fail the probe itself.
+        try:
+            from scripts.generate_test_report import generate_test_report, DEFAULT_TEST_REPORTS_DIR
+
+            report_out = DEFAULT_TEST_REPORTS_DIR / f"Test_report_{project_id or 'probe'}_{args.run_id}.pdf"
+            test_report = generate_test_report(
+                output=report_out,
+                project_dir=Path(project_dir) if project_dir else None,
+                project_id=project_id,
+                job_key=f"probe:{args.run_id}",
+            )
+            print(f"[observability] Test_report ({test_report.get('render_engine')}, "
+                  f"{test_report.get('frame_count')} frames) -> {report_out}")
+        except Exception as exc:  # noqa: bare-except-ok - observability must never break the probe
+            print(f"[observability] Test_report skipped: {exc}")
         print(json.dumps({"report_json": str(json_path), "summary_md": str(md_path), "project_id": project_id, "failure_points": report["failure_points"]}, indent=2))
         return 0 if not report["failure_points"] else 2
     except Exception as exc:  # noqa: BLE001 - write partial report for debugging

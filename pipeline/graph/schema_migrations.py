@@ -387,6 +387,36 @@ def migrate_dialogue_registry_to_frames(data: Any) -> Any:
     return migrated
 
 
+def backfill_frame_cast_roles(data: Any) -> Any:
+    """Tolerant backfill for snapshots saved while presence fields were
+    ``exclude=True`` (audit G1).
+
+    Older snapshots carry ``cast_visible`` records with no ``frame_role`` key;
+    validating them would silently coerce every cast member to the
+    authored-BACKGROUND default. Where the parser's own inference is
+    unambiguous — a frame with exactly one cast appearance — restore SUBJECT
+    instead, mirroring ``parser/core.extract_frame_markers``. Records that
+    already carry a ``frame_role`` (including explicit "background") are left
+    untouched, as are multi-cast frames where the role genuinely cannot be
+    recovered.
+    """
+    if not isinstance(data, dict):
+        return data
+    frames = data.get("frames")
+    if not isinstance(frames, dict):
+        return data
+    for frame in frames.values():
+        if not isinstance(frame, dict):
+            continue
+        records = frame.get("cast_visible")
+        if not isinstance(records, list):
+            continue
+        dict_records = [item for item in records if isinstance(item, dict)]
+        if len(dict_records) == 1 and "frame_role" not in dict_records[0]:
+            dict_records[0]["frame_role"] = "subject"
+    return data
+
+
 def migrate_legacy_scenes_to_beats(data: Any, beat_model_cls: Any) -> Any:
     if not isinstance(data, dict):
         return data

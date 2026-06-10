@@ -8,7 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
-from queue import Queue
+from queue import Empty, Queue
 from typing import Any, Callable
 
 from pipeline.phase6_frame_worklist import FrameWorkItem
@@ -90,25 +90,39 @@ def run_phase6_refine_generate_queue(
     gen_started_at = time.time()
 
     def _refine_and_enqueue(item: FrameWorkItem) -> None:
-        result = refine_phase6_video_item(
-            item,
-            context=VideoRefineContext(
-                project_dir=context.project_dir,
-                frame_ids=context.frame_ids,
-                image_paths_by_fid=context.image_paths_by_fid,
-                manifest_context=context.manifest_context,
-                refine_enabled=context.refine_enabled,
-                dry_run=context.dry_run,
-                run_async=context.run_async,
-                refine_rep_video_prompt=context.refine_rep_video_prompt,
-                build_video_request_projection=context.build_video_request_projection,
-                refine_status_kind=context.refine_status_kind,
-                first_dialogue_extension_plan=context.first_dialogue_extension_plan,
-                log=context.log,
-                log_warn=context.log_warn,
-            ),
-            total=total,
-        )
+        try:
+            result = refine_phase6_video_item(
+                item,
+                context=VideoRefineContext(
+                    project_dir=context.project_dir,
+                    frame_ids=context.frame_ids,
+                    image_paths_by_fid=context.image_paths_by_fid,
+                    manifest_context=context.manifest_context,
+                    refine_enabled=context.refine_enabled,
+                    dry_run=context.dry_run,
+                    run_async=context.run_async,
+                    refine_rep_video_prompt=context.refine_rep_video_prompt,
+                    build_video_request_projection=context.build_video_request_projection,
+                    refine_status_kind=context.refine_status_kind,
+                    first_dialogue_extension_plan=context.first_dialogue_extension_plan,
+                    log=context.log,
+                    log_warn=context.log_warn,
+                ),
+                total=total,
+            )
+        except Exception:
+            # The frame is dropped from clip generation entirely: count it as
+            # a refine failure AND a generation failure so the phase outcome
+            # cannot complete silently incomplete (W3/O1), then re-raise so
+            # the refine pool loop logs the error.
+            frame_id = item[1] if isinstance(item, (tuple, list)) and len(item) > 1 else "<unknown>"
+            with stats_lock:
+                stats["refine_failed"] += 1
+                stats["gen_failed"] += 1
+            context.log_err(
+                f"  {frame_id}: refine raised unexpectedly -- frame dropped from clip generation"
+            )
+            raise
         with stats_lock:
             stats[result.stats_key] += 1
             if result.rep_prompt_text:
@@ -166,6 +180,20 @@ def run_phase6_refine_generate_queue(
                     f"{generated_failed} failed{eta_suffix})",
                     color=generation_result.color,
                 )
+            except Exception as exc:
+                # A worker thread must never die on a per-item error: each
+                # dead worker permanently removes generation concurrency, and
+                # if all die gen_queue.join() deadlocks forever (W3/O1).
+                frame_id = item[1] if isinstance(item, (tuple, list)) and len(item) > 1 else "<unknown>"
+                with stats_lock:
+                    stats["gen_failed"] += 1
+                try:
+                    context.log_err(
+                        f"  {frame_id}: video generation worker error ({type(exc).__name__}: {exc}) "
+                        "-- frame counted as failed; worker continues"
+                    )
+                except Exception:  # noqa: bare-except-ok — the worker thread must survive even a broken logger
+                    pass
             finally:
                 gen_queue.task_done()
 
@@ -198,11 +226,36 @@ def run_phase6_refine_generate_queue(
                 f"{refined_failed} failed{eta_suffix})"
             )
 
-    gen_queue.join()
+    # Bounded join: gen_queue.join() alone can hang forever if every worker
+    # thread somehow died (sentinels are only enqueued after the join). Wait
+    # while at least one worker is alive; if all workers are gone with work
+    # still queued, drain the leftovers and count them as failed so the clip
+    # gate blocks instead of the job hanging until the stuck-watchdog.
+    with gen_queue.all_tasks_done:
+        while gen_queue.unfinished_tasks:
+            if not any(worker.is_alive() for worker in gen_workers):
+                break
+            gen_queue.all_tasks_done.wait(timeout=1.0)
+    dropped_items = 0
+    while True:
+        try:
+            leftover = gen_queue.get_nowait()
+        except Empty:
+            break
+        if leftover is not None:
+            dropped_items += 1
+        gen_queue.task_done()
+    if dropped_items:
+        with stats_lock:
+            stats["gen_failed"] += dropped_items
+        context.log_err(
+            f"  All video generation workers exited unexpectedly -- "
+            f"{dropped_items} queued frame(s) counted as failed"
+        )
     for _ in gen_workers:
         gen_queue.put(None)
     for worker in gen_workers:
-        worker.join()
+        worker.join(timeout=30.0)
 
     context.log_ok(
         f"REP video prompt: {stats['refined']} refined, "

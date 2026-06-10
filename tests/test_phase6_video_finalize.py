@@ -159,6 +159,7 @@ def test_enforce_clip_gate_blocks_when_no_expected_clips_land(tmp_path) -> None:
         "gen_failed": 2,
         "refine_failed": 1,
         "extension_failed": 3,
+        "missing_frame_images": 0,
         "transition_skipped_failed": 0,
     }
     assert blocks == [
@@ -174,6 +175,7 @@ def test_enforce_clip_gate_blocks_when_no_expected_clips_land(tmp_path) -> None:
                 "gen_failed": 2,
                 "refine_failed": 1,
                 "extension_failed": 3,
+                "missing_frame_images": 0,
                 "transition_skipped_failed": 0,
             },
             False,
@@ -216,6 +218,102 @@ def test_enforce_clip_gate_blocks_when_transition_pair_was_never_attempted(tmp_p
         "Phase 6 checkpointed as blocked: 1 transition pair(s) were never attempted. "
         "Operator must heal transition generation and retry; pipeline will NOT auto-advance to Phase 7."
     ]
+
+
+def _tracked_transition_manifest(tmp_path) -> None:
+    transition_dir = tmp_path / "video" / "transitions"
+    transition_dir.mkdir(parents=True, exist_ok=True)
+    (transition_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "transitions": [
+                    {"pairId": "f_001__f_002", "status": "complete", "attemptCount": 1}
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_enforce_clip_gate_blocks_on_failure_stats_even_when_clip_files_exist(tmp_path) -> None:
+    """O9/W7: a partial/stale clip on disk must not let failed frames pass the gate."""
+    clips_dir = tmp_path / "video" / "clips"
+    clips_dir.mkdir(parents=True)
+    (clips_dir / "f_001.mp4").write_bytes(b"video")
+    (clips_dir / "f_002.mp4").write_bytes(b"video")
+    _tracked_transition_manifest(tmp_path)
+    events: list[dict] = []
+    blocks: list[tuple] = []
+    warnings: list[str] = []
+
+    with pytest.raises(SystemExit) as exc:
+        enforce_phase6_video_clip_gate(
+            project_dir=tmp_path,
+            clips_dir=clips_dir,
+            frame_ids=["f_001", "f_002"],
+            stats=_stats(extension_failed=1),
+            dry_run=False,
+            context=_context(
+                emit_event=lambda project_dir, **kwargs: events.append({"project_dir": project_dir, **kwargs}),
+                block_phase=lambda *args, **kwargs: blocks.append(args) or {},
+                log_warn=warnings.append,
+            ),
+        )
+
+    assert exc.value.code == 43
+    assert events[0]["details"]["reason"] == "video_generation_failures"
+    assert blocks[0][1] == "video_generation_failures"
+    assert any("extension_failed=1" in message for message in warnings)
+
+
+def test_enforce_clip_gate_blocks_on_missing_frame_images_stat(tmp_path) -> None:
+    clips_dir = tmp_path / "video" / "clips"
+    clips_dir.mkdir(parents=True)
+    (clips_dir / "f_001.mp4").write_bytes(b"video")
+    (clips_dir / "f_002.mp4").write_bytes(b"video")
+    _tracked_transition_manifest(tmp_path)
+    blocks: list[tuple] = []
+
+    with pytest.raises(SystemExit):
+        enforce_phase6_video_clip_gate(
+            project_dir=tmp_path,
+            clips_dir=clips_dir,
+            frame_ids=["f_001", "f_002"],
+            stats={**_stats(), "missing_frame_images": 1},
+            dry_run=False,
+            context=_context(block_phase=lambda *args, **kwargs: blocks.append(args) or {}),
+        )
+
+    assert blocks[0][1] == "video_generation_failures"
+    assert blocks[0][2]["missing_frame_images"] == 1
+
+
+def test_enforce_clip_gate_exception_blocks_instead_of_advancing(tmp_path) -> None:
+    """O11: a gate exception must block phase advancement, not be swallowed."""
+    blocks: list[tuple] = []
+    warnings: list[str] = []
+
+    class ExplodingStats(dict):
+        def get(self, *args, **kwargs):
+            raise RuntimeError("stats backend exploded")
+
+    with pytest.raises(SystemExit) as exc:
+        enforce_phase6_video_clip_gate(
+            project_dir=tmp_path,
+            clips_dir=tmp_path / "video" / "clips",
+            frame_ids=["f_001"],
+            stats=ExplodingStats(),
+            dry_run=False,
+            context=_context(
+                block_phase=lambda *args, **kwargs: blocks.append(args) or {},
+                log_warn=warnings.append,
+            ),
+        )
+
+    assert exc.value.code == 43
+    assert blocks[0][1] == "video_clip_gate_error"
+    assert "stats backend exploded" in blocks[0][2]["error"]
+    assert any("blocking Phase 6" in message for message in warnings)
 
 
 def test_finalize_dry_run_skips_outputs_and_advances(tmp_path) -> None:

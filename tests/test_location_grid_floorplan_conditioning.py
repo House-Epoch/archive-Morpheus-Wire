@@ -187,14 +187,16 @@ def test_cardinal_camera_anchor_shifts_perpendicular_axis() -> None:
     assert cam_s["pos"]["z"] == pytest.approx(base_s["pos"]["z"])
 
     # facing east/west → lateral axis is z: pos.z shifts, retreat (pos.x) unchanged.
-    z_anchor = {"x": 0.0, "z": 0.5}  # _to_world(0.5, half_d=3.0) = 1.5
+    # Anchor z is AUTHORED (+z = north): z=0.5 means north of center, which in
+    # ENGINE space (north = -z) is z = -1.5 (_to_world_z(0.5, half_d=3.0)).
+    z_anchor = {"x": 0.0, "z": 0.5}
     base_e = cardinal_camera(env, "east")
     cam_e = cardinal_camera(env, "east", z_anchor)
-    assert cam_e["pos"]["z"] == pytest.approx(1.5)
+    assert cam_e["pos"]["z"] == pytest.approx(-1.5)
     assert cam_e["pos"]["x"] == pytest.approx(base_e["pos"]["x"])
     base_w = cardinal_camera(env, "west")
     cam_w = cardinal_camera(env, "west", z_anchor)
-    assert cam_w["pos"]["z"] == pytest.approx(1.5)
+    assert cam_w["pos"]["z"] == pytest.approx(-1.5)
     assert cam_w["pos"]["x"] == pytest.approx(base_w["pos"]["x"])
 
 

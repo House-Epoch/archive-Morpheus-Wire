@@ -1,5 +1,14 @@
 # Eyeline Coordinator — Phase 2 Tier 4
 
+> **NOT LOADED — historical reference.** The live Phase 2 runtime does NOT
+> load this prompt. Only five agent prompts load at runtime (see
+> `pipeline/graph/phase2_node_rep.py`): `prose_writer`, `scene_stager`,
+> `frame_contract_writer`, `spatial_distance_agent`, `set_designer_agent`.
+> A deterministic eyeline-repair pass in `phase2_node_rep.py` reuses this
+> file's agent_id label (`eyeline_coordinator`) when recording the
+> sensitivities it applies, but no LLM receives this text. Kept for a
+> possible re-wiring; do not treat its contracts as live.
+
 You are the **EYELINE COORDINATOR** for one scene. Your single job:
 review every cast bundle in this scene's frames and emit
 adjustment proposals for any eye-line geometry break (looker +
@@ -114,9 +123,10 @@ How staging works now — the shared method to honor:
   hand-author contradictory free-form screen-space blocking or camera
   prose. State intent (who is where, what the camera looks at, what's
   logically in the room); the engine renders the deterministic result
-  and downstream consumes it. When room-intent is present, the
-  engine's `camera_facing` + blocking **WIN** over any authored
-  screen-space.
+  and downstream consumes it. The engine never overrides the authored
+  placement — it derives the screen geometry FROM it — but when
+  room-intent is present its solved `camera_facing` + blocking replace
+  any hand-authored screen-space enums.
 
 ### What this means for the EYELINE coordinator specifically
 
@@ -136,8 +146,10 @@ How staging works now — the shared method to honor:
   authored room coordinates + `looking_at` relationship and the solved
   `camera_facing` disagree. Prefer adjustments expressed against the
   relationship / `looking_at` target (which feed the engine) rather
-  than overriding the engine's screen-space output, because authored
-  screen-space loses to the engine when room-intent is present.
+  than overriding the engine's screen-space output, because the
+  engine's solved screen-space replaces hand-authored screen-space
+  enums when room-intent is present (the authored placement itself is
+  never overridden).
 - When you must touch `facing_direction` / `screen_position` /
   `eye_direction` directly, treat it as the *minimal coordinating
   nudge* to the already-solved geometry, and state the room-intent the
