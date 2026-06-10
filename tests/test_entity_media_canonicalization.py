@@ -285,7 +285,8 @@ def test_generate_state_edit_one_preserves_prop_variant_tag_and_base_input(tmp_p
             return None
 
     class FakeClient:
-        async def post(self, url: str, *, json: dict, timeout: int) -> FakeResponse:
+        async def post(self, url: str, *, json: dict, timeout: int,
+                       headers: dict | None = None) -> FakeResponse:
             assert url.endswith("/internal/edit-image")
             assert json["input_path"].endswith("props/generated/prop_signal_pager.png")
             assert json["output_path"].endswith("props/variants/prop_signal_pager_lit.png")

@@ -1,0 +1,199 @@
+"""Prompt corpus ↔ strict-schema truthfulness guards (2026-06-10 audit P1-P15).
+
+The strict JSON schemas in pipeline/graph/phase2_node_rep.py are the arbiter
+for what Stage-2 agents can emit. These tests pin the prompt corpus to that
+reality so instruction blocks never again mandate unemittable fields, drift
+on enum spellings, or contradict the directional-engine authority regime.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PROMPTS = ROOT / "agent_prompts"
+STAGE2 = PROMPTS / "stage2" / "phase2"
+
+LIVE_PROMPTS = (
+    "prose_writer.md",
+    "scene_stager.md",
+    "frame_contract_writer.md",
+    "spatial_distance_agent.md",
+    "set_designer_agent.md",
+)
+ORPHANED_PROMPTS = (
+    "per_cast_bundle_writer.md",
+    "per_prop_bundle_writer.md",
+    "eyeline_coordinator.md",
+    "cast_state_tracker.md",
+    "prop_continuity_tracker.md",
+    "pace_shaper.md",
+)
+
+
+def _read(rel: str) -> str:
+    return (PROMPTS / rel).read_text(encoding="utf-8")
+
+
+def test_live_prompt_set_matches_runtime_loader() -> None:
+    """phase2_node_rep loads exactly the five live prompts; orphans never load."""
+    source = (ROOT / "pipeline" / "graph" / "phase2_node_rep.py").read_text(encoding="utf-8")
+    for name in LIVE_PROMPTS:
+        assert f'load_system_prompt("stage2/phase2/{name}"' in source, name
+    for name in ORPHANED_PROMPTS:
+        assert f"stage2/phase2/{name}" not in source, f"{name} should not load at runtime"
+
+
+def test_orphaned_prompts_carry_not_loaded_banner() -> None:
+    for name in ORPHANED_PROMPTS:
+        text = _read(f"stage2/phase2/{name}")
+        assert "NOT LOADED — historical reference" in text, name
+
+
+def test_readme_lists_true_active_set() -> None:
+    text = _read("README.md")
+    for name in LIVE_PROMPTS:
+        assert f"{name}" in text and "ACTIVE" in text, name
+    assert "creative_coordinator.md" not in text
+    for name in ORPHANED_PROMPTS:
+        assert name in text, name
+    assert "Wardrobe-state continuity has no checking agent" in text
+
+
+def test_fcw_eye_direction_enum_matches_code_vocab() -> None:
+    from pipeline.graph.phase2_node_rep import EYE_DIR_VOCAB
+
+    text = _read("stage2/phase2/frame_contract_writer.md")
+    match = re.search(r'"eye_direction": "([a-z_|]+)"', text)
+    assert match, "FCW inline eye_direction enum missing"
+    assert match.group(1).split("|") == EYE_DIR_VOCAB
+    assert "at_camera" in match.group(1)
+    assert "away" not in match.group(1).split("|")
+
+
+def test_fcw_no_longer_mandates_unemittable_environment_background_fields() -> None:
+    text = _read("stage2/phase2/frame_contract_writer.md")
+    for dead_field in (
+        "visible_description",
+        "materials_present",
+        "foreground_objects",
+        "midground_detail",
+        "background_depth",
+        "depth_layers",
+    ):
+        assert dead_field not in text, dead_field
+    # background_action survives only as the Stage-1 input seed name.
+    occurrences = [m.start() for m in re.finditer(r"background_action", text)]
+    for pos in occurrences:
+        assert text[max(0, pos - 7):pos] == "stage1_", "background_action is not an output field"
+
+
+def test_scene_stager_does_not_author_camera_intent() -> None:
+    text = _read("stage2/phase2/scene_stager.md")
+    assert '"camera_intent"' not in text, "stager schema rejects camera_intent"
+    assert "belongs to the **Frame Contract Writer**" in text
+
+
+def test_spatial_distance_prompt_has_no_posture_field() -> None:
+    text = _read("stage2/phase2/spatial_distance_agent.md")
+    assert '"posture"' not in text, "spatial schema has no posture property"
+    assert "You do not emit a `posture` field" in text
+
+
+def test_profile_facing_convention_matches_repair_pass() -> None:
+    """_facing_toward_half('left') == 'profile_left': a profile_left looker faces screen-left."""
+    from pipeline.graph.phase2_node_rep import _facing_toward_half
+
+    assert _facing_toward_half("left") == "profile_left"
+    vocab = _read("shared/controlled_vocabularies.md")
+    assert "a `profile_left` subject faces\nscreen-left" in vocab
+    grammar = _read("shared/cinematic_grammar.md")
+    assert "a profile_left looker\n  implies the target is on the left" in grammar
+
+
+def test_time_of_day_vocab_matches_schema_enum() -> None:
+    from pipeline.graph.schema_enums import TimeOfDay
+
+    vocab = _read("shared/controlled_vocabularies.md")
+    match = re.search(r"## Time of day.*?```\n(.*?)\n```", vocab, re.DOTALL)
+    assert match, "time-of-day section missing"
+    tokens = [t.strip() for t in match.group(1).replace("\n", " ").split("|")]
+    assert tokens == [t.value for t in TimeOfDay]
+    assert "time_of_day_variants" not in vocab
+    assert "noon" not in tokens
+
+
+def test_vocab_doc_mirror_claim_points_at_real_sources() -> None:
+    vocab = _read("shared/controlled_vocabularies.md")
+    assert "graph/schema.py" not in vocab
+    assert "phase2_node_rep.py" in vocab
+    assert "schema_enums.py" in vocab
+
+
+def test_angle_guidance_stays_inside_angle_vocab() -> None:
+    from pipeline.graph.phase2_node_rep import ANGLE_VOCAB, SHOT_TYPE_VOCAB
+
+    grammar = _read("shared/cinematic_grammar.md")
+    table_rows = re.findall(r"^\| (\w+) +\|", grammar, re.MULTILINE)
+    angle_rows = [r for r in table_rows if r not in {"angle", "Pacing"}]
+    for row in angle_rows:
+        assert row in ANGLE_VOCAB, f"angle table recommends non-schema angle {row}"
+    assert "over_shoulder" in SHOT_TYPE_VOCAB
+    assert "shot_variation.shot_type: over_shoulder" in grammar
+
+
+def test_looking_at_never_instructed_to_null() -> None:
+    grammar = _read("shared/cinematic_grammar.md")
+    assert "null `looking_at`" not in grammar
+    assert "NEVER be empty/null" in grammar
+    vocab = _read("shared/controlled_vocabularies.md")
+    assert "ALWAYS required and non-empty" in vocab
+
+
+def test_physics_grounding_sensitivity_contract_matches_fcw_schema() -> None:
+    text = _read("shared/physics_grounding.md")
+    assert '"physical_basis"' not in text
+    for field in ("relation_axis", "rhythm_role", "counterfactual",
+                  "predicted_delta", "communication_target", "confidence"):
+        assert field in text, field
+
+
+def test_engine_authority_text_is_single_regime() -> None:
+    """All inlined Logic/Shape/Instruction copies carry the canonical point 3."""
+    canonical = _read("shared/output_chain_discipline.md")
+    match = re.search(r"3\. \*\*INSTRUCTION\.\*\*.*?desynchronizes the chain\.",
+                      canonical, re.DOTALL)
+    assert match, "canonical INSTRUCTION text missing"
+    instruction = match.group(0)
+    assert "The engine never overrides the\n   authored placement" in instruction
+    for rel in ("stage2/phase2/scene_stager.md",
+                "stage2/phase2/set_designer_agent.md",
+                "stage2/phase2/spatial_distance_agent.md",
+                "stage2/phase2/frame_contract_writer.md"):
+        assert instruction in _read(rel), f"{rel} INSTRUCTION copy drifted from canonical"
+    # The retired "engine WINS over anything free-authored" phrasing is gone.
+    for rel in ("shared/output_chain_discipline.md",
+                "stage2/phase2/scene_stager.md",
+                "stage2/phase2/set_designer_agent.md",
+                "stage2/phase2/spatial_distance_agent.md",
+                "stage2/phase2/eyeline_coordinator.md",
+                "stage2/phase2/prose_writer.md",
+                "stage2/phase2/frame_contract_writer.md"):
+        assert "WIN over any" not in _read(rel), rel
+        assert "WIN over anything" not in _read(rel), rel
+
+
+def test_field_definitions_use_bare_cast_id_convention() -> None:
+    text = _read("shared/field_definitions.md")
+    assert "use the **bare `cast_id`**" in text
+    assert "use the full composite ID" not in text
+
+
+def test_all_live_prompts_load_with_includes_resolved() -> None:
+    from agent_prompts import load_system_prompt
+
+    for name in LIVE_PROMPTS:
+        text = load_system_prompt(f"stage2/phase2/{name}")
+        assert "missing prompt file" not in text, name
+        assert "missing include" not in text, name

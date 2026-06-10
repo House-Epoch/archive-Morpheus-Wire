@@ -32,6 +32,8 @@ from typing import Any, Callable, Optional
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from core.usage_tracking import usage_job_forward_headers
+
 try:  # typing-only / runtime import of the persisted shapes
     from pipeline.graph.schema import (
         FRAME_QC_PRIORITY0_KINDS,
@@ -287,7 +289,7 @@ async def _apply_correction(
     url = f"{context.sidecar_url.rstrip('/')}/internal/edit-image"
     timeout = httpx.Timeout(context.request_timeout_seconds, connect=context.connect_timeout_seconds)
     async with httpx.AsyncClient(timeout=timeout) as client:
-        resp = await client.post(url, json=body)
+        resp = await client.post(url, json=body, headers=usage_job_forward_headers())
     resp.raise_for_status()
     data: dict[str, Any] = {}
     try:

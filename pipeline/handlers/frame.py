@@ -48,14 +48,25 @@ LOCAL_FRAME_RENDER_SIZES = {
 }
 
 
+# Sentinel directives that route a frame to local (non-model) rendering.
+# Matching is ANCHORED to the start of the stripped prompt: a substring match
+# anywhere in the prompt meant any authored prompt merely *quoting* one of
+# these phrases (e.g. shot notes mentioning "a white loading spinner centered
+# on pure black") silently shipped a locally drawn frame instead of a
+# generated one. Callers that want local rendering must lead the prompt with
+# the sentinel phrase.
+_LOCAL_FRAME_SENTINELS: tuple[tuple[str, str], ...] = (
+    ("output clean pure black only", "pure_black"),
+    ("white loading spinner centered on pure black", "loading_wheel"),
+    ("authored title-card insert", "title_card"),
+)
+
+
 def _local_frame_mode(prompt: str) -> str | None:
-    lowered = prompt.lower()
-    if "output clean pure black only" in lowered:
-        return "pure_black"
-    if "white loading spinner centered on pure black" in lowered:
-        return "loading_wheel"
-    if "authored title-card insert" in lowered:
-        return "title_card"
+    lowered = (prompt or "").strip().lower()
+    for sentinel, mode in _LOCAL_FRAME_SENTINELS:
+        if lowered.startswith(sentinel):
+            return mode
     return None
 
 
@@ -127,6 +138,60 @@ def _should_retry_with_prompt_image(prompt: str, detail: dict[str, object]) -> b
     return str(detail.get("failure_type", "")) in {"UPSTREAM_TRANSIENT", "MODEL_ERROR", "TIMEOUT"}
 
 
+def _record_ref_provenance(inp: FrameInput, pack, *, stage: str) -> None:
+    """API-boundary interceptor: record exactly which reference images shipped
+    with this frame request (sha256 + source paths, in send order) so a harness
+    can assert the attached location image IS the solved cardinal variant.
+    Fail-safe: never raises into generation."""
+    try:
+        from observability.continuity_report import CP_FRAME_IMAGE_REFS, record_contact
+
+        prov = list(getattr(pack, "provenance", None) or [])
+        shipped = [e for e in prov if e.get("packed")]
+        location_entries = [e for e in shipped if e.get("bucket") == "location"]
+        record_contact(
+            CP_FRAME_IMAGE_REFS,
+            frame_id=inp.frame_id,
+            source="mechanical",
+            report_dir=Path(inp.output_dir) / "logs",
+            stage=stage,
+            count=len(shipped),
+            location_ref_count=len(location_entries),
+            refs=prov,
+        )
+    except Exception:  # noqa: BLE001 - observability never breaks the run
+        pass
+
+
+def _assert_location_ref_strict(inp: FrameInput, pack) -> None:
+    """Harness assertion at the API boundary (MORPHEUSWIRE_DIRECTIONAL_STRICT):
+    exactly ONE location reference must ship, and it must not be the raw grid
+    composite/primary from ``locations/primary/``. Mirrors the resolver-side
+    strict raise — this is the second net at the point of send."""
+    import os
+
+    if os.getenv("MORPHEUSWIRE_DIRECTIONAL_STRICT", "").strip().lower() not in {
+        "1", "true", "yes", "on",
+    }:
+        return
+    prov = list(getattr(pack, "provenance", None) or [])
+    location_entries = [
+        e for e in prov if e.get("bucket") == "location" and e.get("packed")
+    ]
+    if len(location_entries) != 1:
+        raise RuntimeError(
+            f"frame {inp.frame_id}: strict directional check — expected exactly 1 "
+            f"location reference in the request, got {len(location_entries)}"
+        )
+    src = str((location_entries[0].get("sources") or [""])[0]).replace("\\", "/")
+    if "/locations/primary/" in src:
+        raise RuntimeError(
+            f"frame {inp.frame_id}: strict directional check — location reference "
+            f"resolves to the raw primary/grid composite ({src}), not a cardinal "
+            "variant cell"
+        )
+
+
 class FrameHandler(BaseHandler):
     """
     Generate composed frame images with reference-guided generation.
@@ -190,6 +255,8 @@ class FrameHandler(BaseHandler):
             prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
         )
         upload_paths: list[Path] = list(packed_refs.reference_images)
+        _assert_location_ref_strict(inp, packed_refs)
+        _record_ref_provenance(inp, packed_refs, stage="initial")
 
         # Upload references as data URIs
         image_uris: list[str] = []
@@ -222,6 +289,7 @@ class FrameHandler(BaseHandler):
 
         # Run model chain: nano-banana-2 -> nano-banana-pro
         downshifted = False
+        rescue_resolution: str | None = None
         model_used = ""
 
         try:
@@ -265,6 +333,7 @@ class FrameHandler(BaseHandler):
                     include_prompt_image=True,
                 )
                 retry_upload_paths: list[Path] = list(retry_pack.reference_images)
+                _record_ref_provenance(inp, retry_pack, stage="prompt_sheet_overflow_retry")
                 retry_image_uris = await self.upload_many(retry_upload_paths) if retry_upload_paths else []
                 retry_input = dict(full_prompt_input)
                 retry_input["prompt"] = retry_pack.prompt_text
@@ -290,9 +359,14 @@ class FrameHandler(BaseHandler):
                 detail = classify_replicate_error(error_msg, logs)
 
             if detail["failure_type"] == "UPSTREAM_TRANSIENT":
+                has_downshift = (
+                    (spec.resolution or "").upper() in BaseHandler._CAPACITY_RESCUE_DOWNSHIFTS
+                )
                 logger.info(
-                    "Chain failed at 4K for %s — attempting capacity rescue (2K + fallback)",
+                    "Chain failed at %s for %s — attempting capacity rescue (allow_fallback%s)",
+                    spec.resolution or "default",
                     inp.frame_id,
+                    " + downshift" if has_downshift else "",
                 )
                 rescue = await self._try_capacity_rescue(
                     pred_input,
@@ -307,11 +381,14 @@ class FrameHandler(BaseHandler):
                     },
                 )
                 if rescue:
-                    prediction, model_used = rescue
-                    downshifted = True
+                    prediction, model_used, rescue_resolution = rescue
+                    downshifted = bool(rescue_resolution) and (
+                        rescue_resolution != (spec.resolution or "").upper()
+                    )
                     logger.info(
-                        "Capacity rescue succeeded for %s at 2K via %s",
+                        "Capacity rescue succeeded for %s at %s via %s",
                         inp.frame_id,
+                        rescue_resolution or spec.resolution or "default",
                         model_used,
                     )
 
@@ -378,7 +455,14 @@ class FrameHandler(BaseHandler):
                 )
             await self.download_output(output_url, output_path)
 
-        actual_res = "2K" if downshifted else (spec.resolution or "4K")
+        if downshifted and rescue_resolution:
+            actual_res = rescue_resolution
+        elif downshifted:
+            # xAI rescue path — resolution tier is the xAI handler's, not a
+            # known nano-banana tier; report the next tier down from spec.
+            actual_res = "2K"
+        else:
+            actual_res = spec.resolution or "4K"
         logger.info(
             "Frame %s generated at %s %s via %s%s",
             inp.frame_id,

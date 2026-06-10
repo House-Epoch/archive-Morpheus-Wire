@@ -68,7 +68,7 @@ class _FakeAsyncClient:
     async def __aexit__(self, *exc):
         return False
 
-    async def post(self, url, json=None):
+    async def post(self, url, json=None, headers=None):
         body = dict(json or {})
         _FakeAsyncClient.posted.append((url, body))
         out = body.get("output_path")

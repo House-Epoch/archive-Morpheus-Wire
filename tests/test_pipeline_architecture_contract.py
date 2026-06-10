@@ -60,20 +60,35 @@ def test_retired_ripple_overlay_surface_is_removed() -> None:
 def test_phase5_frame_path_uses_single_sequential_prior_frame_route() -> None:
     phase5_driver = _read("pipeline/phases/phase_5_frames.py")
     runner = _read("pipeline/orchestrator.py")
-    # _generate_final_frames moved out of legacy_runner per B.2 slice 17
-    # the body now lives in pipeline/phases/phase_5_frames.py.
+    # _generate_final_frames moved out of legacy_runner per B.2 slice 17;
+    # the body lives in pipeline/phases/phase_5_frames.py, which is the file
+    # that drives Phase 5 frame generation (the orchestrator only dispatches).
     phase5_body = phase5_driver.split("def _generate_final_frames", 1)[1].split(
         "def phase_5_frame_generation", 1
     )[0]
 
-    assert "frame_continuity_lookback" in phase5_driver
+    # Single sequential route: one in-order loop over graph.frame_order,
+    # no concurrent fan-out, no alternate ladder-selection route.
     assert "strict sequence" in phase5_driver
-    assert "FRAME_CONTINUITY_LOOKBACK" in phase5_driver
-    assert "prior_frame_ladder_references as _prior_frame_ladder_references" in phase5_driver
-    assert "apply_frame_continuity_ladder as _apply_frame_continuity_ladder" in phase5_driver
-    assert "_prior_frame_ladder_references(" in phase5_body
-    assert "_apply_frame_continuity_ladder(" in phase5_body
+    assert "for i, frame_id in enumerate(graph.frame_order, 1)" in phase5_body
     assert "ThreadPoolExecutor" not in phase5_body
     assert "as_completed" not in phase5_body
     assert "FRAME_GEN_CONCURRENCY" not in phase5_driver
     assert "select_frame_ladder_reference" not in phase5_driver
+
+    # Per 2c49fefb the prior composed frame is no longer a *generation*
+    # reference: each frame is composed fresh from canonical refs, and the
+    # continuity-ladder route is retired from the generation path entirely
+    # (in both the Phase 5 driver and the orchestrator).
+    assert "no prior-frame input" in phase5_driver
+    assert "intentionally NOT fed back" in phase5_body
+    assert "prior_frame_ladder_references" not in phase5_driver
+    assert "apply_frame_continuity_ladder" not in phase5_driver
+    assert "prior_frame_ladder_references" not in runner
+    assert "apply_frame_continuity_ladder" not in runner
+
+    # The sole remaining prior-frame channel is the bounded QC continuity
+    # lookback, which feeds preceding frames to the QC evaluator only.
+    assert "frame_continuity_lookback" in phase5_driver
+    assert "FRAME_CONTINUITY_LOOKBACK" in phase5_driver
+    assert "_frame_qc_continuity(" in phase5_driver

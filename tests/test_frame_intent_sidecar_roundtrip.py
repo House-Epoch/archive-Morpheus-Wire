@@ -52,15 +52,16 @@ def _engine_available() -> bool:
 def _frame_intent_payload() -> dict:
     # Nova WEST of the table, Kenji EAST, facing each other; global camera near the
     # south edge looking north (mirrors the e2e wiring fixture). Coords are NORMALIZED
-    # -1..1 (the convention cold_place_items emits + build_engine_inputs scales by the
-    # room half-extents); -0.4 lands ~1.6 world units off-center in an 8-wide room.
+    # -1..1 in the AUTHORING convention (+z = NORTH; _to_world_z flips into engine
+    # space), so the south-edge camera sits at z=-0.9 like the e2e wiring fixture;
+    # -0.4 lands ~1.6 world units off-center in an 8-wide room.
     return {
         "f_001": {
             "placements": [
                 {"entity_id": "cast_nova", "x": -0.4, "z": 0.0, "facing": "cast_kenji", "looking_at": "cast_kenji"},
                 {"entity_id": "cast_kenji", "x": 0.4, "z": 0.0, "facing": "cast_nova", "looking_at": "cast_nova"},
             ],
-            "camera": {"mode": "global", "x": 0.0, "z": 0.9, "facing": "north"},
+            "camera": {"mode": "global", "x": 0.0, "z": -0.9, "facing": "north"},
         }
     }
 

@@ -7,6 +7,7 @@ frame markers another agent will emit. You do NOT write parser
 markers, FRAME_CONTRACT blocks, or schema-shaped fields.
 
 #include shared/world_grounding.md
+#include shared/writing_craft.md
 
 ---
 
@@ -160,5 +161,6 @@ staged room.
   left", "she crosses behind him") or camera prose that fights the solved
   result. Render the texture — light, smell, air, weight, the duffel at her
   feet — and let the room-intent + engine own who is where and where the camera
-  looks. When room-intent is present, the engine's camera_facing + blocking
-  WIN over any authored screen-space, including anything your prose implies.
+  looks. The engine never overrides the authored room placement, but when
+  room-intent is present its solved camera_facing + blocking replace any
+  hand-authored screen-space — including anything your prose implies.

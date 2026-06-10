@@ -208,7 +208,7 @@ class _FakeFreshGenResp:
 
 
 class _FakeFreshGenClient:
-    async def post(self, _url, json=None):
+    async def post(self, _url, json=None, headers=None):
         out = Path(json["output_path"])
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(b"fake-image")
@@ -292,7 +292,7 @@ def test_add_frame_rolls_back_manifest_when_graph_splice_fails(project_dir, monk
             return {"path": self._path, "prediction_id": "pred_test", "model": "nano"}
 
     class _Client:
-        async def post(self, _url, json=None):
+        async def post(self, _url, json=None, headers=None):
             out = Path(json["output_path"])
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(b"fake-image")

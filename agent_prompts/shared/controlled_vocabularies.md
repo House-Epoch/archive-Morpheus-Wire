@@ -8,8 +8,11 @@ the validator will reject. `unknown_value` and
 the canonical enum tokens.
 
 These vocabularies are mirrored in code at:
-  - `graph/schema.py` (pydantic enums)
-  - `pipeline/graph/phase2_node_rep.py` (writer JSON-schema enums)
+  - `pipeline/graph/phase2_node_rep.py` (the `*_VOCAB` constants used
+    by the strict writer JSON schemas — the runtime arbiter)
+  - `pipeline/graph/schema_enums.py` (pydantic enums for the graph
+    layer; note not every enum there is enforced at runtime — see the
+    cast-state-tags section below)
 
 If a token is missing from a list below but obviously needed, raise
 it in the response's `notes` field — don't ship the missing token
@@ -57,9 +60,15 @@ three_quarter_left | three_quarter_right | down | up
 ```
 
 `forward` = facing camera. `backward` = back to camera.
-`profile_left` / `profile_right` = full side view, that side
-toward camera. `three_quarter_*` = 45° off forward toward that
+`profile_left` / `profile_right` = full side view, the body facing
+TOWARD that side of the screen (a `profile_left` subject faces
+screen-left; their target belongs on the left half of the frame).
+`three_quarter_*` = 45° off forward, turned toward that screen
 side. `down` / `up` = head tilted; for sky/ground gaze.
+
+This is the same convention the deterministic eyeline-repair pass
+uses (`phase2_node_rep.py`): when a target sits on the left half of
+the frame, the looker's facing is repaired to `profile_left`.
 
 ---
 
@@ -70,15 +79,23 @@ forward | at_camera | closed | glancing_left | glancing_right |
 glancing_up | glancing_down | at_target
 ```
 
-`at_target` is special: pair it with a non-empty `looking_at`
-field that names the target (a `cast_<id>`, `prop_<id>`, or
-`off_screen`). The eye-line geometry rule: when `looking_at` is a
-cast id, that target's `screen_position` should be on the half of
-the frame consistent with the looker's `facing_direction` +
-`eye_direction`. Don't put a `looking_at: cast_x` paired with
-`facing_direction: profile_left` if `cast_x` is on
-`screen_position: frame_left_third` — the looker's profile points
-away from the target. That breaks eye-line.
+`looking_at` is ALWAYS required and non-empty (the strict schema
+enforces `minLength: 1` on every cast bundle). Canonical target
+forms: a `cast_<id>`, a `prop_<id>`, `camera`, `off_screen`, or a
+generic environment noun (`scene`, `crowd`, `horizon`,
+`distance`). Never emit an empty/null `looking_at`; when nothing
+specific holds the gaze, use a generic environment target.
+
+`at_target` pairs with a `looking_at` that names a resolvable
+`cast_<id>` / `prop_<id>`. The eye-line geometry rule: when
+`looking_at` is a cast id, that target's `screen_position` should
+be on the half of the frame consistent with the looker's
+`facing_direction` + `eye_direction`. Don't put a
+`looking_at: cast_x` paired with `facing_direction: profile_left`
+if `cast_x` is on `screen_position: frame_right_third` —
+`profile_left` faces screen-left, so the looker points away from a
+target on the right. A `profile_left` looker's target belongs on
+the LEFT half of the frame. Anything else breaks eye-line.
 
 ---
 
@@ -162,17 +179,21 @@ establishing.
 
 ---
 
-## Time of day (canonical set for `time_of_day_variants`)
+## Time of day (`time_of_day` — 6 canonical values)
 
 ```
-dawn | sunrise | morning | noon | afternoon | golden_hour |
-sunset | twilight | dusk | evening | night | late_night |
-indeterminate | continuous
+dawn | morning | midday | afternoon | dusk | night
 ```
 
-`continuous` = follows previous frame without a beat reset.
-`indeterminate` = the location/scene doesn't anchor to a time
-(interior with no daylight, dream space).
+These are the only values `schema_enums.TimeOfDay` accepts. The
+parser additionally maps the alias `evening` → `dusk`; ANY other
+spelling (`noon`, `sunrise`, `golden_hour`, `sunset`, `twilight`,
+`late_night`, …) is silently dropped (resolves to no time of day),
+so never emit it. Collapse: sunrise → `dawn`; noon → `midday`;
+golden_hour / sunset / twilight / evening → `dusk`; late_night →
+`night`. When the scene doesn't anchor to a time (interior with no
+daylight, dream space) or simply continues the previous frame,
+omit the field rather than inventing a token.
 
 ---
 
@@ -218,23 +239,28 @@ discharge. `static` = no change.
 
 ---
 
-## Cast state tags (canonical baseline + extensions)
+## Cast state tags (free-form per project; `base` baseline)
 
-`base` is always implied. Additional tags Phase 1 declares per cast
-(via `state_tags=base,injured,powerless,...`) name visual variants
-the cast has across the story. State variants always derive from
-`base` unless explicitly chained. Common extensions:
+Cast state tags are FREE-FORM strings, not a runtime-enforced enum:
+the strict writer schemas accept any non-empty `active_state_tag`,
+and the per-project canonical set is whatever Phase 1 declared
+(via `state_tags=base,injured,powerless,...`). `base` is always
+implied. State variants always derive from `base` unless
+explicitly chained. Never invent new tags during Stage 2 — use
+only the tags Phase 1 declared for that cast.
+
+For reference, `pipeline/graph/schema_enums.py` defines a
+`CastStateTag` enum of common tags:
 
 ```
-base | injured | wounded | exhausted | powerless | restored |
-morphed | transformed | celestial_giant | civilian_disguise |
-formal_dress | combat_ready
+base | wet | sweating | wounded | bloodied | dirty |
+torn_clothing | formal | casual | disguised | night | exhausted
 ```
 
-Project-specific tags are also allowed (e.g. "ranger_morphed",
-"pre_betrayal", "post_redemption"). Whatever Phase 1 declared is
-the canonical set for the project; never invent new tags during
-Stage 2.
+That enum is currently imported but NOT enforced anywhere at
+runtime — treat it as a naming-style reference, not a validator.
+Project-specific tags ("ranger_morphed", "pre_betrayal",
+"post_redemption") are equally valid when Phase 1 declared them.
 
 ---
 

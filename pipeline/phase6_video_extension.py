@@ -48,6 +48,39 @@ def first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, Any
     return phase6_dialogue_extension.first_dialogue_extension_plan(prompt_state)
 
 
+def dialogue_family_chunk_capacity(
+    *,
+    primary_clip_seconds: Any = None,
+    segment_seconds: Any = None,
+    max_total_seconds: Any = None,
+) -> int:
+    """Return how many dialogue chunks fit in one capped clip family.
+
+    Single source of truth shared by the worklist's expected-filename
+    prediction and the generation worker's family planning (O18) -- both must
+    normalize defaults identically or predicted final clip paths desync from
+    actual outputs.
+    """
+    try:
+        primary = float(primary_clip_seconds) if primary_clip_seconds is not None else 0.0
+    except (TypeError, ValueError):
+        primary = 0.0
+    try:
+        segment = float(segment_seconds) if segment_seconds is not None else 0.0
+    except (TypeError, ValueError):
+        segment = 0.0
+    if primary <= 0:
+        primary = 10.0
+    if segment <= 0:
+        segment = whisper_check.VIDEO_EXTENSION_SEGMENT_SECONDS
+    extension_cap = whisper_check.dialogue_single_turn_extension_segment_cap(
+        primary_clip_seconds=primary,
+        segment_seconds=segment,
+        max_total_seconds=max_total_seconds,
+    )
+    return max(1, extension_cap + 1)
+
+
 def dialogue_extension_family_count(
     extension_plan: dict[str, Any],
     *,
@@ -89,16 +122,11 @@ def dialogue_extension_family_count(
         )
     except (TypeError, ValueError):
         segment = 0.0
-    if primary <= 0:
-        primary = 10.0
-    if segment <= 0:
-        segment = whisper_check.VIDEO_EXTENSION_SEGMENT_SECONDS
-    extension_cap = whisper_check.dialogue_single_turn_extension_segment_cap(
+    family_chunk_capacity = dialogue_family_chunk_capacity(
         primary_clip_seconds=primary,
         segment_seconds=segment,
         max_total_seconds=extension_plan.get("single_turn_max_duration_sec"),
     )
-    family_chunk_capacity = max(1, extension_cap + 1)
     return max(1, math.ceil(total_chunk_count / family_chunk_capacity))
 
 
@@ -181,6 +209,7 @@ __all__ = [
     "VideoStitchingContext",
     "build_transcript_dialogue_extension_plan",
     "dialogue_extension_family_count",
+    "dialogue_family_chunk_capacity",
     "extend_clip_from_tail",
     "final_dialogue_extension_clip_path",
     "first_dialogue_extension_plan",

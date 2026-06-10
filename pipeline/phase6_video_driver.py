@@ -152,6 +152,15 @@ def run_phase6_video_generation_pipeline(
         force_regenerate_existing_clips=force_regenerate_existing_clips,
     )
     video_updates: dict[str, str] = dict(worklist_result.video_updates)
+    missing_frame_images = int(worklist_result.missing or 0)
+    if missing_frame_images:
+        # W7: frames whose composed source image is missing are silently
+        # excluded from the worklist; surface them so the phase outcome
+        # reflects the dropped frames instead of completing incomplete.
+        context.log_err(
+            f"{missing_frame_images} frame(s) skipped: composed frame image missing -- "
+            "no video clip will be generated for them this run"
+        )
 
     queue_result = context.run_phase6_refine_generate_queue(
         worklist_result.frame_items,
@@ -215,6 +224,7 @@ def run_phase6_video_generation_pipeline(
         ),
     )
     queue_result.stats.update({f"transition_{key}": value for key, value in transition_stats.items()})
+    queue_result.stats["missing_frame_images"] = missing_frame_images
 
     context.finalize_phase6_video_generation(
         project_dir=base,
