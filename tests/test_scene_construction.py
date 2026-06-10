@@ -29,6 +29,7 @@ from pipeline.graph.scene_construction import (
 )
 from pipeline.graph.schema_support import (
     Floorplan,
+    FloorplanClaimedProp,
     FloorplanObject,
     FloorplanWall,
     FrameSceneIntent,
@@ -123,6 +124,75 @@ def test_cold_place_items_is_deterministic() -> None:
     a = cold_place_items(_skeleton("frame_007"), _teahouse_floorplan(), [], {})
     b = cold_place_items(_skeleton("frame_007"), _teahouse_floorplan(), [], {})
     assert a == b
+
+
+# ── Phase B PR 3: the cold placer cooperates with the stable layer ─────────────
+def _floorplan_claiming_cup() -> Floorplan:
+    """A teahouse whose table CLAIMS prop_cup (so it's pinned by the bridge)."""
+    fp = _teahouse_floorplan()
+    fp.objects[0].claimed_props = [FloorplanClaimedProp(prop_id="prop_cup")]
+    return fp
+
+
+def test_cold_place_items_skips_claimed_prop(monkeypatch) -> None:
+    monkeypatch.delenv("MORPHEUSWIRE_STABLE_LAYER", raising=False)  # default ON
+    intent = cold_place_items(_skeleton("frame_001"), _floorplan_claiming_cup(), [], {})
+    ids = {p["entity_id"] for p in intent["placements"]}
+    assert "prop_cup" not in ids, "a claimed prop is pinned by the bridge, not cold-placed"
+    assert {"cast_nova", "cast_kenji"} <= ids, "non-claimed entities still placed"
+
+
+def test_claimed_prop_does_not_perturb_other_entities(monkeypatch) -> None:
+    monkeypatch.delenv("MORPHEUSWIRE_STABLE_LAYER", raising=False)
+    # Skipping the claimed prop must leave the SAME spread as if it were never a
+    # visible entity — it no longer takes a ring slot that shifts the cast.
+    with_claim = cold_place_items(_skeleton("frame_001"), _floorplan_claiming_cup(), [], {})
+    cast_only = {"id": "frame_001", "cast_visible": [{"id": "cast_nova"}, {"id": "cast_kenji"}]}
+    without_prop = cold_place_items(cast_only, _teahouse_floorplan(), [], {})
+    cast_with = {p["entity_id"]: (p["x"], p["z"]) for p in with_claim["placements"]
+                 if p["entity_id"].startswith("cast_")}
+    cast_without = {p["entity_id"]: (p["x"], p["z"]) for p in without_prop["placements"]
+                    if p["entity_id"].startswith("cast_")}
+    assert cast_with == cast_without
+
+    # Contrast: with the prop UNCLAIMED it occupies a ring slot (n=3 vs 2), shifting a
+    # NON-leading cast (cast_kenji at i=1; cast_nova at i=0 is fixed since its ring
+    # angle 2*pi*0/n == 0) — confirming the skip is what removes the perturbation.
+    with_prop = cold_place_items(_skeleton("frame_001"), _teahouse_floorplan(), [], {})
+    cast_unclaimed = {p["entity_id"]: (p["x"], p["z"]) for p in with_prop["placements"]
+                      if p["entity_id"].startswith("cast_")}
+    assert "prop_cup" in {p["entity_id"] for p in with_prop["placements"]}
+    assert cast_unclaimed != cast_with, "an unclaimed prop perturbs the spread; a claimed one must not"
+
+
+def test_gate_off_keeps_claimed_prop_in_placements(monkeypatch) -> None:
+    # With the stable layer OFF the bridge won't pin the prop, so the cold placer
+    # MUST keep it (else it vanishes from the scene entirely).
+    monkeypatch.setenv("MORPHEUSWIRE_STABLE_LAYER", "0")
+    intent = cold_place_items(_skeleton("frame_001"), _floorplan_claiming_cup(), [], {})
+    ids = {p["entity_id"] for p in intent["placements"]}
+    assert "prop_cup" in ids, "gate off -> legacy: claimed prop still cold-placed"
+
+
+def test_cold_skip_then_bridge_pin_yields_claimed_prop_exactly_once(monkeypatch) -> None:
+    # The PR-3 handshake end-to-end: the cold placer DROPS the claimed prop, and the
+    # directional bridge RE-INTRODUCES it pinned — net exactly one, no loss, no dup.
+    monkeypatch.delenv("MORPHEUSWIRE_STABLE_LAYER", raising=False)
+    fp = _floorplan_claiming_cup()
+    intent = cold_place_items(_skeleton("frame_001"), fp, [], {})
+    assert "prop_cup" not in {p["entity_id"] for p in intent["placements"]}, "cold placer skips it"
+
+    location = SimpleNamespace(location_id="loc_teahouse", floorplan=fp)
+    frame = SimpleNamespace(
+        frame_id="frame_001", location_id="loc_teahouse",
+        scene_intent=FrameSceneIntent(**intent),
+    )
+    _env, entities, _camera = build_engine_inputs(location, frame)
+    cups = [e for e in entities if e["id"] == "prop_cup"]
+    assert len(cups) == 1, "claimed prop pinned exactly once by the bridge"
+    # obj_table (the claiming host) is at floorplan (0,0) -> world (0,0).
+    assert cups[0]["pos"] == {"x": 0.0, "z": 0.0}
+    assert "anchor" not in cups[0]
 
 
 def test_cold_place_items_fail_safe_on_empty() -> None:

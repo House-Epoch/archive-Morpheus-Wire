@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 _CARDINALS = frozenset({"north", "south", "east", "west"})
 
 
-def _stable_layer_enabled() -> bool:
+def stable_layer_enabled() -> bool:
     """Phase B: pin CLAIMED_PROPS to the floorplan stable layer (default ON).
 
     Set ``MORPHEUSWIRE_STABLE_LAYER=0`` to fall back to legacy per-frame prop
@@ -350,7 +350,7 @@ def build_engine_inputs(
     # input. Per-frame placements of a claimed prop are dropped below. Gated by
     # MORPHEUSWIRE_STABLE_LAYER so the legacy per-frame behavior is recoverable.
     claimed: dict[str, dict] = {}
-    if _stable_layer_enabled():
+    if stable_layer_enabled():
         known_bases = _anchor_bases(env)
         for o in (getattr(floorplan, "objects", None) or []):
             # Same conversion as the env structure stamp above — z is FLIPPED at
