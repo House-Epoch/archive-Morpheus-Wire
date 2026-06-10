@@ -31,7 +31,9 @@ from pipeline.runtime.timer import Timer
 from media.paths import frame_image_path
 from pipeline.frame_continuity import (
     FRAME_CONTINUITY_LOOKBACK,
+    apply_frame_continuity_ladder,
     existing_frame_image_reuse_reason as _existing_frame_image_reuse_reason,
+    prior_frame_ladder_references,
 )
 
 
@@ -91,7 +93,7 @@ def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -
 
     context.log(
         "Generating final frames from FramePromptNode packets in strict sequence "
-        "(each frame composed fresh from canonical references; no prior-frame input)..."
+        "(directional camera view first; prior frame appended last as a continuity anchor)..."
     )
     generated, skipped, failed = context.generate_final_frames(dry_run)
     context.log_ok(f"Final frame generation done: {generated} generated, {skipped} skipped, {failed} failed")
@@ -530,11 +532,25 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             generated += 1
             continue
 
-        # NOTE: the prior generated frame is intentionally NOT fed back as a
-        # reference. Each frame (N1F) is composed fresh from the canonical
-        # cast/location/directional references + the frame preset prompt;
-        # continuity is held by the data-level time-of-day / atmosphere
-        # forward-fill (pipeline/graph/runtime_state.py), not a prior-frame image.
+        # Continuity anchor: the immediately prior composed frame (scene-scoped)
+        # is APPENDED as the LAST reference image — the reference pack ships the
+        # directional camera-view guide first and the prior frame last, so the
+        # canonical cast/location/directional refs own identity and positioning
+        # while the prior frame softly anchors background/lighting/time-of-day
+        # (on top of the data-level forward-fill in pipeline/graph/runtime_state.py).
+        prior_frames = prior_frame_ladder_references(
+            graph,
+            frame_id,
+            project_dir=cfg.project_dir,
+            lookback=1,
+            same_scene_only=True,
+        )
+        if prior_frames:
+            prompt_data = apply_frame_continuity_ladder(
+                prompt_data,
+                prior_frames=prior_frames,
+                append=True,
+            )
 
         log(
             f"  [{i}/{total}] {frame_id}: generating final frame "

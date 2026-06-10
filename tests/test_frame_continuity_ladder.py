@@ -96,7 +96,7 @@ def test_apply_frame_continuity_ladder_promotes_previous_frame_to_primary_input(
     assert "f_001" in updated["prompt"]
 
 
-def test_reference_pack_keeps_four_prior_frame_inputs_ahead_of_state_refs(tmp_path: Path) -> None:
+def test_reference_pack_ships_prior_frames_last_behind_state_refs(tmp_path: Path) -> None:
     refs: list[Path] = []
     for idx in range(4, 0, -1):
         rel = Path("frames") / "composed" / f"f_{idx:03d}_gen.png"
@@ -113,16 +113,41 @@ def test_reference_pack_keeps_four_prior_frame_inputs_ahead_of_state_refs(tmp_pa
         reference_images=refs,
     )
 
+    # Prior frames are soft continuity anchors: they ship LAST, after the
+    # canonical state refs, so they never own identity or positioning.
     packed_names = [path.name for path in packed.reference_images]
-    assert packed_names[:4] == [
+    assert packed_names[0] == "cast.jpg"
+    assert packed_names[-4:] == [
         "previous_1.jpg",
         "previous_2.jpg",
         "previous_3.jpg",
         "previous_4.jpg",
     ]
-    assert packed_names[4] == "cast.jpg"
     assert "previous-frame continuity guide (most recent)" in packed.prompt_text
     assert "previous-frame continuity guide (4 back)" in packed.prompt_text
+    assert "do NOT copy" in packed.prompt_text
+
+
+def test_reference_pack_ships_directional_camera_view_first(tmp_path: Path) -> None:
+    prior = tmp_path / "frames" / "composed" / "f_001_gen.png"
+    _write_frame(prior)
+    cast_ref = tmp_path / "cast" / "states" / "cast_nova_state_wet_coat.png"
+    _write_frame(cast_ref)
+    directional = tmp_path / "frames" / "blocking" / "f_002_cam.png"
+    _write_frame(directional)
+
+    packed = build_reference_pack(
+        pack_dir=tmp_path / "pack",
+        prompt_text="Generate one final cinematic frame.",
+        reference_images=[prior, cast_ref, directional],
+    )
+
+    packed_names = [path.name for path in packed.reference_images]
+    assert packed_names[0] == "directional.jpg"
+    assert packed_names[-1] == "previous_1.jpg"
+    assert packed.prompt_text.find("directional blocking guide") < packed.prompt_text.find(
+        "previous-frame continuity guide"
+    )
 
 
 def test_reference_pack_keeps_multiple_cast_state_refs_separate(tmp_path: Path) -> None:
