@@ -99,6 +99,15 @@ POLL_INITIAL_INTERVAL_S = 2
 POLL_MAX_INTERVAL_S = 15
 POLL_BACKOFF_FACTOR = 1.5
 POLL_MAX_ATTEMPTS = 120  # 10 minutes max
+# How many CONSECUTIVE poll-GET failures to tolerate before abandoning the
+# prediction. A single transient 5xx on the status GET used to raise out of
+# the poll loop, and upstream retries then created brand-new predictions
+# while the abandoned one kept running (and billing).
+POLL_TRANSIENT_ERROR_RETRIES = 3
+# Legacy knob: safety-filter failures are deterministic for an unchanged
+# (model, input) pair, so re-POSTing the identical payload is never retried
+# anymore (see _replicate_predict_with_safety_retries). Kept for external
+# references.
 SAFETY_FLAG_RETRY_ATTEMPTS = 3
 
 # Legacy alias kept for any external references
@@ -746,16 +755,60 @@ class BaseHandler(ABC):
             )
             raise
 
+    async def _cancel_prediction(
+        self,
+        prediction_id: str,
+        *,
+        extra_headers: dict[str, str] | None = None,
+        reason: str = "",
+    ) -> None:
+        """Best-effort cancel of an in-flight Replicate prediction.
+
+        Called when a poll loop abandons a prediction (timeout / persistent
+        poll failures). Without the cancel, upstream retries create brand-new
+        predictions while the abandoned one keeps running — and keeps billing
+        (video is billed per second). Cancel failures are swallowed with a
+        log: the cancel is damage control, never a new failure mode.
+        """
+        if not prediction_id:
+            return
+        url = f"{REPLICATE_API_BASE}/predictions/{prediction_id}/cancel"
+        headers = self._replicate_headers(extra_headers)
+        try:
+            resp = await self.client.post(url, headers=headers)
+            resp.raise_for_status()
+            logger.info(
+                "Cancelled abandoned prediction %s (reason=%s)",
+                prediction_id,
+                reason or "unspecified",
+            )
+        except Exception:  # noqa: BLE001 - cancel is strictly best-effort
+            logger.warning(
+                "Failed to cancel abandoned prediction %s (reason=%s)",
+                prediction_id,
+                reason or "unspecified",
+                exc_info=True,
+            )
+
     async def _poll_prediction(
         self,
         prediction_id: str,
         *,
         extra_headers: dict[str, str] | None = None,
     ) -> dict:
-        """Poll a Replicate prediction until it reaches a terminal state."""
+        """Poll a Replicate prediction until it reaches a terminal state.
+
+        Transient poll-GET errors are retried (up to
+        ``POLL_TRANSIENT_ERROR_RETRIES`` consecutive failures) instead of
+        raising on the first one. When the prediction is abandoned — poll
+        timeout or persistent poll failures — a best-effort cancel is issued
+        so retries upstream don't double-bill against a still-running
+        prediction.
+        """
         url = f"{REPLICATE_API_BASE}/predictions/{prediction_id}"
         headers = self._replicate_headers(extra_headers)
         interval = POLL_INITIAL_INTERVAL_S
+        consecutive_failures = 0
         for attempt in range(1, POLL_MAX_ATTEMPTS + 1):
             await asyncio.sleep(interval)
             interval = min(interval * POLL_BACKOFF_FACTOR, POLL_MAX_INTERVAL_S)
@@ -788,6 +841,7 @@ class BaseHandler(ABC):
                         resp.raise_for_status()
                         data = resp.json()
             except Exception as exc:
+                consecutive_failures += 1
                 response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
                 log_exception(
                     logger,
@@ -795,11 +849,26 @@ class BaseHandler(ABC):
                     exc,
                     prediction_id=prediction_id,
                     attempt=attempt,
+                    consecutive_failures=consecutive_failures,
+                    max_consecutive_failures=POLL_TRANSIENT_ERROR_RETRIES,
                     status_code=response.status_code if response is not None else None,
                     response_preview=_tail_text(response.text if response is not None else ""),
                     **_trace_fields(extra_headers),
                 )
+                if consecutive_failures <= POLL_TRANSIENT_ERROR_RETRIES:
+                    # Transient poll error — the prediction is still running
+                    # upstream; keep polling. (The sleep at the top of the
+                    # loop provides the backoff.)
+                    continue
+                # Persistent poll failure: abandon, but cancel the in-flight
+                # prediction first so an upstream retry doesn't double-bill.
+                await self._cancel_prediction(
+                    prediction_id,
+                    extra_headers=extra_headers,
+                    reason="poll_error",
+                )
                 raise
+            consecutive_failures = 0
             log_event(
                 logger,
                 logging.INFO,
@@ -811,6 +880,14 @@ class BaseHandler(ABC):
             )
             if data.get("status") in ("succeeded", "failed", "canceled"):
                 return data
+        # Timed out — cancel the still-running prediction (best-effort) so
+        # the retry path doesn't stack a duplicate billable prediction on
+        # top of this one.
+        await self._cancel_prediction(
+            prediction_id,
+            extra_headers=extra_headers,
+            reason="poll_timeout",
+        )
         return {"status": "timeout", "error": "Polling timed out after 10 minutes"}
 
     async def _resolve_prediction(
@@ -834,55 +911,59 @@ class BaseHandler(ABC):
         adapted_input: dict,
         *,
         extra_headers: dict[str, str] | None = None,
-        max_attempts: int = SAFETY_FLAG_RETRY_ATTEMPTS,
     ) -> dict:
-        """Create and resolve a prediction, retrying safety-flagged payloads."""
-        last_prediction: dict[str, Any] = {}
-        for attempt in range(1, max(1, max_attempts) + 1):
-            prediction = await self._replicate_predict(
-                model,
-                adapted_input,
-                extra_headers=extra_headers,
-            )
-            prediction = await self._resolve_prediction(
-                prediction,
-                extra_headers=extra_headers,
-            )
-            detail: dict[str, Any] | None = None
-            if prediction_has_safety_flag(prediction):
-                detail = safety_flag_error(prediction)
-            elif prediction.get("status") != "succeeded":
-                classified = classify_replicate_error(
-                    str(prediction.get("error") or ""),
-                    str(prediction.get("logs") or ""),
-                )
-                if classified.get("failure_type") == "SAFETY_FILTER":
-                    detail = dict(classified)
-                    detail.setdefault("error", str(prediction.get("error") or "Generated image was safety-filtered"))
-                    detail.setdefault("prediction_id", str(prediction.get("id") or ""))
-                    detail.setdefault("model", str(prediction.get("model") or model))
+        """Create and resolve a prediction, classifying safety-filter failures.
 
-            if detail is None:
-                return prediction
-
-            last_prediction = dict(prediction)
-            last_prediction["status"] = "failed"
-            last_prediction["error"] = detail.get("error") or "Generated image was flagged by the upstream safety filter"
-            last_prediction["error_detail"] = detail
-            log_event(
-                logger,
-                logging.WARNING,
-                "handler_replicate_prediction_safety_retry",
-                model=model,
-                prediction_id=str(prediction.get("id") or ""),
-                attempt=attempt,
-                max_attempts=max_attempts,
-                **_trace_fields(extra_headers),
+        Safety-filter hits are deterministic for an unchanged (model, input)
+        pair — re-POSTing the identical payload just re-bills the same flag
+        (up to 3x billing for a prompt that can never pass). So this makes
+        exactly one attempt per model and returns a failed prediction
+        carrying the SAFETY_FILTER ``error_detail``; the chain in
+        ``_run_model_chain`` still falls through to the next model, which may
+        classify the same input differently.
+        """
+        prediction = await self._replicate_predict(
+            model,
+            adapted_input,
+            extra_headers=extra_headers,
+        )
+        prediction = await self._resolve_prediction(
+            prediction,
+            extra_headers=extra_headers,
+        )
+        detail: dict[str, Any] | None = None
+        if prediction_has_safety_flag(prediction):
+            detail = safety_flag_error(prediction)
+        elif prediction.get("status") != "succeeded":
+            classified = classify_replicate_error(
+                str(prediction.get("error") or ""),
+                str(prediction.get("logs") or ""),
             )
-            if attempt < max_attempts:
-                continue
-            return last_prediction
-        return last_prediction
+            if classified.get("failure_type") == "SAFETY_FILTER":
+                detail = dict(classified)
+                detail.setdefault("error", str(prediction.get("error") or "Generated image was safety-filtered"))
+                detail.setdefault("prediction_id", str(prediction.get("id") or ""))
+                detail.setdefault("model", str(prediction.get("model") or model))
+
+        if detail is None:
+            return prediction
+
+        flagged = dict(prediction)
+        flagged["status"] = "failed"
+        flagged["error"] = detail.get("error") or "Generated image was flagged by the upstream safety filter"
+        flagged["error_detail"] = detail
+        log_event(
+            logger,
+            logging.WARNING,
+            "handler_replicate_prediction_safety_retry",
+            model=model,
+            prediction_id=str(prediction.get("id") or ""),
+            attempt=1,
+            max_attempts=1,
+            retried=False,
+            **_trace_fields(extra_headers),
+        )
+        return flagged
 
     # ── File Utilities ─────────────────────────────────────────
 
@@ -1024,7 +1105,12 @@ class BaseHandler(ABC):
 
         return last_error or {"status": "failed", "error": "Chain exhausted"}, last_model
 
-    # ── 4K Capacity Rescue ─────────────────────────────────────
+    # ── Capacity Rescue ────────────────────────────────────────
+
+    # Next-lower resolution tier per current tier. Tiers without a lower
+    # tier (1K, the current frame default) still get the rescue retry —
+    # just without a downshift.
+    _CAPACITY_RESCUE_DOWNSHIFTS: dict[str, str] = {"4K": "2K", "2K": "1K"}
 
     async def _try_capacity_rescue(
         self,
@@ -1032,19 +1118,27 @@ class BaseHandler(ABC):
         *,
         extra_headers: dict[str, str] | None = None,
         generation_metadata: dict[str, Any] | None = None,
-    ) -> tuple[dict, str] | None:
+    ) -> tuple[dict, str, str] | None:
         """
-        Downshift 4K -> 2K + ``allow_fallback_model`` on nano-banana-pro.
+        Retry on nano-banana-pro with ``allow_fallback_model`` after a
+        transient capacity failure, downshifting one resolution tier when a
+        lower tier exists (4K -> 2K -> 1K).
 
-        Used by the Frame handler when the full chain fails at 4K due to
-        a transient capacity issue. Returns ``(prediction, model)`` on
-        success or ``None`` if rescue also fails.
+        The old guard (``resolution != "4K" -> None``) made this dead code
+        once frames moved to 1K; the rescue now runs at any resolution and
+        only the downshift step is tier-dependent. Returns
+        ``(prediction, model, resolution_used)`` on success or ``None`` if
+        the rescue also fails — ``resolution_used`` lets callers report
+        whether the result was actually downshifted.
         """
-        if pred_input.get("resolution") != "4K":
-            return None
+        requested_resolution = str(pred_input.get("resolution") or "").upper()
+        rescue_resolution = self._CAPACITY_RESCUE_DOWNSHIFTS.get(
+            requested_resolution, requested_resolution
+        )
 
         rescue_input = dict(pred_input)
-        rescue_input["resolution"] = "2K"
+        if rescue_resolution:
+            rescue_input["resolution"] = rescue_resolution
         rescue_input["allow_fallback_model"] = True
         rescue_input.setdefault("safety_filter_level", "block_only_high")
 
@@ -1068,9 +1162,9 @@ class BaseHandler(ABC):
                     billing_input=adapted,
                     generation_metadata=generation_metadata,
                 )
-                return prediction, model
+                return prediction, model, rescue_resolution or requested_resolution
         except Exception:
-            logger.exception("4K capacity rescue also failed for nano-banana-pro")
+            logger.exception("Capacity rescue also failed for nano-banana-pro")
 
         return None
 
