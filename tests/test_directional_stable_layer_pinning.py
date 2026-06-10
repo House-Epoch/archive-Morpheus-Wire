@@ -33,8 +33,11 @@ from pipeline.graph.schema_support import (
     FrameSceneIntent,
 )
 
-_HOST_X, _HOST_Z = 0.0, 0.2          # normalized; in an 8x6 room -> world (0.0, 0.6)
-_MARK_X, _MARK_Z = -0.5, 0.2          # -> world (-2.0, 0.6)
+# Normalized AUTHORED coords (+z = north). The bridge flips z at the authoring ->
+# engine boundary (_to_world_z), so authored z=0.2 in an 8x6 room lands at engine
+# world z = -(0.2 * 3.0) = -0.6.
+_HOST_X, _HOST_Z = 0.0, 0.2          # normalized; in an 8x6 room -> world (0.0, -0.6)
+_MARK_X, _MARK_Z = -0.5, 0.2          # -> world (-2.0, -0.6)
 
 
 def _engine_available() -> bool:
@@ -117,8 +120,8 @@ def test_claimed_prop_pinned_entity_identical_across_shots(monkeypatch):
     first = pins[0]
     for other in pins[1:]:
         assert other == first, "pinned prop entity must be byte-identical across shots"
-    # host coords: normalized (0.0, 0.2) in an 8x6 room -> world (0.0, 0.6)
-    _assert_pos(first["pos"], 0.0, 0.6)
+    # host coords: normalized (0.0, 0.2) in an 8x6 room -> world (0.0, -0.6) (z flipped)
+    _assert_pos(first["pos"], 0.0, -0.6)
     assert "anchor" not in first
 
 
@@ -134,7 +137,7 @@ def test_per_frame_placement_of_claimed_prop_is_dropped(monkeypatch):
     _env, entities, _cam = build_engine_inputs(_location(fp), frame)
     stones = [e for e in entities if e.get("id") == "prop_stones"]
     assert len(stones) == 1, "exactly one prop_stones — the per-frame placement is dropped"
-    _assert_pos(stones[0]["pos"], 0.0, 0.6)  # pinned to host, not the placement coord
+    _assert_pos(stones[0]["pos"], 0.0, -0.6)  # pinned to host, not the placement coord
 
 
 def test_mark_home_emits_anchor_not_pos(monkeypatch):
@@ -152,7 +155,7 @@ def test_literal_home_override_wins(monkeypatch):
     fp = _floorplan(home="west_seat", home_x=0.5, home_z=-0.5)  # literal beats the mark
     _env, entities, _cam = build_engine_inputs(_location(fp), _shots()[0])
     prop = _entity(entities, "prop_stones")
-    _assert_pos(prop["pos"], 2.0, -1.5)  # (0.5*4, -0.5*3)
+    _assert_pos(prop["pos"], 2.0, 1.5)  # (0.5*4, -(-0.5*3)) — z flipped
     assert "anchor" not in prop
 
 
@@ -164,7 +167,7 @@ def test_dangling_home_self_heals_to_host(monkeypatch):
     # A dangling anchor would make the engine silently center the prop at (0,0);
     # instead we fall back to the host object's coords.
     assert "anchor" not in prop, "must not emit a dangling anchor"
-    _assert_pos(prop["pos"], 0.0, 0.6)  # self-healed to host coords
+    _assert_pos(prop["pos"], 0.0, -0.6)  # self-healed to host coords
 
 
 def test_gate_off_restores_legacy_per_frame_placement(monkeypatch):
@@ -179,7 +182,7 @@ def test_gate_off_restores_legacy_per_frame_placement(monkeypatch):
     _env, entities, _cam = build_engine_inputs(_location(fp), frame)
     stones = [e for e in entities if e.get("id") == "prop_stones"]
     assert len(stones) == 1
-    _assert_pos(stones[0]["pos"], 3.6, -2.7)  # legacy: placement coords win (0.9*4, -0.9*3)
+    _assert_pos(stones[0]["pos"], 3.6, 2.7)  # legacy: placement wins (0.9*4, -(-0.9*3))
     # And with no placement at all, nothing is injected (claimed layer ignored).
     bare = _frame(CameraIntent(mode="global", x=0.0, z=-0.9, facing="north"), [])
     _e2, ents2, _c2 = build_engine_inputs(_location(fp), bare)
@@ -190,8 +193,8 @@ def test_gate_off_restores_legacy_per_frame_placement(monkeypatch):
 
 
 @pytest.mark.skipif(not _engine_available(), reason="directional engine (node) unavailable")
-@pytest.mark.parametrize("home,expected", [("", {"x": 0.0, "z": 0.6}),
-                                           ("west_seat", {"x": -2.0, "z": 0.6})])
+@pytest.mark.parametrize("home,expected", [("", {"x": 0.0, "z": -0.6}),
+                                           ("west_seat", {"x": -2.0, "z": -0.6})])
 def test_claimed_prop_solves_to_identical_world_pos_across_shots(home, expected, monkeypatch):
     monkeypatch.delenv("MORPHEUSWIRE_STABLE_LAYER", raising=False)
     from pipeline.directional import DirectionalProvider

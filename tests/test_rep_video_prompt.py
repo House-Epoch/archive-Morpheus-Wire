@@ -134,3 +134,50 @@ def test_materialize_manifest_projects_rep_video_prompt_over_existing_empty_runt
     frame = next(item for item in rematerialized["frames"] if item["frameId"] == "f_002")
     assert frame["repVideoPrompt"].startswith("REP prompt for Nova")
     assert frame["runtimeOnly"] == "preserve-me"
+
+
+def test_video_projection_keeps_sfx_bullets_with_quotes():
+    """O19 regression: `- SFX: metal "clang"` is sound design, not dialogue."""
+    payload = build_video_request_projection({
+        "frame_id": "f_020",
+        "prompt": (
+            "AUDIO:\n"
+            "- SFX: metal \"clang\" as the gate slams\n"
+            "- cast_mei: \"We have to go.\"\n"
+            "- ambient rain on the awning\n\n"
+            "CAMERA:\nHold the alley angle."
+        ),
+        "dialogue_present": True,
+        "dialogue_line": "We have to go.",
+        "duration": 5,
+    })
+
+    assert 'SFX: metal "clang" as the gate slams' in payload["motion_prompt"]
+    assert "ambient rain on the awning" in payload["motion_prompt"]
+    # The true dialogue bullet (speaker-colon-quote) is stripped.
+    assert '"We have to go."' not in payload["motion_prompt"]
+
+
+def test_video_projection_emits_real_scene_id_without_beat_shadowing():
+    payload = build_video_request_projection({
+        "frame_id": "f_021",
+        "beat_id": "beat_07",
+        "scene_id": "scene_03",
+        "prompt": "Hold the frame.",
+        "duration": 4,
+    })
+
+    assert payload["beat_id"] == "beat_07"
+    assert payload["scene_id"] == "scene_03"
+
+
+def test_video_projection_scene_and_beat_fallbacks_for_old_payloads():
+    payload = build_video_request_projection({
+        "frame_id": "f_022",
+        "scene_id": "scene_05",
+        "prompt": "Hold the frame.",
+        "duration": 4,
+    })
+
+    assert payload["beat_id"] == "scene_05"
+    assert payload["scene_id"] == "scene_05"

@@ -116,12 +116,6 @@ from pipeline import phase_reuse as _phase_reuse
 from pipeline.cast_identity_quality import (
     is_aggregate_cast_identifier as _cast_is_aggregate_cast_identifier,
 )
-from pipeline.frame_continuity import (
-    FRAME_CONTINUITY_LOOKBACK,
-    apply_frame_continuity_ladder as _apply_frame_continuity_ladder,
-    existing_frame_image_reuse_reason as _existing_frame_image_reuse_reason,
-    prior_frame_ladder_references as _prior_frame_ladder_references,
-)
 from core.morpheuswire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
@@ -961,7 +955,6 @@ def main() -> None:
     wait_for_server(dry_run)
 
     export_path: str | None = None
-    pipeline_failed = False
 
     # Determine starting/ending phases
     start_phase = 0
@@ -995,7 +988,7 @@ def main() -> None:
             details={"phase_number": n, "phase_name": PHASE_NAMES.get(n, str(n))},
         )
         try:
-            if only_phase is None and n in (1, 3, 4, 5, 6):
+            if only_phase is None and n in (1, 2, 3, 4, 5, 6):
                 reusable, issues = _phase_reuse_status(n, PROJECT_DIR)
                 if reusable:
                     log_ok(f"Skipping phase {n} — existing outputs are intact and reusable")
@@ -1108,7 +1101,6 @@ def main() -> None:
             for phase_num in range(start_phase, end_phase + 1):
                 export_path = _run_phase(phase_num)
     except Exception as exc:
-        pipeline_failed = True
         # Emit a structured pipeline_failed event with the exception class +
         # message so Railway log aggregation can classify failures without
         # parsing free-text stack traces. The traceback still goes to stderr
@@ -1132,10 +1124,11 @@ def main() -> None:
     finally:
         stop_server()
 
+    # Only reachable on success — the failure path emits `pipeline_failed`
+    # above and re-raises, so this event is always INFO.
     emit_event(
         PROJECT_DIR,
         event="pipeline_completed",
-        level="ERROR" if pipeline_failed else "INFO",
         run_id=PIPELINE_RUN_ID,
         phase="pipeline_complete",
         details={"export_path": export_path},

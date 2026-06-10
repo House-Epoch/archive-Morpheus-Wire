@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 
@@ -33,23 +34,37 @@ def _valid_manifest_text() -> str:
             "/:name=Test",
             "/:age=adult",
             "/:gender=person",
+            "/:summary=The test cast member anchors the reuse fixture.",
             "/:description=The test cast member waits in the room.",
             "/:head::eyes=focused eyes ::hair=short hair ::face=neutral face",
             "/:build::stature=average height ::upperbody=average upper body ::lowerbody=steady stance",
             "//:State",
             "/:id=base",
             "/:name=Base",
+            "/:summary=Plain clothes ground the base continuity state.",
             "/:description=Plain clothes.",
+            "/:clothing::top=plain shirt ::bottom=dark pants ::condition=clean",
+            "//:State",
+            "/:id=waiting",
+            "/:name=Waiting",
+            "/:summary=The waiting state carries the room beat.",
+            "/:description=Same plain clothes, seated and waiting.",
             "/:clothing::top=plain shirt ::bottom=dark pants ::condition=clean",
             "",
             "///Locations",
             "/:id=loc_test",
             "/:name=Test Room",
+            "/:summary=The test room contains the reuse fixture beat.",
             "/:description=A simple room used for parser reuse checks.",
             "/:size=small room",
             "/:structures=door, table, chair",
             "/:appearance=clean neutral room",
             "/:views::north_facing=door wall ::south_facing=table wall ::east_facing=window wall ::west_facing=blank wall",
+            "//:Sub_Locations",
+            "/:parent_location_id=loc_test",
+            "/:id=loc_test_corner",
+            "/:name=Test Room Corner",
+            "/:summary=The corner is the concrete waiting stage.",
             "",
             "///Props",
             "/:id=prop_test",
@@ -62,13 +77,13 @@ def _valid_manifest_text() -> str:
             "/:id=beat_001",
             "/:time_of_day=day",
             "/:cast_present::cast_test",
-            "/:primary_location::loc_test",
+            "/:primary_location::loc_test_corner",
             "/:props_present::prop_test",
             "",
             "//:Frames",
             "/:id=frame_001",
             "/:cast_visible::cast_test::center frame::midground::head facing forward::body facing camera::base=waiting with the test prop",
-            "/:location::loc_test",
+            "/:location::loc_test_corner",
             "/:props::prop_test::cast_test::held",
             "/:background_visual_description::room tone::quiet air=The room remains still behind the cast member.",
             "/:sfx_description=soft room tone",
@@ -111,18 +126,60 @@ def _write_resume_project(base: Path, *, downstream_current: bool, include_manif
         os.utime(path, (output_mtime, output_mtime))
 
 
-def test_phase2_reuse_never_skips_mandatory_node_rep_runtime(tmp_path):
+def _write_phase2_node_rep_outputs(base: Path) -> None:
+    creative = base / "creative_output"
+    creative.mkdir(parents=True, exist_ok=True)
+    (creative / "phase2_node_rep_summary.json").write_text(
+        json.dumps({"writer": "phase2_node_rep", "frames": 1}),
+        encoding="utf-8",
+    )
+    (creative / "phase2_node_rep_frame_contracts.json").write_text(
+        json.dumps(
+            {
+                "frame_contracts": [
+                    {
+                        "frame_id": "frame_001",
+                        "action_summary": "Test waits in the room.",
+                        "suggested_duration": 5,
+                        "composition": {},
+                        "directing": {},
+                        "shot_variation": {},
+                        "field_sensitivities": [],
+                        "shot_type_sensitivities": [],
+                        "cast_bundles": [],
+                        "prop_bundles": [],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_phase2_reuse_blocks_when_node_rep_outputs_missing(tmp_path):
+    """A resume must rerun phase 2 when its node-REP artifacts are absent."""
     _write_resume_project(tmp_path, downstream_current=True)
 
     issues = phase_2_reuse_issues(tmp_path)
 
-    assert "creative_output.md is stale relative to scene drafts" not in issues
-    assert issues == ["Phase 2 node-REP is mandatory and runs during the pipeline phase"]
+    assert issues
+    assert any("phase2_node_rep_summary.json missing" in issue for issue in issues)
 
 
-def test_phase2_reuse_defers_manifest_gate_to_phase_runtime(tmp_path):
+def test_phase2_reuse_blocks_when_manifest_missing(tmp_path):
     _write_resume_project(tmp_path, downstream_current=False, include_manifest=False)
+    _write_phase2_node_rep_outputs(tmp_path)
 
     issues = phase_2_reuse_issues(tmp_path)
 
-    assert issues == ["Phase 2 node-REP is mandatory and runs during the pipeline phase"]
+    assert any("manifest.md missing" in issue for issue in issues)
+
+
+def test_phase2_reuse_passes_with_valid_outputs_so_resume_can_skip(tmp_path):
+    """O6 regression: --resume must be able to evaluate (and pass) phase 2."""
+    _write_resume_project(tmp_path, downstream_current=True)
+    _write_phase2_node_rep_outputs(tmp_path)
+
+    issues = phase_2_reuse_issues(tmp_path)
+
+    assert issues == []

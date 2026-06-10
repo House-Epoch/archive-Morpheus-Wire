@@ -54,6 +54,26 @@ EMBED_KINDS = {
     "Principles":    {"under": ("world",),           "kind": "principle"},
 }
 
+# Slot names that legally open a new `::slot=value` sub-field inside a
+# multi-pair field rest (/:head::eyes=... ::hair=...). The tokenizer only
+# splits at these — a prose value that happens to contain " ::word=" must
+# stay one value (audit G13). Grammar source: agent_prompts/manifest_agent_prompt.md.
+KNOWN_SUB_SLOTS = frozenset({
+    # /:head
+    "eyes", "hair", "face", "skin",
+    # /:build
+    "stature", "upperbody", "lowerbody",
+    # /:clothing
+    "top", "bottom", "headwear", "footwear", "accessory", "condition",
+    # /:views
+    "north_facing", "south_facing", "east_facing", "west_facing",
+})
+_SUB_SLOT_ALT = "|".join(sorted(KNOWN_SUB_SLOTS))
+# Split point: whitespace followed by ::<known_slot>=
+_SUB_SPLIT_RE = re.compile(rf"\s+(?=::(?:{_SUB_SLOT_ALT})=)")
+# Detection: a genuine second sub-field after the first `=`
+_SUB_BOUNDARY_RE = re.compile(rf"\s+::(?:{_SUB_SLOT_ALT})=")
+
 
 @dataclass
 class FieldV3:
@@ -127,10 +147,11 @@ def _split_pairs(rest: str) -> list[FieldV3]:
     if "=" not in rest:
         slots = [tok for tok in rest.split("::") if tok]
         return [FieldV3(name="<ref_chain>", slots=slots, value="", has_value=False)]
-    # Count `::slot=value` patterns at the top level
-    # A sub-field starts with `::name=` (where name is lower_snake) AFTER a space following the previous value
-    # Simpler heuristic: if rest matches multiple `:: ?\w+= ?` patterns separated by whitespace, split.
-    pieces = re.split(r"\s+(?=::[a-z][a-z0-9_]*=)", rest)
+    # Count `::slot=value` patterns at the top level.
+    # A sub-field starts with `::name=` AFTER a space following the previous
+    # value — but only for KNOWN slot names (audit G13): prose values may
+    # legitimately contain " ::word=" and must not be fragmented.
+    pieces = _SUB_SPLIT_RE.split(rest)
     sub: list[FieldV3] = []
     for piece in pieces:
         piece = piece.strip()
@@ -172,9 +193,11 @@ def _parse_field_rest(rest: str) -> tuple[list[str], str, bool, list[FieldV3]]:
             # Pure ref-chain
             slots = [s for s in rest.split("::") if s]
             return slots, "", False, []
-        # Look for ` ::word=` after first `=` (this signals second sub-field)
+        # Look for ` ::<known_slot>=` after first `=` (this signals a second
+        # genuine sub-field; arbitrary ` ::word=` inside a prose value does
+        # not — audit G13).
         tail = rest[first_eq:]
-        if re.search(r"\s+::[a-z][a-z0-9_]*=", tail):
+        if _SUB_BOUNDARY_RE.search(tail):
             return [], "", False, _split_pairs(rest)
         # Single slot chain ending in =value
         body = rest[2:]   # strip leading ::
@@ -260,13 +283,18 @@ def parse_manifest_v3(text: str) -> DocumentV3:
     def active() -> EntityV3 | None:
         return cur_embed if cur_embed is not None else cur_top
 
-    def index_entity(e: EntityV3):
-        doc.by_kind.setdefault(e.kind, []).append(e)
-        if e.id:
-            if e.id in doc.by_id:
-                doc.warnings.append(f"line {e.line}: duplicate id {e.id!r} (already at line {doc.by_id[e.id].line})")
-            else:
-                doc.by_id[e.id] = e
+    def register_id(entity: EntityV3, value: str, lineno: int) -> None:
+        """Index an entity by id with a duplicate diagnostic (audit G12).
+
+        First occurrence wins; later duplicates are kept as entities (their
+        fields still parse) but do not shadow the earlier id in `by_id`.
+        """
+        if value in doc.by_id:
+            doc.warnings.append(
+                f"line {lineno}: duplicate id {value!r} (already at line {doc.by_id[value].line})"
+            )
+        else:
+            doc.by_id[value] = entity
 
     for lineno, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
@@ -333,17 +361,12 @@ def parse_manifest_v3(text: str) -> DocumentV3:
                 continue
             f = FieldV3(name=fname, slots=slots, value=value, has_value=has_value, sub=sub, line=lineno)
             target.fields.append(f)
-            # Hoist /:id and /:name onto the entity
+            # Hoist /:id and /:name onto the entity. Top-level and embed ids
+            # both go through register_id so duplicate `/:id`s always produce
+            # a diagnostic instead of silently shadowing (audit G12).
             if fname == "id" and has_value and not target.id:
                 target.id = value
-                if target.parent is None:  # top-level — index by id
-                    doc.by_id[value] = target
-                else:                       # embed (state, sub_location, frame, principle) — also indexable
-                    if value in doc.by_id:
-                        doc.warnings.append(
-                            f"line {lineno}: duplicate id {value!r} (already at line {doc.by_id[value].line})")
-                    else:
-                        doc.by_id[value] = target
+                register_id(target, value, lineno)
             if fname == "name" and has_value and not target.name:
                 target.name = value
             # Edges from ref-bearing fields

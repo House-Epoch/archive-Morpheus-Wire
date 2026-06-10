@@ -137,4 +137,54 @@ def test_refine_generate_queue_logs_refine_worker_exception(tmp_path: Path) -> N
 
     assert result.stats["refined"] == 0
     assert result.stats["generated"] == 0
-    assert errors and errors[0].startswith("  Refine worker error:")
+    # W3/O1(a): the dropped frame is counted, not silently lost.
+    assert result.stats["refine_failed"] == 1
+    assert result.stats["gen_failed"] == 1
+    assert errors[0] == "  f_bad: refine raised unexpectedly -- frame dropped from clip generation"
+    assert any(message.startswith("  Refine worker error:") for message in errors)
+
+
+def test_gen_worker_survives_item_exception_and_keeps_processing(tmp_path: Path) -> None:
+    """W3/O1(b): a per-item exception must not kill the daemon worker thread.
+
+    With concurrency=1, an exception on the first item would previously kill
+    the only worker and gen_queue.join() would deadlock forever. The worker
+    must log, count the failure, and continue with the next item.
+    """
+    errors: list[str] = []
+    generated: list[str] = []
+
+    def generate_video_clip(fid, _image_path, _prompt, _dur, out_path, *_args, **_kwargs):
+        if fid == "f_001":
+            raise RuntimeError("disk full while writing step audit")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(b"video")
+        generated.append(fid)
+        return subprocess.CompletedProcess([], 0)
+
+    def _item_for(idx: int, fid: str):
+        image_path = tmp_path / "frames" / f"{fid}.png"
+        image_path.parent.mkdir(parents=True, exist_ok=True)
+        image_path.write_bytes(b"image")
+        prompt_file = tmp_path / "video" / "prompts" / f"{fid}_video.json"
+        prompt_file.parent.mkdir(parents=True, exist_ok=True)
+        out_path = tmp_path / "video" / "clips" / f"{fid}.mp4"
+        return (idx, fid, image_path, {"prompt": "motion", "duration": 5}, prompt_file, out_path, [fid])
+
+    result = run_phase6_refine_generate_queue(
+        [_item_for(1, "f_001"), _item_for(2, "f_002")],
+        existing_clip_skips=0,
+        context=_context(
+            tmp_path,
+            frame_ids=["f_001", "f_002"],
+            video_gen_concurrency=1,
+            generate_video_clip=generate_video_clip,
+            log_err=errors.append,
+        ),
+    )
+
+    assert generated == ["f_002"]
+    assert result.stats["gen_failed"] == 1
+    assert result.stats["generated"] == 1
+    assert result.video_updates == {"f_002": "video/clips/f_002.mp4"}
+    assert any("video generation worker error" in message and "f_001" in message for message in errors)

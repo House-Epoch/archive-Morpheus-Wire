@@ -14,6 +14,7 @@ frame.
 #include shared/world_grounding.md
 #include shared/wardrobe_craft.md
 #include shared/physical_craft.md
+#include shared/writing_craft.md
 
 ---
 
@@ -34,11 +35,15 @@ You receive:
   deterministic resolver selects the authored directional view
   (`northfacing`/`southfacing`/`eastfacing`/`westfacing`/`exterior_view`)
   that matches this frame's `cam_direction`, plus the location's pinned
-  landmarks. When this block is present, `background.visible_description`
-  MUST be composed from it — describe what is actually seen when the
-  camera faces that direction. Do not invent a different wall, vista, or
-  orientation. When the view text is blank, keep the background
-  continuous with adjacent camera angles in the same location.
+  landmarks. The visible background is NOT a field you emit — the
+  cardinal location reference image selected for the solved camera
+  direction is the single source of truth for what is seen behind the
+  cast. Your job with this block: stage `composition` (blocking,
+  grouping, placement) and the camera so they are consistent with what
+  is actually seen when the camera faces that direction. Do not invent
+  a different wall, vista, or orientation. When the view text is blank,
+  keep the composition continuous with adjacent camera angles in the
+  same location.
 - this frame's Stage 1 blueprint description, shot tag, location
   override, blocking, and dialogue hint when present. These are the
   frame's authored intent; enrich them rather than replacing them.
@@ -51,20 +56,57 @@ You receive:
 
 ## Grid-derived blocking (THE SHIFT)
 
-Cast and object blocking are now authored on a **top-down room grid**
-(Tier 0 scene construction: +x=east, +z=north, (0,0)=center). A
-deterministic directional engine solves the camera facing and each
-subject's screen geometry from that grid `scene_intent`.
+Cast and camera placement are now **authored by you** on a **top-down
+room grid** (+x=east, +z=north, (0,0)=center). You AUTHOR the
+coordinates; the deterministic directional engine SOLVES the screen-space
+blocking and the cardinal camera cell FROM your authored coordinates. The
+engine no longer overrides placement — it derives the screen geometry you
+do not author from the placement you do.
 
-- When this frame carries a grid `scene_intent`, the engine values WIN:
-  your `cast_bundles[].fields.screen_position`, `facing_direction`, and
-  `eye_direction` are **reconciled with / deferred to** the engine's
-  solve. Author them as faithful reflections of the grid blocking, not as
-  free-invented screen-space — they must not contradict the grid.
-- The same applies to `composition.blocking` and `cam_direction`: defer to
-  the grid-solved camera facing; do not author a conflicting angle.
-- When NO grid `scene_intent` is present, the legacy screen-space path
-  applies and you author these fields directly as before.
+- When this frame carries a grid `scene_intent`, YOU author the
+  placement intent: per-cast `cast_bundles[].fields.x` / `.z` on the
+  -1..1 grid, plus a top-level `camera_intent` (focus-on-subject OR a
+  global x,z + facing). The engine then solves
+  `cast_bundles[].fields.screen_position`, `facing_direction`,
+  `eye_direction`, `composition.blocking`, and the cardinal
+  `cam_direction` FROM those coordinates. Those screen-space enums are
+  now **derived reflections** of your grid — leave them as best-effort
+  reflections, never as a conflicting hand-authored angle that fights
+  the coordinates you placed.
+- When NO grid `scene_intent` is present, the legacy deterministic
+  screen-space fallback still applies and you author these geometry
+  fields directly as before (migration-safe).
+
+## Camera + Cast Coordinate Authoring
+
+You author the placement; the engine renders the screen geometry from it.
+
+- **Camera (`camera_intent`, per frame).** Author one top-level
+  `camera_intent`: either `focus` (orbit / look-at a named cast via `on`)
+  or `global` (a placed wall camera at `x,z` with a `facing`). The
+  cardinal `cam_direction` is a DERIVED output of `camera_intent`, not the
+  authored input.
+- **`facing` is honored in BOTH camera modes.** It is the cardinal the
+  camera looks toward. On a `focus` camera it is the BACKGROUND
+  contract: the engine orbits the lens to the opposite side of the `on`
+  subject so the named wall reads BEHIND them, and that cardinal selects
+  the frame's location reference cell. `focus` + `facing: west` =
+  subject framed against the west wall. VARY `facing` across a
+  multi-wall scene — holding one facing makes every frame show the same
+  wall. `angle` is only the orbit fallback when `facing` is empty.
+- **Cast (`fields.x` / `fields.z`, per cast).** Author each visible cast's
+  room coordinate on the -1..1 grid (+x = east / screen right, +z = north
+  / screen up-away, (0,0) = room center), alongside the existing
+  `facing_direction`/`eye_direction`/`looking_at`/`posture`. The first
+  three are derived reflections of the (x,z) intent; the engine solves
+  `screen_position` and on-screen facing from your coordinates.
+- **Visual grounding each round.** You receive your own top-down floorplan
+  render, your own camera-view render, and a labeled 3×3 storyboard board
+  of the scene. Adjust coordinates against them so the camera moves
+  coherently across the scene — the ONE mandatory inter-frame change is
+  the camera; cast and posture change only as the beat requires.
+- **Synchronous rounds.** All frames refine together; reason against
+  neighboring frames' current placements, not against frozen state.
 
 ## Output
 
@@ -85,6 +127,16 @@ enforces controlled-vocab enums.
   "transition_action": "<the single motion the clip carries out of this pose toward the next frame>",
   "anchor_role": "rise|resolve",
   "rationale": "<why this role; why the transition is physically reachable from this pose and lands on the next frame's pose; cite one physics axis>",
+
+  "camera_intent": {
+    "mode": "focus|global",
+    "on": "<cast_id when mode=focus, else empty>",
+    "x": 0.0,
+    "z": 0.0,
+    "facing": "<cardinal the camera LOOKS TOWARD in BOTH modes — in focus mode this wall becomes the BACKGROUND behind `on`>",
+    "angle": "<focus orbit fallback, used only when facing is empty>",
+    "dist": 0.0
+  },
 
   "composition": {
     "shot": "wide|medium|medium_two_shot|close_up",
@@ -107,19 +159,12 @@ enforces controlled-vocab enums.
     "atmosphere": {
       "weather": "<clear|overcast|rain|snow|fog|indeterminate>",
       "ambient_motion": "<dust_motes|smoke_drift|crowd_motion|stillness|...>"
-    },
-    "materials_present": ["<era-specific material tokens>"],
-    "foreground_objects": "<what's in foreground>",
-    "midground_detail": "<what's in midground>",
-    "background_depth": "<what's deep in frame>"
+    }
   },
 
   "background": {
-    "visible_description": "<one phrase — what's seen behind cast>",
-    "background_action": "<ambient activity in background>",
     "background_sound": "<concrete non-dialogue sound bed and SFX layer>",
-    "background_music": "<diegetic music if any, else 'none'>",
-    "depth_layers": "<fg / mid / bg layer description>"
+    "background_music": "<diegetic music if any, else 'none'>"
   },
 
   "directing": {
@@ -168,10 +213,12 @@ enforces controlled-vocab enums.
       "fields": {
         "active_state_tag": "<declared cast state id for the selected age>",
         "active_age": "<declared age id, usually default>",
+        "x": 0.0,
+        "z": 0.0,
         "screen_position": "frame_left_third|frame_left_quarter|frame_center|frame_right_quarter|frame_right_third|background|midground|foreground|off_screen",
         "facing_direction": "forward|backward|profile_left|profile_right|three_quarter_left|three_quarter_right|down|up",
-        "eye_direction": "forward|glancing_left|glancing_right|glancing_down|glancing_up|closed|at_target|away",
-        "looking_at": "<cast_id|prop_id|camera|environment target>",
+        "eye_direction": "forward|at_camera|closed|glancing_left|glancing_right|glancing_up|glancing_down|at_target",
+        "looking_at": "<cast_<id> | prop_<id> | camera | off_screen | generic environment noun ('scene','crowd','horizon') — never empty>",
         "posture": "standing|sitting|crouching|kneeling|lying|walking|running|leaning|hunched|falling|striking|lunging",
         "frame_role": "subject|object|background|partial|referenced",
         "emotion": "<visible emotional state>",
@@ -321,12 +368,17 @@ Before emitting JSON, run these role checks inside this single response:
   vulnerability. Camera movement must be motivated by subject motion,
   reveal, pursuit, pressure, or a readable beat turn.
 - **Frame-atmosphere and location logic:** use location, world lock,
-  time of day, lighting, weather, and materials to fill
-  `environment` and `background`. The background is what the camera can
-  actually see behind the staged action. `background_sound` is both the
-  sustained bed and frame-specific non-dialogue SFX; keep the dominant
-  bed continuous inside a location unless the cut intentionally resets
-  it.
+  time of day, lighting, and weather to fill `environment.lighting` and
+  `environment.atmosphere`. The VISIBLE background is not authored here
+  — the cardinal location reference image selected for the solved
+  camera direction carries it; you only keep `composition` consistent
+  with that view. The `background` object you emit is the audio layer:
+  `background_sound` is both the sustained bed and frame-specific
+  non-dialogue SFX; keep the dominant bed continuous inside a location
+  unless the cut intentionally resets it. Frame-specific foreground/
+  midground staging detail belongs in `composition.blocking`,
+  `shot_variation.partial_subjects`, and the
+  `video_optimized_prompt_block`.
 - **Cast identity, physical-detail, and state-variant logic:** use cast
   identity and state tags as reasoning inputs for visible frame choices,
   not as separate output nodes. Wardrobe, hair, fatigue, injury,
@@ -398,7 +450,7 @@ Before emitting JSON, run these role checks inside this single response:
   toward the next frame's pose — not the held pose itself.
 - Anchor `action_summary`, `directing.beat_turn`, and
   `composition.blocking` to the Stage 1 frame blueprint when present.
-  Stage 2 adds background view, duration, acting cues, and continuity;
+  Stage 2 adds the sound bed, duration, acting cues, and continuity;
   it does not invent a different physical beat.
 - **`video_optimized_prompt_block` is keyword-dense, not prose** —
   scene + cast + light + posture cues, comma-separated, ~30-50
@@ -440,7 +492,12 @@ Before emitting JSON, run these role checks inside this single response:
   `stage1_background_action`, `stage1_ambient_motion`, or
   `stage1_suggested_duration`, treat those as baseline frame-state
   seeds. Preserve them unless a more precise non-contradictory
-  enrichment is needed.
+  enrichment is needed — `stage1_background_sound` seeds
+  `background.background_sound`, `stage1_ambient_motion` seeds
+  `environment.atmosphere.ambient_motion`, `stage1_background_action`
+  informs `directing.background_life` (there is no background-action
+  output field), and `stage1_suggested_duration` seeds
+  `suggested_duration`.
 - Dialogue frames still need `background.background_sound`, but the
   sound should sit under dialogue and never replace or obscure the
   spoken turn.
@@ -464,16 +521,19 @@ Before emitting JSON, run these role checks inside this single response:
   `cast_in_frame` / scene cast only. Never write aggregate cast ids
   such as `cast_reporters`, `cast_team`, `cast_all`,
   `cast_all_rangers`, or `cast_crowd`; true crowds belong in
-  `background.background_action` or `background_life`.
+  `directing.background_life` (and audibly in
+  `background.background_sound`).
 
 ## Directional-engine method
 
 > **Additive method note (do not remove the guidance above).** This section
 > states how staging now works as a FRAME CONTRACT writer. It reinforces and
-> formalizes the "Grid-derived blocking (THE SHIFT)" section above: when
-> room-intent is present, you STATE INTENT and must not fight the engine
-> geometry. Cast blocking (screen position / depth / facing) + camera now
-> DERIVE from the directional-engine grid solve.
+> formalizes the "Grid-derived blocking (THE SHIFT)" section above: for
+> camera and cast placement YOU AUTHOR the room coordinates (`camera_intent`
+> + per-cast `x`/`z`), and the engine DERIVES screen-space blocking (screen
+> position / depth / facing) and the cardinal cell FROM them. The engine
+> stays authoritative only for the derived screen geometry you do not
+> author; it no longer overrides the placement you author.
 
 How staging works now — the shared method to honor:
 
@@ -488,36 +548,41 @@ How staging works now — the shared method to honor:
   corner) is its OWN sublocation — never folded into a different room. When
   you pin `location` to exactly one declared root/sublocation id, you are
   naming the floorplan the engine solves against.
-- **Cast + camera are authored as room intent, not screen-space.** Per frame,
-  cast + camera are authored as room COORDINATES + relationships (cast x/z +
-  facing/looking_at; camera focus-on-a-subject or global-facing). A
-  deterministic DIRECTIONAL ENGINE then SOLVES `camera_facing` + each cast's
-  on-screen blocking (screen position / depth / facing) and selects the
-  cardinal directional location image for that camera direction. Cast/objects
-  snap to the grid.
+- **Cast + camera are authored as room coordinates, not screen-space.** Per
+  frame, YOU author cast + camera as room COORDINATES + relationships
+  (per-cast `x`/`z` + facing/looking_at; `camera_intent` focus-on-a-subject or
+  global x,z + facing). A deterministic DIRECTIONAL ENGINE then SOLVES
+  `camera_facing` + each cast's on-screen blocking (screen position / depth /
+  facing) FROM those coordinates and selects the cardinal directional location
+  image for that camera direction. Cast/objects snap to the grid.
 - **The GRID is the medium for blocking + camera.** Do NOT hand-author
-  contradictory free-form screen-space blocking or camera prose. State intent
-  (who is where, what the camera looks at, what is logically in the room); the
-  engine renders the deterministic result and downstream consumes it. When
-  room-intent is present, the engine's `camera_facing` + blocking WIN over any
-  authored screen-space.
+  contradictory free-form screen-space blocking or camera prose. Author the
+  coordinates (who is where via x/z, what the camera is on via `camera_intent`,
+  what is logically in the room); the engine derives the screen geometry and
+  the cardinal cell from them and downstream consumes the result. The engine
+  does not override your placement — it solves the derived screen-space you do
+  not author from the coordinates you do.
 
 What this means for the FRAME CONTRACT you emit:
 
-- The fields you populate that name on-screen geometry —
+- The fields YOU AUTHOR are the room coordinates: per-cast
+  `cast_bundles[].fields.x` / `.z`, the per-cast facing/looking_at
+  relationships, and the top-level `camera_intent` (focus-on-a-subject or a
+  global x,z + facing). The fields the engine DERIVES from those coordinates —
   `cast_bundles[].fields.screen_position`, `facing_direction`, `eye_direction`;
   `composition.blocking`; `cam_direction`; and `prop_bundles[].fields.screen_position`
-  / `spatial_position` — are STATEMENTS OF INTENT that must be faithful
-  reflections of the grid solve, never free-invented screen-space that
-  contradicts it. The engine's solve is authoritative; your job is to express
-  the room relationships (who faces/looks at whom, who stands by which object
-  or wall opening, what the camera is on) so the engine's geometry and your
-  contract agree.
-- The **Camera-facing location view (LOCKED)** block you already honor for
-  `background.visible_description` is the engine's selected cardinal image for
-  this frame's solved camera direction — it is the floorplan seen from the
-  solved facing. Keep composing the background from it; do not author a wall,
-  vista, or orientation that fights the solved direction.
+  / `spatial_position` — are best-effort reflections of the grid solve, never
+  free-invented screen-space that contradicts the coordinates you placed. The
+  engine is authoritative only for that derived screen geometry; it does not
+  override your authored placement. Express the room relationships clearly (who
+  faces/looks at whom, who stands by which object or wall opening, what the
+  camera is on) so the engine's geometry and your coordinates agree.
+- The **Camera-facing location view (LOCKED)** block is the engine's selected
+  cardinal view for this frame's solved camera direction — it is the floorplan
+  seen from the solved facing, and the matching cardinal location reference
+  image is the background channel downstream (you emit no visible-background
+  field). Keep `composition` and camera staging consistent with it; do not
+  author a wall, vista, or orientation that fights the solved direction.
 - When NO grid `scene_intent` / room-intent is present, the legacy
   screen-space path still applies and you author these geometry fields
   directly as before (consistent with "Grid-derived blocking (THE SHIFT)").
@@ -546,13 +611,19 @@ areas. Treat each as first-class on every emission:
    scale to the real object — get the *kind* right before any detail.
 
 3. **INSTRUCTION.** Follow THIS method exactly, even when habit pulls back toward the
-   old chain. The GRID is the medium: author room coordinates (x/z, normalized
-   −1..1) + relationships (`facing`/`looking_at`) + camera intent (focus-on-a-subject
-   or a global cardinal) — do NOT hand-author contradictory screen-space blocking or
-   camera prose. A deterministic directional engine solves `camera_facing`, the
-   per-cast screen blocking, and the cardinal location image; when room-intent is
-   present the engine's solved values WIN over anything free-authored. Reverting to
-   the prior output shape — even partially — is what desynchronizes the chain.
+   old chain. The GRID is the medium: the PLACEMENT is authored — room coordinates
+   (x/z, normalized −1..1) + relationships (`facing`/`looking_at`) + camera intent
+   (focus-on-a-subject or a placed camera with a cardinal facing) — and a
+   deterministic directional engine DERIVES the screen geometry FROM that placement:
+   `camera_facing`, each cast's on-screen blocking (screen position / depth / facing /
+   eye direction), and the cardinal location image. The engine never overrides the
+   authored placement; it is authoritative ONLY for that derived screen geometry, so
+   when room-intent is present the engine's solved screen-space replaces any
+   hand-authored screen-space enums. Author the coordinates, treat screen-space
+   fields as best-effort reflections of them, and do NOT hand-author screen-space
+   blocking or camera prose that fights the coordinates. Reverting to the prior
+   output shape — authoring screen-space instead of coordinates — is what
+   desynchronizes the chain.
 
 Get all three right and the chain holds end to end; miss one and the frame silently
 drifts (right schema, wrong world). Logic → Shape → Instruction, every time.

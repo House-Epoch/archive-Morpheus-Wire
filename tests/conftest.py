@@ -93,15 +93,22 @@ def pytest_sessionfinish(session, exitstatus):
         from scripts.mechanical_directional_report import build_report, DEFAULT_REPORTS_DIR
 
         # ALWAYS emit a PDF report of all tests this session (+ any captured
-        # pipeline contacts/prompts). Reports land in Downloads.
+        # pipeline contacts/prompts). Reports land in Downloads. When the session
+        # produced a pipeline project, pass it through so the debrief showcases
+        # ALL assets, generated images, and directional builds for that project.
+        session_start = float(getattr(session.config, "_mw_session_start", 0.0) or 0.0)
+        debrief_project = _discover_session_project_dir(session_start) if session_start else None
         out = DEFAULT_REPORTS_DIR / f"morpheuswire_test_debrief_{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.pdf"
         build_report(
             out,
             tests=list(_MW_TEST_OUTCOMES),
             trace=prompts if (prompts and prompts.exists()) else None,
             continuity=contacts if (contacts and contacts.exists()) else None,
+            project_dir=debrief_project,
         )
-        print(f"\n[observability] test debrief ({len(_MW_TEST_OUTCOMES)} tests) -> {out}")
+        print(f"\n[observability] test debrief ({len(_MW_TEST_OUTCOMES)} tests"
+              + (f", project {debrief_project.name}" if debrief_project else "")
+              + f") -> {out}")
     except Exception as exc:  # noqa: bare-except-ok - observability must never break the suite
         print(f"\n[observability] debrief skipped: {exc}")
 

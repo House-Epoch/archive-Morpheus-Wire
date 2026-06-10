@@ -78,6 +78,9 @@ class SupabaseClient:
         self.settings = settings
         self._http_client = http_client
         self._owns_client = http_client is None
+        # The event loop the OWNED client was created on (None until first use).
+        # httpx pools connections on that loop; see the `client` property.
+        self._client_loop: asyncio.AbstractEventLoop | None = None
 
     @property
     def enabled(self) -> bool:
@@ -94,15 +97,40 @@ class SupabaseClient:
 
     @property
     def client(self) -> httpx.AsyncClient:
-        if self._http_client is None:
+        # Injected clients are caller-managed: never swap them out.
+        if not self._owns_client and self._http_client is not None:
+            return self._http_client
+        # OWNED clients are bound to the event loop that first used them —
+        # httpx pools connections on that loop. CLI pipeline phases each run in
+        # their own asyncio.run() loop, so a client reused across phases later
+        # touches connections bound to a CLOSED loop and every sync dies with
+        # "RuntimeError: Event loop is closed" (graph_snapshot_sync_failed /
+        # manifest_sync_failed spam). Keep one owned client PER LIVE LOOP:
+        # when the running loop differs from (or outlives) the client's loop,
+        # drop the stale client and start fresh — its dead-loop connections
+        # cannot be closed cleanly anyway and are reclaimed by GC.
+        try:
+            loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        stale = (
+            self._http_client is not None
+            and self._client_loop is not None
+            and (self._client_loop.is_closed() or (loop is not None and loop is not self._client_loop))
+        )
+        if self._http_client is None or stale:
             self._http_client = httpx.AsyncClient(timeout=120.0)
             self._owns_client = True
+            self._client_loop = loop
+        elif self._client_loop is None and loop is not None:
+            self._client_loop = loop
         return self._http_client
 
     async def aclose(self) -> None:
         if self._owns_client and self._http_client is not None:
             await self._http_client.aclose()
             self._http_client = None
+            self._client_loop = None
 
     # Retry config for transient Supabase failures. PostgREST and Storage can
     # surface brief edge/pooler failures as 502/503/504 or wrapped 400/429
@@ -280,12 +308,53 @@ class SupabaseClient:
         payload: dict[str, Any] | list[dict[str, Any]],
         *,
         on_conflict: str,
+        return_representation: bool = True,
     ) -> list[dict[str, Any]]:
-        headers = self._headers({"Prefer": "resolution=merge-duplicates,return=representation"})
+        # `return=representation` makes PostgREST SELECT the upserted row(s)
+        # back and serialize them into the same response. For small rows
+        # that's free; for the graph-snapshot row (a multi-MB `graph` JSONB)
+        # it doubles the work and holds the row lock for the extra
+        # serialization, which is what tips the write past Postgres'
+        # `statement_timeout` (error 57014). Callers that don't consume the
+        # returned row pass `return_representation=False` to skip the
+        # read-back and return an empty list.
+        prefer = "resolution=merge-duplicates," + (
+            "return=representation" if return_representation else "return=minimal"
+        )
+        headers = self._headers({"Prefer": prefer})
         response = await self._request(
             "POST",
             f"/rest/v1/{table}",
             params={"on_conflict": on_conflict},
+            headers=headers,
+            json=payload,
+        )
+        if not return_representation:
+            # `return=minimal` responds with an empty body (HTTP 201/204);
+            # the row(s) were still upserted, there's just nothing to parse.
+            return []
+        data = response.json()
+        return data if isinstance(data, list) else [data]
+
+    async def update_rows(
+        self,
+        table: str,
+        payload: dict[str, Any],
+        *,
+        filters: dict[str, str],
+    ) -> list[dict[str, Any]]:
+        """Filtered PATCH. Returns the updated rows (empty when no row matched).
+
+        Unlike ``upsert_rows`` this never inserts: the PostgREST filters act as
+        an optimistic-concurrency condition, so callers can detect "0 rows
+        matched" (e.g. a job row no longer owned by this worker) from the
+        empty representation.
+        """
+        headers = self._headers({"Prefer": "return=representation"})
+        response = await self._request(
+            "PATCH",
+            f"/rest/v1/{table}",
+            params=filters,
             headers=headers,
             json=payload,
         )

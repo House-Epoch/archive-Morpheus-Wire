@@ -141,7 +141,8 @@ class CapturingMediaToolClient:
         self.output_path = output_path
         self.posts: list[tuple[str, dict[str, Any]]] = []
 
-    async def post(self, url: str, json: dict[str, Any]) -> CapturingMediaToolResponse:
+    async def post(self, url: str, json: dict[str, Any],
+                   headers: dict[str, Any] | None = None) -> CapturingMediaToolResponse:
         self.posts.append((url, json))
         return CapturingMediaToolResponse(self.output_path)
 

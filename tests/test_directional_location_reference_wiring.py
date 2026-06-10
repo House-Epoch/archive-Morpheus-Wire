@@ -284,6 +284,52 @@ def test_reference_pack_buckets_directional_with_preamble(tmp_path: Path) -> Non
     assert "directional blocking guide" in packed.prompt_text.lower()
 
 
+def test_reference_pack_provenance_manifest(tmp_path: Path) -> None:
+    """API-boundary interceptor ground truth: the pack returns a provenance
+    manifest in send order with packed sha256 + the exact source path, so a
+    harness can assert the attached location image IS the solved cardinal cell."""
+    import hashlib
+
+    from pipeline.handlers.reference_pack import build_reference_pack
+
+    project_dir = tmp_path / "proj"
+    (project_dir / "locations" / "variants").mkdir(parents=True, exist_ok=True)
+    (project_dir / "frames" / "blocking").mkdir(parents=True, exist_ok=True)
+    loc = project_dir / location_variant_path(_LOC, "east")
+    Image.new("RGB", (64, 64), _VARIANT_COLOR["east"]).save(loc)
+    pov = project_dir / frame_blocking_path("f_001", "cam")
+    Image.new("RGB", (48, 27), (90, 90, 90)).save(pov)
+    # A SECOND location ref — single-slot bucket must record it as dropped.
+    loc2 = project_dir / location_variant_path(_LOC, "west")
+    Image.new("RGB", (64, 64), (1, 2, 3)).save(loc2)
+
+    packed = build_reference_pack(
+        pack_dir=project_dir / "pack",
+        prompt_text="a shot",
+        reference_images=[loc, loc2, pov],
+    )
+
+    shipped = [e for e in packed.provenance if e.get("packed")]
+    # One manifest entry per shipped reference, aligned with reference_images.
+    assert [e["packed"] for e in shipped] == [p.name for p in packed.reference_images]
+
+    by_bucket = {e["bucket"]: e for e in shipped}
+    loc_entry = by_bucket["location"]
+    # The exact source file is named and its sha matches the bytes on disk.
+    assert loc_entry["sources"] == [str(loc)]
+    assert loc_entry["source_sha256"] == [hashlib.sha256(loc.read_bytes()).hexdigest()]
+    # The packed (resized) jpg also carries its own sha + size.
+    packed_loc = project_dir / "pack" / "location.jpg"
+    assert loc_entry["packed_sha256"] == hashlib.sha256(packed_loc.read_bytes()).hexdigest()
+    assert loc_entry["packed_bytes"] == packed_loc.stat().st_size
+
+    assert by_bucket["directional"]["sources"] == [str(pov)]
+
+    # The silently-dropped second location ref is RECORDED, not invisible.
+    dropped = [e for e in packed.provenance if e.get("dropped")]
+    assert any(e["bucket"] == "location" and e["sources"] == [str(loc2)] for e in dropped)
+
+
 # ── (5) canonical media-path helpers + category ─────────────────────────────────
 
 

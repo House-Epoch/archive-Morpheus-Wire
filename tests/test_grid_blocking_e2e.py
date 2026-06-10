@@ -126,7 +126,9 @@ def _skeleton_frame() -> dict:
         "cast_visible": [{"id": "cast_mei"}, {"id": "cast_lin"}],
         "props": [{"id": "prop_go_board"}],
         # Global camera near the south edge looking north -> a master two-shot.
-        "camera_intent": {"mode": "global", "x": 0.0, "z": 4.0, "facing": "north"},
+        # AUTHORED (agent) convention: +z = north, so the south edge is negative
+        # z (the bridge flips authored z into engine space where north = -z).
+        "camera_intent": {"mode": "global", "x": 0.0, "z": -4.0, "facing": "north"},
     }
 
 
