@@ -230,8 +230,29 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
     // SIGNATURE mesh sitting ON the wall plane at its offset (-1..1 along the
     // wall span): doors stand on the floor (a doorway cut-look), windows are a
     // smaller square LIFTED to mid-wall height. Additive + fail-safe.
+    // Per-cardinal wall hue: the four walls must be DISTINGUISHABLE in the
+    // capture, or the image model cannot bind "which wall is behind/beside"
+    // — the world-rotates-around-static-cast artifact. Muted, distinct tints.
+    var WALL_TINT={north:0x2c4a72, south:0x6a3a30, east:0x2c6048, west:0x60542c};
+    // A canvas-textured plane ON the wall's inner face naming the wall + its
+    // authored description, so the cardinal identity is readable in-frame.
+    function makeWallText(side, desc){
+      var c=document.createElement('canvas'); c.width=1024; c.height=192;
+      var ctx=c.getContext('2d');
+      ctx.fillStyle='rgba(10,14,20,0.35)'; ctx.fillRect(0,0,1024,192);
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.font='bold 84px sans-serif';
+      ctx.fillStyle='#e8eefc'; ctx.fillText(side.toUpperCase()+' WALL', 512, 64);
+      var d=String(desc||'').slice(0,52);
+      if(d){ ctx.font='42px sans-serif'; ctx.fillStyle='#aebcd8'; ctx.fillText(d, 512, 144); }
+      var tex=new THREE.CanvasTexture(c);
+      return new THREE.Mesh(
+        new THREE.PlaneGeometry(5.4, 1.0),
+        new THREE.MeshBasicMaterial({map:tex, transparent:true}));
+    }
     function wall(side, desc, openings){
-      var t=0.15, hgt=2.4, m=new THREE.MeshStandardMaterial({color:0x2c3a52});
+      var t=0.15, hgt=2.4;
+      var m=new THREE.MeshStandardMaterial({color:(WALL_TINT[side]||0x2c3a52)});
       var mesh;
       if(side==='north'||side==='south'){
         mesh=new THREE.Mesh(new THREE.BoxGeometry(grid.width||10, hgt, t), m);
@@ -241,6 +262,14 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
         mesh.position.set(side==='east'?halfW:-halfW, hgt/2, 0);
       }
       scene.add(mesh);
+      // Inner-face identity text: flush to the wall, facing the room center.
+      var label=makeWallText(side, desc);
+      var inset=t/2+0.02;
+      if(side==='north'){ label.position.set(0, hgt*0.72, -halfD+inset); }
+      else if(side==='south'){ label.position.set(0, hgt*0.72, halfD-inset); label.rotation.y=Math.PI; }
+      else if(side==='east'){ label.position.set(halfW-inset, hgt*0.72, 0); label.rotation.y=-Math.PI/2; }
+      else { label.position.set(-halfW+inset, hgt*0.72, 0); label.rotation.y=Math.PI/2; }
+      scene.add(label);
       // Opening shape signatures on this wall plane.
       (openings||[]).forEach(function(op){
         if(!op) return;
@@ -277,6 +306,25 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
     (env.walls||[]).forEach(function(wl){
       wall(String(wl.side||'').toLowerCase(), wl.desc, wl.openings||[]);
     });
+
+    // Floor compass: big flat cardinal letters near each wall edge so any
+    // camera angle reads its orientation off the ground plane.
+    function floorLetter(ch, x, z){
+      var c=document.createElement('canvas'); c.width=128; c.height=128;
+      var ctx=c.getContext('2d');
+      ctx.font='bold 96px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.lineWidth=8; ctx.strokeStyle='#0e1116'; ctx.strokeText(ch,64,64);
+      ctx.fillStyle='#8fa8d0'; ctx.fillText(ch,64,64);
+      var mesh=new THREE.Mesh(
+        new THREE.PlaneGeometry(1.1, 1.1),
+        new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c), transparent:true}));
+      mesh.rotation.x=-Math.PI/2; mesh.position.set(x, 0.01, z);
+      return mesh;
+    }
+    scene.add(floorLetter('N', 0, -halfD+0.9));
+    scene.add(floorLetter('S', 0, halfD-0.9));
+    scene.add(floorLetter('E', halfW-0.9, 0));
+    scene.add(floorLetter('W', -halfW+0.9, 0));
 
     // Structures — each rendered as its logical shape (box/low_box/cylinder/
     // pillar/sphere/cone), colored from the identity registry when stamped.
@@ -323,15 +371,17 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
       return h/2;
     }
     // Billboard name label: a canvas-textured sprite that always faces camera.
+    // depthTest ON + compact scale: the previous depthTest:false giants drew
+    // OVER the geometry — close-camera captures became unreadable label walls.
     function makeLabelSprite(text){
       var c=document.createElement('canvas'); c.width=256; c.height=64;
       var ctx=c.getContext('2d');
-      ctx.font='bold 36px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
-      ctx.lineWidth=6; ctx.strokeStyle='#0e1116'; ctx.strokeText(String(text),128,32);
+      ctx.font='bold 30px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.lineWidth=5; ctx.strokeStyle='#0e1116'; ctx.strokeText(String(text),128,32);
       ctx.fillStyle='#ffffff'; ctx.fillText(String(text),128,32);
       var tex=new THREE.CanvasTexture(c);
-      var mat=new THREE.SpriteMaterial({map:tex, transparent:true, depthTest:false});
-      var spr=new THREE.Sprite(mat); spr.scale.set(1.6,0.4,1); return spr;
+      var mat=new THREE.SpriteMaterial({map:tex, transparent:true, depthTest:true});
+      var spr=new THREE.Sprite(mat); spr.scale.set(1.0,0.25,1); return spr;
     }
     // Entities as capsule-ish markers (cylinder + facing cone). Honor the
     // registry color (e.color hex) when stamped, else the kind default, and add
@@ -407,6 +457,41 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
           labelY=baseY+2.35;
         }
         if(labelText){ var spr=makeLabelSprite(labelText); spr.position.set(p.x, labelY, p.z); scene.add(spr); }
+        // FACING GEOMETRY — the whole point of the directional render. A bare
+        // cylinder+sphere is rotationally symmetric: the image model cannot
+        // tell front from back, so cast default to camera-facing poses and the
+        // room appears to rotate around statically-posed figures. Three cues,
+        // all driven by the engine-solved world_facing vector:
+        //   (1) NOSE CONE on the head pointing where the figure faces;
+        //   (2) white FACE PLATE on the head's front hemisphere;
+        //   (3) flat FLOOR ARROW under the figure along the facing line.
+        var wf=e.world_facing;
+        if(wf && (Math.abs(wf.x)>1e-6 || Math.abs(wf.z)>1e-6) && !HORIZ[posture]){
+          var yaw=Math.atan2(wf.x, wf.z);
+          var headY=(isWall? baseY+0.95 : HALF[posture]? baseY+0.95 : baseY+1.75);
+          var fgroup=new THREE.Group();
+          fgroup.position.set(p.x, 0, p.z); fgroup.rotation.y=yaw;
+          // (1) nose cone: protrudes from the head along local +Z (= facing).
+          var nose=new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.3, 12),
+            new THREE.MeshStandardMaterial({color:0xffffff}));
+          nose.rotation.x=Math.PI/2; nose.position.set(0, headY, 0.36);
+          fgroup.add(nose);
+          // (2) face plate: bright disc on the front of the head sphere.
+          var face=new THREE.Mesh(new THREE.CircleGeometry(0.16, 16),
+            new THREE.MeshBasicMaterial({color:0xf2f5fa, side:THREE.DoubleSide}));
+          face.position.set(0, headY, 0.26);
+          fgroup.add(face);
+          // (3) floor arrow: shaft + head lying flat, pointing along facing.
+          var shaft=new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, 0.55),
+            new THREE.MeshBasicMaterial({color:0xffffff}));
+          shaft.position.set(0, 0.02, 0.45);
+          fgroup.add(shaft);
+          var ahead=new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.28, 4),
+            new THREE.MeshBasicMaterial({color:0xffffff}));
+          ahead.rotation.x=Math.PI/2; ahead.position.set(0, 0.02, 0.85);
+          fgroup.add(ahead);
+          scene.add(fgroup);
+        }
       }
     });
 
@@ -414,10 +499,31 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
     var cam = solve.camera || {pos:{x:0,z:6}, forward:{x:0,z:-1}};
     var eyeY = solve.camera_facing==='above'?6.5 : solve.camera_facing==='low'?0.5 : 1.55;
     var camera = new THREE.PerspectiveCamera(60, ${w}/${h}, 0.1, 100);
-    camera.position.set(cam.pos.x, eyeY, cam.pos.z);
     var f = cam.forward||{x:0,z:-1};
+    // READABILITY CLAMP: when the solved camera sits closer than ~1.6 units to
+    // the nearest on-screen figure, the capsule fills the whole frame and the
+    // room (the spatial context this render exists to convey) vanishes. Pull
+    // the RENDER camera straight back along -forward to a minimum subject
+    // distance — facing and composition are preserved, the room stays visible.
+    var camX=cam.pos.x, camZ=cam.pos.z, MIN_SUBJ=3.0;
+    var nearest=Infinity, nearestBehind=Infinity;
+    (solve.entities||[]).forEach(function(e){
+      if(!e.world_pos) return;
+      var d=Number(e.forward_distance);
+      if(!isFinite(d)) return;
+      if(d>0 && !e.off_screen && d<nearest) nearest=d;
+      // Entities BEHIND the lens bound how far we may pull back — crossing
+      // one parks the render camera inside a capsule (a full-frame blob).
+      if(d<0 && (-d)<nearestBehind) nearestBehind=(-d);
+    });
+    if(isFinite(nearest) && nearest<MIN_SUBJ){
+      var back=MIN_SUBJ-nearest;
+      if(isFinite(nearestBehind)) back=Math.min(back, Math.max(0, nearestBehind-0.6));
+      camX-=f.x*back; camZ-=f.z*back;
+    }
+    camera.position.set(camX, eyeY, camZ);
     var lookY = solve.camera_facing==='above'?0 : solve.camera_facing==='low'?1.6 : 1.4;
-    camera.lookAt(cam.pos.x + f.x*4, lookY, cam.pos.z + f.z*4);
+    camera.lookAt(camX + f.x*4, lookY, camZ + f.z*4);
 
     renderer.render(scene, camera);
     // Double render-tick to be safe, then flag ready.

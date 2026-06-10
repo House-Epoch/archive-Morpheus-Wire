@@ -12,6 +12,7 @@ own those.
 
 #include shared/cinematic_grammar.md
 #include shared/controlled_vocabularies.md
+#include shared/writing_craft.md
 
 ---
 
@@ -48,6 +49,13 @@ Structured JSON. Exactly N marker objects.
       "cast_in_frame": ["cast_<id>", ...],
       "prop_in_frame": ["prop_<id>", ...],
       "cam_direction": "north" | "south" | "east" | "west" | "above" | "low",
+      "camera_intent": {
+        "mode": "focus" | "global",
+        "on": "<cast_<id> when mode=focus, else empty>",
+        "x": 0.0,
+        "z": 0.0,
+        "facing": "north" | "south" | "east" | "west" | "above" | "low"
+      },
       "looking_at_map":  { "cast_<id>": "<target>", ... },
       "facing_towards_map": { "cast_<id>": "<facing token>", ... },
       "eye_direction_map": { "cast_<id>": "<eye token>", ... },
@@ -108,6 +116,22 @@ Manifest-agent ledger rules apply here:
   `cam_direction`, `screen_position`, `facing_towards_map`, and
   `eye_direction_map` internally consistent so the same geography holds
   as the camera changes angle within a scene.
+- You may ALSO express an optional `camera_intent` per frame:
+  `focus` on a `cast_<id>` (via `on`) the lens centers on, or `global`
+  with an approximate wall-camera `x,z` + `facing`. When present, the
+  per-frame cardinal `cam_direction` is DERIVED from these
+  `camera_intent` coordinates downstream rather than being the sole
+  camera authority. Keep emitting `cam_direction` for back-compat and
+  keep it consistent with any `camera_intent` you author.
+- `camera_intent.facing` is the cardinal the camera LOOKS TOWARD in
+  BOTH modes. For `global` it is the wall camera's facing. For `focus`
+  it is the BACKGROUND contract: the engine orbits the camera to the
+  opposite side of the `on` subject so the named wall reads BEHIND
+  them — and that cardinal selects the frame's location reference
+  image. A focus frame with `facing: west` shows the subject against
+  the west wall. VARY `facing` across the scene exactly as you vary
+  `cam_direction`; repeating one facing makes every frame show the
+  same wall.
 - `looking_at_map` keys must be ⊆ `cast_in_frame`; values can be
   another `cast_<id>` (must also be in frame OR off-screen),
   a `prop_<id>` in frame, `camera`, `off_screen`, or a generic
@@ -170,7 +194,10 @@ not a vague offset inside the parent room.
   relationships (`facing` / `looking_at` — who/what they orient toward);
 - the CAMERA as intent — `focus-on-a-subject` (a `cast_<id>`/`prop_<id>`
   the lens centers on) or a `global-facing` cardinal — plus what is
-  logically present in the room.
+  logically present in the room. In BOTH camera modes the cardinal
+  `facing` you author is the wall the camera looks toward: on a focus
+  camera the engine places the lens on the far side of the subject so
+  that wall is the BACKGROUND behind them.
 
 The directional engine then SOLVES `camera_facing` and each cast's on-screen
 blocking (`screen_position` / depth / facing) deterministically, and SELECTS

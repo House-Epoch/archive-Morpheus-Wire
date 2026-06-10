@@ -116,12 +116,6 @@ from pipeline import phase_reuse as _phase_reuse
 from pipeline.cast_identity_quality import (
     is_aggregate_cast_identifier as _cast_is_aggregate_cast_identifier,
 )
-from pipeline.frame_continuity import (
-    FRAME_CONTINUITY_LOOKBACK,
-    apply_frame_continuity_ladder as _apply_frame_continuity_ladder,
-    existing_frame_image_reuse_reason as _existing_frame_image_reuse_reason,
-    prior_frame_ladder_references as _prior_frame_ladder_references,
-)
 from core.morpheuswire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
@@ -1174,6 +1168,20 @@ def dispatch_phase(
     return phase_fn(dry_run, phase_timers)
 
 
+def _drain_persistence_on_exit() -> None:
+    """Drain the persistence background loop so in-flight graph/manifest snapshot
+    syncs finish before the interpreter tears the loop down. Without this, a
+    direct orchestrator run (which, unlike the worker, never called
+    shutdown_persistence) closed the bg loop mid-await, raising
+    'RuntimeError: Event loop is closed' once per pending sync. Fail-safe."""
+    try:
+        from persistence.runtime import shutdown_persistence
+
+        shutdown_persistence()
+    except Exception as _exc:  # noqa: bare-except-ok - teardown must never raise
+        _PIPELINE_LOGGER.debug("persistence drain on exit failed: %s", _exc, exc_info=True)
+
+
 if __name__ == "__main__":
     try:
         main()
@@ -1214,3 +1222,7 @@ if __name__ == "__main__":
         except Exception as _exc:
             _PIPELINE_LOGGER.debug("Emit pipeline_crashed event failed: %s", _exc, exc_info=True)
         raise
+    finally:
+        # Always drain the persistence background loop so in-flight cloud snapshot
+        # syncs complete before exit (prevents "Event loop is closed" spam).
+        _drain_persistence_on_exit()

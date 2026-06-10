@@ -205,3 +205,58 @@ def test_non_frame_checkpoint_does_not_request_immediate_sync() -> None:
     )
 
     assert state.sync_requested is False
+
+
+def test_apply_frame_continuity_ladder_append_places_prior_frame_last() -> None:
+    # append=True keeps the canonical refs authoritative (first) and adds the
+    # prior generated frame as the LAST reference (the recommended placement).
+    prompt_data = {
+        "prompt": "Generate one final cinematic frame.",
+        "reference_images": [
+            "cast/composites/cast_nova_ref.png",
+            "locations/variants/loc_main_hall_north.png",
+        ],
+    }
+    updated = apply_frame_continuity_ladder(
+        prompt_data,
+        prior_frames=[("f_005", "frames/composed/f_005_gen.png")],
+        append=True,
+    )
+    assert updated["reference_images"] == [
+        "cast/composites/cast_nova_ref.png",
+        "locations/variants/loc_main_hall_north.png",
+        "frames/composed/f_005_gen.png",
+    ]
+    assert "last image input" in updated["prompt"]
+
+
+def test_prior_frame_ladder_same_scene_only_stops_at_scene_boundary(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    # Build f_001..f_004 across TWO scenes: scene_a (f_001,f_002), scene_b (f_003,f_004).
+    base = graph.frames["f_001"]
+    for idx, scene in ((1, "scene_a"), (2, "scene_a"), (3, "scene_b"), (4, "scene_b")):
+        fid = f"f_{idx:03d}"
+        graph.frames[fid] = base.model_copy(
+            update={
+                "frame_id": fid,
+                "scene_id": scene,
+                "beat_id": scene,
+                "sequence_index": idx,
+                "composed_image_path": f"frames/composed/{fid}_gen.png",
+                "status": "image_composed",
+            }
+        )
+    graph.frame_order = ["f_001", "f_002", "f_003", "f_004"]
+    for idx in range(1, 5):
+        _write_frame(tmp_path / f"frames/composed/f_{idx:03d}_gen.png")
+
+    # f_004 is the 2nd shot of scene_b: its only same-scene prior is f_003.
+    selected = prior_frame_ladder_references(
+        graph, "f_004", project_dir=tmp_path, lookback=4, same_scene_only=True
+    )
+    assert selected == [("f_003", "frames/composed/f_003_gen.png")]
+
+    # f_003 opens scene_b: no same-scene prior -> anchors to nothing (no cross-scene leak).
+    assert prior_frame_ladder_references(
+        graph, "f_003", project_dir=tmp_path, lookback=4, same_scene_only=True
+    ) == []

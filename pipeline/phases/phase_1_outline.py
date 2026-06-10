@@ -599,6 +599,28 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         for issue in issues:
             log_warn(issue)
 
+    # Surgical self-heal + severity split before the hard gate. The cleanup wave
+    # above repairs syntax; here we (1) heal mechanically-repairable gaps (inject
+    # a minimal ///Props section for a props-light story) and (2) demote
+    # completeness/specificity issues (e.g. a frame on a root location that has
+    # sublocations — still valid, keeps landmark collection) to non-blocking
+    # advisories. Only genuine structural issues hard-fail, mirroring the Phase-3
+    # structural-vs-declaration split. The run continues instead of stopping for
+    # gaps a human would just warn-and-continue on.
+    if issues:
+        _healed_text, _heal_actions = _manifest_language._manifest_heal_document(base)
+        if _heal_actions:
+            manifest_text = _healed_text
+            for action in _heal_actions:
+                log_ok(f"Manifest self-heal: {action}")
+            issues = _manifest_language._manifest_document_issues(base)
+
+    if issues:
+        advisory_issues = [i for i in issues if _manifest_language._manifest_issue_is_advisory(i)]
+        issues = [i for i in issues if not _manifest_language._manifest_issue_is_advisory(i)]
+        for adv in advisory_issues:
+            log_warn(f"Manifest advisory (non-blocking, continuing): {adv}")
+
     if issues or build_failures:
         for issue in issues + build_failures:
             log_warn(issue)

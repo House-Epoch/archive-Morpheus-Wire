@@ -155,9 +155,11 @@ def _build_graph() -> NarrativeGraph:
         },
         frames={
             # Master: global camera near the south edge looking north.
+            # AUTHORED (agent) convention: +z = north, so the south edge is
+            # NEGATIVE z — the bridge flips authored z into engine space.
             "f_001": _frame(
                 "f_001", 0,
-                CameraIntent(mode="global", x=0.0, z=0.9, facing="north"),
+                CameraIntent(mode="global", x=0.0, z=-0.9, facing="north"),
             ),
             # OTS onto Nova (over Kenji's shoulder) -> engine reverses to west.
             "f_002": _frame(

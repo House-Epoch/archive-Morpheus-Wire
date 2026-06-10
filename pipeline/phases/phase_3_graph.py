@@ -237,7 +237,7 @@ def _phase_3a_build_or_resume_graph(
 
         return dirty_pipeline_phases(project_dir)
 
-    return _phase3_graph_builder.phase_3a_build_or_resume_graph(
+    graph, store, origin = _phase3_graph_builder.phase_3a_build_or_resume_graph(
         project_dir,
         rebuild_forced=rebuild_forced,
         run_id=run_id,
@@ -261,6 +261,26 @@ def _phase_3a_build_or_resume_graph(
             log_warn=log_warn,
         ),
     )
+
+    # Surgical self-heal at the graph-build boundary: repair declaration gaps
+    # that have a deterministic fix (e.g. a cast with only a base state) BEFORE
+    # any contract check sees them, so a healable gap never produces a noisy
+    # warning, a rebuild, or a hard stop. Both Phase-3 contract flows build
+    # through here, so the heal is applied universally and idempotently.
+    try:
+        from pipeline.node_declaration_checks import heal_graph_node_declarations
+
+        healed = heal_graph_node_declarations(graph)
+        if healed:
+            store.save(graph)
+            log_ok(
+                f"Phase 3 self-healed {len(healed)} declaration gap(s) surgically (origin={origin}): "
+                + " | ".join(healed[:8])
+            )
+    except Exception as exc:  # noqa: BLE001 - heal is best-effort; never break the build
+        log_warn(f"Phase 3 declaration self-heal skipped: {type(exc).__name__}: {exc}")
+
+    return graph, store, origin
 
 
 def _reconcile_scene_cast_presence(project_dir: Path) -> None:
@@ -429,15 +449,19 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict[str, Any]) -> Non
                 clear_pipeline_invalidations(cfg.project_dir, 3)
             except Exception as exc:
                 log_warn(f"Could not clear Phase 3 invalidation after parser rebuild: {exc}")
-        simplified_gaps = _phase3_simplified_contract.phase_3_simplified_contract_gaps(
+        # Only STRUCTURAL gaps (graph cannot produce frames) trigger a rebuild
+        # and can hard-fail. Declaration-completeness gaps are self-healed at the
+        # build boundary above (cast-only-base etc.); any that remain are advisory
+        # and must NOT crash the run or surface a progress-bar failure.
+        structural_gaps = _phase3_simplified_contract.phase_3_structural_contract_gaps(
             cfg.project_dir,
             graph,
         )
-        if simplified_gaps:
+        if structural_gaps:
             log_warn(
-                "Phase 3 cached/resumed graph fails simplified beat/frame contract; "
+                "Phase 3 cached/resumed graph fails structural beat/frame contract; "
                 "rebuilding from manifest before writer contracts. "
-                + " | ".join(simplified_gaps[:8])
+                + " | ".join(structural_gaps[:8])
             )
             graph, store, origin = _phase_3a_build_or_resume_graph(
                 cfg.project_dir,
@@ -445,19 +469,32 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict[str, Any]) -> Non
                 run_id=cfg.pipeline_run_id,
             )
             store.save(graph)
-            simplified_gaps = _phase3_simplified_contract.phase_3_simplified_contract_gaps(
+            structural_gaps = _phase3_simplified_contract.phase_3_structural_contract_gaps(
                 cfg.project_dir,
                 graph,
             )
-            if simplified_gaps:
+            if structural_gaps:
                 raise RuntimeError(
                     "Phase 3 simplified graph contract failed before writer contracts: "
-                    + " | ".join(simplified_gaps[:12])
+                    + " | ".join(structural_gaps[:12])
                 )
             log_ok(
                 "Phase 3 rebuilt cached graph from manifest for simplified contract "
                 f"(origin={origin}, {len(graph.beats)} beat(s), {len(graph.frames)} frame(s))"
             )
+        try:
+            from pipeline.node_declaration_checks import graph_node_declaration_gaps
+
+            declaration_advisories = (
+                graph_node_declaration_gaps(graph) if (getattr(graph, "frames", {}) or {}) else []
+            )
+            if declaration_advisories:
+                log_warn(
+                    "Phase 3 declaration advisories (non-blocking, run continues): "
+                    + " | ".join(declaration_advisories[:8])
+                )
+        except Exception as exc:  # noqa: BLE001 - advisory surfacing never breaks the run
+            log_warn(f"Phase 3 declaration advisory surfacing skipped: {type(exc).__name__}: {exc}")
         _phase2_watchdog = store.start_auto_flush_watchdog(graph, interval_seconds=10.0)
     else:
         log("[DRY-RUN] Would run cc_parser.parse_cc_output() → NarrativeGraph", YELLOW)

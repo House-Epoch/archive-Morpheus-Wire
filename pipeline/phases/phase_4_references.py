@@ -92,11 +92,13 @@ def _build_directional_location_variants(project_dir: Path) -> dict[str, list[st
     if not primary_dir.is_dir():
         return produced
 
-    # Prefer the graph's known location ids (the skill generates a grid per ROOT
-    # location); fall back to whatever grid primaries are on disk when the graph
-    # cannot be loaded. Sub-locations share their parent root's directional grid,
-    # so they are resolved through ``grid_pointer`` at frame time, not cut here.
+    # Prefer the graph's known location ids — the skill now generates a grid per
+    # ROOT location AND per SUB-location (sub-locations are first-class: each owns
+    # its own 2x2 directional grid + 4 cardinal cells). Fall back to whatever grid
+    # primaries are on disk when the graph cannot be loaded.
     location_ids: list[str] = []
+    graph = None
+    store = None
     try:
         from pipeline.graph.store import GraphStore
 
@@ -104,10 +106,23 @@ def _build_directional_location_variants(project_dir: Path) -> dict[str, list[st
         if store.exists():
             graph = store.load()
             location_ids = sorted((getattr(graph, "locations", {}) or {}).keys())
+            location_ids += sorted((getattr(graph, "sublocations", {}) or {}).keys())
     except Exception:  # noqa: BLE001 - no graph -> fall back to disk
+        graph = None
+        store = None
         location_ids = []
     if not location_ids:
         location_ids = sorted(p.stem for p in primary_dir.glob("*.png"))
+
+    # PERSIST the cut cells onto each (sub)location node as first-class
+    # direction_variants (canonical, durable across unlink-after-sync) so that
+    # _resolve_location and the Locations tab PREFER them over the ephemeral
+    # on-disk crops. Additive + fail-safe; a missing graph simply skips this.
+    try:
+        from pipeline.graph.runtime_state import mark_location_direction_variant_asset
+    except Exception:  # noqa: BLE001
+        mark_location_direction_variant_asset = None
+    stamped = False
 
     for loc_id in location_ids:
         grid_primary = primary_dir / f"{loc_id}.png"
@@ -124,6 +139,19 @@ def _build_directional_location_variants(project_dir: Path) -> dict[str, list[st
         ]
         if names:
             produced[str(loc_id)] = names
+        if graph is not None and mark_location_direction_variant_asset is not None:
+            for direction in variants.keys():
+                try:
+                    if mark_location_direction_variant_asset(graph, str(loc_id), str(direction)):
+                        stamped = True
+                except Exception:  # noqa: BLE001 - one bad variant must not break the rest
+                    continue
+
+    if stamped and graph is not None and store is not None:
+        try:
+            store.save(graph)
+        except Exception:  # noqa: BLE001 - persistence is additive; never break Phase 4
+            pass
     return produced
 
 

@@ -64,6 +64,14 @@ docs/Architecture/*
 !docs/Architecture/README.md
 !docs/Architecture/run_architecture_reports.sh
 !docs/Architecture/run_architecture_reports.bat
+# Test observability reports: ONLY the generated Test_report PDF artifacts are
+# ignored. Everything else under docs/tests/ stays TRACKED. The recorder CODE
+# lives outside docs/ (observability/pipeline_intake.py,
+# scripts/generate_test_report.py, tests/conftest.py, and the worker + probe
+# wiring) and is fully tracked — the recording BEHAVIOR is persistent and
+# version-controlled; only the per-run PDF output is the disposable artifact.
+!docs/tests/
+docs/tests/*.pdf
 
 # IDE
 .idea/

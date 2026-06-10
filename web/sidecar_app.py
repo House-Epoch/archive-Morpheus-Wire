@@ -281,6 +281,25 @@ XAI_API_KEY = os.getenv("XAI_API_KEY", "")
 ENABLE_MANIFEST_QUEUE = os.getenv("MORPHEUSWIRE_ENABLE_MANIFEST_QUEUE", "").strip().lower() in {"1", "true", "yes", "on"}
 QUEUE_EXECUTION_MODE_LABEL = "queue"
 
+# Two-tier safety hold for prelaunch jobs (frame_generation / video_generation).
+# These jobs run a background prelaunch coroutine (applying review edits, rebuilding
+# prompts) BEFORE a worker may claim them. The claim RPC gates only on
+# ``next_eligible_at``, so that timestamp is the sole guard against a worker
+# claiming the row mid-prelaunch.
+#
+# The hold is set in two tiers so a lost prelaunch task (e.g. sidecar restart
+# between enqueue and the prelaunch's clearing write) recovers quickly instead of
+# stranding the job for the full hold:
+#   * _PRELAUNCH_LOST_TASK_FALLBACK_SECONDS — short initial hold stamped at enqueue.
+#     If the prelaunch task never runs, the job becomes claimable after this.
+#   * _PRELAUNCH_HOLD_SECONDS — full protection the prelaunch task re-stamps as its
+#     first action, so a genuinely-running prelaunch is never claimed mid-flight.
+# On success the prelaunch clears next_eligible_at to NULL (immediately claimable).
+_PRELAUNCH_HOLD_SECONDS = max(30, int(os.getenv("MORPHEUSWIRE_PRELAUNCH_HOLD_SECONDS") or "600"))
+_PRELAUNCH_LOST_TASK_FALLBACK_SECONDS = max(
+    15, int(os.getenv("MORPHEUSWIRE_PRELAUNCH_LOST_TASK_FALLBACK_SECONDS") or "90")
+)
+
 
 def _parse_allowed_origins() -> list[str]:
     raw = str(os.getenv("MORPHEUSWIRE_ALLOWED_ORIGINS") or "").strip()
@@ -673,6 +692,10 @@ ui_route_audit_middleware = create_ui_route_audit_middleware(
     _sidecar_audit_middleware_dependencies()
 )
 app.middleware("http")(ui_route_audit_middleware)
+# Pipeline-run cost rollup: bind the forwarded usage_job id (planted by the
+# worker, forwarded by orchestrator internal-API clients) so media cost rows
+# written during /internal/* generations carry usage_job_id.
+app.middleware("http")(_sidecar_internal_generation.usage_job_binding_middleware)
 
 
 # ---------------------------------------------------------------------------
@@ -2195,7 +2218,14 @@ async def _spawn_pipeline_phase_job(
             job["progress"] = max(int(job.get("progress") or 0), 10)
             job["message"] = prelaunch_message or f"Preparing {job['name'].lower()}..."
             queue_message = str(job["message"])
-            hold_until = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+            # Short initial hold: if the background prelaunch task below never runs
+            # (e.g. sidecar restart), the job self-recovers after this window
+            # instead of stranding for the full _PRELAUNCH_HOLD_SECONDS. The task
+            # extends this to the full hold as its first action (see below).
+            hold_until = (
+                datetime.now(timezone.utc)
+                + timedelta(seconds=_PRELAUNCH_LOST_TASK_FALLBACK_SECONDS)
+            ).isoformat()
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_name,
@@ -2230,6 +2260,49 @@ async def _spawn_pipeline_phase_job(
 
             async def _run_queue_prelaunch() -> None:
                 try:
+                    # Extend the short enqueue hold to the full protection window
+                    # now that the prelaunch is actually running, so a worker can't
+                    # claim the row mid-prelaunch. If this task had never started,
+                    # the short hold would have let the job self-recover instead.
+                    try:
+                        await persistence.update_pipeline_job(
+                            project_id=project_id,
+                            job_key=job_name,
+                            status="queued",
+                            progress=int(job.get("progress") or 0),
+                            message=queue_message,
+                            active_phase=int(job.get("activePhase") or active_phase),
+                            target_phase=target_phase,
+                            cancel_requested=False,
+                            payload={
+                                "phaseNumbers": phases,
+                                "cancelRequested": False,
+                                "correlation_id": dispatch_correlation_id,
+                                "skeletonOnly": bool(skeleton_only),
+                                "forcePhase6Regeneration": force_phase6_regeneration,
+                                "prelaunchPending": True,
+                                "prelaunch_pending": True,
+                                "worker_origin": _resolve_worker_origin(),
+                                "dispatch_revision": _service_build_revision(),
+                            },
+                            worker_name="",
+                            owner_user_id=_owner_user_id,
+                            owner_email=_owner_email,
+                            attempt_count=0,
+                            next_eligible_at=(
+                                datetime.now(timezone.utc)
+                                + timedelta(seconds=_PRELAUNCH_HOLD_SECONDS)
+                            ).isoformat(),
+                        )
+                    except Exception:  # noqa: bare-except-ok
+                        # Best-effort hold extension; the short enqueue hold still
+                        # bounds worst-case starvation if this write fails.
+                        log_exception(
+                            LOGGER,
+                            "Failed to extend prelaunch hold",
+                            project_id=project_id,
+                            job_name=job_name,
+                        )
                     await prelaunch(job)
                     sync_result = await persistence.sync_project_tree(project_dir)
                     log(

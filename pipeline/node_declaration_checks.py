@@ -31,11 +31,61 @@ def sublocation_ids_by_parent(graph: Any) -> dict[str, set[str]]:
     return by_parent
 
 
+def heal_graph_node_declarations(graph: Any) -> list[str]:
+    """Surgically self-heal declaration gaps that have a deterministic repair.
+
+    The Phase-3 simplified contract used to hard-fail (crash the pipeline,
+    surface a progress-bar failure, require manual intervention) whenever a
+    declaration gap was present. Some of those gaps are mechanically repairable
+    without any authoring judgement — so we repair them in place and let the run
+    continue instead of stopping.
+
+    Currently heals:
+
+      * **cast members with only a base state** — synthesizes one neutral
+        non-base state so the documented "every cast declares >=1 non-base state"
+        minimum is met. The synthesized record mirrors the parser's own bare
+        base-derived construction (``parser/core.py``: ``CastStateVariant(
+        parent_node_id=..., state_tag=tag, derived_from="base")``), so downstream
+        reference generation treats it like any base-derived state. A character
+        legitimately appearing in one state is a valid authoring outcome; this
+        keeps the minimum satisfied without a hard stop.
+
+    Returns a list of human-readable heal actions (empty when nothing was
+    healed). Additive + idempotent: a graph already meeting the minimum is
+    untouched, and re-running heals nothing further.
+    """
+    from pipeline.graph.schema_support import CastStateVariant
+
+    actions: list[str] = []
+    for cast_id, cast_node in sorted((getattr(graph, "cast", {}) or {}).items()):
+        if non_base_cast_state_tags(cast_node):
+            continue
+        variants = getattr(cast_node, "state_variants", None)
+        if not isinstance(variants, dict):
+            continue
+        variants["neutral"] = CastStateVariant(
+            parent_node_id=str(cast_id),
+            state_tag="neutral",
+            derived_from="base",
+            summary="auto-healed default state (cast declared only base)",
+        )
+        actions.append(f"cast '{cast_id}': synthesized 'neutral' non-base state")
+    return actions
+
+
 def graph_node_declaration_gaps(graph: Any) -> list[str]:
     """Return declaration gaps that must be repaired before user approval.
 
     These are not soft quality observations. They describe schema-bearing
     nodes whose downstream reference generation cannot diversify correctly.
+
+    Gaps with a deterministic surgical repair are healed by
+    :func:`heal_graph_node_declarations` (run at the Phase-3 graph-build
+    boundary) BEFORE this check runs, so a healable gap never reaches the
+    contract. Remaining gaps here are completeness signals: the Phase-3 contract
+    treats them as advisory (warn + continue), not as a hard stop — only the
+    structural gaps in :func:`phase_3_structural_contract_gaps` halt the run.
     """
     gaps: list[str] = []
 
@@ -127,6 +177,7 @@ def graph_node_declaration_gaps(graph: Any) -> list[str]:
 
 __all__ = [
     "graph_node_declaration_gaps",
+    "heal_graph_node_declarations",
     "non_base_cast_state_tags",
     "sublocation_ids_by_parent",
 ]

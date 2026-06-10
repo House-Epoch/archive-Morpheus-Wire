@@ -2794,43 +2794,42 @@ def _assemble_image_prompt_from_frame_prompt_node(
         # primarily reference-conditioned, but the text prompt still nudges the
         # model away from the anime prior for fantastical characters).
         style_prefix = (style_prefix.rstrip() + " " + _grounding + " ").lstrip()
-    direct_frame_text = _direct_prompt_join(
-        getattr(frame, "shot_description", ""),
-    )
     visible_cast_ids = _frame_visible_cast_ids(graph, frame, prompt_node)
     visible_prop_ids = _frame_visible_prop_ids(graph, frame, prompt_node)
     visible_cast_lines = _frame_visible_cast_lines(graph, frame, visible_cast_ids)
     visible_prop_lines = _frame_visible_prop_lines(graph, frame, visible_prop_ids)
     hidden_instruction = (
-        "{All text inside this bracket is hidden instructional context. Your output is "
-        "to be a newly generated image with new angle and composition existing the same "
-        "world context, this entirely new manipulated image we will identify as N1F to "
-        "contextual unique token. You are to generate N1F as your top priority based on "
-        "given context. Temporal Context give by images filename f_xxx_gen.PNG for "
-        "visual knowledge of pattern and rythm N1F is to continue as unique generation "
-        "(never duplicating a prior frame or resembling). World Context is the "
-        "environment in which is fully manipulateable as for view and camera position "
-        "facing anydirection.  You are to use your sensibilities in logic possible "
-        "realistic physics and interactions, optimal cinematic composition, and "
-        "stylistic defining the story continuation N1F. N1F is to be unique "
-        "compositionally and focus as all f_xxx_gen.PNG images only sharing world and "
-        "entity identity. Entity Context is provided with cast images textually tagged "
-        "to identify cast visually by name. You are to bring their likeness and "
-        "appearance preserving identities while freely manipulating them to provide any "
-        "anlge view, or lack of view to meet the frames optimal appeal. N1F is to never "
-        "feature: reference image name tags, subtitles, broken physics. You are allowed "
-        "to override all context to provide better world sensitive image output and "
-        "superior visual professional appeal and contextual value in full display, all "
-        "context is guidance for last known truths. For any television, document, "
-        "phone, tablet, or visual display ensure that it is facing the correct "
-        "direction, and does not have to have its face visible directly facing the "
-        "camera, its content can be skewed and obstructed for the frame, glitchy "
-        "physics, un supported weight, inconsistent depth}"
+        "{All text inside this bracket is hidden instructional context. The provided "
+        "LOCATION reference image IS the canonical background for this exact camera "
+        "direction: it is authoritative, not a suggestion. Reproduce that same place "
+        "faithfully -- preserve its room geometry, walls, windows, doors, built "
+        "structures, furniture, materials, surfaces, color palette, and lighting. Do "
+        "NOT invent, swap, or redesign the environment, and do NOT substitute a "
+        "different room or a different view of it. The camera may only change framing, "
+        "zoom, and position WITHIN that established space for optimal cinematic "
+        "composition and realistic depth; the space itself must read as the same "
+        "location in the reference. N1F is to be unique compositionally per frame while "
+        "all f_xxx_gen.PNG images share one consistent world and entity identity. "
+        "Entity Context is provided with cast images textually tagged to identify cast "
+        "visually by name. Preserve each cast member's likeness and identity exactly; "
+        "you may re-pose, re-angle, translate, or omit cast members (any angle view or "
+        "lack of view) to meet the frame's optimal composition, but keep them inside "
+        "and consistent with the authoritative background. The reference layout image "
+        "is positional/spatial guidance for placing cast and items; you may adjust "
+        "their placement for natural, physically plausible composition as they would "
+        "appear in real life, WITHOUT altering the surrounding environment. New image "
+        "output must never feature reference-image name tags, subtitles, captions, "
+        "watermarks, broken physics, unsupported weight, or inconsistent depth. For any "
+        "television, document, phone, tablet, or visual display, ensure it faces a "
+        "plausible direction; its face need not directly face the camera and its "
+        "content may be skewed or obstructed by the framing}"
     )
+    # frame.shot_description is emitted exactly ONCE, under the "DRIVING SHOT
+    # DESCRIPTION" frame_field below. It used to ALSO be appended here as a bare
+    # lead line, duplicating the entire shot directive in every frame prompt.
     lead = [
         hidden_instruction,
         _compact_text(style_prefix),
-        _compact_text(direct_frame_text),
     ]
     # Inter-cast relations carved by the context-pack assembler at FCP
     # build time (`graph.cast_to_cast_relations[beat_id]`). When present
@@ -2881,6 +2880,10 @@ def _assemble_image_prompt_from_frame_prompt_node(
         _format_section("HELD POSE (still anchor)", held_pose_lines),
         _format_section("DIALOGUE DELIVERY (visible cue only)", delivery_lines),
         _format_section("CAMERA FACING + LOCATION VIEW (locked)", _frame_directional_view_lines(graph, frame)),
+        _format_section(
+            "ATMOSPHERE / HAPPENINGS OVERLAY (on top of the locked location; does not change geometry)",
+            [getattr(frame, "background_visual", "")],
+        ),
         _format_section("BLOCKING COLOR KEY", color_key_lines),
         _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
         _format_section("VISIBLE CAST", visible_cast_lines),
@@ -3305,6 +3308,9 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
                 frame_scalar("sfx_description"),
                 frame_scalar("atmospheric_sound_description"),
             ]),
+            _format_section("FRAME ATMOSPHERE (happenings overlay on the locked location)", [
+                frame_scalar("background_visual"),
+            ]),
         ]
         if section
     )
@@ -3376,6 +3382,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "tone_delivery": tone_delivery_text,
         "sfx_description": frame_scalar("sfx_description"),
         "atmospheric_sound_description": frame_scalar("atmospheric_sound_description"),
+        "background_visual": frame_scalar("background_visual"),
         "shot_description": frame_scalar("shot_description"),
         "voice_delivery": dialogue_delivery,
         "dialogue_pacing": dialogue_pacing,
@@ -3606,7 +3613,13 @@ def _soften_unrenderable_text(wardrobe: str) -> str:
 
 def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
     """Build a single primary location reference prompt."""
-    loc = graph.locations.get(location_id) or (getattr(graph, "sublocations", {}) or {}).get(location_id)
+    # Sub-locations are FIRST-CLASS: prefer the SubLocationNode record (it carries
+    # parent_location_id, position_x/z, and landmarks) over a duplicate LocationNode
+    # copy of the same id — graphs store sub ids in BOTH registries, and the
+    # LocationNode copy DROPS those sub-only fields on load (schema has no such
+    # fields), which would mis-resolve a sub as a root. Matches the sublocations-first
+    # resolution in reference_collector._resolve_location.
+    loc = (getattr(graph, "sublocations", {}) or {}).get(location_id) or graph.locations.get(location_id)
     if not loc:
         raise KeyError(f"Location {location_id} not found")
     parent_location_id = str(getattr(loc, "parent_location_id", "") or "").strip()
@@ -3750,6 +3763,34 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
             )
         except Exception:  # noqa: BLE001 — carry is additive; never break assembly
             pass
+
+    # SUB-LOCATION (first-class): carry the parent ROOT floorplan + the sub's
+    # authored normalized position so the grid handler renders the sub's own
+    # directional skeleton (cardinal cameras positioned at the sub's spot within
+    # the shared root room). Only emitted for sub-locations whose parent carries a
+    # floorplan; absent → handler conditions on text alone (legacy preset path).
+    #
+    # PRECEDENCE: only when the sub has NO floorplan OF ITS OWN. A sub that authors
+    # its own floorplan (a distinct room, not a sub-region of the parent) emits it
+    # as ``floorplan`` above and is generated room-centered from that — the
+    # root+anchor path must NOT override it (the handler prefers root_floorplan +
+    # sub_anchor when both are present).
+    if parent_location_id and floorplan is None:
+        parent = graph.locations.get(parent_location_id)
+        parent_fp = getattr(parent, "floorplan", None) if parent is not None else None
+        if parent_fp is not None:
+            try:
+                payload["root_floorplan"] = (
+                    parent_fp.model_dump()
+                    if hasattr(parent_fp, "model_dump")
+                    else dict(parent_fp)
+                )
+                payload["sub_anchor"] = {
+                    "x": float(getattr(loc, "position_x", 0.0) or 0.0),
+                    "z": float(getattr(loc, "position_z", 0.0) or 0.0),
+                }
+            except Exception:  # noqa: BLE001 — carry is additive; never break assembly
+                pass
 
     return payload
 def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str, state_tag: str = "") -> dict:

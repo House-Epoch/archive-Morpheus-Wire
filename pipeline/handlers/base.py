@@ -124,7 +124,7 @@ def _tail_text(value: Any, *, limit: int = 1200) -> str:
 def _safe_response_json(response: httpx.Response) -> Any:
     try:
         return response.json()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok - non-JSON body falls back to text preview
         return {"text": _tail_text(getattr(response, "text", ""))}
 
 
@@ -141,16 +141,23 @@ def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[fl
     """
     lowered = (model or "").lower()
 
-    if "video" in lowered:
-        # Grok Imagine Video is $0.05/sec. Duration comes in as seconds
-        # (R2V range 1–10 per the model card). Default to 5s when the caller
-        # didn't specify.
+    if "video" in lowered or "r2v" in lowered:
+        # Grok Imagine video family bills per second: $0.05/sec at 480p
+        # (the seeded base rate), $0.07/sec at 720p. Duration comes in as
+        # seconds (R2V range 1–10 per the model card). Default to 5s when
+        # the caller didn't specify. The video clip handler
+        # (xai/grok-imagine-r2v) runs at 720p, so the per-second base is
+        # additionally scaled by 1.4 — keep in sync with the rate notes in
+        # 20260609230000_media_model_pricing.sql.
         duration_raw = adapted_input.get("duration")
         try:
             duration = float(duration_raw) if duration_raw is not None else 5.0
         except (TypeError, ValueError):
             duration = 5.0
-        return max(1.0, duration), "video"
+        multiplier = max(1.0, duration)
+        if str(adapted_input.get("resolution") or "").strip().lower() == "720p":
+            multiplier *= 1.4
+        return multiplier, "video"
 
     if "nano-banana-pro" in lowered:
         # Nano Banana Pro: 1K/2K is $0.15, 4K is $0.30 per
@@ -365,6 +372,9 @@ def adapt_input_for_model(model: str, base_input: dict) -> dict:
     - p-image: prompt/aspect_ratio/seed/disable_safety_checker (no output_format)
     - grok-imagine-video: prompt/image/duration/resolution/aspect_ratio/mode
     - grok-imagine-r2v: prompt/reference_images/duration/resolution/aspect_ratio
+    - gpt-image-2: prompt/input_images/aspect_ratio(1:1|3:2|2:3)/quality/
+      output_format/moderation/background/number_of_images/openai_api_key;
+      renames image_input->input_images, drops resolution/safety_filter_level/seed
     """
     inp = dict(base_input)
 
@@ -379,6 +389,29 @@ def adapt_input_for_model(model: str, base_input: dict) -> dict:
 
     elif model == "google/nano-banana":
         allowed = {"prompt", "image_input", "aspect_ratio", "output_format"}
+        inp = {k: v for k, v in inp.items() if k in allowed}
+
+    elif model == "openai/gpt-image-2":
+        # gpt-image-2's schema differs from nano-banana: conditioning images
+        # arrive as `input_images` (not `image_input`), there is no
+        # resolution/safety_filter_level/seed, and quality is a tier
+        # (low/medium/high/auto). Rename the conditioning key, then whitelist
+        # the accepted params so nano-banana-only fields are dropped.
+        # `openai_api_key` is optional — when absent Replicate bills the call
+        # via REPLICATE_API_TOKEN, matching how every other model here is paid.
+        if "image_input" in inp and "input_images" not in inp:
+            inp["input_images"] = inp.pop("image_input")
+        allowed = {
+            "prompt",
+            "input_images",
+            "aspect_ratio",
+            "quality",
+            "number_of_images",
+            "output_format",
+            "background",
+            "moderation",
+            "openai_api_key",
+        }
         inp = {k: v for k, v in inp.items() if k in allowed}
 
     elif model == "prunaai/p-image":
@@ -642,7 +675,7 @@ class BaseHandler(ABC):
         async def _do_call() -> dict:
             try:
                 from observability.api_call_logger import record_api_call_async
-            except Exception:
+            except Exception:  # noqa: bare-except-ok - API-call audit is optional
                 resp = await self.client.post(
                     f"{REPLICATE_API_BASE}/models/{model}/predictions",
                     json={"input": pred_input},
@@ -753,7 +786,7 @@ class BaseHandler(ABC):
             try:
                 try:
                     from observability.api_call_logger import record_api_call_async
-                except Exception:
+                except Exception:  # noqa: bare-except-ok - API-call audit is optional
                     resp = await self.client.get(url, headers=headers)
                     resp.raise_for_status()
                     data = resp.json()

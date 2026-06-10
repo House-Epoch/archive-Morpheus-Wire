@@ -31,9 +31,7 @@ from pipeline.runtime.timer import Timer
 from media.paths import frame_image_path
 from pipeline.frame_continuity import (
     FRAME_CONTINUITY_LOOKBACK,
-    apply_frame_continuity_ladder as _apply_frame_continuity_ladder,
     existing_frame_image_reuse_reason as _existing_frame_image_reuse_reason,
-    prior_frame_ladder_references as _prior_frame_ladder_references,
 )
 
 
@@ -93,7 +91,7 @@ def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -
 
     context.log(
         "Generating final frames from FramePromptNode packets in strict sequence "
-        f"with up to {context.frame_continuity_lookback} prior-frame continuity inputs..."
+        "(each frame composed fresh from canonical references; no prior-frame input)..."
     )
     generated, skipped, failed = context.generate_final_frames(dry_run)
     context.log_ok(f"Final frame generation done: {generated} generated, {skipped} skipped, {failed} failed")
@@ -532,29 +530,11 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             generated += 1
             continue
 
-        # STEP 4: the per-frame medium is now the directional CALCULATOR renders
-        # (engine top-down + camera-POV blocking diagrams, attached by the
-        # reference collector) plus the cardinal location variant — NOT the
-        # prior-frame ladder. The ladder is DISABLED by default; set
-        # MORPHEUSWIRE_PHASE5_PRIOR_FRAME_LADDER=1 to restore the legacy behaviour.
-        if os.getenv("MORPHEUSWIRE_PHASE5_PRIOR_FRAME_LADDER", "0").strip().lower() in {
-            "1",
-            "true",
-            "yes",
-        }:
-            prior_refs = _prior_frame_ladder_references(
-                graph,
-                frame_id,
-                project_dir=cfg.project_dir,
-                lookback=FRAME_CONTINUITY_LOOKBACK,
-                frame_image_path_fn=frame_image_path,
-            )
-            if prior_refs:
-                prompt_data = _apply_frame_continuity_ladder(prompt_data, prior_frames=prior_refs)
-                log(
-                    f"  [{i}/{total}] {frame_id}: continuity ladder includes "
-                    f"{len(prior_refs)} prior frame(s): {', '.join(fid for fid, _rel in prior_refs)}"
-                )
+        # NOTE: the prior generated frame is intentionally NOT fed back as a
+        # reference. Each frame (N1F) is composed fresh from the canonical
+        # cast/location/directional references + the frame preset prompt;
+        # continuity is held by the data-level time-of-day / atmosphere
+        # forward-fill (pipeline/graph/runtime_state.py), not a prior-frame image.
 
         log(
             f"  [{i}/{total}] {frame_id}: generating final frame "

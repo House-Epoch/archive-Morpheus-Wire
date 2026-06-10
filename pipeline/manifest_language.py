@@ -1904,6 +1904,76 @@ def _manifest_document_issues(project_dir: Path) -> list[str]:
     return _dedupe_issues(issues)
 
 
+# Manifest-gate issues that are completeness/specificity concerns rather than
+# structural breaks (the graph still builds + frames still resolve). These are
+# DEMOTED to advisory by the Phase-1 gate (warn + continue) instead of hard-
+# failing the run — mirrors the Phase-3 structural-vs-declaration split. Match on
+# the stable message stems emitted above.
+_MANIFEST_ADVISORY_ISSUE_STEMS: tuple[str, ...] = (
+    "references root location",   # frame/beat on a root that has sublocations —
+                                  # still resolves to the root (valid, keeps
+                                  # landmark collection); repointing is UNSAFE
+                                  # (breaks root-keyed landmark anchoring), so we
+                                  # only nudge via warning, never auto-repoint.
+)
+
+
+def _manifest_issue_is_advisory(issue: str) -> bool:
+    """True when a manifest-gate issue is advisory (non-blocking) rather than fatal."""
+    text = str(issue or "")
+    return any(stem in text for stem in _MANIFEST_ADVISORY_ISSUE_STEMS)
+
+
+def _manifest_heal_document(project_dir: Path) -> tuple[str, list[str]]:
+    """Surgically self-heal mechanically-repairable manifest gaps in place.
+
+    Currently heals: a missing ``///Props`` section. A props-light story (e.g. a
+    pure dialogue scene) legitimately declares no props, and the parser tracks
+    props only when a frame actually references one (``prop_required`` in
+    ``parser/core.py``); so an absent ``///Props`` section is valid. We inject a
+    minimal header so every "section exists" check (this gate + the worker
+    post-success skeleton contract) is satisfied without fabricating a phantom
+    prop. Idempotent + additive: a manifest that already has ``///Props`` (or no
+    beats anchor to place it before) is returned unchanged.
+
+    Returns ``(text, actions)`` — the (possibly rewritten) manifest text and a
+    list of human-readable heal actions (empty when nothing was healed).
+    """
+    path = _manifest_doc_path(project_dir)
+    actions: list[str] = []
+    if not path.exists():
+        return "", actions
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "", actions
+
+    has_props = bool(
+        re.search(r"^///\s*Props?(?:\b|_)|^///PROP:", text, flags=re.MULTILINE | re.IGNORECASE)
+    )
+    if not has_props:
+        beats = re.search(
+            r"^///\s*Beats?\b|^--Beat\b|^///BEAT:|^///SCENE:",
+            text,
+            flags=re.MULTILINE | re.IGNORECASE,
+        )
+        # A header-only section: the parser reads ///Props, finds no /:id, and
+        # records zero props — valid for a props-light story.
+        block = "///Props\n"
+        if beats:
+            text = text[: beats.start()] + block + "\n" + text[beats.start():]
+        else:
+            text = text.rstrip() + "\n\n" + block
+        actions.append("synthesized minimal ///Props section (story declares no props)")
+
+    if actions:
+        try:
+            path.write_text(text, encoding="utf-8")
+        except OSError:
+            return text, []
+    return text, actions
+
+
 def _manifest_issue_line_number(issue: str) -> int | None:
     match = re.match(r"line\s+(\d+)\s*:", str(issue or "").strip(), flags=re.IGNORECASE)
     if not match:

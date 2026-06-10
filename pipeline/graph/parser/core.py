@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from pipeline.graph.api import get_frame_cast_records
-from pipeline.graph.directional import normalize_camera_facing
+from pipeline.graph.directional import normalize_camera_facing, resolve_camera_facing
 from pipeline.graph.frame_dialogue import dialogue_records_by_id
 try:
     from pipeline.graph.manifest_parser_v3 import parse_manifest_v3 as _parse_manifest_v3
@@ -2197,6 +2197,11 @@ def _manifest_translate_beats(
                     lighting_contract["motivated_source"],
                     lighting_contract["shadow_behavior"],
                 ),
+                # Constrained re-point of the legacy Background_Visual_Description
+                # entry -> the revived background_visual field: happenings /
+                # atmosphere free text ONLY (no room geometry). See
+                # location_integration_plan.md Part B.
+                "background_visual": background_visual,
                 "sfx_description": background_sound,
                 "atmospheric_sound_description": atmosphere_sound,
                 "dialogue.coverage": "primary" if dialogue_blocks else "none",
@@ -3564,7 +3569,12 @@ def extract_frame_markers(
                 time_of_day=current_time_of_day,
                 cast_visible=frame_cast_states,
                 cast_ids=list(cast_ids),
-                camera_facing=normalize_camera_facing(cam),
+                # Deterministic floor: never leave camera_facing empty (an empty
+                # facing drops the frame to the root grid composite instead of a
+                # targeted direction cell). resolve_camera_facing falls back to a
+                # stable cardinal by sequence index when nothing is authored; the
+                # directional engine still overrides this when scene_intent solves.
+                camera_facing=resolve_camera_facing(cam, frame_counter - 1),
                 sfx_description=marker_fields.get('background_sound', '').strip(),
                 provenance=_make_provenance(
                     source_text[:200] if source_text else marker_content or "(cc_parser)"
@@ -3572,7 +3582,13 @@ def extract_frame_markers(
             )
             try:
                 from observability.continuity_report import record_contact
-                record_contact("camera_facing", frame_id=str(frame_id), source="llm",
+                # source="llm" when the marker authored a recognizable facing;
+                # "deterministic_fallback" when resolve_camera_facing supplied the
+                # cardinal floor — so backfilled (would-have-dropped) frames stay
+                # visible in the contact ledger instead of looking authored.
+                _authored = bool(normalize_camera_facing(cam))
+                record_contact("camera_facing", frame_id=str(frame_id),
+                               source=("llm" if _authored else "deterministic_fallback"),
                                cam_direction_hint=str(cam or ""),
                                resolved=str(frame_node.camera_facing or ""))
             except Exception:  # noqa: BLE001 - observability never breaks the run
@@ -4634,6 +4650,7 @@ def _apply_frame_contracts(
                 "lighting",
                 "sfx_description",
                 "atmospheric_sound_description",
+                "background_visual",
             }:
                 _set_frame_text(key, value)
                 continue
@@ -5961,17 +5978,19 @@ def validate(graph: NarrativeGraph, warnings: list[str]) -> list[str]:
 
 def _attach_location_floorplans(
     project_dir: Path,
-    location_nodes: list[LocationNode],
+    location_nodes: "list[LocationNode | SubLocationNode]",
     warnings: list[str],
 ) -> None:
-    """Attach the room-intent floorplan sidecar onto LocationNode.floorplan.
+    """Attach the room-intent floorplan sidecar onto (sub)location.floorplan.
 
     The structured floorplan (top-down walls/openings/objects) is carried out of
     the text manifest DSL as a JSON sidecar (creative_output/room_intent.json,
     keyed by location_id). Here it is hydrated into Floorplan and stamped onto the
-    matching root LocationNode. Additive + fail-safe: a missing/unreadable sidecar
-    or a malformed entry leaves `floorplan` as None and the legacy LLM screen-space
-    path applies unchanged.
+    matching ROOT location AND SUB-location node (the Phase-2 set-designer authors
+    a floorplan per scene-(sub)location, so a sub that is a distinct room gets its
+    OWN geometry — and thus its own distinct directional grid). Additive +
+    fail-safe: a missing/unreadable sidecar or a malformed entry leaves `floorplan`
+    as None and the legacy LLM screen-space path applies unchanged.
     """
     try:
         from pipeline import manifest_language as _ml
@@ -6144,10 +6163,13 @@ def parse_cc_output(
     world:          WorldContext       = skel_data.get('world') or WorldContext()
     name_map:       dict[str, str]     = skel_data['name_map']
 
-    # Attach the room-intent floorplan sidecar onto root LocationNodes. The
-    # structured top-down geometry is carried as JSON (not the text DSL) — see
-    # _attach_location_floorplans. Fail-safe: no sidecar -> floorplan stays None.
-    _attach_location_floorplans(project_dir, location_nodes, warnings)
+    # Attach the room-intent floorplan sidecar onto root LocationNodes AND
+    # SUB-location nodes (a sub that is a distinct room authors its own floorplan,
+    # keyed by its own id in the sidecar — hydrating it here gives the sub its own
+    # directional grid). The structured top-down geometry is carried as JSON (not
+    # the text DSL) — see _attach_location_floorplans. Fail-safe: no sidecar ->
+    # floorplan stays None.
+    _attach_location_floorplans(project_dir, [*location_nodes, *sublocation_nodes], warnings)
 
     # ── Step 2: Parse creative output ────────────────────────────────────────
     co_data = parse_creative_output(creative_text, skeleton_text, name_map, warnings)

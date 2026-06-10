@@ -49,6 +49,17 @@ PROJECTS_TABLE = "morpheuswire_projects"
 USER_PROJECTS_TABLE = "user_projects"
 TEAM_MEMBERS_TABLE = "morpheuswire_team_members"
 
+# How the pipeline run's usage_job id crosses process boundaries: the worker
+# plants USAGE_JOB_ID_ENV on the orchestrator subprocess (next to the other
+# MORPHEUSWIRE_CURRENT_* vars), and internal-API clients forward it to the
+# sidecar as USAGE_JOB_ID_HEADER, where it is bound into UsageContext per
+# request. Note usage_jobs.run_id holds the worker job_key, NOT the
+# orchestrator run UUID — the id itself must travel; there is no join key.
+# Only ids the worker persisted via start_job may be bound:
+# token_usage.usage_job_id is a foreign key into usage_jobs(id).
+USAGE_JOB_ID_ENV = "MORPHEUSWIRE_CURRENT_USAGE_JOB_ID"
+USAGE_JOB_ID_HEADER = "X-MorpheusWire-Usage-Job-Id"
+
 _USAGE_DISABLED_UNTIL: float = 0.0
 _USAGE_COOLDOWN_SECONDS = 300
 
@@ -105,6 +116,15 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     ("replicate", "google/nano-banana-pro"):   PricingRow("replicate", "google/nano-banana-pro",   per_call_usd=0.15,  unit="image"),
     ("replicate", "bytedance/seedream-4.5"):   PricingRow("replicate", "bytedance/seedream-4.5",   per_call_usd=0.04,  unit="image"),
     ("replicate", "xai/grok-imagine-video"):   PricingRow("replicate", "xai/grok-imagine-video",   per_call_usd=0.05,  unit="second"),
+    # Per-second models store the 480p base rate; handlers/base.py
+    # _replicate_cost_shape scales the multiplier by duration and 1.4x for
+    # 720p. Seed rows live in 20260609230000_media_model_pricing.sql.
+    ("replicate", "xai/grok-imagine-r2v"):     PricingRow("replicate", "xai/grok-imagine-r2v",     per_call_usd=0.05,  unit="second"),
+    ("replicate", "xai/grok-imagine-video-extension"): PricingRow("replicate", "xai/grok-imagine-video-extension", per_call_usd=0.05, unit="second"),
+    ("replicate", "bytedance/seedance-2.0-fast"): PricingRow("replicate", "bytedance/seedance-2.0-fast", per_call_usd=0.022, unit="second"),
+    # GPT Image 2 billed through Replicate (no OpenAI key injected):
+    # estimate for quality=high landscape grids from the location_grid handler.
+    ("replicate", "openai/gpt-image-2"):       PricingRow("replicate", "openai/gpt-image-2",       per_call_usd=0.25,  unit="image"),
 }
 
 
@@ -189,6 +209,26 @@ def _current_usage_phase(default: str | None = None) -> str | None:
     return value or None
 
 
+def _current_usage_job_id(default: str | None = None) -> str | None:
+    value = (
+        str(default or "").strip()
+        or str(getattr(get_current_context(), "usage_job_id", "") or "").strip()
+        or str(os.getenv(USAGE_JOB_ID_ENV) or "").strip()
+    )
+    return value or None
+
+
+def usage_job_forward_headers() -> dict[str, str]:
+    """Headers an internal-API client attaches so the sidecar can stamp
+    morpheuswire_token_usage.usage_job_id on the cost rows it writes.
+
+    Resolves from the active UsageContext, then the worker-planted env var.
+    Returns {} when no pipeline run is active (UI/agent traffic), so callers
+    can pass the result unconditionally."""
+    usage_job_id = _current_usage_job_id()
+    return {USAGE_JOB_ID_HEADER: usage_job_id} if usage_job_id else {}
+
+
 def _trace_metadata(
     metadata: dict[str, Any] | None,
     *,
@@ -218,7 +258,7 @@ def _trace_metadata(
 
     try:
         bundle = importlib.import_module("pipeline.graph.api").trace_fields()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok - trace enrichment is advisory
         bundle = {}
     correlation_id = str(
         bundle.get("correlation_id") or os.getenv("MORPHEUSWIRE_CORRELATION_ID") or ""
@@ -235,7 +275,7 @@ def _trace_metadata(
         from observability.otel_setup import current_trace_and_span_ids
 
         trace_id, span_id = current_trace_and_span_ids()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok - trace enrichment is advisory
         trace_id, span_id = "", ""
     if trace_id:
         enriched.setdefault("trace_id", trace_id)
@@ -245,7 +285,7 @@ def _trace_metadata(
         from observability.agent_telemetry import current_agent_context
 
         agent_context = current_agent_context()
-    except Exception:
+    except Exception:  # noqa: bare-except-ok - trace enrichment is advisory
         agent_context = {}
     if agent_context:
         enriched.setdefault("agent_context", dict(agent_context))
@@ -273,7 +313,7 @@ class UsageTracker:
         self._queue: asyncio.Queue[tuple[str, dict[str, Any]]] = asyncio.Queue(maxsize=max_queued)
         self._task: asyncio.Task[None] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
-        self._team_cache: dict[str, str | None] = {}
+        self._project_attribution_cache: dict[str, tuple[str | None, str | None]] = {}
 
     # ---- lifecycle ----
 
@@ -322,22 +362,31 @@ class UsageTracker:
                 return
             logger.debug("usage_tracker_transport: %s", text)
 
-    # ---- team resolution ----
+    # ---- team / owner resolution ----
 
-    async def _team_for_project(self, project_id: str | None) -> str | None:
+    async def _attribution_for_project(self, project_id: str | None) -> tuple[str | None, str | None]:
+        """Return ``(team_id, owner_user_id)`` for a project, cached per process.
+
+        Two-hop lookup: project_id → user_projects.owner_user_id →
+        morpheuswire_team_members.team_id. The original implementation
+        queried morpheuswire_projects.team_id, but that column is not
+        present in this schema (verified — every write was silently
+        producing team_id=NULL, hiding all usage from the Admin Console).
+        We try the legacy single-hop first in case a migration ever
+        adds the column back, then fall back to the membership join.
+
+        The owner is returned alongside the team so cost rows written from
+        processes with no per-request user identity (the sidecar handling
+        /internal/generate-* for pipeline runs) can still attribute spend
+        to the project owner.
+        """
         if not project_id:
-            return None
-        cached = self._team_cache.get(project_id)
-        if cached is not None or project_id in self._team_cache:
+            return None, None
+        cached = self._project_attribution_cache.get(project_id)
+        if cached is not None:
             return cached
-        # Two-hop lookup: project_id → user_projects.owner_user_id →
-        # morpheuswire_team_members.team_id. The original implementation
-        # queried morpheuswire_projects.team_id, but that column is not
-        # present in this schema (verified — every write was silently
-        # producing team_id=NULL, hiding all usage from the Admin Console).
-        # We try the legacy single-hop first in case a migration ever
-        # adds the column back, then fall back to the membership join.
         team_id: str | None = None
+        owner_user_id: str | None = None
         try:
             rows = await self._persistence.select_rows(
                 PROJECTS_TABLE,
@@ -346,31 +395,36 @@ class UsageTracker:
             )
             if rows:
                 team_id = rows[0].get("team_id")
-        except Exception:
-            rows = []
-        if not team_id:
-            try:
-                owner_rows = await self._persistence.select_rows(
-                    USER_PROJECTS_TABLE,
-                    filters={"id": f"eq.{project_id}", "select": "owner_user_id"},
-                    columns="owner_user_id",
+        except Exception as exc:
+            # Expected on this schema — morpheuswire_projects has no team_id
+            # column; the membership join below is the live path.
+            logger.debug("usage_team_lookup_legacy_column_failed: %s", exc)
+        try:
+            owner_rows = await self._persistence.select_rows(
+                USER_PROJECTS_TABLE,
+                filters={"id": f"eq.{project_id}", "select": "owner_user_id"},
+                columns="owner_user_id",
+            )
+            owner_user_id = owner_rows[0].get("owner_user_id") if owner_rows else None
+            if not team_id and owner_user_id:
+                member_rows = await self._persistence.select_rows(
+                    TEAM_MEMBERS_TABLE,
+                    filters={
+                        "user_id": f"eq.{owner_user_id}",
+                        "select": "team_id",
+                        "limit": "1",
+                    },
+                    columns="team_id",
                 )
-                owner_user_id = owner_rows[0].get("owner_user_id") if owner_rows else None
-                if owner_user_id:
-                    member_rows = await self._persistence.select_rows(
-                        TEAM_MEMBERS_TABLE,
-                        filters={
-                            "user_id": f"eq.{owner_user_id}",
-                            "select": "team_id",
-                            "limit": "1",
-                        },
-                        columns="team_id",
-                    )
-                    if member_rows:
-                        team_id = member_rows[0].get("team_id")
-            except Exception as exc:
-                logger.debug("usage_team_lookup_via_membership_failed: %s", exc)
-        self._team_cache[project_id] = team_id
+                if member_rows:
+                    team_id = member_rows[0].get("team_id")
+        except Exception as exc:
+            logger.debug("usage_team_lookup_via_membership_failed: %s", exc)
+        self._project_attribution_cache[project_id] = (team_id, owner_user_id)
+        return team_id, owner_user_id
+
+    async def _team_for_project(self, project_id: str | None) -> str | None:
+        team_id, _owner = await self._attribution_for_project(project_id)
         return team_id
 
     # ---- public API ----
@@ -485,9 +539,11 @@ class UsageTracker:
     ) -> None:
         resolved_project = project_id or (usage_job.project_id if usage_job else None)
         resolved_team = team_id or (usage_job.team_id if usage_job else None)
-        if resolved_team is None:
-            resolved_team = await self._team_for_project(resolved_project)
         resolved_user = user_id or (usage_job.user_id if usage_job else None)
+        if resolved_team is None or resolved_user is None:
+            project_team, project_owner = await self._attribution_for_project(resolved_project)
+            resolved_team = resolved_team or project_team
+            resolved_user = resolved_user or project_owner
         if estimated_cost_usd is None:
             estimated_cost_usd = estimate_token_cost(
                 provider=provider,
@@ -505,7 +561,7 @@ class UsageTracker:
         if tier_clean:
             metadata_out.setdefault("tier", tier_clean)
         payload: dict[str, Any] = {
-            "usage_job_id": usage_job.id if usage_job else None,
+            "usage_job_id": usage_job.id if usage_job else _current_usage_job_id(),
             "project_id": resolved_project,
             "team_id": resolved_team,
             "user_id": resolved_user,
@@ -542,15 +598,18 @@ class UsageTracker:
         cost = estimate_per_call_cost(provider=provider, model=model, multiplier=per_call_multiplier)
         resolved_project = project_id or (usage_job.project_id if usage_job else None)
         resolved_team = team_id or (usage_job.team_id if usage_job else None)
-        if resolved_team is None:
-            resolved_team = await self._team_for_project(resolved_project)
+        resolved_user = user_id or (usage_job.user_id if usage_job else None)
+        if resolved_team is None or resolved_user is None:
+            project_team, project_owner = await self._attribution_for_project(resolved_project)
+            resolved_team = resolved_team or project_team
+            resolved_user = resolved_user or project_owner
         metadata_out = _trace_metadata(metadata, usage_job=usage_job)
         metadata_out["per_call_multiplier"] = per_call_multiplier
         payload: dict[str, Any] = {
-            "usage_job_id": usage_job.id if usage_job else None,
+            "usage_job_id": usage_job.id if usage_job else _current_usage_job_id(),
             "project_id": resolved_project,
             "team_id": resolved_team,
-            "user_id": user_id or (usage_job.user_id if usage_job else None),
+            "user_id": resolved_user,
             "provider": provider,
             "model": model,
             "request_kind": request_kind,
@@ -829,6 +888,9 @@ class UsageContext:
     phase: str | None = None
     handler: str | None = None
     tier: str | None = None
+    # Pipeline run's usage_jobs row id. Bind ONLY ids the worker persisted
+    # via start_job — token_usage.usage_job_id is an FK into usage_jobs(id).
+    usage_job_id: str | None = None
 
 
 CURRENT_CONTEXT: ContextVar[UsageContext] = ContextVar("usage_context", default=UsageContext())
@@ -850,6 +912,7 @@ def set_current_context(**fields: Any) -> UsageContext:
         phase=fields.get("phase", current.phase),
         handler=fields.get("handler", current.handler),
         tier=fields.get("tier", current.tier),
+        usage_job_id=fields.get("usage_job_id", current.usage_job_id),
     )
     CURRENT_CONTEXT.set(merged)
     return merged
@@ -867,6 +930,7 @@ def activate_usage_context(**fields: Any):
         phase=fields.get("phase", current.phase),
         handler=fields.get("handler", current.handler),
         tier=fields.get("tier", current.tier),
+        usage_job_id=fields.get("usage_job_id", current.usage_job_id),
     )
     token = CURRENT_CONTEXT.set(merged)
     try:

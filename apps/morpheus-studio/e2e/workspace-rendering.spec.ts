@@ -505,6 +505,46 @@ test.describe('@smoke new project workspace rendering', () => {
     await expect(page.getByText('Individual clips ZIP', { exact: true })).toBeVisible();
   });
 
+  test('script keeps a linked line when its primaryVisualFrameId drifts off the shown frames', async ({ page }) => {
+    // Regression for dropped dialogue. The block below is correctly linked to
+    // its frames (linkedFrameIds) but its primaryVisualFrameId and startFrame
+    // point at frames that aren't shown. dialogueCaptionForFrame used to key
+    // the caption text off primaryVisualFrameId/startFrame, so it returned
+    // null on every shown frame — the line silently dropped from the script,
+    // and the hasDialogueLink guard suppressed the raw fallback too. The
+    // caption stage now anchors on linkedFrameIds (the same linkage the
+    // "which frames" stage uses), so the line still renders exactly once:
+    // never zero, never duplicated onto the reaction beat (f_002).
+    await mountNewProjectWorkspace(page);
+
+    await page.evaluate(async () => {
+      const store = (window as Window & {
+        __morpheusStore?: { setState: (state: { activeTab: string; dialogueBlocks: unknown[] }) => void };
+      }).__morpheusStore;
+      store?.setState({
+        activeTab: 'script',
+        dialogueBlocks: [
+          {
+            id: 'dlg_f_001_01',
+            text: "They're early.",
+            character: 'Nova',
+            startFrame: 7,
+            endFrame: 9,
+            duration: 4,
+            linkedFrameIds: ['f_001', 'f_002'],
+            primaryVisualFrameId: 'f_999',
+            reactionFrameIds: ['f_002'],
+            frameSegments: [],
+          },
+        ],
+      });
+    });
+
+    await expect(page.locator('.shot-list-card')).toHaveCount(2);
+    await expect(page.getByText("They're early.", { exact: true })).toHaveCount(1);
+    await expect(page.locator('.shot-list-raw')).toHaveCount(0);
+  });
+
   test('reference-upload checkpoint green-highlights cast/locations/props and shows the optional nudge', async ({ page }) => {
     // The mounted workspace is at status 'entity_review' — the window where
     // uploading your own references is the active, optional move.
