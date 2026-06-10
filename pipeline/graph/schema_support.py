@@ -342,10 +342,14 @@ class CameraIntent(BaseModel):
     mode: str = "global"                                 # global (master) | focus (OTS / insert)
     x: float = 0.0
     z: float = 0.0
-    facing: str = ""                                     # cardinal hint (global) — engine confirms
+    # Cardinal the camera LOOKS TOWARD — in BOTH modes. global: the wall camera's
+    # facing. focus: the background contract — the engine orbits the camera to the
+    # opposite side of `on` so this wall reads BEHIND the subject (and keys the
+    # frame's cardinal location cell). Focus precedence: ots > facing > angle.
+    facing: str = ""
     on: str = ""                                         # focal subject (focus mode)
     ots: str = ""                                        # over-the-shoulder subject (focus mode)
-    angle: str = ""                                      # focus framing: front|back|left|right (camera orbits `on`)
+    angle: str = ""                                      # focus orbit fallback when no cardinal facing: front|back|left|right (world-absolute)
     dist: float = 0.0                                    # focus camera distance from subject (0 -> engine default)
 
 
