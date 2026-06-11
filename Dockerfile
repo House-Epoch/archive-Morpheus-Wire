@@ -16,10 +16,11 @@ COPY apps/morpheus-studio/ ./
 RUN npm run build:web
 
 # ── Directional engine JS deps ───────────────────────────────────────────────
-# Build the engine's node_modules (three + the puppeteer JS client). Chromium is
+# Build the engine's node_modules (three + puppeteer — a MANDATORY dependency:
+# the 3D camera-POV previsual is a core feature, not an opt-in). Chromium is
 # installed via apt in the runtime stage, so skip puppeteer's own ~300MB browser
-# download here (PUPPETEER_SKIP_DOWNLOAD). Without this the directional engine is
-# production-SAFE but inert — every solve/render falls back to the legacy path.
+# download here (PUPPETEER_SKIP_DOWNLOAD); puppeteer drives the system chromium
+# via PUPPETEER_EXECUTABLE_PATH at runtime.
 FROM node:22-bookworm-slim AS engine-build
 ENV PUPPETEER_SKIP_DOWNLOAD=1
 WORKDIR /app/pipeline/directional/js
