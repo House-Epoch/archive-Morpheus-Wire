@@ -117,7 +117,7 @@ def location_reference_path(reference_images: list[str]) -> str:
     for rel in reference_images or []:
         normalized = str(rel or "").strip()
         if normalized and reference_category_for_path(normalized) == "location":
-            return Path(normalized).as_posix().lstrip("./")
+            return Path(normalized).as_posix().removeprefix("./")
     return ""
 
 

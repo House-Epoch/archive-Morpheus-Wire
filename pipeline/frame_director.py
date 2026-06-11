@@ -17,11 +17,14 @@ the mechanical EDIT lines. The director must never block frame generation.
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
 
 
 class FrameDirection(BaseModel):
@@ -126,6 +129,9 @@ async def direct_frame(
     except Exception:  # noqa: BLE001 - fall back to mechanical EDIT lines
         return None
 
+    # A direction with an empty camera but non-empty changes is still useful
+    # (the driver only overrides camera_text when camera is non-empty); bail
+    # only when BOTH are empty.
     if not direction.camera.strip() and not direction.changes:
         return None
     return direction
@@ -150,7 +156,9 @@ def direct_frame_sync(
                 context=context,
             )
         )
-    except Exception:  # noqa: BLE001 - never block frame generation
+    except Exception as exc:  # noqa: BLE001 - never block frame generation
+        # Includes RuntimeError from asyncio.run inside an existing event loop.
+        logger.debug("frame_director fell back to mechanical EDIT lines: %s", exc)
         return None
 
 
