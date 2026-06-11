@@ -17823,3 +17823,8 @@ button.outline-section-item {
     transform: rotate(360deg);
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  .timeline-frame-qc-spinner {
+    animation: none;
+  }
+}

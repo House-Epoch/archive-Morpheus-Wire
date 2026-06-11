@@ -280,6 +280,14 @@ def _frame_qc_expected_summary(graph: Any, frame_id: str) -> str:
     return "\n".join(parts)
 
 
+def _qc_frame_scene_id(graph: Any, frame_id: str) -> str:
+    """Scene key for the QC continuity walk (scene_id, falling back to beat)."""
+    frame = getattr(graph, "frames", {}).get(frame_id)
+    if frame is None:
+        return ""
+    return str(getattr(frame, "scene_id", "") or getattr(frame, "beat_id", "") or "").strip()
+
+
 def _frame_qc_continuity(graph: Any, frame_id: str, project_dir: Path, lookback: int = 3) -> tuple[str, list[tuple[str, str]]]:
     """Up-to-`lookback` PRECEDING frames as a CONTINUITY channel for the QC.
 
@@ -297,7 +305,20 @@ def _frame_qc_continuity(graph: Any, frame_id: str, project_dir: Path, lookback:
     prior = [f for f in (getattr(graph, "frames", {}) or {}).values()
              if int(getattr(f, "sequence_index", 0) or 0) < seq]
     prior.sort(key=lambda f: int(getattr(f, "sequence_index", 0) or 0))
-    prior = prior[-max(0, lookback):]
+    # Scene-scope the continuity channel: walk backwards and stop at a scene
+    # boundary so a scene's OPENING frame is never judged (or corrected)
+    # against the previous scene's world — a new scene legitimately changes
+    # location, light, and fixed set dressing (mirrors the same_scene_only
+    # walk in prior_frame_ladder_references).
+    current_scene = _qc_frame_scene_id(graph, frame_id)
+    scoped: list[Any] = []
+    for pf in reversed(prior):
+        if _qc_frame_scene_id(graph, str(getattr(pf, "frame_id", "") or "")) != current_scene:
+            break
+        scoped.append(pf)
+        if len(scoped) >= max(1, lookback):
+            break
+    prior = list(reversed(scoped))
     if not prior:
         return "", []
     composed = Path(project_dir) / "frames" / "composed"
@@ -437,13 +458,20 @@ def _run_inline_frame_qc(
         phase=os.environ.get(PHASE_ENV, ""),
     )
     _emit_frame_qc_status(cfg, frame_id, "running")
-    report = _frame_qc.run_frame_qc_sync(
-        frame_id=frame_id,
-        composed_path=out_path,
-        expected_summary=expected,
-        references=references,
-        context=context,
-    )
+    try:
+        report = _frame_qc.run_frame_qc_sync(
+            frame_id=frame_id,
+            composed_path=out_path,
+            expected_summary=expected,
+            references=references,
+            context=context,
+        )
+    except Exception:
+        # run_frame_qc_sync is designed never to raise, but the UI must never
+        # be left on 'running' — emit a terminal state before propagating to
+        # the caller's QC-never-breaks-Phase-5 guard.
+        _emit_frame_qc_status(cfg, frame_id, "skipped", kinds="qc_error")
+        raise
 
     frame = graph.frames.get(frame_id)
     if frame is not None:
@@ -639,12 +667,18 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 location_ref_abs = (
                     cfg.project_dir / current_location if current_location else None
                 )
-                direction = direct_frame_sync(
-                    prior_image=prior_image,
-                    expected_summary=_frame_qc_expected_summary(graph, frame_id),
-                    location_changed=location_changed,
-                    location_ref=location_ref_abs,
-                )
+                try:
+                    direction = direct_frame_sync(
+                        prior_image=prior_image,
+                        expected_summary=_frame_qc_expected_summary(graph, frame_id),
+                        location_changed=location_changed,
+                        location_ref=location_ref_abs,
+                    )
+                except Exception as exc:  # noqa: BLE001 - director is best-effort
+                    log_warn(
+                        f"  [{i}/{total}] {frame_id}: frame_director fallback after error: {exc}"
+                    )
+                    direction = None
                 if direction is not None:
                     if direction.camera.strip():
                         camera_text = direction.camera.strip()

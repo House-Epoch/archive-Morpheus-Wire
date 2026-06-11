@@ -556,11 +556,14 @@ export function ProjectWorkspace() {
   // frame_qc_status events (emitted by the Phase 5 worker around each QC
   // pass) and mirror the latest state per frame onto the timeline cards.
   useEffect(() => {
-    if (!projectId || !hasInFlightWorker) {
+    if (!projectId) {
       return;
     }
     let cancelledQc = false;
-    const tick = async () => {
+    let qcInFlight = false;
+    const tick = async (finalPass: boolean) => {
+      if (qcInFlight) return;
+      qcInFlight = true;
       try {
         const response = await API.workers.getEvents(projectId, {
           event: 'frame_qc_status',
@@ -576,17 +579,28 @@ export function ProjectWorkspace() {
           }
         }
         latest.forEach((status, frameId) => {
-          updateFrameQcStatus(
-            frameId,
-            (status || undefined) as TimelineFrame['qcStatus'],
-          );
+          // On the final pass (workers just went idle) a frame whose last
+          // polled status is still 'running' can never receive its terminal
+          // event — clear it so the spinner can't get stuck.
+          const resolved = finalPass && status === 'running' ? undefined : status || undefined;
+          updateFrameQcStatus(frameId, resolved as TimelineFrame['qcStatus']);
         });
       } catch {
         // Best-effort UI feedback — never surface polling errors.
+      } finally {
+        qcInFlight = false;
       }
     };
-    void tick();
-    const qcTimer = window.setInterval(() => void tick(), 4000);
+    if (!hasInFlightWorker) {
+      // Workers just went idle: one last fetch picks up terminal events that
+      // landed between polls, then any leftover 'running' is cleared above.
+      void tick(true);
+      return () => {
+        cancelledQc = true;
+      };
+    }
+    void tick(false);
+    const qcTimer = window.setInterval(() => void tick(false), 4000);
     return () => {
       cancelledQc = true;
       window.clearInterval(qcTimer);

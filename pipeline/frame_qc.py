@@ -223,9 +223,11 @@ def _build_user_prompt(expected_summary: str, ref_labels: list[str]) -> str:
         if has_cont:
             lines.append(
                 "CONTINUITY images are the immediately preceding composed frames (with "
-                "their authored context in the scene detail below). Use them to keep "
-                "wardrobe state, time-of-day, lighting, and camera/staging flow "
-                "consistent — but they are NOT the identity/location ground truth: do "
+                "their authored context in the scene detail below). Use them ONLY to "
+                "validate WORLD continuity — fixed environment, time-of-day, lighting "
+                "direction, and camera/staging flow — never cast pose, action, held "
+                "props, wardrobe, or expressions, which legitimately progress between "
+                "frames. They are NOT the identity/location ground truth: do "
                 "NOT flag, or correct toward them, a deliberate new camera angle or a "
                 "legitimate move to the next setting."
             )
@@ -371,8 +373,18 @@ async def run_frame_qc(
     except Exception as exc:  # noqa: bare-except-ok - never block the frame
         return _skipped_report(f"evaluation failed: {exc}", model=model_name)
 
-    issues = [FrameQCIssue(kind=i.kind, description=i.description) for i in verdict.issues]
-    fix_tasks = list(verdict.fix_tasks)
+    # Contract enforcement, not just prompt text: broken_continuity is only
+    # judgeable when continuity images actually shipped — drop it otherwise.
+    has_continuity_refs = any(
+        str(label).lower().startswith("continuity") and Path(path).exists()
+        for label, path in references
+    )
+    eligible = [
+        i for i in verdict.issues
+        if has_continuity_refs or i.kind != "broken_continuity"
+    ]
+    issues = [FrameQCIssue(kind=i.kind, description=i.description) for i in eligible]
+    fix_tasks = list(verdict.fix_tasks) if issues else []
 
     if not verdict.needs_edit or not issues:
         return FrameQCReport(

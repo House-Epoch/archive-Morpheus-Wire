@@ -86,14 +86,16 @@ def test_direct_frame_sync_fails_open(tmp_path: Path) -> None:
         is None
     )
     # Missing prior image -> None without calling the client.
+    missing_stub = _StubClient({})
     assert (
         direct_frame_sync(
             prior_image=tmp_path / "missing.png",
             expected_summary="packet",
-            context=FrameDirectorContext(xai_client=_StubClient({})),
+            context=FrameDirectorContext(xai_client=missing_stub),
         )
         is None
     )
+    assert missing_stub.calls == []
 
 
 def test_ladder_edit_renders_director_change_and_keep_lines() -> None:

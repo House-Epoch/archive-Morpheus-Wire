@@ -201,7 +201,7 @@ def apply_frame_continuity_ladder(
         # what visible elements to change; the mechanical lines stay as the
         # frame around them.
         for raw_change in change_lines or []:
-            change = str(raw_change or "").strip()
+            change = " ".join(str(raw_change or "").split()).strip()
             if change:
                 edit_lines.append(change if change.startswith("-") else f"- {change}")
         if location_changed:
@@ -209,7 +209,7 @@ def apply_frame_continuity_ladder(
                 "- change background to match the new LOCATION reference image exactly; "
                 "the previous frame's background is obsolete for this shot — do not keep it"
             )
-        kept = [str(k or "").strip() for k in keep_lines or []]
+        kept = [" ".join(str(k or "").split()).strip() for k in keep_lines or []]
         kept = [k for k in kept if k]
         if kept:
             edit_lines.append("KEEP: " + "; ".join(kept))

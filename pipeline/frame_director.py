@@ -114,6 +114,7 @@ async def direct_frame(
     """Return grounded directions for the next frame, or None (never raises)."""
     prior_image = Path(prior_image)
     if not prior_image.exists() or prior_image.stat().st_size <= 1000:
+        logger.debug("frame_director skipped: prior image missing or too small: %s", prior_image)
         return None
 
     ctx = context or FrameDirectorContext()
@@ -124,6 +125,7 @@ async def direct_frame(
 
             xai_client = XAIClient()
         except Exception:  # noqa: BLE001 - director is best-effort
+            logger.debug("frame_director skipped: vision client unavailable", exc_info=True)
             return None
 
     image_paths = [str(prior_image)]
@@ -147,6 +149,7 @@ async def direct_frame(
         )
         direction = FrameDirection.model_validate(raw)
     except Exception:  # noqa: BLE001 - fall back to mechanical EDIT lines
+        logger.debug("frame_director skipped: generation/validation failed", exc_info=True)
         return None
 
     # A direction with an empty camera but non-empty changes is still useful
