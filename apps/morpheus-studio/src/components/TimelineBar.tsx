@@ -1611,6 +1611,17 @@ export function TimelineBar() {
           >
             {renderMediaContent(frame, isTimelineExpanded ? 'large' : 'small', shouldMountMedia)}
 
+            {frame.qcStatus === 'running' ? (
+              <div
+                className="timeline-frame-qc-badge"
+                data-testid={`timeline-frame-qc-${frame.id}`}
+                title="Quality check in progress"
+              >
+                <span className="timeline-frame-qc-spinner" aria-hidden="true" />
+                <span className="timeline-frame-qc-label">QC</span>
+              </div>
+            ) : null}
+
             {showDialogueOverlay && hasDialogue ? (
               <div
                 className="timeline-dialogue-overlay"

@@ -746,6 +746,7 @@ FRAME_QC_PRIORITY0_KINDS: tuple[str, ...] = (
     "wrong_location",
     "wrong_outfit",
     "broken_physics",
+    "broken_continuity",
 )
 
 

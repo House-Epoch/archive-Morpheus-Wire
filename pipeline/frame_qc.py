@@ -2,9 +2,9 @@
 
 As each final frame is composed (`pipeline/frame_compose.py`), it is caught
 here and evaluated against the canonical references *before the pipeline
-moves on*. The evaluator judges ONLY four priority-0 defect classes:
+moves on*. The evaluator judges ONLY five priority-0 defect classes:
 
-    wrong_cast | wrong_location | wrong_outfit | broken_physics
+    wrong_cast | wrong_location | wrong_outfit | broken_physics | broken_continuity
 
 Everything else — composition, lighting, mood, framing, art direction,
 expression, minor detail — is intentionally left unjudged for the user to
@@ -46,6 +46,7 @@ except Exception:  # noqa: bare-except-ok - optional schema-shape fallback
         "wrong_location",
         "wrong_outfit",
         "broken_physics",
+        "broken_continuity",
     )
     FrameQCIssue = None  # type: ignore[assignment]
     FrameQCReport = None  # type: ignore[assignment]
@@ -66,7 +67,7 @@ _SYSTEM_PROMPT = (
     "set of canonical reference images (Images 2..N) that define the ground "
     "truth for this shot: the cast members' identities, the location, and the "
     "wardrobe/outfits.\n\n"
-    "Judge ONLY these four priority-0 defect classes:\n"
+    "Judge ONLY these five priority-0 defect classes:\n"
     "- wrong_cast: a visible character does not match their canonical cast "
     "reference (wrong face/identity, a different person, a character who must "
     "not be present, or a required character missing).\n"
@@ -82,7 +83,21 @@ _SYSTEM_PROMPT = (
     "defined for this frame.\n"
     "- broken_physics: physically impossible or broken anatomy/staging — extra "
     "or fused limbs, impossible joints, duplicated people, objects defying "
-    "gravity, melted or incoherent geometry.\n\n"
+    "gravity, melted or incoherent geometry.\n"
+    "- broken_continuity: judge ONLY when CONTINUITY images (preceding composed "
+    "frames) are attached, and judge ONLY the WORLD — never the people. Cast "
+    "pose, action, expression, held props, and positions legitimately PROGRESS "
+    "from frame to frame and must NEVER be flagged as continuity breaks. Flag "
+    "broken_continuity only when FIXED environment elements contradict the "
+    "continuity frames in a way a camera change cannot explain: a tree, vine, "
+    "or major plant appearing or disappearing from the same vista; lantern or "
+    "light-fixture arrays multiplying or vanishing; building facades, rooflines, "
+    "railings, or wall architecture changing material or layout; the exterior "
+    "beyond the same window changing; or time-of-day / lighting direction "
+    "jumping within the scene. A different angle or shot size of the same "
+    "place, or a legitimate move to the next authored setting, is NOT "
+    "broken_continuity. Each broken_continuity description MUST name the "
+    "contradicting continuity image and the specific FIXED element.\n\n"
     "Do NOT judge anything else. Composition, lighting, mood, color, framing, "
     "expression, art direction, style, and minor detail are explicitly OUT OF "
     "SCOPE and must be LEFT FOR THE USER. Never flag them, never mention them.\n\n"
@@ -230,7 +245,10 @@ def _build_user_prompt(expected_summary: str, ref_labels: list[str]) -> str:
     lines.append("")
     lines.append(
         "Fill the FrameQCVerdict. Flag ONLY wrong_cast, wrong_location, "
-        "wrong_outfit, or broken_physics. Leave everything else for the user."
+        "wrong_outfit, broken_physics, or broken_continuity (continuity images "
+        "required). Each issue description must cite the image number it "
+        "contradicts and the specific visible element. Leave everything else "
+        "for the user."
     )
     return "\n".join(lines)
 

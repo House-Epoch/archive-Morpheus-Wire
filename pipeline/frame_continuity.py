@@ -190,7 +190,9 @@ def apply_frame_continuity_ladder(
         # location reference image differs from the prior frame's, which is
         # exactly the case where the model otherwise keeps the old set.
         camera_line = "- change camera angle and shot size to a clearly different setup than the previous frame"
-        clean_camera = str(camera_text or "").strip()
+        # Collapse internal whitespace/newlines so a multi-line shot
+        # description cannot fracture the EDIT block into stray lines.
+        clean_camera = " ".join(str(camera_text or "").split()).lstrip("- ").strip()
         if clean_camera:
             camera_line = f"- change camera angle to: {clean_camera}"
         edit_lines = ["", "EDIT (apply to this frame):", camera_line]

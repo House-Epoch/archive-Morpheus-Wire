@@ -30,7 +30,11 @@ logger = logging.getLogger(__name__)
 class FrameDirection(BaseModel):
     """Visually grounded directions for composing the next frame."""
 
+    # Defaulted so a response missing `camera` doesn't discard valid
+    # `changes` at validation time — the driver treats empty camera as
+    # "keep the packet's shot description".
     camera: str = Field(
+        default="",
         description=(
             "One imperative camera instruction for THIS frame: shot size, angle, "
             "and height, clearly different from the previous image's setup unless "
@@ -75,13 +79,22 @@ class FrameDirectorContext:
     xai_client: Any | None = None
 
 
-def _build_user_prompt(expected_summary: str, *, location_changed: bool) -> str:
-    location_note = (
-        "The LOCATION CHANGED for this frame: Image 2 is the new canonical "
-        "background — your changes MUST move the scene into it.\n"
-        if location_changed
-        else "The location is unchanged from Image 1.\n"
-    )
+def _build_user_prompt(
+    expected_summary: str, *, location_changed: bool, location_image_attached: bool = False
+) -> str:
+    if location_changed and location_image_attached:
+        location_note = (
+            "The LOCATION CHANGED for this frame: Image 2 is the new canonical "
+            "background — your changes MUST move the scene into it.\n"
+        )
+    elif location_changed:
+        location_note = (
+            "The LOCATION CHANGED for this frame (no reference image attached): "
+            "rely on the packet's location context — your changes MUST move the "
+            "scene out of Image 1's background.\n"
+        )
+    else:
+        location_note = "The location is unchanged from Image 1.\n"
     return (
         "NEXT FRAME PACKET:\n"
         f"{expected_summary}\n\n"
@@ -114,14 +127,21 @@ async def direct_frame(
             return None
 
     image_paths = [str(prior_image)]
-    if location_changed and location_ref is not None and Path(location_ref).exists():
+    location_image_attached = bool(
+        location_changed and location_ref is not None and Path(location_ref).exists()
+    )
+    if location_image_attached:
         image_paths.append(str(location_ref))
 
     try:
         raw = await xai_client.generate_json_with_images(
             image_paths=image_paths,
             schema=FrameDirection.model_json_schema(),
-            prompt=_build_user_prompt(expected_summary, location_changed=location_changed),
+            prompt=_build_user_prompt(
+                expected_summary,
+                location_changed=location_changed,
+                location_image_attached=location_image_attached,
+            ),
             system_prompt=_SYSTEM_PROMPT,
             schema_name="frame_direction",
         )

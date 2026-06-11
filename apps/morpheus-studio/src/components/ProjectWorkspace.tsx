@@ -13,7 +13,7 @@ import { workerStatusUnavailable } from './workerActivityState';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import { showFullErrorToast } from '../lib/errorToast';
-import type { ProjectStatus, WorkspaceSnapshot, WorkerStatus } from '../types';
+import type { ProjectStatus, TimelineFrame, WorkspaceSnapshot, WorkerStatus } from '../types';
 import type { WorkflowGate } from '../lib/pipelineDisplay';
 import { DEFAULT_POLLING_STRATEGY, type PollingAction } from '../hooks/useAdaptivePolling';
 
@@ -94,6 +94,7 @@ export function ProjectWorkspace() {
     addMessage,
     selectProject,
     setCurrentView,
+    updateFrameQcStatus,
   } = useMorpheusStore();
   const { isMobile } = useWindowSize();
   const projectId = currentProject?.id ?? null;
@@ -550,6 +551,47 @@ export function ProjectWorkspace() {
       }
     };
   }, [projectId]);
+
+  // Per-frame QC spinner: while workers are active, poll the structured
+  // frame_qc_status events (emitted by the Phase 5 worker around each QC
+  // pass) and mirror the latest state per frame onto the timeline cards.
+  useEffect(() => {
+    if (!projectId || !hasInFlightWorker) {
+      return;
+    }
+    let cancelledQc = false;
+    const tick = async () => {
+      try {
+        const response = await API.workers.getEvents(projectId, {
+          event: 'frame_qc_status',
+          limit: 60,
+        });
+        if (cancelledQc || !response.supported) return;
+        const latest = new Map<string, string>();
+        for (const item of response.items || []) {
+          // items arrive newest-first; keep only the latest status per frame
+          const frameId = item.item_id || '';
+          if (frameId && !latest.has(frameId)) {
+            latest.set(frameId, item.message || '');
+          }
+        }
+        latest.forEach((status, frameId) => {
+          updateFrameQcStatus(
+            frameId,
+            (status || undefined) as TimelineFrame['qcStatus'],
+          );
+        });
+      } catch {
+        // Best-effort UI feedback — never surface polling errors.
+      }
+    };
+    void tick();
+    const qcTimer = window.setInterval(() => void tick(), 4000);
+    return () => {
+      cancelledQc = true;
+      window.clearInterval(qcTimer);
+    };
+  }, [projectId, hasInFlightWorker, updateFrameQcStatus]);
 
   if (!currentProject) {
     return (
