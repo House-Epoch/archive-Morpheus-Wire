@@ -21,7 +21,7 @@ LAB.mkdir(parents=True, exist_ok=True)
 OUT.mkdir(exist_ok=True)
 REFS.mkdir(exist_ok=True)
 LOG = LAB / "runs.jsonl"
-TOKEN = os.environ["REPLICATE_API_TOKEN"]
+TOKEN = os.environ.get("REPLICATE_API_TOKEN", "")
 MODEL = "google/nano-banana-2"
 
 # The shot we ask every arm to produce: a NEW angle (low, from the lane)
@@ -61,7 +61,6 @@ def label_image(src, dst, text, bar_h=64):
 
 def stitch(cells, dst, cell_w=680):
     """cells: list of (path, caption). Grid 2 cols."""
-    import math as m
     tiles = []
     for p, cap in cells:
         im = Image.open(p).convert("RGB")
@@ -72,7 +71,7 @@ def stitch(cells, dst, cell_w=680):
         t.paste(im, (0, bar))
         ImageDraw.Draw(t).text((10, bar//2), cap, fill=(255,230,90), font=font(26), anchor="lm")
         tiles.append(t)
-    cols = 2; rows = m.ceil(len(tiles)/cols)
+    cols = 2; rows = math.ceil(len(tiles)/cols)
     row_h = [max(t.height for t in tiles[r*cols:(r+1)*cols]) for r in range(rows)]
     W, H = cols*cell_w, sum(row_h)
     sheet = Image.new("RGB", (W, H), (12,12,12))
@@ -207,6 +206,8 @@ def arm_refs_keep(arm):
 
 
 if __name__ == "__main__":
+    if not TOKEN:
+        sys.exit("REPLICATE_API_TOKEN is not set")
     arms = sys.argv[1].split(",") if len(sys.argv) > 1 else ["A_baseline","B_labeled","C_stitched","D_text_camera","E_no_previous"]
     repeats = int(sys.argv[2]) if len(sys.argv) > 2 else 2
     for arm in arms:

@@ -6,6 +6,7 @@ from PIL import Image
 
 from pipeline.handlers.reference_pack import build_reference_pack
 from pipeline.frame_continuity import (
+    location_reference_path,
     apply_frame_continuity_ladder,
     existing_frame_image_reuse_reason,
     prior_frame_ladder_references,
@@ -285,3 +286,44 @@ def test_prior_frame_ladder_same_scene_only_stops_at_scene_boundary(tmp_path: Pa
     assert prior_frame_ladder_references(
         graph, "f_003", project_dir=tmp_path, lookback=4, same_scene_only=True
     ) == []
+
+
+def test_ladder_append_adds_camera_edit_suffix_without_location_change() -> None:
+    updated = apply_frame_continuity_ladder(
+        {"prompt": "packet", "reference_images": ["locations/variants/loc_a_east.png"]},
+        prior_frames=[("f_001", "frames/composed/f_001_gen.png")],
+        append=True,
+        location_changed=False,
+        camera_text="low-angle medium shot from the lane",
+    )
+    prompt = updated["prompt"]
+    assert "EDIT (apply to this frame):" in prompt
+    assert "- change camera angle to: low-angle medium shot from the lane" in prompt
+    assert "change background to match the new LOCATION reference image" not in prompt
+
+
+def test_ladder_append_adds_background_edit_on_location_change() -> None:
+    updated = apply_frame_continuity_ladder(
+        {"prompt": "packet", "reference_images": ["locations/variants/loc_a_north.png"]},
+        prior_frames=[("f_002", "frames/composed/f_002_gen.png")],
+        append=True,
+        location_changed=True,
+    )
+    prompt = updated["prompt"]
+    assert "EDIT (apply to this frame):" in prompt
+    # No shot description supplied -> generic strong camera-difference line.
+    assert "- change camera angle and shot size to a clearly different setup than the previous frame" in prompt
+    assert "- change background to match the new LOCATION reference image exactly" in prompt
+    assert "the previous frame's background is obsolete for this shot" in prompt
+
+
+def test_location_reference_path_picks_location_bucket() -> None:
+    refs = [
+        "cast/variants/cast_mei_attire.png",
+        "frames/composed/f_001_gen.png",
+        "locations/variants/loc_pavilion_balcony_east.png",
+        "props/prop_orchid.png",
+    ]
+    assert location_reference_path(refs) == "locations/variants/loc_pavilion_balcony_east.png"
+    assert location_reference_path([]) == ""
+    assert location_reference_path(["cast/variants/cast_mei_attire.png"]) == ""
