@@ -36,6 +36,7 @@ from pipeline.frame_continuity import (
     location_reference_path,
     prior_frame_ladder_references,
 )
+from pipeline.frame_director import direct_frame_sync
 
 
 @dataclass(frozen=True)
@@ -564,12 +565,39 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             camera_text = str(
                 getattr(graph.frames.get(frame_id), "shot_description", "") or ""
             ).strip()
+            # Adaptive direction: ground the EDIT lines in the ACTUAL prior
+            # composed image (visual ground truth), not just the stage-2 plan.
+            # Best-effort — on any failure the mechanical EDIT lines ship alone.
+            change_lines: list[str] = []
+            keep_lines: list[str] = []
+            if is_feature_enabled("frame_director", default=True):
+                prior_image = cfg.project_dir / prior_frames[0][1]
+                location_ref_abs = (
+                    cfg.project_dir / current_location if current_location else None
+                )
+                direction = direct_frame_sync(
+                    prior_image=prior_image,
+                    expected_summary=_frame_qc_expected_summary(graph, frame_id),
+                    location_changed=location_changed,
+                    location_ref=location_ref_abs,
+                )
+                if direction is not None:
+                    if direction.camera.strip():
+                        camera_text = direction.camera.strip()
+                    change_lines = list(direction.changes)
+                    keep_lines = list(direction.keep)
+                    log(
+                        f"  [{i}/{total}] {frame_id}: director grounded "
+                        f"{len(change_lines)} change line(s) in {prior_frames[0][0]}"
+                    )
             prompt_data = apply_frame_continuity_ladder(
                 prompt_data,
                 prior_frames=prior_frames,
                 append=True,
                 location_changed=location_changed,
                 camera_text=camera_text,
+                change_lines=change_lines,
+                keep_lines=keep_lines,
             )
 
         log(
