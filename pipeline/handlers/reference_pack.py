@@ -399,9 +399,9 @@ def build_reference_pack(
         if buckets["prop"]:
             protocol_lines.append(f"  {idx}. prop reference (object identity, condition)")
             idx += 1
-        if buckets["misc"]:
-            protocol_lines.append(f"  {idx}. additional context references")
-            idx += len(buckets["misc"])
+        for misc_index, _misc_ref in enumerate(buckets["misc"], start=1):
+            protocol_lines.append(f"  {idx}. additional context reference {misc_index}")
+            idx += 1
         if prompt_sheet_image is not None:
             protocol_lines.append(f"  {idx}. prompt overflow sheet (rendered prompt text, not scene imagery)")
             idx += 1

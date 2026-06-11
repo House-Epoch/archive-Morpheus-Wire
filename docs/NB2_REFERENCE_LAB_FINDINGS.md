@@ -109,3 +109,7 @@ MANDATORY — change both angle and shot size, never reproduce the previous
 frame's composition; rules 2-5 keep the world/cast locks and safety rules).
 P3 (mechanically assigned per-frame camera, rotating coverage) remains the
 strongest option and is the recommended follow-up in the packet assembler.
+
+> Note: the `output` paths in `nb2_reference_lab_runs.jsonl` point at the
+> ephemeral lab dir and are not committed; each record carries its Replicate
+> `prediction_id`, which can be used to retrieve the original output.

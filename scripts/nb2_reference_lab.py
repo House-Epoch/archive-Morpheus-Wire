@@ -15,8 +15,11 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 LAB = Path("/tmp/nb2lab")
-OUT = LAB / "out"; OUT.mkdir(exist_ok=True)
+OUT = LAB / "out"
 REFS = LAB / "refs"
+LAB.mkdir(parents=True, exist_ok=True)
+OUT.mkdir(exist_ok=True)
+REFS.mkdir(exist_ok=True)
 LOG = LAB / "runs.jsonl"
 TOKEN = os.environ["REPLICATE_API_TOKEN"]
 MODEL = "google/nano-banana-2"
@@ -180,26 +183,6 @@ def arm_refs(arm):
         return [C1, C2, LOC], pre + GOAL_PROMPT
     raise ValueError(arm)
 
-if __name__ == "__main__":
-    arms = sys.argv[1].split(",") if len(sys.argv) > 1 else ["A_baseline","B_labeled","C_stitched","D_text_camera","E_no_previous"]
-    repeats = int(sys.argv[2]) if len(sys.argv) > 2 else 2
-    for arm in arms:
-        for rep in range(1, repeats+1):
-            refs, prompt = arm_refs(arm)
-            tag = f"{arm}_r{rep}"
-            try:
-                pred, dt, out_path = predict(prompt, refs, tag)
-                rec = {"arm": arm, "repeat": rep, "status": pred.get("status"),
-                       "prediction_id": pred.get("id"), "latency_s": round(dt,1),
-                       "error": pred.get("error"),
-                       "refs": [{"file": str(p), "sha": sha(p)} for p in refs],
-                       "prompt": prompt, "output": str(out_path) if out_path else None,
-                       "output_sha": sha(out_path) if out_path else None}
-                rec.update(metrics(out_path))
-            except Exception as exc:
-                rec = {"arm": arm, "repeat": rep, "status": "exception", "error": str(exc)}
-            log(rec)
-
 KEEP_PROMPT = (
     "SAME SHOT as the previous frame: keep the exact same camera position, focal "
     "length, framing, balcony, railing carving, lanterns, buildings, canal, and "
@@ -221,3 +204,24 @@ def arm_refs_keep(arm):
         return refs, ("Image 1 is the previous frame: reproduce its camera, framing and "
                       "environment EXACTLY. Images 2-3 pin the cast identities.\n\n" + KEEP_PROMPT)
     raise ValueError(arm)
+
+
+if __name__ == "__main__":
+    arms = sys.argv[1].split(",") if len(sys.argv) > 1 else ["A_baseline","B_labeled","C_stitched","D_text_camera","E_no_previous"]
+    repeats = int(sys.argv[2]) if len(sys.argv) > 2 else 2
+    for arm in arms:
+        for rep in range(1, repeats+1):
+            refs, prompt = arm_refs_keep(arm) if arm.startswith("K_") else arm_refs(arm)
+            tag = f"{arm}_r{rep}"
+            try:
+                pred, dt, out_path = predict(prompt, refs, tag)
+                rec = {"arm": arm, "repeat": rep, "status": pred.get("status"),
+                       "prediction_id": pred.get("id"), "latency_s": round(dt,1),
+                       "error": pred.get("error"),
+                       "refs": [{"file": str(p), "sha": sha(p)} for p in refs],
+                       "prompt": prompt, "output": str(out_path) if out_path else None,
+                       "output_sha": sha(out_path) if out_path else None}
+                rec.update(metrics(out_path))
+            except Exception as exc:
+                rec = {"arm": arm, "repeat": rep, "status": "exception", "error": str(exc)}
+            log(rec)
