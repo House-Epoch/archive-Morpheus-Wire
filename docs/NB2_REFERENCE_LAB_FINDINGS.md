@@ -82,3 +82,30 @@ python scripts/nb2_reference_lab.py A_baseline,B_labeled,C_stitched,D_text_camer
 ```
 
 Requires `REPLICATE_API_TOKEN`. Outputs land in the lab dir with `runs.jsonl`.
+
+## Round 3 — Prefix shootout (2026-06-11)
+
+Production-faithful stuck scenario (packet body with positions/action but NO
+camera spec; refs in production order incl. degenerate directional + previous
+frame). Only the hidden-instruction prefix varied. Similarity to the previous
+frame per run (lower = more varied; > 0.7 = stuck):
+
+| prefix | runs (gray sim to prev) | stuck rate |
+|--------|--------------------------|------------|
+| P0 current production preset | 0.96, 0.91, 0.59, 0.05, 0.02 | 3/5 |
+| P1 numbered mandate rules    | 0.47, 0.13, 0.13, 0.11, -0.19 | 0/5 |
+| P2 cinematographer role + coverage menu | 0.36, 0.15, 0.12, 0.09 | 0/4 |
+| P3 assigned explicit camera  | 0.13, 0.11, 0.07, 0.05, 0.04 | 0/5 |
+
+Why P0 fails: "the camera *may only change* framing, zoom, and position" is
+permissive, not imperative — the model treats variation as optional and falls
+back to cloning the previous frame. NB2 follows instruction logic like an LLM:
+imperative numbered rules ("MUST", "Never reproduce") are obeyed; buried
+permissive clauses are not.
+
+Adopted: the production preset in `pipeline/graph/prompt_assembler/core.py`
+now uses the P1 numbered-mandate structure (rule 1: camera variation is
+MANDATORY — change both angle and shot size, never reproduce the previous
+frame's composition; rules 2-5 keep the world/cast locks and safety rules).
+P3 (mechanically assigned per-frame camera, rotating coverage) remains the
+strongest option and is the recommended follow-up in the packet assembler.
