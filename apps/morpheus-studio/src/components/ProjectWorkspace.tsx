@@ -13,7 +13,7 @@ import { workerStatusUnavailable } from './workerActivityState';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import { showFullErrorToast } from '../lib/errorToast';
-import type { ProjectStatus, WorkspaceSnapshot, WorkerStatus } from '../types';
+import type { ProjectStatus, TimelineFrame, WorkspaceSnapshot, WorkerStatus } from '../types';
 import type { WorkflowGate } from '../lib/pipelineDisplay';
 import { DEFAULT_POLLING_STRATEGY, type PollingAction } from '../hooks/useAdaptivePolling';
 
@@ -94,6 +94,7 @@ export function ProjectWorkspace() {
     addMessage,
     selectProject,
     setCurrentView,
+    updateFrameQcStatus,
   } = useMorpheusStore();
   const { isMobile } = useWindowSize();
   const projectId = currentProject?.id ?? null;
@@ -550,6 +551,61 @@ export function ProjectWorkspace() {
       }
     };
   }, [projectId]);
+
+  // Per-frame QC spinner: while workers are active, poll the structured
+  // frame_qc_status events (emitted by the Phase 5 worker around each QC
+  // pass) and mirror the latest state per frame onto the timeline cards.
+  useEffect(() => {
+    if (!projectId) {
+      return;
+    }
+    let cancelledQc = false;
+    let qcInFlight = false;
+    const tick = async (finalPass: boolean) => {
+      if (qcInFlight) return;
+      qcInFlight = true;
+      try {
+        const response = await API.workers.getEvents(projectId, {
+          event: 'frame_qc_status',
+          limit: 60,
+        });
+        if (cancelledQc || !response.supported) return;
+        const latest = new Map<string, string>();
+        for (const item of response.items || []) {
+          // items arrive newest-first; keep only the latest status per frame
+          const frameId = item.item_id || '';
+          if (frameId && !latest.has(frameId)) {
+            latest.set(frameId, item.message || '');
+          }
+        }
+        latest.forEach((status, frameId) => {
+          // On the final pass (workers just went idle) a frame whose last
+          // polled status is still 'running' can never receive its terminal
+          // event — clear it so the spinner can't get stuck.
+          const resolved = finalPass && status === 'running' ? undefined : status || undefined;
+          updateFrameQcStatus(frameId, resolved as TimelineFrame['qcStatus']);
+        });
+      } catch {
+        // Best-effort UI feedback — never surface polling errors.
+      } finally {
+        qcInFlight = false;
+      }
+    };
+    if (!hasInFlightWorker) {
+      // Workers just went idle: one last fetch picks up terminal events that
+      // landed between polls, then any leftover 'running' is cleared above.
+      void tick(true);
+      return () => {
+        cancelledQc = true;
+      };
+    }
+    void tick(false);
+    const qcTimer = window.setInterval(() => void tick(false), 4000);
+    return () => {
+      cancelledQc = true;
+      window.clearInterval(qcTimer);
+    };
+  }, [projectId, hasInFlightWorker, updateFrameQcStatus]);
 
   if (!currentProject) {
     return (

@@ -95,6 +95,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "failed_queue_job_lookup_failed",
     "frame_export_asset_read_failed",
     "frame_generated",
+    "frame_qc_status",
     "frame_generation_failed",
     "gateway_http_exception_5xx",
     "gateway_shutdown",

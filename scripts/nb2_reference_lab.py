@@ -71,7 +71,8 @@ def stitch(cells, dst, cell_w=680):
         t.paste(im, (0, bar))
         ImageDraw.Draw(t).text((10, bar//2), cap, fill=(255,230,90), font=font(26), anchor="lm")
         tiles.append(t)
-    cols = 2; rows = math.ceil(len(tiles)/cols)
+    cols = 2
+    rows = math.ceil(len(tiles) / cols)
     row_h = [max(t.height for t in tiles[r*cols:(r+1)*cols]) for r in range(rows)]
     W, H = cols*cell_w, sum(row_h)
     sheet = Image.new("RGB", (W, H), (12,12,12))

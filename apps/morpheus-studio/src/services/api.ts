@@ -1677,10 +1677,11 @@ export const WorkersAPI = {
   // the migration is pending; callers should hide the panel in that case.
   getEvents: (
     projectId: string,
-    params: { level?: 'warning' | 'error' | 'critical'; limit?: number; since?: string } = {},
+    params: { level?: 'warning' | 'error' | 'critical'; event?: string; limit?: number; since?: string } = {},
   ): Promise<PipelineEventsResponse> => {
     const query = new URLSearchParams();
     if (params.level) query.set('level', params.level);
+    if (params.event) query.set('event', params.event);
     if (params.limit) query.set('limit', String(params.limit));
     if (params.since) query.set('since', params.since);
     const suffix = query.toString() ? `?${query.toString()}` : '';

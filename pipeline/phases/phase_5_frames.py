@@ -31,6 +31,7 @@ from pipeline.runtime.timer import Timer
 from media.paths import frame_image_path
 from pipeline.frame_continuity import (
     FRAME_CONTINUITY_LOOKBACK,
+    frame_primary_location_id,
     apply_frame_continuity_ladder,
     existing_frame_image_reuse_reason as _existing_frame_image_reuse_reason,
     location_reference_path,
@@ -279,6 +280,14 @@ def _frame_qc_expected_summary(graph: Any, frame_id: str) -> str:
     return "\n".join(parts)
 
 
+def _qc_frame_scene_id(graph: Any, frame_id: str) -> str:
+    """Scene key for the QC continuity walk (scene_id, falling back to beat)."""
+    frame = getattr(graph, "frames", {}).get(frame_id)
+    if frame is None:
+        return ""
+    return str(getattr(frame, "scene_id", "") or getattr(frame, "beat_id", "") or "").strip()
+
+
 def _frame_qc_continuity(graph: Any, frame_id: str, project_dir: Path, lookback: int = 3) -> tuple[str, list[tuple[str, str]]]:
     """Up-to-`lookback` PRECEDING frames as a CONTINUITY channel for the QC.
 
@@ -296,7 +305,20 @@ def _frame_qc_continuity(graph: Any, frame_id: str, project_dir: Path, lookback:
     prior = [f for f in (getattr(graph, "frames", {}) or {}).values()
              if int(getattr(f, "sequence_index", 0) or 0) < seq]
     prior.sort(key=lambda f: int(getattr(f, "sequence_index", 0) or 0))
-    prior = prior[-max(0, lookback):]
+    # Scene-scope the continuity channel: walk backwards and stop at a scene
+    # boundary so a scene's OPENING frame is never judged (or corrected)
+    # against the previous scene's world — a new scene legitimately changes
+    # location, light, and fixed set dressing (mirrors the same_scene_only
+    # walk in prior_frame_ladder_references).
+    current_scene = _qc_frame_scene_id(graph, frame_id)
+    scoped: list[Any] = []
+    for pf in reversed(prior):
+        if _qc_frame_scene_id(graph, str(getattr(pf, "frame_id", "") or "")) != current_scene:
+            break
+        scoped.append(pf)
+        if len(scoped) >= max(1, lookback):
+            break
+    prior = list(reversed(scoped))
     if not prior:
         return "", []
     composed = Path(project_dir) / "frames" / "composed"
@@ -348,6 +370,52 @@ def _frame_qc_references(worker_result: dict) -> list[tuple[str, str]]:
     return refs
 
 
+
+def _emit_frame_qc_status(cfg: Any, frame_id: str, status: str, *, kinds: str = "") -> None:
+    """Publish per-frame QC state to screenwire_pipeline_events.
+
+    The studio polls /api/projects/:id/events?event=frame_qc_status to drive
+    the per-frame QC spinner. Sync wrapper around the async persistence client
+    (Phase 5 runs in a plain thread, so asyncio.run is safe here); best-effort
+    — UI feedback must never affect the pipeline.
+    """
+    try:
+        import asyncio as _asyncio
+
+        from core.telemetry import emit_event
+        from persistence import get_pipeline_events_persistence
+
+        emit_event(
+            cfg.project_dir,
+            event="frame_qc_status",
+            frame_id=frame_id,
+            details={"status": status, **({"kinds": kinds} if kinds else {})},
+        )
+
+        persistence = get_pipeline_events_persistence()
+        if persistence is None:
+            return
+
+        async def _send() -> None:
+            await persistence.append_pipeline_event(
+                project_id=cfg.project_dir.name,
+                event="frame_qc_status",
+                level="info",
+                phase=os.environ.get(PHASE_ENV, ""),
+                stage="frame_qc",
+                item_id=frame_id,
+                message=status,
+                details={"frame_id": frame_id, "status": status, **({"kinds": kinds} if kinds else {})},
+            )
+            flush = getattr(persistence, "_flush_event_buffer", None)
+            if flush is not None:
+                await flush()
+
+        _asyncio.run(_send())
+    except Exception:  # noqa: BLE001 - spinner feedback is best-effort
+        pass
+
+
 def _run_inline_frame_qc(
     graph: Any,
     frame_id: str,
@@ -389,17 +457,32 @@ def _run_inline_frame_qc(
         run_id=cfg.pipeline_run_id,
         phase=os.environ.get(PHASE_ENV, ""),
     )
-    report = _frame_qc.run_frame_qc_sync(
-        frame_id=frame_id,
-        composed_path=out_path,
-        expected_summary=expected,
-        references=references,
-        context=context,
-    )
+    _emit_frame_qc_status(cfg, frame_id, "running")
+    try:
+        report = _frame_qc.run_frame_qc_sync(
+            frame_id=frame_id,
+            composed_path=out_path,
+            expected_summary=expected,
+            references=references,
+            context=context,
+        )
+    except Exception:
+        # run_frame_qc_sync is designed never to raise, but the UI must never
+        # be left on 'running' — emit a terminal state before propagating to
+        # the caller's QC-never-breaks-Phase-5 guard.
+        _emit_frame_qc_status(cfg, frame_id, "skipped", kinds="qc_error")
+        raise
 
     frame = graph.frames.get(frame_id)
     if frame is not None:
         frame.frame_qc = report
+
+    _emit_frame_qc_status(
+        cfg,
+        frame_id,
+        str(getattr(report, "status", "") or "skipped"),
+        kinds=", ".join(issue.kind for issue in getattr(report, "issues", []) or []),
+    )
 
     with suppress(OSError):
         qc_dir = cfg.project_dir / "frames" / "qc"
@@ -562,6 +645,15 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             location_changed = bool(
                 prior_location and current_location and prior_location != current_location
             )
+            if not location_changed and current_location and not prior_location:
+                # Older graphs (pre refs_used) can't be compared at the image
+                # level — fall back to the coarser location-id signal so a real
+                # scene move still triggers the background EDIT line.
+                prior_loc_id = frame_primary_location_id(graph, prior_frames[0][0])
+                current_loc_id = frame_primary_location_id(graph, frame_id)
+                location_changed = bool(
+                    prior_loc_id and current_loc_id and prior_loc_id != current_loc_id
+                )
             camera_text = str(
                 getattr(graph.frames.get(frame_id), "shot_description", "") or ""
             ).strip()
@@ -575,12 +667,18 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 location_ref_abs = (
                     cfg.project_dir / current_location if current_location else None
                 )
-                direction = direct_frame_sync(
-                    prior_image=prior_image,
-                    expected_summary=_frame_qc_expected_summary(graph, frame_id),
-                    location_changed=location_changed,
-                    location_ref=location_ref_abs,
-                )
+                try:
+                    direction = direct_frame_sync(
+                        prior_image=prior_image,
+                        expected_summary=_frame_qc_expected_summary(graph, frame_id),
+                        location_changed=location_changed,
+                        location_ref=location_ref_abs,
+                    )
+                except Exception as exc:  # noqa: BLE001 - director is best-effort
+                    log_warn(
+                        f"  [{i}/{total}] {frame_id}: frame_director fallback after error: {exc}"
+                    )
+                    direction = None
                 if direction is not None:
                     if direction.camera.strip():
                         camera_text = direction.camera.strip()

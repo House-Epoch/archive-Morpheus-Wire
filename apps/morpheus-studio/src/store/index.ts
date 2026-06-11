@@ -109,6 +109,7 @@ interface MorpheusState {
   removeFrame: (id: string) => void;
   expandFrame: (id: string, direction: 'before' | 'after') => void;
   updateFrameImage: (id: string, imageUrl: string, thumbnailUrl?: string | null) => void;
+  updateFrameQcStatus: (id: string, qcStatus: TimelineFrame['qcStatus']) => void;
   updateFrameDuration: (id: string, duration: number) => void;
   approveTimeline: () => void;
   linkFrameToDialogue: (frameId: string, dialogueId: string) => void;
@@ -390,6 +391,15 @@ export const useMorpheusStore = create<MorpheusState>()(
             frame.id === id
               ? { ...frame, imageUrl, thumbnailUrl: nextThumbnail, status: 'complete' }
               : frame
+          ),
+        }));
+      },
+      updateFrameQcStatus: (id, qcStatus) => {
+        // QC state renders on the timeline cards only (StoryboardFrame has no
+        // qcStatus field).
+        set((state) => ({
+          timelineFrames: state.timelineFrames.map((frame) =>
+            frame.id === id && frame.qcStatus !== qcStatus ? { ...frame, qcStatus } : frame
           ),
         }));
       },
