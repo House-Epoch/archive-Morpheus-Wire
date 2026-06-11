@@ -33,6 +33,7 @@ from pipeline.frame_continuity import (
     FRAME_CONTINUITY_LOOKBACK,
     apply_frame_continuity_ladder,
     existing_frame_image_reuse_reason as _existing_frame_image_reuse_reason,
+    location_reference_path,
     prior_frame_ladder_references,
 )
 
@@ -546,10 +547,29 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             same_scene_only=True,
         )
         if prior_frames:
+            # EDIT suffix inputs: a location-reference image change vs the
+            # prior composed frame triggers the mechanical background-edit
+            # line (the prior-frame anchor otherwise keeps the old set), and
+            # the frame's shot description rides the camera-edit line.
+            prior_node = graph.frames.get(prior_frames[0][0])
+            prior_location = location_reference_path(
+                list(getattr(prior_node, "refs_used", None) or [])
+            )
+            current_location = location_reference_path(
+                list(prompt_data.get("reference_images") or [])
+            )
+            location_changed = bool(
+                prior_location and current_location and prior_location != current_location
+            )
+            camera_text = str(
+                getattr(graph.frames.get(frame_id), "shot_description", "") or ""
+            ).strip()
             prompt_data = apply_frame_continuity_ladder(
                 prompt_data,
                 prior_frames=prior_frames,
                 append=True,
+                location_changed=location_changed,
+                camera_text=camera_text,
             )
 
         log(

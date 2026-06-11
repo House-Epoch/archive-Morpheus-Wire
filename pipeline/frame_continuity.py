@@ -110,11 +110,24 @@ def prior_frame_ladder_references(
     return refs
 
 
+def location_reference_path(reference_images: list[str]) -> str:
+    """Return the location-bucket reference path from a frame's ref list."""
+    from media.paths import reference_category_for_path
+
+    for rel in reference_images or []:
+        normalized = str(rel or "").strip()
+        if normalized and reference_category_for_path(normalized) == "location":
+            return Path(normalized).as_posix().lstrip("./")
+    return ""
+
+
 def apply_frame_continuity_ladder(
     prompt_data: dict,
     *,
     prior_frames: list[tuple[str, str]],
     append: bool = False,
+    location_changed: bool = False,
+    camera_text: str = "",
 ) -> dict:
     """Add prior generated frame(s) to ``reference_images`` as continuity locks.
 
@@ -168,6 +181,23 @@ def apply_frame_continuity_ladder(
             "The current frame's cast_visible state, active state ids, location/sub-location, prop state ids, shot description, and state-level reference images remain authoritative.",
             "Change only the action, expression, camera move, or framing required by the current frame packet.",
         ]
+        # Mechanical EDIT suffix: trailing imperative edit lines read like
+        # edit-mode instructions to the generator and outrank the prior-frame
+        # anchor. The camera line always ships (suffix-strength shot
+        # difference); the background line ships only when this frame's
+        # location reference image differs from the prior frame's, which is
+        # exactly the case where the model otherwise keeps the old set.
+        camera_line = "- change camera angle and shot size to a clearly different setup than the previous frame"
+        clean_camera = str(camera_text or "").strip()
+        if clean_camera:
+            camera_line = f"- change camera angle to: {clean_camera}"
+        edit_lines = ["", "EDIT (apply to this frame):", camera_line]
+        if location_changed:
+            edit_lines.append(
+                "- change background to match the new LOCATION reference image exactly; "
+                "the previous frame's background is obsolete for this shot — do not keep it"
+            )
+        ladder_lines.extend(edit_lines)
     else:
         ladder_lines = [
             "",
