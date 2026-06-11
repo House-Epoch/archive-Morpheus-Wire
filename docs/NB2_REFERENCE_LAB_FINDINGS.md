@@ -113,3 +113,34 @@ strongest option and is the recommended follow-up in the packet assembler.
 > Note: the `output` paths in `nb2_reference_lab_runs.jsonl` point at the
 > ephemeral lab dir and are not committed; each record carries its Replicate
 > `prediction_id`, which can be used to retrieve the original output.
+
+## Round 4 — Reverse-shot matrix: previsual × prior frame (2026-06-11)
+
+Scenario: the test_29 f_010→f_011 cross-side failure (camera crosses the go
+table; production kept cast sides static while the background flipped). A
+CORRECT previsual was rebuilt with the real engine on a persistent two-cast
+stage (the engine's projection flips screen sides exactly when fed a full
+stage — production fails because its solves contain one cast member, no
+persistent stage, and a camera that never crossed).
+
+8 predictions, 4 arms (previsual-first × prior-frame), all sharing the same
+solve-derived transition text ("REVERSE SHOT: camera crosses…; Mei now RIGHT,
+seen over her left shoulder; Min Zhu now LEFT…"):
+
+| arm | side flip | world continuity with the running sequence |
+|-----|-----------|---------------------------------------------|
+| previsual + prior frame | 8/8 across all arms | best — carved table, wardrobe details (jade pin) carried |
+| previsual, no prior     | correct | set dressing invented (candles, plain table) |
+| text only + prior       | correct | good continuity |
+| text only, no prior     | correct | world matches location ref but drifts from frame lineage |
+
+Conclusions:
+- The carrier of plan→image accuracy is decisive **solve-derived transition
+  text**; it lands the cross-side flip with or without the previsual and with
+  the prior frame attached (the anchor does not fight a decisive instruction).
+- The **prior frame's value is world-dressing continuity**, not blocking: arms
+  without it invent set dressing that would read as continuity errors.
+- The previsual (labeled, placed first as "storyboard direction") is correct
+  reinforcement once the solve is right — but fixing the solve FEEDING
+  (persistent scene stage, all cast placed, validated camera) is the
+  prerequisite for everything else.
