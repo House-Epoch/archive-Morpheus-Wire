@@ -305,3 +305,51 @@ def test_no_vision_client_without_key_is_skipped(tmp_path, monkeypatch):
     )
     assert report.status == "skipped"
     assert "client unavailable" in report.detail.lower()
+
+
+def test_select_corrective_references_includes_packed_pack_files():
+    # Since the reference-pack change, generation-time refs live under
+    # frames/ref_packs/<frame_id>/ — these are the ground truth the corrective
+    # edit needs. Only prior-frame and prompt-sheet pack files are excluded.
+    refs = select_corrective_references([
+        "/proj/frames/ref_packs/f_008/cast_01.jpg",
+        "/proj/frames/ref_packs/f_008/cast_02.jpg",
+        "/proj/frames/ref_packs/f_008/location.jpg",
+        "/proj/frames/ref_packs/f_008/prop_sheet.jpg",
+        "/proj/frames/ref_packs/f_008/directional.jpg",   # not identity truth
+        "/proj/frames/ref_packs/f_008/previous_1.jpg",     # prior frame
+        "/proj/frames/ref_packs/f_008/prompt_sheet_nodes.png",
+        "/proj/frames/composed/f_007_gen.png",
+    ])
+    assert any("cast_01" in r for r in refs)
+    assert any("cast_02" in r for r in refs)
+    assert any("location.jpg" in r for r in refs)
+    assert any("prop_sheet" in r for r in refs)
+    assert not any("previous_1" in r for r in refs)
+    assert not any("prompt_sheet" in r for r in refs)
+    assert not any("f_007_gen" in r for r in refs)
+    assert not any("directional" in r for r in refs)
+
+
+def test_corrective_edit_skipped_when_no_references_exist(tmp_path):
+    composed = _make_frame(tmp_path)
+    xai = _StubXAI(payload={
+        "needs_edit": True,
+        "issues": [{"kind": "wrong_cast", "description": "face does not match Image 2"}],
+        "fix_tasks": ["replace face"],
+        "edit_prompt": "Replace the face with the identity from cast reference Image 2.",
+    })
+    report = asyncio.run(
+        run_frame_qc(
+            frame_id="f_008",
+            composed_path=composed,
+            expected_summary="cast: cast_mei",
+            references=[("cast: cast_mei", str(tmp_path / "missing_cast.jpg"))],
+            context=_ctx(tmp_path, xai),
+        )
+    )
+    # The edit prompt cites images — with none attached the edit must not run.
+    assert report.status == "flagged"
+    assert report.edited is False
+    assert "no reference images resolved" in report.detail
+    assert len(_FakeAsyncClient.posted) == 0

@@ -184,8 +184,12 @@ def select_corrective_references(reference_images: list[str]) -> list[str]:
     """Pick the canonical cast/location/prop references from a resolved set.
 
     `reference_images` are the absolute/relative paths actually bound at
-    generation time. Prior composed frames (continuity ladder) are excluded —
-    only identity/location/wardrobe ground truth feeds the QC pass.
+    generation time. Since the reference-pack change those are PACKED files
+    under ``frames/ref_packs/<frame_id>/`` (cast_01.jpg, location.jpg,
+    prop.jpg, ...), so eligibility is decided by filename role there —
+    excluding ONLY prior composed frames (previous_*.jpg, frames/composed/)
+    and rendered prompt sheets, which carry no identity/location ground
+    truth. Raw cast/locations/props source paths remain eligible as before.
     """
     picked: list[str] = []
     for raw in reference_images or []:
@@ -193,10 +197,21 @@ def select_corrective_references(reference_images: list[str]) -> list[str]:
         if not rel:
             continue
         norm = rel.replace("\\", "/")
-        tail = norm.split("/", 1)[-1] if norm.startswith("/") else norm
-        # Match on the category segment regardless of an absolute prefix.
         lowered = norm.lower()
-        if any(seg in lowered for seg in ("/frames/composed/",)) or tail.startswith("frames/"):
+        name = norm.rsplit("/", 1)[-1].lower()
+        if "/frames/composed/" in lowered or lowered.startswith("frames/composed/"):
+            continue
+        if "/ref_packs/" in lowered or lowered.startswith("frames/ref_packs/"):
+            # Packed pack file: classify by basename role.
+            if name.startswith(("cast", "location", "prop")) and not name.startswith(
+                "prompt_sheet"
+            ):
+                picked.append(rel)
+            continue
+        if name.startswith(("previous_", "prompt_sheet")):
+            continue
+        tail = norm.split("/", 1)[-1] if norm.startswith("/") else norm
+        if tail.startswith("frames/"):
             continue
         if any(seg in lowered for seg in ("/cast/", "/locations/", "/props/")) or tail.startswith(
             _CORRECTIVE_REF_PREFIXES
@@ -403,6 +418,25 @@ async def run_frame_qc(
         )
 
     # ── Single corrective edit pass ──────────────────────────────────────
+    # Never run an edit whose prompt cites reference images that are not
+    # actually attached — the editor would invent identity/location instead
+    # of copying it (observed live: a face replacement with ref_count=0).
+    existing_edit_refs = [
+        path for _label, path in references if Path(path).exists()
+    ]
+    if not existing_edit_refs:
+        return FrameQCReport(
+            status="flagged",
+            issues=issues,
+            fix_tasks=fix_tasks,
+            edited=False,
+            model=model_name,
+            evaluated_at=_now_iso(),
+            detail=(
+                "corrective edit skipped: no reference images resolved on disk; "
+                "an edit citing unattached images would hallucinate ground truth"
+            ),
+        )
     try:
         edit_model = await _apply_correction(
             frame_id=frame_id,
