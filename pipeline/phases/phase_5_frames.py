@@ -371,6 +371,101 @@ def _frame_qc_references(worker_result: dict) -> list[tuple[str, str]]:
 
 
 
+
+def _write_frame_prompt_audit(
+    cfg: Any,
+    frame_id: str,
+    prompt_data: dict,
+    *,
+    direction: Any = None,
+    location_changed: bool = False,
+    camera_text: str = "",
+    prior_frames: list | None = None,
+) -> None:
+    """Persist the EXACT composed prompt + reference send order + director
+    output for one frame to ``frames/prompts/<frame_id>_prompt.json``.
+
+    This is the generation-side audit trail: after a run, every frame's full
+    prompt (prefix + packet + ladder + EDIT/KEEP), its reference list in send
+    order, and what the director contributed (or that it fell back) can be
+    inspected — locally and in Supabase storage via the normal project sync.
+    Best-effort: auditing must never affect generation.
+    """
+    try:
+        import json as _json
+        from datetime import datetime, timezone
+
+        audit = {
+            "frame_id": frame_id,
+            "written_at": datetime.now(timezone.utc).isoformat(),
+            "prompt": str(prompt_data.get("prompt") or ""),
+            "prompt_chars": len(str(prompt_data.get("prompt") or "")),
+            "reference_images": [str(r) for r in prompt_data.get("reference_images") or []],
+            "continuity_ladder_references": list(
+                prompt_data.get("continuity_ladder_references") or []
+            ),
+            "location_changed": bool(location_changed),
+            "camera_text": str(camera_text or ""),
+            "director": (
+                direction.model_dump() if direction is not None else None
+            ),
+            "director_used": direction is not None,
+            "prior_frames": [list(pf) for pf in prior_frames or []],
+        }
+        path = cfg.project_dir / "frames" / "prompts" / f"{frame_id}_prompt.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_json.dumps(audit, indent=2, ensure_ascii=False), encoding="utf-8")
+    except Exception:  # noqa: BLE001 - audit is observability, never fatal
+        pass
+
+
+def _write_frame_qc_audit(
+    cfg: Any,
+    frame_id: str,
+    *,
+    expected_summary: str,
+    references: list[tuple[str, str]],
+    report: Any,
+) -> None:
+    """Persist the QC-side audit to ``frames/qc/<frame_id>_audit.json``.
+
+    Records the references the evaluator/corrective edit ACTUALLY had (label,
+    path, exists, bytes) next to the expectation text and the report — the
+    missing piece that hid the zero-reference corrective edit. Best-effort.
+    """
+    try:
+        import json as _json
+        from datetime import datetime, timezone
+
+        ref_rows = []
+        for label, path in references or []:
+            rp = Path(path)
+            exists = rp.exists()
+            ref_rows.append(
+                {
+                    "label": str(label),
+                    "path": str(path),
+                    "exists": exists,
+                    "bytes": rp.stat().st_size if exists else 0,
+                }
+            )
+        audit = {
+            "frame_id": frame_id,
+            "written_at": datetime.now(timezone.utc).isoformat(),
+            "expected_summary": expected_summary,
+            "references": ref_rows,
+            "references_attached": sum(1 for r in ref_rows if r["exists"]),
+            "report": _json.loads(report.model_dump_json()) if report is not None else None,
+        }
+        qc_dir = cfg.project_dir / "frames" / "qc"
+        qc_dir.mkdir(parents=True, exist_ok=True)
+        (qc_dir / f"{frame_id}_audit.json").write_text(
+            _json.dumps(audit, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+    except Exception:  # noqa: BLE001 - audit is observability, never fatal
+        pass
+
+
 def _emit_frame_qc_status(cfg: Any, frame_id: str, status: str, *, kinds: str = "") -> None:
     """Publish per-frame QC state to screenwire_pipeline_events.
 
@@ -490,6 +585,13 @@ def _run_inline_frame_qc(
         (qc_dir / f"{frame_id}.json").write_text(
             report.model_dump_json(indent=2), encoding="utf-8"
         )
+    _write_frame_qc_audit(
+        cfg,
+        frame_id,
+        expected_summary=expected,
+        references=references,
+        report=report,
+    )
 
     if report.status == "pass":
         log_ok(f"  {frame_id}: frame QC passed (no priority-0 issues)")
@@ -623,6 +725,9 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
         # canonical cast/location/directional refs own identity and positioning
         # while the prior frame softly anchors background/lighting/time-of-day
         # (on top of the data-level forward-fill in pipeline/graph/runtime_state.py).
+        direction = None
+        location_changed = False
+        camera_text = ""
         prior_frames = prior_frame_ladder_references(
             graph,
             frame_id,
@@ -697,6 +802,16 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 change_lines=change_lines,
                 keep_lines=keep_lines,
             )
+
+        _write_frame_prompt_audit(
+            cfg,
+            frame_id,
+            prompt_data,
+            direction=direction,
+            location_changed=location_changed,
+            camera_text=camera_text,
+            prior_frames=prior_frames,
+        )
 
         log(
             f"  [{i}/{total}] {frame_id}: generating final frame "
