@@ -221,10 +221,12 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
     scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x202833, 0.55));
 
     // Floor.
+    // Thin BOX (not a plane): a cross-level camera below the stage must see a
+    // solid deck edge, not a paper-thin invisible plane.
     var floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(grid.width||10, grid.depth||10),
+      new THREE.BoxGeometry(grid.width||10, 0.25, grid.depth||10),
       new THREE.MeshStandardMaterial({color:0x1b2230}));
-    floor.rotation.x = -Math.PI/2; scene.add(floor);
+    floor.position.y=-0.125; scene.add(floor);
 
     // ZONES: adjacent stage areas at signed elevations (a lane 7m below a
     // balcony, an upper landing). Each renders as a labeled floor slab with a
@@ -235,9 +237,9 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
       var zw=Number(zn.width)||6, zd=Number(zn.depth)||6;
       var zx=Number(zn.x)||0, zz=Number(zn.z)||0, zy=Number(zn.elevation_m)||0;
       var slab=new THREE.Mesh(
-        new THREE.PlaneGeometry(zw, zd),
+        new THREE.BoxGeometry(zw, 0.25, zd),
         new THREE.MeshStandardMaterial({color:0x16202c}));
-      slab.rotation.x=-Math.PI/2; slab.position.set(zx, zy, zz); scene.add(slab);
+      slab.position.set(zx, zy-0.125, zz); scene.add(slab);
       var edge=new THREE.LineSegments(
         new THREE.EdgesGeometry(new THREE.BoxGeometry(zw, 0.02, zd)),
         new THREE.LineBasicMaterial({color:0x3a4660}));
@@ -424,8 +426,11 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
         var sh=e.shape||'low_box';
         var m=new THREE.Mesh(shapeGeom(THREE, sh, pw, ph, pd),
           new THREE.MeshStandardMaterial({color:color}));
-        m.position.set(p.x, shapeYOffset(sh, ph, pw, pd), p.z); scene.add(m);
-        if(labelText){ var sp=makeLabelSprite(labelText); sp.position.set(p.x, ph+0.5, p.z); scene.add(sp); }
+        // Props honor base_y (surface top / zone elevation) exactly like cast —
+        // a pot in the lane 7m below must not float at stage level.
+        var pBaseY=(typeof e.base_y==='number'&&isFinite(e.base_y))?e.base_y:0;
+        m.position.set(p.x, pBaseY+shapeYOffset(sh, ph, pw, pd), p.z); scene.add(m);
+        if(labelText){ var sp=makeLabelSprite(labelText); sp.position.set(p.x, pBaseY+ph+0.5, p.z); scene.add(sp); }
       } else {
         // Cast = ARTICULATED BLOCK MANNEQUIN (drawing-figure approach): pelvis,
         // torso, oval head with a bright FACE side, biceps, forearms, triangle
@@ -601,7 +606,7 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
       var headG=new THREE.Group(); headG.position.set(0,0.46,0);
       headG.rotation.y=headYaw*RAD;
       headG.rotation.z=headRoll*RAD;
-      headG.rotation.x=headPitch*RAD; // + = looking DOWN (chin drops toward +Z)
+      headG.rotation.x=-headPitch*RAD; // + = looking UP (matches the LLM's natural pitch prior)
       torsoG.add(headG);
       var neck=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.05,0.08,8), mat);
       neck.position.set(0,0.03,0); headG.add(neck);
@@ -719,8 +724,11 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
     // scene and the capture degenerates to a single flat color / giant wall
     // text. Keep the render camera strictly inside the room shell.
     var margX=Math.max(0.1, halfW-0.45), margZ=Math.max(0.1, halfD-0.45);
-    if(camX> margX) camX= margX; if(camX<-margX) camX=-margX;
-    if(camZ> margZ) camZ= margZ; if(camZ<-margZ) camZ=-margZ;
+    var crossLevel=Math.abs(camElevR)>1.5; // lane/upper rigs live OUTSIDE the shell
+    if(!crossLevel){
+      if(camX> margX) camX= margX; if(camX<-margX) camX=-margX;
+      if(camZ> margZ) camZ= margZ; if(camZ<-margZ) camZ=-margZ;
+    }
     // WALL-GRAZE GUARD (anti-break): a camera standing close to a wall and
     // FACING it fills the frame with that wall regardless of clamping. Cast
     // the forward ray to the wall planes; when the wall ahead is closer than
@@ -735,7 +743,7 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
     }
     var MIN_WALL=1.4;
     var ahead=wallAhead(camX,camZ,f.x,f.z);
-    if(isFinite(ahead) && ahead<MIN_WALL){
+    if(!crossLevel && isFinite(ahead) && ahead<MIN_WALL){
       var need=MIN_WALL-ahead;
       // available retreat before the OPPOSITE shell boundary
       var room=wallAhead(camX,camZ,-f.x,-f.z)-0.5;

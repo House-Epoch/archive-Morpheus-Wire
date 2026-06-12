@@ -400,6 +400,10 @@ class EntityPlacement(BaseModel):
     # Folds into the engine's base_y, so solve metrics, prompt text, and the
     # previs render all share one vertical truth. 0.0 = this floor (legacy).
     elevation_m: float = 0.0
+    # ZONE placement: when set to a floorplan zone_id, (x,z) normalize within
+    # THAT zone's rect (not the stage) and elevation defaults to the zone's —
+    # how a cast member stands in the lane below the balcony.
+    zone: str = ""
     # ── Mannequin pose detail (textual 3D interface; all optional) ──────────
     # Arms by vocabulary name (mirrors the renderer's ARM_POSES table):
     # down | raised | extended_forward | bent_holding | on_hip | crossed |
@@ -413,7 +417,8 @@ class EntityPlacement(BaseModel):
     torso_lean_deg: Optional[float] = None
     # Head turn in degrees, positive = toward the figure's right (None -> 0).
     head_yaw_deg: Optional[float] = None
-    # Head pitch in degrees, positive = looking DOWN (a balcony watcher ~25).
+    # Head pitch in degrees, positive = looking UP (a balcony watcher looking
+    # down at the lane ≈ -25; someone gazing up at a balcony ≈ +35).
     head_pitch_deg: Optional[float] = None
     # Legs by vocabulary name (mirrors the renderer's LEG_POSES table):
     # straight | forward_step | back_step | wide | raised_knee | kick_forward |

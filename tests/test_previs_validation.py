@@ -227,3 +227,36 @@ def test_build_engine_inputs_focus_orbit_deg():
     assert camera["min_dist"] == 4.5  # wide tier
     # no pose authored -> no pose key
     assert "pose" not in _entities[0]
+
+
+def test_zone_placement_positions_entity_in_adjacent_area():
+    from pipeline.graph.directional_bridge import build_engine_inputs
+    from pipeline.graph.schema_support import (
+        CameraIntent, EntityPlacement, Floorplan, FloorplanZone, FrameSceneIntent,
+    )
+
+    class _Loc:
+        location_id = "loc_balcony"
+        floorplan = Floorplan(
+            grid_width=8.0, grid_depth=4.0,
+            zones=[FloorplanZone(zone_id="lane", x_m=0.0, z_m=6.5,
+                                 width_m=10.0, depth_m=6.0, elevation_m=-7.0)],
+        )
+
+    class _Frame:
+        framing_tier = ""
+        shot_description = ""
+        scene_intent = FrameSceneIntent(
+            placements=[EntityPlacement(entity_id="cast_lin", x=0.2, z=0.0,
+                                        zone="lane")],
+            camera=CameraIntent(mode="global", x=0.0, z=-0.7, facing="north"),
+        )
+
+    env, entities, _cam = build_engine_inputs(_Loc(), _Frame())
+    # authored z_m=6.5 (north) -> engine z=-6.5 (screen convention)
+    assert env["zones"][0]["z"] == -6.5
+    lin = entities[0]
+    # placed within the zone rect: x = 0 + 0.2*5 = 1.0, z = -6.5 - 0 = -6.5
+    assert lin["pos"] == {"x": 1.0, "z": -6.5}
+    # elevation inherited from the zone
+    assert lin["elevation"] == -7.0

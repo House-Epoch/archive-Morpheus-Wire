@@ -182,7 +182,7 @@ function resolveAnchor(name, registry, fallback) {
 //                     dist:<units>, ots:<entityId?> }
 // Returns { pos, forward, right, facingCardinal, vertical:"level"|"above"|"low" }
 // ---------------------------------------------------------------------------
-function resolveCamera(camera, registry, entityPos) {
+function resolveCamera(camera, registry, entityPos, entityChestY) {
   const cam = camera || {};
   const vertical = cam.facing === 'above' ? 'above'
     : cam.facing === 'low' ? 'low' : 'level';
@@ -242,24 +242,36 @@ function resolveCamera(camera, registry, entityPos) {
       // renders the subject at >100% of frame height.
       const minDist = Number(cam.min_dist) || 0;
       let dist = Math.max(Number(cam.dist) || 3, minDist);
-      // Two-shot: aim at the centroid of {focal + present co-principals} and
-      // widen dist so the lateral spread fits the FOV. Identical to the
-      // single-subject path when `also` is absent/empty. Fixed 3-iter solve
-      // (forward depends on pos depends on dist) — pure, deterministic.
-      const also = Array.isArray(cam.also)
-        ? cam.also.map((id) => entityPos.get(id)).filter(Boolean) : [];
+      // Two-shot: aim at the 3D centroid of {focal + present co-principals}
+      // and widen dist so BOTH the lateral spread (horizontal FOV) and the
+      // VERTICAL spread (vertical FOV — a balcony/lane cross-level pair) fit.
+      // Identical to the single-subject path when `also` is absent/empty.
+      // Fixed 3-iter solve (forward depends on pos depends on dist) — pure,
+      // deterministic.
+      const alsoIds = Array.isArray(cam.also) ? cam.also : [];
+      const also = alsoIds.map((id) => entityPos.get(id)).filter(Boolean);
       let look = target;
       if (also.length) {
         const pts = [target, ...also];
         look = scale(pts.reduce((acc, p) => add(acc, p), { x: 0, z: 0 }), 1 / pts.length);
+        // Chest heights (elevation + ~1.2) for the vertical fit + aim height.
+        const chestOf = (id) => {
+          const e = (entityChestY && entityChestY.get(id));
+          return (typeof e === 'number') ? e : 1.2;
+        };
+        const ys = [chestOf(cam.on), ...alsoIds.filter((id) => entityPos.get(id)).map(chestOf)];
+        const aimY = ys.reduce((a, b) => a + b, 0) / ys.length;
+        const maxVert = Math.max(...ys.map((y) => Math.abs(y - aimY)));
+        cam.aimY2 = aimY; // exact vertical aim for the renderer lookAt
         for (let it = 0; it < 3; it++) {
           pos = add(look, scale(v, dist));
           const fwd = norm(sub(look, pos));
           const rt = rightOf(fwd);
           let maxLat = 0;
           for (const p of pts) maxLat = Math.max(maxLat, Math.abs(dot(sub(p, look), rt)));
-          const needDist = (maxLat / TAN_HALF_FOV);
-          dist = Math.max(Number(cam.dist) || 3, minDist, needDist * 1.15);
+          const needLat = (maxLat / TAN_HALF_FOV);
+          const needVert = (maxVert / TAN_HALF_VFOV);
+          dist = Math.max(Number(cam.dist) || 3, minDist, needLat * 1.15, needVert * 1.15);
         }
       }
       pos = add(look, scale(v, dist));
@@ -274,6 +286,9 @@ function resolveCamera(camera, registry, entityPos) {
       // clamp (C1) slides the camera back along the LOOK ray toward THIS point so
       // distinct angles stay distinct instead of collapsing into a corner.
       aimAt,
+      // Vertical aim (3D-centroid chest height) when the two-shot fit ran —
+      // must ride the RETURNED object (cam here is the input camera).
+      aimY2: cam.aimY2,
     };
   }
 
@@ -576,14 +591,26 @@ function solveFrame(env, entities, camera) {
     registry.reg.set(e.id, p); // make entities resolvable as anchors/targets
   }
 
-  const cam = resolveCamera(camera, registry, entityPos);
+  // Chest heights (surface base + story elevation + 1.2) for cross-level
+  // camera aiming/fitting — resolved BEFORE the camera so a balcony/lane
+  // two-shot can fit its vertical spread.
+  const entityChestY = new Map();
+  for (const e of ents) {
+    const elev = Number(e.elevation) || 0;
+    entityChestY.set(e.id, resolveSurfaceBaseY(env, e.surface) + elev + 1.2);
+  }
+  const cam = resolveCamera(camera, registry, entityPos, entityChestY);
   // Keep the camera INSIDE the room. A focus camera placed `dist` from a subject
   // standing near a wall can land BEYOND the wall — the solid wall mesh then sits
   // between the camera and the scene and occludes everything (the POV renders
   // empty save the depth-test-off labels). Clamp the camera to just inside the
   // grid bounds and re-aim it at its focus target so the shot still frames the
   // subject from within the room.
-  {
+  // A CROSS-LEVEL rig (camera elevation well off this stage's floor — e.g.
+  // standing in the lane 7m below) is legitimately OUTSIDE the wall shell;
+  // clamping it into the room parks it under the deck. Skip the in-room clamp.
+  const _camElevClamp = Math.abs(Number((camera || {}).elevation_m) || 0);
+  if (_camElevClamp <= 1.5) {
     const _ext = gridExtent(env);
     const _mx = Math.max(0.1, _ext.halfW - 0.3);
     const _mz = Math.max(0.1, _ext.halfD - 0.3);
@@ -653,10 +680,15 @@ function solveFrame(env, entities, camera) {
   let aimY = null;
   if (cam.aimAt) {
     aim = { x: round(cam.aimAt.x), z: round(cam.aimAt.z) };
-    const lockId = cam.lockTarget || (camera && camera.mode === 'focus' ? camera.on : '');
-    if (lockId) {
-      const lockEnt = solved.find((e) => e.id === lockId);
-      if (lockEnt && typeof lockEnt.base_y === 'number') aimY = round(lockEnt.base_y + 1.2);
+    if (typeof cam.aimY2 === 'number') {
+      // two-shot 3D centroid (vertical midpoint of the principals)
+      aimY = round(cam.aimY2);
+    } else {
+      const lockId = cam.lockTarget || (camera && camera.mode === 'focus' ? camera.on : '');
+      if (lockId) {
+        const lockEnt = solved.find((e) => e.id === lockId);
+        if (lockEnt && typeof lockEnt.base_y === 'number') aimY = round(lockEnt.base_y + 1.2);
+      }
     }
   }
 

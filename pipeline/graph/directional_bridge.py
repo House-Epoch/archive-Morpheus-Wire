@@ -267,7 +267,10 @@ def build_env_from_floorplan(
             zones.append({
                 "id": str(getattr(zn, "zone_id", "") or "zone"),
                 "x": float(getattr(zn, "x_m", 0.0) or 0.0),
-                "z": float(getattr(zn, "z_m", 0.0) or 0.0),
+                # Authoring convention is +z = NORTH; the engine renders screen
+                # convention (north = -z). Same single-boundary flip the
+                # normalized placements get in _to_world_z.
+                "z": -float(getattr(zn, "z_m", 0.0) or 0.0),
                 "width": float(getattr(zn, "width_m", 6.0) or 6.0),
                 "depth": float(getattr(zn, "depth_m", 6.0) or 6.0),
                 "elevation_m": float(getattr(zn, "elevation_m", 0.0) or 0.0),
@@ -459,6 +462,12 @@ def build_engine_inputs(
                     )
                 claimed[pid] = _stamp_identity(ent, registry)
 
+    # Zone lookup for cross-level placements: an entity placed IN a zone (the
+    # lane below the balcony) normalizes its (x,z) within THAT zone's rect and
+    # inherits the zone's elevation when none is authored — a -1..1 placement
+    # clamped to the stage could never physically reach the adjacent area.
+    env_zones = {str(z.get("id") or ""): z for z in (env.get("zones") or [])}
+
     entities = []
     for p in (intent.placements or []):
         # A claimed prop is pinned by the stable layer; ignore any per-frame
@@ -466,8 +475,16 @@ def build_engine_inputs(
         if str(p.entity_id) in claimed:
             continue
         kind = "cast" if str(p.entity_id).startswith("cast_") else "prop"
+        zone = env_zones.get(str(getattr(p, "zone", "") or ""))
+        if zone:
+            zw2 = float(zone.get("width") or 6.0) / 2.0
+            zd2 = float(zone.get("depth") or 6.0) / 2.0
+            pos = {"x": float(zone.get("x") or 0.0) + _to_world(p.x, zw2),
+                   "z": float(zone.get("z") or 0.0) - _to_world(p.z, zd2)}
+        else:
+            pos = {"x": _to_world(p.x, half_w), "z": _to_world_z(p.z, half_d)}
         ent = {"id": p.entity_id, "kind": kind,
-               "pos": {"x": _to_world(p.x, half_w), "z": _to_world_z(p.z, half_d)},
+               "pos": pos,
                "facing": p.facing or "", "looking_at": p.looking_at or ""}
         # Pass the authored posture + surface through untouched (mirrors the
         # shape/size attachment below). No geometry here — the engine resolves
@@ -492,10 +509,13 @@ def build_engine_inputs(
         if pose:
             ent["pose"] = pose
         # Story elevation (floors/balconies, meters) — folds into engine base_y.
+        # A zone placement inherits its zone's elevation when none is authored.
         try:
             ent["elevation"] = float(getattr(p, "elevation_m", 0.0) or 0.0)
         except (TypeError, ValueError):
             ent["elevation"] = 0.0
+        if zone and not ent["elevation"]:
+            ent["elevation"] = float(zone.get("elevation_m") or 0.0)
         # Props carry a logical shape so the renderer draws a real object, not a
         # person capsule (default low_box = a flat surface like a board/table).
         # Cast carry no shape -> the renderer's capsule (a standing figure).
