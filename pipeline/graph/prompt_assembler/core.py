@@ -2769,6 +2769,88 @@ def _frame_directional_view_lines(graph: NarrativeGraph, frame: FrameNode) -> li
     return lines
 
 
+
+def _frame_continuity_context_lines(
+    graph: NarrativeGraph,
+    frame: FrameNode,
+    frame_id: str,
+) -> list[str]:
+    """Narrative-temporal context lines (restored from the pre-engine prompt era).
+
+    Previous/current/next beat one-liners plus deterministic cast
+    entering/leaving deltas derived from consecutive frames' cast_visible —
+    graph-derived (never free prose), so it cannot drift from the contracts.
+    A scene boundary is announced instead of cross-scene continuity.
+    """
+    order = list(getattr(graph, "frame_order", []) or [])
+    try:
+        idx = order.index(frame_id)
+    except ValueError:
+        return []
+
+    def _beat(f: FrameNode | None) -> str:
+        if f is None:
+            return ""
+        for attr in ("narrative_beat", "action_summary", "source_text"):
+            value = _compact_text(str(getattr(f, attr, "") or ""))
+            if value:
+                return value[:140]
+        return ""
+
+    def _scene(f: FrameNode | None) -> str:
+        if f is None:
+            return ""
+        return str(getattr(f, "scene_id", "") or getattr(f, "beat_id", "") or "").strip()
+
+    def _cast_ids(f: FrameNode | None) -> set[str]:
+        ids: set[str] = set()
+        for item in (getattr(f, "cast_visible", []) or []):
+            cid = str(getattr(item, "cast_id", "") or "").strip()
+            if cid:
+                ids.add(cid)
+        return ids
+
+    prev_frame = graph.frames.get(order[idx - 1]) if idx > 0 else None
+    next_frame = graph.frames.get(order[idx + 1]) if idx + 1 < len(order) else None
+
+    lines: list[str] = []
+    same_scene_prev = prev_frame is not None and _scene(prev_frame) == _scene(frame)
+    if prev_frame is None:
+        lines.append("This is the FIRST frame of the film.")
+    elif not same_scene_prev:
+        lines.append("This frame OPENS a new scene — a deliberate location/time change from the previous shot.")
+    else:
+        prev_beat = _beat(prev_frame)
+        if prev_beat:
+            lines.append(f"Previous beat: {prev_beat}")
+
+    current_beat = _beat(frame)
+    if current_beat:
+        lines.append(f"Current beat: {current_beat}")
+
+    if next_frame is not None and _scene(next_frame) == _scene(frame):
+        next_beat = _beat(next_frame)
+        if next_beat:
+            lines.append(f"Next beat (do not depict yet): {next_beat}")
+
+    if same_scene_prev:
+        prev_cast = _cast_ids(prev_frame)
+        cur_cast = _cast_ids(frame)
+        entering = sorted(cur_cast - prev_cast)
+        leaving = sorted(prev_cast - cur_cast)
+        if entering:
+            lines.append(
+                "Cast ENTERING frame this shot (absent from the previous shot): "
+                + ", ".join(entering)
+            )
+        if leaving:
+            lines.append(
+                "Cast LEAVING frame (visible in the previous shot, NOT in this one — do not render): "
+                + ", ".join(leaving)
+            )
+    return lines
+
+
 def _frame_color_key_lines(
     graph: NarrativeGraph,
     frame: FrameNode,
@@ -2961,6 +3043,10 @@ def _assemble_image_prompt_from_frame_prompt_node(
     )
     frame_fields = [
         _format_section("DRIVING SHOT DESCRIPTION", [getattr(frame, "shot_description", "")]),
+        _format_section(
+            "CONTINUITY CONTEXT",
+            _frame_continuity_context_lines(graph, frame, frame_id),
+        ),
         _format_section("HELD POSE (still anchor)", held_pose_lines),
         _format_section("DIALOGUE DELIVERY (visible cue only)", delivery_lines),
         _format_section("CAMERA FACING + LOCATION VIEW (locked)", _frame_directional_view_lines(graph, frame)),
