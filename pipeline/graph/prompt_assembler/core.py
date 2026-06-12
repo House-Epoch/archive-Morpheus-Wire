@@ -2970,6 +2970,10 @@ def _assemble_image_prompt_from_frame_prompt_node(
         ),
         _format_section("BLOCKING COLOR KEY", color_key_lines),
         _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
+        _format_section(
+            "SPATIAL GROUNDING",
+            list(getattr(frame, "spatial_grounding", None) or []),
+        ),
         _format_section("VISIBLE CAST", visible_cast_lines),
         _format_section("CAST-TO-CAST RELATIONS (advisory)", cast_to_cast_lines),
         _format_section("VISIBLE PROPS", visible_prop_lines),

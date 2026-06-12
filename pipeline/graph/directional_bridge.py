@@ -416,6 +416,11 @@ def build_engine_inputs(
         # unauthored entity rendering as a standing capsule on the floor.
         ent["posture"] = getattr(p, "posture", "") or "standing"
         ent["surface"] = getattr(p, "surface", "") or "floor"
+        # Story elevation (floors/balconies, meters) — folds into engine base_y.
+        try:
+            ent["elevation"] = float(getattr(p, "elevation_m", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            ent["elevation"] = 0.0
         # Props carry a logical shape so the renderer draws a real object, not a
         # person capsule (default low_box = a flat surface like a board/table).
         # Cast carry no shape -> the renderer's capsule (a standing figure).
@@ -437,13 +442,16 @@ def build_engine_inputs(
         # collapsed every focus solve to north (angle defaults to "front" =
         # camera due south of the subject). dist is in WORLD units (engine
         # default 3 when 0/absent).
-        camera = {"mode": "focus", "on": cam.on or "", "ots": cam.ots or "",
+        camera = {"mode": "focus",
+                  "elevation_m": float(getattr(cam, "elevation_m", 0.0) or 0.0),
+                  "on": cam.on or "", "ots": cam.ots or "",
                   "facing": str(getattr(cam, "facing", "") or ""),
                   "angle": str(getattr(cam, "angle", "") or ""),
                   "dist": float(getattr(cam, "dist", 0.0) or 0.0),
                   "also": list(getattr(cam, "also", []) or [])}
     else:
         camera = {"mode": "global",
+                  "elevation_m": float(getattr(cam, "elevation_m", 0.0) or 0.0),
                   "pos": {"x": _to_world(cam.x, half_w), "z": _to_world_z(cam.z, half_d)},
                   "facing": cam.facing or "north"}
     return env, entities, camera
@@ -669,6 +677,65 @@ def resolve_frame_pov_reference(
     return cam_path
 
 
+
+def spatial_grounding_lines(solve: Optional[Mapping[str, Any]]) -> list[str]:
+    """Express the solve's spatial truth as imperative prompt lines.
+
+    Brings back the distance/position/scale language the legacy free-text path
+    carried — but DERIVED from the deterministic solve, so it can never
+    contradict the floorplan, the blocking, or the previs render.
+    """
+    if not solve:
+        return []
+    lines: list[str] = []
+    try:
+        for ent in solve.get("entities") or []:
+            if str(ent.get("kind") or "cast") != "cast" or ent.get("off_screen"):
+                continue
+            eid = str(ent.get("id") or "")
+            dist = ent.get("distance_m")
+            frac = ent.get("apparent_height_frac")
+            elev = float(ent.get("elevation_m") or 0.0)
+            vert = str(ent.get("vertical_screen") or "level")
+            if dist is None or frac is None:
+                continue
+            size = (
+                "LARGE in frame" if frac >= 0.55
+                else "medium in frame" if frac >= 0.25
+                else "SMALL in frame" if frac >= 0.10
+                else "a tiny distant figure"
+            )
+            bits = [f"{eid}: {dist:g}m from camera — {size} (~{round(float(frac) * 100)}% of frame height)"]
+            if abs(elev) >= 1.0:
+                bits.append(f"standing {elev:+.1f}m above ground level")
+            if vert != "level":
+                bits.append(f"placed {vert} in frame")
+            lines.append("; ".join(bits) + ".")
+        for pair in solve.get("spatial_pairs") or []:
+            dist = pair.get("distance_m")
+            vert = float(pair.get("vertical_m") or 0.0)
+            a, b = str(pair.get("a") or ""), str(pair.get("b") or "")
+            if dist is None or not a or not b:
+                continue
+            if vert >= 1.5:
+                higher = str(pair.get("higher") or "")
+                lower = b if higher == a else a
+                lines.append(
+                    f"{a} and {b} are {dist:g}m apart with {vert:g}m of VERTICAL separation — "
+                    f"{higher} is far ABOVE {lower}; NEVER render them at the same height or "
+                    "standing next to each other."
+                )
+            elif float(dist) >= 4.0:
+                lines.append(
+                    f"{a} and {b} are {dist:g}m apart — clearly separated; do NOT render them adjacent."
+                )
+        if lines:
+            lines.insert(0, "Obey these solver-measured spatial facts exactly:")
+    except Exception:  # noqa: BLE001 - grounding must never break assembly
+        return []
+    return lines
+
+
 def apply_frame_geometry(
     graph: Any,
     frame_id: str,
@@ -741,6 +808,13 @@ def apply_frame_geometry(
             )
         except Exception:  # noqa: BLE001 - observability never breaks the run
             pass
+
+    # (1b) spatial grounding: persist the solver-measured distance/elevation/
+    # scale lines so prompt assembly can express them (and audits record them).
+    try:
+        frame.spatial_grounding = spatial_grounding_lines(solve)
+    except Exception:  # noqa: BLE001 - grounding must never break the solve
+        pass
 
     # (2) per-entity blocking: project the solve onto the matching cast records.
     blocking = blocking_by_entity(solve)

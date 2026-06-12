@@ -959,6 +959,13 @@ class FrameNode(BaseModel):
     # cam_direction). Defaulted only so pre-refactor snapshots still load.
     scene_intent: Optional[FrameSceneIntent] = None
 
+    # Solver-derived spatial grounding for the frame prompt: imperative lines
+    # stating per-cast distance-to-camera / elevation / apparent size and
+    # pairwise separations ("Lin is 7m BELOW Mei and 14m away"). Written by
+    # directional_bridge.apply_frame_geometry from the SAME solve that drives
+    # blocking + the previs, so the text can never contradict the geometry.
+    spatial_grounding: list[str] = Field(default_factory=list)
+
     provenance: Provenance = Field(default_factory=Provenance)
 
     # Per-field provenance — sidecar map keyed by dotted field path

@@ -2541,6 +2541,9 @@ def _spatial_distance_schema(
                         "field": {"type": "string", "enum": ["spatial_position"]},
                         "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
                         "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                        # Story elevation in METERS above the location's ground
+                        # level (floors/balconies/stairs). Optional; 0 = ground.
+                        "elevation_m": {"type": "number", "minimum": 0.0, "maximum": 30.0},
                         "relationship": {"type": "string"},
                         "reason": {"type": "string"},
                         "confidence": {"type": "number", "minimum": 0.0, "maximum": 1.0},
@@ -2735,7 +2738,13 @@ async def _run_spatial_distance_agent(
         "OPPOSITE sides within a tight radius (about 0.2-0.35 from the surface center), "
         "NOT in opposite room corners. Their x/z must straddle the surface center "
         "(surface at (0,0) -> one at (-0.3,0), the other at (0.3,0)). Keep co-present "
-        "cast within ~0.6 of each other so a single shot frames both.\n"
+        "cast within ~0.6 of each other so a single shot frames both. "
+        "ELEVATION: when the story places an entity on a DIFFERENT LEVEL than the "
+        "location's ground (a third-floor balcony, an upper window, a stage, a pit), "
+        "set elevation_m in METERS above ground (one storey is about 3.5m, so a "
+        "third-floor balcony is about 7.0). Entities at ground level omit it or use 0. "
+        "This drives the vertical spatial truth of every shot — a watcher on a balcony "
+        "above a street MUST carry the balcony's elevation_m.\n"
     )
     async with sem:
         return await llm.generate_json(

@@ -112,3 +112,26 @@ check('corner back != left body_facing', backFacing !== leftFacing, true);
 
 console.log(`\n${failures === 0 ? 'ALL PASS' : failures + ' FAILURES'}`);
 process.exit(failures === 0 ? 0 : 1);
+
+// --- Spatial grounding: elevation, distances, apparent size, pairs. ---
+{
+  const envS = { id: 'lane', grid: { width: 16, depth: 16 }, walls: [], structures: [] };
+  const castS = [
+    // Mei on a third-floor balcony (+7m), Lin at street level, 6m apart laterally.
+    { id: 'cast_mei', kind: 'cast', pos: { x: 0, z: -3 }, elevation: 7, facing: 'cast_lin' },
+    { id: 'cast_lin', kind: 'cast', pos: { x: 0, z: 3 }, facing: 'cast_mei' },
+  ];
+  const s = eng.solveFrame(envS, castS, { mode: 'global', pos: { x: 0, z: 7 }, facing: 'north' });
+  const mei = s.entities.find((e) => e.id === 'cast_mei');
+  const lin = s.entities.find((e) => e.id === 'cast_lin');
+  console.log('--- spatial grounding ---');
+  check('mei elevated base_y', mei.base_y, 7);
+  check('mei high in frame', mei.vertical_screen, 'high');
+  check('lin level in frame', lin.vertical_screen, 'level');
+  check('lin appears larger than mei', lin.apparent_height_frac > mei.apparent_height_frac, true);
+  const pair = s.spatial_pairs[0];
+  check('pair vertical 7m', pair.vertical_m, 7);
+  check('pair higher is mei', pair.higher, 'cast_mei');
+  check('pair 3d distance > lateral', pair.distance_m > pair.lateral_m, true);
+  check('camera eye stamped', typeof s.camera.eye_y, 'number');
+}

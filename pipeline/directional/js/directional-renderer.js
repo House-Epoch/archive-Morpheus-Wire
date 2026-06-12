@@ -497,7 +497,8 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
 
     // Camera from the engine-solved POV.
     var cam = solve.camera || {pos:{x:0,z:6}, forward:{x:0,z:-1}};
-    var eyeY = solve.camera_facing==='above'?6.5 : solve.camera_facing==='low'?0.5 : 1.55;
+    var camElevR = (solve.camera && typeof solve.camera.elevation_m==='number') ? solve.camera.elevation_m : 0;
+    var eyeY = (solve.camera_facing==='above'?6.5 : solve.camera_facing==='low'?0.5 : 1.55) + camElevR;
     var camera = new THREE.PerspectiveCamera(60, ${w}/${h}, 0.1, 100);
     var f = cam.forward||{x:0,z:-1};
     // READABILITY CLAMP: when the solved camera sits closer than ~1.6 units to
