@@ -742,6 +742,7 @@ def apply_frame_geometry(
     frame_id: str,
     *,
     provider: Any = None,
+    frame_override: Any = None,
 ) -> Optional[dict]:
     """Solve a frame's room-intent geometry and PROJECT it onto the graph.
 
@@ -768,10 +769,25 @@ def apply_frame_geometry(
     Returns the engine solve dict (so callers can reuse it), or ``None``.
     """
     frame = getattr(graph, "frames", {}).get(frame_id) if graph is not None else None
+    # The prompt assembler builds from prompt_node.frame — a STAGE-2 SNAPSHOT
+    # distinct from the graph node. Projections must land on BOTH, or the
+    # engine's solve (camera_facing, blocking, spatial grounding) silently
+    # never reaches the prompt (it mutates only the graph node).
+    targets = [t for t in {id(frame): frame, id(frame_override): frame_override}.values()
+               if t is not None]
+    if frame is None and frame_override is not None:
+        frame = frame_override
     if frame is None:
         return None
-    if getattr(frame, "scene_intent", None) is None:
+    if getattr(frame, "scene_intent", None) is None and not any(
+        getattr(t, "scene_intent", None) is not None for t in targets
+    ):
         return None
+    # Solve from whichever target carries the intent.
+    for t in targets:
+        if getattr(t, "scene_intent", None) is not None:
+            frame = t
+            break
 
     location_id = str(getattr(frame, "location_id", "") or "")
     location = resolve_floorplan_location(graph, location_id)
@@ -797,7 +813,8 @@ def apply_frame_geometry(
     # (1) camera_facing: engine is the source of truth when room-intent exists.
     engine_facing = str(solve.get("camera_facing", "") or "").strip()
     if engine_facing:
-        frame.camera_facing = engine_facing
+        for t in targets:
+            t.camera_facing = engine_facing
         try:
             record_contact(
                 CP_CAMERA_FACING,
@@ -813,24 +830,27 @@ def apply_frame_geometry(
     # (1b) spatial grounding: persist the solver-measured distance/elevation/
     # scale lines so prompt assembly can express them (and audits record them).
     try:
-        frame.spatial_grounding = spatial_grounding_lines(solve)
+        grounding = spatial_grounding_lines(solve)
+        for t in targets:
+            t.spatial_grounding = grounding
     except Exception:  # noqa: BLE001 - grounding must never break the solve
         pass
 
     # (2) per-entity blocking: project the solve onto the matching cast records.
     blocking = blocking_by_entity(solve)
-    cast_visible_by_id = {
-        str(getattr(item, "cast_id", "") or ""): item
-        for item in (getattr(frame, "cast_visible", []) or [])
-        if str(getattr(item, "cast_id", "") or "")
-    }
-    for entity_id, fields in blocking.items():
-        item = cast_visible_by_id.get(entity_id)
-        if item is None:
-            continue
-        for field_name, value in fields.items():
-            if value:
-                setattr(item, field_name, value)
+    for target in targets:
+        cast_visible_by_id = {
+            str(getattr(item, "cast_id", "") or ""): item
+            for item in (getattr(target, "cast_visible", []) or [])
+            if str(getattr(item, "cast_id", "") or "")
+        }
+        for entity_id, fields in blocking.items():
+            item = cast_visible_by_id.get(entity_id)
+            if item is None:
+                continue
+            for field_name, value in fields.items():
+                if value:
+                    setattr(item, field_name, value)
         try:
             record_contact(
                 CP_BLOCKING,

@@ -2830,7 +2830,7 @@ def _assemble_image_prompt_from_frame_prompt_node(
     try:
         from pipeline.graph.directional_bridge import apply_frame_geometry
 
-        apply_frame_geometry(graph, frame_id)
+        apply_frame_geometry(graph, frame_id, frame_override=frame)
     except Exception:  # noqa: BLE001 - the directional solve must never break assembly
         pass
 
