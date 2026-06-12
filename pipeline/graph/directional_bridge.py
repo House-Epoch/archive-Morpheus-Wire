@@ -838,6 +838,7 @@ def apply_frame_geometry(
 
     # (2) per-entity blocking: project the solve onto the matching cast records.
     blocking = blocking_by_entity(solve)
+    projected_entities: set[str] = set()
     for target in targets:
         cast_visible_by_id = {
             str(getattr(item, "cast_id", "") or ""): item
@@ -851,6 +852,10 @@ def apply_frame_geometry(
             for field_name, value in fields.items():
                 if value:
                     setattr(item, field_name, value)
+            projected_entities.add(entity_id)
+    # Observability: ONE CP_BLOCKING per projected entity (independent of how
+    # many frame objects - graph node + prompt snapshot - received the fields).
+    for entity_id in sorted(projected_entities):
         try:
             record_contact(
                 CP_BLOCKING,
@@ -859,7 +864,7 @@ def apply_frame_geometry(
                 project_id=project_id,
                 location_id=location_id,
                 entity_id=entity_id,
-                **fields,
+                **blocking.get(entity_id, {}),
             )
         except Exception:  # noqa: BLE001 - observability never breaks the run
             pass
