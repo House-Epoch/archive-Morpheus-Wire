@@ -224,9 +224,19 @@ function resolveCamera(camera, registry, entityPos) {
         'front-right': { x: k, z: k }, 'front-left': { x: -k, z: k },
         'back-right': { x: k, z: -k }, 'back-left': { x: -k, z: -k },
       };
-      const v = CARDINAL_VEC[facing]
-        ? scale(CARDINAL_VEC[facing], -1)
-        : (ANGLE_VEC[String(cam.angle || 'front').toLowerCase()] || ANGLE_VEC.front);
+      // Free orbit (degrees) wins over cardinal facing and named angle: 0° is
+      // the subject's "front" view (camera due south of the subject), measured
+      // counter-clockwise looking down (90° = camera east of subject).
+      let v;
+      const orbitDeg = Number(cam.orbit_deg);
+      if (Number.isFinite(orbitDeg) && cam.orbit_deg != null) {
+        const rad = (orbitDeg * Math.PI) / 180;
+        v = { x: Math.sin(rad), z: Math.cos(rad) };
+      } else {
+        v = CARDINAL_VEC[facing]
+          ? scale(CARDINAL_VEC[facing], -1)
+          : (ANGLE_VEC[String(cam.angle || 'front').toLowerCase()] || ANGLE_VEC.front);
+      }
       // Authored dist, floored by the caller's framing-tier minimum (min_dist):
       // a "medium" or "wide" intent must not solve a macro-distance camera that
       // renders the subject at >100% of frame height.
@@ -269,6 +279,30 @@ function resolveCamera(camera, registry, entityPos) {
 
   // Global mode.
   const pos = resolveAnchor(cam.pos, registry, { x: 0, z: registry ? 0 : 0 });
+  // TARGET LOCK: an explicit `look_at` (entity id, mark id, anchor expression,
+  // or literal {x,z}) aims the global camera at that exact point — the true
+  // forward vector, not a cardinal snap. facingCardinal still snaps to the
+  // nearest cardinal for the location-cell lookup.
+  if (cam.look_at != null && String(cam.look_at) !== '') {
+    let target = null;
+    if (typeof cam.look_at === 'object' && 'x' in cam.look_at && 'z' in cam.look_at) {
+      target = { x: Number(cam.look_at.x) || 0, z: Number(cam.look_at.z) || 0 };
+    } else {
+      const name = String(cam.look_at);
+      if (entityPos && entityPos.get(name)) target = entityPos.get(name);
+      else if (registry && registry.reg.get(name)) target = registry.reg.get(name);
+      else target = resolveAnchor(name, registry, null);
+    }
+    if (target && len(sub(target, pos)) > 1e-6) {
+      const forward = norm(sub(target, pos));
+      return {
+        pos, forward, right: rightOf(forward),
+        facingCardinal: nearestCardinal(forward), vertical,
+        aimAt: { x: target.x, z: target.z },
+        lockTarget: (typeof cam.look_at === 'string') ? cam.look_at : '',
+      };
+    }
+  }
   const facing = String(cam.facing || 'north').toLowerCase();
   const card = CARDINAL_VEC[facing] ? facing
     : (facing === 'above' || facing === 'low') ? (cam.lookCardinal || 'north')
@@ -478,6 +512,11 @@ function solveEntity(entity, cam, sceneScale, registry, env) {
   // floor (base_y 0), exactly as today. Fail-safe: never throws on missing.
   solved.posture = entity.posture || 'standing';
   solved.surface = entity.surface || 'floor';
+  // Pass-through authored pose detail (mannequin joint overrides): an optional
+  // object like { left_arm, right_arm, torso_lean_deg, head_yaw_deg, holding }
+  // consumed by the renderer's articulated block figure. Absent -> the posture
+  // preset alone shapes the figure. Never validated here — renderer fail-safes.
+  if (entity.pose != null && typeof entity.pose === 'object') solved.pose = entity.pose;
   // Story elevation (floors/balconies, meters) folds into the SAME base_y the
   // renderer already honors — solve metrics, prompt text, and the previs all
   // share one vertical truth.
@@ -577,9 +616,12 @@ function solveFrame(env, entities, camera) {
   const sceneScale = Math.max(width, depth);
 
   // Camera vertical truth: authored camera elevation (floor the camera stands
-  // on, meters) + eye height. Used by every entity's spatial metrics.
+  // on, meters) + eye height. `height_m` overrides the default human eye
+  // height for explicit high/low rigs (a 3.5m crane, a 0.4m floor cam).
   const camElev = Number((camera || {}).elevation_m) || 0;
-  cam.eyeY = camElev + EYE_HEIGHT_M;
+  const heightM = Number((camera || {}).height_m);
+  cam.eyeY = camElev + (Number.isFinite(heightM) && (camera || {}).height_m != null
+    ? heightM : EYE_HEIGHT_M);
 
   const solved = ents.map((e) => solveEntity(e, cam, sceneScale, registry, env));
 
@@ -604,16 +646,34 @@ function solveFrame(env, entities, camera) {
     }
   }
 
+  // Exact aim point for the renderer's lookAt: target-locked global cameras
+  // and focus orbits both carry one. aim_y picks the locked entity's chest
+  // height (base_y + 1.2) so a camera above/below its subject tilts to it.
+  let aim = null;
+  let aimY = null;
+  if (cam.aimAt) {
+    aim = { x: round(cam.aimAt.x), z: round(cam.aimAt.z) };
+    const lockId = cam.lockTarget || (camera && camera.mode === 'focus' ? camera.on : '');
+    if (lockId) {
+      const lockEnt = solved.find((e) => e.id === lockId);
+      if (lockEnt && typeof lockEnt.base_y === 'number') aimY = round(lockEnt.base_y + 1.2);
+    }
+  }
+
+  const camOut = {
+    pos: { x: round(cam.pos.x), z: round(cam.pos.z) },
+    forward: { x: round(cam.forward.x), z: round(cam.forward.z) },
+    cardinal: cam.facingCardinal,
+    vertical: cam.vertical,
+    elevation_m: round(camElev),
+    eye_y: round(cam.eyeY),
+  };
+  if (aim) camOut.aim = aim;
+  if (aimY != null) camOut.aim_y = aimY;
+
   return {
     camera_facing: cam.vertical === 'level' ? cam.facingCardinal : cam.vertical,
-    camera: {
-      pos: { x: round(cam.pos.x), z: round(cam.pos.z) },
-      forward: { x: round(cam.forward.x), z: round(cam.forward.z) },
-      cardinal: cam.facingCardinal,
-      vertical: cam.vertical,
-      elevation_m: round(camElev),
-      eye_y: round(cam.eyeY),
-    },
+    camera: camOut,
     entities: solved,
     spatial_pairs: spatialPairs,
     visible_features: visibleFeatures(env, cam),

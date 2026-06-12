@@ -885,7 +885,10 @@ def _spawn_checkpoint_namespace(spawn: dict[str, Any]) -> str:
         # payloads lack it.
         # v9: set-designer floorplan scale is mandated in REAL-WORLD METERS
         # (schema floor 3.0) — cached v8 floorplans may carry token-grid scale.
-        "version": 9,
+        # v10: textual 3D interface — wall_height + zones on the floorplan,
+        # mannequin pose fields on cast bundles, camera look_at/height_m/
+        # orbit_deg; cached v9 payloads lack all of these.
+        "version": 10,
         "scenes": spawn.get("scenes") or [],
         "cast_roster": spawn.get("cast_roster") or [],
         "prop_roster": spawn.get("prop_roster") or [],
@@ -2573,14 +2576,43 @@ def _set_designer_schema() -> dict[str, Any]:
             "floorplan": {
                 "type": "object",
                 "additionalProperties": False,
-                # marks is required for strict mode; an empty list = no marks yet.
-                "required": ["grid_width", "grid_depth", "walls", "objects", "marks"],
+                # every property required for strict mode; wall_height 0 = the
+                # renderer default, an empty zones list = no adjacent areas.
+                "required": ["grid_width", "grid_depth", "wall_height", "walls",
+                             "objects", "marks", "zones"],
                 "properties": {
                     # REAL-WORLD METERS of the playable stage. Floor 3m so a
                     # solve camera always has room to retreat to its framing-
                     # tier minimum distance inside the wall shell.
                     "grid_width": {"type": "number", "minimum": 3.0, "maximum": 80.0},
                     "grid_depth": {"type": "number", "minimum": 3.0, "maximum": 80.0},
+                    # Wall height in METERS (optional; 0/absent -> default 2.4).
+                    # Author the location's true verticality: a grand hall 4-6m,
+                    # an open-air courtyard 0 walls would instead omit sides.
+                    "wall_height": {"type": "number", "minimum": 0.0, "maximum": 12.0},
+                    # ZONES (optional): adjacent visible areas BEYOND the wall
+                    # shell at signed elevations — the lane 7m below a balcony,
+                    # a courtyard outside the door. METERS, center offsets from
+                    # stage center. Author one whenever the scene LOOKS at
+                    # something outside/below/above the primary stage.
+                    "zones": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["zone_id", "x_m", "z_m", "width_m",
+                                         "depth_m", "elevation_m", "desc"],
+                            "properties": {
+                                "zone_id": {"type": "string", "minLength": 1},
+                                "x_m": {"type": "number", "minimum": -60.0, "maximum": 60.0},
+                                "z_m": {"type": "number", "minimum": -60.0, "maximum": 60.0},
+                                "width_m": {"type": "number", "minimum": 1.0, "maximum": 80.0},
+                                "depth_m": {"type": "number", "minimum": 1.0, "maximum": 80.0},
+                                "elevation_m": {"type": "number", "minimum": -30.0, "maximum": 30.0},
+                                "desc": {"type": "string"},
+                            },
+                        },
+                    },
                     # Named positioned points on the STABLE LAYER (Phase B). Authored
                     # once the room is blocked out (round 3); empty until then. A mark is
                     # a blocking/anchor point independent of any object; claimed props and
@@ -3184,6 +3216,18 @@ def _frame_contract_schema() -> dict[str, Any]:
                     # Focus orbit fallback used only when `facing` is empty.
                     "angle": {"type": "string", "maxLength": 40},
                     "dist": {"type": "number", "minimum": 0.0, "maximum": 10.0},
+                    # ── Camera control (textual 3D interface; all optional) ──
+                    # TARGET LOCK (global mode): entity/mark id the camera aims
+                    # at EXACTLY — true vector + vertical tilt, not a cardinal
+                    # snap. Prefer this whenever the shot watches a subject.
+                    "look_at": {"type": "string", "maxLength": 80},
+                    # Lens height in meters above the camera's floor (default
+                    # human eye 1.6): 3.0-4.0 = crane look-down, 0.3-0.6 = low rig.
+                    "height_m": {"type": "number", "minimum": 0.2, "maximum": 12.0},
+                    # Free orbit for focus mode, degrees: 0 = subject's front
+                    # (camera south of subject), 90 = camera east. Overrides
+                    # facing/angle for in-between angles like 35° or 140°.
+                    "orbit_deg": {"type": "number", "minimum": 0.0, "maximum": 360.0},
                 },
             },
             # Reciprocal Keyframe Model — frame state ⇄ video action.
@@ -3433,6 +3477,20 @@ def _frame_contract_cast_bundle_schema() -> dict[str, Any]:
                     "movement": {"type": "string", "minLength": 1, "maxLength": 160},
                     "acting_cue": {"type": "string", "minLength": 1, "maxLength": 200},
                     "voice_quality": {"type": "string", "minLength": 1, "maxLength": 120},
+                    # ── Mannequin pose detail (textual 3D interface; OPTIONAL,
+                    # kept out of `required`). Refines the posture preset on the
+                    # previs block figure so the pose READS in the storyboard:
+                    # arms by name, torso lean and head turn in degrees.
+                    "left_arm": {"type": "string",
+                                 "enum": ["down", "raised", "extended_forward",
+                                          "bent_holding", "on_hip", "crossed",
+                                          "swing_back"]},
+                    "right_arm": {"type": "string",
+                                  "enum": ["down", "raised", "extended_forward",
+                                           "bent_holding", "on_hip", "crossed",
+                                           "swing_back"]},
+                    "torso_lean_deg": {"type": "number", "minimum": -20.0, "maximum": 60.0},
+                    "head_yaw_deg": {"type": "number", "minimum": -90.0, "maximum": 90.0},
                 },
             },
         },
@@ -3622,6 +3680,8 @@ async def _run_frame_contract_writer(
         f"Author each cast_bundles[].fields.x/z and the top-level camera_intent (mode focus|global, on=<cast_id>, x, z, facing, angle, dist). The directional engine then SOLVES screen geometry + the cardinal cam_direction FROM your coordinates — it no longer overrides them. "
         f"camera_intent.facing is the cardinal the camera LOOKS TOWARD in BOTH modes: for a global camera it is the wall camera's facing; for a focus camera it is the BACKGROUND contract — the engine orbits the camera to the opposite side of `on` so the named wall reads BEHIND the subject and selects that cardinal location cell. "
         f"VARY facing across a multi-wall scene (a static facing makes every frame show the same wall); `angle` is only the orbit fallback when facing is empty. "
+        f"CAMERA CONTROL (optional, use when the shot needs it): camera_intent.look_at=<entity_id> TARGET-LOCKS a global camera onto that subject (exact aim + vertical tilt — prefer it whenever a placed camera watches someone); camera_intent.height_m sets the lens height in meters (1.6 default eye, 3-4 = high look-down, 0.3-0.6 = low-angle rig); camera_intent.orbit_deg (focus mode, 0-360, 0=front/south, 90=east) dials any in-between orbit angle beyond the 8 named ones. "
+        f"POSE the previs mannequin when the action reads through the body: cast_bundles[].fields.left_arm/right_arm (down|raised|extended_forward|bent_holding|on_hip|crossed|swing_back), torso_lean_deg (-20..60), head_yaw_deg (-90..90, + = the figure's right). These drive the articulated block figure in the storyboard render — author them whenever a reach, point, embrace, or head-turn matters to the shot. "
         f"So cast_bundles screen_position/facing_direction/eye_direction and composition.blocking become DERIVED reflections of the grid you authored; set them as best-effort reflections, never as a conflicting hand-authored screen-space angle that fights your own (x,z). When a frame carries no grid scene_intent the deterministic screen-space fallback still applies (legacy/migration-safe path).\n"
         + frame_grounding_block
         + f"Frame-to-frame action rhythm is the core philosophy: beat 1 sets up a subject/event/cast/prop/action pressure, "
@@ -4271,8 +4331,12 @@ _SET_DESIGN_ROUND_FOCUS: tuple[str, ...] = (
     "hall or large interior 12-25m, an exterior lane/courtyard/street 15-40m. The "
     "stage must be big enough that every camera setup the scene needs (wide "
     "establishing shots included) fits INSIDE the walls with realistic subject "
-    "distances. Do not worry yet about typed openings or filling the room with "
-    "objects.",
+    "distances. Also author wall_height in meters (ordinary room ~2.4-3, grand "
+    "hall 4-6, open air = omit that wall instead), and a ZONE for every adjacent "
+    "visible area the scene looks at beyond the shell — a street below a balcony "
+    "(elevation_m -7), a courtyard outside the door (elevation_m 0) — so "
+    "cross-level and through-opening shots have real geometry. Do not worry yet "
+    "about typed openings or filling the room with objects.",
     # Round 2 — typed openings + the landmark object.
     "ROUND FOCUS (2/openings+landmark): Keep the prior scale + walls. ADD the typed "
     "openings to each wall (door/window/arch/passage with an offset -1..1 along the "
@@ -4370,6 +4434,13 @@ def _contract_to_skeleton(contract: dict[str, Any], marker: dict[str, Any]) -> d
             rec["looking_at"] = str(fields["looking_at"])
         if fields.get("posture"):
             rec["posture"] = str(fields["posture"])
+        # Mannequin pose detail — optional, carried verbatim to cold placement.
+        for pose_key in ("left_arm", "right_arm"):
+            if fields.get(pose_key):
+                rec[pose_key] = str(fields[pose_key])
+        for pose_key in ("torso_lean_deg", "head_yaw_deg"):
+            if isinstance(fields.get(pose_key), (int, float)):
+                rec[pose_key] = float(fields[pose_key])
         cast_placements.append(rec)
     skeleton: dict[str, Any] = {"id": frame_id, "cast_ids": cast_ids, "prop_ids": prop_ids}
     if cast_placements:

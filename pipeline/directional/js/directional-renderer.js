@@ -226,6 +226,26 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
       new THREE.MeshStandardMaterial({color:0x1b2230}));
     floor.rotation.x = -Math.PI/2; scene.add(floor);
 
+    // ZONES: adjacent stage areas at signed elevations (a lane 7m below a
+    // balcony, an upper landing). Each renders as a labeled floor slab with a
+    // boundary so cross-level shots have real geometry to aim at, instead of
+    // empty void beyond the room shell.
+    (env.zones||[]).forEach(function(zn){
+      if(!zn) return;
+      var zw=Number(zn.width)||6, zd=Number(zn.depth)||6;
+      var zx=Number(zn.x)||0, zz=Number(zn.z)||0, zy=Number(zn.elevation_m)||0;
+      var slab=new THREE.Mesh(
+        new THREE.PlaneGeometry(zw, zd),
+        new THREE.MeshStandardMaterial({color:0x16202c}));
+      slab.rotation.x=-Math.PI/2; slab.position.set(zx, zy, zz); scene.add(slab);
+      var edge=new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.BoxGeometry(zw, 0.02, zd)),
+        new THREE.LineBasicMaterial({color:0x3a4660}));
+      edge.position.set(zx, zy+0.01, zz); scene.add(edge);
+      var zlab=makeLabelSprite(String(zn.id||'zone')+(zy?(' ('+(zy>0?'+':'')+zy+'m)'):''));
+      zlab.position.set(zx, zy+0.6, zz); scene.add(zlab);
+    });
+
     // Walls (thin boxes on each side). Each opening is drawn as a SHAPE
     // SIGNATURE mesh sitting ON the wall plane at its offset (-1..1 along the
     // wall span): doors stand on the floor (a doorway cut-look), windows are a
@@ -256,7 +276,7 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
         new THREE.MeshBasicMaterial({map:tex, transparent:true}));
     }
     function wall(side, desc, openings){
-      var t=0.15, hgt=2.4;
+      var t=0.15, hgt=Number(env.wall_height)||2.4;
       var m=new THREE.MeshStandardMaterial({color:(WALL_TINT[side]||0x2c3a52)});
       var mesh;
       if(side==='north'||side==='south'){
@@ -407,87 +427,29 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
         m.position.set(p.x, shapeYOffset(sh, ph, pw, pd), p.z); scene.add(m);
         if(labelText){ var sp=makeLabelSprite(labelText); sp.position.set(p.x, ph+0.5, p.z); scene.add(sp); }
       } else {
-        // Cast = person capsule (cylinder body + sphere head), posed by the
-        // step2-solved POSTURE and snapped to base_y (surface top / wall plane).
-        // Buckets (schema_enums.Posture): FULL (standing/walking/running/leaning/
-        // hunched/striking) = today's tall capsule; HALF (sitting/crouching/
-        // kneeling) = shorter seated capsule; HORIZONTAL (lying/falling) = body
-        // rotated flat along the floor. WALL-CLING (surface is a wall) keeps the
-        // body vertical but centered on the lifted base_y, off the floor.
-        // Fail-safe: missing posture/surface/base_y -> exactly today's standing
-        // capsule on the floor (base 0). Never throws.
+        // Cast = ARTICULATED BLOCK MANNEQUIN (drawing-figure approach): pelvis,
+        // torso, oval head with a bright FACE side, biceps, forearms, triangle
+        // hands, thighs, calves, feet — posed by the step2-solved POSTURE via
+        // the preset table, refined by optional authored e.pose overrides
+        // ({left_arm, right_arm, torso_lean_deg, head_yaw_deg}). The figure
+        // yaws to world_facing and stands on base_y (surface top / elevation).
+        // Fail-safe: any missing field -> the standing preset. Never throws.
         var posture=(typeof e.posture==='string' && e.posture) ? e.posture.toLowerCase() : 'standing';
         var surface=(typeof e.surface==='string' && e.surface) ? e.surface.toLowerCase() : 'floor';
         var baseY=(typeof e.base_y==='number' && isFinite(e.base_y)) ? e.base_y : 0;
-        // Is the support a wall? floor / a structure-top read as a horizontal
-        // base; a named wall (north/south/east/west or "<side>_wall") is a
-        // wall-cling — the figure hangs vertically off the lifted wall plane.
         var isWall=/^(north|south|east|west)(_wall)?$/.test(surface) || /_wall$/.test(surface);
-        var HALF={sitting:1,crouching:1,kneeling:1};
-        var HORIZ={lying:1,falling:1};
-        var bodyMat=new THREE.MeshStandardMaterial({color:color});
-        var headMat=new THREE.MeshStandardMaterial({color:color});
-        var body, head, labelY;
-        if(isWall){
-          // Wall-cling (the Spider-Man case): vertical body centered on base_y
-          // (the lifted wall plane), head just above. Off the floor.
-          body=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,1.6,16), bodyMat);
-          body.position.set(p.x, baseY, p.z); scene.add(body);
-          head=new THREE.Mesh(new THREE.SphereGeometry(0.28,16,16), headMat);
-          head.position.set(p.x, baseY+0.95, p.z); scene.add(head);
-          labelY=baseY+1.55;
-        } else if(HORIZ[posture]){
-          // Lying/falling: cylinder rotated 90° to lie along the floor, low and
-          // centered near base_y; head at the head-end (offset along +x).
-          body=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,1.6,16), bodyMat);
-          body.rotation.z=Math.PI/2;
-          body.position.set(p.x, baseY+0.3, p.z); scene.add(body);
-          head=new THREE.Mesh(new THREE.SphereGeometry(0.28,16,16), headMat);
-          head.position.set(p.x+0.95, baseY+0.3, p.z); scene.add(head);
-          labelY=baseY+0.9;
-        } else if(HALF[posture]){
-          // Sitting/crouching/kneeling: shorter body (h~0.8, center base_y+0.4),
-          // head base_y+0.95 — a seated figure on its surface top.
-          body=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,0.8,16), bodyMat);
-          body.position.set(p.x, baseY+0.4, p.z); scene.add(body);
-          head=new THREE.Mesh(new THREE.SphereGeometry(0.28,16,16), headMat);
-          head.position.set(p.x, baseY+0.95, p.z); scene.add(head);
-          labelY=baseY+1.5;
-        } else {
-          // FULL (standing/walking/running/leaning/hunched/striking) and any
-          // unknown posture: today's tall capsule, base at base_y (0 by default).
-          body=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,1.6,16), bodyMat);
-          body.position.set(p.x, baseY+0.8, p.z); scene.add(body);
-          head=new THREE.Mesh(new THREE.SphereGeometry(0.28,16,16), headMat);
-          head.position.set(p.x, baseY+1.75, p.z); scene.add(head);
-          labelY=baseY+2.35;
-        }
-        if(labelText){ var spr=makeLabelSprite(labelText); spr.position.set(p.x, labelY, p.z); scene.add(spr); }
-        // FACING GEOMETRY — the whole point of the directional render. A bare
-        // cylinder+sphere is rotationally symmetric: the image model cannot
-        // tell front from back, so cast default to camera-facing poses and the
-        // room appears to rotate around statically-posed figures. Three cues,
-        // all driven by the engine-solved world_facing vector:
-        //   (1) NOSE CONE on the head pointing where the figure faces;
-        //   (2) white FACE PLATE on the head's front hemisphere;
-        //   (3) flat FLOOR ARROW under the figure along the facing line.
         var wf=e.world_facing;
-        if(wf && (Math.abs(wf.x)>1e-6 || Math.abs(wf.z)>1e-6) && !HORIZ[posture]){
-          var yaw=Math.atan2(wf.x, wf.z);
-          var headY=(isWall? baseY+0.95 : HALF[posture]? baseY+0.95 : baseY+1.75);
+        var yaw=(wf && (Math.abs(wf.x)>1e-6||Math.abs(wf.z)>1e-6)) ? Math.atan2(wf.x, wf.z) : 0;
+        var fig=buildMannequin(color, posture, e.pose||{}, isWall);
+        fig.group.position.set(p.x, baseY + (fig.flat? 0.18 : isWall? 0.3 : 0), p.z);
+        fig.group.rotation.y=yaw;
+        scene.add(fig.group);
+        if(labelText){ var spr=makeLabelSprite(labelText); spr.position.set(p.x, baseY+fig.labelY, p.z); scene.add(spr); }
+        // FLOOR ARROW along the facing line (kept from the capsule era — the
+        // strongest single orientation cue at any distance).
+        if(yaw!==0 || (wf&&(Math.abs(wf.x)>1e-6||Math.abs(wf.z)>1e-6))){
           var fgroup=new THREE.Group();
-          fgroup.position.set(p.x, 0, p.z); fgroup.rotation.y=yaw;
-          // (1) nose cone: protrudes from the head along local +Z (= facing).
-          var nose=new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.3, 12),
-            new THREE.MeshStandardMaterial({color:0xffffff}));
-          nose.rotation.x=Math.PI/2; nose.position.set(0, headY, 0.36);
-          fgroup.add(nose);
-          // (2) face plate: bright disc on the front of the head sphere.
-          var face=new THREE.Mesh(new THREE.CircleGeometry(0.16, 16),
-            new THREE.MeshBasicMaterial({color:0xf2f5fa, side:THREE.DoubleSide}));
-          face.position.set(0, headY, 0.26);
-          fgroup.add(face);
-          // (3) floor arrow: shaft + head lying flat, pointing along facing.
+          fgroup.position.set(p.x, baseY, p.z); fgroup.rotation.y=yaw;
           var shaft=new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, 0.55),
             new THREE.MeshBasicMaterial({color:0xffffff}));
           shaft.position.set(0, 0.02, 0.45);
@@ -501,10 +463,136 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
       }
     });
 
-    // Camera from the engine-solved POV.
+    // ── Articulated block-figure builder ────────────────────────────────────
+    // Proportions for a ~1.7m figure (meters). Joint pivots are THREE.Groups;
+    // each mesh hangs off its pivot by half its length, so preset angles read
+    // like stick-figure joint rotations. Sign convention: rotation.x positive
+    // tips the segment's TOP toward local +Z (the facing direction); limbs
+    // hanging down swing FORWARD with negative rotation.x.
+    function buildMannequin(color, posture, poseOverride, isWall){
+      var RAD=Math.PI/180;
+      // Tables live INSIDE the (hoisted) function so the entity loop above can
+      // call it before this point in the script has executed.
+      var ARM_POSES={
+        down:             {fwd:5,   abd:4,  elbow:8},
+        raised:           {fwd:170, abd:10, elbow:5},
+        extended_forward: {fwd:85,  abd:5,  elbow:5},
+        bent_holding:     {fwd:35,  abd:6,  elbow:75},
+        on_hip:           {fwd:10,  abd:40, elbow:80},
+        crossed:          {fwd:40,  abd:-12, elbow:95},
+        swing_back:       {fwd:-20, abd:5,  elbow:15},
+      };
+      // hip: pelvis-pivot height above base; lean: torso forward; thighL/R +
+      // kneeL/R in degrees (positive thigh = forward swing); arms by vocab name.
+      var POSE_PRESETS={
+        standing:  {hip:0.85, lean:0,  thighL:0,  thighR:0,   kneeL:0,   kneeR:0,   armL:'down',            armR:'down'},
+        walking:   {hip:0.83, lean:5,  thighL:25, thighR:-15, kneeL:20,  kneeR:40,  armL:'swing_back',      armR:'bent_holding'},
+        running:   {hip:0.78, lean:18, thighL:45, thighR:-25, kneeL:40,  kneeR:85,  armL:'bent_holding',    armR:'swing_back'},
+        leaning:   {hip:0.84, lean:22, thighL:5,  thighR:5,   kneeL:5,   kneeR:5,   armL:'extended_forward', armR:'down'},
+        hunched:   {hip:0.80, lean:35, thighL:10, thighR:10,  kneeL:15,  kneeR:15,  armL:'down',            armR:'down'},
+        striking:  {hip:0.80, lean:12, thighL:35, thighR:-20, kneeL:25,  kneeR:10,  armL:'bent_holding',    armR:'extended_forward'},
+        sitting:   {hip:0.06, lean:2,  thighL:85, thighR:85,  kneeL:80,  kneeR:80,  armL:'bent_holding',    armR:'bent_holding'},
+        kneeling:  {hip:0.45, lean:5,  thighL:5,  thighR:5,   kneeL:115, kneeR:115, armL:'down',            armR:'down'},
+        crouching: {hip:0.42, lean:28, thighL:95, thighR:95,  kneeL:120, kneeR:120, armL:'bent_holding',    armR:'bent_holding'},
+        lying:     {hip:0.85, lean:0,  thighL:0,  thighR:0,   kneeL:0,   kneeR:0,   armL:'down',            armR:'down', flat:true},
+        falling:   {hip:0.85, lean:0,  thighL:25, thighR:-15, kneeL:30,  kneeR:20,  armL:'raised',          armR:'raised', flat:true},
+      };
+      var preset=POSE_PRESETS[posture]||POSE_PRESETS.standing;
+      var lean=(poseOverride.torso_lean_deg!=null && isFinite(Number(poseOverride.torso_lean_deg)))
+        ? Number(poseOverride.torso_lean_deg) : preset.lean;
+      var headYaw=(poseOverride.head_yaw_deg!=null && isFinite(Number(poseOverride.head_yaw_deg)))
+        ? Number(poseOverride.head_yaw_deg) : 0;
+      var armLName=String(poseOverride.left_arm||preset.armL||'down').toLowerCase();
+      var armRName=String(poseOverride.right_arm||preset.armR||'down').toLowerCase();
+      var armL=ARM_POSES[armLName]||ARM_POSES.down;
+      var armR=ARM_POSES[armRName]||ARM_POSES.down;
+      var mat=new THREE.MeshStandardMaterial({color:color});
+      var group=new THREE.Group();
+
+      var hipG=new THREE.Group(); hipG.position.set(0, preset.hip, 0); group.add(hipG);
+      // pelvis block
+      var pelvis=new THREE.Mesh(new THREE.BoxGeometry(0.32,0.16,0.20), mat);
+      pelvis.position.set(0,0.08,0); hipG.add(pelvis);
+      // torso block (pivot at pelvis top)
+      var torsoG=new THREE.Group(); torsoG.position.set(0,0.16,0);
+      torsoG.rotation.x=lean*RAD; hipG.add(torsoG);
+      var torso=new THREE.Mesh(new THREE.BoxGeometry(0.34,0.48,0.22), mat);
+      torso.position.set(0,0.24,0); torsoG.add(torso);
+      // head: oval with bright FACE disc + nose cone on the facing side
+      var headG=new THREE.Group(); headG.position.set(0,0.54,0);
+      headG.rotation.y=headYaw*RAD; torsoG.add(headG);
+      var head=new THREE.Mesh(new THREE.SphereGeometry(0.11,16,14), mat);
+      head.scale.set(1,1.25,0.95); head.position.set(0,0.08,0); headG.add(head);
+      var face=new THREE.Mesh(new THREE.CircleGeometry(0.085,16),
+        new THREE.MeshBasicMaterial({color:0xf2f5fa, side:THREE.DoubleSide}));
+      face.position.set(0,0.09,0.105); headG.add(face);
+      var nose=new THREE.Mesh(new THREE.ConeGeometry(0.035,0.12,10),
+        new THREE.MeshStandardMaterial({color:0xffffff}));
+      nose.rotation.x=Math.PI/2; nose.position.set(0,0.06,0.16); headG.add(nose);
+
+      function arm(sideSign, pose){ // sideSign: -1 left, +1 right
+        var shoulderG=new THREE.Group();
+        shoulderG.position.set(sideSign*0.21, 0.44, 0);
+        shoulderG.rotation.x=-pose.fwd*RAD;
+        shoulderG.rotation.z=sideSign*pose.abd*RAD;
+        var bicep=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.045,0.28,10), mat);
+        bicep.position.set(0,-0.14,0); shoulderG.add(bicep);
+        var elbowG=new THREE.Group(); elbowG.position.set(0,-0.28,0);
+        elbowG.rotation.x=-pose.elbow*RAD; shoulderG.add(elbowG);
+        var forearm=new THREE.Mesh(new THREE.CylinderGeometry(0.038,0.038,0.26,10), mat);
+        forearm.position.set(0,-0.13,0); elbowG.add(forearm);
+        // triangle hand: a 3-sided cone pointing on along the forearm
+        var hand=new THREE.Mesh(new THREE.ConeGeometry(0.055,0.14,3), mat);
+        hand.rotation.x=Math.PI; hand.position.set(0,-0.32,0); elbowG.add(hand);
+        return shoulderG;
+      }
+      torsoG.add(arm(-1, armL));
+      torsoG.add(arm(1, armR));
+
+      function leg(sideSign, thighDeg, kneeDeg){
+        var thighG=new THREE.Group();
+        thighG.position.set(sideSign*0.09, 0, 0);
+        thighG.rotation.x=-thighDeg*RAD;
+        var thigh=new THREE.Mesh(new THREE.CylinderGeometry(0.065,0.06,0.40,10), mat);
+        thigh.position.set(0,-0.20,0); thighG.add(thigh);
+        var kneeG=new THREE.Group(); kneeG.position.set(0,-0.40,0);
+        kneeG.rotation.x=kneeDeg*RAD; thighG.add(kneeG);
+        var calf=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.045,0.40,10), mat);
+        calf.position.set(0,-0.20,0); kneeG.add(calf);
+        var foot=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.05,0.20), mat);
+        foot.position.set(0,-0.42,0.06); kneeG.add(foot);
+        return thighG;
+      }
+      hipG.add(leg(-1, preset.thighL, preset.kneeL));
+      hipG.add(leg(1, preset.thighR, preset.kneeR));
+
+      var labelY, flat=false;
+      if(preset.flat && !isWall){
+        // lying/falling: the whole figure rotates flat, resting near base_y
+        // (the caller adds the 0.18 lift so position.set doesn't erase it).
+        group.rotation.x=-Math.PI/2;
+        flat=true;
+        labelY=0.6;
+      } else {
+        // label floats above the head: hip + torso pivot + head + margin
+        labelY=preset.hip+0.16+0.54*Math.cos(lean*RAD)+0.35;
+      }
+      return {group:group, labelY:labelY, flat:flat};
+    }
+
+    // Camera from the engine-solved POV. eye_y is the engine's vertical truth
+    // (elevation + eye height or an explicit height_m rig); the legacy
+    // above/low buckets only apply when no explicit height was authored.
     var cam = solve.camera || {pos:{x:0,z:6}, forward:{x:0,z:-1}};
-    var camElevR = (solve.camera && typeof solve.camera.elevation_m==='number') ? solve.camera.elevation_m : 0;
-    var eyeY = (solve.camera_facing==='above'?6.5 : solve.camera_facing==='low'?0.5 : 1.55) + camElevR;
+    var camElevR = (cam && typeof cam.elevation_m==='number') ? cam.elevation_m : 0;
+    var solvedEyeY = (cam && typeof cam.eye_y==='number') ? cam.eye_y : null;
+    var defaultEye = camElevR + 1.6;
+    var eyeY;
+    if (solvedEyeY!=null && Math.abs(solvedEyeY-defaultEye)>0.05){
+      eyeY = solvedEyeY; // explicit height_m rig
+    } else {
+      eyeY = (solve.camera_facing==='above'?6.5 : solve.camera_facing==='low'?0.5 : 1.55) + camElevR;
+    }
     var camera = new THREE.PerspectiveCamera(60, ${w}/${h}, 0.1, 100);
     var f = cam.forward||{x:0,z:-1};
     // READABILITY CLAMP: when the solved camera sits closer than ~1.6 units to
@@ -536,8 +624,16 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
     if(camX> margX) camX= margX; if(camX<-margX) camX=-margX;
     if(camZ> margZ) camZ= margZ; if(camZ<-margZ) camZ=-margZ;
     camera.position.set(camX, eyeY, camZ);
-    var lookY = solve.camera_facing==='above'?0 : solve.camera_facing==='low'?1.6 : 1.4;
-    camera.lookAt(camX + f.x*4, lookY, camZ + f.z*4);
+    // TARGET LOCK: aim at the engine's exact aim point (and its height) when
+    // present — a camera above/below its subject tilts to it instead of
+    // staring level into space. Legacy forward-ray look otherwise.
+    if (cam.aim && typeof cam.aim.x==='number' && typeof cam.aim.z==='number'){
+      var aimY = (typeof cam.aim_y==='number') ? cam.aim_y : 1.4;
+      camera.lookAt(cam.aim.x, aimY, cam.aim.z);
+    } else {
+      var lookY = solve.camera_facing==='above'?0 : solve.camera_facing==='low'?1.6 : 1.4;
+      camera.lookAt(camX + f.x*4, lookY, camZ + f.z*4);
+    }
 
     renderer.render(scene, camera);
     // Double render-tick to be safe, then flag ready.

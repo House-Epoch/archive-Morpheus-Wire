@@ -163,3 +163,67 @@ def test_reference_legend_labels_previs_first():
     assert lines[1].startswith("image 2 — cast identity reference (Mei)")
     assert lines[2].startswith("image 3 — LOCATION reference")
     assert lines[3].startswith("image 4 — prop reference")
+
+
+# ── Textual 3D interface plumbing (pose, camera control, zones) ───────────────
+def test_build_engine_inputs_carries_pose_camera_and_zones():
+    from pipeline.graph.directional_bridge import build_engine_inputs
+    from pipeline.graph.schema_support import (
+        CameraIntent, EntityPlacement, Floorplan, FloorplanZone, FrameSceneIntent,
+    )
+
+    class _Loc:
+        location_id = "loc_balcony"
+        floorplan = Floorplan(
+            grid_width=8.0, grid_depth=4.0, wall_height=3.2,
+            zones=[FloorplanZone(zone_id="lane", x_m=0.0, z_m=8.0,
+                                 width_m=8.0, depth_m=5.0, elevation_m=-7.0,
+                                 desc="the pressed-dirt lane below")],
+        )
+
+    class _Frame:
+        framing_tier = ""
+        shot_description = "medium; eye_level; static"
+        scene_intent = FrameSceneIntent(
+            placements=[EntityPlacement(
+                entity_id="cast_mei", x=0.0, z=-0.5, posture="kneeling",
+                left_arm="extended_forward", torso_lean_deg=12.0, head_yaw_deg=-20.0,
+            )],
+            camera=CameraIntent(mode="global", x=0.0, z=0.8, facing="north",
+                                look_at="cast_mei", height_m=2.8),
+        )
+
+    env, entities, camera = build_engine_inputs(_Loc(), _Frame())
+    assert env["wall_height"] == 3.2
+    assert env["zones"][0]["id"] == "lane"
+    assert env["zones"][0]["elevation_m"] == -7.0
+    ent = entities[0]
+    assert ent["pose"] == {"left_arm": "extended_forward",
+                           "torso_lean_deg": 12.0, "head_yaw_deg": -20.0}
+    assert camera["look_at"] == "cast_mei"
+    assert camera["height_m"] == 2.8
+
+
+def test_build_engine_inputs_focus_orbit_deg():
+    from pipeline.graph.directional_bridge import build_engine_inputs
+    from pipeline.graph.schema_support import (
+        CameraIntent, EntityPlacement, Floorplan, FrameSceneIntent,
+    )
+
+    class _Loc:
+        location_id = "loc_room"
+        floorplan = Floorplan(grid_width=6.0, grid_depth=6.0)
+
+    class _Frame:
+        framing_tier = "wide"
+        shot_description = ""
+        scene_intent = FrameSceneIntent(
+            placements=[EntityPlacement(entity_id="cast_a", x=0.0, z=0.0)],
+            camera=CameraIntent(mode="focus", on="cast_a", orbit_deg=135.0, dist=2.0),
+        )
+
+    _env, _entities, camera = build_engine_inputs(_Loc(), _Frame())
+    assert camera["orbit_deg"] == 135.0
+    assert camera["min_dist"] == 4.5  # wide tier
+    # no pose authored -> no pose key
+    assert "pose" not in _entities[0]

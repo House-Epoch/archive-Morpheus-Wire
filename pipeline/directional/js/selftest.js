@@ -147,5 +147,32 @@ check('corner back != left body_facing', backFacing !== leftFacing, true);
   check('floored subject <= ~100% frame height', floored.entities[0].apparent_height_frac <= 1.05, true);
 }
 
+// --- (E) camera control: look_at lock, height_m, orbit_deg, pose passthrough. ---
+{
+  const solo = [
+    { id: 'cast_a', kind: 'cast', pos: { x: -2, z: -1 }, facing: 'camera',
+      posture: 'standing', pose: { right_arm: 'extended_forward', torso_lean_deg: 15 } },
+  ];
+  console.log('--- camera control + pose passthrough ---');
+  // look_at target lock: exact forward vector toward the entity + aim stamped.
+  const locked = eng.solveFrame(smallEnv, solo, { mode: 'global', pos: { x: 2, z: 2 }, look_at: 'cast_a' });
+  const fwd = locked.camera.forward;
+  const expLen = Math.hypot(-4, -3);
+  check('look_at fwd x', Math.abs(fwd.x - (-4 / expLen)) < 0.01, true);
+  check('look_at fwd z', Math.abs(fwd.z - (-3 / expLen)) < 0.01, true);
+  check('look_at aim stamped', locked.camera.aim && locked.camera.aim.x === -2, true);
+  check('look_at aim_y at chest', locked.camera.aim_y, 1.2);
+  check('look_at entity on-screen', locked.entities[0].off_screen, false);
+  // height_m overrides the eye height.
+  const high = eng.solveFrame(smallEnv, solo, { mode: 'global', pos: { x: 2, z: 2 }, look_at: 'cast_a', height_m: 3.5 });
+  check('height_m eye_y', high.camera.eye_y, 3.5);
+  // orbit_deg: 90° puts the focus camera due EAST of the subject.
+  const orb = eng.solveFrame(smallEnv, solo, { mode: 'focus', on: 'cast_a', orbit_deg: 90, dist: 2.5 });
+  check('orbit 90 camera east of subject', orb.camera.pos.x > -2 + 2.0, true);
+  check('orbit 90 faces west', orb.camera.cardinal, 'west');
+  // pose passthrough to the solved entity (renderer contract).
+  check('pose passthrough', orb.entities[0].pose && orb.entities[0].pose.right_arm, 'extended_forward');
+}
+
 console.log(`\n${failures === 0 ? 'ALL PASS' : failures + ' FAILURES'}`);
 process.exit(failures === 0 ? 0 : 1);

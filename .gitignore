@@ -55,6 +55,7 @@ docs/*
 !docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md
 !docs/MORPHEUS_AGENT_AUDIT.md
 !docs/NB2_REFERENCE_LAB_FINDINGS.md
+!docs/DIRECTIONAL_TEXT3D_INTERFACE.md
 !docs/nb2_reference_lab_runs.jsonl
 !docs/archive/
 docs/archive/*

@@ -608,7 +608,7 @@ def cold_place_items(
                     elevation_m = _ev
                     break
 
-        placements.append({
+        placement: dict[str, Any] = {
             "entity_id": eid,
             "x": _round(_clamp(x)),
             "z": _round(_clamp(z)),
@@ -617,7 +617,16 @@ def cold_place_items(
             "posture": posture,
             "surface": surface,
             "elevation_m": elevation_m,
-        })
+        }
+        # Mannequin pose detail (authored on the frame contract; optional).
+        if isinstance(rec, Mapping):
+            for pose_key in ("left_arm", "right_arm"):
+                if rec.get(pose_key):
+                    placement[pose_key] = str(rec[pose_key])
+            for pose_key in ("torso_lean_deg", "head_yaw_deg"):
+                if isinstance(rec.get(pose_key), (int, float)):
+                    placement[pose_key] = float(rec[pose_key])
+        placements.append(placement)
 
     # ── Deterministic co-framing floor ──────────────────────────────────────
     # ANY upstream advisory tier (bad spatial pin / ring) can fling two co-present
@@ -724,12 +733,21 @@ def cold_place_items(
                       "angle": authored_angle or det_angle,
                       "dist": _as_float(cam_intent.get("dist")) or focus_dist,
                       "also": also}
+            _orbit = _as_float(cam_intent.get("orbit_deg"))
+            if _orbit is not None:
+                camera["orbit_deg"] = _orbit
         else:
             cam_xz = _coerce_xz(cam_intent)
             cam_x, cam_y = cam_xz if cam_xz is not None else _camera_pos_for_facing(facing, seed)
             camera = {"mode": "global", "x": _round(_clamp(cam_x)),
                       "z": _round(_clamp(cam_y)), "facing": facing,
                       "on": "", "ots": "", "angle": "", "dist": 0.0}
+            _look = str(cam_intent.get("look_at") or "").strip()
+            if _look:
+                camera["look_at"] = _look
+        _height = _as_float(cam_intent.get("height_m"))
+        if _height is not None and _height > 0:
+            camera["height_m"] = _height
     elif primary:
         # Default for cast frames: focus on the subject, swap angle per frame so
         # consecutive shots never repeat an angle and cycle the eight 45° steps.

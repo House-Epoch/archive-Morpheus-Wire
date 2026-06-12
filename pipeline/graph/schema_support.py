@@ -343,14 +343,34 @@ class FloorplanObject(BaseModel):
     claimed_props: list[FloorplanClaimedProp] = Field(default_factory=list)  # props pinned to this object (stable layer)
 
 
+class FloorplanZone(BaseModel):
+    """An ADJACENT stage area at a signed elevation (textual 3D interface).
+
+    Models the visible world BEYOND the primary wall shell — the lane 7m below
+    a balcony, an upper landing, a courtyard outside the door — so cross-level
+    and through-opening shots have real geometry in the previs instead of void.
+    Coordinates are METERS, center offsets from the stage center (zones usually
+    sit outside the -1..1 normalized in-room space)."""
+
+    zone_id: str = ""
+    x_m: float = 0.0
+    z_m: float = 0.0
+    width_m: float = 6.0
+    depth_m: float = 6.0
+    elevation_m: float = 0.0     # SIGNED meters vs the stage floor (street below ≈ -7)
+    desc: str = ""
+
+
 class Floorplan(BaseModel):
     """LLM-authored top-down location model (Phase 1 'block out the location')."""
 
     grid_width: float = 8.0
     grid_depth: float = 8.0
+    wall_height: float = 0.0     # meters; 0/absent -> renderer default (2.4)
     walls: list[FloorplanWall] = Field(default_factory=list)
     objects: list[FloorplanObject] = Field(default_factory=list)
     marks: list[FloorplanMark] = Field(default_factory=list)  # named positioned points (stable layer, Phase B)
+    zones: list[FloorplanZone] = Field(default_factory=list)  # adjacent areas at signed elevations
 
 
 class EntityPlacement(BaseModel):
@@ -380,6 +400,15 @@ class EntityPlacement(BaseModel):
     # Folds into the engine's base_y, so solve metrics, prompt text, and the
     # previs render all share one vertical truth. 0.0 = this floor (legacy).
     elevation_m: float = 0.0
+    # ── Mannequin pose detail (textual 3D interface; all optional) ──────────
+    # Arms by vocabulary name: down | raised | extended_forward | bent_holding
+    # | on_hip | crossed | swing_back. Empty -> the posture preset's default.
+    left_arm: str = ""
+    right_arm: str = ""
+    # Torso forward lean in degrees (None -> posture preset default).
+    torso_lean_deg: Optional[float] = None
+    # Head turn in degrees, positive = toward the figure's right (None -> 0).
+    head_yaw_deg: Optional[float] = None
 
 
 class CameraIntent(BaseModel):
@@ -403,6 +432,18 @@ class CameraIntent(BaseModel):
     # lateral spread fits the FOV. Default-empty -> single-subject behavior, so
     # already-persisted sidecars (no `also`) decode unchanged.
     also: list[str] = Field(default_factory=list)
+    # ── Camera control (textual 3D interface; all optional) ─────────────────
+    # TARGET LOCK for global cameras: an entity id, mark id, or anchor
+    # expression the camera aims at EXACTLY (true forward vector + vertical
+    # tilt to the target's height), instead of a cardinal snap.
+    look_at: str = ""
+    # Lens height in METERS above the camera's floor (overrides the default
+    # 1.6m human eye height: a 3.5m crane look-down, a 0.4m floor-level rig).
+    height_m: Optional[float] = None
+    # Free orbit for focus cameras, in degrees: 0 = the subject's front view
+    # (camera due south of the subject), 90 = camera due east. Overrides
+    # facing/angle when set, enabling arbitrary in-between angles.
+    orbit_deg: Optional[float] = None
 
 
 class FrameSceneIntent(BaseModel):

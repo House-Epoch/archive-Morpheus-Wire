@@ -218,7 +218,7 @@ def build_env_from_floorplan(
     if not floorplan:
         return None
     half_w, half_d = _half_extents(floorplan)
-    return {
+    env: dict = {
         "id": str(location_id or "loc"),
         "grid": {"width": float(getattr(floorplan, "grid_width", 8.0)),
                  "depth": float(getattr(floorplan, "grid_depth", 8.0))},
@@ -250,6 +250,34 @@ def build_env_from_floorplan(
             for m in (getattr(floorplan, "marks", None) or [])
         ],
     }
+    # Authored wall height (meters; renderer default 2.4 when absent).
+    wall_height = getattr(floorplan, "wall_height", None)
+    try:
+        if wall_height is not None and float(wall_height) > 0:
+            env["wall_height"] = float(wall_height)
+    except (TypeError, ValueError):
+        pass
+    # ZONES: adjacent stage areas at signed elevations (a lane below a balcony).
+    # Authored in METERS as center offsets from stage center — they typically
+    # sit OUTSIDE the wall shell, so the -1..1 normalized convention of in-room
+    # placements does not apply.
+    zones = []
+    for zn in (getattr(floorplan, "zones", None) or []):
+        try:
+            zones.append({
+                "id": str(getattr(zn, "zone_id", "") or "zone"),
+                "x": float(getattr(zn, "x_m", 0.0) or 0.0),
+                "z": float(getattr(zn, "z_m", 0.0) or 0.0),
+                "width": float(getattr(zn, "width_m", 6.0) or 6.0),
+                "depth": float(getattr(zn, "depth_m", 6.0) or 6.0),
+                "elevation_m": float(getattr(zn, "elevation_m", 0.0) or 0.0),
+                "desc": str(getattr(zn, "desc", "") or ""),
+            })
+        except (TypeError, ValueError):
+            continue
+    if zones:
+        env["zones"] = zones
+    return env
 
 
 def _with_shape(entity: dict, shape: str, size: str, height: Any = None) -> dict:
@@ -447,6 +475,19 @@ def build_engine_inputs(
         # unauthored entity rendering as a standing capsule on the floor.
         ent["posture"] = getattr(p, "posture", "") or "standing"
         ent["surface"] = getattr(p, "surface", "") or "floor"
+        # Optional authored mannequin pose detail (arms / torso lean / head
+        # turn). Only attach the keys actually authored so the renderer's
+        # posture preset fills the rest.
+        pose: dict = {}
+        for src, dst in (("left_arm", "left_arm"), ("right_arm", "right_arm"),
+                         ("torso_lean_deg", "torso_lean_deg"),
+                         ("head_yaw_deg", "head_yaw_deg")):
+            val = getattr(p, src, None)
+            if val is None or val == "":
+                continue
+            pose[dst] = val
+        if pose:
+            ent["pose"] = pose
         # Story elevation (floors/balconies, meters) — folds into engine base_y.
         try:
             ent["elevation"] = float(getattr(p, "elevation_m", 0.0) or 0.0)
@@ -481,11 +522,28 @@ def build_engine_inputs(
                   "dist": float(getattr(cam, "dist", 0.0) or 0.0),
                   "min_dist": _framing_tier_min_dist(frame),
                   "also": list(getattr(cam, "also", []) or [])}
+        orbit = getattr(cam, "orbit_deg", None)
+        if orbit is not None and str(orbit) != "":
+            try:
+                camera["orbit_deg"] = float(orbit)
+            except (TypeError, ValueError):
+                pass
     else:
         camera = {"mode": "global",
                   "elevation_m": float(getattr(cam, "elevation_m", 0.0) or 0.0),
                   "pos": {"x": _to_world(cam.x, half_w), "z": _to_world_z(cam.z, half_d)},
                   "facing": cam.facing or "north"}
+        look_at = getattr(cam, "look_at", None)
+        if look_at:
+            camera["look_at"] = str(look_at)
+    height_m = getattr(cam, "height_m", None)
+    if height_m is not None and str(height_m) != "":
+        try:
+            h = float(height_m)
+            if h > 0:
+                camera["height_m"] = h
+        except (TypeError, ValueError):
+            pass
     return env, entities, camera
 
 
