@@ -707,7 +707,8 @@ def spatial_grounding_lines(solve: Optional[Mapping[str, Any]]) -> list[str]:
             )
             bits = [f"{eid}: {dist:g}m from camera — {size} (~{round(float(frac) * 100)}% of frame height)"]
             if abs(elev) >= 1.0:
-                bits.append(f"standing {elev:+.1f}m above ground level")
+                rel = "above" if elev > 0 else "below"
+                bits.append(f"standing {abs(elev):.1f}m {rel} this location's floor level")
             if vert != "level":
                 bits.append(f"placed {vert} in frame")
             lines.append("; ".join(bits) + ".")

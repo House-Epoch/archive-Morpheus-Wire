@@ -374,10 +374,11 @@ class EntityPlacement(BaseModel):
     #                    wall-cling (base on the wall plane, body flat to wall)
     # The engine resolves base_y from this; default "floor" -> base_y=0.
     surface: str = "floor"
-    # Story elevation in METERS above the location's ground level (floors,
-    # balconies, stairs — e.g. a third-floor balcony ≈ 7.0). Folds into the
-    # engine's base_y, so solve metrics, prompt text, and the previs render
-    # all share the same vertical truth. 0.0 = ground level (legacy).
+    # Story elevation in METERS relative to the location's reference floor —
+    # SIGNED: negative for entities visible on a lower level (a street below a
+    # balcony location ≈ -7.0), positive for higher (an upper window ≈ +7.0).
+    # Folds into the engine's base_y, so solve metrics, prompt text, and the
+    # previs render all share one vertical truth. 0.0 = this floor (legacy).
     elevation_m: float = 0.0
 
 
