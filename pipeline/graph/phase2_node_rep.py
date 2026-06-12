@@ -140,6 +140,15 @@ POSTURE_VOCAB = [
     "walking", "running", "leaning", "hunched",
     "falling", "striking", "lunging",
 ]
+# Mannequin arm vocabulary (textual 3D interface) — must mirror the renderer's
+# ARM_POSES table in pipeline/directional/js/directional-renderer.js.
+_ARM_POSE_VOCAB = [
+    "down", "raised", "extended_forward", "bent_holding", "on_hip",
+    "crossed", "swing_back", "pointing", "reaching_up", "reaching_down",
+    "out_to_side", "behind_back", "hand_on_chest", "hand_to_face",
+    "covering_face", "waving", "carrying_low", "offering", "clasped_front",
+    "saluting", "shielding",
+]
 FACING_VOCAB = [
     "forward", "backward",
     "profile_left", "profile_right",
@@ -3481,14 +3490,8 @@ def _frame_contract_cast_bundle_schema() -> dict[str, Any]:
                     # kept out of `required`). Refines the posture preset on the
                     # previs block figure so the pose READS in the storyboard:
                     # arms by name, torso lean and head turn in degrees.
-                    "left_arm": {"type": "string",
-                                 "enum": ["down", "raised", "extended_forward",
-                                          "bent_holding", "on_hip", "crossed",
-                                          "swing_back"]},
-                    "right_arm": {"type": "string",
-                                  "enum": ["down", "raised", "extended_forward",
-                                           "bent_holding", "on_hip", "crossed",
-                                           "swing_back"]},
+                    "left_arm": {"type": "string", "enum": _ARM_POSE_VOCAB},
+                    "right_arm": {"type": "string", "enum": _ARM_POSE_VOCAB},
                     "torso_lean_deg": {"type": "number", "minimum": -20.0, "maximum": 60.0},
                     "head_yaw_deg": {"type": "number", "minimum": -90.0, "maximum": 90.0},
                 },
@@ -3681,7 +3684,7 @@ async def _run_frame_contract_writer(
         f"camera_intent.facing is the cardinal the camera LOOKS TOWARD in BOTH modes: for a global camera it is the wall camera's facing; for a focus camera it is the BACKGROUND contract — the engine orbits the camera to the opposite side of `on` so the named wall reads BEHIND the subject and selects that cardinal location cell. "
         f"VARY facing across a multi-wall scene (a static facing makes every frame show the same wall); `angle` is only the orbit fallback when facing is empty. "
         f"CAMERA CONTROL (optional, use when the shot needs it): camera_intent.look_at=<entity_id> TARGET-LOCKS a global camera onto that subject (exact aim + vertical tilt — prefer it whenever a placed camera watches someone); camera_intent.height_m sets the lens height in meters (1.6 default eye, 3-4 = high look-down, 0.3-0.6 = low-angle rig); camera_intent.orbit_deg (focus mode, 0-360, 0=front/south, 90=east) dials any in-between orbit angle beyond the 8 named ones. "
-        f"POSE the previs mannequin when the action reads through the body: cast_bundles[].fields.left_arm/right_arm (down|raised|extended_forward|bent_holding|on_hip|crossed|swing_back), torso_lean_deg (-20..60), head_yaw_deg (-90..90, + = the figure's right). These drive the articulated block figure in the storyboard render — author them whenever a reach, point, embrace, or head-turn matters to the shot. "
+        f"POSE the previs mannequin when the action reads through the body: cast_bundles[].fields.left_arm/right_arm (down|raised|extended_forward|bent_holding|on_hip|crossed|swing_back|pointing|reaching_up|reaching_down|out_to_side|behind_back|hand_on_chest|hand_to_face|covering_face|waving|carrying_low|offering|clasped_front|saluting|shielding), torso_lean_deg (-20..60), head_yaw_deg (-90..90, + = the figure's right). These drive the articulated block figure in the storyboard render — author them whenever a reach, point, gesture, embrace, or head-turn matters to the shot. "
         f"So cast_bundles screen_position/facing_direction/eye_direction and composition.blocking become DERIVED reflections of the grid you authored; set them as best-effort reflections, never as a conflicting hand-authored screen-space angle that fights your own (x,z). When a frame carries no grid scene_intent the deterministic screen-space fallback still applies (legacy/migration-safe path).\n"
         + frame_grounding_block
         + f"Frame-to-frame action rhythm is the core philosophy: beat 1 sets up a subject/event/cast/prop/action pressure, "

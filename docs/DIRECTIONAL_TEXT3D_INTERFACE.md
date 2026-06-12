@@ -54,12 +54,18 @@ what the engine/renderer does with it. All distances are METERS.
   "surface": "floor",          // floor | <structure id> (sit ON it) | a wall (cling)
   "elevation_m": 0.0,          // SIGNED story elevation (street below ≈ -7)
   // ── mannequin pose detail (optional) ──
-  "left_arm": "bent_holding",  // down|raised|extended_forward|bent_holding|
-  "right_arm": "extended_forward", //   on_hip|crossed|swing_back
+  "left_arm": "bent_holding",
+  "right_arm": "pointing",
   "torso_lean_deg": 18,        // -20..60 forward lean
   "head_yaw_deg": -25          // -90..90, + = the figure's right
 }
 ```
+
+Arm vocabulary (per arm): `down`, `raised`, `extended_forward`,
+`bent_holding`, `on_hip`, `crossed`, `swing_back`, `pointing`, `reaching_up`,
+`reaching_down`, `out_to_side`, `behind_back`, `hand_on_chest`,
+`hand_to_face`, `covering_face`, `waving`, `carrying_low`, `offering`,
+`clasped_front`, `saluting`, `shielding`.
 
 The renderer draws an ARTICULATED BLOCK MANNEQUIN — pelvis, torso, oval head
 with a bright face disc + nose on the facing side, biceps, forearms, triangle

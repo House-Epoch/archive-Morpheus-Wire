@@ -401,8 +401,12 @@ class EntityPlacement(BaseModel):
     # previs render all share one vertical truth. 0.0 = this floor (legacy).
     elevation_m: float = 0.0
     # ── Mannequin pose detail (textual 3D interface; all optional) ──────────
-    # Arms by vocabulary name: down | raised | extended_forward | bent_holding
-    # | on_hip | crossed | swing_back. Empty -> the posture preset's default.
+    # Arms by vocabulary name (mirrors the renderer's ARM_POSES table):
+    # down | raised | extended_forward | bent_holding | on_hip | crossed |
+    # swing_back | pointing | reaching_up | reaching_down | out_to_side |
+    # behind_back | hand_on_chest | hand_to_face | covering_face | waving |
+    # carrying_low | offering | clasped_front | saluting | shielding.
+    # Empty -> the posture preset's default.
     left_arm: str = ""
     right_arm: str = ""
     # Torso forward lean in degrees (None -> posture preset default).

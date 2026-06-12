@@ -473,6 +473,9 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
       var RAD=Math.PI/180;
       // Tables live INSIDE the (hoisted) function so the entity loop above can
       // call it before this point in the script has executed.
+      // Arm vocabulary: shoulder forward-swing (fwd), outward abduction (abd),
+      // elbow bend — degrees. Negative abd pulls the hand across the body
+      // midline (chest/face/clasp gestures).
       var ARM_POSES={
         down:             {fwd:5,   abd:4,  elbow:8},
         raised:           {fwd:170, abd:10, elbow:5},
@@ -481,6 +484,20 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
         on_hip:           {fwd:10,  abd:40, elbow:80},
         crossed:          {fwd:40,  abd:-12, elbow:95},
         swing_back:       {fwd:-20, abd:5,  elbow:15},
+        pointing:         {fwd:95,  abd:8,  elbow:2},
+        reaching_up:      {fwd:140, abd:15, elbow:10},
+        reaching_down:    {fwd:40,  abd:8,  elbow:5},
+        out_to_side:      {fwd:10,  abd:85, elbow:5},
+        behind_back:      {fwd:-30, abd:8,  elbow:45},
+        hand_on_chest:    {fwd:55,  abd:-10, elbow:115},
+        hand_to_face:     {fwd:80,  abd:-5, elbow:135},
+        covering_face:    {fwd:100, abd:-8, elbow:130},
+        waving:           {fwd:150, abd:25, elbow:35},
+        carrying_low:     {fwd:25,  abd:4,  elbow:55},
+        offering:         {fwd:70,  abd:5,  elbow:25},
+        clasped_front:    {fwd:35,  abd:-14, elbow:85},
+        saluting:         {fwd:120, abd:30, elbow:120},
+        shielding:        {fwd:110, abd:0,  elbow:90},
       };
       // hip: pelvis-pivot height above base; lean: torso forward; thighL/R +
       // kneeL/R in degrees (positive thigh = forward swing); arms by vocab name.
@@ -491,6 +508,7 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
         leaning:   {hip:0.84, lean:22, thighL:5,  thighR:5,   kneeL:5,   kneeR:5,   armL:'extended_forward', armR:'down'},
         hunched:   {hip:0.80, lean:35, thighL:10, thighR:10,  kneeL:15,  kneeR:15,  armL:'down',            armR:'down'},
         striking:  {hip:0.80, lean:12, thighL:35, thighR:-20, kneeL:25,  kneeR:10,  armL:'bent_holding',    armR:'extended_forward'},
+        lunging:   {hip:0.72, lean:25, thighL:55, thighR:-30, kneeL:50,  kneeR:15,  armL:'extended_forward', armR:'swing_back'},
         sitting:   {hip:0.06, lean:2,  thighL:85, thighR:85,  kneeL:80,  kneeR:80,  armL:'bent_holding',    armR:'bent_holding'},
         kneeling:  {hip:0.45, lean:5,  thighL:5,  thighR:5,   kneeL:115, kneeR:115, armL:'down',            armR:'down'},
         crouching: {hip:0.42, lean:28, thighL:95, thighR:95,  kneeL:120, kneeR:120, armL:'bent_holding',    armR:'bent_holding'},
