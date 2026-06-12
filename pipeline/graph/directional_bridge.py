@@ -306,6 +306,21 @@ def _structure_from_object(o: Any, half_w: float, half_d: float, floorplan: Any)
     except (TypeError, ValueError):
         w = d = h = 0.0
     if w > 0 or d > 0:
+        # PROPORTION CLAMP: furniture may not dwarf its stage. Cap the
+        # footprint at 45% of the stage's short side (60% for landmark
+        # platforms/stages), preserving aspect — an over-authored 2.5m "go
+        # table" in a 6m room scales back to plausible furniture.
+        if zone is not None:
+            short = min(float(getattr(zone, "width_m", 6.0) or 6.0),
+                        float(getattr(zone, "depth_m", 6.0) or 6.0))
+        else:
+            short = 2.0 * min(half_w, half_d)
+        cap = (0.60 if bool(getattr(o, "landmark", False)) else 0.45) * max(short, 1.0)
+        biggest = max(w, d)
+        if biggest > cap > 0:
+            scale_f = cap / biggest
+            w = w * scale_f if w > 0 else w
+            d = d * scale_f if d > 0 else d
         size = dict(ent.get("size") or {})
         if w > 0:
             size["w"] = w
