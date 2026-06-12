@@ -880,7 +880,10 @@ def _spawn_checkpoint_namespace(spawn: dict[str, Any]) -> str:
         # v7: Part A — authored camera_intent/cast (x,z) coordinates + the
         # synchronous multi-round frame-authoring loop change worker outputs;
         # bump invalidates pre-Part-A cached contracts so the new behavior runs.
-        "version": 7,
+        # v8: spatial-distance agent now REQUIRES signed elevation_m per
+        # record and the extraction carries it to cold placement; cached v7
+        # payloads lack it.
+        "version": 8,
         "scenes": spawn.get("scenes") or [],
         "cast_roster": spawn.get("cast_roster") or [],
         "prop_roster": spawn.get("prop_roster") or [],
@@ -2532,7 +2535,8 @@ def _spatial_distance_schema(
                     "type": "object",
                     "additionalProperties": False,
                     "required": ["node_id", "kind", "field", "x", "z",
-                                 "relationship", "reason", "confidence"],
+                                 "elevation_m", "relationship", "reason",
+                                 "confidence"],
                     "properties": {
                         "node_id": node_schema,
                         # kind/field must carry "spatial" so the cold
@@ -6178,6 +6182,10 @@ async def run_tier0_scene_construction(
                     continue
                 # proposed_value carries the {x,z} pin the cold placer reads.
                 proposed = {"x": item.get("x"), "z": item.get("z")}
+                try:
+                    elevation_m = float(item.get("elevation_m") or 0.0)
+                except (TypeError, ValueError):
+                    elevation_m = 0.0
                 _record_sensitivity(
                     sensitivities,
                     agent_id="spatial_distance_agent",
@@ -6194,6 +6202,9 @@ async def run_tier0_scene_construction(
                     "kind": str(item.get("kind") or "spatial_distance"),
                     "field": str(item.get("field") or "spatial_position"),
                     "proposed_value": proposed,
+                    # Signed story elevation (meters vs the location floor) —
+                    # read by cold_place_items via _spatial_index.
+                    "elevation_m": elevation_m,
                 })
             spatial_by_scene[sid] = records
         else:
