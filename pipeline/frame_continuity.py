@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -150,15 +152,28 @@ def apply_frame_continuity_ladder(
             refs.append(normalized)
             seen.add(normalized)
 
+    # SHOT-VARIETY default: the prior composed frame is the second-strongest
+    # conditioning signal nano-banana-2 sees — even appended LAST it anchors
+    # composition, and the test_37 audit showed every stuck consecutive pair
+    # carried it. With the previs owning composition (image 1), the LOCATION
+    # ref owning the world, and the director + CONTINUITY CONTEXT + pose
+    # trail owning temporal coherence in TEXT, the prior IMAGE is omitted by
+    # default. Re-enable with MORPHEUSWIRE_PRIOR_FRAME_REF=1 for comparison.
+    include_prior_image = str(
+        os.getenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "") or ""
+    ).strip().lower() in {"1", "true", "yes", "on"}
+
     prior = prior_frames[:FRAME_CONTINUITY_LOOKBACK]
     if append:
         for rel in list(updated.get("reference_images") or []):
             add_ref(str(rel))
-        for _frame_id, previous_rel in prior:
-            add_ref(previous_rel)
+        if include_prior_image:
+            for _frame_id, previous_rel in prior:
+                add_ref(previous_rel)
     else:
-        for _frame_id, previous_rel in prior:
-            add_ref(previous_rel)
+        if include_prior_image:
+            for _frame_id, previous_rel in prior:
+                add_ref(previous_rel)
         for rel in list(updated.get("reference_images") or []):
             add_ref(str(rel))
 
@@ -174,10 +189,15 @@ def apply_frame_continuity_ladder(
         # only. Positioning is owned by the directional blocking guide and
         # the frame packet — telling the model to preserve positions from
         # the prior frame is what locked blocking shot-to-shot.
+        anchor_line = (
+            f"Use the {slot} image input(s) from prior frame(s) {frame_list} as temporal continuity locks, ordered most recent to older."
+            if include_prior_image else
+            f"This shot continues directly from frame(s) {frame_list} (no prior image is attached — the LOCATION reference and the lines below are the continuity contract)."
+        )
         ladder_lines = [
             "",
             "CONTINUITY LADDER:",
-            f"Use the {slot} image input(s) from prior frame(s) {frame_list} as temporal continuity locks, ordered most recent to older.",
+            anchor_line,
             "Preserve established architecture, lighting direction, background geography, time of day, window/exterior views, character identities, and wardrobe continuity unless this current frame explicitly changes them.",
             "Do NOT copy camera framing, subject screen positions, or blocking from the prior frame(s); the directional blocking guide and the current frame packet are authoritative for positioning.",
             "The current frame's cast_visible state, active state ids, location/sub-location, prop state ids, shot description, and state-level reference images remain authoritative.",

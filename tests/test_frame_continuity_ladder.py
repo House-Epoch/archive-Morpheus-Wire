@@ -64,7 +64,8 @@ def test_selects_up_to_four_immediate_prior_frames_as_ladder_references(tmp_path
     ]
 
 
-def test_apply_frame_continuity_ladder_promotes_previous_frame_to_primary_input() -> None:
+def test_apply_frame_continuity_ladder_promotes_previous_frame_to_primary_input(monkeypatch) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1")  # legacy attach path
     prompt_data = {
         "prompt": "Generate one final cinematic frame.",
         "reference_images": [
@@ -233,7 +234,8 @@ def test_non_frame_checkpoint_does_not_request_immediate_sync() -> None:
     assert state.sync_requested is False
 
 
-def test_apply_frame_continuity_ladder_append_places_prior_frame_last() -> None:
+def test_apply_frame_continuity_ladder_append_places_prior_frame_last(monkeypatch) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1")  # legacy attach path
     # append=True keeps the canonical refs authoritative (first) and adds the
     # prior generated frame as the LAST reference (the recommended placement).
     prompt_data = {
@@ -327,3 +329,27 @@ def test_location_reference_path_picks_location_bucket() -> None:
     assert location_reference_path(refs) == "locations/variants/loc_pavilion_balcony_east.png"
     assert location_reference_path([]) == ""
     assert location_reference_path(["cast/variants/cast_mei_attire.png"]) == ""
+
+
+def test_apply_frame_continuity_ladder_omits_prior_image_by_default(monkeypatch) -> None:
+    """Shot-variety default: the prior composed frame is NOT attached as an
+    image input (it anchors composition); the ladder text + EDIT block still
+    ship and the ladder references are still recorded for audit."""
+    from pipeline.frame_continuity import apply_frame_continuity_ladder
+
+    monkeypatch.delenv("MORPHEUSWIRE_PRIOR_FRAME_REF", raising=False)
+    prompt_data = {
+        "prompt": "base prompt",
+        "reference_images": ["frames/blocking/f_002_cam.png", "cast/variants/cast_a_base.png"],
+    }
+    out = apply_frame_continuity_ladder(
+        prompt_data,
+        prior_frames=[("f_001", "frames/composed/f_001_gen.png")],
+        append=True,
+        camera_text="wide; high",
+    )
+    assert "frames/composed/f_001_gen.png" not in out["reference_images"]
+    assert out["reference_images"][0] == "frames/blocking/f_002_cam.png"
+    assert out["continuity_ladder_references"][0]["frame_id"] == "f_001"
+    assert "no prior image is attached" in out["prompt"]
+    assert "EDIT (apply to this frame):" in out["prompt"]
