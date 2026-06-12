@@ -2912,6 +2912,70 @@ def _frame_continuity_context_lines(
     return lines
 
 
+def _frame_pose_trail_lines(
+    graph: NarrativeGraph,
+    frame: FrameNode,
+    frame_id: str,
+    *,
+    max_history: int = 3,
+) -> list[str]:
+    """Per-cast pose transition trail (restored May-16 POSE LOCK capability).
+
+    Walks back over up to ``max_history`` same-scene frames and emits each
+    visible cast member's recent posture/action evolution ending at this
+    frame's pose, with lock language — so the model treats the pose as a step
+    in a continuous performance rather than re-rolling posture every shot.
+    Graph-derived (cast_visible posture/action), never free prose.
+    """
+    order = list(getattr(graph, "frame_order", []) or [])
+    try:
+        idx = order.index(frame_id)
+    except ValueError:
+        return []
+    scene = str(getattr(frame, "scene_id", "") or "").strip()
+
+    def _pose_of(f: FrameNode | None, cast_id: str) -> str:
+        for item in (getattr(f, "cast_visible", []) or []):
+            if str(getattr(item, "cast_id", "") or "") != cast_id:
+                continue
+            raw_posture = getattr(item, "posture", "") or ""
+            posture = _compact_text(str(getattr(raw_posture, "value", raw_posture) or "")).lower()
+            action = _compact_text(str(getattr(item, "action", "") or ""))
+            if posture and action and posture.lower() not in action.lower():
+                return f"{posture} ({action[:60]})"
+            return action[:70] or posture
+        return ""
+
+    prior_frames: list[FrameNode] = []
+    for back in range(idx - 1, -1, -1):
+        prior = graph.frames.get(order[back])
+        if prior is None or str(getattr(prior, "scene_id", "") or "").strip() != scene:
+            break
+        prior_frames.append(prior)
+        if len(prior_frames) >= max_history:
+            break
+    prior_frames.reverse()
+    if not prior_frames:
+        return []
+
+    lines: list[str] = []
+    for item in (getattr(frame, "cast_visible", []) or []):
+        cast_id = str(getattr(item, "cast_id", "") or "").strip()
+        if not cast_id:
+            continue
+        current = _pose_of(frame, cast_id)
+        trail = [p for p in (_pose_of(f, cast_id) for f in prior_frames) if p]
+        if not trail or not current:
+            continue
+        steps = trail + [f"NOW: {current}"]
+        lines.append(
+            f"{cast_id} pose trail: " + " -> ".join(steps)
+            + ". Continue this evolution coherently; do not reset to an earlier "
+            "pose or invent an unrelated posture unless the blocking calls for it."
+        )
+    return lines
+
+
 def _frame_color_key_lines(
     graph: NarrativeGraph,
     frame: FrameNode,
@@ -3092,6 +3156,9 @@ def _assemble_image_prompt_from_frame_prompt_node(
             f"{prefix}Render this exact held pose as a still — frozen, no motion blur "
             f"and no mid-action: {held_pose}"
         )
+    # POSE LOCK trail (May-16 capability, graph-derived): each cast member's
+    # recent same-scene pose evolution ending at this frame, with lock language.
+    held_pose_lines.extend(_frame_pose_trail_lines(graph, frame, frame_id))
     # B4: dialogue delivery shapes the visible expression/staging (not the
     # spoken words — the still never renders text).
     # Dialogue presence is computed from the SAME union the video assembler
