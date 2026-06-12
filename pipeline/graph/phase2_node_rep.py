@@ -2541,9 +2541,10 @@ def _spatial_distance_schema(
                         "field": {"type": "string", "enum": ["spatial_position"]},
                         "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
                         "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
-                        # Story elevation in METERS above the location's ground
-                        # level (floors/balconies/stairs). Optional; 0 = ground.
-                        "elevation_m": {"type": "number", "minimum": 0.0, "maximum": 30.0},
+                        # Story elevation in METERS relative to THIS location's
+                        # reference floor. NEGATIVE for entities visible on a
+                        # lower level (a street below a balcony). 0 = this floor.
+                        "elevation_m": {"type": "number", "minimum": -30.0, "maximum": 30.0},
                         "relationship": {"type": "string"},
                         "reason": {"type": "string"},
                         "confidence": {"type": "number", "minimum": 0.0, "maximum": 1.0},
@@ -2739,12 +2740,15 @@ async def _run_spatial_distance_agent(
         "NOT in opposite room corners. Their x/z must straddle the surface center "
         "(surface at (0,0) -> one at (-0.3,0), the other at (0.3,0)). Keep co-present "
         "cast within ~0.6 of each other so a single shot frames both. "
-        "ELEVATION: when the story places an entity on a DIFFERENT LEVEL than the "
-        "location's ground (a third-floor balcony, an upper window, a stage, a pit), "
-        "set elevation_m in METERS above ground (one storey is about 3.5m, so a "
-        "third-floor balcony is about 7.0). Entities at ground level omit it or use 0. "
-        "This drives the vertical spatial truth of every shot — a watcher on a balcony "
-        "above a street MUST carry the balcony's elevation_m.\n"
+        "ELEVATION: elevation_m is METERS relative to THIS location's own reference "
+        "floor (one storey is about 3.5m). Entities standing on this location's floor "
+        "use 0. When a shot at this location shows an entity on a DIFFERENT level — "
+        "a person in the street seen from a third-floor balcony location, someone at "
+        "an upper window seen from the street, a stage or a pit — give THAT entity "
+        "the signed offset: the street below a third-floor balcony is about -7.0; an "
+        "upper window seen from the street is about +7.0. NEVER place two entities "
+        "the story separates by floors at the same elevation_m: a watcher on a "
+        "balcony and the person below them MUST differ by the storey height.\n"
     )
     async with sem:
         return await llm.generate_json(

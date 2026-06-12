@@ -27,7 +27,7 @@ def test_grounding_lines_express_distance_scale_and_levels() -> None:
     assert "solver-measured" in text
     assert "cast_mei: 13.2m from camera" in text
     assert "SMALL in frame" in text and "~14% of frame height" in text
-    assert "+7.0m above ground" in text
+    assert "7.0m above this location's floor level" in text
     assert "high in frame" in text
     assert "cast_lin: 3.1m from camera" in text and "LARGE in frame" in text
     assert "7m of VERTICAL separation" in text
