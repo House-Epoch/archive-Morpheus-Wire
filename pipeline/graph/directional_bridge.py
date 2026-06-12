@@ -228,16 +228,7 @@ def build_env_from_floorplan(
             for w in (floorplan.walls or [])
         ],
         "structures": [
-            _stamp_identity(
-                _with_shape(
-                    {"id": o.object_id,
-                     "pos": {"x": _to_world(o.x, half_w), "z": _to_world_z(o.z, half_d)},
-                     "desc": o.desc, "landmark": bool(o.landmark)},
-                    getattr(o, "shape", "") or "box", getattr(o, "size", "") or "medium",
-                    getattr(o, "height", None),
-                ),
-                registry,
-            )
+            _stamp_identity(_structure_from_object(o, half_w, half_d, floorplan), registry)
             for o in (floorplan.objects or [])
         ],
         # Stable-layer MARKS (Phase B): named points the engine's anchor registry
@@ -281,6 +272,51 @@ def build_env_from_floorplan(
     if zones:
         env["zones"] = zones
     return env
+
+
+def _structure_from_object(o: Any, half_w: float, half_d: float, floorplan: Any) -> dict:
+    """One floorplan object -> engine structure: zone-aware position + real-
+    meter dims overriding the size keyword. A zone object stands ON its zone
+    (elevation stamped for the renderer)."""
+    zone = None
+    zid = str(getattr(o, "zone", "") or "").strip()
+    if zid:
+        for zn in (getattr(floorplan, "zones", None) or []):
+            if str(getattr(zn, "zone_id", "") or "") == zid:
+                zone = zn
+                break
+    if zone is not None:
+        zw2 = float(getattr(zone, "width_m", 6.0) or 6.0) / 2.0
+        zd2 = float(getattr(zone, "depth_m", 6.0) or 6.0) / 2.0
+        pos = {"x": float(getattr(zone, "x_m", 0.0) or 0.0) + _to_world(o.x, zw2),
+               "z": -float(getattr(zone, "z_m", 0.0) or 0.0) - _to_world(o.z, zd2)}
+    else:
+        pos = {"x": _to_world(o.x, half_w), "z": _to_world_z(o.z, half_d)}
+    ent = _with_shape(
+        {"id": o.object_id, "pos": pos,
+         "desc": o.desc, "landmark": bool(o.landmark)},
+        getattr(o, "shape", "") or "box", getattr(o, "size", "") or "medium",
+        getattr(o, "height", None),
+    )
+    # Real-meter dims override the size keyword wholesale.
+    try:
+        w = float(getattr(o, "w_m", 0.0) or 0.0)
+        d = float(getattr(o, "d_m", 0.0) or 0.0)
+        h = float(getattr(o, "h_m", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        w = d = h = 0.0
+    if w > 0 or d > 0:
+        size = dict(ent.get("size") or {})
+        if w > 0:
+            size["w"] = w
+        if d > 0:
+            size["d"] = d
+        ent["size"] = size
+    if h > 0:
+        ent["height"] = h
+    if zone is not None:
+        ent["elev"] = float(getattr(zone, "elevation_m", 0.0) or 0.0)
+    return ent
 
 
 def _with_shape(entity: dict, shape: str, size: str, height: Any = None) -> dict:

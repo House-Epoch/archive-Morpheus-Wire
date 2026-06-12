@@ -904,7 +904,10 @@ def _spawn_checkpoint_namespace(spawn: dict[str, Any]) -> str:
         # v10: textual 3D interface — wall_height + zones on the floorplan,
         # mannequin pose fields on cast bundles, camera look_at/height_m/
         # orbit_deg; cached v9 payloads lack all of these.
-        "version": 10,
+        # v11: expressive set design — per-object real-meter dims (w_m/d_m/h_m),
+        # zone dressing, wedge/slab/tall_box/arch shapes, coordinate clamp;
+        # cached v10 floorplans lack the expressive fields.
+        "version": 11,
         "scenes": spawn.get("scenes") or [],
         "cast_roster": spawn.get("cast_roster") or [],
         "prop_roster": spawn.get("prop_roster") or [],
@@ -2694,6 +2697,7 @@ def _set_designer_schema() -> dict[str, Any]:
                             # by an empty array / empty string, not an omitted key.
                             "required": ["object_id", "name", "desc", "x", "z",
                                          "landmark", "rationale", "shape", "size",
+                                         "w_m", "d_m", "h_m", "zone",
                                          "claimed_props"],
                             "properties": {
                                 "object_id": {"type": "string", "minLength": 1},
@@ -2704,10 +2708,25 @@ def _set_designer_schema() -> dict[str, Any]:
                                 "landmark": {"type": "boolean"},
                                 "rationale": {"type": "string"},
                                 "shape": {"type": "string",
-                                          "enum": ["box", "low_box", "cylinder",
-                                                   "pillar", "sphere", "cone"]},
+                                          "enum": ["box", "low_box", "tall_box",
+                                                   "slab", "wedge", "cylinder",
+                                                   "pillar", "sphere", "cone",
+                                                   "arch"]},
                                 "size": {"type": "string",
                                          "enum": ["small", "medium", "large"]},
+                                # REAL-METER dimensions (0 = unset -> size
+                                # keyword). Author them for every functional
+                                # object: a counter 2.0 x 0.6 x 0.9, a folding
+                                # screen 1.8 x 0.1 x 1.7, a kang bed 2 x 1.4
+                                # x 0.5 — verticality makes the room READ.
+                                "w_m": {"type": "number", "minimum": 0.0, "maximum": 15.0},
+                                "d_m": {"type": "number", "minimum": 0.0, "maximum": 15.0},
+                                "h_m": {"type": "number", "minimum": 0.0, "maximum": 8.0},
+                                # Place IN an adjacent zone (zone_id) so the
+                                # area a scene OVERLOOKS is dressed too — a
+                                # shop front, stalls, orchid racks in the lane.
+                                # "" = on the main stage.
+                                "zone": {"type": "string", "maxLength": 60},
                                 # STABLE LAYER (Phase B): props CLAIMED on this object,
                                 # pinned for the whole scene so they land at the same
                                 # coords in every shot. Empty list = no claims here.
@@ -4386,7 +4405,17 @@ _SET_DESIGN_ROUND_FOCUS: tuple[str, ...] = (
     "descriptions only if needed; do not remove walls.",
     # Round 3 — remaining objects + set dressing + LOGIC check.
     "ROUND FOCUS (3/objects+logic): Keep the prior scale, walls, openings, and "
-    "landmark. ADD the remaining objects and set dressing. Then run a LOGIC CHECK: "
+    "landmark. ADD the remaining objects and set dressing — a lived-in room has "
+    "6-12 named objects (every functional surface the scene needs PLUS wall "
+    "furniture and dressing: screens, shelves, lanterns, racks, bedding). "
+    "UNITS: object x,z are FRACTIONS of the stage (-1..1, 0=center) — NEVER "
+    "meters; sizes ARE meters via w_m/d_m/h_m (author all three for every "
+    "functional object; verticality makes the room read). Use the full shape "
+    "vocabulary (tall_box for screens/cabinets, slab for counters/platforms, "
+    "wedge for steps/roofs, arch for doorframes). DRESS THE ZONES: any zone "
+    "the scene overlooks (the lane below a balcony) needs its own objects — "
+    "set zone=<zone_id> on them (their x,z are fractions of THAT zone). "
+    "Then run a LOGIC CHECK: "
     "for every authored prop in prop_in_scene and every implied action, ensure its "
     "supporting furniture/surface/seat/fixture exists — add any missing supporter. "
     "Every object must keep a NAME and a rationale. "

@@ -374,14 +374,15 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
     (env.structures||[]).forEach(function(s){
       if(!s.pos) return;
       var sw=((s.size&&s.size.w)||1.4), sd=((s.size&&s.size.d)||1.0), sh=(s.height||0.5);
+      var sElev=Number(s.elev)||0; // zone objects stand on their zone's level
       var mesh=new THREE.Mesh(shapeGeom(THREE, s.shape, sw, sh, sd),
         new THREE.MeshStandardMaterial({color: hexToInt(s.color, 0x3a4d6e)}));
-      mesh.position.set(s.pos.x, shapeYOffset(s.shape, sh, sw, sd), s.pos.z); scene.add(mesh);
+      mesh.position.set(s.pos.x, sElev+shapeYOffset(s.shape, sh, sw, sd), s.pos.z); scene.add(mesh);
       var sLabel=(s.label!=null && String(s.label)) ? String(s.label) : s.id;
       if(LABELS && sLabel){
         var sLab=makeLabelSprite(sLabel);
         // place just above the structure's full height (top of mesh + margin).
-        sLab.position.set(s.pos.x, Math.max(sh, 0.3)+0.45, s.pos.z); scene.add(sLab);
+        sLab.position.set(s.pos.x, (Number(s.elev)||0)+Math.max(sh, 0.3)+0.45, s.pos.z); scene.add(sLab);
       }
     });
 
@@ -410,6 +411,10 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
         case 'sphere':  return new THREE.SphereGeometry(Math.min(w,d)/2, 16, 12);
         case 'cone':    return new THREE.ConeGeometry(Math.min(w,d)/2, h, 16);
         case 'low_box': return new THREE.BoxGeometry(w, Math.max(0.1, h*0.28), d);
+        case 'tall_box':return new THREE.BoxGeometry(w, Math.max(h, 1.5), d);
+        case 'slab':    return new THREE.BoxGeometry(w, Math.max(0.08, h*0.15), d);
+        case 'wedge':   { var g=new THREE.CylinderGeometry(Math.min(w,d)/2, Math.min(w,d)/2, h, 3); return g; }
+        case 'arch':    return new THREE.TorusGeometry(Math.min(w,d)/2, Math.min(w,d)/8, 8, 12, Math.PI);
         default:        return new THREE.BoxGeometry(w, h, d);
       }
     }
@@ -417,6 +422,9 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
       var s=String(shape||'box').toLowerCase();
       if(s==='sphere') return Math.min(w,d)/2;
       if(s==='low_box') return Math.max(0.1, h*0.28)/2;
+      if(s==='slab') return Math.max(0.08, h*0.15)/2;
+      if(s==='tall_box') return Math.max(h, 1.5)/2;
+      if(s==='arch') return Math.min(w,d)/2;
       return h/2;
     }
     // Billboard name label: a canvas-textured sprite that always faces camera.
@@ -813,6 +821,13 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
         var nm=(e.label!=null&&String(e.label))?String(e.label):String(e.id||'');
         var hx=(typeof e.color==='string')?e.color:(e.kind==='prop'?'#5fbf8f':'#e0654f');
         if(nm && !seen[nm]){ seen[nm]=1; rows.push([hx, nm]); }
+      });
+      // structure tags: every named set object gets a rubric row (the in-scene
+      // text labels are debug-only; the rubric IS the tag system).
+      (env.structures||[]).forEach(function(st){
+        var nm=(st.label!=null&&String(st.label))?String(st.label):String(st.id||'');
+        var hx=(typeof st.color==='string')?st.color:'#3a4d6e';
+        if(nm && !seen[nm] && rows.length<14){ seen[nm]=1; rows.push([hx, nm]); }
       });
       rows.push(['#35d0ff','LEFT side']);
       rows.push(['#ff9335','RIGHT side']);

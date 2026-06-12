@@ -337,10 +337,27 @@ class FloorplanObject(BaseModel):
     z: float = 0.0
     landmark: bool = False
     rationale: str = ""                                  # why this object exists, e.g. "desk: supports the authored computer"
-    shape: str = "box"                                   # rough form: box|low_box|cylinder|pillar|sphere|cone
+    shape: str = "box"                                   # box|low_box|tall_box|slab|wedge|cylinder|pillar|sphere|cone|arch
     size: str = "medium"                                 # small | medium | large (rough footprint)
     height: Optional[float] = None                       # explicit world-unit height; None -> _SIZE_DIMS fallback
+    # Explicit REAL-METER dimensions (0 = unset -> size keyword fallback).
+    # A counter is 0.9m tall and 2m wide BY DIMENSION, not by keyword.
+    w_m: float = 0.0
+    d_m: float = 0.0
+    h_m: float = 0.0
+    # Place this object IN an adjacent zone (x,z then normalize within the
+    # zone rect; it stands at the zone's elevation) — shop fronts, stalls and
+    # racks DRESS the lane a balcony overlooks.
+    zone: str = ""
     claimed_props: list[FloorplanClaimedProp] = Field(default_factory=list)  # props pinned to this object (stable layer)
+
+    @model_validator(mode="after")
+    def _clamp_coords(self):
+        """Authors sometimes slip into meters; clamp into the normalized box
+        so furniture never lands outside the walls."""
+        self.x = max(-1.0, min(1.0, float(self.x or 0.0)))
+        self.z = max(-1.0, min(1.0, float(self.z or 0.0)))
+        return self
 
 
 class FloorplanZone(BaseModel):
