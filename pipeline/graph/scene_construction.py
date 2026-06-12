@@ -594,6 +594,20 @@ def cold_place_items(
             else:
                 surface = "floor"
 
+        # Story elevation (meters above ground level): authored placement wins,
+        # then the spatial-distance sensitivity record. Drives the engine's
+        # vertical truth (solve metrics + previs + spatial grounding text).
+        elevation_m = 0.0
+        for _src in (authored.get(eid), spatial_index.get(eid), set_index.get(eid)):
+            if isinstance(_src, Mapping):
+                try:
+                    _ev = float(_src.get("elevation_m") or 0.0)
+                except (TypeError, ValueError):
+                    _ev = 0.0
+                if _ev:
+                    elevation_m = _ev
+                    break
+
         placements.append({
             "entity_id": eid,
             "x": _round(_clamp(x)),
@@ -602,6 +616,7 @@ def cold_place_items(
             "looking_at": looking_at,
             "posture": posture,
             "surface": surface,
+            "elevation_m": elevation_m,
         })
 
     # ── Deterministic co-framing floor ──────────────────────────────────────
@@ -724,9 +739,16 @@ def cold_place_items(
         # shot is ABOUT; `also` is the cast roster only (no props).
         co_principals = [p["entity_id"] for p in cast_placements
                          if p["entity_id"] != primary]
+        # The camera stands on the SAME level as its focal subject — shooting a
+        # balcony scene from the balcony, not floating at street level.
+        _primary_elev = next(
+            (float(pl.get("elevation_m") or 0.0) for pl in placements
+             if pl.get("entity_id") == primary),
+            0.0,
+        )
         camera = {"mode": "focus", "x": 0.0, "z": 0.0, "facing": facing,
                   "on": primary, "ots": "", "angle": det_angle, "dist": focus_dist,
-                  "also": co_principals}
+                  "also": co_principals, "elevation_m": _primary_elev}
     else:
         # Empty / establishing frame: global cardinal master.
         cam_x, cam_y = _camera_pos_for_facing(facing, seed)

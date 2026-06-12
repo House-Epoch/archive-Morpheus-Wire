@@ -55,6 +55,11 @@ const CARDINAL_VEC = {
 // 30° half (60° total) is a natural "normal" cinema lens.
 const HALF_FOV_RAD = (30 * Math.PI) / 180;
 const TAN_HALF_FOV = Math.tan(HALF_FOV_RAD);
+// Vertical half-FOV tangent for a 16:9 frame — used for apparent size and
+// vertical screen placement (spatial grounding metrics).
+const TAN_HALF_VFOV = TAN_HALF_FOV * (9 / 16);
+const HUMAN_HEIGHT_M = 1.7;
+const EYE_HEIGHT_M = 1.6;
 
 // ---------------------------------------------------------------------------
 // Vector helpers (XZ plane).
@@ -469,7 +474,34 @@ function solveEntity(entity, cam, sceneScale, registry, env) {
   // floor (base_y 0), exactly as today. Fail-safe: never throws on missing.
   solved.posture = entity.posture || 'standing';
   solved.surface = entity.surface || 'floor';
-  solved.base_y = round(resolveSurfaceBaseY(env, solved.surface));
+  // Story elevation (floors/balconies, meters) folds into the SAME base_y the
+  // renderer already honors — solve metrics, prompt text, and the previs all
+  // share one vertical truth.
+  const entElev = Number(entity.elevation) || 0;
+  const entBaseY = resolveSurfaceBaseY(env, solved.surface) + entElev;
+  solved.base_y = round(entBaseY);
+  solved.elevation_m = round(entBaseY);
+
+  // Spatial grounding metrics: true 3D distance to camera, apparent height as
+  // a fraction of frame height, and where the subject lands vertically in
+  // frame. cam.eyeY is stamped by solveFrame (camera elevation + eye height).
+  {
+    const camEyeY = (cam && typeof cam.eyeY === 'number') ? cam.eyeY : EYE_HEIGHT_M;
+    const centerY = entBaseY + HUMAN_HEIGHT_M / 2;
+    const dyV = centerY - camEyeY;
+    const dist3d = Math.sqrt(fwdDist * fwdDist + rt * rt + dyV * dyV);
+    solved.distance_m = round(dist3d);
+    if (fwdDist > 1e-6) {
+      solved.apparent_height_frac = round(
+        Math.min(1.5, HUMAN_HEIGHT_M / Math.max(1e-6, 2 * dist3d * TAN_HALF_VFOV))
+      );
+      const yNorm = (dyV / fwdDist) / TAN_HALF_VFOV;
+      solved.vertical_screen = yNorm > 0.25 ? 'high' : (yNorm < -0.25 ? 'low' : 'level');
+    } else {
+      solved.apparent_height_frac = 1.5;
+      solved.vertical_screen = 'level';
+    }
+  }
   return solved;
 }
 
@@ -533,7 +565,33 @@ function solveFrame(env, entities, camera) {
   const { width, depth } = gridExtent(env);
   const sceneScale = Math.max(width, depth);
 
+  // Camera vertical truth: authored camera elevation (floor the camera stands
+  // on, meters) + eye height. Used by every entity's spatial metrics.
+  const camElev = Number((camera || {}).elevation_m) || 0;
+  cam.eyeY = camElev + EYE_HEIGHT_M;
+
   const solved = ents.map((e) => solveEntity(e, cam, sceneScale, registry, env));
+
+  // Pairwise spatial grounding between cast members: true 3D separation and
+  // its vertical component, so the prompt can state "A is N meters from B and
+  // M meters ABOVE them" instead of two same-level frame-thirds buckets.
+  const spatialPairs = [];
+  const castSolved = solved.filter((e) => (e.kind || 'cast') === 'cast');
+  for (let i = 0; i < castSolved.length; i++) {
+    for (let j = i + 1; j < castSolved.length; j++) {
+      const a = castSolved[i]; const b = castSolved[j];
+      const dx = a.world_pos.x - b.world_pos.x;
+      const dz = a.world_pos.z - b.world_pos.z;
+      const dyP = (a.base_y || 0) - (b.base_y || 0);
+      spatialPairs.push({
+        a: a.id, b: b.id,
+        distance_m: round(Math.sqrt(dx * dx + dz * dz + dyP * dyP)),
+        lateral_m: round(Math.sqrt(dx * dx + dz * dz)),
+        vertical_m: round(Math.abs(dyP)),
+        higher: dyP > 0.5 ? a.id : (dyP < -0.5 ? b.id : ''),
+      });
+    }
+  }
 
   return {
     camera_facing: cam.vertical === 'level' ? cam.facingCardinal : cam.vertical,
@@ -542,8 +600,11 @@ function solveFrame(env, entities, camera) {
       forward: { x: round(cam.forward.x), z: round(cam.forward.z) },
       cardinal: cam.facingCardinal,
       vertical: cam.vertical,
+      elevation_m: round(camElev),
+      eye_y: round(cam.eyeY),
     },
     entities: solved,
+    spatial_pairs: spatialPairs,
     visible_features: visibleFeatures(env, cam),
   };
 }

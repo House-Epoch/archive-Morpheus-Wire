@@ -374,6 +374,11 @@ class EntityPlacement(BaseModel):
     #                    wall-cling (base on the wall plane, body flat to wall)
     # The engine resolves base_y from this; default "floor" -> base_y=0.
     surface: str = "floor"
+    # Story elevation in METERS above the location's ground level (floors,
+    # balconies, stairs — e.g. a third-floor balcony ≈ 7.0). Folds into the
+    # engine's base_y, so solve metrics, prompt text, and the previs render
+    # all share the same vertical truth. 0.0 = ground level (legacy).
+    elevation_m: float = 0.0
 
 
 class CameraIntent(BaseModel):
@@ -389,6 +394,9 @@ class CameraIntent(BaseModel):
     ots: str = ""                                        # over-the-shoulder subject (focus mode)
     angle: str = ""                                      # focus orbit fallback when no cardinal facing: front|back|left|right (world-absolute)
     dist: float = 0.0                                    # focus camera distance from subject (0 -> engine default)
+    # Camera's floor elevation in METERS (the level the camera stands on).
+    # Eye height is added by the engine. 0.0 = ground level.
+    elevation_m: float = 0.0
     # Other beat principals to KEEP IN FRAME alongside `on` (focus mode). The
     # engine aims at the centroid of {on + present `also`} and widens dist so the
     # lateral spread fits the FOV. Default-empty -> single-subject behavior, so
