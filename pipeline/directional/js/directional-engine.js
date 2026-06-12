@@ -227,7 +227,11 @@ function resolveCamera(camera, registry, entityPos) {
       const v = CARDINAL_VEC[facing]
         ? scale(CARDINAL_VEC[facing], -1)
         : (ANGLE_VEC[String(cam.angle || 'front').toLowerCase()] || ANGLE_VEC.front);
-      let dist = Number(cam.dist) || 3;
+      // Authored dist, floored by the caller's framing-tier minimum (min_dist):
+      // a "medium" or "wide" intent must not solve a macro-distance camera that
+      // renders the subject at >100% of frame height.
+      const minDist = Number(cam.min_dist) || 0;
+      let dist = Math.max(Number(cam.dist) || 3, minDist);
       // Two-shot: aim at the centroid of {focal + present co-principals} and
       // widen dist so the lateral spread fits the FOV. Identical to the
       // single-subject path when `also` is absent/empty. Fixed 3-iter solve
@@ -245,7 +249,7 @@ function resolveCamera(camera, registry, entityPos) {
           let maxLat = 0;
           for (const p of pts) maxLat = Math.max(maxLat, Math.abs(dot(sub(p, look), rt)));
           const needDist = (maxLat / TAN_HALF_FOV);
-          dist = Math.max(Number(cam.dist) || 3, needDist * 1.15);
+          dist = Math.max(Number(cam.dist) || 3, minDist, needDist * 1.15);
         }
       }
       pos = add(look, scale(v, dist));
@@ -495,7 +499,14 @@ function solveEntity(entity, cam, sceneScale, registry, env) {
       solved.apparent_height_frac = round(
         Math.min(1.5, HUMAN_HEIGHT_M / Math.max(1e-6, 2 * dist3d * TAN_HALF_VFOV))
       );
-      const yNorm = (dyV / fwdDist) / TAN_HALF_VFOV;
+      // High/low placement references the subject's EYE height (posture-aware),
+      // not body center — a same-level standing figure reads eye-to-eye with a
+      // level camera ("level"), not "low" because its torso midpoint sits below
+      // the lens. Elevation differences (balcony/street) still dominate.
+      const POSTURE_EYE_Y = { sitting: 1.0, crouching: 1.0, kneeling: 1.0, lying: 0.3, falling: 0.3 };
+      const postureKey = String(solved.posture || '').toLowerCase();
+      const eyeRefY = entBaseY + (POSTURE_EYE_Y[postureKey] || EYE_HEIGHT_M);
+      const yNorm = ((eyeRefY - camEyeY) / fwdDist) / TAN_HALF_VFOV;
       solved.vertical_screen = yNorm > 0.25 ? 'high' : (yNorm < -0.25 ? 'low' : 'level');
     } else {
       solved.apparent_height_frac = 1.5;

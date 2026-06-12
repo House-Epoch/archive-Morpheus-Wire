@@ -110,9 +110,6 @@ console.log('--- corner-subject de-degeneracy (back vs left) ---');
 console.log('back facing:', backFacing, '| left facing:', leftFacing);
 check('corner back != left body_facing', backFacing !== leftFacing, true);
 
-console.log(`\n${failures === 0 ? 'ALL PASS' : failures + ' FAILURES'}`);
-process.exit(failures === 0 ? 0 : 1);
-
 // --- Spatial grounding: elevation, distances, apparent size, pairs. ---
 {
   const envS = { id: 'lane', grid: { width: 16, depth: 16 }, walls: [], structures: [] };
@@ -135,3 +132,20 @@ process.exit(failures === 0 ? 0 : 1);
   check('pair 3d distance > lateral', pair.distance_m > pair.lateral_m, true);
   check('camera eye stamped', typeof s.camera.eye_y, 'number');
 }
+
+// --- (D) framing-tier min_dist: a too-close authored dist is floored. ---
+{
+  const solo = [{ id: 'cast_solo', kind: 'cast', pos: { x: 0, z: 0 }, facing: 'north' }];
+  const near = eng.solveFrame(smallEnv, solo, { mode: 'focus', on: 'cast_solo', angle: 'front', dist: 0.8 });
+  const floored = eng.solveFrame(smallEnv, solo, { mode: 'focus', on: 'cast_solo', angle: 'front', dist: 0.8, min_dist: 2.4 });
+  const dNear = near.entities[0].distance_m;
+  const dFloored = floored.entities[0].distance_m;
+  console.log('--- focus min_dist clamp ---');
+  console.log('near distance_m:', dNear, '| floored distance_m:', dFloored);
+  check('unfloored stays close', dNear < 1.5, true);
+  check('min_dist floors the orbit', dFloored >= 2.3, true);
+  check('floored subject <= ~100% frame height', floored.entities[0].apparent_height_frac <= 1.05, true);
+}
+
+console.log(`\n${failures === 0 ? 'ALL PASS' : failures + ' FAILURES'}`);
+process.exit(failures === 0 ? 0 : 1);

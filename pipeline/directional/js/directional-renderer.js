@@ -522,6 +522,13 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
       if(isFinite(nearestBehind)) back=Math.min(back, Math.max(0, nearestBehind-0.6));
       camX-=f.x*back; camZ-=f.z*back;
     }
+    // ROOM CLAMP: the pullback above is along -forward and can exit through a
+    // wall — the wall (or its label plane) then sits between the lens and the
+    // scene and the capture degenerates to a single flat color / giant wall
+    // text. Keep the render camera strictly inside the room shell.
+    var margX=Math.max(0.1, halfW-0.45), margZ=Math.max(0.1, halfD-0.45);
+    if(camX> margX) camX= margX; if(camX<-margX) camX=-margX;
+    if(camZ> margZ) camZ= margZ; if(camZ<-margZ) camZ=-margZ;
     camera.position.set(camX, eyeY, camZ);
     var lookY = solve.camera_facing==='above'?0 : solve.camera_facing==='low'?1.6 : 1.4;
     camera.lookAt(camX + f.x*4, lookY, camZ + f.z*4);

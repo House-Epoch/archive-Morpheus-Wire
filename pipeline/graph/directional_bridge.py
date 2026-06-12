@@ -311,6 +311,30 @@ def cardinal_camera(env: dict, facing: str, anchor: Optional[Mapping] = None) ->
     return {"mode": "global", "pos": pos, "facing": face}
 
 
+# Minimum solve-camera distance (meters) per authored framing tier. A "medium"
+# intent authored with dist 1.2 used to solve a macro camera whose subject
+# measured ~145% of frame height — the previs and the SPATIAL GROUNDING text
+# then both demanded an impossible composition. Close-ups legitimately want a
+# large face, so they keep a small floor.
+_FRAMING_TIER_MIN_DIST: dict[str, float] = {
+    "close_up": 1.2,
+    "extreme_close_up": 0.6,
+    "medium": 2.4,
+    "medium_two_shot": 2.4,
+    "medium_single": 2.4,
+    "wide": 4.5,
+    "extreme_wide": 7.0,
+}
+_DEFAULT_MIN_DIST = 2.2
+
+
+def _framing_tier_min_dist(frame: Any) -> float:
+    tier = str(getattr(frame, "framing_tier", "") or "").strip().lower()
+    if not tier:
+        return _DEFAULT_MIN_DIST
+    return _FRAMING_TIER_MIN_DIST.get(tier, _DEFAULT_MIN_DIST)
+
+
 def build_engine_inputs(
     location: Any,
     frame: Any,
@@ -448,6 +472,7 @@ def build_engine_inputs(
                   "facing": str(getattr(cam, "facing", "") or ""),
                   "angle": str(getattr(cam, "angle", "") or ""),
                   "dist": float(getattr(cam, "dist", 0.0) or 0.0),
+                  "min_dist": _framing_tier_min_dist(frame),
                   "also": list(getattr(cam, "also", []) or [])}
     else:
         camera = {"mode": "global",
@@ -455,6 +480,118 @@ def build_engine_inputs(
                   "pos": {"x": _to_world(cam.x, half_w), "z": _to_world_z(cam.z, half_d)},
                   "facing": cam.facing or "north"}
     return env, entities, camera
+
+
+def _offscreen_cast_ids(solve: Optional[Mapping[str, Any]]) -> list[str]:
+    """Cast entity ids the solve placed off-screen (behind camera / outside FOV)."""
+    out: list[str] = []
+    for e in ((solve or {}).get("entities") or []):
+        if str(e.get("kind") or "cast") != "cast":
+            continue
+        if bool(e.get("off_screen")):
+            out.append(str(e.get("id") or ""))
+    return [eid for eid in out if eid]
+
+
+def validate_and_correct_solve(
+    env: dict,
+    entities: list,
+    camera: dict,
+    solve: dict,
+    provider: Any,
+) -> tuple[dict, dict]:
+    """Stage-2 double check: the previs must SHOW what the frame directs.
+
+    Every placed cast member is expected in-frame (the contract writer placed
+    them; an off-screen principal means the camera intent and the blocking
+    disagree). When the solve leaves cast off-screen, deterministically correct
+    the camera — widen a focus orbit to fit all cast (engine two-shot fit), or
+    re-aim a global camera at the cast centroid — and re-solve once. Keeps the
+    correction only if it strictly reduces the off-screen count.
+
+    Returns ``(solve, camera)`` — possibly the corrected pair — and records the
+    outcome on ``solve["previs_validation"]`` for observability either way.
+    """
+    offscreen = _offscreen_cast_ids(solve)
+    validation: dict[str, Any] = {
+        "adjusted": False,
+        "offscreen_before": list(offscreen),
+        "offscreen_after": list(offscreen),
+    }
+    if not offscreen:
+        solve["previs_validation"] = validation
+        return solve, camera
+
+    cast_ids = [
+        str(e.get("id") or "") for e in (entities or [])
+        if str(e.get("kind") or "cast") == "cast" and e.get("id")
+    ]
+    pts = [
+        e.get("pos") or {}
+        for e in (entities or [])
+        if str(e.get("kind") or "cast") == "cast" and e.get("pos")
+    ]
+    if not pts:
+        solve["previs_validation"] = validation
+        return solve, camera
+    cx = sum(float(p.get("x") or 0.0) for p in pts) / len(pts)
+    cz = sum(float(p.get("z") or 0.0) for p in pts) / len(pts)
+
+    # Engine screen convention: north = -z, south = +z.
+    _CARD = {"north": (0.0, -1.0), "south": (0.0, 1.0),
+             "east": (1.0, 0.0), "west": (-1.0, 0.0)}
+
+    candidates: list[dict] = []
+    if str(camera.get("mode") or "global") == "focus" and camera.get("on"):
+        # Engage the engine's centroid + FOV-fit path across ALL placed cast and
+        # give the orbit room to retreat.
+        corrected = dict(camera)
+        corrected["also"] = [eid for eid in cast_ids if eid != str(camera.get("on"))]
+        base = float(camera.get("dist") or 0.0) or 3.0
+        corrected["dist"] = base * 1.3
+        candidates.append(corrected)
+    else:
+        grid = (env or {}).get("grid") or {}
+        retreat = max(
+            2.5,
+            0.45 * max(float(grid.get("width") or 8.0), float(grid.get("depth") or 8.0)),
+        )
+        facing = str(camera.get("facing") or "north").lower()
+        if facing in _CARD:
+            # First preference: KEEP the authored facing (the background
+            # contract) and reposition the camera behind the cast centroid so
+            # the action sits in front of the lens. The engine's in-room clamp
+            # bounds the retreat.
+            vx, vz = _CARD[facing]
+            repositioned = dict(camera)
+            repositioned["pos"] = {"x": cx - vx * retreat, "z": cz - vz * retreat}
+            candidates.append(repositioned)
+        # Last resort: re-aim at the cast centroid (changes the background wall,
+        # but a previs that shows nobody directs nothing).
+        cam_pos = camera.get("pos") or {}
+        dx = cx - float(cam_pos.get("x") or 0.0)
+        dz = cz - float(cam_pos.get("z") or 0.0)
+        reaimed = dict(camera)
+        if abs(dx) >= abs(dz):
+            reaimed["facing"] = "east" if dx >= 0 else "west"
+        else:
+            reaimed["facing"] = "south" if dz >= 0 else "north"
+        candidates.append(reaimed)
+
+    for corrected in candidates:
+        try:
+            resolved = provider.solve_frame(env, entities, corrected)
+        except Exception:  # noqa: BLE001 - validation must never break the solve
+            continue
+        offscreen_after = _offscreen_cast_ids(resolved)
+        if len(offscreen_after) < len(offscreen):
+            validation["adjusted"] = True
+            validation["offscreen_after"] = list(offscreen_after)
+            resolved["previs_validation"] = validation
+            return resolved, corrected
+
+    solve["previs_validation"] = validation
+    return solve, camera
 
 
 def solve_frame_geometry(
@@ -476,7 +613,12 @@ def solve_frame_geometry(
     if provider is None:
         from pipeline.directional import DirectionalProvider
         provider = DirectionalProvider()
-    return provider.solve_frame(env, entities, camera)
+    solve = provider.solve_frame(env, entities, camera)
+    try:
+        solve, _camera = validate_and_correct_solve(env, entities, camera, solve, provider)
+    except Exception:  # noqa: BLE001 - validation is additive, never breaking
+        pass
+    return solve
 
 
 def blocking_by_entity(solve: dict) -> dict[str, dict]:
@@ -552,6 +694,14 @@ def render_frame_blocking(
         blocking_dir.mkdir(parents=True, exist_ok=True)
     except Exception:  # noqa: BLE001
         return {}
+
+    # Stage-2 double check: render the CORRECTED camera when validation had to
+    # adjust it, so the previs capture and the projected solve stay one truth.
+    try:
+        solve = provider.solve_frame(env, entities, camera)
+        _solve, camera = validate_and_correct_solve(env, entities, camera, solve, provider)
+    except Exception:  # noqa: BLE001 - validation is additive, never breaking
+        pass
 
     out: dict[str, str] = {}
     # Renderer provenance per view: "capture" = the true 3D camera-POV render

@@ -883,7 +883,9 @@ def _spawn_checkpoint_namespace(spawn: dict[str, Any]) -> str:
         # v8: spatial-distance agent now REQUIRES signed elevation_m per
         # record and the extraction carries it to cold placement; cached v7
         # payloads lack it.
-        "version": 8,
+        # v9: set-designer floorplan scale is mandated in REAL-WORLD METERS
+        # (schema floor 3.0) — cached v8 floorplans may carry token-grid scale.
+        "version": 9,
         "scenes": spawn.get("scenes") or [],
         "cast_roster": spawn.get("cast_roster") or [],
         "prop_roster": spawn.get("prop_roster") or [],
@@ -2574,8 +2576,11 @@ def _set_designer_schema() -> dict[str, Any]:
                 # marks is required for strict mode; an empty list = no marks yet.
                 "required": ["grid_width", "grid_depth", "walls", "objects", "marks"],
                 "properties": {
-                    "grid_width": {"type": "number", "minimum": 1.0},
-                    "grid_depth": {"type": "number", "minimum": 1.0},
+                    # REAL-WORLD METERS of the playable stage. Floor 3m so a
+                    # solve camera always has room to retreat to its framing-
+                    # tier minimum distance inside the wall shell.
+                    "grid_width": {"type": "number", "minimum": 3.0, "maximum": 80.0},
+                    "grid_depth": {"type": "number", "minimum": 3.0, "maximum": 80.0},
                     # Named positioned points on the STABLE LAYER (Phase B). Authored
                     # once the room is blocked out (round 3); empty until then. A mark is
                     # a blocking/anchor point independent of any object; claimed props and
@@ -4261,7 +4266,13 @@ _SET_DESIGN_ROUND_FOCUS: tuple[str, ...] = (
     # Round 1 — scale + the four cardinal walls.
     "ROUND FOCUS (1/scale+shell): Establish the room SCALE (grid_width, grid_depth) "
     "and author ALL FOUR cardinal walls (north/south/east/west) with descriptions. "
-    "Do not worry yet about typed openings or filling the room with objects.",
+    "SCALE IS REAL-WORLD METERS of the playable stage — author the location's TRUE "
+    "size, not a token grid: a small private room 3-6m, a shop interior 5-10m, a "
+    "hall or large interior 12-25m, an exterior lane/courtyard/street 15-40m. The "
+    "stage must be big enough that every camera setup the scene needs (wide "
+    "establishing shots included) fits INSIDE the walls with realistic subject "
+    "distances. Do not worry yet about typed openings or filling the room with "
+    "objects.",
     # Round 2 — typed openings + the landmark object.
     "ROUND FOCUS (2/openings+landmark): Keep the prior scale + walls. ADD the typed "
     "openings to each wall (door/window/arch/passage with an offset -1..1 along the "

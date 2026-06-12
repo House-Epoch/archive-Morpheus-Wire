@@ -22,7 +22,7 @@ import math
 import os
 import re
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 from pipeline.graph.schema import (
     NarrativeGraph, FrameNode, FrameCastVisible, CastNode,
@@ -2517,12 +2517,33 @@ def _frame_reference_images(
     frame: FrameNode,
     prompt_node: FramePromptNode | None,
     project_dir: str | Path | None,
-) -> tuple[list[str], list[str], list[str], list[str]]:
+) -> tuple[list[str], list[str], list[str], list[str], list[str]]:
     reference_images: list[str] = []
     cast_refs: list[str] = []
     location_refs: list[str] = []
     prop_refs: list[str] = []
+    pov_refs: list[str] = []
     seen: set[str] = set()
+
+    # FIRST image input: the directional engine's camera-POV previs render
+    # (frames/blocking/{id}_cam.png). It is the storyboard for this exact shot —
+    # the strongest reference slot belongs to it so the model binds composition
+    # (camera position/angle + subject placement and scale) before identity and
+    # set dressing. Only a TRUE 3D capture is attached (the SVG fallback is
+    # filtered in resolve_frame_pov_reference).
+    frame_id = str(getattr(frame, "frame_id", "") or "")
+    if frame_id and project_dir and _frame_blocking_reference_enabled():
+        try:
+            from pipeline.graph.directional_bridge import resolve_frame_pov_reference
+
+            pov_ref = resolve_frame_pov_reference(graph, frame_id, Path(project_dir))
+        except Exception:  # noqa: BLE001 - blocking render must never break assembly
+            pov_ref = None
+        if pov_ref:
+            before = len(reference_images)
+            _direct_prompt_add_ref(reference_images, seen, project_dir, pov_ref)
+            if len(reference_images) > before:
+                pov_refs.append(reference_images[-1])
 
     for cast_id in _frame_visible_cast_ids(graph, frame, prompt_node):
         visible_item = next(
@@ -2604,23 +2625,6 @@ def _frame_reference_images(
         if len(reference_images) > before:
             location_refs.append(reference_images[-1])
 
-    # STEP 5(b): the directional engine's camera-POV render (the "camera view
-    # image" from the camera's pointing direction, frames/blocking/{id}_cam.png).
-    # Attached on its own 'directional' reference slot — alongside, not instead of,
-    # the cardinal location reference above. Only a TRUE 3D capture is attached
-    # (the top-down SVG fallback is filtered in resolve_frame_pov_reference), so
-    # this is a safe no-op wherever the render dependency is unavailable.
-    frame_id = str(getattr(frame, "frame_id", "") or "")
-    if frame_id and project_dir and _frame_blocking_reference_enabled():
-        try:
-            from pipeline.graph.directional_bridge import resolve_frame_pov_reference
-
-            pov_ref = resolve_frame_pov_reference(graph, frame_id, Path(project_dir))
-        except Exception:  # noqa: BLE001 - blocking render must never break assembly
-            pov_ref = None
-        if pov_ref:
-            _direct_prompt_add_ref(reference_images, seen, project_dir, pov_ref)
-
     for prop_id in _frame_visible_prop_ids(graph, frame, prompt_node):
         prop_node = graph.props.get(prop_id)
         visible_item = next(
@@ -2648,7 +2652,64 @@ def _frame_reference_images(
         if len(reference_images) > before:
             prop_refs.append(reference_images[-1])
 
-    return reference_images, cast_refs, location_refs, prop_refs
+    return reference_images, cast_refs, location_refs, prop_refs, pov_refs
+
+
+def _frame_reference_legend_lines(
+    reference_images: list[str],
+    pov_refs: list[str],
+    cast_refs: list[str],
+    location_refs: list[str],
+    prop_refs: list[str],
+    cast_names: Mapping[str, str] | None = None,
+) -> list[str]:
+    """One labeled line per attached reference image, in attach order.
+
+    nano-banana-2 binds references far more reliably when each image's ROLE is
+    named in the text ("labeled refs" lab finding). The previs line carries the
+    construction directive: match its camera and subject placement, take nothing
+    else from it.
+    """
+    pov = set(pov_refs)
+    cast = set(cast_refs)
+    loc = set(location_refs)
+    props = set(prop_refs)
+    lines: list[str] = []
+    for i, ref in enumerate(reference_images, start=1):
+        if ref in pov:
+            lines.append(
+                f"image {i} — CAMERA BLOCKING SCHEMATIC of THIS exact shot: a low-"
+                "fidelity 3D previs of the same location from this frame's camera. "
+                "It is the storyboard: match its camera position, camera angle, and "
+                "each labeled subject's position and size in frame EXACTLY. Geometry "
+                "guidance ONLY — take no colors, materials, lighting, or style from it."
+            )
+        elif ref in cast:
+            name = ""
+            if cast_names:
+                stem = Path(ref).stem
+                for cid, cname in cast_names.items():
+                    if stem.startswith(cid) or cid in ref:
+                        name = cname
+                        break
+            label = f" ({name})" if name else ""
+            lines.append(
+                f"image {i} — cast identity reference{label}: lock this person's "
+                "likeness, face, and wardrobe exactly."
+            )
+        elif ref in loc:
+            lines.append(
+                f"image {i} — LOCATION reference: the canonical background for this "
+                "frame; reproduce this place faithfully."
+            )
+        elif ref in props:
+            lines.append(
+                f"image {i} — prop reference: depict this object faithfully where "
+                "the blocking places it."
+            )
+        else:
+            lines.append(f"image {i} — supplementary reference.")
+    return lines
 
 
 def _frame_prompt_node_sheet_text(
@@ -2916,11 +2977,18 @@ def _assemble_image_prompt_from_frame_prompt_node(
     except Exception:  # noqa: BLE001 - the directional solve must never break assembly
         pass
 
-    reference_images, cast_refs, location_refs, prop_refs = _frame_reference_images(
+    reference_images, cast_refs, location_refs, prop_refs, pov_refs = _frame_reference_images(
         graph,
         frame,
         prompt_node,
         project_dir,
+    )
+    _cast_names = {
+        cid: str(getattr(node, "name", "") or "")
+        for cid, node in (getattr(graph, "cast", {}) or {}).items()
+    }
+    reference_legend_lines = _frame_reference_legend_lines(
+        reference_images, pov_refs, cast_refs, location_refs, prop_refs, _cast_names
     )
     reference_manifest = _direct_prompt_reference_manifest(
         project_dir,
@@ -2967,11 +3035,18 @@ def _assemble_image_prompt_from_frame_prompt_node(
         "translate, or omit cast members (any angle view or lack of view) to serve "
         "the new camera, but keep them inside and consistent with the authoritative "
         "background.\n"
-        "4. The stated cast/item positions are positional/spatial guidance in world "
+        "4. PREVIS — THE STORYBOARD: when the FIRST image input is a low-fidelity "
+        "3D blocking schematic (colored blocks, labeled walls, capsule figures), it "
+        "previsualizes THIS exact shot. Construct the image on its skeleton: same "
+        "camera position, same camera angle, and each labeled subject at the same "
+        "position and scale in frame. It is geometry-only guidance — take no "
+        "colors, materials, lighting, or rendering style from it, and never depict "
+        "the schematic itself.\n"
+        "5. The stated cast/item positions are positional/spatial guidance in world "
         "space, not screen space: with a new camera they may land differently in "
         "frame; adjust placement for natural, physically plausible composition "
         "WITHOUT altering the surrounding environment.\n"
-        "5. New image output must never feature reference-image name tags, "
+        "6. New image output must never feature reference-image name tags, "
         "subtitles, captions, watermarks, broken physics, unsupported weight, or "
         "inconsistent depth. For any television, document, phone, tablet, or visual "
         "display, ensure it faces a plausible direction; its face need not directly "
@@ -3042,6 +3117,7 @@ def _assemble_image_prompt_from_frame_prompt_node(
         graph, frame, visible_cast_ids, visible_prop_ids, project_dir
     )
     frame_fields = [
+        _format_section("IMAGE INPUTS (your materials, in attach order)", reference_legend_lines),
         _format_section("DRIVING SHOT DESCRIPTION", [getattr(frame, "shot_description", "")]),
         _format_section(
             "CONTINUITY CONTEXT",
