@@ -269,7 +269,14 @@ function resolveCamera(camera, registry, entityPos, entityChestY, entityFacing, 
           // center fallback would silently park the rig at {0,0} on top of
           // the action; treat unknown names as unauthored -> AUTO-POSITION.
           const base = expr.split(':')[0];
-          if ((registry && registry.reg.has(base)) || CARDINAL_VEC[base]) {
+          if (CARDINAL_VEC[base] && !(registry && registry.reg.has(base))) {
+            // A bare cardinal rig position means "at that SIDE of the stage",
+            // not one anchor-step from center: stand just inside that wall.
+            const extC = gridExtent(env);
+            const cv = CARDINAL_VEC[base];
+            pos = { x: cv.x * Math.max(0.3, extC.halfW - 0.6),
+                    z: cv.z * Math.max(0.3, extC.halfD - 0.6) };
+          } else if (registry && registry.reg.has(base)) {
             pos = resolveAnchor(expr, registry, null);
             if (cam.elevation_m == null && entityChestY && entityChestY.has(expr)) {
               elevAnchor = entityChestY.get(expr) - 1.2;
@@ -312,7 +319,7 @@ function resolveCamera(camera, registry, entityPos, entityChestY, entityFacing, 
       // the authored cardinal `facing` axis (camera looks toward that wall)
       // or due south of the aim. Deterministic; a rig can never be broken by
       // omission.
-      if (!pos || len(sub(aim, pos)) <= 1e-6) {
+      if (!pos) {
         const v = CARDINAL_VEC[String(cam.facing || '').toLowerCase()]
           ? scale(CARDINAL_VEC[String(cam.facing).toLowerCase()], -1)
           : { x: 0, z: 1 };
@@ -360,17 +367,39 @@ function resolveCamera(camera, registry, entityPos, entityChestY, entityFacing, 
       // engine must not move may still be unable to hold a spread group —
       // degrade deterministically to a clean shot of targets[0] (the primary)
       // and RECORD the fallback, instead of rendering a broken centroid aim.
+      // AIM COLLISION: a rig standing ON the aim point (e.g. positioned at a
+      // target it also watches) re-aims at the FARTHEST target; a solo rig on
+      // its only target steps back 1.5m so the shot exists.
+      if (len(sub(aim, pos)) <= 0.2) {
+        let far = -1;
+        let fd = 0.2;
+        for (let i = 0; i < tPts.length; i++) {
+          const d2 = len(sub(tPts[i], pos));
+          if (d2 > fd) { fd = d2; far = i; }
+        }
+        if (far >= 0) {
+          aim = { x: tPts[far].x, z: tPts[far].z };
+          aimY = tYs[far];
+        } else {
+          pos = add(aim, { x: 0, z: 1.5 });
+        }
+      }
+
       let fit = fitFrom(pos, aim, aimY);
       let fitFallback = '';
       if (tPts.length > 1 && !autoPositioned
           && Math.max(fit.lateral_norm, fit.vertical_norm) > 1.15) {
-        aim = { x: tPts[0].x, z: tPts[0].z };
-        aimY = tYs[0];
+        // degrade to the primary target — unless the rig stands ON it
+        // (then the secondary is the only aimable subject).
+        const primaryDist = len(sub({ x: tPts[0].x, z: tPts[0].z }, pos));
+        const k = (primaryDist > 0.4) ? 0 : 1;
+        aim = { x: tPts[k].x, z: tPts[k].z };
+        aimY = tYs[k];
         fitFallback = 'primary_target';
         fit = fitFrom(pos, aim, aimY);
       }
 
-      if (len(sub(aim, pos)) > 1e-6) {
+      if (len(sub(aim, pos)) > 0.15) {
         const forward = norm(sub(aim, pos));
         return {
           pos, forward, right: rightOf(forward),

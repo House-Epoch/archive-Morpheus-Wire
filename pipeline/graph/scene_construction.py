@@ -652,7 +652,14 @@ def cold_place_items(
     # function of (floorplan, placements, scene_seed) -> byte-identical across the
     # scene's frames.
     cast_pl = [p for p in placements if str(p["entity_id"]).startswith("cast_")]
-    advisory = [p for p in cast_pl if p["entity_id"] not in authored_xz]
+    # Boundary-authored coords (|x| or |z| pinned at ~1.0) are the normalized-
+    # units confusion (the writer thought in meters): treat them as ADVISORY so
+    # the co-framing floor can pull an impossible wall-to-wall "conversation"
+    # back to a frameable spread. Deliberate interior placements are untouched.
+    def _boundary(p):
+        return abs(float(p.get("x") or 0.0)) >= 0.95 or abs(float(p.get("z") or 0.0)) >= 0.95
+    advisory = [p for p in cast_pl
+                if p["entity_id"] not in authored_xz or _boundary(p)]
     if len(advisory) >= 2:
         ax = [p["x"] for p in advisory]
         az = [p["z"] for p in advisory]

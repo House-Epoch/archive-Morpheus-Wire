@@ -709,6 +709,30 @@ def build_engine_inputs(
     # Append the pinned claimed props (same coords every shot, zero per-shot input).
     entities.extend(claimed.values())
 
+    # CONVERSATION-SPREAD GUARD (mirror of the cold placer's boundary rule for
+    # graphs already built): two same-level cast both authored AT the walls
+    # (the normalized-units confusion) pull toward their midpoint to a 2.4m
+    # spread — no camera inside the room can frame a wall-to-wall pair.
+    cast_ents = [e for e in entities if e.get("kind") == "cast"
+                 and not float(e.get("elevation") or 0.0)]
+    if len(cast_ents) == 2:
+        e1, e2 = cast_ents
+        dx = e1["pos"]["x"] - e2["pos"]["x"]
+        dz = e1["pos"]["z"] - e2["pos"]["z"]
+        spread = (dx * dx + dz * dz) ** 0.5
+        short = 2.0 * min(half_w, half_d)
+        at_wall = all(
+            abs(abs(e["pos"]["x"]) - half_w) < 0.15 * half_w
+            or abs(abs(e["pos"]["z"]) - half_d) < 0.15 * half_d
+            for e in cast_ents
+        )
+        if at_wall and spread > 0.7 * short and spread > 3.0:
+            cx = (e1["pos"]["x"] + e2["pos"]["x"]) / 2.0
+            cz = (e1["pos"]["z"] + e2["pos"]["z"]) / 2.0
+            ux, uz = dx / spread, dz / spread
+            for ent, sign in ((e1, 1.0), (e2, -1.0)):
+                ent["pos"] = {"x": cx + sign * ux * 1.2, "z": cz + sign * uz * 1.2}
+
     cam = intent.camera
     if (cam.mode or "global") == "rig" and list(getattr(cam, "targets", []) or []):
         camera = {"mode": "rig",
@@ -718,9 +742,9 @@ def build_engine_inputs(
         position = str(getattr(cam, "position", "") or "").strip()
         if position:
             camera["position"] = position
-        else:
-            camera["position"] = {"x": _to_world(cam.x, half_w),
-                                  "z": _to_world_z(cam.z, half_d)}
+        # No position authored -> the engine AUTO-PLACES the rig (the legacy
+        # x,z fields default to 0,0 and would park the rig at stage center
+        # ON TOP of the action — never use them for rigs).
         pd = getattr(cam, "pos_dist", None)
         if pd is not None and str(pd) != "":
             try:
