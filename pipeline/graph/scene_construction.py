@@ -551,8 +551,11 @@ def cold_place_items(
             posture = str(rec.get("posture") or posture).strip().lower()
             surface = str(rec.get("surface") or surface).strip()
 
-        # (2) set-designer placement.
-        if (x is None or z is None) and eid in set_index:
+        # (2) set-designer placement — PROPS ONLY. The set designer designs the
+        # ENVIRONMENT and never stages people: cast positions come from the
+        # frame contracts (1) and spatial sensitivities (3) exclusively.
+        if (x is None or z is None) and eid in set_index \
+                and not str(eid).startswith("cast_"):
             xz = _coerce_xz(set_index[eid])
             if xz is not None:
                 x, z = xz

@@ -325,6 +325,45 @@ def build_env_from_floorplan(
     if paths:
         env["paths"] = paths
 
+    buildings = []
+    for bd in (getattr(floorplan, "buildings", None) or []):
+        zn = _zone_of(getattr(bd, "zone", ""))
+        try:
+            buildings.append({
+                "id": str(getattr(bd, "building_id", "") or "building"),
+                "label": str(getattr(bd, "name", "") or getattr(bd, "building_id", "") or ""),
+                "pos": _pt(bd.x, bd.z, zn),
+                "w": float(getattr(bd, "w_m", 6.0) or 6.0),
+                "d": float(getattr(bd, "d_m", 5.0) or 5.0),
+                "h": float(getattr(bd, "h_m", 4.0) or 4.0),
+                "yaw_deg": float(getattr(bd, "yaw_deg", 0.0) or 0.0),
+                "facade": str(getattr(bd, "facade", "") or ""),
+                "openings": [_opening_dict(o) for o in (getattr(bd, "openings", None) or [])],
+                "elev": float(zn["elevation_m"]) if zn else 0.0,
+            })
+        except (TypeError, ValueError):
+            continue
+    if buildings:
+        env["buildings"] = buildings
+
+    stairs = []
+    for st in (getattr(floorplan, "stairs", None) or []):
+        zn = _zone_of(getattr(st, "zone", ""))
+        try:
+            stairs.append({
+                "id": str(getattr(st, "stair_id", "") or "stair"),
+                "kind": str(getattr(st, "kind", "") or "straight"),
+                "p1": _pt(st.x1, st.z1, zn), "p2": _pt(st.x2, st.z2, zn),
+                "width": float(getattr(st, "width_m", 1.2) or 1.2),
+                "rise": float(getattr(st, "rise_m", 3.0) or 3.0),
+                "curve_deg": float(getattr(st, "curve_deg", 0.0) or 0.0),
+                "elev": float(zn["elevation_m"]) if zn else 0.0,
+            })
+        except (TypeError, ValueError):
+            continue
+    if stairs:
+        env["stairs"] = stairs
+
     patches = []
     for pa in (getattr(floorplan, "floor_patches", None) or []):
         zn = _zone_of(getattr(pa, "zone", ""))

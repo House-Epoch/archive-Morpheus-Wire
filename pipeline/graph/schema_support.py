@@ -438,6 +438,45 @@ class FloorplanFloorPatch(BaseModel):
     zone: str = ""
 
 
+class FloorplanBuilding(BaseModel):
+    """A BUILDING MASS in scope — exterior scenes model EVERY visible building
+    as its own volume (the brothel facade, the flower shop, neighbors), not a
+    single room shell. Solid mass + roof; door/window insets on the facade."""
+
+    building_id: str = ""
+    name: str = ""
+    desc: str = ""
+    x: float = 0.0               # center, normalized -1..1 (of stage or zone)
+    z: float = 0.0
+    w_m: float = 6.0             # footprint meters
+    d_m: float = 5.0
+    h_m: float = 4.0             # eave height; storeys imply it (3.2m/storey)
+    yaw_deg: float = 0.0
+    facade: str = ""             # side facing the action: north|south|east|west
+    openings: list[FloorplanOpening] = Field(default_factory=list)  # doors/windows on the facade
+    zone: str = ""               # stands in an adjacent zone
+
+
+class FloorplanStair(BaseModel):
+    """A STAIR run — straight or curved — connecting levels. Runs from
+    (x1,z1) at its base elevation to (x2,z2) rising rise_m (signed; negative
+    descends). Curved stairs bow along curve_deg (+ bulges left of travel).
+    Stairs are SHOT INFRASTRUCTURE: they create high/low staging and motion
+    paths between levels."""
+
+    stair_id: str = ""
+    kind: str = "straight"       # straight | curved
+    x1: float = 0.0              # base endpoint, normalized -1..1 (stage or zone)
+    z1: float = 0.0
+    x2: float = 0.0              # top endpoint
+    z2: float = 0.0
+    width_m: float = 1.2
+    rise_m: float = 3.0          # signed total rise from base to top
+    curve_deg: float = 0.0       # 0 = straight; ±15..120 = arc bulge
+    zone: str = ""
+    desc: str = ""
+
+
 class Floorplan(BaseModel):
     """LLM-authored top-down location model (Phase 1 'block out the location')."""
 
@@ -448,6 +487,8 @@ class Floorplan(BaseModel):
     objects: list[FloorplanObject] = Field(default_factory=list)
     marks: list[FloorplanMark] = Field(default_factory=list)  # named positioned points (stable layer, Phase B)
     zones: list[FloorplanZone] = Field(default_factory=list)  # adjacent areas at signed elevations
+    buildings: list[FloorplanBuilding] = Field(default_factory=list)  # building masses in scope
+    stairs: list[FloorplanStair] = Field(default_factory=list)        # level connectors
     barriers: list[FloorplanBarrier] = Field(default_factory=list)  # railings/fences/blockades/beams
     paths: list[FloorplanPath] = Field(default_factory=list)        # roads/streets/trails
     floor_patches: list[FloorplanFloorPatch] = Field(default_factory=list)  # ground regions

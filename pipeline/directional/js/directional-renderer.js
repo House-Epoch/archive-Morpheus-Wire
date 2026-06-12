@@ -348,6 +348,78 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
       wall(String(wl.side||'').toLowerCase(), wl.desc, wl.openings||[], wl.kind, wl.height_m);
     });
 
+    // BUILDINGS: every building mass in scope — solid volume + roof slab +
+    // door/window insets on the facade side. Exterior scenes carry several.
+    (env.buildings||[]).forEach(function(bd){
+      if(!bd||!bd.pos) return;
+      var bw=Number(bd.w)||6, bdp=Number(bd.d)||5, bh=Number(bd.h)||4;
+      var be=Number(bd.elev)||0;
+      var grp=new THREE.Group();
+      grp.position.set(bd.pos.x, be, bd.pos.z);
+      if(Number(bd.yaw_deg)) grp.rotation.y=Number(bd.yaw_deg)*Math.PI/180;
+      var mass=new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bdp),
+        new THREE.MeshStandardMaterial({color:0x3b4456}));
+      mass.position.y=bh/2; grp.add(mass);
+      var roof=new THREE.Mesh(new THREE.BoxGeometry(bw+0.5, 0.18, bdp+0.5),
+        new THREE.MeshStandardMaterial({color:0x232a38}));
+      roof.position.y=bh+0.09; grp.add(roof);
+      // facade insets (doors floor-level, windows lifted) on the named side
+      var fc=String(bd.facade||'south');
+      (bd.openings||[]).forEach(function(op){
+        var otype=String((op&&op.type)||'').toLowerCase();
+        var off=Number(op&&op.offset)||0;
+        var isWin=(otype==='window');
+        var ow=isWin?0.8:1.0, oh=isWin?0.9:2.0, oy=isWin?bh*0.55:1.0;
+        var m=new THREE.Mesh(new THREE.BoxGeometry(
+            (fc==='east'||fc==='west')?0.12:ow, oh,
+            (fc==='east'||fc==='west')?ow:0.12),
+          new THREE.MeshStandardMaterial({color:0x11161f}));
+        if(fc==='north') m.position.set(off*bw/2, oy, -bdp/2-0.02);
+        else if(fc==='south') m.position.set(off*bw/2, oy, bdp/2+0.02);
+        else if(fc==='east') m.position.set(bw/2+0.02, oy, off*bdp/2);
+        else m.position.set(-bw/2-0.02, oy, off*bdp/2);
+        grp.add(m);
+      });
+      scene.add(grp);
+      if(LABELS && bd.label){
+        var bl=makeLabelSprite(bd.label); bl.position.set(bd.pos.x, be+bh+0.7, bd.pos.z); scene.add(bl);
+      }
+    });
+
+    // STAIRS: straight or curved step runs connecting levels — width, rise,
+    // and arc bulge authored; each tread is a real box so the run reads from
+    // any camera and casts can be staged on landings.
+    (env.stairs||[]).forEach(function(st){
+      if(!st||!st.p1||!st.p2) return;
+      var rise=Number(st.rise)||3.0;
+      var base=Number(st.elev)||0;
+      var wdt=Number(st.width)||1.2;
+      var n=Math.max(3, Math.min(40, Math.round(Math.abs(rise)/0.17)));
+      var dx=st.p2.x-st.p1.x, dz=st.p2.z-st.p1.z;
+      var L=Math.hypot(dx,dz); if(L<0.1) return;
+      var bulge=(Number(st.curve_deg)||0)*Math.PI/180;
+      // perpendicular for the arc bow
+      var px=-dz/L, pz=dx/L;
+      var sag=(Math.abs(bulge)>1e-3)? Math.tan(bulge/4)*L/2 : 0;
+      var mat=new THREE.MeshStandardMaterial({color:0x5b6678});
+      var tread=L/n*1.25;
+      for(var i=0;i<n;i++){
+        var t=(i+0.5)/n;
+        // quadratic bezier through bowed midpoint
+        var mx=(st.p1.x+st.p2.x)/2+px*sag, mz=(st.p1.z+st.p2.z)/2+pz*sag;
+        var qx=(1-t)*(1-t)*st.p1.x+2*(1-t)*t*mx+t*t*st.p2.x;
+        var qz=(1-t)*(1-t)*st.p1.z+2*(1-t)*t*mz+t*t*st.p2.z;
+        // local tangent for step orientation
+        var tx=2*(1-t)*(mx-st.p1.x)+2*t*(st.p2.x-mx);
+        var tz=2*(1-t)*(mz-st.p1.z)+2*t*(st.p2.z-mz);
+        var step=new THREE.Mesh(new THREE.BoxGeometry(tread, 0.12, wdt),
+          mat);
+        step.position.set(qx, base+t*rise, qz);
+        step.rotation.y=-Math.atan2(tz,tx);
+        scene.add(step);
+      }
+    });
+
     // BARRIERS: railings/fences/blockades/parapets/hedges/beams as line
     // elements from p1 to p2 at tiered heights (beams ride mount_y overhead).
     var BARRIER_TINT={railing:0x8a6d3b, fence:0x6b7280, blockade:0x7f1d1d,
@@ -873,6 +945,10 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
       });
       // structure tags: every named set object gets a rubric row (the in-scene
       // text labels are debug-only; the rubric IS the tag system).
+      (env.buildings||[]).forEach(function(bd){
+        var nm=String(bd.label||bd.id||'');
+        if(nm && !seen[nm] && rows.length<14){ seen[nm]=1; rows.push(['#3b4456', nm]); }
+      });
       (env.structures||[]).forEach(function(st){
         var nm=(st.label!=null&&String(st.label))?String(st.label):String(st.id||'');
         var hx=(typeof st.color==='string')?st.color:'#3a4d6e';

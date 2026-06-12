@@ -2602,7 +2602,7 @@ def _set_designer_schema() -> dict[str, Any]:
                 # renderer default, an empty zones list = no adjacent areas.
                 "required": ["grid_width", "grid_depth", "wall_height", "walls",
                              "objects", "marks", "zones", "barriers", "paths",
-                             "floor_patches"],
+                             "floor_patches", "buildings", "stairs"],
                 "properties": {
                     # REAL-WORLD METERS of the playable stage. Floor 3m so a
                     # solve camera always has room to retreat to its framing-
@@ -2658,6 +2658,71 @@ def _set_designer_schema() -> dict[str, Any]:
                                 "z2": {"type": "number", "minimum": -1.0, "maximum": 1.0},
                                 "height_tier": {"type": "integer", "minimum": 1, "maximum": 4},
                                 "mount_y_m": {"type": "number", "minimum": 0.0, "maximum": 6.0},
+                                "zone": {"type": "string", "maxLength": 60},
+                                "desc": {"type": "string"},
+                            },
+                        },
+                    },
+                    # BUILDINGS: every building mass in scope — exterior scenes
+                    # model EACH visible building as its own volume (the brothel,
+                    # the flower shop, the neighbors), never a single room shell.
+                    "buildings": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["building_id", "name", "desc", "x", "z",
+                                         "w_m", "d_m", "h_m", "yaw_deg", "facade",
+                                         "openings", "zone"],
+                            "properties": {
+                                "building_id": {"type": "string", "minLength": 1},
+                                "name": {"type": "string"},
+                                "desc": {"type": "string"},
+                                "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "w_m": {"type": "number", "minimum": 2.0, "maximum": 60.0},
+                                "d_m": {"type": "number", "minimum": 2.0, "maximum": 60.0},
+                                # eave height: ~3.2m per storey
+                                "h_m": {"type": "number", "minimum": 2.5, "maximum": 30.0},
+                                "yaw_deg": {"type": "number", "minimum": -180.0, "maximum": 180.0},
+                                # the side facing the action (door/window insets render there)
+                                "facade": {"type": "string", "enum": ["north", "south", "east", "west"]},
+                                "openings": {
+                                    "type": "array", "maxItems": 6,
+                                    "items": {
+                                        "type": "object",
+                                        "additionalProperties": False,
+                                        "required": ["type", "offset", "desc"],
+                                        "properties": {
+                                            "type": {"type": "string", "enum": ["door", "window", "arch", "passage"]},
+                                            "offset": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                            "desc": {"type": "string"},
+                                        },
+                                    },
+                                },
+                                "zone": {"type": "string", "maxLength": 60},
+                            },
+                        },
+                    },
+                    # STAIRS: level connectors — straight or curved, width and
+                    # signed rise; SHOT INFRASTRUCTURE for high/low staging.
+                    "stairs": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["stair_id", "kind", "x1", "z1", "x2", "z2",
+                                         "width_m", "rise_m", "curve_deg", "zone", "desc"],
+                            "properties": {
+                                "stair_id": {"type": "string", "minLength": 1},
+                                "kind": {"type": "string", "enum": ["straight", "curved"]},
+                                "x1": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z1": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "x2": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z2": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "width_m": {"type": "number", "minimum": 0.6, "maximum": 8.0},
+                                "rise_m": {"type": "number", "minimum": -12.0, "maximum": 12.0},
+                                "curve_deg": {"type": "number", "minimum": -120.0, "maximum": 120.0},
                                 "zone": {"type": "string", "maxLength": 60},
                                 "desc": {"type": "string"},
                             },
@@ -3841,7 +3906,7 @@ async def _run_frame_contract_writer(
         f"Author each cast_bundles[].fields.x/z and ALWAYS author the top-level camera_intent — every frame gets a deliberate camera (mode rig|focus|global; PREFER rig: targets + optional position). The directional engine then SOLVES screen geometry + the cardinal cam_direction FROM your coordinates — it no longer overrides them. "
         f"camera_intent.facing is the cardinal the camera LOOKS TOWARD in BOTH modes: for a global camera it is the wall camera's facing; for a focus camera it is the BACKGROUND contract — the engine orbits the camera to the opposite side of `on` so the named wall reads BEHIND the subject and selects that cardinal location cell. "
         f"VARY facing across a multi-wall scene (a static facing makes every frame show the same wall); `angle` is only the orbit fallback when facing is empty. "
-        f"THE CAMERA SYSTEM — you are the cinematographer; the engine is your camera operator. Think in two decisions per shot: WHERE the camera stands, and WHAT it watches. (1) RIG mode (mode=rig — preferred for deliberate shots): set `position` (a mark/structure/entity id, '<base>:n|s|e|w', '<entity>:behind|front|left|right[:gap_m]' relative to that entity and your first target — the generalized over-shoulder — or literal x,z; add camera_zone=<zone_id> to stand in an adjacent zone like the lane below) and `targets` (1-4 ids). The engine AUTO-AIMS at the targets' 3D centroid, including vertical tilt across levels: one target = a locked single-subject shot, several = group framing. The engine NEVER moves a rig — your position choice IS the framing: walk closer for intimacy, back off for context, raise height_m to look down a level, drop it to 0.4 for power. Omit `position` entirely and the rig AUTO-PLACES itself at the nearest distance that frames all targets (along `facing`, or south of them) — so when unsure, give only targets. If a selected position physically cannot hold a spread group, the shot degrades to a clean framing of targets[0] (put the subject that MUST be seen first). (2) FOCUS mode (orbital coverage): `on` + optional `also`/`ots`/`orbit_deg` (0-360)/`facing` — the engine orbits the subject at `dist` and fits everyone declared; solo=true frames ONLY on/ots (close-ups, inserts, reactions — other cast legitimately out of frame). (3) GLOBAL mode (placed master): x,z + cardinal `facing`, or look_at=<id> to target-lock it. LOGIC: every frame asks what the VIEWER must read this beat — choose targets for that, then choose a position that tells it (behind a watcher to share their gaze; in the lane looking up to make a balcony figure loom; beside the orchid pot so an offered flower fills the foreground). Vary position AND height across consecutive frames; never repeat a setup; single-subject and group coverage are both first-class — do NOT default to framing everyone. height_m: 1.6 eye default, 3-4 crane-down, 0.3-0.6 low hero angle. "
+        f"THE CAMERA SYSTEM — you are the cinematographer; the engine is your camera operator. Think in two decisions per shot: WHERE the camera stands, and WHAT it watches. (1) RIG mode (mode=rig — preferred for deliberate shots): set `position` (a mark/structure/entity id, '<base>:n|s|e|w', '<entity>:behind|front|left|right[:gap_m]' relative to that entity and your first target — the generalized over-shoulder — or literal x,z; add camera_zone=<zone_id> to stand in an adjacent zone like the lane below) and `targets` (1-4 ids). The engine AUTO-AIMS at the targets' 3D centroid, including vertical tilt across levels: one target = a locked single-subject shot, several = group framing. The engine NEVER moves a rig — your position choice IS the framing: walk closer for intimacy, back off for context, raise height_m to look down a level, drop it to 0.4 for power. Omit `position` entirely and the rig AUTO-PLACES itself at the nearest distance that frames all targets (along `facing`, or south of them) — so when unsure, give only targets. `position` accepts ONLY a REAL mark/structure/entity id from THIS scene, '<base>:n|s|e|w', or '<entity>:behind|front|left|right[:gap]' — NEVER invent names like 'center' or 'cam_rig' (unknown names auto-place). If a selected position physically cannot hold a spread group, the shot degrades to a clean framing of targets[0] (put the subject that MUST be seen first). (2) FOCUS mode (orbital coverage): `on` + optional `also`/`ots`/`orbit_deg` (0-360)/`facing` — the engine orbits the subject at `dist` and fits everyone declared; solo=true frames ONLY on/ots (close-ups, inserts, reactions — other cast legitimately out of frame). (3) GLOBAL mode (placed master): x,z + cardinal `facing`, or look_at=<id> to target-lock it. LOGIC: every frame asks what the VIEWER must read this beat — choose targets for that, then choose a position that tells it (behind a watcher to share their gaze; in the lane looking up to make a balcony figure loom; beside the orchid pot so an offered flower fills the foreground). Vary position AND height across consecutive frames; never repeat a setup; single-subject and group coverage are both first-class — do NOT default to framing everyone. height_m: 1.6 eye default, 3-4 crane-down, 0.3-0.6 low hero angle. "
         f"POSE the previs mannequin when the action reads through the body: cast_bundles[].fields.left_arm/right_arm (down|raised|extended_forward|bent_holding|on_hip|crossed|swing_back|pointing|reaching_up|reaching_down|out_to_side|behind_back|hand_on_chest|hand_to_face|covering_face|waving|carrying_low|offering|clasped_front|saluting|shielding), torso_lean_deg (-20..60), head_yaw_deg (-90..90, + = the figure's right), head_pitch_deg (-60..60, + = looking UP — use for cross-level gazes), left_leg/right_leg (straight|forward_step|back_step|wide|raised_knee|kick_forward|kneel_down|crossed|heel_raised|bent_relaxed), and weight_on (left|right|both — shifts the hips over the supporting leg with pelvis tilt + shoulder counter-tilt so the stance carries BODY WEIGHT). These drive the articulated block figure in the storyboard render — author them whenever a reach, point, gesture, stance, or head-turn matters to the shot. "
         f"So cast_bundles screen_position/facing_direction/eye_direction and composition.blocking become DERIVED reflections of the grid you authored; set them as best-effort reflections, never as a conflicting hand-authored screen-space angle that fights your own (x,z). When a frame carries no grid scene_intent the deterministic screen-space fallback still applies (legacy/migration-safe path).\n"
         + frame_grounding_block
@@ -4485,6 +4550,9 @@ def _set_design_rounds() -> int:
 # Round indices beyond this list reuse the final ("settle") focus.
 _SET_DESIGN_ROUND_FOCUS: tuple[str, ...] = (
     # Round 1 — scale + the four cardinal walls.
+    "YOU DESIGN THE ENVIRONMENT ONLY — never place, stage, or position PEOPLE; "
+    "cast staging belongs to the spatial and frame agents. Objects may exist FOR "
+    "someone (a cushion at the table) but no cast ids appear in your output. "
     "ROUND FOCUS (1/scale+shell): Establish the SCALE (grid_width, grid_depth) "
     "and author ALL FOUR cardinal boundaries with descriptions. THE WALL IS THE "
     "OUTERMOST SCOPE of the stage: an interior room uses kind=wall at its true "
@@ -4495,7 +4563,12 @@ _SET_DESIGN_ROUND_FOCUS: tuple[str, ...] = (
     "(height tiers: 1=0.35m curb, 2=0.75m low fence, 3=1.1m railing, 4=1.8m "
     "blockade; beams set mount_y_m ~2.2). Use PATHS for roads/streets/trails/"
     "corridors (polyline + width_m) and FLOOR_PATCHES for distinct ground — a "
-    "raised platform, a stone apron, a rug. "
+    "raised platform, a stone apron, a rug. Exterior scopes model EVERY "
+    "visible BUILDING as its own mass (buildings[]: footprint + eave height "
+    "~3.2m/storey + facade openings) — multiple buildings when the scene has "
+    "them. STAIRS connect levels (straight or curved, width_m + signed "
+    "rise_m) — author one wherever the story moves between heights; stairs "
+    "create the high/low shot staging. "
     "SCALE IS REAL-WORLD METERS of the playable stage — author the location's TRUE "
     "size, not a token grid: a small private room 3-6m, a shop interior 5-10m, a "
     "hall or large interior 12-25m, an exterior lane/courtyard/street 15-40m. The "

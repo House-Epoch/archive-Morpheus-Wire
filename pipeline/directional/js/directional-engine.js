@@ -145,6 +145,13 @@ function buildAnchorRegistry(env, entities) {
   for (const op of wallOpenings(env)) {
     reg.set(op.id, op.pos);
   }
+  // Stairs: base/top/midpoint anchors so cameras and cast stage onto runs.
+  for (const st of ((env && env.stairs) || [])) {
+    if (!st || !st.id || !st.p1 || !st.p2) continue;
+    reg.set(st.id, { x: (st.p1.x + st.p2.x) / 2, z: (st.p1.z + st.p2.z) / 2 });
+    reg.set(st.id + '_base', { x: st.p1.x, z: st.p1.z });
+    reg.set(st.id + '_top', { x: st.p2.x, z: st.p2.z });
+  }
   // Entities (so anchors can be cast/prop-relative, e.g. focus targets).
   for (const e of (entities || [])) {
     if (e && e.id && e.pos) {
@@ -257,9 +264,18 @@ function resolveCamera(camera, registry, entityPos, entityChestY, entityFacing, 
           else if (m[2] === 'right') dir = scale(rightOf(scale(dir, -1)), -1);
           pos = add(ent, scale(dir, gap));
         } else {
-          pos = resolveAnchor(expr, registry, null);
-          if (cam.elevation_m == null && entityChestY && entityChestY.has(expr)) {
-            elevAnchor = entityChestY.get(expr) - 1.2;
+          // Only resolve KNOWN anchors (registry bases / cardinals). Writers
+          // sometimes invent names ("cam_rig", "center") — resolveAnchor's
+          // center fallback would silently park the rig at {0,0} on top of
+          // the action; treat unknown names as unauthored -> AUTO-POSITION.
+          const base = expr.split(':')[0];
+          if ((registry && registry.reg.has(base)) || CARDINAL_VEC[base]) {
+            pos = resolveAnchor(expr, registry, null);
+            if (cam.elevation_m == null && entityChestY && entityChestY.has(expr)) {
+              elevAnchor = entityChestY.get(expr) - 1.2;
+            }
+          } else {
+            pos = null; // -> auto-position fits the targets
           }
         }
       }
