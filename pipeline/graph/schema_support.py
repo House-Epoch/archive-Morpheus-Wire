@@ -263,6 +263,14 @@ class FloorplanOpening(BaseModel):
 class FloorplanWall(BaseModel):
     side: str = ""                                       # north | south | east | west
     desc: str = ""                                       # what is on this wall
+    # BOUNDARY SEMANTICS: the wall is the OUTERMOST scope of the stage.
+    #   "wall"    — a real architectural wall (interior rooms)
+    #   "open"    — pure scope edge, nothing built (outdoor scenes: the stage
+    #               is large and the boundary is just where coverage ends)
+    #   "barrier" — a low boundary at height_m (a perimeter fence/parapet)
+    kind: str = "wall"
+    # Per-wall height override in meters (0 = the floorplan's wall_height).
+    height_m: float = 0.0
     openings: list[FloorplanOpening] = Field(default_factory=list)  # typed windows / doors / passages
 
     @model_validator(mode="before")
@@ -384,6 +392,52 @@ class FloorplanZone(BaseModel):
     desc: str = ""
 
 
+class FloorplanBarrier(BaseModel):
+    """A LINE element: railing, fence, blockade, parapet, hedge, or overhead
+    beam — runs from one point to another at a tiered height. Distinct from
+    walls (the scope boundary) and objects (footprint solids)."""
+
+    barrier_id: str = ""
+    kind: str = "railing"        # railing|fence|blockade|parapet|hedge|beam
+    x1: float = 0.0              # endpoints, normalized -1..1 (of stage or zone)
+    z1: float = 0.0
+    x2: float = 0.0
+    z2: float = 0.0
+    # Four standard height tiers: 1=0.35m (curb/step), 2=0.75m (low fence),
+    # 3=1.1m (railing/parapet), 4=1.8m (blockade/tall fence).
+    height_tier: int = 3
+    height_m: float = 0.0        # explicit override; 0 = use the tier
+    mount_y_m: float = 0.0       # lift off the floor (a BEAM at 2.2m overhead)
+    desc: str = ""
+    zone: str = ""               # run inside an adjacent zone
+
+
+class FloorplanPath(BaseModel):
+    """A GROUND strip: road, street, trail, or corridor — a polyline of points
+    rendered as flat paving so movement routes and streets read in previs."""
+
+    path_id: str = ""
+    kind: str = "street"         # road|street|trail|corridor|bridge
+    points: list[FloorplanMark] = Field(default_factory=list)  # ordered polyline (x,z normalized)
+    width_m: float = 2.0
+    desc: str = ""
+    zone: str = ""
+
+
+class FloorplanFloorPatch(BaseModel):
+    """A distinct GROUND region: a raised tatami platform, a stone apron, a
+    rug — renders as a thin tinted slab so floor changes read in previs."""
+
+    patch_id: str = ""
+    x: float = 0.0               # center, normalized -1..1
+    z: float = 0.0
+    w_m: float = 2.0
+    d_m: float = 2.0
+    height_m: float = 0.0        # raised platform height (0 = flush tint only)
+    desc: str = ""
+    zone: str = ""
+
+
 class Floorplan(BaseModel):
     """LLM-authored top-down location model (Phase 1 'block out the location')."""
 
@@ -394,6 +448,9 @@ class Floorplan(BaseModel):
     objects: list[FloorplanObject] = Field(default_factory=list)
     marks: list[FloorplanMark] = Field(default_factory=list)  # named positioned points (stable layer, Phase B)
     zones: list[FloorplanZone] = Field(default_factory=list)  # adjacent areas at signed elevations
+    barriers: list[FloorplanBarrier] = Field(default_factory=list)  # railings/fences/blockades/beams
+    paths: list[FloorplanPath] = Field(default_factory=list)        # roads/streets/trails
+    floor_patches: list[FloorplanFloorPatch] = Field(default_factory=list)  # ground regions
 
 
 class EntityPlacement(BaseModel):

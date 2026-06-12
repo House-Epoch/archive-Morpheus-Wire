@@ -224,6 +224,8 @@ def build_env_from_floorplan(
                  "depth": float(getattr(floorplan, "grid_depth", 8.0))},
         "walls": [
             {"side": w.side, "desc": w.desc,
+             "kind": str(getattr(w, "kind", "") or "wall"),
+             "height_m": float(getattr(w, "height_m", 0.0) or 0.0),
              "openings": [_opening_dict(o) for o in (w.openings or [])]}
             for w in (floorplan.walls or [])
         ],
@@ -271,6 +273,74 @@ def build_env_from_floorplan(
             continue
     if zones:
         env["zones"] = zones
+
+    def _zone_of(zid: str):
+        zid = str(zid or "").strip()
+        for zn in zones:
+            if zn["id"] == zid:
+                return zn
+        return None
+
+    def _pt(x: Any, z: Any, zn) -> dict:
+        if zn is not None:
+            zw2, zd2 = zn["width"] / 2.0, zn["depth"] / 2.0
+            return {"x": zn["x"] + _to_world(x, zw2), "z": zn["z"] - _to_world(z, zd2)}
+        return {"x": _to_world(x, half_w), "z": _to_world_z(z, half_d)}
+
+    _TIER_H = {1: 0.35, 2: 0.75, 3: 1.1, 4: 1.8}
+    barriers = []
+    for b in (getattr(floorplan, "barriers", None) or []):
+        zn = _zone_of(getattr(b, "zone", ""))
+        try:
+            h = float(getattr(b, "height_m", 0.0) or 0.0) or _TIER_H.get(int(getattr(b, "height_tier", 3) or 3), 1.1)
+            barriers.append({
+                "id": str(getattr(b, "barrier_id", "") or "barrier"),
+                "kind": str(getattr(b, "kind", "") or "railing"),
+                "p1": _pt(b.x1, b.z1, zn), "p2": _pt(b.x2, b.z2, zn),
+                "height": h,
+                "mount_y": float(getattr(b, "mount_y_m", 0.0) or 0.0),
+                "elev": float(zn["elevation_m"]) if zn else 0.0,
+                "desc": str(getattr(b, "desc", "") or ""),
+            })
+        except (TypeError, ValueError):
+            continue
+    if barriers:
+        env["barriers"] = barriers
+
+    paths = []
+    for pth in (getattr(floorplan, "paths", None) or []):
+        zn = _zone_of(getattr(pth, "zone", ""))
+        try:
+            pts = [_pt(m.x, m.z, zn) for m in (getattr(pth, "points", None) or [])]
+            if len(pts) >= 2:
+                paths.append({
+                    "id": str(getattr(pth, "path_id", "") or "path"),
+                    "kind": str(getattr(pth, "kind", "") or "street"),
+                    "points": pts,
+                    "width": float(getattr(pth, "width_m", 2.0) or 2.0),
+                    "elev": float(zn["elevation_m"]) if zn else 0.0,
+                })
+        except (TypeError, ValueError):
+            continue
+    if paths:
+        env["paths"] = paths
+
+    patches = []
+    for pa in (getattr(floorplan, "floor_patches", None) or []):
+        zn = _zone_of(getattr(pa, "zone", ""))
+        try:
+            patches.append({
+                "id": str(getattr(pa, "patch_id", "") or "patch"),
+                "pos": _pt(pa.x, pa.z, zn),
+                "w": float(getattr(pa, "w_m", 2.0) or 2.0),
+                "d": float(getattr(pa, "d_m", 2.0) or 2.0),
+                "height": float(getattr(pa, "height_m", 0.0) or 0.0),
+                "elev": float(zn["elevation_m"]) if zn else 0.0,
+            })
+        except (TypeError, ValueError):
+            continue
+    if patches:
+        env["floor_patches"] = patches
     return env
 
 

@@ -284,8 +284,11 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
         new THREE.PlaneGeometry(lw, lh),
         new THREE.MeshBasicMaterial({map:tex, transparent:true}));
     }
-    function wall(side, desc, openings){
-      var t=0.15, hgt=Number(env.wall_height)||2.4;
+    function wall(side, desc, openings, kind, perH){
+      var t=0.15, hgt=Number(perH)||Number(env.wall_height)||2.4;
+      kind=String(kind||'wall');
+      if(kind==='open') return;          // pure scope edge: outdoors, nothing built
+      if(kind==='barrier') hgt=Math.min(hgt, Number(perH)||1.1);
       var m=new THREE.MeshStandardMaterial({color:(WALL_TINT[side]||0x2c3a52)});
       var mesh;
       if(side==='north'||side==='south'){
@@ -342,7 +345,51 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
       });
     }
     (env.walls||[]).forEach(function(wl){
-      wall(String(wl.side||'').toLowerCase(), wl.desc, wl.openings||[]);
+      wall(String(wl.side||'').toLowerCase(), wl.desc, wl.openings||[], wl.kind, wl.height_m);
+    });
+
+    // BARRIERS: railings/fences/blockades/parapets/hedges/beams as line
+    // elements from p1 to p2 at tiered heights (beams ride mount_y overhead).
+    var BARRIER_TINT={railing:0x8a6d3b, fence:0x6b7280, blockade:0x7f1d1d,
+                      parapet:0x52606f, hedge:0x14532d, beam:0x92702e};
+    (env.barriers||[]).forEach(function(b){
+      if(!b||!b.p1||!b.p2) return;
+      var dx=b.p2.x-b.p1.x, dz=b.p2.z-b.p1.z;
+      var L=Math.hypot(dx,dz); if(L<0.05) return;
+      var h=Number(b.height)||1.1;
+      var base=(Number(b.elev)||0)+(Number(b.mount_y)||0);
+      var mesh=new THREE.Mesh(new THREE.BoxGeometry(L, h, 0.08),
+        new THREE.MeshStandardMaterial({color:BARRIER_TINT[String(b.kind)]||0x8a6d3b}));
+      mesh.position.set((b.p1.x+b.p2.x)/2, base+h/2, (b.p1.z+b.p2.z)/2);
+      mesh.rotation.y=-Math.atan2(dz,dx);
+      scene.add(mesh);
+    });
+
+    // PATHS: roads/streets/trails/corridors as flat paving strips.
+    var PATH_TINT={road:0x3f3f46, street:0x52525b, trail:0x57534e,
+                   corridor:0x44403c, bridge:0x6b5d4f};
+    (env.paths||[]).forEach(function(p){
+      var pts=p.points||[]; var wdt=Number(p.width)||2.0;
+      var pe=(Number(p.elev)||0)+0.02;
+      for(var i=0;i+1<pts.length;i++){
+        var dx=pts[i+1].x-pts[i].x, dz=pts[i+1].z-pts[i].z;
+        var L=Math.hypot(dx,dz); if(L<0.05) continue;
+        var seg=new THREE.Mesh(new THREE.BoxGeometry(L+wdt*0.4, 0.04, wdt),
+          new THREE.MeshStandardMaterial({color:PATH_TINT[String(p.kind)]||0x52525b}));
+        seg.position.set((pts[i].x+pts[i+1].x)/2, pe, (pts[i].z+pts[i+1].z)/2);
+        seg.rotation.y=-Math.atan2(dz,dx);
+        scene.add(seg);
+      }
+    });
+
+    // FLOOR PATCHES: distinct ground regions (raised platforms, stone aprons).
+    (env.floor_patches||[]).forEach(function(fp){
+      if(!fp||!fp.pos) return;
+      var ph=Math.max(0.04, Number(fp.height)||0);
+      var mesh=new THREE.Mesh(new THREE.BoxGeometry(Number(fp.w)||2, ph, Number(fp.d)||2),
+        new THREE.MeshStandardMaterial({color:0x2a3850}));
+      mesh.position.set(fp.pos.x, (Number(fp.elev)||0)+ph/2, fp.pos.z);
+      scene.add(mesh);
     });
 
     // Floor compass: big flat cardinal letters near each wall edge so any

@@ -907,7 +907,10 @@ def _spawn_checkpoint_namespace(spawn: dict[str, Any]) -> str:
         # v11: expressive set design — per-object real-meter dims (w_m/d_m/h_m),
         # zone dressing, wedge/slab/tall_box/arch shapes, coordinate clamp;
         # cached v10 floorplans lack the expressive fields.
-        "version": 11,
+        # v12: boundary semantics (wall|open|barrier + per-wall height), barriers
+        # (railings/fences/blockades/beams, 4 height tiers), paths (roads/
+        # streets/trails), floor patches; object yaw + mount height.
+        "version": 12,
         "scenes": spawn.get("scenes") or [],
         "cast_roster": spawn.get("cast_roster") or [],
         "prop_roster": spawn.get("prop_roster") or [],
@@ -2598,7 +2601,8 @@ def _set_designer_schema() -> dict[str, Any]:
                 # every property required for strict mode; wall_height 0 = the
                 # renderer default, an empty zones list = no adjacent areas.
                 "required": ["grid_width", "grid_depth", "wall_height", "walls",
-                             "objects", "marks", "zones"],
+                             "objects", "marks", "zones", "barriers", "paths",
+                             "floor_patches"],
                 "properties": {
                     # REAL-WORLD METERS of the playable stage. Floor 3m so a
                     # solve camera always has room to retreat to its framing-
@@ -2632,6 +2636,87 @@ def _set_designer_schema() -> dict[str, Any]:
                             },
                         },
                     },
+                    # BARRIERS: line elements — railings, fences, blockades,
+                    # parapets, hedges, overhead beams. Height tiers:
+                    # 1=0.35m curb/step, 2=0.75m low fence, 3=1.1m railing,
+                    # 4=1.8m blockade/tall fence. Beams ride mount_y_m overhead.
+                    "barriers": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["barrier_id", "kind", "x1", "z1", "x2", "z2",
+                                         "height_tier", "mount_y_m", "zone", "desc"],
+                            "properties": {
+                                "barrier_id": {"type": "string", "minLength": 1},
+                                "kind": {"type": "string",
+                                         "enum": ["railing", "fence", "blockade",
+                                                  "parapet", "hedge", "beam"]},
+                                "x1": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z1": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "x2": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z2": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "height_tier": {"type": "integer", "minimum": 1, "maximum": 4},
+                                "mount_y_m": {"type": "number", "minimum": 0.0, "maximum": 6.0},
+                                "zone": {"type": "string", "maxLength": 60},
+                                "desc": {"type": "string"},
+                            },
+                        },
+                    },
+                    # PATHS: ground strips — roads, streets, trails, corridors,
+                    # bridges. Ordered polyline points (x,z fractions of the
+                    # stage, or of the named zone).
+                    "paths": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["path_id", "kind", "points", "width_m", "zone", "desc"],
+                            "properties": {
+                                "path_id": {"type": "string", "minLength": 1},
+                                "kind": {"type": "string",
+                                         "enum": ["road", "street", "trail", "corridor", "bridge"]},
+                                "points": {
+                                    "type": "array", "minItems": 2, "maxItems": 8,
+                                    "items": {
+                                        "type": "object",
+                                        "additionalProperties": False,
+                                        "required": ["mark_id", "x", "z", "desc"],
+                                        "properties": {
+                                            "mark_id": {"type": "string"},
+                                            "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                            "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                            "desc": {"type": "string"},
+                                        },
+                                    },
+                                },
+                                "width_m": {"type": "number", "minimum": 0.5, "maximum": 12.0},
+                                "zone": {"type": "string", "maxLength": 60},
+                                "desc": {"type": "string"},
+                            },
+                        },
+                    },
+                    # FLOOR PATCHES: distinct ground regions — a raised tatami
+                    # platform, a stone apron, a rug (height_m 0 = flush tint).
+                    "floor_patches": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["patch_id", "x", "z", "w_m", "d_m",
+                                         "height_m", "zone", "desc"],
+                            "properties": {
+                                "patch_id": {"type": "string", "minLength": 1},
+                                "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "w_m": {"type": "number", "minimum": 0.3, "maximum": 60.0},
+                                "d_m": {"type": "number", "minimum": 0.3, "maximum": 60.0},
+                                "height_m": {"type": "number", "minimum": 0.0, "maximum": 3.0},
+                                "zone": {"type": "string", "maxLength": 60},
+                                "desc": {"type": "string"},
+                            },
+                        },
+                    },
                     # Named positioned points on the STABLE LAYER (Phase B). Authored
                     # once the room is blocked out (round 3); empty until then. A mark is
                     # a blocking/anchor point independent of any object; claimed props and
@@ -2655,11 +2740,19 @@ def _set_designer_schema() -> dict[str, Any]:
                         "items": {
                             "type": "object",
                             "additionalProperties": False,
-                            "required": ["side", "desc", "openings"],
+                            "required": ["side", "desc", "kind", "height_m", "openings"],
                             "properties": {
                                 "side": {"type": "string",
                                          "enum": ["north", "south", "east", "west"]},
                                 "desc": {"type": "string"},
+                                # BOUNDARY SEMANTICS — the wall is the OUTERMOST
+                                # scope of the stage: "wall" = a real interior
+                                # wall; "open" = nothing built (OUTDOOR scenes:
+                                # author a LARGE stage and open edges); "barrier"
+                                # = a low perimeter (fence/parapet) at height_m.
+                                "kind": {"type": "string", "enum": ["wall", "open", "barrier"]},
+                                # Per-wall height in meters (0 = the floorplan default).
+                                "height_m": {"type": "number", "minimum": 0.0, "maximum": 12.0},
                                 # Typed openings carry a SHAPE (door|window|arch|passage)
                                 # plus a position (offset -1..1 along the wall) so a door
                                 # sits where a door belongs and a window is an elevated
@@ -4392,8 +4485,17 @@ def _set_design_rounds() -> int:
 # Round indices beyond this list reuse the final ("settle") focus.
 _SET_DESIGN_ROUND_FOCUS: tuple[str, ...] = (
     # Round 1 — scale + the four cardinal walls.
-    "ROUND FOCUS (1/scale+shell): Establish the room SCALE (grid_width, grid_depth) "
-    "and author ALL FOUR cardinal walls (north/south/east/west) with descriptions. "
+    "ROUND FOCUS (1/scale+shell): Establish the SCALE (grid_width, grid_depth) "
+    "and author ALL FOUR cardinal boundaries with descriptions. THE WALL IS THE "
+    "OUTERMOST SCOPE of the stage: an interior room uses kind=wall at its true "
+    "height; an OUTDOOR scene uses a LARGE stage with kind=open edges (nothing "
+    "built — the boundary is just where coverage ends) or kind=barrier for a "
+    "perimeter fence/parapet. Use BARRIERS for line elements anywhere on the "
+    "stage — railings, fences, blockades, parapets, hedges, and overhead beams "
+    "(height tiers: 1=0.35m curb, 2=0.75m low fence, 3=1.1m railing, 4=1.8m "
+    "blockade; beams set mount_y_m ~2.2). Use PATHS for roads/streets/trails/"
+    "corridors (polyline + width_m) and FLOOR_PATCHES for distinct ground — a "
+    "raised platform, a stone apron, a rug. "
     "SCALE IS REAL-WORLD METERS of the playable stage — author the location's TRUE "
     "size, not a token grid: a small private room 3-6m, a shop interior 5-10m, a "
     "hall or large interior 12-25m, an exterior lane/courtyard/street 15-40m. The "
