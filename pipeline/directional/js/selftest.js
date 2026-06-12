@@ -204,8 +204,10 @@ check('corner back != left body_facing', backFacing !== leftFacing, true);
     { id: 'cast_b', kind: 'cast', pos: { x: 1.5, z: 0 }, facing: 'cast_a' },
   ];
   console.log('--- rig foolproofing ---');
-  // no position at all -> the rig places itself where everything fits
-  const auto = eng.solveFrame(smallEnv, duo, { mode: 'rig', targets: ['cast_a', 'cast_b'] });
+  // no position at all -> the rig places itself where everything fits.
+  // (8x8 env: in an ENCLOSED room the wall-aware retreat stays inside the
+  // shell, so the fit guarantee is 'best physically possible', not absolute.)
+  const auto = eng.solveFrame(env, duo, { mode: 'rig', targets: ['cast_a', 'cast_b'] });
   check('auto-positioned flag', auto.camera.auto_positioned, true);
   check('auto rig fits all', auto.entities.every((e) => !e.off_screen), true);
   check('auto fit <= 1', auto.camera.targets_fit.lateral_norm <= 1, true);

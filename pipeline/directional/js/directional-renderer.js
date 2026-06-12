@@ -759,7 +759,8 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
     // scene and the capture degenerates to a single flat color / giant wall
     // text. Keep the render camera strictly inside the room shell.
     var margX=Math.max(0.1, halfW-0.45), margZ=Math.max(0.1, halfD-0.45);
-    var crossLevel=Math.abs(camElevR)>1.5; // lane/upper rigs live OUTSIDE the shell
+    // lane/upper rigs + SELECTED/AUTO rig positions live OUTSIDE the shell
+    var crossLevel=Math.abs(camElevR)>1.5 || cam.rig===true;
     if(!crossLevel){
       if(camX> margX) camX= margX; if(camX<-margX) camX=-margX;
       if(camZ> margZ) camZ= margZ; if(camZ<-margZ) camZ=-margZ;

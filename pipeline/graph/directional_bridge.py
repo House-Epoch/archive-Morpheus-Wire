@@ -476,6 +476,19 @@ def build_engine_inputs(
             continue
         kind = "cast" if str(p.entity_id).startswith("cast_") else "prop"
         zone = env_zones.get(str(getattr(p, "zone", "") or ""))
+        if zone is None:
+            # ZONE-SNAP fallback: an entity whose story elevation matches a
+            # floorplan zone (±1m) stands IN that zone even when the contract
+            # never named it — otherwise it floats below/above the room shell.
+            try:
+                _pe = float(getattr(p, "elevation_m", 0.0) or 0.0)
+            except (TypeError, ValueError):
+                _pe = 0.0
+            if _pe:
+                for _zn in env_zones.values():
+                    if abs(float(_zn.get("elevation_m") or 0.0) - _pe) <= 1.0:
+                        zone = _zn
+                        break
         if zone:
             zw2 = float(zone.get("width") or 6.0) / 2.0
             zd2 = float(zone.get("depth") or 6.0) / 2.0
@@ -684,14 +697,37 @@ def validate_and_correct_solve(
 
     candidates: list[dict] = []
     if mode == "focus" and camera.get("on"):
-        # Widen the orbit so the DECLARED principals fit (the engine's centroid
-        # + FOV fit already aims at on+also) — never conscript extra cast into
-        # the shot; a solo/OTS frame stays a solo/OTS frame.
-        corrected = dict(camera)
-        corrected["also"] = [eid for eid in sorted(required) if eid != str(camera.get("on"))]
+        # Correction ladder: (a) widen the orbit (two steps); (b) re-orbit to
+        # each cardinal angle — a pair spread wider than a small room can hold
+        # LATERALLY still fits in DEPTH when shot along its own axis (the
+        # narrow-balcony case). Never conscript extra cast into the shot; a
+        # solo/OTS frame stays a solo/OTS frame.
         base = float(camera.get("dist") or 0.0) or 3.0
-        corrected["dist"] = base * 1.3
-        candidates.append(corrected)
+        declared_also = [eid for eid in sorted(required) if eid != str(camera.get("on"))]
+        for widen in (1.3, 1.8):
+            corrected = dict(camera)
+            corrected["also"] = declared_also
+            corrected["dist"] = base * widen
+            candidates.append(corrected)
+        for orbit in (90.0, 270.0, 0.0, 180.0):
+            corrected = dict(camera)
+            corrected["also"] = declared_also
+            corrected["dist"] = base * 1.15
+            corrected["orbit_deg"] = orbit
+            corrected.pop("facing", None)
+            candidates.append(corrected)
+        # Terminal fallback: convert to an AUTO-POSITIONED RIG on the same
+        # principals — rigs are exempt from the room clamp, so a cross-level
+        # pair an in-room orbit can never hold resolves as a pulled-back
+        # crane framing that fits everyone. Deterministic, last resort.
+        rig = {"mode": "rig",
+               "targets": [str(camera.get("on"))] + declared_also,
+               "elevation_m": camera.get("elevation_m") or 0.0}
+        if camera.get("facing") in ("north", "south", "east", "west"):
+            rig["facing"] = camera.get("facing")
+        if camera.get("height_m"):
+            rig["height_m"] = camera.get("height_m")
+        candidates.append(rig)
     elif mode == "rig":
         # A rig is a SELECTED position with auto-aim — the engine never moves
         # it. Off-screen targets are reported (targets_fit + previs_validation)
@@ -704,17 +740,19 @@ def validate_and_correct_solve(
             0.45 * max(float(grid.get("width") or 8.0), float(grid.get("depth") or 8.0)),
         )
         facing = str(camera.get("facing") or "north").lower()
-        if facing in _CARD:
-            # First preference: KEEP the authored facing (the background
-            # contract) and reposition the camera behind the cast centroid so
-            # the action sits in front of the lens. The engine's in-room clamp
-            # bounds the retreat.
-            vx, vz = _CARD[facing]
+        # Reposition ladder: the authored facing FIRST (background contract),
+        # then the other cardinals — a pair spread wider than the room can hold
+        # laterally still fits in DEPTH when shot along its own axis.
+        ordered = [facing] + [c for c in ("east", "west", "north", "south") if c != facing]
+        for card in ordered:
+            if card not in _CARD:
+                continue
+            vx, vz = _CARD[card]
             repositioned = dict(camera)
+            repositioned["facing"] = card
             repositioned["pos"] = {"x": cx - vx * retreat, "z": cz - vz * retreat}
             candidates.append(repositioned)
-        # Last resort: re-aim at the cast centroid (changes the background wall,
-        # but a previs that shows nobody directs nothing).
+        # Re-aim from the authored position toward the centroid.
         cam_pos = camera.get("pos") or {}
         dx = cx - float(cam_pos.get("x") or 0.0)
         dz = cz - float(cam_pos.get("z") or 0.0)
@@ -724,18 +762,34 @@ def validate_and_correct_solve(
         else:
             reaimed["facing"] = "south" if dz >= 0 else "north"
         candidates.append(reaimed)
+        # Terminal fallback: auto-positioned rig on the required principals
+        # (clamp-exempt — resolves as a pulled-back crane framing).
+        rig = {"mode": "rig", "targets": sorted(required),
+               "elevation_m": camera.get("elevation_m") or 0.0}
+        if facing in _CARD:
+            rig["facing"] = facing
+        candidates.append(rig)
 
+    # Evaluate the whole ladder and keep the BEST candidate (fewest required
+    # principals off-screen; earlier rung wins ties) — first-improvement
+    # acceptance let a partial widen shadow the terminal rig that fits all.
+    best = None
     for corrected in candidates:
         try:
             resolved = provider.solve_frame(env, entities, corrected)
         except Exception:  # noqa: BLE001 - validation must never break the solve
             continue
         offscreen_after = [eid for eid in _offscreen_cast_ids(resolved) if eid in required]
-        if len(offscreen_after) < len(offscreen):
-            validation["adjusted"] = True
-            validation["offscreen_after"] = list(offscreen_after)
-            resolved["previs_validation"] = validation
-            return resolved, corrected
+        if best is None or len(offscreen_after) < len(best[0]):
+            best = (offscreen_after, resolved, corrected)
+        if not offscreen_after:
+            break
+    if best is not None and len(best[0]) < len(offscreen):
+        offscreen_after, resolved, corrected = best
+        validation["adjusted"] = True
+        validation["offscreen_after"] = list(offscreen_after)
+        resolved["previs_validation"] = validation
+        return resolved, corrected
 
     solve["previs_validation"] = validation
     return solve, camera

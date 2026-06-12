@@ -182,7 +182,7 @@ function resolveAnchor(name, registry, fallback) {
 //                     dist:<units>, ots:<entityId?> }
 // Returns { pos, forward, right, facingCardinal, vertical:"level"|"above"|"low" }
 // ---------------------------------------------------------------------------
-function resolveCamera(camera, registry, entityPos, entityChestY, entityFacing) {
+function resolveCamera(camera, registry, entityPos, entityChestY, entityFacing, env) {
   const cam = camera || {};
   const vertical = cam.facing === 'above' ? 'above'
     : cam.facing === 'low' ? 'low' : 'level';
@@ -309,6 +309,34 @@ function resolveCamera(camera, registry, entityPos, entityChestY, entityFacing) 
           dist = dist * Math.max(1.2, Math.min(3.0, worst * 1.25));
         }
         pos = add(aim, scale(v, dist));
+        // WALL-AWARE retreat: an auto-position may not back through a REAL
+        // wall of an enclosed room (it would shoot wall, not scene). Sides
+        // with no wall entry or a low parapet (<=1.4m, e.g. a railing the
+        // lens sees over) stay open; otherwise clamp the retreat inside the
+        // shell and accept the best in-room fit.
+        const wallH = Number(env && env.wall_height) || 2.4;
+        const sides = new Set(((env && env.walls) || []).map((w) => String(w.side || '').toLowerCase()));
+        const camYa = camYof();
+        if (wallH > 1.4 || camYa < wallH) {
+          const ext = gridExtent(env);
+          const crossSide = (p2) => {
+            if (p2.z < -ext.halfD) return 'north';
+            if (p2.z > ext.halfD) return 'south';
+            if (p2.x > ext.halfW) return 'east';
+            if (p2.x < -ext.halfW) return 'west';
+            return '';
+          };
+          const side = crossSide(pos);
+          if (side && sides.has(side) && (wallH > Math.max(1.4, camYa - 0.3))) {
+            // pull the rig back inside along v: distance from aim to the shell
+            let tmax = dist;
+            if (v.x > 1e-9) tmax = Math.min(tmax, (ext.halfW - 0.45 - aim.x) / v.x);
+            else if (v.x < -1e-9) tmax = Math.min(tmax, (-ext.halfW + 0.45 - aim.x) / v.x);
+            if (v.z > 1e-9) tmax = Math.min(tmax, (ext.halfD - 0.45 - aim.z) / v.z);
+            else if (v.z < -1e-9) tmax = Math.min(tmax, (-ext.halfD + 0.45 - aim.z) / v.z);
+            pos = add(aim, scale(v, Math.max(0.6, tmax)));
+          }
+        }
         autoPositioned = true;
       }
 
@@ -768,7 +796,7 @@ function solveFrame(env, entities, camera) {
       entityFacing.set(e.id, norm(sub(entityPos.get(String(f)), entityPos.get(e.id))));
     }
   }
-  const cam = resolveCamera(camera, registry, entityPos, entityChestY, entityFacing);
+  const cam = resolveCamera(camera, registry, entityPos, entityChestY, entityFacing, env);
   // Keep the camera INSIDE the room. A focus camera placed `dist` from a subject
   // standing near a wall can land BEYOND the wall — the solid wall mesh then sits
   // between the camera and the scene and occludes everything (the POV renders
@@ -873,6 +901,7 @@ function solveFrame(env, entities, camera) {
   };
   if (aim) camOut.aim = aim;
   if (aimY != null) camOut.aim_y = aimY;
+  if (camera && camera.mode === 'rig') camOut.rig = true;
   if (cam.targetsFit) camOut.targets_fit = cam.targetsFit;
   if (cam.fitFallback) camOut.fit_fallback = cam.fitFallback;
   if (cam.autoPositioned) camOut.auto_positioned = true;

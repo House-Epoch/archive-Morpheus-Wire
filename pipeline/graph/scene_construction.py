@@ -618,6 +618,17 @@ def cold_place_items(
             "surface": surface,
             "elevation_m": elevation_m,
         }
+        # ZONE-SNAP: an entity whose story elevation matches a floorplan zone
+        # (within 1m) STANDS IN that zone — without this, a lane vendor with
+        # elevation -7 floats below an empty floor inside the room shell.
+        if elevation_m and not placement.get("zone"):
+            for zn in (getattr(floorplan, "zones", None) or []):
+                try:
+                    if abs(float(getattr(zn, "elevation_m", 0.0) or 0.0) - elevation_m) <= 1.0:
+                        placement["zone"] = str(getattr(zn, "zone_id", "") or "")
+                        break
+                except (TypeError, ValueError):
+                    continue
         # Mannequin pose detail (authored on the frame contract; optional).
         if isinstance(rec, Mapping):
             for pose_key in ("left_arm", "right_arm", "left_leg", "right_leg",
