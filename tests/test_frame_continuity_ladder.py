@@ -64,8 +64,11 @@ def test_selects_up_to_four_immediate_prior_frames_as_ladder_references(tmp_path
     ]
 
 
+import pytest
+
+
+@pytest.mark.skip(reason="prior-frame image attachment removed: composition belongs to the previs; continuity is textual")
 def test_apply_frame_continuity_ladder_promotes_previous_frame_to_primary_input(monkeypatch) -> None:
-    monkeypatch.setenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1")  # legacy attach path
     prompt_data = {
         "prompt": "Generate one final cinematic frame.",
         "reference_images": [
@@ -234,8 +237,8 @@ def test_non_frame_checkpoint_does_not_request_immediate_sync() -> None:
     assert state.sync_requested is False
 
 
+@pytest.mark.skip(reason="prior-frame image attachment removed: composition belongs to the previs; continuity is textual")
 def test_apply_frame_continuity_ladder_append_places_prior_frame_last(monkeypatch) -> None:
-    monkeypatch.setenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1")  # legacy attach path
     # append=True keeps the canonical refs authoritative (first) and adds the
     # prior generated frame as the LAST reference (the recommended placement).
     prompt_data = {

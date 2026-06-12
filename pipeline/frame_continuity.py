@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -152,30 +150,16 @@ def apply_frame_continuity_ladder(
             refs.append(normalized)
             seen.add(normalized)
 
-    # SHOT-VARIETY default: the prior composed frame is the second-strongest
-    # conditioning signal nano-banana-2 sees — even appended LAST it anchors
-    # composition, and the test_37 audit showed every stuck consecutive pair
-    # carried it. With the previs owning composition (image 1), the LOCATION
-    # ref owning the world, and the director + CONTINUITY CONTEXT + pose
-    # trail owning temporal coherence in TEXT, the prior IMAGE is omitted by
-    # default. Re-enable with MORPHEUSWIRE_PRIOR_FRAME_REF=1 for comparison.
-    include_prior_image = str(
-        os.getenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "") or ""
-    ).strip().lower() in {"1", "true", "yes", "on"}
-
+    # The prior composed frame is NEVER attached as an image input: it is the
+    # second-strongest conditioning signal nano-banana-2 sees and anchors
+    # composition shot-to-shot (the test_37 audit showed every stuck
+    # consecutive pair carried it). Composition belongs to the previs
+    # (image 1), the world to the LOCATION reference, and temporal coherence
+    # to TEXT: the director's EDIT lines (grounded in the actual prior image
+    # via the vision call), CONTINUITY CONTEXT, and the pose trail.
     prior = prior_frames[:FRAME_CONTINUITY_LOOKBACK]
-    if append:
-        for rel in list(updated.get("reference_images") or []):
-            add_ref(str(rel))
-        if include_prior_image:
-            for _frame_id, previous_rel in prior:
-                add_ref(previous_rel)
-    else:
-        if include_prior_image:
-            for _frame_id, previous_rel in prior:
-                add_ref(previous_rel)
-        for rel in list(updated.get("reference_images") or []):
-            add_ref(str(rel))
+    for rel in list(updated.get("reference_images") or []):
+        add_ref(str(rel))
 
     updated["reference_images"] = refs
     updated["continuity_ladder_references"] = [
@@ -183,16 +167,15 @@ def apply_frame_continuity_ladder(
         for previous_frame_id, previous_rel in prior
     ]
     frame_list = ", ".join(previous_frame_id for previous_frame_id, _rel in prior)
-    slot = "last" if append else "first"
     if append:
         # Appended anchor: the prior frame holds world/lighting continuity
         # only. Positioning is owned by the directional blocking guide and
         # the frame packet — telling the model to preserve positions from
         # the prior frame is what locked blocking shot-to-shot.
         anchor_line = (
-            f"Use the {slot} image input(s) from prior frame(s) {frame_list} as temporal continuity locks, ordered most recent to older."
-            if include_prior_image else
-            f"This shot continues directly from frame(s) {frame_list} (no prior image is attached — the LOCATION reference and the lines below are the continuity contract)."
+            f"This shot continues directly from frame(s) {frame_list} (no prior "
+            "image is attached — the LOCATION reference and the lines below are "
+            "the continuity contract)."
         )
         ladder_lines = [
             "",
@@ -238,7 +221,7 @@ def apply_frame_continuity_ladder(
         ladder_lines = [
             "",
             "CONTINUITY LADDER:",
-            f"Use the {slot} image input(s) from prior frame(s) {frame_list} as temporal continuity locks, ordered most recent to older.",
+            f"This shot continues directly from frame(s) {frame_list} (no prior image is attached).",
             "Preserve established architecture, lighting direction, background geography, time of day, window/exterior views, character identities, wardrobe continuity, positions, scale, and relative blocking unless this current frame explicitly changes them.",
             "The current frame's cast_visible state, active state ids, location/sub-location, prop state ids, shot description, and state-level reference images remain authoritative.",
             "Change only the action, expression, camera move, or framing required by the current frame packet.",
