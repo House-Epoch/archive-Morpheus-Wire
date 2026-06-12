@@ -219,15 +219,17 @@ function resolveCamera(camera, registry, entityPos, entityChestY, entityFacing) 
       }
     }
     if (tPts.length) {
-      const aim = scale(tPts.reduce((a, p) => add(a, p), { x: 0, z: 0 }), 1 / tPts.length);
-      const aimY = tYs.reduce((a, b) => a + b, 0) / tYs.length;
+      let aim = scale(tPts.reduce((a, p) => add(a, p), { x: 0, z: 0 }), 1 / tPts.length);
+      let aimY = tYs.reduce((a, b) => a + b, 0) / tYs.length;
+
       // (2) resolve the rig position.
       let pos = null;
+      let autoPositioned = false;
       const raw = cam.position;
       if (raw && typeof raw === 'object' && 'x' in raw && 'z' in raw) {
         pos = { x: Number(raw.x) || 0, z: Number(raw.z) || 0 };
-      } else {
-        const expr = String(raw || '').trim();
+      } else if (String(raw || '').trim()) {
+        const expr = String(raw).trim();
         const m = expr.match(/^(.+?):(behind|front|left|right)(?::([\d.]+))?$/);
         if (m && entityPos.get(m[1])) {
           const ent = entityPos.get(m[1]);
@@ -261,29 +263,79 @@ function resolveCamera(camera, registry, entityPos, entityChestY, entityFacing) 
           }
         }
       }
-      if (pos && len(sub(aim, pos)) > 1e-6) {
-        const forward = norm(sub(aim, pos));
-        // (3) fit report: how much of the target spread the FOV holds from
-        // this position (consumers decide whether to adjust — the rig is a
-        // SELECTED position; the engine never moves it).
-        const rt = rightOf(forward);
+
+      const camYof = () => (Number(cam.elevation_m) || (elevAnchor || 0))
+        + (Number(cam.height_m) || EYE_HEIGHT_M);
+
+      // True 3D fit of every target from a position: normalized FOV occupancy
+      // (<=1 means inside frame) on each axis, against the AIM ray.
+      const fitFrom = (p2, aim2, aimY2v) => {
+        const camY = camYof();
+        const f3 = { x: aim2.x - p2.x, y: aimY2v - camY, z: aim2.z - p2.z };
+        const fl = Math.hypot(f3.x, f3.y, f3.z) || 1e-9;
+        f3.x /= fl; f3.y /= fl; f3.z /= fl;
+        // horizontal screen-right + true screen-up (orthonormal to forward)
+        const r3 = norm({ x: -f3.z, z: f3.x });
+        const u3 = { x: -f3.y * r3.z, y: f3.x * r3.z - f3.z * r3.x, z: f3.y * r3.x };
         let maxLatN = 0;
         let maxVertN = 0;
         for (let i = 0; i < tPts.length; i++) {
-          const d = sub(tPts[i], pos);
-          const fwdD = Math.max(0.2, dot(d, forward));
-          maxLatN = Math.max(maxLatN, Math.abs(dot(d, rt) / fwdD) / TAN_HALF_FOV);
-          const eyeY = Number(cam.height_m) || EYE_HEIGHT_M;
-          const camY = (Number(cam.elevation_m) || 0) + eyeY;
-          maxVertN = Math.max(maxVertN, Math.abs((tYs[i] - camY) / fwdD) / TAN_HALF_VFOV / 2);
+          const d = { x: tPts[i].x - p2.x, y: tYs[i] - camY, z: tPts[i].z - p2.z };
+          const fwdD = Math.max(0.2, d.x * f3.x + d.y * f3.y + d.z * f3.z);
+          const lat = d.x * r3.x + d.z * r3.z;
+          const vert = d.x * u3.x + d.y * u3.y + d.z * u3.z;
+          maxLatN = Math.max(maxLatN, Math.abs(lat / fwdD) / TAN_HALF_FOV);
+          maxVertN = Math.max(maxVertN, Math.abs(vert / fwdD) / TAN_HALF_VFOV);
         }
+        return { lateral_norm: Math.round(maxLatN * 100) / 100,
+                 vertical_norm: Math.round(maxVertN * 100) / 100 };
+      };
+
+      // (2b) AUTO-POSITION: no position authored (or unresolvable) — the rig
+      // places ITSELF at the nearest distance that fits every target, along
+      // the authored cardinal `facing` axis (camera looks toward that wall)
+      // or due south of the aim. Deterministic; a rig can never be broken by
+      // omission.
+      if (!pos || len(sub(aim, pos)) <= 1e-6) {
+        const v = CARDINAL_VEC[String(cam.facing || '').toLowerCase()]
+          ? scale(CARDINAL_VEC[String(cam.facing).toLowerCase()], -1)
+          : { x: 0, z: 1 };
+        let dist = Math.max(2.0, Number(cam.pos_dist) || 0);
+        for (let it = 0; it < 4; it++) {
+          const cand = add(aim, scale(v, dist));
+          const fit = fitFrom(cand, aim, aimY);
+          const worst = Math.max(fit.lateral_norm, fit.vertical_norm);
+          if (worst <= 0.85) break;
+          dist = dist * Math.max(1.2, Math.min(3.0, worst * 1.25));
+        }
+        pos = add(aim, scale(v, dist));
+        autoPositioned = true;
+      }
+
+      // (3) fit report + PRIMARY-TARGET FALLBACK: a SELECTED position the
+      // engine must not move may still be unable to hold a spread group —
+      // degrade deterministically to a clean shot of targets[0] (the primary)
+      // and RECORD the fallback, instead of rendering a broken centroid aim.
+      let fit = fitFrom(pos, aim, aimY);
+      let fitFallback = '';
+      if (tPts.length > 1 && !autoPositioned
+          && Math.max(fit.lateral_norm, fit.vertical_norm) > 1.15) {
+        aim = { x: tPts[0].x, z: tPts[0].z };
+        aimY = tYs[0];
+        fitFallback = 'primary_target';
+        fit = fitFrom(pos, aim, aimY);
+      }
+
+      if (len(sub(aim, pos)) > 1e-6) {
+        const forward = norm(sub(aim, pos));
         return {
-          pos, forward, right: rt,
+          pos, forward, right: rightOf(forward),
           facingCardinal: nearestCardinal(forward), vertical,
           aimAt: aim,
           aimY2: aimY,
-          targetsFit: { lateral_norm: Math.round(maxLatN * 100) / 100,
-                        vertical_norm: Math.round(maxVertN * 100) / 100 },
+          targetsFit: fit,
+          fitFallback: fitFallback || undefined,
+          autoPositioned: autoPositioned || undefined,
           elevAnchor: (elevAnchor != null && Math.abs(elevAnchor) > 1e-6) ? elevAnchor : undefined,
           lockTarget: (cam.targets.length === 1 && typeof cam.targets[0] === 'string')
             ? cam.targets[0] : '',
@@ -822,6 +874,8 @@ function solveFrame(env, entities, camera) {
   if (aim) camOut.aim = aim;
   if (aimY != null) camOut.aim_y = aimY;
   if (cam.targetsFit) camOut.targets_fit = cam.targetsFit;
+  if (cam.fitFallback) camOut.fit_fallback = cam.fitFallback;
+  if (cam.autoPositioned) camOut.auto_positioned = true;
   // OTS flag: the renderer keeps the foreground shoulder TIGHT instead of
   // applying the readability pullback (a real OTS wants the near figure close).
   if (camera && camera.mode === 'focus' && camera.ots) camOut.ots = true;

@@ -466,6 +466,14 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
         var isWall=/^(north|south|east|west)(_wall)?$/.test(surface) || /_wall$/.test(surface);
         var wf=e.world_facing;
         var yaw=(wf && (Math.abs(wf.x)>1e-6||Math.abs(wf.z)>1e-6)) ? Math.atan2(wf.x, wf.z) : 0;
+        // contact shadow: a soft dark disc under the figure grounds it on
+        // its support plane (weight reads even in sparse lane/zone shots).
+        if(!isWall){
+          var shadow=new THREE.Mesh(new THREE.CircleGeometry(0.42,20),
+            new THREE.MeshBasicMaterial({color:0x05070a, transparent:true, opacity:0.55}));
+          shadow.rotation.x=-Math.PI/2; shadow.position.set(p.x, baseY+0.012, p.z);
+          scene.add(shadow);
+        }
         var fig=buildMannequin(color, posture, e.pose||{}, isWall);
         fig.group.position.set(p.x, baseY + (fig.flat? 0.18 : isWall? 0.3 : 0), p.z);
         fig.group.rotation.y=yaw;

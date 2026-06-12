@@ -129,3 +129,23 @@ with a role label ("CAMERA BLOCKING SCHEMATIC of THIS exact shot ... match its
 camera position, camera angle, and each labeled subject's position and size in
 frame EXACTLY — geometry only"), and the hidden-instruction PREVIS rule binds
 composition to it. The top-down `_topdown.png` is observability-only.
+
+## 6. RIG mode — the unified camera (preferred)
+
+```jsonc
+{"mode": "rig",
+ "targets": ["cast_lin", "prop_orchid_pot"],  // 1-4: auto-aim at 3D chest centroid
+ "position": "cast_lin:behind:0.9",  // mark/structure/entity id | <base>:n|s|e|w |
+                                      // <entity>:behind|front|left|right[:gap_m] |
+                                      // literal x,z | OMIT -> AUTO-POSITION
+ "camera_zone": "lane",               // stand in an adjacent zone (elevation inherited)
+ "height_m": 1.6}
+```
+
+Guarantees: the engine auto-aims (including vertical tilt across levels) and
+NEVER moves a selected position; entity-anchored rigs inherit the anchor's
+elevation; an omitted position auto-places at the nearest all-targets-fit
+distance; an impossible group from a selected position degrades to a clean
+primary-target (targets[0]) shot with `fit_fallback` recorded; `targets_fit`
+reports normalized FOV occupancy either way. A rig can never produce a
+broken shot.

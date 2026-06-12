@@ -642,8 +642,12 @@ def validate_and_correct_solve(
     # cameras (no look_at) are establishing masters: all cast required.
     mode = str(camera.get("mode") or "global")
     if mode == "rig":
-        required = {str(t) for t in (camera.get("targets") or [])
-                    if str(t).startswith("cast_")}
+        targets = [str(t) for t in (camera.get("targets") or [])]
+        if str((solve.get("camera") or {}).get("fit_fallback") or "") == "primary_target":
+            # The engine already degraded this rig to a clean primary-target
+            # shot; only the primary is promised on-screen.
+            targets = targets[:1]
+        required = {t for t in targets if t.startswith("cast_")}
     elif mode == "focus" and camera.get("on"):
         required = {str(camera.get("on"))}
         required.update(str(a) for a in (camera.get("also") or []))

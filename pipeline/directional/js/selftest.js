@@ -197,5 +197,29 @@ check('corner back != left body_facing', backFacing !== leftFacing, true);
   check('rig3 resolves off-axis', Math.abs(rig3.camera.pos.z) > 0.5, true);
 }
 
+// --- (G) rig foolproofing: auto-position + primary-target fallback. ---
+{
+  const duo = [
+    { id: 'cast_a', kind: 'cast', pos: { x: -1.5, z: 0 }, facing: 'cast_b' },
+    { id: 'cast_b', kind: 'cast', pos: { x: 1.5, z: 0 }, facing: 'cast_a' },
+  ];
+  console.log('--- rig foolproofing ---');
+  // no position at all -> the rig places itself where everything fits
+  const auto = eng.solveFrame(smallEnv, duo, { mode: 'rig', targets: ['cast_a', 'cast_b'] });
+  check('auto-positioned flag', auto.camera.auto_positioned, true);
+  check('auto rig fits all', auto.entities.every((e) => !e.off_screen), true);
+  check('auto fit <= 1', auto.camera.targets_fit.lateral_norm <= 1, true);
+  // an impossible SELECTED position (between a cross-level pair) degrades to
+  // a clean primary-target shot, recorded as fit_fallback.
+  const cross = [
+    { id: 'cast_hi', kind: 'cast', pos: { x: 0, z: -2 }, elevation: 7, facing: 'cast_lo' },
+    { id: 'cast_lo', kind: 'cast', pos: { x: 0, z: 2 }, facing: 'cast_hi' },
+  ];
+  const wedged = eng.solveFrame(smallEnv, cross,
+    { mode: 'rig', position: { x: 0.4, z: 0 }, targets: ['cast_lo', 'cast_hi'], height_m: 1.0 });
+  check('fallback recorded', wedged.camera.fit_fallback, 'primary_target');
+  check('primary aimed', wedged.camera.aim_y < 2, true);
+}
+
 console.log(`\n${failures === 0 ? 'ALL PASS' : failures + ' FAILURES'}`);
 process.exit(failures === 0 ? 0 : 1);
