@@ -123,6 +123,24 @@ def test_framing_tier_min_dist_mapping():
     assert _framing_tier_min_dist(_None()) == 2.2
 
 
+def test_framing_tier_min_dist_parses_shot_description_head():
+    class _ShotOnly:
+        framing_tier = ""
+        shot_description = "wide; eye_level; static; environment; establishing"
+
+    class _ShotCU:
+        framing_tier = None
+        shot_description = "close_up; low; static; character; tight on face"
+
+    class _ShotUnknownHead:
+        framing_tier = ""
+        shot_description = "two figures at a counter"
+
+    assert _framing_tier_min_dist(_ShotOnly()) == 4.5
+    assert _framing_tier_min_dist(_ShotCU()) == 1.2
+    assert _framing_tier_min_dist(_ShotUnknownHead()) == 2.2
+
+
 def test_reference_legend_labels_previs_first():
     refs = [
         "frames/blocking/f_001_cam.png",

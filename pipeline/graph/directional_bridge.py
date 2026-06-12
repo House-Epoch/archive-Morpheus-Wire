@@ -331,6 +331,13 @@ _DEFAULT_MIN_DIST = 2.2
 def _framing_tier_min_dist(frame: Any) -> float:
     tier = str(getattr(frame, "framing_tier", "") or "").strip().lower()
     if not tier:
+        # framing_tier is rarely persisted on the node; the authored tier rides
+        # as the FIRST token of shot_description ("medium; eye_level; ...").
+        shot = str(getattr(frame, "shot_description", "") or "")
+        head = shot.split(";", 1)[0].strip().lower().replace(" ", "_")
+        if head:
+            tier = head
+    if not tier:
         return _DEFAULT_MIN_DIST
     return _FRAMING_TIER_MIN_DIST.get(tier, _DEFAULT_MIN_DIST)
 

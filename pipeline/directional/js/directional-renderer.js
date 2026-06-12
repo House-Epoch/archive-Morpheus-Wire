@@ -236,7 +236,7 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
     var WALL_TINT={north:0x2c4a72, south:0x6a3a30, east:0x2c6048, west:0x60542c};
     // A canvas-textured plane ON the wall's inner face naming the wall + its
     // authored description, so the cardinal identity is readable in-frame.
-    function makeWallText(side, desc){
+    function makeWallText(side, desc, span){
       var c=document.createElement('canvas'); c.width=1024; c.height=192;
       var ctx=c.getContext('2d');
       ctx.fillStyle='rgba(10,14,20,0.35)'; ctx.fillRect(0,0,1024,192);
@@ -246,8 +246,13 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
       var d=String(desc||'').slice(0,52);
       if(d){ ctx.font='42px sans-serif'; ctx.fillStyle='#aebcd8'; ctx.fillText(d, 512, 144); }
       var tex=new THREE.CanvasTexture(c);
+      // Scale the label plane to the wall it sits on: a fixed 5.4m plane
+      // DOMINATES a small stage (a 3.5m-deep balcony reads as wall text with a
+      // sliver of room) — cap it at just over half the wall span.
+      var lw=Math.min(5.4, Math.max(1.6, (Number(span)||10)*0.55));
+      var lh=lw/5.4;
       return new THREE.Mesh(
-        new THREE.PlaneGeometry(5.4, 1.0),
+        new THREE.PlaneGeometry(lw, lh),
         new THREE.MeshBasicMaterial({map:tex, transparent:true}));
     }
     function wall(side, desc, openings){
@@ -263,7 +268,8 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
       }
       scene.add(mesh);
       // Inner-face identity text: flush to the wall, facing the room center.
-      var label=makeWallText(side, desc);
+      var label=makeWallText(side, desc,
+        (side==='north'||side==='south') ? (grid.width||10) : (grid.depth||10));
       var inset=t/2+0.02;
       if(side==='north'){ label.position.set(0, hgt*0.72, -halfD+inset); }
       else if(side==='south'){ label.position.set(0, hgt*0.72, halfD-inset); label.rotation.y=Math.PI; }
