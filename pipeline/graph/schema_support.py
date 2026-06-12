@@ -349,6 +349,12 @@ class FloorplanObject(BaseModel):
     # zone rect; it stands at the zone's elevation) — shop fronts, stalls and
     # racks DRESS the lane a balcony overlooks.
     zone: str = ""
+    # Orientation on the floor (degrees, 0 = long side running east-west,
+    # + = counter-clockwise seen from above): diagonal counters, angled desks.
+    yaw_deg: float = 0.0
+    # Mount height in METERS: base of the object lifted off its floor — a
+    # hanging lantern 2.0, a wall scroll 1.2, a shelf 1.5. 0 = on the floor.
+    mount_y_m: float = 0.0
     claimed_props: list[FloorplanClaimedProp] = Field(default_factory=list)  # props pinned to this object (stable layer)
 
     @model_validator(mode="after")

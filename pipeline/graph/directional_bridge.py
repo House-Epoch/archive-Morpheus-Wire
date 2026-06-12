@@ -331,6 +331,15 @@ def _structure_from_object(o: Any, half_w: float, half_d: float, floorplan: Any)
         ent["height"] = h
     if zone is not None:
         ent["elev"] = float(getattr(zone, "elevation_m", 0.0) or 0.0)
+    try:
+        yaw = float(getattr(o, "yaw_deg", 0.0) or 0.0)
+        if yaw:
+            ent["yaw_deg"] = yaw
+        mount = float(getattr(o, "mount_y_m", 0.0) or 0.0)
+        if mount > 0:
+            ent["mount_y"] = mount
+    except (TypeError, ValueError):
+        pass
     return ent
 
 

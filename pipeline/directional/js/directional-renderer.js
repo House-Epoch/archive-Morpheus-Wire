@@ -374,10 +374,12 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
     (env.structures||[]).forEach(function(s){
       if(!s.pos) return;
       var sw=((s.size&&s.size.w)||1.4), sd=((s.size&&s.size.d)||1.0), sh=(s.height||0.5);
-      var sElev=Number(s.elev)||0; // zone objects stand on their zone's level
+      var sElev=(Number(s.elev)||0)+(Number(s.mount_y)||0); // zone level + wall-mount lift
       var mesh=new THREE.Mesh(shapeGeom(THREE, s.shape, sw, sh, sd),
         new THREE.MeshStandardMaterial({color: hexToInt(s.color, 0x3a4d6e)}));
-      mesh.position.set(s.pos.x, sElev+shapeYOffset(s.shape, sh, sw, sd), s.pos.z); scene.add(mesh);
+      mesh.position.set(s.pos.x, sElev+shapeYOffset(s.shape, sh, sw, sd), s.pos.z);
+      if(Number(s.yaw_deg)) mesh.rotation.y=Number(s.yaw_deg)*Math.PI/180;
+      scene.add(mesh);
       var sLabel=(s.label!=null && String(s.label)) ? String(s.label) : s.id;
       if(LABELS && sLabel){
         var sLab=makeLabelSprite(sLabel);

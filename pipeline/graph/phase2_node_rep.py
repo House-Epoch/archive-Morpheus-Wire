@@ -2698,6 +2698,7 @@ def _set_designer_schema() -> dict[str, Any]:
                             "required": ["object_id", "name", "desc", "x", "z",
                                          "landmark", "rationale", "shape", "size",
                                          "w_m", "d_m", "h_m", "zone",
+                                         "yaw_deg", "mount_y_m",
                                          "claimed_props"],
                             "properties": {
                                 "object_id": {"type": "string", "minLength": 1},
@@ -2727,6 +2728,12 @@ def _set_designer_schema() -> dict[str, Any]:
                                 # shop front, stalls, orchid racks in the lane.
                                 # "" = on the main stage.
                                 "zone": {"type": "string", "maxLength": 60},
+                                # Floor orientation in degrees (diagonal/angled
+                                # furniture) and mount height in meters (a
+                                # hanging lantern 2.0, a wall scroll 1.2,
+                                # a shelf 1.5; 0 = on the floor).
+                                "yaw_deg": {"type": "number", "minimum": -180.0, "maximum": 180.0},
+                                "mount_y_m": {"type": "number", "minimum": 0.0, "maximum": 6.0},
                                 # STABLE LAYER (Phase B): props CLAIMED on this object,
                                 # pinned for the whole scene so they land at the same
                                 # coords in every shot. Empty list = no claims here.
