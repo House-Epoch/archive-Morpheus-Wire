@@ -719,12 +719,15 @@ def cold_place_items(
             # Honor authored `also` (round-tripped two-shot); else default to the
             # other co-present cast so a re-run keeps both principals framed.
             authored_also = cam_intent.get("also")
-            if isinstance(authored_also, (list, tuple)) and authored_also:
+            if cam_intent.get("solo"):
+                # Authored SINGLE-SUBJECT shot: never conscript co-present cast.
+                also = []
+            elif isinstance(authored_also, (list, tuple)) and authored_also:
                 # cast-only: `also` keeps co-PRINCIPALS in frame; a stray prop id
                 # (camera_intent is additionalProperties:True) must not skew the
                 # centroid. Mirrors the cast scoping of the default branch below.
                 also = [str(a) for a in authored_also if str(a).startswith("cast_")]
-            else:
+            elif not cam_intent.get("solo"):
                 _on = str(cam_intent.get("on") or primary)
                 also = [p["entity_id"] for p in cast_placements
                         if p["entity_id"] != _on]

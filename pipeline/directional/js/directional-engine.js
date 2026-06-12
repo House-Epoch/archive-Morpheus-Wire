@@ -702,6 +702,9 @@ function solveFrame(env, entities, camera) {
   };
   if (aim) camOut.aim = aim;
   if (aimY != null) camOut.aim_y = aimY;
+  // OTS flag: the renderer keeps the foreground shoulder TIGHT instead of
+  // applying the readability pullback (a real OTS wants the near figure close).
+  if (camera && camera.mode === 'focus' && camera.ots) camOut.ots = true;
 
   return {
     camera_facing: cam.vertical === 'level' ? cam.facingCardinal : cam.vertical,

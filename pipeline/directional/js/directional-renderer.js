@@ -151,7 +151,11 @@ async function renderCapture(payload, outPath, opts = {}) {
   const w = opts.width || 768;
   const h = opts.height || 512;
 
-  const html = buildCaptureHtml(threeUrl, env, solve, w, h);
+  // TEXT-FREE by default: the capture conditions the image model, and any
+  // baked-in label text bleeds into generations. Labels are opt-in for the
+  // observability top-down only.
+  const labels = !!opts.labels;
+  const html = buildCaptureHtml(threeUrl, env, solve, w, h, labels);
   const tmpHtml = path.join(
     os.tmpdir(),
     `directional_capture_${process.pid}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}.html`,
@@ -192,7 +196,7 @@ async function renderCapture(payload, outPath, opts = {}) {
   }
 }
 
-function buildCaptureHtml(threeUrl, env, solve, w, h) {
+function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
   const data = JSON.stringify({ env, solve }).replace(/</g, '\\u003c');
   return `<!doctype html><html><head><meta charset="utf-8"><style>
     html,body{margin:0;padding:0;background:#0e1116;overflow:hidden}
@@ -203,6 +207,7 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
   import * as THREE from ${JSON.stringify(threeUrl)};
   (function(){
     var DATA = ${data};
+    var LABELS = ${labels ? 'true' : 'false'};
     var env = DATA.env, solve = DATA.solve;
     var grid = env.grid || {width:10, depth:10};
     var halfW = (grid.width||10)/2, halfD = (grid.depth||10)/2;
@@ -244,8 +249,10 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
         new THREE.EdgesGeometry(new THREE.BoxGeometry(zw, 0.02, zd)),
         new THREE.LineBasicMaterial({color:0x3a4660}));
       edge.position.set(zx, zy+0.01, zz); scene.add(edge);
-      var zlab=makeLabelSprite(String(zn.id||'zone')+(zy?(' ('+(zy>0?'+':'')+zy+'m)'):''));
-      zlab.position.set(zx, zy+0.6, zz); scene.add(zlab);
+      if(LABELS){
+        var zlab=makeLabelSprite(String(zn.id||'zone')+(zy?(' ('+(zy>0?'+':'')+zy+'m)'):''));
+        zlab.position.set(zx, zy+0.6, zz); scene.add(zlab);
+      }
     });
 
     // Walls (thin boxes on each side). Each opening is drawn as a SHAPE
@@ -290,14 +297,17 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
       }
       scene.add(mesh);
       // Inner-face identity text: flush to the wall, facing the room center.
-      var label=makeWallText(side, desc,
-        (side==='north'||side==='south') ? (grid.width||10) : (grid.depth||10));
-      var inset=t/2+0.02;
-      if(side==='north'){ label.position.set(0, hgt*0.72, -halfD+inset); }
-      else if(side==='south'){ label.position.set(0, hgt*0.72, halfD-inset); label.rotation.y=Math.PI; }
-      else if(side==='east'){ label.position.set(halfW-inset, hgt*0.72, 0); label.rotation.y=-Math.PI/2; }
-      else { label.position.set(-halfW+inset, hgt*0.72, 0); label.rotation.y=Math.PI/2; }
-      scene.add(label);
+      // (debug/top-down only — text-free captures for the image model)
+      if(LABELS){
+        var label=makeWallText(side, desc,
+          (side==='north'||side==='south') ? (grid.width||10) : (grid.depth||10));
+        var inset=t/2+0.02;
+        if(side==='north'){ label.position.set(0, hgt*0.72, -halfD+inset); }
+        else if(side==='south'){ label.position.set(0, hgt*0.72, halfD-inset); label.rotation.y=Math.PI; }
+        else if(side==='east'){ label.position.set(halfW-inset, hgt*0.72, 0); label.rotation.y=-Math.PI/2; }
+        else { label.position.set(-halfW+inset, hgt*0.72, 0); label.rotation.y=Math.PI/2; }
+        scene.add(label);
+      }
       // Opening shape signatures on this wall plane.
       (openings||[]).forEach(function(op){
         if(!op) return;
@@ -349,10 +359,12 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
       mesh.rotation.x=-Math.PI/2; mesh.position.set(x, 0.01, z);
       return mesh;
     }
-    scene.add(floorLetter('N', 0, -halfD+0.9));
-    scene.add(floorLetter('S', 0, halfD-0.9));
-    scene.add(floorLetter('E', halfW-0.9, 0));
-    scene.add(floorLetter('W', -halfW+0.9, 0));
+    if(LABELS){
+      scene.add(floorLetter('N', 0, -halfD+0.9));
+      scene.add(floorLetter('S', 0, halfD-0.9));
+      scene.add(floorLetter('E', halfW-0.9, 0));
+      scene.add(floorLetter('W', -halfW+0.9, 0));
+    }
 
     // Structures — each rendered as its logical shape (box/low_box/cylinder/
     // pillar/sphere/cone), colored from the identity registry when stamped.
@@ -366,13 +378,22 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
         new THREE.MeshStandardMaterial({color: hexToInt(s.color, 0x3a4d6e)}));
       mesh.position.set(s.pos.x, shapeYOffset(s.shape, sh, sw, sd), s.pos.z); scene.add(mesh);
       var sLabel=(s.label!=null && String(s.label)) ? String(s.label) : s.id;
-      if(sLabel){
+      if(LABELS && sLabel){
         var sLab=makeLabelSprite(sLabel);
         // place just above the structure's full height (top of mesh + margin).
         sLab.position.set(s.pos.x, Math.max(sh, 0.3)+0.45, s.pos.z); scene.add(sLab);
       }
     });
 
+    // CHIRALITY COLOR CODE (universal across every figure): LEFT-side limbs
+    // tint toward cyan, RIGHT-side limbs toward orange — so "left arm raised"
+    // is unambiguous from any camera angle. Explained by the corner rubric.
+    var LEFT_TINT=0x35d0ff, RIGHT_TINT=0xff9335;
+    function mixColor(base, tint, t){
+      var br=(base>>16)&255, bg=(base>>8)&255, bb=base&255;
+      var tr=(tint>>16)&255, tg=(tint>>8)&255, tb=tint&255;
+      return (Math.round(br+(tr-br)*t)<<16)|(Math.round(bg+(tg-bg)*t)<<8)|Math.round(bb+(tb-bb)*t);
+    }
     // Hex string ("#3b82f6") -> 0xRRGGBB int. Fail-safe: bad/absent -> default.
     function hexToInt(hex, fallback){
       if(typeof hex!=='string') return fallback;
@@ -430,7 +451,7 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
         // a pot in the lane 7m below must not float at stage level.
         var pBaseY=(typeof e.base_y==='number'&&isFinite(e.base_y))?e.base_y:0;
         m.position.set(p.x, pBaseY+shapeYOffset(sh, ph, pw, pd), p.z); scene.add(m);
-        if(labelText){ var sp=makeLabelSprite(labelText); sp.position.set(p.x, pBaseY+ph+0.5, p.z); scene.add(sp); }
+        if(LABELS && labelText){ var sp=makeLabelSprite(labelText); sp.position.set(p.x, pBaseY+ph+0.5, p.z); scene.add(sp); }
       } else {
         // Cast = ARTICULATED BLOCK MANNEQUIN (drawing-figure approach): pelvis,
         // torso, oval head with a bright FACE side, biceps, forearms, triangle
@@ -449,7 +470,7 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
         fig.group.position.set(p.x, baseY + (fig.flat? 0.18 : isWall? 0.3 : 0), p.z);
         fig.group.rotation.y=yaw;
         scene.add(fig.group);
-        if(labelText){ var spr=makeLabelSprite(labelText); spr.position.set(p.x, baseY+fig.labelY, p.z); scene.add(spr); }
+        if(LABELS && labelText){ var spr=makeLabelSprite(labelText); spr.position.set(p.x, baseY+fig.labelY, p.z); scene.add(spr); }
         // FLOOR ARROW along the facing line (kept from the capsule era — the
         // strongest single orientation cue at any distance).
         if(yaw!==0 || (wf&&(Math.abs(wf.x)>1e-6||Math.abs(wf.z)>1e-6))){
@@ -578,6 +599,9 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
 
       var mat=new THREE.MeshStandardMaterial({color:color});
       var jointMat=new THREE.MeshStandardMaterial({color:color, roughness:0.4});
+      // chirality tints: LEFT limbs cyan-shifted, RIGHT limbs orange-shifted
+      var matL=new THREE.MeshStandardMaterial({color:mixColor(color, LEFT_TINT, 0.55)});
+      var matR=new THREE.MeshStandardMaterial({color:mixColor(color, RIGHT_TINT, 0.55)});
       var group=new THREE.Group();
 
       var hipG=new THREE.Group();
@@ -621,25 +645,26 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
 
       // Limb segments as TAPERED SQUARE PRISMS (4-sided cylinders rotated 45°)
       // — the blocky drawing-mannequin read, not smooth tubes.
-      function prism(rTop,rBot,len){
-        var m=new THREE.Mesh(new THREE.CylinderGeometry(rTop,rBot,len,4), mat);
+      function prism(rTop,rBot,len,useMat){
+        var m=new THREE.Mesh(new THREE.CylinderGeometry(rTop,rBot,len,4), useMat||mat);
         m.rotation.y=Math.PI/4; return m;
       }
       function arm(sideSign, pose){ // sideSign: -1 left, +1 right
+        var sideMat=(sideSign<0)?matL:matR;
         var shoulderG=new THREE.Group();
         shoulderG.position.set(sideSign*0.21, 0.38, 0);
         shoulderG.rotation.x=-pose.fwd*RAD;
         shoulderG.rotation.z=sideSign*pose.abd*RAD;
-        var bicep=prism(0.05,0.042,0.28);
+        var bicep=prism(0.05,0.042,0.28,sideMat);
         bicep.position.set(0,-0.14,0); shoulderG.add(bicep);
         var elbowBall=new THREE.Mesh(new THREE.SphereGeometry(0.045,10,8), jointMat);
         elbowBall.position.set(0,-0.28,0); shoulderG.add(elbowBall);
         var elbowG=new THREE.Group(); elbowG.position.set(0,-0.28,0);
         elbowG.rotation.x=-pose.elbow*RAD; shoulderG.add(elbowG);
-        var forearm=prism(0.042,0.034,0.26);
+        var forearm=prism(0.042,0.034,0.26,sideMat);
         forearm.position.set(0,-0.13,0); elbowG.add(forearm);
         // mitt hand: a 3-sided cone pointing on along the forearm
-        var hand=new THREE.Mesh(new THREE.ConeGeometry(0.055,0.14,3), mat);
+        var hand=new THREE.Mesh(new THREE.ConeGeometry(0.055,0.14,3), sideMat);
         hand.rotation.x=Math.PI; hand.position.set(0,-0.32,0); elbowG.add(hand);
         return shoulderG;
       }
@@ -647,22 +672,23 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
       torsoG.add(arm(1, armR));
 
       function leg(sideSign, spec, underTilt){
+        var sideMat=(sideSign<0)?matL:matR;
         var thighG=new THREE.Group();
         thighG.position.set(sideSign*0.09, 0, 0);
         thighG.rotation.x=-spec.fwd*RAD;
         thighG.rotation.z=(sideSign*spec.abd+underTilt)*RAD;
-        var thigh=prism(0.075,0.058,0.38);
+        var thigh=prism(0.075,0.058,0.38,sideMat);
         thigh.position.set(0,-0.20,0); thighG.add(thigh);
         var kneeBall=new THREE.Mesh(new THREE.SphereGeometry(0.055,12,10), jointMat);
         kneeBall.position.set(0,-0.40,0); thighG.add(kneeBall);
         var kneeG=new THREE.Group(); kneeG.position.set(0,-0.40,0);
         kneeG.rotation.x=spec.knee*RAD; thighG.add(kneeG);
-        var calf=prism(0.052,0.04,0.38);
+        var calf=prism(0.052,0.04,0.38,sideMat);
         calf.position.set(0,-0.20,0); kneeG.add(calf);
         // ankle pivot so a raised heel pitches the wedge foot onto its toe
         var ankleG=new THREE.Group(); ankleG.position.set(0,-0.41,0);
         ankleG.rotation.x=(spec.heel||0)*RAD; kneeG.add(ankleG);
-        var foot=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.06,0.22), mat);
+        var foot=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.06,0.22), sideMat);
         foot.position.set(0,-0.02,0.07); ankleG.add(foot);
         return thighG;
       }
@@ -703,7 +729,8 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
     // room (the spatial context this render exists to convey) vanishes. Pull
     // the RENDER camera straight back along -forward to a minimum subject
     // distance — facing and composition are preserved, the room stays visible.
-    var camX=cam.pos.x, camZ=cam.pos.z, MIN_SUBJ=3.0;
+    // An OTS shot INTENDS a tight foreground shoulder — keep it close.
+    var camX=cam.pos.x, camZ=cam.pos.z, MIN_SUBJ=cam.ots?0.7:3.0;
     var nearest=Infinity, nearestBehind=Infinity;
     (solve.entities||[]).forEach(function(e){
       if(!e.world_pos) return;
@@ -763,6 +790,53 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
       var lookY = solve.camera_facing==='above'?0 : solve.camera_facing==='low'?1.6 : 1.4;
       camera.lookAt(camX + f.x*4, lookY, camZ + f.z*4);
     }
+
+    // ── COLOR-CODE RUBRIC (top-right corner, camera-locked) ────────────────
+    // The one place structured text is allowed: a compact legend mapping every
+    // color in the schematic — per-subject body colors, the universal LEFT/
+    // RIGHT limb tints, and the cardinal wall hues — so the image model reads
+    // the color system instead of guessing. Attached as a child of the camera
+    // so it pins to the frame corner at any rig position.
+    (function(){
+      var rows=[];
+      var seen={};
+      (solve.entities||[]).forEach(function(e){
+        var nm=(e.label!=null&&String(e.label))?String(e.label):String(e.id||'');
+        var hx=(typeof e.color==='string')?e.color:(e.kind==='prop'?'#5fbf8f':'#e0654f');
+        if(nm && !seen[nm]){ seen[nm]=1; rows.push([hx, nm]); }
+      });
+      rows.push(['#35d0ff','LEFT side']);
+      rows.push(['#ff9335','RIGHT side']);
+      rows.push(['#2c4a72','N wall']); rows.push(['#6a3a30','S wall']);
+      rows.push(['#2c6048','E wall']); rows.push(['#60542c','W wall']);
+      var rh=26, pad=10, cw=300, ch=pad*2+24+rows.length*rh;
+      var c=document.createElement('canvas'); c.width=cw; c.height=ch;
+      var x=c.getContext('2d');
+      x.fillStyle='rgba(8,11,16,0.82)'; x.fillRect(0,0,cw,ch);
+      x.strokeStyle='#4a5a78'; x.lineWidth=2; x.strokeRect(1,1,cw-2,ch-2);
+      x.font='bold 19px sans-serif'; x.fillStyle='#dfe8ff';
+      x.textBaseline='middle'; x.textAlign='left';
+      x.fillText('COLOR KEY', pad, pad+10);
+      x.font='17px sans-serif';
+      rows.forEach(function(r,i){
+        var y=pad+24+i*rh+rh/2;
+        x.fillStyle=r[0]; x.fillRect(pad, y-9, 18, 18);
+        x.strokeStyle='#cfd8ea'; x.lineWidth=1; x.strokeRect(pad, y-9, 18, 18);
+        x.fillStyle='#e6ecf8'; x.fillText(r[1], pad+28, y);
+      });
+      var tex=new THREE.CanvasTexture(c);
+      var spr=new THREE.Sprite(new THREE.SpriteMaterial({map:tex, transparent:true, depthTest:false}));
+      // size in camera space at z=-1: full frame height = 2*tan(vfov/2)
+      var dist=1.0;
+      var frameH=2*Math.tan((camera.fov*Math.PI/180)/2)*dist;
+      var frameW=frameH*camera.aspect;
+      var sprH=frameH*0.4*(ch/420);
+      var sprW=sprH*(cw/ch);
+      spr.scale.set(sprW, sprH, 1);
+      spr.position.set(frameW/2 - sprW/2 - frameH*0.02, frameH/2 - sprH/2 - frameH*0.02, -dist);
+      scene.add(camera);
+      camera.add(spr);
+    })();
 
     renderer.render(scene, camera);
     // Double render-tick to be safe, then flag ready.

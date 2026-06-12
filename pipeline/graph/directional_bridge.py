@@ -600,7 +600,26 @@ def validate_and_correct_solve(
     Returns ``(solve, camera)`` — possibly the corrected pair — and records the
     outcome on ``solve["previs_validation"]`` for observability either way.
     """
-    offscreen = _offscreen_cast_ids(solve)
+    cast_ids = [
+        str(e.get("id") or "") for e in (entities or [])
+        if str(e.get("kind") or "cast") == "cast" and e.get("id")
+    ]
+    # REQUIRED subjects: only the shot's DECLARED principals must be in frame.
+    # A single-subject focus shot (no `also`) or an OTS legitimately excludes
+    # other cast — that is cinematography, not a solve failure. Plain global
+    # cameras (no look_at) are establishing masters: all cast required.
+    mode = str(camera.get("mode") or "global")
+    if mode == "focus" and camera.get("on"):
+        required = {str(camera.get("on"))}
+        required.update(str(a) for a in (camera.get("also") or []))
+        if camera.get("ots"):
+            required.add(str(camera.get("ots")))
+    elif str(camera.get("look_at") or "").startswith("cast_"):
+        required = {str(camera.get("look_at"))}
+    else:
+        required = set(cast_ids)
+
+    offscreen = [eid for eid in _offscreen_cast_ids(solve) if eid in required]
     validation: dict[str, Any] = {
         "adjusted": False,
         "offscreen_before": list(offscreen),
@@ -609,11 +628,6 @@ def validate_and_correct_solve(
     if not offscreen:
         solve["previs_validation"] = validation
         return solve, camera
-
-    cast_ids = [
-        str(e.get("id") or "") for e in (entities or [])
-        if str(e.get("kind") or "cast") == "cast" and e.get("id")
-    ]
     pts = [
         e.get("pos") or {}
         for e in (entities or [])
@@ -630,11 +644,12 @@ def validate_and_correct_solve(
              "east": (1.0, 0.0), "west": (-1.0, 0.0)}
 
     candidates: list[dict] = []
-    if str(camera.get("mode") or "global") == "focus" and camera.get("on"):
-        # Engage the engine's centroid + FOV-fit path across ALL placed cast and
-        # give the orbit room to retreat.
+    if mode == "focus" and camera.get("on"):
+        # Widen the orbit so the DECLARED principals fit (the engine's centroid
+        # + FOV fit already aims at on+also) — never conscript extra cast into
+        # the shot; a solo/OTS frame stays a solo/OTS frame.
         corrected = dict(camera)
-        corrected["also"] = [eid for eid in cast_ids if eid != str(camera.get("on"))]
+        corrected["also"] = [eid for eid in sorted(required) if eid != str(camera.get("on"))]
         base = float(camera.get("dist") or 0.0) or 3.0
         corrected["dist"] = base * 1.3
         candidates.append(corrected)
@@ -671,7 +686,7 @@ def validate_and_correct_solve(
             resolved = provider.solve_frame(env, entities, corrected)
         except Exception:  # noqa: BLE001 - validation must never break the solve
             continue
-        offscreen_after = _offscreen_cast_ids(resolved)
+        offscreen_after = [eid for eid in _offscreen_cast_ids(resolved) if eid in required]
         if len(offscreen_after) < len(offscreen):
             validation["adjusted"] = True
             validation["offscreen_after"] = list(offscreen_after)
@@ -810,7 +825,10 @@ def render_frame_blocking(
         try:
             provider.render_capture(  # type: ignore[attr-defined]
                 env, entities, cam, str(out_path),
-                opts={"width": 768, "height": 432},
+                # The cam POV conditions the image model: TEXT-FREE (the corner
+                # color rubric is the only structured text). The top-down is
+                # observability-only and keeps its labels.
+                opts={"width": 768, "height": 432, "labels": kind == "topdown"},
             )
             if out_path.exists() and out_path.stat().st_size > 0:
                 out[kind] = str(out_path)

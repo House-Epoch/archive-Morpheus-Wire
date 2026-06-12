@@ -465,6 +465,9 @@ class CameraIntent(BaseModel):
     # (camera due south of the subject), 90 = camera due east. Overrides
     # facing/angle when set, enabling arbitrary in-between angles.
     orbit_deg: Optional[float] = None
+    # SINGLE-SUBJECT shot: when true the camera frames ONLY `on` (and `ots`);
+    # no co-principals are auto-added and off-screen others are intentional.
+    solo: bool = False
 
 
 class FrameSceneIntent(BaseModel):

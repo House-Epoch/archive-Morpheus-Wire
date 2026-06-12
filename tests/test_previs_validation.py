@@ -81,16 +81,28 @@ def test_validation_reaims_as_last_resort():
     assert cam["facing"] == "east"  # centroid (x=1) is east of the camera (x=-5)
 
 
-def test_validation_focus_widens_to_fit_all_cast():
+def test_validation_focus_widens_to_fit_declared_principals():
     provider = _FakeProvider([
         (lambda c: c.get("also") == ["cast_b"] and c.get("dist", 0) > 3,
          _solve(onscreen_ids=("cast_a", "cast_b"))),
     ])
-    camera = {"mode": "focus", "on": "cast_a", "dist": 0.0}
+    camera = {"mode": "focus", "on": "cast_a", "also": ["cast_b"], "dist": 0.0}
     solve = _solve(offscreen_ids=("cast_b",), onscreen_ids=("cast_a",))
     out, cam = validate_and_correct_solve(ENV, ENTS, camera, solve, provider)
     assert out["previs_validation"]["adjusted"] is True
     assert cam["also"] == ["cast_b"]
+
+
+def test_validation_respects_single_subject_shots():
+    """A solo focus shot (no `also`) may leave other cast off-screen — that is
+    cinematography, not a solve failure. No correction, no re-solve."""
+    provider = _FakeProvider([])
+    camera = {"mode": "focus", "on": "cast_a", "dist": 2.0}
+    solve = _solve(offscreen_ids=("cast_b",), onscreen_ids=("cast_a",))
+    out, cam = validate_and_correct_solve(ENV, ENTS, camera, solve, provider)
+    assert out["previs_validation"]["adjusted"] is False
+    assert provider.calls == []
+    assert cam is camera
 
 
 def test_validation_keeps_original_when_no_candidate_improves():

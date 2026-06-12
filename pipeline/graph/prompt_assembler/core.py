@@ -2681,8 +2681,12 @@ def _frame_reference_legend_lines(
                 f"image {i} — CAMERA BLOCKING SCHEMATIC of THIS exact shot: a low-"
                 "fidelity 3D previs of the same location from this frame's camera. "
                 "It is the storyboard: match its camera position, camera angle, and "
-                "each labeled subject's position and size in frame EXACTLY. Geometry "
-                "guidance ONLY — take no colors, materials, lighting, or style from it."
+                "each subject's position and size in frame EXACTLY. The COLOR KEY "
+                "table in its top-right corner identifies each figure's body color "
+                "and the universal limb tints (cyan = the figure's LEFT side, orange "
+                "= RIGHT side) — use it to read poses, then ignore it. Geometry "
+                "guidance ONLY — take no colors, materials, lighting, or style from "
+                "it, and never depict the key or any schematic colors."
             )
         elif ref in cast:
             name = ""
