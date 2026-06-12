@@ -110,6 +110,58 @@ def prior_frame_ladder_references(
     return refs
 
 
+def same_view_prior_reference(
+    graph: Any,
+    frame_id: str,
+    *,
+    project_dir: Path,
+    frame_image_path_fn: Callable[[str], str] | None = None,
+) -> tuple[str, str] | None:
+    """The nearest PRIOR composed frame sharing this frame's exact VIEW —
+    same scene, same (sub)location, same solved camera_facing.
+
+    Frames of the same directional view are the ones whose BACKGROUNDS must
+    be identical; anchoring each to the last composed shot of its own view
+    pins the background without constraining any other view's composition.
+    Returns ``(frame_id, rel_path)`` or ``None`` (first shot of a view
+    establishes it from the location reference alone).
+    """
+    order = list(getattr(graph, "frame_order", []) or [])
+    try:
+        current_idx = order.index(frame_id)
+    except ValueError:
+        return None
+    frame = getattr(graph, "frames", {}).get(frame_id)
+    if frame is None:
+        return None
+    scene = _frame_scene_id(graph, frame_id)
+    loc = str(getattr(frame, "location_id", "") or "").strip()
+    facing = str(getattr(frame, "camera_facing", "") or "").strip().lower()
+    if not facing:
+        return None
+    if frame_image_path_fn is None:
+        from media.paths import frame_image_path as _frame_image_path
+
+        frame_image_path_fn = _frame_image_path
+    for idx in range(current_idx - 1, -1, -1):
+        cand_id = order[idx]
+        if _frame_scene_id(graph, cand_id) != scene:
+            break  # scene boundary: views do not anchor across scenes
+        cand = getattr(graph, "frames", {}).get(cand_id)
+        if cand is None:
+            continue
+        if str(getattr(cand, "location_id", "") or "").strip() != loc:
+            continue
+        if str(getattr(cand, "camera_facing", "") or "").strip().lower() != facing:
+            continue
+        rel = str(getattr(cand, "composed_image_path", "") or "").strip() or frame_image_path_fn(cand_id)
+        rel = Path(rel).as_posix().lstrip("./")
+        path = project_dir / rel
+        if path.exists() and path.stat().st_size > 1000:
+            return (cand_id, rel)
+    return None
+
+
 def location_reference_path(reference_images: list[str]) -> str:
     """Return the location-bucket reference path from a frame's ref list."""
     from media.paths import reference_category_for_path
@@ -130,6 +182,7 @@ def apply_frame_continuity_ladder(
     camera_text: str = "",
     change_lines: list[str] | None = None,
     keep_lines: list[str] | None = None,
+    view_anchor: tuple[str, str] | None = None,
 ) -> dict:
     """Add prior generated frame(s) to ``reference_images`` as continuity locks.
 
@@ -160,6 +213,12 @@ def apply_frame_continuity_ladder(
     prior = prior_frames[:FRAME_CONTINUITY_LOOKBACK]
     for rel in list(updated.get("reference_images") or []):
         add_ref(str(rel))
+    # SAME-VIEW ANCHOR: the last composed frame of THIS EXACT directional view
+    # (same scene + sublocation + camera facing), appended LAST. Only frames
+    # whose backgrounds must match anchor to each other — every other view
+    # stays image-free and composes from its own location variant.
+    if view_anchor is not None:
+        add_ref(view_anchor[1])
 
     updated["reference_images"] = refs
     updated["continuity_ladder_references"] = [
@@ -172,11 +231,21 @@ def apply_frame_continuity_ladder(
         # only. Positioning is owned by the directional blocking guide and
         # the frame packet — telling the model to preserve positions from
         # the prior frame is what locked blocking shot-to-shot.
-        anchor_line = (
-            f"This shot continues directly from frame(s) {frame_list} (no prior "
-            "image is attached — the LOCATION reference and the lines below are "
-            "the continuity contract)."
-        )
+        if view_anchor is not None:
+            anchor_line = (
+                f"The LAST image input is the previous shot of THIS SAME VIEW "
+                f"(frame {view_anchor[0]} — same location, same camera direction): "
+                "its background IS this shot's background — match the architecture, "
+                "set dressing, prop placement, palette, and light EXACTLY, then "
+                "apply only the EDIT changes below (subjects/action/framing may "
+                "change; the world may not)."
+            )
+        else:
+            anchor_line = (
+                f"This shot continues directly from frame(s) {frame_list} (no prior "
+                "image is attached — the LOCATION reference and the lines below are "
+                "the continuity contract)."
+            )
         ladder_lines = [
             "",
             "CONTINUITY LADDER:",

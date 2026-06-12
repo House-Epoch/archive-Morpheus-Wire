@@ -30,6 +30,7 @@ from pipeline.runtime.streaming import _stream_subprocess
 from pipeline.runtime.timer import Timer
 from media.paths import frame_image_path
 from pipeline.frame_continuity import (
+    same_view_prior_reference,
     FRAME_CONTINUITY_LOOKBACK,
     frame_primary_location_id,
     apply_frame_continuity_ladder,
@@ -793,6 +794,15 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                         f"  [{i}/{total}] {frame_id}: director grounded "
                         f"{len(change_lines)} change line(s) in {prior_frames[0][0]}"
                     )
+            # Same-view anchor: attach the last composed frame of THIS exact
+            # directional view (the only frames whose backgrounds must match);
+            # the director/EDIT text stays grounded on the immediate prior.
+            try:
+                view_anchor = same_view_prior_reference(
+                    graph, frame_id, project_dir=cfg.project_dir
+                )
+            except Exception:  # noqa: BLE001 - anchor is additive
+                view_anchor = None
             prompt_data = apply_frame_continuity_ladder(
                 prompt_data,
                 prior_frames=prior_frames,
@@ -801,6 +811,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 camera_text=camera_text,
                 change_lines=change_lines,
                 keep_lines=keep_lines,
+                view_anchor=view_anchor,
             )
 
         _write_frame_prompt_audit(

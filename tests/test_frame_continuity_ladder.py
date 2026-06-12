@@ -356,3 +356,60 @@ def test_apply_frame_continuity_ladder_omits_prior_image_by_default(monkeypatch)
     assert out["continuity_ladder_references"][0]["frame_id"] == "f_001"
     assert "no prior image is attached" in out["prompt"]
     assert "EDIT (apply to this frame):" in out["prompt"]
+
+
+def test_apply_frame_continuity_ladder_attaches_same_view_anchor(monkeypatch) -> None:
+    """The same-view anchor (last composed frame of the SAME directional view)
+    is appended LAST with world-match language; non-matching prior frames are
+    still never attached."""
+    from pipeline.frame_continuity import apply_frame_continuity_ladder
+
+    prompt_data = {
+        "prompt": "base prompt",
+        "reference_images": ["frames/blocking/f_004_cam.png", "cast/variants/cast_a_base.png"],
+    }
+    out = apply_frame_continuity_ladder(
+        prompt_data,
+        prior_frames=[("f_003", "frames/composed/f_003_gen.png")],
+        append=True,
+        camera_text="wide; high",
+        view_anchor=("f_001", "frames/composed/f_001_gen.png"),
+    )
+    refs = out["reference_images"]
+    assert refs[-1] == "frames/composed/f_001_gen.png"   # anchor appended last
+    assert "frames/composed/f_003_gen.png" not in refs    # immediate prior NOT attached
+    assert "THIS SAME VIEW" in out["prompt"]
+    assert "match the architecture" in out["prompt"]
+
+
+def test_same_view_prior_reference_matches_only_same_view(tmp_path) -> None:
+    from pipeline.frame_continuity import same_view_prior_reference
+    from pipeline.graph.schema import NarrativeGraph
+
+    def frame(fid, seq, scene, loc, facing):
+        return {
+            "frame_id": fid, "sequence_index": seq, "scene_id": scene,
+            "location_id": loc, "camera_facing": facing,
+            "provenance": {"source_prose_chunk": f"c_{fid}"},
+        }
+    g = NarrativeGraph.model_validate({
+        "project": {"project_id": "view_anchor_test"},
+        "frames": {
+            "f_001": frame("f_001", 1, "s1", "loc_a", "south"),
+            "f_002": frame("f_002", 2, "s1", "loc_a", "north"),
+            "f_003": frame("f_003", 3, "s1", "loc_a", "south"),
+            "f_004": frame("f_004", 4, "s2", "loc_a", "south"),
+        },
+        "frame_order": ["f_001", "f_002", "f_003", "f_004"],
+    })
+    fn = lambda fid: f"frames/composed/{fid}_gen.png"
+    (tmp_path / "frames" / "composed").mkdir(parents=True)
+    for fid in ("f_001", "f_002"):
+        (tmp_path / "frames" / "composed" / f"{fid}_gen.png").write_bytes(b"x" * 2048)
+    # f_003 (south) anchors to f_001 (south), skipping f_002 (north)
+    got = same_view_prior_reference(g, "f_003", project_dir=tmp_path, frame_image_path_fn=fn)
+    assert got is not None and got[0] == "f_001"
+    # f_002 (north) has no prior north shot -> None
+    assert same_view_prior_reference(g, "f_002", project_dir=tmp_path, frame_image_path_fn=fn) is None
+    # f_004 opens scene s2 -> never anchors across the boundary
+    assert same_view_prior_reference(g, "f_004", project_dir=tmp_path, frame_image_path_fn=fn) is None
