@@ -528,7 +528,24 @@ def build_engine_inputs(
     entities.extend(claimed.values())
 
     cam = intent.camera
-    if (cam.mode or "global") == "focus":
+    if (cam.mode or "global") == "rig" and list(getattr(cam, "targets", []) or []):
+        camera = {"mode": "rig",
+                  "elevation_m": float(getattr(cam, "elevation_m", 0.0) or 0.0),
+                  "targets": [str(t) for t in (cam.targets or [])],
+                  }
+        position = str(getattr(cam, "position", "") or "").strip()
+        if position:
+            camera["position"] = position
+        else:
+            camera["position"] = {"x": _to_world(cam.x, half_w),
+                                  "z": _to_world_z(cam.z, half_d)}
+        pd = getattr(cam, "pos_dist", None)
+        if pd is not None and str(pd) != "":
+            try:
+                camera["pos_dist"] = float(pd)
+            except (TypeError, ValueError):
+                pass
+    elif (cam.mode or "global") == "focus":
         # Focus mode frames the `on` subject. The authored cardinal `facing` is
         # the BACKGROUND contract — the engine biases the orbit so the camera
         # looks toward that wall (the wall reads behind the subject), which is
@@ -559,6 +576,21 @@ def build_engine_inputs(
         look_at = getattr(cam, "look_at", None)
         if look_at:
             camera["look_at"] = str(look_at)
+    # camera_zone: the camera stands IN an adjacent zone (lane-level rig).
+    # Literal x,z re-normalize within the zone rect; elevation defaults to the
+    # zone's. Applies to rig + global positions (focus orbits own their pos).
+    cz = env_zones.get(str(getattr(cam, "camera_zone", "") or ""))
+    if cz:
+        zw2 = float(cz.get("width") or 6.0) / 2.0
+        zd2 = float(cz.get("depth") or 6.0) / 2.0
+        zpos = {"x": float(cz.get("x") or 0.0) + _to_world(cam.x, zw2),
+                "z": float(cz.get("z") or 0.0) - _to_world(cam.z, zd2)}
+        if camera.get("mode") == "global":
+            camera["pos"] = zpos
+        elif camera.get("mode") == "rig" and not str(getattr(cam, "position", "") or "").strip():
+            camera["position"] = zpos
+        if not camera.get("elevation_m"):
+            camera["elevation_m"] = float(cz.get("elevation_m") or 0.0)
     height_m = getattr(cam, "height_m", None)
     if height_m is not None and str(height_m) != "":
         try:
@@ -609,7 +641,10 @@ def validate_and_correct_solve(
     # other cast — that is cinematography, not a solve failure. Plain global
     # cameras (no look_at) are establishing masters: all cast required.
     mode = str(camera.get("mode") or "global")
-    if mode == "focus" and camera.get("on"):
+    if mode == "rig":
+        required = {str(t) for t in (camera.get("targets") or [])
+                    if str(t).startswith("cast_")}
+    elif mode == "focus" and camera.get("on"):
         required = {str(camera.get("on"))}
         required.update(str(a) for a in (camera.get("also") or []))
         if camera.get("ots"):
@@ -653,6 +688,11 @@ def validate_and_correct_solve(
         base = float(camera.get("dist") or 0.0) or 3.0
         corrected["dist"] = base * 1.3
         candidates.append(corrected)
+    elif mode == "rig":
+        # A rig is a SELECTED position with auto-aim — the engine never moves
+        # it. Off-screen targets are reported (targets_fit + previs_validation)
+        # for the author/auditor; no deterministic correction.
+        pass
     else:
         grid = (env or {}).get("grid") or {}
         retreat = max(

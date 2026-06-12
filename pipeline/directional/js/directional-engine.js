@@ -182,10 +182,116 @@ function resolveAnchor(name, registry, fallback) {
 //                     dist:<units>, ots:<entityId?> }
 // Returns { pos, forward, right, facingCardinal, vertical:"level"|"above"|"low" }
 // ---------------------------------------------------------------------------
-function resolveCamera(camera, registry, entityPos, entityChestY) {
+function resolveCamera(camera, registry, entityPos, entityChestY, entityFacing) {
   const cam = camera || {};
   const vertical = cam.facing === 'above' ? 'above'
     : cam.facing === 'low' ? 'low' : 'level';
+
+  // ── RIG mode: position anchor + target list + AUTO-AIM ────────────────────
+  // The unified camera model: the author picks WHERE the camera stands
+  // (`position`: an anchor expression, an entity-relative token, or literal
+  // {x,z}) and WHAT it watches (`targets`: 1..n entity/mark ids or points);
+  // the engine aims at the 3D chest-centroid of the targets — single-target
+  // lock, multi-target group framing, and placed rigs are ONE mechanism.
+  //
+  //   position grammar (beyond the registry anchors):
+  //     "<entity>:behind[:gap]"  — behind the entity relative to targets[0]
+  //                                (the generalized OTS axis), gap meters
+  //     "<entity>:left|right|front[:gap]" — on that side of the entity↔target axis
+  //     "<base>" / "<base>:n|s|e|w" / {x,z} — the existing anchor grammar
+  if (cam.mode === 'rig' && Array.isArray(cam.targets) && cam.targets.length) {
+    // (1) resolve targets to XZ points + chest heights.
+    let elevAnchor = null;
+    const tPts = [];
+    const tYs = [];
+    for (const t of cam.targets) {
+      if (t && typeof t === 'object' && 'x' in t && 'z' in t) {
+        tPts.push({ x: Number(t.x) || 0, z: Number(t.z) || 0 });
+        tYs.push(Number(t.y) || 1.2);
+      } else {
+        const id = String(t);
+        const p = entityPos.get(id) || (registry && registry.reg.get(id)) || null;
+        if (p) {
+          tPts.push({ x: p.x, z: p.z });
+          const chest = entityChestY && entityChestY.get(id);
+          tYs.push(typeof chest === 'number' ? chest : 1.0);
+        }
+      }
+    }
+    if (tPts.length) {
+      const aim = scale(tPts.reduce((a, p) => add(a, p), { x: 0, z: 0 }), 1 / tPts.length);
+      const aimY = tYs.reduce((a, b) => a + b, 0) / tYs.length;
+      // (2) resolve the rig position.
+      let pos = null;
+      const raw = cam.position;
+      if (raw && typeof raw === 'object' && 'x' in raw && 'z' in raw) {
+        pos = { x: Number(raw.x) || 0, z: Number(raw.z) || 0 };
+      } else {
+        const expr = String(raw || '').trim();
+        const m = expr.match(/^(.+?):(behind|front|left|right)(?::([\d.]+))?$/);
+        if (m && entityPos.get(m[1])) {
+          const ent = entityPos.get(m[1]);
+          // a rig anchored to an entity STANDS ON that entity's level unless
+          // the author said otherwise (a lane-side rig next to the pot is in
+          // the lane, not floating at balcony height).
+          if (cam.elevation_m == null && entityChestY && entityChestY.has(m[1])) {
+            elevAnchor = entityChestY.get(m[1]) - 1.2;
+          }
+          const gap = Number(m[3]) || Number(cam.pos_dist) || 0.9;
+          // axis: entity -> first target (or the aim centroid). A SELF-relative
+          // rig ("cast_mei:front" targeting mei alone) has no shot axis — fall
+          // back to the entity's own FACING (front = where they face), then a
+          // deterministic south default so the rig never degenerates.
+          const axisTo = (tPts[0] && (tPts[0].x !== ent.x || tPts[0].z !== ent.z))
+            ? tPts[0] : ((aim.x !== ent.x || aim.z !== ent.z) ? aim : null);
+          let dir = axisTo ? norm(sub(ent, axisTo)) : { x: 0, z: 0 };
+          if (len(dir) < 1e-6) {
+            const fv = entityFacing && entityFacing.get(m[1]);
+            // facing = where they look; "behind" them = opposite of facing
+            dir = (fv && len(fv) > 1e-6) ? scale(norm(fv), -1) : { x: 0, z: 1 };
+          }
+          if (m[2] === 'front') dir = scale(dir, -1);
+          else if (m[2] === 'left') dir = rightOf(scale(dir, -1));
+          else if (m[2] === 'right') dir = scale(rightOf(scale(dir, -1)), -1);
+          pos = add(ent, scale(dir, gap));
+        } else {
+          pos = resolveAnchor(expr, registry, null);
+          if (cam.elevation_m == null && entityChestY && entityChestY.has(expr)) {
+            elevAnchor = entityChestY.get(expr) - 1.2;
+          }
+        }
+      }
+      if (pos && len(sub(aim, pos)) > 1e-6) {
+        const forward = norm(sub(aim, pos));
+        // (3) fit report: how much of the target spread the FOV holds from
+        // this position (consumers decide whether to adjust — the rig is a
+        // SELECTED position; the engine never moves it).
+        const rt = rightOf(forward);
+        let maxLatN = 0;
+        let maxVertN = 0;
+        for (let i = 0; i < tPts.length; i++) {
+          const d = sub(tPts[i], pos);
+          const fwdD = Math.max(0.2, dot(d, forward));
+          maxLatN = Math.max(maxLatN, Math.abs(dot(d, rt) / fwdD) / TAN_HALF_FOV);
+          const eyeY = Number(cam.height_m) || EYE_HEIGHT_M;
+          const camY = (Number(cam.elevation_m) || 0) + eyeY;
+          maxVertN = Math.max(maxVertN, Math.abs((tYs[i] - camY) / fwdD) / TAN_HALF_VFOV / 2);
+        }
+        return {
+          pos, forward, right: rt,
+          facingCardinal: nearestCardinal(forward), vertical,
+          aimAt: aim,
+          aimY2: aimY,
+          targetsFit: { lateral_norm: Math.round(maxLatN * 100) / 100,
+                        vertical_norm: Math.round(maxVertN * 100) / 100 },
+          elevAnchor: (elevAnchor != null && Math.abs(elevAnchor) > 1e-6) ? elevAnchor : undefined,
+          lockTarget: (cam.targets.length === 1 && typeof cam.targets[0] === 'string')
+            ? cam.targets[0] : '',
+        };
+      }
+    }
+    // Unresolvable rig — fall through to the legacy paths below.
+  }
 
   if (cam.mode === 'focus' && cam.on) {
     const target = entityPos.get(cam.on) || { x: 0, z: 0 };
@@ -599,7 +705,18 @@ function solveFrame(env, entities, camera) {
     const elev = Number(e.elevation) || 0;
     entityChestY.set(e.id, resolveSurfaceBaseY(env, e.surface) + elev + 1.2);
   }
-  const cam = resolveCamera(camera, registry, entityPos, entityChestY);
+  // Facing vectors for self-relative rig positions ("cast_mei:front" with no
+  // other axis): cardinal facings and entity-target facings resolve cheaply.
+  const entityFacing = new Map();
+  for (const e of ents) {
+    const f = e.facing;
+    if (f && CARDINAL_VEC[String(f).toLowerCase()]) {
+      entityFacing.set(e.id, CARDINAL_VEC[String(f).toLowerCase()]);
+    } else if (f && entityPos.get(String(f)) && entityPos.get(e.id)) {
+      entityFacing.set(e.id, norm(sub(entityPos.get(String(f)), entityPos.get(e.id))));
+    }
+  }
+  const cam = resolveCamera(camera, registry, entityPos, entityChestY, entityFacing);
   // Keep the camera INSIDE the room. A focus camera placed `dist` from a subject
   // standing near a wall can land BEYOND the wall — the solid wall mesh then sits
   // between the camera and the scene and occludes everything (the POV renders
@@ -610,7 +727,8 @@ function solveFrame(env, entities, camera) {
   // standing in the lane 7m below) is legitimately OUTSIDE the wall shell;
   // clamping it into the room parks it under the deck. Skip the in-room clamp.
   const _camElevClamp = Math.abs(Number((camera || {}).elevation_m) || 0);
-  if (_camElevClamp <= 1.5) {
+  const _isRig = (camera && camera.mode === 'rig');
+  if (_camElevClamp <= 1.5 && !_isRig) {
     const _ext = gridExtent(env);
     const _mx = Math.max(0.1, _ext.halfW - 0.3);
     const _mz = Math.max(0.1, _ext.halfD - 0.3);
@@ -645,7 +763,8 @@ function solveFrame(env, entities, camera) {
   // Camera vertical truth: authored camera elevation (floor the camera stands
   // on, meters) + eye height. `height_m` overrides the default human eye
   // height for explicit high/low rigs (a 3.5m crane, a 0.4m floor cam).
-  const camElev = Number((camera || {}).elevation_m) || 0;
+  const camElev = (Number((camera || {}).elevation_m) || 0)
+    || (typeof cam.elevAnchor === 'number' ? cam.elevAnchor : 0);
   const heightM = Number((camera || {}).height_m);
   cam.eyeY = camElev + (Number.isFinite(heightM) && (camera || {}).height_m != null
     ? heightM : EYE_HEIGHT_M);
@@ -702,6 +821,7 @@ function solveFrame(env, entities, camera) {
   };
   if (aim) camOut.aim = aim;
   if (aimY != null) camOut.aim_y = aimY;
+  if (cam.targetsFit) camOut.targets_fit = cam.targetsFit;
   // OTS flag: the renderer keeps the foreground shoulder TIGHT instead of
   // applying the readability pullback (a real OTS wants the near figure close).
   if (camera && camera.mode === 'focus' && camera.ots) camOut.ots = true;

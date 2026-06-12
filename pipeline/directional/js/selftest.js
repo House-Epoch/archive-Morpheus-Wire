@@ -174,5 +174,28 @@ check('corner back != left body_facing', backFacing !== leftFacing, true);
   check('pose passthrough', orb.entities[0].pose && orb.entities[0].pose.right_arm, 'extended_forward');
 }
 
+// --- (F) RIG mode: position anchor + targets + auto-aim. ---
+{
+  const duo = [
+    { id: 'cast_a', kind: 'cast', pos: { x: -1.5, z: 0 }, facing: 'cast_b' },
+    { id: 'cast_b', kind: 'cast', pos: { x: 1.5, z: 0 }, facing: 'cast_a' },
+  ];
+  console.log('--- rig mode ---');
+  // single-target lock from behind cast_b (generalized OTS axis a<-b)
+  const rig1 = eng.solveFrame(smallEnv, duo, { mode: 'rig', position: 'cast_b:behind:1.0', targets: ['cast_a'] });
+  check('rig behind-b pos x', rig1.camera.pos.x, 2.5);
+  check('rig aims at a', rig1.camera.aim && rig1.camera.aim.x === -1.5, true);
+  check('rig faces west', rig1.camera.cardinal, 'west');
+  check('rig target onscreen', rig1.entities[0].off_screen, false);
+  check('rig fit reported', typeof rig1.camera.targets_fit.lateral_norm, 'number');
+  // multi-target group framing from a literal corner position
+  const rig2 = eng.solveFrame(smallEnv, duo, { mode: 'rig', position: { x: 0, z: 2.6 }, targets: ['cast_a', 'cast_b'] });
+  check('rig2 aim centroid x', rig2.camera.aim.x, 0);
+  check('rig2 both onscreen', rig2.entities.every((e) => !e.off_screen), true);
+  // side position: left of the a->b axis
+  const rig3 = eng.solveFrame(smallEnv, duo, { mode: 'rig', position: 'cast_b:left:1.2', targets: ['cast_a'] });
+  check('rig3 resolves off-axis', Math.abs(rig3.camera.pos.z) > 0.5, true);
+}
+
 console.log(`\n${failures === 0 ? 'ALL PASS' : failures + ' FAILURES'}`);
 process.exit(failures === 0 ? 0 : 1);

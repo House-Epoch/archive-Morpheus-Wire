@@ -468,6 +468,18 @@ class CameraIntent(BaseModel):
     # SINGLE-SUBJECT shot: when true the camera frames ONLY `on` (and `ots`);
     # no co-principals are auto-added and off-screen others are intentional.
     solo: bool = False
+    # ── RIG mode (mode="rig"): position anchor + targets + AUTO-AIM ─────────
+    # The unified camera: stand the camera at `position` and it auto-aims at
+    # the 3D chest-centroid of `targets` (1 = single-target lock, 2+ = group
+    # framing). position grammar: a mark/structure/entity id, "<base>:n|s|e|w",
+    # or "<entity>:behind|front|left|right[:gap]" relative to the entity↔
+    # targets[0] axis (the generalized OTS). The engine NEVER moves a rig.
+    targets: list[str] = Field(default_factory=list)
+    position: str = ""
+    pos_dist: Optional[float] = None        # gap meters for entity-relative positions
+    # Stand the camera IN a floorplan zone: x,z normalize within the zone rect
+    # and elevation_m defaults to the zone's (a lane-level rig below a balcony).
+    camera_zone: str = ""
 
 
 class FrameSceneIntent(BaseModel):

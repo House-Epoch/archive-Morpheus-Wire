@@ -709,7 +709,23 @@ def cold_place_items(
     _li = _local_frame_index(frame_id)
     det_angle = _FOCUS_ANGLES[((_li - 1) if _li else seed) % len(_FOCUS_ANGLES)]
 
-    if isinstance(cam_intent, Mapping) and str(cam_intent.get("mode") or "").lower() in ("global", "focus"):
+    if isinstance(cam_intent, Mapping) and str(cam_intent.get("mode") or "").lower() == "rig" \
+            and cam_intent.get("targets"):
+        # RIG: position + targets + auto-aim. Carried verbatim — the engine
+        # owns the aim; the author owns the position.
+        cam_xz = _coerce_xz(cam_intent)
+        rx, rz = cam_xz if cam_xz is not None else (0.0, 0.0)
+        camera = {"mode": "rig", "x": _round(_clamp(rx)), "z": _round(_clamp(rz)),
+                  "facing": facing, "on": "", "ots": "", "angle": "", "dist": 0.0,
+                  "targets": [str(t) for t in cam_intent.get("targets") if str(t)]}
+        for key in ("position", "camera_zone"):
+            if cam_intent.get(key):
+                camera[key] = str(cam_intent[key])
+        for key in ("pos_dist", "height_m", "elevation_m"):
+            val = _as_float(cam_intent.get(key))
+            if val is not None:
+                camera[key] = val
+    elif isinstance(cam_intent, Mapping) and str(cam_intent.get("mode") or "").lower() in ("global", "focus"):
         # An EXPLICITLY authored angle/facing is intentional operator cinematography
         # and still wins; but a flat auto-authored focus intent (no angle) no longer
         # flattens the per-frame variety — it falls back to the engine's det_angle.

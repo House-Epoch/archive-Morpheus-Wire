@@ -3217,7 +3217,23 @@ def _frame_contract_schema() -> dict[str, Any]:
                 "type": "object",
                 "additionalProperties": False,
                 "properties": {
-                    "mode": {"type": "string", "enum": ["focus", "global"]},
+                    "mode": {"type": "string", "enum": ["focus", "global", "rig"]},
+                    # ── RIG mode: position + targets + AUTO-AIM (preferred) ──
+                    # Stand the camera somewhere and it aims itself at the 3D
+                    # centroid of `targets` (1 = single-subject lock, 2+ =
+                    # group framing — including cross-level pairs).
+                    "targets": {"type": "array", "maxItems": 4,
+                                "items": {"type": "string", "maxLength": 80}},
+                    # Where the rig stands: a mark/structure/entity id,
+                    # "<base>:n|s|e|w" (a step off it), or
+                    # "<entity>:behind|front|left|right[:gap_m]" relative to
+                    # the entity->targets[0] axis (generalized over-shoulder).
+                    # Empty -> the literal x,z below.
+                    "position": {"type": "string", "maxLength": 100},
+                    "pos_dist": {"type": "number", "minimum": 0.3, "maximum": 6.0},
+                    # Stand the camera IN a floorplan zone (x,z normalize
+                    # within the zone; elevation inherited): a lane-level rig.
+                    "camera_zone": {"type": "string", "maxLength": 60},
                     "on": {"type": "string", "maxLength": 80},
                     "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
                     "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
@@ -3706,7 +3722,7 @@ async def _run_frame_contract_writer(
         f"Author each cast_bundles[].fields.x/z and the top-level camera_intent (mode focus|global, on=<cast_id>, x, z, facing, angle, dist). The directional engine then SOLVES screen geometry + the cardinal cam_direction FROM your coordinates — it no longer overrides them. "
         f"camera_intent.facing is the cardinal the camera LOOKS TOWARD in BOTH modes: for a global camera it is the wall camera's facing; for a focus camera it is the BACKGROUND contract — the engine orbits the camera to the opposite side of `on` so the named wall reads BEHIND the subject and selects that cardinal location cell. "
         f"VARY facing across a multi-wall scene (a static facing makes every frame show the same wall); `angle` is only the orbit fallback when facing is empty. "
-        f"CAMERA CONTROL (optional, use when the shot needs it): camera_intent.look_at=<entity_id> TARGET-LOCKS a global camera onto that subject (exact aim + vertical tilt — prefer it whenever a placed camera watches someone); camera_intent.height_m sets the lens height in meters (1.6 default eye, 3-4 = high look-down, 0.3-0.6 = low-angle rig); camera_intent.orbit_deg (focus mode, 0-360, 0=front/south, 90=east) dials any in-between orbit angle beyond the 8 named ones; camera_intent.solo=true makes a SINGLE-SUBJECT shot (only `on` and `ots` must be in frame — use freely for close-ups, inserts, reactions); ots=<cast_id> shoots over that subject's shoulder toward `on`, INCLUDING cross-level (over a balcony watcher's shoulder down to the lane). The camera is fully movable — single-subject and multi-subject coverage are both first-class; do NOT default every shot to framing everyone. "
+        f"THE CAMERA SYSTEM — you are the cinematographer; the engine is your camera operator. Think in two decisions per shot: WHERE the camera stands, and WHAT it watches. (1) RIG mode (mode=rig — preferred for deliberate shots): set `position` (a mark/structure/entity id, '<base>:n|s|e|w', '<entity>:behind|front|left|right[:gap_m]' relative to that entity and your first target — the generalized over-shoulder — or literal x,z; add camera_zone=<zone_id> to stand in an adjacent zone like the lane below) and `targets` (1-4 ids). The engine AUTO-AIMS at the targets' 3D centroid, including vertical tilt across levels: one target = a locked single-subject shot, several = group framing. The engine NEVER moves a rig — your position choice IS the framing: walk closer for intimacy, back off for context, raise height_m to look down a level, drop it to 0.4 for power. (2) FOCUS mode (orbital coverage): `on` + optional `also`/`ots`/`orbit_deg` (0-360)/`facing` — the engine orbits the subject at `dist` and fits everyone declared; solo=true frames ONLY on/ots (close-ups, inserts, reactions — other cast legitimately out of frame). (3) GLOBAL mode (placed master): x,z + cardinal `facing`, or look_at=<id> to target-lock it. LOGIC: every frame asks what the VIEWER must read this beat — choose targets for that, then choose a position that tells it (behind a watcher to share their gaze; in the lane looking up to make a balcony figure loom; beside the orchid pot so an offered flower fills the foreground). Vary position AND height across consecutive frames; never repeat a setup; single-subject and group coverage are both first-class — do NOT default to framing everyone. height_m: 1.6 eye default, 3-4 crane-down, 0.3-0.6 low hero angle. "
         f"POSE the previs mannequin when the action reads through the body: cast_bundles[].fields.left_arm/right_arm (down|raised|extended_forward|bent_holding|on_hip|crossed|swing_back|pointing|reaching_up|reaching_down|out_to_side|behind_back|hand_on_chest|hand_to_face|covering_face|waving|carrying_low|offering|clasped_front|saluting|shielding), torso_lean_deg (-20..60), head_yaw_deg (-90..90, + = the figure's right), head_pitch_deg (-60..60, + = looking UP — use for cross-level gazes), left_leg/right_leg (straight|forward_step|back_step|wide|raised_knee|kick_forward|kneel_down|crossed|heel_raised|bent_relaxed), and weight_on (left|right|both — shifts the hips over the supporting leg with pelvis tilt + shoulder counter-tilt so the stance carries BODY WEIGHT). These drive the articulated block figure in the storyboard render — author them whenever a reach, point, gesture, stance, or head-turn matters to the shot. "
         f"So cast_bundles screen_position/facing_direction/eye_direction and composition.blocking become DERIVED reflections of the grid you authored; set them as best-effort reflections, never as a conflicting hand-authored screen-space angle that fights your own (x,z). When a frame carries no grid scene_intent the deterministic screen-space fallback still applies (legacy/migration-safe path).\n"
         + frame_grounding_block
