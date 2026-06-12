@@ -624,7 +624,7 @@ def cold_place_items(
                              "weight_on"):
                 if rec.get(pose_key):
                     placement[pose_key] = str(rec[pose_key])
-            for pose_key in ("torso_lean_deg", "head_yaw_deg"):
+            for pose_key in ("torso_lean_deg", "head_yaw_deg", "head_pitch_deg"):
                 if isinstance(rec.get(pose_key), (int, float)):
                     placement[pose_key] = float(rec[pose_key])
         placements.append(placement)

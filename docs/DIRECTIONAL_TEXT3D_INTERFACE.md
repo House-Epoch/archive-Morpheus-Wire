@@ -57,7 +57,8 @@ what the engine/renderer does with it. All distances are METERS.
   "left_arm": "bent_holding",
   "right_arm": "pointing",
   "torso_lean_deg": 18,        // -20..60 forward lean
-  "head_yaw_deg": -25          // -90..90, + = the figure's right
+  "head_yaw_deg": -25,         // -90..90, + = the figure's right
+  "head_pitch_deg": 25         // -60..60, + = looking DOWN (cross-level gaze)
 }
 ```
 

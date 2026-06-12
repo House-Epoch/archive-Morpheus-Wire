@@ -535,6 +535,8 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
         ? Number(poseOverride.torso_lean_deg) : preset.lean;
       var headYaw=(poseOverride.head_yaw_deg!=null && isFinite(Number(poseOverride.head_yaw_deg)))
         ? Number(poseOverride.head_yaw_deg) : 0;
+      var headPitch=(poseOverride.head_pitch_deg!=null && isFinite(Number(poseOverride.head_pitch_deg)))
+        ? Number(poseOverride.head_pitch_deg) : 0;
       var armLName=String(poseOverride.left_arm||preset.armL||'down').toLowerCase();
       var armRName=String(poseOverride.right_arm||preset.armR||'down').toLowerCase();
       var armL=ARM_POSES[armLName]||ARM_POSES.down;
@@ -599,6 +601,7 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
       var headG=new THREE.Group(); headG.position.set(0,0.46,0);
       headG.rotation.y=headYaw*RAD;
       headG.rotation.z=headRoll*RAD;
+      headG.rotation.x=headPitch*RAD; // + = looking DOWN (chin drops toward +Z)
       torsoG.add(headG);
       var neck=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.05,0.08,8), mat);
       neck.position.set(0,0.03,0); headG.add(neck);

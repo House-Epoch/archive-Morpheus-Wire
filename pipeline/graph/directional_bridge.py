@@ -483,7 +483,8 @@ def build_engine_inputs(
                          ("left_leg", "left_leg"), ("right_leg", "right_leg"),
                          ("weight_on", "weight_on"),
                          ("torso_lean_deg", "torso_lean_deg"),
-                         ("head_yaw_deg", "head_yaw_deg")):
+                         ("head_yaw_deg", "head_yaw_deg"),
+                         ("head_pitch_deg", "head_pitch_deg")):
             val = getattr(p, src, None)
             if val is None or val == "":
                 continue

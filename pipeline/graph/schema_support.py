@@ -413,6 +413,8 @@ class EntityPlacement(BaseModel):
     torso_lean_deg: Optional[float] = None
     # Head turn in degrees, positive = toward the figure's right (None -> 0).
     head_yaw_deg: Optional[float] = None
+    # Head pitch in degrees, positive = looking DOWN (a balcony watcher ~25).
+    head_pitch_deg: Optional[float] = None
     # Legs by vocabulary name (mirrors the renderer's LEG_POSES table):
     # straight | forward_step | back_step | wide | raised_knee | kick_forward |
     # kneel_down | crossed | heel_raised | bent_relaxed.
