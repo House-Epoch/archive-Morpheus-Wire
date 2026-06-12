@@ -146,6 +146,57 @@ def test_server_already_running_false_when_health_down(tmp_path, monkeypatch):
     assert server._server_already_running(tmp_path) is False
 
 
+def test_claim_default_project_slot_bumps_dir_mtime(tmp_path):
+    import os
+
+    os.utime(tmp_path, (0, 0))
+    assert tmp_path.stat().st_mtime == 0
+    server._claim_default_project_slot(tmp_path)
+    assert tmp_path.stat().st_mtime > 0
+
+
+def test_claim_default_project_slot_tolerates_missing_dir(tmp_path):
+    server._claim_default_project_slot(tmp_path / "nope")
+    server._claim_default_project_slot(None)
+
+
+def test_start_server_adopts_sidecar_after_default_project_flip(tmp_path, monkeypatch):
+    """A stale default project (orphaned newest-mtime dir) must not kill the
+    run: after the mtime claim the shared sidecar flips to this project and
+    gets reused."""
+    _write_manifest(tmp_path, project_id="proj-123")
+    monkeypatch.setattr(server, "_server_health_responds", lambda: True)
+    monkeypatch.setattr(server, "SIDECAR_IDENTITY_RETRY_INTERVAL", 0)
+    identities = iter([("proj-OTHER", "Other"), ("proj-OTHER", "Other"), ("proj-123", "Demo")])
+    monkeypatch.setattr(server, "_running_server_project_identity", lambda: next(identities))
+
+    def _fail(msg):
+        raise AssertionError(f"start_server failed: {msg}")
+
+    monkeypatch.setattr(server, "fail", _fail)
+    server.start_server(False, project_dir=tmp_path, logs_dir=tmp_path, run_id="run-1")
+    assert server._server_proc is None  # reused, never spawned
+
+
+def test_start_server_still_fails_on_persistent_foreign_sidecar(tmp_path, monkeypatch):
+    _write_manifest(tmp_path, project_id="proj-123")
+    monkeypatch.setattr(server, "_server_health_responds", lambda: True)
+    monkeypatch.setattr(server, "SIDECAR_IDENTITY_RETRY_INTERVAL", 0)
+    monkeypatch.setattr(
+        server, "_running_server_project_identity", lambda: ("proj-OTHER", "Other")
+    )
+
+    class _Failed(Exception):
+        pass
+
+    def _fail(msg):
+        raise _Failed(msg)
+
+    monkeypatch.setattr(server, "fail", _fail)
+    with pytest.raises(_Failed, match="different"):
+        server.start_server(False, project_dir=tmp_path, logs_dir=tmp_path, run_id="run-1")
+
+
 def test_stop_server_resets_server_proc(monkeypatch):
     fake_proc = SimpleNamespace(
         terminate=lambda: None,
