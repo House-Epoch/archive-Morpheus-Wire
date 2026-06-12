@@ -502,18 +502,33 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
       // hip: pelvis-pivot height above base; lean: torso forward; thighL/R +
       // kneeL/R in degrees (positive thigh = forward swing); arms by vocab name.
       var POSE_PRESETS={
-        standing:  {hip:0.85, lean:0,  thighL:0,  thighR:0,   kneeL:0,   kneeR:0,   armL:'down',            armR:'down'},
-        walking:   {hip:0.83, lean:5,  thighL:25, thighR:-15, kneeL:20,  kneeR:40,  armL:'swing_back',      armR:'bent_holding'},
-        running:   {hip:0.78, lean:18, thighL:45, thighR:-25, kneeL:40,  kneeR:85,  armL:'bent_holding',    armR:'swing_back'},
-        leaning:   {hip:0.84, lean:22, thighL:5,  thighR:5,   kneeL:5,   kneeR:5,   armL:'extended_forward', armR:'down'},
+        standing:  {hip:0.85, lean:0,  thighL:0,  thighR:0,   kneeL:0,   kneeR:0,   armL:'down',            armR:'down',           weight:'both'},
+        walking:   {hip:0.83, lean:5,  thighL:25, thighR:-15, kneeL:20,  kneeR:40,  armL:'swing_back',      armR:'bent_holding',   weight:'left'},
+        running:   {hip:0.78, lean:18, thighL:45, thighR:-25, kneeL:40,  kneeR:85,  armL:'bent_holding',    armR:'swing_back',     weight:'left'},
+        leaning:   {hip:0.84, lean:22, thighL:5,  thighR:5,   kneeL:5,   kneeR:5,   armL:'extended_forward', armR:'down',          weight:'right'},
         hunched:   {hip:0.80, lean:35, thighL:10, thighR:10,  kneeL:15,  kneeR:15,  armL:'down',            armR:'down'},
-        striking:  {hip:0.80, lean:12, thighL:35, thighR:-20, kneeL:25,  kneeR:10,  armL:'bent_holding',    armR:'extended_forward'},
-        lunging:   {hip:0.72, lean:25, thighL:55, thighR:-30, kneeL:50,  kneeR:15,  armL:'extended_forward', armR:'swing_back'},
+        striking:  {hip:0.80, lean:12, thighL:35, thighR:-20, kneeL:25,  kneeR:10,  armL:'bent_holding',    armR:'extended_forward', weight:'right'},
+        lunging:   {hip:0.72, lean:25, thighL:55, thighR:-30, kneeL:50,  kneeR:15,  armL:'extended_forward', armR:'swing_back',    weight:'left'},
         sitting:   {hip:0.06, lean:2,  thighL:85, thighR:85,  kneeL:80,  kneeR:80,  armL:'bent_holding',    armR:'bent_holding'},
         kneeling:  {hip:0.45, lean:5,  thighL:5,  thighR:5,   kneeL:115, kneeR:115, armL:'down',            armR:'down'},
         crouching: {hip:0.42, lean:28, thighL:95, thighR:95,  kneeL:120, kneeR:120, armL:'bent_holding',    armR:'bent_holding'},
         lying:     {hip:0.85, lean:0,  thighL:0,  thighR:0,   kneeL:0,   kneeR:0,   armL:'down',            armR:'down', flat:true},
         falling:   {hip:0.85, lean:0,  thighL:25, thighR:-15, kneeL:30,  kneeR:20,  armL:'raised',          armR:'raised', flat:true},
+      };
+      // Leg vocabulary: thigh forward-swing (fwd), knee bend, outward
+      // abduction (abd, negative = crossed toward midline), heel raise (ankle
+      // pitch) — degrees.
+      var LEG_POSES={
+        straight:     {fwd:0,  knee:0,   abd:0,   heel:0},
+        forward_step: {fwd:25, knee:12,  abd:0,   heel:0},
+        back_step:    {fwd:-18,knee:22,  abd:0,   heel:25},
+        wide:         {fwd:4,  knee:6,   abd:16,  heel:0},
+        raised_knee:  {fwd:80, knee:95,  abd:4,   heel:0},
+        kick_forward: {fwd:55, knee:8,   abd:0,   heel:0},
+        kneel_down:   {fwd:5,  knee:115, abd:0,   heel:0},
+        crossed:      {fwd:10, knee:14,  abd:-13, heel:10},
+        heel_raised:  {fwd:8,  knee:20,  abd:0,   heel:30},
+        bent_relaxed: {fwd:6,  knee:18,  abd:2,   heel:12},
       };
       var preset=POSE_PRESETS[posture]||POSE_PRESETS.standing;
       var lean=(poseOverride.torso_lean_deg!=null && isFinite(Number(poseOverride.torso_lean_deg)))
@@ -524,42 +539,98 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
       var armRName=String(poseOverride.right_arm||preset.armR||'down').toLowerCase();
       var armL=ARM_POSES[armLName]||ARM_POSES.down;
       var armR=ARM_POSES[armRName]||ARM_POSES.down;
+      // Per-leg authored poses (override the preset's numeric thigh/knee).
+      var legLName=String(poseOverride.left_leg||'').toLowerCase();
+      var legRName=String(poseOverride.right_leg||'').toLowerCase();
+      var legL=LEG_POSES[legLName]||{fwd:preset.thighL, knee:preset.kneeL, abd:0, heel:0};
+      var legR=LEG_POSES[legRName]||{fwd:preset.thighR, knee:preset.kneeR, abd:0, heel:0};
+
+      // ── WEIGHT / STANCE (contrapposto physics) ──────────────────────────
+      // weight_on: 'left'|'right' shifts the hips over the supporting leg,
+      // tilts the pelvis (support hip rises), counter-tilts the shoulders and
+      // head, angles the support leg under the center of mass, and relaxes
+      // the free leg — the body reads as CARRYING WEIGHT, not floating.
+      var weight=String(poseOverride.weight_on||preset.weight||'both').toLowerCase();
+      var GROUNDED=!preset.flat && !isWall && preset.hip>0.3;
+      var wSide=(weight==='left')?-1:(weight==='right')?1:0;
+      var hipShiftX=0, pelvisRoll=0, torsoRoll=0, headRoll=0;
+      var supportTiltL=0, supportTiltR=0;
+      if(wSide!==0 && GROUNDED){
+        hipShiftX=wSide*0.05;
+        pelvisRoll=-wSide*6;   // support-side hip rises
+        torsoRoll=wSide*4.5;   // shoulders counter
+        headRoll=-wSide*2;     // head re-levels
+        if(wSide===-1){
+          supportTiltL=5;      // support leg angles in under the body
+          if(!legRName && legR.fwd===0 && legR.knee===0) legR=LEG_POSES.bent_relaxed;
+        } else {
+          supportTiltR=-5;
+          if(!legLName && legL.fwd===0 && legL.knee===0) legL=LEG_POSES.bent_relaxed;
+        }
+      }
+
       var mat=new THREE.MeshStandardMaterial({color:color});
+      var jointMat=new THREE.MeshStandardMaterial({color:color, roughness:0.4});
       var group=new THREE.Group();
 
-      var hipG=new THREE.Group(); hipG.position.set(0, preset.hip, 0); group.add(hipG);
-      // pelvis block
-      var pelvis=new THREE.Mesh(new THREE.BoxGeometry(0.32,0.16,0.20), mat);
-      pelvis.position.set(0,0.08,0); hipG.add(pelvis);
-      // torso block (pivot at pelvis top)
-      var torsoG=new THREE.Group(); torsoG.position.set(0,0.16,0);
-      torsoG.rotation.x=lean*RAD; hipG.add(torsoG);
-      var torso=new THREE.Mesh(new THREE.BoxGeometry(0.34,0.48,0.22), mat);
-      torso.position.set(0,0.24,0); torsoG.add(torso);
-      // head: oval with bright FACE disc + nose cone on the facing side
-      var headG=new THREE.Group(); headG.position.set(0,0.54,0);
-      headG.rotation.y=headYaw*RAD; torsoG.add(headG);
-      var head=new THREE.Mesh(new THREE.SphereGeometry(0.11,16,14), mat);
-      head.scale.set(1,1.25,0.95); head.position.set(0,0.08,0); headG.add(head);
-      var face=new THREE.Mesh(new THREE.CircleGeometry(0.085,16),
+      var hipG=new THREE.Group();
+      hipG.position.set(hipShiftX, preset.hip, 0);
+      hipG.rotation.z=pelvisRoll*RAD;
+      group.add(hipG);
+      // pelvis block (reference-mannequin proportions: a distinct box)
+      var pelvis=new THREE.Mesh(new THREE.BoxGeometry(0.30,0.18,0.20), mat);
+      pelvis.position.set(0,0.09,0); hipG.add(pelvis);
+      // torso: abdomen wedge + chest box with a visible segmentation gap,
+      // pivot at the pelvis top so lean + counter-roll articulate the waist.
+      var torsoG=new THREE.Group(); torsoG.position.set(0,0.18,0);
+      torsoG.rotation.x=lean*RAD;
+      torsoG.rotation.z=torsoRoll*RAD;
+      hipG.add(torsoG);
+      var abdomen=new THREE.Mesh(new THREE.BoxGeometry(0.24,0.10,0.17), mat);
+      abdomen.position.set(0,0.06,0); torsoG.add(abdomen);
+      var chest=new THREE.Mesh(new THREE.BoxGeometry(0.36,0.32,0.22), mat);
+      chest.position.set(0,0.26,0); torsoG.add(chest);
+      // shoulder joint spheres (the drawing-figure ball joints)
+      [-1,1].forEach(function(s){
+        var ball=new THREE.Mesh(new THREE.SphereGeometry(0.06,12,10), jointMat);
+        ball.position.set(s*0.21,0.38,0); torsoG.add(ball);
+      });
+      // head: BOX (reference style) with bright FACE disc + nose on the facing side
+      var headG=new THREE.Group(); headG.position.set(0,0.46,0);
+      headG.rotation.y=headYaw*RAD;
+      headG.rotation.z=headRoll*RAD;
+      torsoG.add(headG);
+      var neck=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.05,0.08,8), mat);
+      neck.position.set(0,0.03,0); headG.add(neck);
+      var head=new THREE.Mesh(new THREE.BoxGeometry(0.18,0.22,0.19), mat);
+      head.position.set(0,0.17,0); headG.add(head);
+      var face=new THREE.Mesh(new THREE.CircleGeometry(0.075,16),
         new THREE.MeshBasicMaterial({color:0xf2f5fa, side:THREE.DoubleSide}));
-      face.position.set(0,0.09,0.105); headG.add(face);
-      var nose=new THREE.Mesh(new THREE.ConeGeometry(0.035,0.12,10),
+      face.position.set(0,0.18,0.098); headG.add(face);
+      var nose=new THREE.Mesh(new THREE.ConeGeometry(0.032,0.10,10),
         new THREE.MeshStandardMaterial({color:0xffffff}));
-      nose.rotation.x=Math.PI/2; nose.position.set(0,0.06,0.16); headG.add(nose);
+      nose.rotation.x=Math.PI/2; nose.position.set(0,0.14,0.14); headG.add(nose);
 
+      // Limb segments as TAPERED SQUARE PRISMS (4-sided cylinders rotated 45°)
+      // — the blocky drawing-mannequin read, not smooth tubes.
+      function prism(rTop,rBot,len){
+        var m=new THREE.Mesh(new THREE.CylinderGeometry(rTop,rBot,len,4), mat);
+        m.rotation.y=Math.PI/4; return m;
+      }
       function arm(sideSign, pose){ // sideSign: -1 left, +1 right
         var shoulderG=new THREE.Group();
-        shoulderG.position.set(sideSign*0.21, 0.44, 0);
+        shoulderG.position.set(sideSign*0.21, 0.38, 0);
         shoulderG.rotation.x=-pose.fwd*RAD;
         shoulderG.rotation.z=sideSign*pose.abd*RAD;
-        var bicep=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.045,0.28,10), mat);
+        var bicep=prism(0.05,0.042,0.28);
         bicep.position.set(0,-0.14,0); shoulderG.add(bicep);
+        var elbowBall=new THREE.Mesh(new THREE.SphereGeometry(0.045,10,8), jointMat);
+        elbowBall.position.set(0,-0.28,0); shoulderG.add(elbowBall);
         var elbowG=new THREE.Group(); elbowG.position.set(0,-0.28,0);
         elbowG.rotation.x=-pose.elbow*RAD; shoulderG.add(elbowG);
-        var forearm=new THREE.Mesh(new THREE.CylinderGeometry(0.038,0.038,0.26,10), mat);
+        var forearm=prism(0.042,0.034,0.26);
         forearm.position.set(0,-0.13,0); elbowG.add(forearm);
-        // triangle hand: a 3-sided cone pointing on along the forearm
+        // mitt hand: a 3-sided cone pointing on along the forearm
         var hand=new THREE.Mesh(new THREE.ConeGeometry(0.055,0.14,3), mat);
         hand.rotation.x=Math.PI; hand.position.set(0,-0.32,0); elbowG.add(hand);
         return shoulderG;
@@ -567,22 +638,28 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
       torsoG.add(arm(-1, armL));
       torsoG.add(arm(1, armR));
 
-      function leg(sideSign, thighDeg, kneeDeg){
+      function leg(sideSign, spec, underTilt){
         var thighG=new THREE.Group();
         thighG.position.set(sideSign*0.09, 0, 0);
-        thighG.rotation.x=-thighDeg*RAD;
-        var thigh=new THREE.Mesh(new THREE.CylinderGeometry(0.065,0.06,0.40,10), mat);
+        thighG.rotation.x=-spec.fwd*RAD;
+        thighG.rotation.z=(sideSign*spec.abd+underTilt)*RAD;
+        var thigh=prism(0.075,0.058,0.38);
         thigh.position.set(0,-0.20,0); thighG.add(thigh);
+        var kneeBall=new THREE.Mesh(new THREE.SphereGeometry(0.055,12,10), jointMat);
+        kneeBall.position.set(0,-0.40,0); thighG.add(kneeBall);
         var kneeG=new THREE.Group(); kneeG.position.set(0,-0.40,0);
-        kneeG.rotation.x=kneeDeg*RAD; thighG.add(kneeG);
-        var calf=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.045,0.40,10), mat);
+        kneeG.rotation.x=spec.knee*RAD; thighG.add(kneeG);
+        var calf=prism(0.052,0.04,0.38);
         calf.position.set(0,-0.20,0); kneeG.add(calf);
-        var foot=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.05,0.20), mat);
-        foot.position.set(0,-0.42,0.06); kneeG.add(foot);
+        // ankle pivot so a raised heel pitches the wedge foot onto its toe
+        var ankleG=new THREE.Group(); ankleG.position.set(0,-0.41,0);
+        ankleG.rotation.x=(spec.heel||0)*RAD; kneeG.add(ankleG);
+        var foot=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.06,0.22), mat);
+        foot.position.set(0,-0.02,0.07); ankleG.add(foot);
         return thighG;
       }
-      hipG.add(leg(-1, preset.thighL, preset.kneeL));
-      hipG.add(leg(1, preset.thighR, preset.kneeR));
+      hipG.add(leg(-1, legL, supportTiltL));
+      hipG.add(leg(1, legR, supportTiltR));
 
       var labelY, flat=false;
       if(preset.flat && !isWall){
@@ -593,7 +670,7 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
         labelY=0.6;
       } else {
         // label floats above the head: hip + torso pivot + head + margin
-        labelY=preset.hip+0.16+0.54*Math.cos(lean*RAD)+0.35;
+        labelY=preset.hip+0.18+0.46*Math.cos(lean*RAD)+0.55;
       }
       return {group:group, labelY:labelY, flat:flat};
     }
@@ -641,6 +718,29 @@ function buildCaptureHtml(threeUrl, env, solve, w, h) {
     var margX=Math.max(0.1, halfW-0.45), margZ=Math.max(0.1, halfD-0.45);
     if(camX> margX) camX= margX; if(camX<-margX) camX=-margX;
     if(camZ> margZ) camZ= margZ; if(camZ<-margZ) camZ=-margZ;
+    // WALL-GRAZE GUARD (anti-break): a camera standing close to a wall and
+    // FACING it fills the frame with that wall regardless of clamping. Cast
+    // the forward ray to the wall planes; when the wall ahead is closer than
+    // ~1.4m, back the camera away along -forward as far as the shell allows.
+    function wallAhead(px,pz,fx,fz){
+      var t=Infinity;
+      if(fx> 1e-6) t=Math.min(t,( halfW-px)/fx);
+      if(fx<-1e-6) t=Math.min(t,(-halfW-px)/fx);
+      if(fz> 1e-6) t=Math.min(t,( halfD-pz)/fz);
+      if(fz<-1e-6) t=Math.min(t,(-halfD-pz)/fz);
+      return t;
+    }
+    var MIN_WALL=1.4;
+    var ahead=wallAhead(camX,camZ,f.x,f.z);
+    if(isFinite(ahead) && ahead<MIN_WALL){
+      var need=MIN_WALL-ahead;
+      // available retreat before the OPPOSITE shell boundary
+      var room=wallAhead(camX,camZ,-f.x,-f.z)-0.5;
+      var back2=Math.max(0, Math.min(need, room));
+      camX-=f.x*back2; camZ-=f.z*back2;
+      if(camX> margX) camX= margX; if(camX<-margX) camX=-margX;
+      if(camZ> margZ) camZ= margZ; if(camZ<-margZ) camZ=-margZ;
+    }
     camera.position.set(camX, eyeY, camZ);
     // TARGET LOCK: aim at the engine's exact aim point (and its height) when
     // present — a camera above/below its subject tilts to it instead of

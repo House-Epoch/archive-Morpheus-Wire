@@ -413,6 +413,16 @@ class EntityPlacement(BaseModel):
     torso_lean_deg: Optional[float] = None
     # Head turn in degrees, positive = toward the figure's right (None -> 0).
     head_yaw_deg: Optional[float] = None
+    # Legs by vocabulary name (mirrors the renderer's LEG_POSES table):
+    # straight | forward_step | back_step | wide | raised_knee | kick_forward |
+    # kneel_down | crossed | heel_raised | bent_relaxed.
+    # Empty -> the posture preset's default.
+    left_leg: str = ""
+    right_leg: str = ""
+    # Weight distribution: left | right | both. A single-side weight shifts the
+    # hips over the supporting leg with pelvis tilt + shoulder counter-tilt
+    # (contrapposto), so the figure reads as carrying its body weight.
+    weight_on: str = ""
 
 
 class CameraIntent(BaseModel):

@@ -480,6 +480,8 @@ def build_engine_inputs(
         # posture preset fills the rest.
         pose: dict = {}
         for src, dst in (("left_arm", "left_arm"), ("right_arm", "right_arm"),
+                         ("left_leg", "left_leg"), ("right_leg", "right_leg"),
+                         ("weight_on", "weight_on"),
                          ("torso_lean_deg", "torso_lean_deg"),
                          ("head_yaw_deg", "head_yaw_deg")):
             val = getattr(p, src, None)

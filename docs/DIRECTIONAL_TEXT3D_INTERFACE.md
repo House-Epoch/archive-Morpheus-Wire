@@ -67,6 +67,17 @@ Arm vocabulary (per arm): `down`, `raised`, `extended_forward`,
 `hand_to_face`, `covering_face`, `waving`, `carrying_low`, `offering`,
 `clasped_front`, `saluting`, `shielding`.
 
+Leg vocabulary (per leg, `left_leg`/`right_leg`): `straight`, `forward_step`,
+`back_step`, `wide`, `raised_knee`, `kick_forward`, `kneel_down`, `crossed`,
+`heel_raised`, `bent_relaxed`.
+
+Weight (`weight_on`: `left` | `right` | `both`): a single-side weight runs the
+contrapposto solve — hips shift over the supporting leg, pelvis tilts up on
+the support side, shoulders and head counter-tilt, the support leg angles in
+under the center of mass and the free leg relaxes — so the blocking suggests
+body weight, not a floating figure. Posture presets carry sensible defaults
+(walking/running/leaning/striking/lunging are single-side by default).
+
 The renderer draws an ARTICULATED BLOCK MANNEQUIN — pelvis, torso, oval head
 with a bright face disc + nose on the facing side, biceps, forearms, triangle
 hands, thighs, calves, feet — posed by the posture preset and refined by the

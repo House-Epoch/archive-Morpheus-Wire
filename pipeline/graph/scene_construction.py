@@ -620,7 +620,8 @@ def cold_place_items(
         }
         # Mannequin pose detail (authored on the frame contract; optional).
         if isinstance(rec, Mapping):
-            for pose_key in ("left_arm", "right_arm"):
+            for pose_key in ("left_arm", "right_arm", "left_leg", "right_leg",
+                             "weight_on"):
                 if rec.get(pose_key):
                     placement[pose_key] = str(rec[pose_key])
             for pose_key in ("torso_lean_deg", "head_yaw_deg"):
