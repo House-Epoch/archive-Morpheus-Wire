@@ -1904,7 +1904,21 @@ def _manifest_document_issues(project_dir: Path) -> list[str]:
             f"line {line_no}: non-manifest prose is not allowed; write a complete //:Frames block instead"
         )
     issues.extend(_manifest_contract_issues(_canonicalize_manifest_language(text)))
-    return _dedupe_issues(issues)
+    deduped = _dedupe_issues(issues)
+    # Tolerance restore: demote completeness/descriptive gaps (missing summaries,
+    # single-state cast, no sublocations) from blocking to advisory at the source
+    # so every consumer (the Phase-1 gate, quality_gates, phase_reuse, Phase 2)
+    # is tolerant of DeepSeek's non-schema-enforced output. Structural breaks
+    # (undeclared id references, missing sections, bad /: syntax) still block.
+    blocking = [issue for issue in deduped if not _manifest_issue_is_advisory(issue)]
+    advisory = [issue for issue in deduped if _manifest_issue_is_advisory(issue)]
+    if advisory:
+        _MANIFEST_LOGGER.info(
+            "manifest gate demoted %d completeness issue(s) to advisory (non-blocking): %s",
+            len(advisory),
+            "; ".join(advisory[:6]),
+        )
+    return blocking
 
 
 # Manifest-gate issues that are completeness/specificity concerns rather than
@@ -1918,6 +1932,15 @@ _MANIFEST_ADVISORY_ISSUE_STEMS: tuple[str, ...] = (
                                   # landmark collection); repointing is UNSAFE
                                   # (breaks root-keyed landmark anchoring), so we
                                   # only nudge via warning, never auto-repoint.
+    # Descriptive-completeness gaps (non-structural). DeepSeek's json_object mode
+    # is not schema-enforced, so it omits optional descriptive fields that grok's
+    # strict json_schema always emitted. These lower richness but do NOT break
+    # referential integrity (ids still resolve) or downstream parsing
+    # (parser/core.py falls back to name/description), so the gate warns and
+    # continues instead of hard-failing — restoring the pre-grok-4.3 tolerance.
+    "declares no summary",              # cast / location / sublocation / prop state summaries
+    "declares no non-base cast state",  # single-state ("one-look") cast is legitimate
+    "declares no sublocations",         # frames fall back to the root location (see above)
 )
 
 

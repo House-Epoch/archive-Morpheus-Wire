@@ -245,7 +245,7 @@ def _build_provider_profile(provider: str | None) -> "_ProviderProfile":
             api_key_envs=("DEEPSEEK_API", "DEEPSEEK_API_KEY", "DEEPSEEK_API_TOKEN"),
             supports_json_schema=False,
             supports_vision=False,
-            min_max_tokens=int(os.getenv("MORPHEUSWIRE_DEEPSEEK_MIN_MAX_TOKENS", "8192")),
+            min_max_tokens=int(os.getenv("MORPHEUSWIRE_DEEPSEEK_MIN_MAX_TOKENS", "16000")),
         )
     # Single xAI model surface. `grok-latest` always points at the current Grok
     # release; it honours strict json_schema and is multimodal.
