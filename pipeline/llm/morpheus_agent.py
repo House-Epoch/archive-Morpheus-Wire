@@ -265,7 +265,11 @@ OPERATIONAL:
         skills_dir: Path,
         client: SyncXAIClient | None = None,
     ) -> None:
-        self.client = client or SyncXAIClient(api_key=api_key)
+        # The Morpheus chat/operator agent runs on xAI/grok regardless of the
+        # pipeline default provider (DeepSeek): it relies on grok's multi-tool
+        # action-plan behaviour and vision. DeepSeek handles the rest of the
+        # text pipeline (skeleton, frame prompts, graph).
+        self.client = client or SyncXAIClient(api_key=api_key, provider="xai")
         self.project_root = Path(project_root)
         self.repo_root = Path(repo_root)
         self.skills_dir = Path(skills_dir)

@@ -50,7 +50,11 @@ PHASE_1_MANIFEST_MODEL = resolve_model_alias(
 )
 PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
 PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS = int(
-    os.getenv("MORPHEUSWIRE_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS", "24000")
+    # The hermetic skeleton is one large structured manifest. DeepSeek-v4-flash
+    # is a reasoning model (burns hidden reasoning tokens before content), so a
+    # low cap truncates the JSON mid-string -> JSONDecodeError. v4-flash accepts
+    # up to 65536 output tokens; 49152 leaves headroom for large stories.
+    os.getenv("MORPHEUSWIRE_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS", "49152")
 )
 PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS = int(
     os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_MAX_OUTPUT_TOKENS", "8000")

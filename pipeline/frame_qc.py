@@ -371,7 +371,9 @@ async def run_frame_qc(
         try:
             from pipeline.llm.xai_client import XAIClient
 
-            xai_client = XAIClient()
+            # Priority-0 QC is a vision evaluation (generated frame + canonical
+            # references), so it always runs on xAI/grok — DeepSeek is text-only.
+            xai_client = XAIClient(provider="xai")
         except Exception as exc:  # noqa: bare-except-ok - QC is best-effort
             return _skipped_report(f"vision client unavailable: {exc}")
 

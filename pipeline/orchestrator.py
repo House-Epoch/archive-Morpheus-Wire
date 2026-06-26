@@ -220,7 +220,9 @@ PHASE_1_MANIFEST_MODEL = resolve_model_alias(
 )
 PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
 PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS = int(
-    os.getenv("MORPHEUSWIRE_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS", "24000")
+    # See phase_1_outline.py: DeepSeek reasoning model needs a high cap or the
+    # large skeleton manifest JSON truncates mid-string. v4-flash allows 65536.
+    os.getenv("MORPHEUSWIRE_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS", "49152")
 )
 PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS = int(
     os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_MAX_OUTPUT_TOKENS", "8000")
