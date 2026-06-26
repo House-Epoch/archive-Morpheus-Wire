@@ -2652,6 +2652,20 @@ def _frame_reference_images(
         if len(reference_images) > before:
             prop_refs.append(reference_images[-1])
 
+    # IMAGE-INPUT ORDER: LOCATION first (image #1) so the room is the DOMINANT
+    # conditioning signal and the background reflects the canonical location;
+    # then any previs, then cast, then props. With MORPHEUSWIRE_FRAME_BLOCKING_
+    # REFERENCE=0 the previs is absent and LOCATION is literally image #1. The
+    # per-ref text legend still names each role, so binding stays reliable.
+    _ordered: list[str] = []
+    _oseen: set[str] = set()
+    for _group in (location_refs, pov_refs, cast_refs, prop_refs):
+        for _r in _group:
+            if _r not in _oseen:
+                _oseen.add(_r)
+                _ordered.append(_r)
+    reference_images = _ordered
+
     return reference_images, cast_refs, location_refs, prop_refs, pov_refs
 
 
@@ -3080,11 +3094,18 @@ def _assemble_image_prompt_from_frame_prompt_node(
     # FRAME EDIT MODE (env-gated MORPHEUSWIRE_FRAME_EDIT_MODE): collapse the full
     # instruction preset to a single img2img edit directive — edit the grounding /
     # previs image in place, keep its pose + camera, make it cinematic, no labels.
+    # The WORLD-LOCKED clause is retained (it is the only thing binding the output
+    # to the LOCATION reference — without it the model reinvents the room per frame).
     hidden_instruction = (
         "[edit image, maintain original pose and camera angle, render only the "
         "figures shown (do not add, remove, or duplicate people; treat tall "
-        "screens or props as set dressing, not people), transform into cinematic "
-        "shot from the demonstrated composition, no labelling]"
+        "screens or props as set dressing, not people). The attached LOCATION "
+        "reference image IS the canonical background: preserve its architecture, "
+        "walls, windows, doors, furniture, materials, colour palette, and lighting "
+        "EXACTLY — do not invent, add, remove, move, or redesign any part of the "
+        "environment, and never substitute a different room; the camera only views "
+        "that same established space from its stated angle. Transform into a "
+        "cinematic shot from the demonstrated composition, no labelling]"
     ) if os.getenv("MORPHEUSWIRE_FRAME_EDIT_MODE", "").strip().lower() in ("1", "true", "yes") else (
         "{All text inside this bracket is hidden instructional context. Obey these "
         "numbered rules:\n"

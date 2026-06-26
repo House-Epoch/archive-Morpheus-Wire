@@ -520,11 +520,23 @@ def _graph_index_signature(graph: NarrativeGraph) -> str:
     from pipeline.graph.store import _raw_model_data
     import hashlib
 
-    raw = _raw_model_data(graph)
-    # Only hash the mutable registries that affect indexes; this keeps the
-    # hash cheap while still catching in-place mutations.
+    # Only hash the mutable registries that affect indexes; this keeps the hash
+    # cheap while still catching in-place mutations. Serialize each registry
+    # individually (not the whole graph) so unrelated subtrees never enter the
+    # hash. Guard the run: a cyclic/pathologically deep graph could blow the C
+    # stack during serialization, but this is only a cache-invalidation key — on
+    # failure fall back to a shallow frame-order key rather than crash frame gen.
     keys = ["frames", "frame_order", "dialogue", "edges"]
-    payload = json.dumps({k: raw.get(k) for k in keys}, sort_keys=True, default=str)
+    try:
+        payload = json.dumps(
+            {k: _raw_model_data(getattr(graph, k, None)) for k in keys},
+            sort_keys=True,
+            default=str,
+        )
+    except (SystemError, RecursionError):
+        return "fo:" + hashlib.sha1(
+            ("|".join(graph.frame_order or [])).encode("utf-8")
+        ).hexdigest()
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()
 
 
