@@ -57,7 +57,9 @@ PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS = int(
     os.getenv("MORPHEUSWIRE_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS", "49152")
 )
 PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS = int(
-    os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_MAX_OUTPUT_TOKENS", "8000")
+    # Per-beat frame JSON. DeepSeek (reasoning model) burns hidden tokens before
+    # content, so 8000 truncated some beats mid-string. 16000 gives headroom.
+    os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_MAX_OUTPUT_TOKENS", "16000")
 )
 PHASE_1_MANIFEST_FRAME_WORKERS = max(
     1, int(os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_WORKERS", "6"))
@@ -476,7 +478,11 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
                 try:
                     frame_outputs[beat_id] = future.result()
                 except Exception as exc:  # noqa: bare-except-ok
-                    failures.append(f"{beat_id}: frame worker failed ({type(exc).__name__}: {exc})")
+                    # One beat's bad/truncated JSON (DeepSeek json_object is not
+                    # schema-enforced) must not sink the whole attempt. Leave the
+                    # beat empty (count 0) so the repair wave below re-requests it
+                    # instead of hard-failing here.
+                    log_warn(f"{beat_id}: frame worker failed ({type(exc).__name__}: {exc}); queuing for repair")
                     continue
                 count = _manifest_language._manifest_frame_block_count(frame_outputs[beat_id])
                 log(f"Frame layer complete for {beat_id}: {count}/{targets.get(beat_id, 0)} frame(s)")
@@ -484,8 +490,6 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         for beat in beats:
             beat_id = str(beat["id"])
             frame_outputs.setdefault(beat_id, "")
-        if failures:
-            return "", failures
 
         mismatches = [
             beat
@@ -495,7 +499,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         ]
         if mismatches:
             log_warn(
-                "Frame target mismatch after initial wave; retrying "
+                "Frame repair wave (failed or count-mismatched beats); retrying "
                 + ", ".join(str(beat["id"]) for beat in mismatches[:8])
             )
             with ThreadPoolExecutor(max_workers=min(PHASE_1_MANIFEST_FRAME_WORKERS, max(1, len(mismatches)))) as executor:
