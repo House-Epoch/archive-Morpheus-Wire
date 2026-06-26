@@ -1037,6 +1037,66 @@ def _phase1_manifest_temperature(project_dir: Path | None) -> float:
     return creative_freedom_temperature(tier)
 
 
+def _manifest_authoring_format() -> str:
+    """Phase-1 manifest authoring format.
+
+    ``"dsl"`` — the model authors the tolerant marker DSL directly (the
+    pre-grok-4.3 approach); the regex parser reads it. Best for non-schema-
+    enforced providers (DeepSeek) that omit fields under strict json_schema.
+    ``"json"`` (default) — the model emits strict json_schema and the serializer
+    projects it to the marker. Default stays ``json`` so a code deploy is a no-op;
+    set MORPHEUSWIRE_MANIFEST_AUTHORING_FORMAT=dsl to activate DSL (instant
+    rollback by unsetting it).
+    """
+    return (os.getenv("MORPHEUSWIRE_MANIFEST_AUTHORING_FORMAT") or "json").strip().lower()
+
+
+def _manifest_marker_has_core_sections(marker: str) -> bool:
+    """True when DSL output carries the mandatory top-level sections."""
+    text = marker or ""
+    return all(
+        re.search(r"^" + re.escape(sec), text, re.MULTILINE)
+        for sec in ("///World", "///Cast", "///Beats")
+    )
+
+
+def _generate_skeleton_dsl(
+    client: "SyncXAIClient",
+    *,
+    prompt: str,
+    system_prompt: str,
+    messages: list[dict[str, Any]] | None,
+    model: str,
+    cache_key: str,
+    max_output_tokens: int,
+    temperature: float,
+) -> str:
+    """Author the manifest skeleton as marker DSL (raw-text mode).
+
+    response_format={"type":"text"} bypasses the structured-text JSON wrapper so
+    the model returns the marker DSL directly; the tolerant canonicalizer +
+    regex parser then read it. Geometry (floorplans) is NOT authored here — it is
+    owned by the Phase-2 set-designer, which writes room_intent.json.
+    """
+    text_kwargs: dict[str, Any] = {
+        "model": model,
+        "cache_key": cache_key,
+        "max_tokens": max_output_tokens,
+        "temperature": temperature,
+        "response_format": {"type": "text"},
+    }
+    if messages is not None:
+        raw = client.generate_text(messages=messages, **text_kwargs)
+    else:
+        raw = client.generate_text(prompt=prompt, system_prompt=system_prompt, **text_kwargs)
+    marker = _canonicalize_manifest_language(_strip_manifest_response_fences(raw))
+    if not _manifest_marker_has_core_sections(marker):
+        raise RuntimeError(
+            f"manifest_skeleton DSL output missing required sections (got {len(marker)} chars)"
+        )
+    return marker
+
+
 def _manifest_agent_generate(
     *,
     prompt: str,
@@ -1077,6 +1137,17 @@ def _manifest_agent_generate(
         visual_references=visual_references or [],
     )
     if kind == "skeleton":
+        if _manifest_authoring_format() == "dsl":
+            return _generate_skeleton_dsl(
+                client,
+                prompt=prompt,
+                system_prompt=system_prompt,
+                messages=messages,
+                model=model,
+                cache_key=cache_key,
+                max_output_tokens=max_output_tokens,
+                temperature=manifest_temperature,
+            ), None
         request: dict[str, Any] = {
             "schema": MANIFEST_SKELETON_SCHEMA,
             "model": model,

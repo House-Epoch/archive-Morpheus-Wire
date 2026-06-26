@@ -231,7 +231,12 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
     base = cfg.project_dir
     creative_dir = base / "creative_output"
     manifest_path = _manifest_language._manifest_doc_path(base)
-    skeleton_prompt_path = cfg.prompts_dir / "manifest_hermetic_skeleton.md"
+    # Authoring format: DSL (tolerant marker the model writes directly) or JSON
+    # (strict schema). Controlled by MORPHEUSWIRE_MANIFEST_AUTHORING_FORMAT.
+    _dsl_authoring = _manifest_language._manifest_authoring_format() == "dsl"
+    skeleton_prompt_path = cfg.prompts_dir / (
+        "manifest_hermetic_skeleton_dsl.md" if _dsl_authoring else "manifest_hermetic_skeleton.md"
+    )
     frame_prompt_path = cfg.prompts_dir / "manifest_hermetic_frame.md"
 
     if dry_run:
