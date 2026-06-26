@@ -41,6 +41,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PUPPETEER_SKIP_DOWNLOAD=1 \
     PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
 
+# Frame conditioning default: drop the directional camera-POV previs from each
+# frame's reference_images so the LOCATION reference is the dominant (image #1)
+# conditioning signal and backgrounds stay locked to the canonical room. The
+# previs render still runs for storyboarding — this only removes it as an image
+# input. Overridable from the Railway dashboard if a project wants the previs back.
+ENV MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE=0
+
 WORKDIR /app
 
 # ffmpeg/curl/git as before; chromium = the browser the directional engine's
