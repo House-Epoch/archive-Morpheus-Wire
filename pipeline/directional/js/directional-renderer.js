@@ -168,10 +168,12 @@ async function renderCapture(payload, outPath, opts = {}) {
 
   const browser = await puppeteer.launch({
     headless: true,
+    protocolTimeout: 30000,
     args: [
       '--no-sandbox', '--disable-setuid-sandbox',
       '--use-gl=angle', '--use-angle=swiftshader',
       '--enable-unsafe-swiftshader', '--allow-file-access-from-files',
+      '--disable-dev-shm-usage',
     ],
   });
   try {
@@ -191,7 +193,18 @@ async function renderCapture(payload, outPath, opts = {}) {
     await canvas.screenshot({ path: abs });
     return { path: abs, width: w, height: h };
   } finally {
-    await browser.close();
+    // HARD teardown: bound browser.close() and force-kill the Chromium process
+    // tree if it hangs. Otherwise orphaned SwiftShader GL children accumulate
+    // committed memory across the long phase-5 loop until a native allocation
+    // faults — the cumulative SIGSEGV / exit-139 that capped runs at ~20-57 frames.
+    try {
+      await Promise.race([
+        browser.close(),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('close timeout')), 8000)),
+      ]);
+    } catch (_) {
+      try { const p = browser.process(); if (p) p.kill('SIGKILL'); } catch (__) { /* best effort */ }
+    }
     try { fs.unlinkSync(tmpHtml); } catch (_) { /* best effort */ }
   }
 }
@@ -232,6 +245,20 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
       new THREE.BoxGeometry(grid.width||10, 0.25, grid.depth||10),
       new THREE.MeshStandardMaterial({color:0x1b2230}));
     floor.position.y=-0.125; scene.add(floor);
+    // CEILING: cap the room so interiors read ENCLOSED (an open-top box looked
+    // like an exterior set). A thin dark slab at wall height — added only when
+    // the lens sits below the wall line, so crane / above shots are never
+    // occluded by their own ceiling.
+    (function(){
+      var wh=Number(env.wall_height)||2.4;
+      var camEyeY=(solve.camera&&typeof solve.camera.eye_y==='number')?solve.camera.eye_y:1.6;
+      if(camEyeY < wh-0.15){
+        var ceil=new THREE.Mesh(
+          new THREE.BoxGeometry(grid.width||10, 0.16, grid.depth||10),
+          new THREE.MeshStandardMaterial({color:0x141a24}));
+        ceil.position.y=wh+0.08; scene.add(ceil);
+      }
+    })();
 
     // ZONES: adjacent stage areas at signed elevations (a lane 7m below a
     // balcony, an upper landing). Each renders as a labeled floor slab with a
@@ -522,6 +549,28 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
       var m=/^#?([0-9a-fA-F]{6})$/.exec(hex.trim());
       return m ? parseInt(m[1],16) : fallback;
     }
+    // NEON cast colors: push the subject's body color to high saturation + a
+    // bright lightness band so each figure reads as a vivid, distinct hue (the
+    // registry hues were muted and muddy under scene lighting). Props keep their
+    // literal color so they don't compete with the cast.
+    function neonize(cInt){
+      var r=((cInt>>16)&255)/255, g=((cInt>>8)&255)/255, b=(cInt&255)/255;
+      var mx=Math.max(r,g,b), mn=Math.min(r,g,b), d=mx-mn, L=(mx+mn)/2, h=0, s=0;
+      if(d>1e-6){
+        s = L>0.5 ? d/(2-mx-mn) : d/(mx+mn);
+        if(mx===r) h=((g-b)/d)%6; else if(mx===g) h=(b-r)/d+2; else h=(r-g)/d+4;
+        h/=6; if(h<0) h+=1;
+      }
+      s = Math.min(1, s*1.4 + 0.5);                 // crank saturation -> neon
+      L = Math.min(0.64, Math.max(0.52, L*0.55 + 0.36)); // bright, even band
+      function hue(p,q,t){ if(t<0)t+=1; if(t>1)t-=1;
+        if(t<1/6)return p+(q-p)*6*t; if(t<1/2)return q;
+        if(t<2/3)return p+(q-p)*(2/3-t)*6; return p; }
+      var q = L<0.5 ? L*(1+s) : L+s-L*s, p=2*L-q;
+      return (Math.round(hue(p,q,h+1/3)*255)<<16)
+           | (Math.round(hue(p,q,h)*255)<<8)
+           |  Math.round(hue(p,q,h-1/3)*255);
+    }
     // Logical object-shape -> three.js geometry (the v7 STRUCT_SHAPES vocab:
     // box | low_box | cylinder | pillar | sphere | cone). Lets a prop/structure
     // read as its real form — a Go board is a low flat box, not a person.
@@ -551,23 +600,87 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
     // Billboard name label: a canvas-textured sprite that always faces camera.
     // depthTest ON + compact scale: the previous depthTest:false giants drew
     // OVER the geometry — close-camera captures became unreadable label walls.
-    function makeLabelSprite(text){
-      var c=document.createElement('canvas'); c.width=256; c.height=64;
+    // Label sprite: hi-DPI canvas with the text AUTO-FITTED to the box (long ids
+    // shrink to fit instead of overflowing/overlapping), dark outline for
+    // legibility on any background. The sprite's WORLD height is small (~0.17m)
+    // so perspective keeps far/back labels proportionally smaller; depthScale
+    // lets the caller bump distant labels back up to a readable floor (min ~6pt).
+    // opts: {height, depthScale, fill, depthTest}. Bare call keeps old callers working.
+    function makeLabelSprite(text, opts){
+      opts=opts||{};
+      var s=String(text==null?'':text);
+      var CW=512, CH=128, pad=18;
+      var c=document.createElement('canvas'); c.width=CW; c.height=CH;
       var ctx=c.getContext('2d');
-      ctx.font='bold 30px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
-      ctx.lineWidth=5; ctx.strokeStyle='#0e1116'; ctx.strokeText(String(text),128,32);
-      ctx.fillStyle='#ffffff'; ctx.fillText(String(text),128,32);
-      var tex=new THREE.CanvasTexture(c);
-      var mat=new THREE.SpriteMaterial({map:tex, transparent:true, depthTest:true});
-      var spr=new THREE.Sprite(mat); spr.scale.set(1.0,0.25,1); return spr;
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      var fs=76;  // fit the longest id within the box; floor keeps it readable
+      do { ctx.font='bold '+fs+'px sans-serif'; if(ctx.measureText(s).width<=CW-pad*2) break; fs-=3; } while(fs>24);
+      ctx.lineWidth=Math.max(4, fs*0.16); ctx.lineJoin='round';
+      ctx.strokeStyle='#0e1116'; ctx.strokeText(s, CW/2, CH/2);
+      ctx.fillStyle=(opts.fill||'#ffffff'); ctx.fillText(s, CW/2, CH/2);
+      var tex=new THREE.CanvasTexture(c); tex.minFilter=THREE.LinearFilter; tex.needsUpdate=true;
+      var spr=new THREE.Sprite(new THREE.SpriteMaterial({map:tex, transparent:true, depthTest:(opts.depthTest!==false)}));
+      var h=((typeof opts.height==='number')?opts.height:0.17)*((typeof opts.depthScale==='number')?opts.depthScale:1);
+      spr.scale.set(h*(CW/CH), h, 1); return spr;
+    }
+    // Torso identity plate: the figure's NAME (fitted) + its facing word painted
+    // flat onto the chest block. The FRONT plate (chest +z) reads "<name> /
+    // front facing"; the BACK plate (chest -z, flipped) reads "<name> / back
+    // facing". Unlike a billboard, these are fixed to the body, so identity AND
+    // orientation read directly off the torso from whatever side the camera sees.
+    function makeTorsoLabel(name, facingWord){
+      var CW=384, CH=192;
+      var c=document.createElement('canvas'); c.width=CW; c.height=CH;
+      var x=c.getContext('2d'); x.textAlign='center'; x.textBaseline='middle';
+      // TRANSPARENT — the text is painted directly ONTO the chest mesh (no floating
+      // panel): dark glyphs with a light outline so they read on any body colour.
+      x.clearRect(0,0,CW,CH);
+      var nm=String(name||'');
+      if(nm){
+        x.font='bold 28px sans-serif'; x.lineWidth=6; x.lineJoin='round';
+        x.strokeStyle='rgba(244,248,253,0.92)'; x.strokeText(nm, CW/2, CH*0.26);
+        x.fillStyle='#0b1019'; x.fillText(nm, CW/2, CH*0.26);
+      }
+      var fy=nm?CH*0.64:CH*0.5;
+      var fs=92; do{ x.font='900 '+fs+'px sans-serif'; if(x.measureText(String(facingWord)).width<=CW-34) break; fs-=2; }while(fs>30);
+      x.lineWidth=Math.max(8,fs*0.2); x.lineJoin='round';
+      x.strokeStyle='rgba(244,248,253,0.94)'; x.strokeText(String(facingWord), CW/2, fy);
+      x.fillStyle='#0a0f18'; x.fillText(String(facingWord), CW/2, fy);
+      var tex=new THREE.CanvasTexture(c); tex.minFilter=THREE.LinearFilter; tex.needsUpdate=true;
+      // depthTest ON: the label belongs to the body — FRONT shows only from the
+      // front, BACK only from behind (each occluded by the chest otherwise), so it
+      // reads as PAINTED ON the mesh, not a floating HUD tag.
+      var mat=new THREE.MeshBasicMaterial({map:tex, transparent:true, depthTest:true});
+      return new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.14), mat);
     }
     // Entities as capsule-ish markers (cylinder + facing cone). Honor the
     // registry color (e.color hex) when stamped, else the kind default, and add
     // a billboard name label (e.label, fallback e.id) above each capsule.
+    // Assign each CAST a UNIQUE bright color (so they're visually distinguishable)
+    // when the pipeline didn't stamp one — deterministic by sorted cast id, so the
+    // mannequin (below) and the legend agree and the choice is stable per frame.
+    (function(){
+      var BRIGHT=['#ff4d4d','#3f9bff','#3ad06a','#ffd23f','#c77dff','#2fe0d0','#ff8c42','#ff5db1','#a6e22e','#7c8cff','#ff6f61','#19c3a6'];
+      var used={};
+      var cast=(solve.entities||[]).filter(function(e){return e && e.kind!=='prop';})
+        .sort(function(a,b){return String(a.id||'').localeCompare(String(b.id||''));});
+      cast.forEach(function(e){
+        if(typeof e.color==='string' && e.color){ return; }
+        // STABLE base hue from the id hash (same cast keeps its colour across the
+        // whole film), then linear-probe to the next free slot so two cast in the
+        // SAME frame never collide.
+        var id=String(e.id||''), h=0; for(var k=0;k<id.length;k++){ h=(h*31+id.charCodeAt(k))>>>0; }
+        var idx=h%BRIGHT.length, t=0;
+        while(used[idx] && t<BRIGHT.length){ idx=(idx+1)%BRIGHT.length; t++; }
+        used[idx]=true; e.color=BRIGHT[idx];
+      });
+    })();
     (solve.entities||[]).forEach(function(e){
       if(!e.world_pos || e.off_screen===undefined) {}
       var p=e.world_pos||{x:0,z:0};
-      var color = hexToInt(e.color, e.kind==='prop'?0x5fbf8f:0xe0654f);
+      var color = (e.kind==='prop')
+        ? hexToInt(e.color, 0x5fbf8f)
+        : neonize(hexToInt(e.color, 0xe0654f));
       var labelText=(e.label!=null && String(e.label)) ? String(e.label) : e.id;
       if(e.kind==='prop'){
         // Props render as their logical solid (a Go board is a low flat box),
@@ -603,11 +716,26 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
           shadow.rotation.x=-Math.PI/2; shadow.position.set(p.x, baseY+0.012, p.z);
           scene.add(shadow);
         }
-        var fig=buildMannequin(color, posture, e.pose||{}, isWall);
+        var fig=buildMannequin(color, posture, e.pose||{}, isWall, LABELS?labelText:'');
         fig.group.position.set(p.x, baseY + (fig.flat? 0.18 : isWall? 0.3 : 0), p.z);
         fig.group.rotation.y=yaw;
         scene.add(fig.group);
-        if(LABELS && labelText){ var spr=makeLabelSprite(labelText); spr.position.set(p.x, baseY+fig.labelY, p.z); scene.add(spr); }
+        // Identity label: a compact over-head BILLBOARD (always camera-facing, so
+        // it stays legible at any framing distance/angle) — the torso front/back
+        // facing plates (inside buildMannequin) carry orientation up close, but
+        // the billboard guarantees the NAME is always readable. Depth-scaled so a
+        // far figure's label stays above a ~6pt floor without ballooning up close.
+        if(LABELS && labelText){
+          var _cp=(solve.camera&&solve.camera.pos)||{x:0,z:0};
+          var _dd=Math.hypot(p.x-_cp.x, p.z-_cp.z);
+          var _ds=Math.max(0.9, Math.min(2.2, _dd/3.2));
+          var _ohl=makeLabelSprite(labelText, {height:0.22, depthScale:_ds});
+          // ALWAYS-ON-TOP + dropped to head level (not above the head) so the
+          // name can't clip out the top of a tight waist-up / full-body frame.
+          if(_ohl.material){ _ohl.material.depthTest=false; _ohl.material.depthWrite=false; }
+          _ohl.renderOrder=14;
+          _ohl.position.set(p.x, baseY+Math.max(0.95, fig.labelY-0.22), p.z); scene.add(_ohl);
+        }
         // FLOOR ARROW along the facing line (kept from the capsule era — the
         // strongest single orientation cue at any distance).
         if(yaw!==0 || (wf&&(Math.abs(wf.x)>1e-6||Math.abs(wf.z)>1e-6))){
@@ -621,7 +749,21 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
             new THREE.MeshBasicMaterial({color:0xffffff}));
           ahead.rotation.x=Math.PI/2; ahead.position.set(0, 0.02, 0.85);
           fgroup.add(ahead);
+          // VIEW / GAZE CONE: a translucent floor wedge fanning out along the
+          // facing — the clearest single "which way is this body pointed" cue,
+          // and the model reads it as a sightline into the scene.
+          var _coneS=new THREE.Shape();
+          _coneS.moveTo(0,0); _coneS.lineTo(-0.62,1.7); _coneS.lineTo(0.62,1.7); _coneS.lineTo(0,0);
+          var _cone=new THREE.Mesh(new THREE.ShapeGeometry(_coneS),
+            new THREE.MeshBasicMaterial({color:0xffd23f, transparent:true, opacity:0.34, side:THREE.DoubleSide, depthWrite:false}));
+          _cone.rotation.x=Math.PI/2; _cone.position.y=0.02; fgroup.add(_cone);
           scene.add(fgroup);
+          // FRONT-LIT SHADING: a short-range warm light placed in FRONT of the
+          // body so its facing side reads brighter than its back — orientation
+          // survives as a value gradient even after the FRONT/BACK text is stripped.
+          var _flit=new THREE.PointLight(0xfff1d0, 1.9, 2.9, 1.8);
+          _flit.position.set(p.x + Math.sin(yaw)*0.7, baseY+1.15, p.z + Math.cos(yaw)*0.7);
+          scene.add(_flit);
         }
       }
     });
@@ -632,7 +774,7 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
     // like stick-figure joint rotations. Sign convention: rotation.x positive
     // tips the segment's TOP toward local +Z (the facing direction); limbs
     // hanging down swing FORWARD with negative rotation.x.
-    function buildMannequin(color, posture, poseOverride, isWall){
+    function buildMannequin(color, posture, poseOverride, isWall, labelText){
       var RAD=Math.PI/180;
       // Tables live INSIDE the (hoisted) function so the entity loop above can
       // call it before this point in the script has executed.
@@ -734,30 +876,43 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
         }
       }
 
-      var mat=new THREE.MeshStandardMaterial({color:color});
-      var jointMat=new THREE.MeshStandardMaterial({color:color, roughness:0.4});
+      // Matte-plastic crash-dummy materials: smooth standard shading with a faint
+      // sheen so the rounded forms catch light; JOINTS render a darker shade so the
+      // articulation points read as distinct ball-joints (the crash-dummy look).
+      var mat=new THREE.MeshStandardMaterial({color:color, roughness:0.58, metalness:0.06});
+      var jointMat=new THREE.MeshStandardMaterial({color:mixColor(color, 0x0a0d12, 0.45), roughness:0.42, metalness:0.12});
       // chirality tints: LEFT limbs cyan-shifted, RIGHT limbs orange-shifted
-      var matL=new THREE.MeshStandardMaterial({color:mixColor(color, LEFT_TINT, 0.55)});
-      var matR=new THREE.MeshStandardMaterial({color:mixColor(color, RIGHT_TINT, 0.55)});
+      var matL=new THREE.MeshStandardMaterial({color:mixColor(color, LEFT_TINT, 0.55), roughness:0.58, metalness:0.06});
+      var matR=new THREE.MeshStandardMaterial({color:mixColor(color, RIGHT_TINT, 0.55), roughness:0.58, metalness:0.06});
       var group=new THREE.Group();
 
       var hipG=new THREE.Group();
       hipG.position.set(hipShiftX, preset.hip, 0);
       hipG.rotation.z=pelvisRoll*RAD;
       group.add(hipG);
-      // pelvis block (reference-mannequin proportions: a distinct box)
-      var pelvis=new THREE.Mesh(new THREE.BoxGeometry(0.30,0.18,0.20), mat);
-      pelvis.position.set(0,0.09,0); hipG.add(pelvis);
+      // rounded ellipsoid pelvis (scaled sphere) — smooth crash-dummy hips.
+      var pelvis=new THREE.Mesh(new THREE.SphereGeometry(0.16,18,14), mat);
+      pelvis.scale.set(0.98,0.6,0.66); pelvis.position.set(0,0.09,0); hipG.add(pelvis);
       // torso: abdomen wedge + chest box with a visible segmentation gap,
       // pivot at the pelvis top so lean + counter-roll articulate the waist.
       var torsoG=new THREE.Group(); torsoG.position.set(0,0.18,0);
       torsoG.rotation.x=lean*RAD;
       torsoG.rotation.z=torsoRoll*RAD;
       hipG.add(torsoG);
-      var abdomen=new THREE.Mesh(new THREE.BoxGeometry(0.24,0.10,0.17), mat);
-      abdomen.position.set(0,0.06,0); torsoG.add(abdomen);
-      var chest=new THREE.Mesh(new THREE.BoxGeometry(0.36,0.32,0.22), mat);
-      chest.position.set(0,0.26,0); torsoG.add(chest);
+      // rounded ellipsoid abdomen + barrel chest (scaled spheres) — the smooth
+      // ribcage/waist taper of an artist mannequin, not stacked boxes.
+      var abdomen=new THREE.Mesh(new THREE.SphereGeometry(0.13,18,14), mat);
+      abdomen.scale.set(0.96,0.5,0.74); abdomen.position.set(0,0.07,0); torsoG.add(abdomen);
+      var chest=new THREE.Mesh(new THREE.SphereGeometry(0.19,20,16), mat);
+      chest.scale.set(0.98,0.92,0.62); chest.position.set(0,0.25,0); torsoG.add(chest);
+      // Orientation plates ON the chest, ALWAYS rendered (not gated by labels) so
+      // the text-free previs that nano-banana edits still states each body's facing:
+      // FRONT (+z) reads "FRONT", BACK (-z, flipped) reads "BACK"; the name rides
+      // small above the word only on the labelled observability render.
+      var frontPlate=makeTorsoLabel(labelText, 'FRONT');
+      frontPlate.position.set(0,0.25,0.121); torsoG.add(frontPlate);
+      var backPlate=makeTorsoLabel(labelText, 'BACK');
+      backPlate.position.set(0,0.25,-0.121); backPlate.rotation.y=Math.PI; torsoG.add(backPlate);
       // shoulder joint spheres (the drawing-figure ball joints)
       [-1,1].forEach(function(s){
         var ball=new THREE.Mesh(new THREE.SphereGeometry(0.06,12,10), jointMat);
@@ -771,20 +926,43 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
       torsoG.add(headG);
       var neck=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.05,0.08,8), mat);
       neck.position.set(0,0.03,0); headG.add(neck);
-      var head=new THREE.Mesh(new THREE.BoxGeometry(0.18,0.22,0.19), mat);
-      head.position.set(0,0.17,0); headG.add(head);
-      var face=new THREE.Mesh(new THREE.CircleGeometry(0.075,16),
-        new THREE.MeshBasicMaterial({color:0xf2f5fa, side:THREE.DoubleSide}));
-      face.position.set(0,0.18,0.098); headG.add(face);
-      var nose=new THREE.Mesh(new THREE.ConeGeometry(0.032,0.10,10),
-        new THREE.MeshStandardMaterial({color:0xffffff}));
-      nose.rotation.x=Math.PI/2; nose.position.set(0,0.14,0.14); headG.add(nose);
+      // rounded ovoid head (scaled sphere) — a smooth skull, slightly elongated
+      // for a more realistic head proportion.
+      var head=new THREE.Mesh(new THREE.SphereGeometry(0.115,26,22), mat);
+      head.scale.set(0.84,1.06,0.9); head.position.set(0,0.17,0); headG.add(head);
+      // ── SCULPTED FACE: eye-socket impressions, a brow ridge, and the artist
+      // "T" guideline (vertical centre line + horizontal eye line) — reads as a
+      // real head instead of a blank disc, and the T states the facing.
+      var faceDark=new THREE.MeshStandardMaterial({color:mixColor(color,0x05070b,0.8), roughness:0.78});
+      var faceLine=new THREE.MeshBasicMaterial({color:0x0b111b});
+      // brow ridge — a raised body-colour bar just above the eye line
+      var brow=new THREE.Mesh(new THREE.BoxGeometry(0.135,0.018,0.03), mat);
+      brow.position.set(0,0.226,0.088); headG.add(brow);
+      // eye-socket impressions — two recessed dark ellipsoid hollows
+      [-1,1].forEach(function(s){
+        var sock=new THREE.Mesh(new THREE.SphereGeometry(0.032,16,12), faceDark);
+        sock.scale.set(1.15,0.82,0.6); sock.position.set(s*0.046,0.198,0.092); headG.add(sock);
+      });
+      // The "T" guideline — vertical centre (brow→chin, over the nose) + the
+      // horizontal eye line; the artist/mannequin face guide that also reads facing.
+      var tVert=new THREE.Mesh(new THREE.BoxGeometry(0.009,0.17,0.01), faceLine);
+      tVert.position.set(0,0.16,0.106); headG.add(tVert);
+      var tHorz=new THREE.Mesh(new THREE.BoxGeometry(0.135,0.009,0.01), faceLine);
+      tHorz.position.set(0,0.206,0.106); headG.add(tHorz);
+      // nose ridge — a small body-colour wedge on the centre line (subtle,
+      // realistic; facing is carried by the "T" guide + eye sockets, not a beak)
+      var nose=new THREE.Mesh(new THREE.ConeGeometry(0.022,0.055,4), mat);
+      nose.rotation.x=Math.PI/2; nose.position.set(0,0.165,0.108); headG.add(nose);
+      // mouth line — a short horizontal impression below the nose
+      var mouth=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.008,0.01), faceLine);
+      mouth.position.set(0,0.104,0.103); headG.add(mouth);
 
-      // Limb segments as TAPERED SQUARE PRISMS (4-sided cylinders rotated 45°)
-      // — the blocky drawing-mannequin read, not smooth tubes.
+      // Limb segments as SMOOTH ROUNDED CAPSULES — rounded ends blend seamlessly
+      // into the ball-joints for the higher-fidelity, smooth crash-dummy read
+      // (total height stays len, so the joint positions are unchanged).
       function prism(rTop,rBot,len,useMat){
-        var m=new THREE.Mesh(new THREE.CylinderGeometry(rTop,rBot,len,4), useMat||mat);
-        m.rotation.y=Math.PI/4; return m;
+        var r=(rTop+rBot)/2;
+        return new THREE.Mesh(new THREE.CapsuleGeometry(r, Math.max(0.02,len-2*r), 8, 20), useMat||mat);
       }
       function arm(sideSign, pose){ // sideSign: -1 left, +1 right
         var sideMat=(sideSign<0)?matL:matR;
@@ -800,9 +978,11 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
         elbowG.rotation.x=-pose.elbow*RAD; shoulderG.add(elbowG);
         var forearm=prism(0.042,0.034,0.26,sideMat);
         forearm.position.set(0,-0.13,0); elbowG.add(forearm);
-        // mitt hand: a 3-sided cone pointing on along the forearm
-        var hand=new THREE.Mesh(new THREE.ConeGeometry(0.055,0.14,3), sideMat);
-        hand.rotation.x=Math.PI; hand.position.set(0,-0.32,0); elbowG.add(hand);
+        // wrist joint + rounded mitt hand (flattened ellipsoid paddle).
+        var wristBall=new THREE.Mesh(new THREE.SphereGeometry(0.032,12,10), jointMat);
+        wristBall.position.set(0,-0.26,0); elbowG.add(wristBall);
+        var hand=new THREE.Mesh(new THREE.SphereGeometry(0.05,14,12), sideMat);
+        hand.scale.set(0.78,1.5,0.5); hand.position.set(0,-0.33,0); elbowG.add(hand);
         return shoulderG;
       }
       torsoG.add(arm(-1, armL));
@@ -822,11 +1002,14 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
         kneeG.rotation.x=spec.knee*RAD; thighG.add(kneeG);
         var calf=prism(0.052,0.04,0.38,sideMat);
         calf.position.set(0,-0.20,0); kneeG.add(calf);
-        // ankle pivot so a raised heel pitches the wedge foot onto its toe
+        // ankle joint + pivot so a raised heel pitches the foot onto its toe
+        var ankleBall=new THREE.Mesh(new THREE.SphereGeometry(0.04,12,10), jointMat);
+        ankleBall.position.set(0,-0.41,0); kneeG.add(ankleBall);
         var ankleG=new THREE.Group(); ankleG.position.set(0,-0.41,0);
         ankleG.rotation.x=(spec.heel||0)*RAD; kneeG.add(ankleG);
-        var foot=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.06,0.22), sideMat);
-        foot.position.set(0,-0.02,0.07); ankleG.add(foot);
+        // rounded foot: a stretched ellipsoid (toe forward) instead of a box.
+        var foot=new THREE.Mesh(new THREE.SphereGeometry(0.06,14,10), sideMat);
+        foot.scale.set(0.72,0.5,1.85); foot.position.set(0,-0.03,0.06); ankleG.add(foot);
         return thighG;
       }
       hipG.add(leg(-1, legL, supportTiltL));
@@ -841,7 +1024,7 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
         labelY=0.6;
       } else {
         // label floats above the head: hip + torso pivot + head + margin
-        labelY=preset.hip+0.18+0.46*Math.cos(lean*RAD)+0.55;
+        labelY=preset.hip+0.18+0.46*Math.cos(lean*RAD)+0.2;  // sit just above the head, not floating
       }
       return {group:group, labelY:labelY, flat:flat};
     }
@@ -851,11 +1034,13 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
     // above/low buckets only apply when no explicit height was authored.
     var cam = solve.camera || {pos:{x:0,z:6}, forward:{x:0,z:-1}};
     var camElevR = (cam && typeof cam.elevation_m==='number') ? cam.elevation_m : 0;
-    var solvedEyeY = (cam && typeof cam.eye_y==='number') ? cam.eye_y : null;
-    var defaultEye = camElevR + 1.6;
+    // Prefer the engine's solved eye height (deterministic shot framing or an
+    // explicit height_m rig). Only fall back to the legacy above/low/level
+    // buckets when the engine did not provide a finite height.
+    var solvedEyeY = (cam && typeof cam.eye_y==='number' && isFinite(cam.eye_y)) ? cam.eye_y : null;
     var eyeY;
-    if (solvedEyeY!=null && Math.abs(solvedEyeY-defaultEye)>0.05){
-      eyeY = solvedEyeY; // explicit height_m rig
+    if (solvedEyeY!=null){
+      eyeY = solvedEyeY;
     } else {
       eyeY = (solve.camera_facing==='above'?6.5 : solve.camera_facing==='low'?0.5 : 1.55) + camElevR;
     }
@@ -938,40 +1123,28 @@ function buildCaptureHtml(threeUrl, env, solve, w, h, labels) {
     (function(){
       var rows=[];
       var seen={};
+      // ONLY cast + props — a clean, low-noise key. Walls, L/R limb tints, and
+      // structure tags are removed so the colour system the image model reads is
+      // just the SUBJECTS and OBJECTS, with bigger swatches + text.
       (solve.entities||[]).forEach(function(e){
         var nm=(e.label!=null&&String(e.label))?String(e.label):String(e.id||'');
         var hx=(typeof e.color==='string')?e.color:(e.kind==='prop'?'#5fbf8f':'#e0654f');
         if(nm && !seen[nm]){ seen[nm]=1; rows.push([hx, nm]); }
       });
-      // structure tags: every named set object gets a rubric row (the in-scene
-      // text labels are debug-only; the rubric IS the tag system).
-      (env.buildings||[]).forEach(function(bd){
-        var nm=String(bd.label||bd.id||'');
-        if(nm && !seen[nm] && rows.length<14){ seen[nm]=1; rows.push(['#3b4456', nm]); }
-      });
-      (env.structures||[]).forEach(function(st){
-        var nm=(st.label!=null&&String(st.label))?String(st.label):String(st.id||'');
-        var hx=(typeof st.color==='string')?st.color:'#3a4d6e';
-        if(nm && !seen[nm] && rows.length<14){ seen[nm]=1; rows.push([hx, nm]); }
-      });
-      rows.push(['#35d0ff','LEFT side']);
-      rows.push(['#ff9335','RIGHT side']);
-      rows.push(['#2c4a72','N wall']); rows.push(['#6a3a30','S wall']);
-      rows.push(['#2c6048','E wall']); rows.push(['#60542c','W wall']);
-      var rh=26, pad=10, cw=300, ch=pad*2+24+rows.length*rh;
+      if(!rows.length){ rows.push(['#5fbf8f','(no cast / props in view)']); }
+      var rh=44, pad=16, sw=32, cw=420, ch=pad*2+44+rows.length*rh;
       var c=document.createElement('canvas'); c.width=cw; c.height=ch;
       var x=c.getContext('2d');
-      x.fillStyle='rgba(8,11,16,0.82)'; x.fillRect(0,0,cw,ch);
+      x.fillStyle='rgba(8,11,16,0.86)'; x.fillRect(0,0,cw,ch);
       x.strokeStyle='#4a5a78'; x.lineWidth=2; x.strokeRect(1,1,cw-2,ch-2);
-      x.font='bold 19px sans-serif'; x.fillStyle='#dfe8ff';
+      x.font='bold 32px sans-serif'; x.fillStyle='#dfe8ff';
       x.textBaseline='middle'; x.textAlign='left';
-      x.fillText('COLOR KEY', pad, pad+10);
-      x.font='17px sans-serif';
+      x.fillText('COLOR KEY', pad, pad+20);
       rows.forEach(function(r,i){
-        var y=pad+24+i*rh+rh/2;
-        x.fillStyle=r[0]; x.fillRect(pad, y-9, 18, 18);
-        x.strokeStyle='#cfd8ea'; x.lineWidth=1; x.strokeRect(pad, y-9, 18, 18);
-        x.fillStyle='#e6ecf8'; x.fillText(r[1], pad+28, y);
+        var y=pad+44+i*rh+rh/2;
+        x.fillStyle=r[0]; x.fillRect(pad, y-sw/2, sw, sw);
+        x.strokeStyle='#cfd8ea'; x.lineWidth=1.5; x.strokeRect(pad, y-sw/2, sw, sw);
+        x.font='bold 26px sans-serif'; x.fillStyle='#f0f4fc'; x.fillText(r[1], pad+sw+14, y);
       });
       var tex=new THREE.CanvasTexture(c);
       var spr=new THREE.Sprite(new THREE.SpriteMaterial({map:tex, transparent:true, depthTest:false}));

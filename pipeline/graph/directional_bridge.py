@@ -217,11 +217,15 @@ def build_env_from_floorplan(
     """
     if not floorplan:
         return None
-    half_w, half_d = _half_extents(floorplan)
+    # Clamp the room to a sane interior range so blocking renders stay CONSISTENT:
+    # LLM floorplans range ~5x4 to 12x12, which makes fixed-size cast look cramped
+    # in tiny rooms and lost in huge ones. Floor at 7m (cast not cramped), cap 16m.
+    gw = min(16.0, max(7.0, float(getattr(floorplan, "grid_width", 8.0)) or 8.0))
+    gd = min(16.0, max(7.0, float(getattr(floorplan, "grid_depth", 8.0)) or 8.0))
+    half_w, half_d = gw / 2.0, gd / 2.0
     env: dict = {
         "id": str(location_id or "loc"),
-        "grid": {"width": float(getattr(floorplan, "grid_width", 8.0)),
-                 "depth": float(getattr(floorplan, "grid_depth", 8.0))},
+        "grid": {"width": gw, "depth": gd},
         "walls": [
             {"side": w.side, "desc": w.desc,
              "kind": str(getattr(w, "kind", "") or "wall"),
@@ -1067,6 +1071,20 @@ def render_frame_blocking(
     if location is None or getattr(location, "floorplan", None) is None:
         return {}
 
+    # RENDER DEDUP: the per-frame blocking diagram is requested ~13x per frame from
+    # different call-sites, and each headless-Chromium capture is expensive + the
+    # main source of the phase-5 memory churn. If this frame's views already exist
+    # on disk from earlier in THIS run, reuse them. (The phase-5 driver clears
+    # frames/blocking before a fresh run, so this never serves stale renders.)
+    _bdir = _Path(project_dir) / "frames" / "blocking"
+    _cam_p, _td_p = _bdir / f"{frame_id}_cam.png", _bdir / f"{frame_id}_topdown.png"
+    try:
+        if (_cam_p.exists() and _cam_p.stat().st_size > 1000
+                and _td_p.exists() and _td_p.stat().st_size > 1000):
+            return {"topdown": str(_td_p), "cam": str(_cam_p)}
+    except Exception:  # noqa: BLE001 - cache check is best-effort
+        pass
+
     try:
         inputs = build_engine_inputs(location, frame, registry=registry)
     except Exception:  # noqa: BLE001 - bridge build must never break the run
@@ -1113,13 +1131,16 @@ def render_frame_blocking(
     )
     for kind, cam in cam_views:
         out_path = blocking_dir / f"{frame_id}_{kind}.png"
+        # ~2K capture for the cam POV (the img2img conditioning input the model
+        # edits) so it carries fine detail; a lighter top-down for observability.
+        _w, _h = (1920, 1080) if kind == "cam" else (1280, 720)
         try:
             provider.render_capture(  # type: ignore[attr-defined]
                 env, entities, cam, str(out_path),
                 # The cam POV conditions the image model: TEXT-FREE (the corner
                 # color rubric is the only structured text). The top-down is
                 # observability-only and keeps its labels.
-                opts={"width": 768, "height": 432, "labels": kind == "topdown"},
+                opts={"width": _w, "height": _h, "labels": kind == "topdown"},
             )
             if out_path.exists() and out_path.stat().st_size > 0:
                 out[kind] = str(out_path)
@@ -1137,7 +1158,7 @@ def render_frame_blocking(
                 cairosvg.svg2png(
                     bytestring=svg.encode("utf-8"),
                     write_to=str(out_path),
-                    output_width=768, output_height=432,
+                    output_width=_w, output_height=_h,
                 )
                 if out_path.exists() and out_path.stat().st_size > 0:
                     out[kind] = str(out_path)

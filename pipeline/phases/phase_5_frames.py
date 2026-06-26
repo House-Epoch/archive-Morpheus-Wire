@@ -729,13 +729,19 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
         direction = None
         location_changed = False
         camera_text = ""
-        prior_frames = prior_frame_ladder_references(
-            graph,
-            frame_id,
-            project_dir=cfg.project_dir,
-            lookback=1,
-            same_scene_only=True,
-        )
+        # FRAME EDIT MODE: no prior-frame continuity — the grounding/previs image
+        # is the sole composition input; each frame is an independent img2img edit
+        # (no view anchor, no continuity ladder, no prior-frame director).
+        if os.getenv("MORPHEUSWIRE_FRAME_EDIT_MODE", "").strip().lower() in ("1", "true", "yes"):
+            prior_frames = []
+        else:
+            prior_frames = prior_frame_ladder_references(
+                graph,
+                frame_id,
+                project_dir=cfg.project_dir,
+                lookback=1,
+                same_scene_only=True,
+            )
         if prior_frames:
             # EDIT suffix inputs: a location-reference image change vs the
             # prior composed frame triggers the mechanical background-edit

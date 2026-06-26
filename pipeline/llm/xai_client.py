@@ -129,6 +129,25 @@ def _parse_json_response(raw_text: str, *, context: str = "") -> dict[str, Any]:
                 )
             return payload
 
+        # Final fallback: structurally repair malformed JSON. Providers without
+        # strict json_schema enforcement (e.g. DeepSeek's json_object mode) can
+        # emit a large object with a single stray missing colon / unescaped
+        # quote that the recovery passes above cannot fix — json_repair salvages
+        # these. Best-effort: only accepted when it yields a non-empty dict.
+        try:
+            from json_repair import repair_json
+
+            repaired = repair_json(text, return_objects=True)
+            if isinstance(repaired, dict) and repaired:
+                logger.warning(
+                    "Recovered malformed JSON via json_repair%s (len=%d)",
+                    f" ({context})" if context else "",
+                    len(text),
+                )
+                return repaired
+        except Exception:  # noqa: BLE001 — repair is strictly best-effort
+            pass
+
         # Truly unrecoverable: log enough context to diagnose without another
         # redeploy, then surface the original error so the caller can retry.
         preview = text[:300].replace("\n", "\\n")
@@ -168,17 +187,77 @@ except Exception:  # noqa: BLE001 — tracking is advisory
 from core.cost_tracking import get_cost_tracker  # noqa: E402
 _COST_TRACKER = get_cost_tracker()
 
-# Single model surface. `grok-latest` is the xAI alias that always points
-# at the current Grok release (see https://docs.x.ai/developers/models/grok-4.3).
-# Legacy constants below stay exported so older callers/imports keep working,
-# but they all resolve to the same model now — every LLM task in the pipeline
-# runs on `grok-latest` with structured outputs (json_schema) instead of the
-# previous custom tier-routing.
-DEFAULT_MODEL = os.getenv("MORPHEUSWIRE_GROK_MODEL", "grok-latest")
+# ── Provider selection ───────────────────────────────────────────────────────
+# The pipeline historically spoke only to xAI (Grok) over an OpenAI-compatible
+# surface. Set MORPHEUSWIRE_LLM_PROVIDER=deepseek to retarget every chat call at
+# DeepSeek instead (provider A/B testing). DeepSeek is also OpenAI-compatible, so
+# only three things change — base_url, api key, and model — plus two capability
+# downgrades handled below:
+#   * DeepSeek rejects strict `json_schema` response_format (HTTP 400
+#     "This response_format type is unavailable now"), so generate_json falls
+#     back to `{"type": "json_object"}` and embeds the schema in the prompt; the
+#     existing tolerant `_parse_json_response` recovers the object.
+#   * DeepSeek chat models are not multimodal — any request carrying an
+#     `image_url` content part is rejected (HTTP 400 "unknown variant
+#     `image_url`"). Vision call sites therefore fail under DeepSeek; this is the
+#     accepted trade-off of a full swap.
+LLM_PROVIDER = (os.getenv("MORPHEUSWIRE_LLM_PROVIDER") or "xai").strip().lower()
+
+XAI_BASE_URL = "https://api.x.ai/v1"  # retained for back-compat imports
+
+if LLM_PROVIDER == "deepseek":
+    PROVIDER_LABEL = "deepseek"
+    PROVIDER_BASE_URL = os.getenv("MORPHEUSWIRE_DEEPSEEK_BASE_URL", "https://api.deepseek.com")
+    DEFAULT_MODEL = os.getenv("MORPHEUSWIRE_DEEPSEEK_MODEL", "deepseek-v4-flash")
+    # DeepSeek exposes the key under DEEPSEEK_API in this repo's .env; accept the
+    # more conventional names too so the swap is portable.
+    _PROVIDER_API_KEY_ENVS = ("DEEPSEEK_API", "DEEPSEEK_API_KEY", "DEEPSEEK_API_TOKEN")
+    PROVIDER_SUPPORTS_JSON_SCHEMA = False
+    # deepseek-v4-flash is a reasoning model: it spends completion-token budget
+    # on hidden reasoning before emitting `content`, so too small a cap returns
+    # empty content with finish_reason=length. Floor the cap so answers survive.
+    PROVIDER_MIN_MAX_TOKENS = int(os.getenv("MORPHEUSWIRE_DEEPSEEK_MIN_MAX_TOKENS", "8192"))
+else:
+    # Single xAI model surface. `grok-latest` always points at the current Grok
+    # release. Legacy constants below stay exported so older callers/imports keep
+    # working; they all resolve to the same model.
+    PROVIDER_LABEL = "xai"
+    PROVIDER_BASE_URL = XAI_BASE_URL
+    DEFAULT_MODEL = os.getenv("MORPHEUSWIRE_GROK_MODEL", "grok-latest")
+    _PROVIDER_API_KEY_ENVS = ("XAI_API_KEY",)
+    PROVIDER_SUPPORTS_JSON_SCHEMA = True
+    PROVIDER_MIN_MAX_TOKENS = 0
+
 DEFAULT_REASONING_MODEL = DEFAULT_MODEL
 DEFAULT_STAGE1_REASONING_MODEL = DEFAULT_MODEL
 DEFAULT_MULTI_AGENT_MODEL = DEFAULT_MODEL
-XAI_BASE_URL = "https://api.x.ai/v1"
+
+
+def _resolve_provider_api_key(override: str | None = None) -> str:
+    """Resolve the active provider's API key.
+
+    In xAI mode an explicit override (callers that pass a Grok key resolved from
+    XAI_API_KEY at the call site) wins, preserving prior behaviour. In DeepSeek
+    mode that override is almost always an xAI key, so we ignore it and read the
+    DeepSeek key from the environment — otherwise the swap would ship a Grok key
+    to api.deepseek.com and every call would 401.
+    """
+    if LLM_PROVIDER != "deepseek" and override:
+        return override
+    for name in _PROVIDER_API_KEY_ENVS:
+        value = os.getenv(name)
+        if value:
+            return value
+    return override or ""
+
+
+def _provider_max_tokens(max_tokens: int | None) -> int | None:
+    """Apply the active provider's minimum output-token floor (reasoning models)."""
+    if max_tokens is None:
+        return None
+    if PROVIDER_MIN_MAX_TOKENS and max_tokens < PROVIDER_MIN_MAX_TOKENS:
+        return PROVIDER_MIN_MAX_TOKENS
+    return max_tokens
 
 
 def _track_xai_usage(
@@ -377,15 +456,60 @@ _STRUCTURED_TEXT_SYSTEM_APPENDIX = (
 )
 
 
+def _json_schema_response_format(schema: dict[str, Any], schema_name: str) -> dict[str, Any]:
+    """Build the response_format for the active provider.
+
+    xAI honours strict `json_schema`; DeepSeek (and any json_object-only
+    provider) rejects it with HTTP 400, so we fall back to `json_object` and
+    lean on `_augment_messages_for_json_object` + the tolerant parser to keep
+    the output shaped like the requested schema.
+    """
+    if PROVIDER_SUPPORTS_JSON_SCHEMA:
+        return {
+            "type": "json_schema",
+            "json_schema": {
+                "name": schema_name,
+                "schema": schema,
+                "strict": True,
+            },
+        }
+    return {"type": "json_object"}
+
+
+def _augment_messages_for_json_object(
+    messages: list[dict[str, Any]],
+    schema: dict[str, Any],
+    schema_name: str,
+) -> list[dict[str, Any]]:
+    """Inline the JSON schema as prose for json_object-only providers.
+
+    Providers without strict `json_schema` do not enforce the shape, so we
+    describe it in the system prompt. This also satisfies DeepSeek's hard
+    requirement that the word "json" appear somewhere in the input when
+    `response_format={"type":"json_object"}` is set.
+    """
+    if PROVIDER_SUPPORTS_JSON_SCHEMA:
+        return messages
+    try:
+        schema_blob = json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
+    except (TypeError, ValueError):
+        schema_blob = "{}"
+    instruction = (
+        "Output contract: respond with exactly one JSON object and nothing else "
+        "(no prose, no markdown fences). The object must conform to this JSON "
+        f"Schema named {schema_name!r}:\n{schema_blob}\n"
+        "Include every required property; do not emit properties outside the schema."
+    )
+    copied = [dict(message) for message in messages]
+    for message in copied:
+        if message.get("role") == "system" and isinstance(message.get("content"), str):
+            message["content"] = (message["content"].rstrip() + "\n\n" + instruction).strip()
+            return copied
+    return [{"role": "system", "content": instruction}, *copied]
+
+
 def _structured_text_response_format(schema_name: str = "morpheuswire_text_response") -> dict[str, Any]:
-    return {
-        "type": "json_schema",
-        "json_schema": {
-            "name": schema_name,
-            "schema": STRUCTURED_TEXT_SCHEMA,
-            "strict": True,
-        },
-    }
+    return _json_schema_response_format(STRUCTURED_TEXT_SCHEMA, schema_name)
 
 
 def _with_structured_text_contract(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -510,9 +634,12 @@ def image_path_to_data_url(image_path: str | Path) -> str:
 
 class _BaseXAIClient:
     def __init__(self, api_key: str | None = None):
-        self.api_key = api_key or os.getenv("XAI_API_KEY", "")
+        self.api_key = _resolve_provider_api_key(api_key)
         if not self.api_key:
-            raise ValueError("XAI_API_KEY environment variable is required")
+            raise ValueError(
+                f"{_PROVIDER_API_KEY_ENVS[0]} environment variable is required "
+                f"for the active LLM provider ({PROVIDER_LABEL})"
+            )
 
 
 class XAIClient(_BaseXAIClient):
@@ -520,7 +647,7 @@ class XAIClient(_BaseXAIClient):
 
     def __init__(self, api_key: str | None = None):
         super().__init__(api_key=api_key)
-        self.client = AsyncOpenAI(api_key=self.api_key, base_url=XAI_BASE_URL)
+        self.client = AsyncOpenAI(api_key=self.api_key, base_url=PROVIDER_BASE_URL)
         from pipeline.llm._prompt_trace import install_xai_trace
         install_xai_trace(self.client, is_async=True)
 
@@ -557,7 +684,7 @@ class XAIClient(_BaseXAIClient):
             return await _call_provider()
 
         async with record_api_call_async(
-            provider="xai",
+            provider=PROVIDER_LABEL,
             api_name="chat.completions",
             method="POST",
             endpoint="/chat/completions",
@@ -604,8 +731,9 @@ class XAIClient(_BaseXAIClient):
             "response_format": response_format,
             **kwargs,
         }
-        if max_tokens is not None:
-            request["max_tokens"] = max_tokens
+        resolved_max_tokens = _provider_max_tokens(max_tokens)
+        if resolved_max_tokens is not None:
+            request["max_tokens"] = resolved_max_tokens
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         usage_metadata = _request_usage_metadata(
@@ -634,7 +762,7 @@ class XAIClient(_BaseXAIClient):
         async with record_agent_run_async(
             agent_name=schema_name,
             agent_role=task_hint or "xai_text",
-            provider="xai",
+            provider=PROVIDER_LABEL,
             model=resolved_model,
             prompt=_agent_prompt_identity(
                 messages_payload,
@@ -679,22 +807,17 @@ class XAIClient(_BaseXAIClient):
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
 
         messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
+        messages_payload = _augment_messages_for_json_object(messages_payload, schema, schema_name)
         request: dict[str, Any] = {
             "model": resolved_model,
             "messages": messages_payload,
             "temperature": temperature,
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": schema_name,
-                    "schema": schema,
-                    "strict": True,
-                },
-            },
+            "response_format": _json_schema_response_format(schema, schema_name),
             **kwargs,
         }
-        if max_tokens is not None:
-            request["max_tokens"] = max_tokens
+        resolved_max_tokens = _provider_max_tokens(max_tokens)
+        if resolved_max_tokens is not None:
+            request["max_tokens"] = resolved_max_tokens
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         usage_metadata = _request_usage_metadata(
@@ -720,7 +843,7 @@ class XAIClient(_BaseXAIClient):
         async with record_agent_run_async(
             agent_name=schema_name,
             agent_role=task_hint or "xai_json",
-            provider="xai",
+            provider=PROVIDER_LABEL,
             model=resolved_model,
             prompt=_agent_prompt_identity(
                 messages_payload,
@@ -851,7 +974,7 @@ class SyncXAIClient(_BaseXAIClient):
 
     def __init__(self, api_key: str | None = None):
         super().__init__(api_key=api_key)
-        self.client = OpenAI(api_key=self.api_key, base_url=XAI_BASE_URL)
+        self.client = OpenAI(api_key=self.api_key, base_url=PROVIDER_BASE_URL)
         from pipeline.llm._prompt_trace import install_xai_trace
         install_xai_trace(self.client, is_async=False)
 
@@ -861,7 +984,7 @@ class SyncXAIClient(_BaseXAIClient):
         except Exception:
             return self.client.chat.completions.create(**request)
         with record_api_call(
-            provider="xai",
+            provider=PROVIDER_LABEL,
             api_name="chat.completions",
             method="POST",
             endpoint="/chat/completions",
@@ -908,8 +1031,9 @@ class SyncXAIClient(_BaseXAIClient):
             "response_format": response_format,
             **kwargs,
         }
-        if max_tokens is not None:
-            request["max_tokens"] = max_tokens
+        resolved_max_tokens = _provider_max_tokens(max_tokens)
+        if resolved_max_tokens is not None:
+            request["max_tokens"] = resolved_max_tokens
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         usage_metadata = _request_usage_metadata(
@@ -938,7 +1062,7 @@ class SyncXAIClient(_BaseXAIClient):
         with record_agent_run(
             agent_name=schema_name,
             agent_role=task_hint or "xai_text",
-            provider="xai",
+            provider=PROVIDER_LABEL,
             model=resolved_model,
             prompt=_agent_prompt_identity(
                 messages_payload,
@@ -983,22 +1107,17 @@ class SyncXAIClient(_BaseXAIClient):
         resolved_model = resolve_model_alias(model, task_hint=task_hint)
 
         messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
+        messages_payload = _augment_messages_for_json_object(messages_payload, schema, schema_name)
         request: dict[str, Any] = {
             "model": resolved_model,
             "messages": messages_payload,
             "temperature": temperature,
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": schema_name,
-                    "schema": schema,
-                    "strict": True,
-                },
-            },
+            "response_format": _json_schema_response_format(schema, schema_name),
             **kwargs,
         }
-        if max_tokens is not None:
-            request["max_tokens"] = max_tokens
+        resolved_max_tokens = _provider_max_tokens(max_tokens)
+        if resolved_max_tokens is not None:
+            request["max_tokens"] = resolved_max_tokens
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         usage_metadata = _request_usage_metadata(
@@ -1024,7 +1143,7 @@ class SyncXAIClient(_BaseXAIClient):
         with record_agent_run(
             agent_name=schema_name,
             agent_role=task_hint or "xai_json",
-            provider="xai",
+            provider=PROVIDER_LABEL,
             model=resolved_model,
             prompt=_agent_prompt_identity(
                 messages_payload,

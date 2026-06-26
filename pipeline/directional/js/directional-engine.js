@@ -189,6 +189,190 @@ function resolveAnchor(name, registry, fallback) {
 //                     dist:<units>, ots:<entityId?> }
 // Returns { pos, forward, right, facingCardinal, vertical:"level"|"above"|"low" }
 // ---------------------------------------------------------------------------
+// Deterministic shot framing (PCG). The focus subject + shot size give a VERTICAL
+// WINDOW the frame must contain; from it we derive the camera HEIGHT (window
+// centre, level look), the AIM height, and the DEPTH that makes the subject fill
+// the frame to the shot's ratio. Candidate azimuths around the subject (authored
+// facing first, then symmetric offsets) are filtered so the camera never sits
+// THROUGH a wall (the room shell is hard; barriers / furniture do not constrain),
+// then ONE is picked by a per-frame seed for shot variety. Pure + deterministic.
+function shotFrame(subj, baseY, shot, fwdAzVec, env, seed) {
+  const FIG = 1.75;                                   // standing figure height (m)
+  const top = baseY + FIG;
+  let yBot;
+  let yTop;
+  let fill;
+  switch (String(shot || 'medium').toLowerCase()) {
+    case 'closeup': case 'close': case 'cu': case 'close_up': case 'insert':
+      yBot = baseY + 1.30; yTop = baseY + 1.92; fill = 0.86; break;   // shoulders -> over head
+    case 'wide': case 'full': case 'long': case 'establishing': case 'wide_shot': case 'master':
+      yBot = baseY - 0.28; yTop = top + 0.38;  fill = 0.82; break;   // full body + over/under cushion
+    default:                                                          // medium / mid
+      yBot = baseY + 0.82; yTop = top + 0.14;  fill = 0.85; break;   // waist -> slight headroom
+  }
+  const winH = Math.max(0.45, yTop - yBot);
+  const eyeY = (yBot + yTop) / 2;                     // centred, level look
+  // window half-height = D * tan(vfov/2) * fill  ->  solve for depth D.
+  const D = Math.max(1.4, (winH / 2) / (TAN_HALF_VFOV * fill));
+  const ext = gridExtent(env);
+  const mX = Math.max(0.3, ext.halfW - 0.4);
+  const mZ = Math.max(0.3, ext.halfD - 0.4);
+  const baseAz = (fwdAzVec && len(fwdAzVec) > 1e-6) ? Math.atan2(fwdAzVec.x, fwdAzVec.z) : 0;
+  const offs = [0, 22, -22, 45, -45, 72, -72, 108, -108, 150, -150, 180];
+  const cands = [];
+  for (const o of offs) {
+    const a = baseAz + (o * Math.PI) / 180;
+    const dir = { x: Math.sin(a), z: Math.cos(a) };   // camera FORWARD (looks toward subject)
+    const pos = { x: subj.x - dir.x * D, z: subj.z - dir.z * D };
+    if (Math.abs(pos.x) <= mX && Math.abs(pos.z) <= mZ) cands.push({ pos });   // inside the room shell only
+  }
+  if (!cands.length) {                                // every angle hits a wall: clamp the authored axis in
+    const dir = { x: Math.sin(baseAz), z: Math.cos(baseAz) };
+    cands.push({ pos: { x: Math.max(-mX, Math.min(mX, subj.x - dir.x * D)),
+                        z: Math.max(-mZ, Math.min(mZ, subj.z - dir.z * D)) } });
+  }
+  // deterministic per-frame pick (seed-driven hash -> [0,1)), stable across re-solves.
+  const h = Math.abs(Math.sin((Number(seed) || 0) * 0.7311 + subj.x * 12.9898 + subj.z * 78.233) * 43758.5453);
+  const pick = cands[Math.floor((h - Math.floor(h)) * cands.length) % cands.length];
+  return { pos: pick.pos, eyeY, aimAt: { x: subj.x, z: subj.z }, aimY2: eyeY, depth: D };
+}
+
+// Which cast a camera must FRAME. These renders are BLOCKING references, so the
+// default is the WHOLE cast ensemble in the scene — everyone should be visible,
+// not just the camera's primary target. Only intentionally-tight shots (closeup
+// / insert, or a focus OTS / solo) narrow to the primary subject(s).
+function _framingSubjects(camera, ents, entityPos) {
+  const cam = camera || {};
+  const shot = String(cam.shot || 'medium').toLowerCase();
+  const allCast = (ents || [])
+    .filter((e) => e.kind === 'cast' && entityPos.get(e.id))
+    .map((e) => ({ id: e.id, pos: entityPos.get(e.id) }));
+  const tight = /close|cu|insert/.test(shot)
+    || (cam.mode === 'focus' && (cam.solo || cam.ots));
+  if (tight) {
+    const ids = [];
+    if (cam.mode === 'rig' && Array.isArray(cam.targets)) {
+      for (const t of cam.targets) if (typeof t === 'string') ids.push(t);
+    } else if (cam.mode === 'focus') {
+      if (cam.on) ids.push(String(cam.on));
+      if (cam.ots) ids.push(String(cam.ots));
+    }
+    const subj = ids.map((id) => (entityPos.get(id) ? { id, pos: entityPos.get(id) } : null)).filter(Boolean);
+    if (subj.length) return subj;
+  }
+  return allCast;
+}
+
+// UNIVERSAL DETERMINISTIC FRAMING. Applies to EVERY camera mode (rig/global/focus,
+// authored or auto). Frames the GROUP of declared cast: shot size -> vertical
+// window -> camera height + aim; depth = the larger of the vertical fit and the
+// group's lateral spread, so all subjects fit (no more single-subject domination
+// or empty global cameras). The authored look DIRECTION is preserved (the angle
+// the writer chose); only distance + level + aim are made deterministic. Mutates
+// `cam` in place. No-op when there are no cast to frame.
+function universalFraming(cam, camera, ents, entityPos, entityChestY, env) {
+  const subj = _framingSubjects(camera, ents, entityPos);
+  if (!subj.length) return;
+  let minX = Infinity; let maxX = -Infinity; let minZ = Infinity; let maxZ = -Infinity;
+  let baseY = 0; let topY = -Infinity;
+  for (const s of subj) {
+    minX = Math.min(minX, s.pos.x); maxX = Math.max(maxX, s.pos.x);
+    minZ = Math.min(minZ, s.pos.z); maxZ = Math.max(maxZ, s.pos.z);
+    const chest = entityChestY && entityChestY.get(s.id);
+    const b = (typeof chest === 'number') ? chest - 1.2 : 0;
+    baseY = Math.min(baseY, b); topY = Math.max(topY, b + 1.75);
+  }
+  const cx = (minX + maxX) / 2; const cz = (minZ + maxZ) / 2;
+  const shot = String((camera && camera.shot) || 'medium').toLowerCase();
+  let yBot; let yTop; let fill;
+  if (/close|cu|insert/.test(shot)) { yBot = baseY + 1.30; yTop = topY + 0.18; fill = 0.86; }
+  else if (/wide|full|long|establish|master/.test(shot)) { yBot = baseY - 0.28; yTop = topY + 0.40; fill = 0.82; }
+  else { yBot = baseY + 0.82; yTop = topY + 0.14; fill = 0.85; }  // medium
+  const winH = Math.max(0.5, yTop - yBot);
+  const eyeY = (yBot + yTop) / 2;
+  const Dv = (winH / 2) / (TAN_HALF_VFOV * fill);
+  const groupW = Math.hypot(maxX - minX, maxZ - minZ) + 0.9;       // + body width
+  const Dh = (groupW / 2) / (TAN_HALF_FOV * fill);
+  const D = Math.max(1.5, Dv, Dh);
+  let fwd = (cam.forward && len(cam.forward) > 1e-6) ? norm(cam.forward) : null;
+  if (!fwd) {
+    const cv = CARDINAL_VEC[String((camera || {}).facing || '').toLowerCase()];
+    fwd = cv ? norm(cv) : { x: 0, z: 1 };
+  }
+  const ext = gridExtent(env);
+  const mX = Math.max(0.3, ext.halfW - 0.35); const mZ = Math.max(0.3, ext.halfD - 0.35);
+  // ANGLE VARIABILITY: fan candidate azimuths AROUND the authored look direction
+  // (so the writer's general angle is honored, but consecutive frames don't all
+  // share one camera), keep only those whose camera stays inside the room shell
+  // (walls hard), then pick ONE by a per-frame seed (camera intent + centroid).
+  const baseAz = Math.atan2(fwd.x, fwd.z);
+  const offs = [0, 30, -30, 55, -55, 80, -80];
+  const cands = [];
+  for (const o of offs) {
+    const a = baseAz + (o * Math.PI) / 180;
+    const dir = { x: Math.sin(a), z: Math.cos(a) };
+    const p = { x: cx - dir.x * D, z: cz - dir.z * D };
+    if (Math.abs(p.x) <= mX && Math.abs(p.z) <= mZ) cands.push(p);
+  }
+  if (!cands.length) {
+    cands.push({ x: Math.max(-mX, Math.min(mX, cx - fwd.x * D)),
+                 z: Math.max(-mZ, Math.min(mZ, cz - fwd.z * D)) });
+  }
+  const seedStr = JSON.stringify([(camera || {}).position, (camera || {}).facing,
+    (camera || {}).targets, (camera || {}).on, Math.round(cx * 13), Math.round(cz * 17)]);
+  let seed = 2166136261;
+  for (let k = 0; k < seedStr.length; k++) { seed = (seed ^ seedStr.charCodeAt(k)) >>> 0; seed = (seed * 16777619) >>> 0; }
+  const pos = cands[seed % cands.length];
+  const aim = { x: cx, z: cz };
+  let forward = norm(sub(aim, pos));
+  if (len(forward) < 1e-6) forward = fwd;
+  cam.pos = pos;
+  cam.forward = forward;
+  cam.right = rightOf(forward);
+  cam.facingCardinal = nearestCardinal(forward);
+  cam.aimAt = aim;
+  cam.aimY2 = eyeY;
+  cam.eyeY = eyeY;
+}
+
+// PLACEMENT SANITY: cast authored at the same / overlapping (x,z) (or off the
+// stage) render as a single blob. Relax overlapping cast apart to a minimum
+// separation and clamp each inside the stage floor, so a blocking render shows
+// every body distinctly. Deterministic. Mutates entityPos (+ the anchor registry
+// so the spread positions also resolve as targets/anchors).
+function _spreadCast(ents, entityPos, registry, env) {
+  const pos = (ents || [])
+    .filter((e) => e.kind === 'cast' && entityPos.get(e.id))
+    .map((c) => { const p = entityPos.get(c.id); return { id: c.id, x: p.x, z: p.z }; });
+  if (!pos.length) return;
+  const ext = gridExtent(env);
+  const mX = Math.max(0.3, ext.halfW - 0.5);
+  const mZ = Math.max(0.3, ext.halfD - 0.5);
+  const MIN = 0.72;   // minimum centre-to-centre separation between cast (m)
+  for (let it = 0; it < 12; it++) {
+    let moved = false;
+    for (let i = 0; i < pos.length; i++) {
+      for (let j = i + 1; j < pos.length; j++) {
+        const a = pos[i]; const b = pos[j];
+        let dx = a.x - b.x; let dz = a.z - b.z; let d = Math.hypot(dx, dz);
+        if (d < MIN) {
+          if (d < 1e-3) { const ang = i * 2.39996; dx = Math.cos(ang); dz = Math.sin(ang); d = 1; }
+          const push = ((MIN - d) / 2) / d;
+          a.x += dx * push; a.z += dz * push; b.x -= dx * push; b.z -= dz * push;
+          moved = true;
+        }
+      }
+    }
+    for (const p of pos) { p.x = Math.max(-mX, Math.min(mX, p.x)); p.z = Math.max(-mZ, Math.min(mZ, p.z)); }
+    if (!moved) break;
+  }
+  for (const p of pos) {
+    const np = { x: p.x, z: p.z };
+    entityPos.set(p.id, np);
+    if (registry && registry.reg) registry.reg.set(p.id, np);
+  }
+}
+
 function resolveCamera(camera, registry, entityPos, entityChestY, entityFacing, env) {
   const cam = camera || {};
   const vertical = cam.facing === 'above' ? 'above'
@@ -232,6 +416,7 @@ function resolveCamera(camera, registry, entityPos, entityChestY, entityFacing, 
       // (2) resolve the rig position.
       let pos = null;
       let autoPositioned = false;
+      let framedEyeY = null;  // deterministic shot-framing camera height (set on auto-position)
       const raw = cam.position;
       if (raw && typeof raw === 'object' && 'x' in raw && 'z' in raw) {
         pos = { x: Number(raw.x) || 0, z: Number(raw.z) || 0 };
@@ -320,46 +505,20 @@ function resolveCamera(camera, registry, entityPos, entityChestY, entityFacing, 
       // or due south of the aim. Deterministic; a rig can never be broken by
       // omission.
       if (!pos) {
-        const v = CARDINAL_VEC[String(cam.facing || '').toLowerCase()]
-          ? scale(CARDINAL_VEC[String(cam.facing).toLowerCase()], -1)
-          : { x: 0, z: 1 };
-        let dist = Math.max(2.0, Number(cam.pos_dist) || 0);
-        for (let it = 0; it < 4; it++) {
-          const cand = add(aim, scale(v, dist));
-          const fit = fitFrom(cand, aim, aimY);
-          const worst = Math.max(fit.lateral_norm, fit.vertical_norm);
-          if (worst <= 0.85) break;
-          dist = dist * Math.max(1.2, Math.min(3.0, worst * 1.25));
-        }
-        pos = add(aim, scale(v, dist));
-        // WALL-AWARE retreat: an auto-position may not back through a REAL
-        // wall of an enclosed room (it would shoot wall, not scene). Sides
-        // with no wall entry or a low parapet (<=1.4m, e.g. a railing the
-        // lens sees over) stay open; otherwise clamp the retreat inside the
-        // shell and accept the best in-room fit.
-        const wallH = Number(env && env.wall_height) || 2.4;
-        const sides = new Set(((env && env.walls) || []).map((w) => String(w.side || '').toLowerCase()));
-        const camYa = camYof();
-        if (wallH > 1.4 || camYa < wallH) {
-          const ext = gridExtent(env);
-          const crossSide = (p2) => {
-            if (p2.z < -ext.halfD) return 'north';
-            if (p2.z > ext.halfD) return 'south';
-            if (p2.x > ext.halfW) return 'east';
-            if (p2.x < -ext.halfW) return 'west';
-            return '';
-          };
-          const side = crossSide(pos);
-          if (side && sides.has(side) && (wallH > Math.max(1.4, camYa - 0.3))) {
-            // pull the rig back inside along v: distance from aim to the shell
-            let tmax = dist;
-            if (v.x > 1e-9) tmax = Math.min(tmax, (ext.halfW - 0.45 - aim.x) / v.x);
-            else if (v.x < -1e-9) tmax = Math.min(tmax, (-ext.halfW + 0.45 - aim.x) / v.x);
-            if (v.z > 1e-9) tmax = Math.min(tmax, (ext.halfD - 0.45 - aim.z) / v.z);
-            else if (v.z < -1e-9) tmax = Math.min(tmax, (-ext.halfD + 0.45 - aim.z) / v.z);
-            pos = add(aim, scale(v, Math.max(0.6, tmax)));
-          }
-        }
+        // DETERMINISTIC SHOT FRAMING: anchor on the PRIMARY subject (targets[0]).
+        // Shot size -> vertical window -> camera HEIGHT + the DEPTH that frames it;
+        // candidate azimuths (authored facing first) are wall-filtered and one is
+        // picked per-frame for variety. Replaces the old chest-POINT occupancy fit
+        // (which let bodies fall out of frame and never set a sensible level).
+        const subj = tPts[0] || aim;
+        const subjBaseY = Math.max(0, (tYs[0] != null ? tYs[0] : aimY) - 1.1);
+        const facingVec = CARDINAL_VEC[String(cam.facing || '').toLowerCase()] || null;
+        const seed = Math.round(subj.x * 1000) + Math.round(subj.z * 131);
+        const fr = shotFrame(subj, subjBaseY, cam.shot, facingVec, env, seed);
+        pos = fr.pos;
+        aim = fr.aimAt;
+        aimY = fr.aimY2;
+        framedEyeY = fr.eyeY;
         autoPositioned = true;
       }
 
@@ -404,6 +563,7 @@ function resolveCamera(camera, registry, entityPos, entityChestY, entityFacing, 
         return {
           pos, forward, right: rightOf(forward),
           facingCardinal: nearestCardinal(forward), vertical,
+          eyeY: (framedEyeY != null) ? framedEyeY : camYof(),
           aimAt: aim,
           aimY2: aimY,
           targetsFit: fit,
@@ -821,6 +981,7 @@ function solveFrame(env, entities, camera) {
     entityPos.set(e.id, p);
     registry.reg.set(e.id, p); // make entities resolvable as anchors/targets
   }
+  _spreadCast(ents, entityPos, registry, env); // keep overlapping cast distinct + on-stage
 
   // Chest heights (surface base + story elevation + 1.2) for cross-level
   // camera aiming/fitting — resolved BEFORE the camera so a balcony/lane
@@ -882,6 +1043,11 @@ function solveFrame(env, entities, camera) {
       if (_cx !== cam.pos.x || _cz !== cam.pos.z) cam.pos = { x: _cx, z: _cz };
     }
   }
+  // UNIVERSAL FRAMING: make EVERY camera (rig/global/focus, authored or auto)
+  // frame its declared cast group at a shot-appropriate distance + level. Skipped
+  // for cross-level rigs (legitimately outside the room shell — clamping/reframing
+  // them into the room parks the lens under the deck).
+  if (_camElevClamp <= 1.5) universalFraming(cam, camera, ents, entityPos, entityChestY, env);
   const { width, depth } = gridExtent(env);
   const sceneScale = Math.max(width, depth);
 
@@ -891,8 +1057,12 @@ function solveFrame(env, entities, camera) {
   const camElev = (Number((camera || {}).elevation_m) || 0)
     || (typeof cam.elevAnchor === 'number' ? cam.elevAnchor : 0);
   const heightM = Number((camera || {}).height_m);
-  cam.eyeY = camElev + (Number.isFinite(heightM) && (camera || {}).height_m != null
-    ? heightM : EYE_HEIGHT_M);
+  // Preserve a deterministic shot-framing height already set by resolveCamera
+  // (auto-positioned rigs); otherwise default to elevation + (height_m or eye).
+  if (!(typeof cam.eyeY === 'number' && Number.isFinite(cam.eyeY))) {
+    cam.eyeY = camElev + (Number.isFinite(heightM) && (camera || {}).height_m != null
+      ? heightM : EYE_HEIGHT_M);
+  }
 
   const solved = ents.map((e) => solveEntity(e, cam, sceneScale, registry, env));
 

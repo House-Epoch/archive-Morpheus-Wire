@@ -410,6 +410,38 @@ def _fill_stage1_cast_frame_state_maps(
 # is the source of truth, and structural fields are derived in Python.
 
 
+def _normalize_frame_contract(contract: dict[str, Any]) -> dict[str, Any]:
+    """Backfill any required FRAME_CONTRACT field a model dropped.
+
+    The Phase 2 quality gate requires every contract to carry a fixed set of
+    fields with the right container types. Strict-`json_schema` providers always
+    emit them; `json_object` providers (e.g. DeepSeek) occasionally drop one,
+    which fails the gate and discards an otherwise usable run. This fills ONLY
+    missing/mistyped fields with safe, graphable defaults — a no-op when every
+    field is already present and well-typed (so production behaviour is
+    unchanged). Note: a dropped ``prop_bundles`` defaults to empty, so a prop the
+    model omitted is not recovered here — only made gate-valid.
+    """
+    if not isinstance(contract, dict):
+        return contract
+    for field in ("composition", "directing", "shot_variation"):
+        if not isinstance(contract.get(field), dict):
+            contract[field] = {}
+    for field in ("field_sensitivities", "shot_type_sensitivities", "cast_bundles", "prop_bundles"):
+        if not isinstance(contract.get(field), list):
+            contract[field] = []
+    if not isinstance(contract.get("action_summary"), str):
+        contract["action_summary"] = str(contract.get("action_summary") or "")
+    dur = contract.get("suggested_duration")
+    if isinstance(dur, bool) or not isinstance(dur, int) or not (1 <= dur <= 10):
+        try:
+            dur = int(dur)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            dur = 4
+        contract["suggested_duration"] = max(1, min(10, dur))
+    return contract
+
+
 def _stub_frame_contract(
     scene: dict[str, Any],
     marker: dict[str, Any],
@@ -3860,11 +3892,22 @@ async def _run_frame_contract_writer(
                     "Attached image: your frame's TOP-DOWN FLOORPLAN with current cast + camera "
                     "markers. Place cast (x,z) + camera_intent onto this known room.\n"
                 )
+        else:
+            grounding_parts.append(
+                "No images this round — work TEXT-ONLY from the POSITION FORM: the neighbor "
+                "camera/cast coordinates above and your own prior contract below. Author cast "
+                "(x,z) + camera_intent from those numbers so the camera MOVES coherently across "
+                "the scene.\n"
+            )
         if neighbor_sensitivities:
             grounding_parts.append(
                 "\n## Neighbor-frame sensitivities (REP — what changed around you this round)\n"
                 + neighbor_sensitivities[:1200] + "\n"
             )
+        # After the first wave, in text-only mode, attach the movement-reasoning
+        # rubric so the agent justifies displacement vs a camera-only re-frame.
+        if not image_paths and round_idx > 0:
+            grounding_parts.append(_FRAME_MOVEMENT_REASONING_BLOCK)
         frame_grounding_block = "".join(grounding_parts)
     prompt = (
         (context_block + "\n\n" if context_block else "")
@@ -6772,6 +6815,44 @@ def _cold_place_from_contract(
         return None
 
 
+def _rep_text_only() -> bool:
+    """REP frame-authoring runs TEXT-ONLY (no grounding images) when set.
+
+    Test mode (MORPHEUSWIRE_REP_TEXT_ONLY): the agent works purely from the
+    position-engine FORM — its own prior contract plus the neighbor camera/cast
+    (x,z) coordinates and durations as text — so a non-vision model (DeepSeek)
+    can author and self-correct movement without any image inputs. Renders and
+    the storyboard board are skipped. Default off; the visual path is unchanged.
+    """
+    return (os.getenv("MORPHEUSWIRE_REP_TEXT_ONLY") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+# Injected (round 2+) into the text-only frame-authoring prompt. Makes the agent
+# reason about cross-frame movement from coordinates alone before re-authoring.
+_FRAME_MOVEMENT_REASONING_BLOCK = (
+    "\n## Movement reasoning (text-only REP — reason from the POSITION FORM, no images)\n"
+    "You are correcting positions from the directional/position engine's solved FORM for THIS "
+    "frame plus its neighbors (above) and your own prior contract (below). No images are given "
+    "— reason spatially from the (x,z) coordinates, camera_intent, and durations.\n"
+    "Before you re-author cast (x,z) + camera_intent, reason explicitly:\n"
+    "1. CAUSE: why did the previous frame leave the camera/subject where it did, and where must "
+    "they be for the next frame? Any movement needs a readable cause (a look, a step toward a "
+    "goal, a reaction) — not drift.\n"
+    "2. REASONABLENESS vs TIME & DENSITY: suggested_duration is the interval to the next beat; a "
+    "subject can only travel a plausible distance in that time. Given how densely frames cover "
+    "this stretch, do the start/end positions interpolate smoothly, or do they imply teleporting "
+    "between adjacent frames? Keep displacement within what the duration physically allows.\n"
+    "3. MOVE THE SUBJECT, OR JUST THE CAMERA? Decide whether the beat truly needs the SUBJECT to "
+    "relocate, or whether it reads better as a CAMERA change only — hold the subject ~in place "
+    "and re-frame (new camera position / facing / height, or a different focus target). PREFER a "
+    "camera-only change unless the story genuinely requires the subject to move; over-moving "
+    "subjects between dense frames reads as jitter.\n"
+    "Author (x,z) so motion across this frame and its neighbors BEGINS and ENDS where it is "
+    "physically sensible for the time and frame density; otherwise hold position and move the "
+    "camera. Note the decision briefly in directing / field_sensitivities.\n"
+)
+
+
 def _frame_authoring_neighbor_text(
     scene_frame_ids: list[str], frame_id: str, best_contract: dict[str, dict[str, Any]]
 ) -> str:
@@ -6808,7 +6889,9 @@ def _frame_authoring_neighbor_text(
             if "x" in f or "z" in f:
                 cast_bits.append(f"{b.get('cast_id', '')}@(x={f.get('x', '')},z={f.get('z', '')})")
         cast_desc = ("cast " + ", ".join(cast_bits)) if cast_bits else ""
-        lines.append(f"{rel} frame {scene_frame_ids[j]}: camera {cam_desc}. {cast_desc}".strip())
+        dur = c.get("suggested_duration", "")
+        dur_bit = f" (dur≈{dur}s to next beat)" if dur not in ("", None) else ""
+        lines.append(f"{rel} frame {scene_frame_ids[j]}{dur_bit}: camera {cam_desc}. {cast_desc}".strip())
     return "\n".join(lines)
 
 
@@ -6986,7 +7069,7 @@ async def _run_frame_authoring_rounds(
     # One directional provider for the whole loop (Chromium startup is expensive).
     provider: Any = None
     grounding_dir = project_dir / "creative_output" / "stage2_grounding"
-    if round_total > 1:
+    if round_total > 1 and not _rep_text_only():
         try:
             from pipeline.directional import DirectionalProvider
             provider = DirectionalProvider()
@@ -6999,7 +7082,7 @@ async def _run_frame_authoring_rounds(
 
     # Round-1 grounding = the FLOORPLAN only, rendered from the t0 deterministic
     # intent (no camera view exists until round 1's placement is solved).
-    if round_total > 1:
+    if round_total > 1 and not _rep_text_only():
         try:
             frame_images, _ = _render_frame_authoring_grounding(
                 frame_spawn, dict(t0_result.get("frame_intents") or {}), t0_result,
@@ -7030,10 +7113,13 @@ async def _run_frame_authoring_rounds(
                 _frame_authoring_neighbor_text(frames_by_scene.get(sid, []), frame_id, best_contract)
                 if round_idx > 0 else ""
             )
-            img_paths = list(frame_images.get(frame_id, []))
-            board = frame_board.get(frame_id)
-            if board:
-                img_paths.append(board)
+            if _rep_text_only():
+                img_paths = []  # text-only: the position FORM lives in prev_contract + neighbor text
+            else:
+                img_paths = list(frame_images.get(frame_id, []))
+                board = frame_board.get(frame_id)
+                if board:
+                    img_paths.append(board)
             tier_key = (
                 frame_id if round_total <= 1
                 else f"{frame_id}:r{round_idx + 1}of{round_total}"
@@ -7079,8 +7165,9 @@ async def _run_frame_authoring_rounds(
                 best_contract[frame_id] = r
             # else keep the prior round's best (last-good); stubbed at the end.
 
-        # Re-ground for the NEXT round (skip after the final round).
-        if round_idx < round_total - 1:
+        # Re-ground for the NEXT round (skip after the final round, and entirely
+        # in text-only mode — the agent re-reads neighbor coordinates, not renders).
+        if round_idx < round_total - 1 and not _rep_text_only():
             intents_by_frame: dict[str, dict[str, Any]] = {}
             for scene, marker, frame_id in frame_spawn:
                 c = best_contract.get(frame_id)
@@ -7095,6 +7182,31 @@ async def _run_frame_authoring_rounds(
                 )
             except Exception:  # noqa: BLE001 - grounding is additive
                 pass
+
+    # Text-only authored BLIND (no images fed to any agent), but render the
+    # SETTLED positions ONCE through the directional engine so its output is
+    # viewable for QC/report. These renders are never returned to an agent.
+    if _rep_text_only():
+        try:
+            from pipeline.directional import DirectionalProvider
+            render_provider: Any = DirectionalProvider()
+        except Exception:  # noqa: BLE001 - engine unavailable -> placeholder renders
+            render_provider = None
+        settled_intents: dict[str, dict[str, Any]] = {}
+        for scene, marker, frame_id in frame_spawn:
+            c = best_contract.get(frame_id)
+            if isinstance(c, dict):
+                intent = _cold_place_from_contract(c, marker, scene, t0_result)
+                if isinstance(intent, dict):
+                    settled_intents[frame_id] = intent
+        try:
+            _render_frame_authoring_grounding(
+                frame_spawn, settled_intents, t0_result,
+                out_dir=grounding_dir, provider=render_provider, with_camera_view=True,
+            )
+            summary["tier_calls"]["t2_text_only_settled_renders"] = len(settled_intents)
+        except Exception:  # noqa: BLE001 - render is additive, never fatal
+            pass
 
     # Assemble contract_results in spawn order; stub frames that never authored.
     contract_results: list[dict[str, Any]] = []
@@ -7480,6 +7592,9 @@ async def run_phase2_node_rep(
         + tc.get("t3_cast_stubs", 0) + tc.get("t3_prop_stubs", 0)
     )
     summary["total_stubs"] = total_stubs
+    # Guarantee every persisted contract is gate-valid (fills only fields a
+    # json_object provider dropped; no-op for strict-schema providers).
+    contract_results = [_normalize_frame_contract(c) for c in contract_results]
     contracts_path = co_dir / "phase2_node_rep_frame_contracts.json"
     contracts_doc = {
         "schema": "phase2_node_rep_frame_contracts.v1",

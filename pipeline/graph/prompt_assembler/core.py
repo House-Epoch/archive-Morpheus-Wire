@@ -3077,7 +3077,15 @@ def _assemble_image_prompt_from_frame_prompt_node(
     visible_prop_ids = _frame_visible_prop_ids(graph, frame, prompt_node)
     visible_cast_lines = _frame_visible_cast_lines(graph, frame, visible_cast_ids)
     visible_prop_lines = _frame_visible_prop_lines(graph, frame, visible_prop_ids)
+    # FRAME EDIT MODE (env-gated MORPHEUSWIRE_FRAME_EDIT_MODE): collapse the full
+    # instruction preset to a single img2img edit directive — edit the grounding /
+    # previs image in place, keep its pose + camera, make it cinematic, no labels.
     hidden_instruction = (
+        "[edit image, maintain original pose and camera angle, render only the "
+        "figures shown (do not add, remove, or duplicate people; treat tall "
+        "screens or props as set dressing, not people), transform into cinematic "
+        "shot from the demonstrated composition, no labelling]"
+    ) if os.getenv("MORPHEUSWIRE_FRAME_EDIT_MODE", "").strip().lower() in ("1", "true", "yes") else (
         "{All text inside this bracket is hidden instructional context. Obey these "
         "numbered rules:\n"
         "1. CAMERA — MANDATORY VARIATION: this frame MUST be shot from a clearly "
@@ -3212,6 +3220,30 @@ def _assemble_image_prompt_from_frame_prompt_node(
         _format_section("VISIBLE PROPS", visible_prop_lines),
         _format_section("WORLD VISUAL CONTEXT", [_reference_world_prompt(graph, "frame", prompt_node)]),
     ]
+    # FRAME EDIT MODE: PREPEND the directional engine's solved FORM (camera + each
+    # subject's facing/gaze) with an authoritative "hold orientation, do not face
+    # camera" directive. Without this, the img2img edit collapses every shot into a
+    # lens-facing portrait because the front-facing cast reference dominates and the
+    # solved orientation sits buried mid-prompt.
+    if os.getenv("MORPHEUSWIRE_FRAME_EDIT_MODE", "").strip().lower() in ("1", "true", "yes"):
+        _df_lines = [
+            "The blocking engine SOLVED the camera and every subject's body/head facing "
+            "and gaze. Reproduce that orientation EXACTLY: each subject is engaged with "
+            "the scene and the other subjects — they do NOT face or look into the camera "
+            "unless their eye_direction is 'at_camera'. Never turn a profile or "
+            "three-quarter-away subject into a camera-facing portrait; keep each gaze on "
+            "its stated target.",
+        ]
+        _df_lines.extend(_frame_directional_view_lines(graph, frame))
+        _df_lines.append(
+            "Each subject's exact body_facing / head_facing / eye_direction / looking_at "
+            "is listed under VISIBLE CAST below and is AUTHORITATIVE for orientation."
+        )
+        frame_fields = [
+            _format_section(
+                "DIRECTIONAL FORM — ORIENTATION IS AUTHORITATIVE (prepended)", _df_lines
+            )
+        ] + frame_fields
     prompt = "\n\n".join(
         section
         for section in [
