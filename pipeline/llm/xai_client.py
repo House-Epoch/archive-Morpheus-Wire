@@ -189,20 +189,19 @@ from core.cost_tracking import get_cost_tracker  # noqa: E402
 _COST_TRACKER = get_cost_tracker()
 
 # ── Provider selection ───────────────────────────────────────────────────────
-# The pipeline historically spoke only to xAI (Grok) over an OpenAI-compatible
-# surface. Set MORPHEUSWIRE_LLM_PROVIDER=deepseek to retarget every chat call at
-# DeepSeek instead (provider A/B testing). DeepSeek is also OpenAI-compatible, so
-# only three things change — base_url, api key, and model — plus two capability
-# downgrades handled below:
-#   * DeepSeek rejects strict `json_schema` response_format (HTTP 400
-#     "This response_format type is unavailable now"), so generate_json falls
-#     back to `{"type": "json_object"}` and embeds the schema in the prompt; the
-#     existing tolerant `_parse_json_response` recovers the object.
-#   * DeepSeek chat models are not multimodal — any request carrying an
-#     `image_url` content part is rejected (HTTP 400 "unknown variant
-#     `image_url`"). Vision call sites therefore fail under DeepSeek; this is the
-#     accepted trade-off of a full swap.
-LLM_PROVIDER = (os.getenv("MORPHEUSWIRE_LLM_PROVIDER") or "xai").strip().lower()
+# The pipeline runs on xAI (Grok) over an OpenAI-compatible surface. The active
+# provider is pinned to `xai` below, so every chat call uses `grok-latest` (the
+# xAI alias for grok-4.3) — the project default.
+#
+# A DeepSeek A/B provider path remains implemented in _build_provider_profile()
+# but is intentionally dormant. To re-enable env-driven provider switching
+# (incl. MORPHEUSWIRE_LLM_PROVIDER=deepseek), restore the env-driven assignment:
+#     LLM_PROVIDER = (os.getenv("MORPHEUSWIRE_LLM_PROVIDER") or "xai").strip().lower()
+# DeepSeek's two capability downgrades still apply when re-enabled (handled in
+# _build_provider_profile and the call sites): it rejects strict `json_schema`
+# (falls back to `json_object` + schema-in-prompt) and is text-only (vision call
+# sites pin provider="xai").
+LLM_PROVIDER = "xai"  # pinned to grok-4.3; see note above to re-enable DeepSeek A/B
 
 XAI_BASE_URL = "https://api.x.ai/v1"  # retained for back-compat imports
 
@@ -210,10 +209,11 @@ XAI_BASE_URL = "https://api.x.ai/v1"  # retained for back-compat imports
 class _ProviderProfile:
     """Resolved config for one LLM provider surface.
 
-    The pipeline default is chosen by MORPHEUSWIRE_LLM_PROVIDER (DeepSeek in
-    production). Specific subsystems pin themselves to xAI/grok by constructing
-    a client with ``provider="xai"`` — required for any multimodal/vision call
-    (DeepSeek is text-only) and for the Morpheus chat agent.
+    The pipeline is pinned to xAI/grok (see LLM_PROVIDER above); the DeepSeek
+    profile stays available for A/B testing but is not selected by default.
+    Specific subsystems pin themselves to xAI/grok by constructing a client with
+    ``provider="xai"`` — required for any multimodal/vision call (DeepSeek is
+    text-only) and for the Morpheus chat agent.
     """
 
     name: str
@@ -761,8 +761,8 @@ def _get_vision_client_sync() -> "SyncXAIClient":
 
 class _BaseXAIClient:
     def __init__(self, api_key: str | None = None, *, provider: str | None = None):
-        # provider=None inherits the global default (MORPHEUSWIRE_LLM_PROVIDER);
-        # provider="xai" pins this client to grok regardless of the default
+        # provider=None inherits the global default (LLM_PROVIDER, pinned to xai);
+        # provider="xai" pins this client to grok explicitly
         # (required for vision QC, the Morpheus agent, and any multimodal call).
         self.profile = _build_provider_profile(provider) if provider else _DEFAULT_PROFILE
         self.api_key = _resolve_provider_api_key(api_key, profile=self.profile)
