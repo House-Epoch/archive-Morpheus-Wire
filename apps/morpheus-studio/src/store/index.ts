@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { persist, createJSONStorage } from 'zustand/middleware';
 import { SkeletonAPI, precacheWorkspaceMedia } from '../services/api';
 import type {
   Project,
@@ -48,6 +48,78 @@ function createUlid(): string {
   }
   return result;
 }
+
+// localStorage wrapper that never lets a quota overflow crash the app.
+// partialize already keeps the persisted payload tiny, but a future field
+// could grow unexpectedly; if setItem throws QuotaExceededError we evict our
+// own key (the only thing we own) and retry once, then give up silently so
+// the store keeps working in-memory for the session.
+const STORAGE_KEY = 'morpheus-storage';
+
+const memoryFallback: Record<string, string> = {};
+
+const quotaSafeStorage: Storage = {
+  get length() {
+    try {
+      return window.localStorage.length;
+    } catch {
+      return Object.keys(memoryFallback).length;
+    }
+  },
+  key(index: number) {
+    try {
+      return window.localStorage.key(index);
+    } catch {
+      return Object.keys(memoryFallback)[index] ?? null;
+    }
+  },
+  getItem(key: string) {
+    try {
+      return window.localStorage.getItem(key);
+    } catch {
+      return key in memoryFallback ? memoryFallback[key] : null;
+    }
+  },
+  removeItem(key: string) {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      /* ignore */
+    }
+    delete memoryFallback[key];
+  },
+  setItem(key: string, value: string) {
+    try {
+      window.localStorage.setItem(key, value);
+      return;
+    } catch (error) {
+      // Quota (or private-mode) failure. Drop our own cached blob and retry —
+      // a stale oversized value from a previous build is the usual culprit.
+      try {
+        window.localStorage.removeItem(STORAGE_KEY);
+        window.localStorage.setItem(key, value);
+        return;
+      } catch {
+        // Still failing: keep the session alive in memory and warn once.
+        console.warn(
+          'morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session',
+          error
+        );
+        memoryFallback[key] = value;
+      }
+    }
+  },
+  clear() {
+    try {
+      window.localStorage.clear();
+    } catch {
+      /* ignore */
+    }
+    for (const key of Object.keys(memoryFallback)) {
+      delete memoryFallback[key];
+    }
+  },
+};
 
 interface MorpheusState {
   // Navigation
@@ -686,6 +758,16 @@ export const useMorpheusStore = create<MorpheusState>()(
     }),
     {
       name: 'morpheus-storage',
+      // Quota-safe storage. The workspace collections used to be cached in
+      // localStorage, which on a mid-pipeline project serialised to >5MB and
+      // tripped `Failed to execute 'setItem' on 'Storage': ... exceeded the
+      // quota`, crashing every subsequent persist write. The collections are
+      // now dropped from partialize (they are server-authoritative — every
+      // project load re-fetches them via refreshWorkspace -> hydrateWorkspace),
+      // but we still guard setItem so a future oversized write can never wedge
+      // the app: on quota failure we evict our own key and retry once, and if
+      // that still fails we degrade to in-memory only rather than throw.
+      storage: createJSONStorage(() => quotaSafeStorage),
       // v3 (2026-04-22): volume detach + scaffold-only hydrate + signed
       // URL rewrites changed every imageUrl / videoUrl / thumbnailUrl
       // shape in the workspace snapshot. Cached entities / frames from
@@ -694,7 +776,13 @@ export const useMorpheusStore = create<MorpheusState>()(
       // the workspace collections so refreshWorkspace re-fetches with
       // fresh CDN-signed URLs. projects + currentProject are preserved
       // so the user still lands on their last project.
-      version: 3,
+      // v4 (2026-06-30): stop caching the workspace in localStorage. The
+      // heavy collections were dropped from partialize because they
+      // serialised past the 5MB quota and crashed every persist write. Bump
+      // the version so any existing oversized v3 blob is migrated (the heavy
+      // keys are stripped here, then the new partialize rewrites a small
+      // payload on the next persist).
+      version: 4,
       migrate: (persistedState: unknown, fromVersion: number) => {
         const state =
           persistedState && typeof persistedState === 'object'
@@ -732,12 +820,32 @@ export const useMorpheusStore = create<MorpheusState>()(
           };
         }
 
+        // v3 -> v4: drop the cached workspace collections. They are
+        // re-fetched from the backend on project load, and keeping them here
+        // is what overflowed the localStorage quota.
+        const {
+          entities: _entities,
+          storyboardFrames: _storyboardFrames,
+          timelineFrames: _timelineFrames,
+          dialogueBlocks: _dialogueBlocks,
+          videoExports: _videoExports,
+          reports: _reports,
+          workflow: _workflow,
+          ...lean
+        } = state;
+
         return {
-          ...state,
+          ...lean,
           projects,
           currentProject,
         };
       },
+      // Persist ONLY lightweight, genuinely-local UI/authoring state. The
+      // heavy workspace collections (entities, storyboardFrames,
+      // timelineFrames, dialogueBlocks, videoExports, reports, workflow) are
+      // server-authoritative and re-fetched on every project load, so caching
+      // them here added megabytes for zero benefit and blew the quota. Keep
+      // them out of localStorage entirely.
       partialize: (state) => ({
         projects: state.projects,
         currentProject: state.currentProject,
@@ -747,13 +855,6 @@ export const useMorpheusStore = create<MorpheusState>()(
         generationMode: state.generationMode,
         skeletonPlan: state.skeletonPlan,
         scriptText: state.scriptText,
-        entities: state.entities,
-        storyboardFrames: state.storyboardFrames,
-        timelineFrames: state.timelineFrames,
-        dialogueBlocks: state.dialogueBlocks,
-        videoExports: state.videoExports,
-        workflow: state.workflow,
-        reports: state.reports,
       }),
     }
   )
