@@ -358,10 +358,10 @@ def test_apply_frame_continuity_ladder_omits_prior_image_by_default(monkeypatch)
     assert "EDIT (apply to this frame):" in out["prompt"]
 
 
-def test_apply_frame_continuity_ladder_attaches_same_view_anchor(monkeypatch) -> None:
-    """The same-view anchor (last composed frame of the SAME directional view)
-    is appended LAST with world-match language; non-matching prior frames are
-    still never attached."""
+def test_apply_frame_continuity_ladder_never_attaches_same_view_anchor(monkeypatch) -> None:
+    """No prior-frame continuity usage: even when a same-view anchor is passed
+    in, it is NOT attached as an image input. Continuity is carried by the
+    location/sublocation reference + background_visual_description text only."""
     from pipeline.frame_continuity import apply_frame_continuity_ladder
 
     prompt_data = {
@@ -376,10 +376,10 @@ def test_apply_frame_continuity_ladder_attaches_same_view_anchor(monkeypatch) ->
         view_anchor=("f_001", "frames/composed/f_001_gen.png"),
     )
     refs = out["reference_images"]
-    assert refs[-1] == "frames/composed/f_001_gen.png"   # anchor appended last
+    assert "frames/composed/f_001_gen.png" not in refs    # same-view anchor NOT attached
     assert "frames/composed/f_003_gen.png" not in refs    # immediate prior NOT attached
-    assert "THIS SAME VIEW" in out["prompt"]
-    assert "match the architecture" in out["prompt"]
+    assert "THIS SAME VIEW" not in out["prompt"]
+    assert "no prior image is attached" in out["prompt"]
 
 
 def test_same_view_prior_reference_matches_only_same_view(tmp_path) -> None:

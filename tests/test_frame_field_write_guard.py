@@ -1,12 +1,13 @@
 """Regression: dynamic field writes to a FrameNode must tolerate removed fields.
 
-After the per-frame ``background_visual_description`` field was dropped from the
-schema, stale persisted data (or any dynamic field path) carrying it would hit
-the fallback ``setattr`` and raise::
+Stale persisted data (or any dynamic field path) carrying a field the model no
+longer declares would hit the fallback ``setattr`` and raise::
 
-    ValueError: "FrameNode" object has no field "background_visual_description"
+    ValueError: "FrameNode" object has no field "<removed_field>"
 
-The write paths now skip fields the model no longer declares.
+The write paths now skip fields the model no longer declares. ``background_visual``
+(the narrow Part-B "happenings overlay" field) is used here as the removed-field
+example; ``background_visual_description`` is a real, restored FrameNode field.
 """
 
 from __future__ import annotations
@@ -44,9 +45,16 @@ def _frame() -> FrameNode:
 
 def test_record_frame_field_write_skips_removed_field() -> None:
     frame = _frame()
-    # Must NOT raise — the removed field is skipped.
-    _record_frame_field_write(frame, "background_visual_description", "stale value", Provenance())
-    assert not hasattr(frame, "background_visual_description")
+    # background_visual (the retired Part-B happenings overlay) is no longer a
+    # FrameNode field. Must NOT raise — the removed field is skipped.
+    _record_frame_field_write(frame, "background_visual", "stale value", Provenance())
+    assert not hasattr(frame, "background_visual")
+
+
+def test_record_frame_field_write_writes_background_visual_description() -> None:
+    frame = _frame()
+    _record_frame_field_write(frame, "background_visual_description", "dark alley", Provenance())
+    assert frame.background_visual_description == "dark alley"
 
 
 def test_record_frame_field_write_skips_unknown_field() -> None:

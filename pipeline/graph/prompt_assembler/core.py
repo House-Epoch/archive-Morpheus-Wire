@@ -1140,6 +1140,7 @@ def _build_prompt_sheet_video_text(
     dialogue_coverage_lines: list[str],
     prompt_mode: str,
     ambient_sound: str = "",
+    background_visual_description: str = "",
     sfx_description: str = "",
     atmospheric_sound_description: str = "",
     shot_description: str = "",
@@ -1174,6 +1175,10 @@ def _build_prompt_sheet_video_text(
         atmosphere_lines.append(f"lighting: {lighting}")
     if emotion:
         atmosphere_lines.append(f"emotion: {emotion}")
+    # background_visual_description ships LAST: every other atmosphere/shot
+    # line is established first, background description closes the section.
+    if background_visual_description:
+        atmosphere_lines.append(f"background_visual_description: {background_visual_description}")
     atmosphere_section = ""
     if atmosphere_lines:
         atmosphere_section = "atmosphere_direction:\n" + "\n".join(f"  - {line}" for line in atmosphere_lines)
@@ -2499,16 +2504,16 @@ def _frame_visible_prop_lines(
 def _frame_blocking_reference_enabled() -> bool:
     """Whether the directional engine's camera-POV render is attached to frames.
 
-    Default ON. Only ever attaches a TRUE 3D capture — the SVG top-down fallback is
-    filtered upstream in ``resolve_frame_pov_reference`` (the renderer contract says
-    that schematic must never reach the image model) — so it stays a safe no-op
-    wherever the render dependency (puppeteer + three) is unavailable. It does cost
-    a per-frame engine render at assembly time on projects where the dependency IS
-    present; set ``MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE=0`` to compare frame
-    quality with the blocking guide off.
+    Default OFF. The lightweight-3D camera-POV capture is bypassed in favor of
+    the restored background_visual_description text-based background. Only
+    ever attaches a TRUE 3D capture when explicitly re-enabled — the SVG
+    top-down fallback is filtered upstream in ``resolve_frame_pov_reference``
+    (the renderer contract says that schematic must never reach the image
+    model). Set ``MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE=1`` to turn the 3D
+    blocking guide back on.
     """
     return os.getenv(
-        "MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "1"
+        "MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "0"
     ).strip().lower() not in {"0", "false", "no", "off"}
 
 
@@ -3226,10 +3231,6 @@ def _assemble_image_prompt_from_frame_prompt_node(
         _format_section("HELD POSE (still anchor)", held_pose_lines),
         _format_section("DIALOGUE DELIVERY (visible cue only)", delivery_lines),
         _format_section("CAMERA FACING + LOCATION VIEW (locked)", _frame_directional_view_lines(graph, frame)),
-        _format_section(
-            "ATMOSPHERE / HAPPENINGS OVERLAY (on top of the locked location; does not change geometry)",
-            [getattr(frame, "background_visual", "")],
-        ),
         _format_section("BLOCKING COLOR KEY", color_key_lines),
         _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
         _format_section(
@@ -3240,6 +3241,10 @@ def _assemble_image_prompt_from_frame_prompt_node(
         _format_section("CAST-TO-CAST RELATIONS (advisory)", cast_to_cast_lines),
         _format_section("VISIBLE PROPS", visible_prop_lines),
         _format_section("WORLD VISUAL CONTEXT", [_reference_world_prompt(graph, "frame", prompt_node)]),
+        # BACKGROUND ships LAST: every other section (cast, props, blocking,
+        # world context) is established first, then the background visual
+        # description closes out the prompt as the final word on the room.
+        _format_section("BACKGROUND", [getattr(frame, "background_visual_description", "")]),
     ]
     # FRAME EDIT MODE: PREPEND the directional engine's solved FORM (camera + each
     # subject's facing/gaze) with an authoritative "hold orientation, do not face
@@ -3504,6 +3509,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         getattr(frame, "action_summary", ""),
     ) or _direct_prompt_join(
         getattr(frame, "shot_description", ""),
+        getattr(frame, "background_visual_description", ""),
     )
     lead_lines = ["Generate a cinematic motion clip with native audio."]
 
@@ -3694,9 +3700,9 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
                 frame_scalar("sfx_description"),
                 frame_scalar("atmospheric_sound_description"),
             ]),
-            _format_section("FRAME ATMOSPHERE (happenings overlay on the locked location)", [
-                frame_scalar("background_visual"),
-            ]),
+            # BACKGROUND ships LAST, same rationale as the image prompt: every
+            # other section is established first, background description closes.
+            _format_section("BACKGROUND", [frame_scalar("background_visual_description")]),
         ]
         if section
     )
@@ -3767,9 +3773,9 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "dialogue_turns": dialogue_turn_payloads,
         "speaker_tag": speaker_tag_text,
         "tone_delivery": tone_delivery_text,
+        "background_visual_description": frame_scalar("background_visual_description"),
         "sfx_description": frame_scalar("sfx_description"),
         "atmospheric_sound_description": frame_scalar("atmospheric_sound_description"),
-        "background_visual": frame_scalar("background_visual"),
         "shot_description": frame_scalar("shot_description"),
         "voice_delivery": dialogue_delivery,
         "dialogue_pacing": dialogue_pacing,

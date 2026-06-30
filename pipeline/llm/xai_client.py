@@ -210,10 +210,11 @@ XAI_BASE_URL = "https://api.x.ai/v1"  # retained for back-compat imports
 class _ProviderProfile:
     """Resolved config for one LLM provider surface.
 
-    The pipeline default is chosen by MORPHEUSWIRE_LLM_PROVIDER (DeepSeek in
-    production). Specific subsystems pin themselves to xAI/grok by constructing
-    a client with ``provider="xai"`` — required for any multimodal/vision call
-    (DeepSeek is text-only) and for the Morpheus chat agent.
+    The pipeline default is chosen by MORPHEUSWIRE_LLM_PROVIDER (xai/grok-latest
+    unless explicitly overridden — the DeepSeek v4 Flash trial has been reverted).
+    Specific subsystems pin themselves to xAI/grok by constructing a client with
+    ``provider="xai"`` — required for any multimodal/vision call (DeepSeek is
+    text-only) and for the Morpheus chat agent.
     """
 
     name: str

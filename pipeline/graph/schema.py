@@ -406,11 +406,9 @@ class LocationNode(BaseModel):
       location_type
     Per-frame location mutations live on FrameNode location fields and the
     location/sublocation reference images, not here. The location reference
-    image is the single source of truth for the STATIC background (geometry,
-    walls, openings, fixtures, architecture, set dressing). Transient
-    happenings inside that fixed room (crowds, weather, time-of-day light,
-    atmosphere) are carried separately by FrameNode.background_visual as a
-    labeled overlay — they never redefine the location itself.
+    image is the static background; FrameNode.background_visual_description
+    carries the full background visual description text used in prompt
+    assembly.
     """
 
     location_id: str
@@ -847,6 +845,7 @@ class FrameNode(BaseModel):
     speaker_tag: str = ""
     tone_delivery: str = ""
     dialogue_environment: FrameDialogueEnvironment = Field(default_factory=FrameDialogueEnvironment)
+    background_visual_description: str = ""
     # Camera facing relative to scene geography (one of CAM_DIRECTION_VOCAB:
     # north/south/east/west/above/low). Set deterministically from the Scene
     # Stager's cam_direction. Drives location directional-view selection
@@ -855,16 +854,6 @@ class FrameNode(BaseModel):
     camera_facing: str = ""
     sfx_description: str = ""
     atmospheric_sound_description: str = ""
-    # Per-frame "happenings" overlay — the transient life of THIS shot only:
-    # crowds/extras, time-of-day light quality, weather/season, ambient motion,
-    # and transient aesthetic/atmosphere (haze, dust, falling leaves, steam).
-    # It NEVER describes the static room. Walls, windows, doors, architecture,
-    # fixtures, furniture, room scale, and which wall/vista the camera faces are
-    # owned exclusively by the floorplan + location reference image. Empty-room
-    # test: if it would still be true of the empty room, it belongs to the
-    # location, not here. Composed onto the locked location view as a labeled
-    # overlay at prompt-assembly time, never as the background geometry itself.
-    background_visual: str = ""
     shot_description: str = ""
     lighting: str = ""
     emotion: str = ""
@@ -1053,11 +1042,9 @@ class VideoPromptNode(BaseModel):
     rep_duration: int = 5
     rep_duration_reason: str = ""
     rep_sensitivities: str = ""
+    background_visual_description: str = ""
     sfx_description: str = ""
     atmospheric_sound_description: str = ""
-    # Happenings/atmosphere overlay carried through to the video packet; see
-    # FrameNode.background_visual for the constrained (location-free) contract.
-    background_visual: str = ""
     shot_description: str = ""
     lighting: str = ""
     emotion: str = ""
@@ -1065,9 +1052,9 @@ class VideoPromptNode(BaseModel):
         "dialogue",
         "tone_delivery",
         "speaker_id",
+        "background_visual_description",
         "sfx_description",
         "atmospheric_sound_description",
-        "background_visual",
         "shot_description",
     ])
     motion_prompt: str = ""

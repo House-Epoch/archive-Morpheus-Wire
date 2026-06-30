@@ -1433,6 +1433,12 @@ def _build_location_invariants(
         if lighting_override:
             invariants.append("location lighting " + lighting_override)
 
+    # background_visual_description ships LAST: every other location invariant
+    # (geometry, time of day, lighting, atmosphere, state overrides) is
+    # established first, then the background description closes the list.
+    if frame.background_visual_description:
+        invariants.append(frame.background_visual_description)
+
     return invariants
 
 
@@ -1639,16 +1645,15 @@ def _build_background_lines(frame: FrameNode, ctx: dict) -> list[str]:
     if frame.time_of_day:
         time_of_day = getattr(frame.time_of_day, "value", frame.time_of_day)
         lines.append(f"time_of_day {time_of_day}")
-    # Transient happenings overlay (crowds, weather, ambient motion) — composes
-    # with the audio/lighting atmosphere lines; never names room geometry.
-    if getattr(frame, "background_visual", ""):
-        lines.append(f"happenings {frame.background_visual}")
     if getattr(frame, "sfx_description", ""):
         lines.append(f"sound cue {frame.sfx_description}")
     if getattr(frame, "atmospheric_sound_description", ""):
         lines.append(f"atmosphere {frame.atmospheric_sound_description}")
     if getattr(frame, "lighting", ""):
         lines.append(f"lighting {frame.lighting}")
+    # background_visual_description ships LAST in this line set too.
+    if getattr(frame, "background_visual_description", ""):
+        lines.append(frame.background_visual_description)
     return _dedupe_preserve_order(lines)
 
 

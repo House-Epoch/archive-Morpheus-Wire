@@ -84,7 +84,7 @@ Beat fields:
 
 Frame fields:
 
-`/:id`, `/:cast_visible`, `/:location`, `/:props`, `/:dialogue`, `/:sfx_description`, `/:atmospheric_sound_description`, `/:shot_description`
+`/:id`, `/:cast_visible`, `/:location`, `/:props`, `/:dialogue`, `/:background_visual_description`, `/:sfx_description`, `/:atmospheric_sound_description`, `/:shot_description`
 
 ## Tag Formatting
 

@@ -213,12 +213,11 @@ def apply_frame_continuity_ladder(
     prior = prior_frames[:FRAME_CONTINUITY_LOOKBACK]
     for rel in list(updated.get("reference_images") or []):
         add_ref(str(rel))
-    # SAME-VIEW ANCHOR: the last composed frame of THIS EXACT directional view
-    # (same scene + sublocation + camera facing), appended LAST. Only frames
-    # whose backgrounds must match anchor to each other — every other view
-    # stays image-free and composes from its own location variant.
-    if view_anchor is not None:
-        add_ref(view_anchor[1])
+    # No prior-frame continuity usage: the same-view anchor image is
+    # intentionally NOT attached. Every frame composes from its own
+    # location/sublocation reference and background_visual_description only;
+    # continuity is carried by the text lines below, never by a prior-frame
+    # image input.
 
     updated["reference_images"] = refs
     updated["continuity_ladder_references"] = [
@@ -231,21 +230,11 @@ def apply_frame_continuity_ladder(
         # only. Positioning is owned by the directional blocking guide and
         # the frame packet — telling the model to preserve positions from
         # the prior frame is what locked blocking shot-to-shot.
-        if view_anchor is not None:
-            anchor_line = (
-                f"The LAST image input is the previous shot of THIS SAME VIEW "
-                f"(frame {view_anchor[0]} — same location, same camera direction): "
-                "its background IS this shot's background — match the architecture, "
-                "set dressing, prop placement, palette, and light EXACTLY, then "
-                "apply only the EDIT changes below (subjects/action/framing may "
-                "change; the world may not)."
-            )
-        else:
-            anchor_line = (
-                f"This shot continues directly from frame(s) {frame_list} (no prior "
-                "image is attached — the LOCATION reference and the lines below are "
-                "the continuity contract)."
-            )
+        anchor_line = (
+            f"This shot continues directly from frame(s) {frame_list} (no prior "
+            "image is attached — the LOCATION reference and the lines below are "
+            "the continuity contract)."
+        )
         ladder_lines = [
             "",
             "CONTINUITY LADDER:",

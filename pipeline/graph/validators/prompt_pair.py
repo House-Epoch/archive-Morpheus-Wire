@@ -389,11 +389,13 @@ def _build_frame_prompt_evidence(graph: NarrativeGraph, frame_id: str) -> FrameP
     if previous_frame is not None:
         continuity_deltas.append("Previous frame: " + (
             getattr(previous_frame, "shot_description", "")
+            or getattr(previous_frame, "background_visual_description", "")
             or previous_frame.frame_id
         ))
     if next_frame is not None:
         continuity_deltas.append("Next frame: " + (
             getattr(next_frame, "shot_description", "")
+            or getattr(next_frame, "background_visual_description", "")
             or next_frame.frame_id
         ))
 

@@ -382,7 +382,7 @@ variant's canonical addressable identifier is `<prop_id>_<state_tag>`.
 
 ### Atmosphere + shot
 
-- **background_visual** — the transient HAPPENINGS and atmosphere inside the fixed room ONLY: crowds / background extras, time-of-day light quality, weather / season, ambient motion, and transient aesthetic (haze, dust, festival banners, steam, falling leaves). Authored via the `/:background_visual_description::<sfx>::<atmosphere>=<happenings>` manifest marker and composed on top of the locked location view at prompt-assembly time. It must NEVER name the room itself — walls, windows, doors, architecture, fixtures, furniture, room scale, and which wall/vista is seen are owned by the location reference image. Empty-room test: if it would still be true of the empty room, it does NOT belong here.
+- **background_visual_description** — what appears in the background visually
 - **sfx_description** — what sound can be heard
 - **atmospheric_sound_description** — ambient sound description (crowd in cafeteria, birds chirping, etc.)
 - **shot_description** — the driving visual prompt for this frame: overall composition, visible action, camera relationship to cast/props/location, screen geography, shot size, lens feel, movement, blocking, eyeline, depth layers, and why this shot was selected.

@@ -19,7 +19,6 @@ Usage:
 import argparse
 import json
 import os
-import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
@@ -33,35 +32,6 @@ from pipeline.graph.store import GraphStore
 
 
 REQUIRED_FRAME_DIRECTION_FIELDS = ("shot_description",)
-
-# background_visual is a constrained "happenings only" overlay (crowds, weather,
-# time-of-day light, ambient motion). It must NEVER re-describe the static room:
-# the location reference image / directional cell owns all geometry. This vocab
-# set flags location-geometry words that leaked into background_visual so the
-# original contamination cannot creep back in (location_integration_plan.md 5.4).
-_BACKGROUND_VISUAL_LOCATION_VOCAB = (
-    "wall", "walls", "window", "windows", "door", "doors", "doorway",
-    "ceiling", "floor", "floors", "room", "architecture", "architectural",
-    "pillar", "column", "staircase", "stairs", "fixture", "fixtures",
-    "furniture", "countertop", "shelving", "shelves", "corridor", "hallway",
-)
-
-
-def _background_visual_location_leaks(text: str) -> list:
-    """Whole-word, case-insensitive location-geometry words in background_visual.
-
-    Returns the offending words (order-preserving, de-duped); empty == clean.
-    """
-    if not text:
-        return []
-    lowered = text.lower()
-    seen = set()
-    hits = []
-    for word in _BACKGROUND_VISUAL_LOCATION_VOCAB:
-        if re.search(r"\b" + re.escape(word) + r"\b", lowered) and word not in seen:
-            seen.add(word)
-            hits.append(word)
-    return hits
 OPTIONAL_SOUND_FIELDS = ("sfx_description", "atmospheric_sound_description")
 HIGH_TENSION_MAX_POSE_RATIO = 0.40
 _SHOT_SCALE_KEYWORDS = (
@@ -756,20 +726,6 @@ def main():
             value = (getattr(frame, field_name, None) or "").strip()
             if not value and frame.visual_flow_element in {"establishment", "establishing", "transition", "environment"}:
                 warnings.append(f"{frame_id}: {field_name} is empty on environment/transition frame")
-
-        # Guardrail (location_integration_plan.md 5.4): background_visual is a
-        # transient happenings overlay and must never re-describe the static
-        # room. Flag location-geometry vocabulary so the original contamination
-        # cannot return. Non-blocking (warning) to keep migration fail-safe.
-        background_visual_text = (getattr(frame, "background_visual", None) or "").strip()
-        if background_visual_text:
-            leaks = _background_visual_location_leaks(background_visual_text)
-            if leaks:
-                warnings.append(
-                    f"{frame_id}: background_visual names location geometry "
-                    f"({', '.join(leaks)}) -- describe only happenings/atmosphere; "
-                    f"the location reference image owns the room"
-                )
 
     # Scene-level monotony checks
     for scene_id, frames in scene_sequences.items():

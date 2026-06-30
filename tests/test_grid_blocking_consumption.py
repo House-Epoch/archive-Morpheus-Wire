@@ -299,6 +299,11 @@ def test_flat_reference_list_drops_previous_frame(tmp_path: Path, monkeypatch) -
 
 @pytest.mark.skipif(not _engine_available(), reason="Node directional engine unavailable")
 def test_flat_reference_list_includes_calculator_renders(tmp_path: Path, monkeypatch) -> None:
+    # The calculator-render mechanism is opt-in now (MORPHEUSWIRE_FRAME_BLOCKING_
+    # REFERENCE defaults OFF — background_visual_description + the location
+    # reference carry the background by default). Enable it explicitly here to
+    # exercise the attachment mechanism itself.
+    monkeypatch.setenv("MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "1")
     monkeypatch.setenv("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", str(tmp_path / "continuity"))
     project_dir = tmp_path / "proj"
     project_dir.mkdir(parents=True, exist_ok=True)

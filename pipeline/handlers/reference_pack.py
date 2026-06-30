@@ -248,10 +248,29 @@ def build_reference_pack(
                 }
             )
 
-    # Send order: the directional blocking guide (camera view) ships FIRST so
-    # it owns framing and subject positioning; canonical identity/world refs
-    # follow; prompt sheets next; prior-frame continuity guides ship LAST so
-    # they anchor background/lighting/time-of-day WITHOUT locking blocking.
+    # Send order: the location/sublocation reference ships FIRST — it is the
+    # single source of truth for the background, so the model binds the
+    # environment before identity and props. The (optional, off-by-default)
+    # directional blocking guide follows when explicitly enabled; then cast
+    # identity refs; then props; prompt sheets next; prior-frame continuity
+    # guides ship LAST so they anchor background/lighting/time-of-day WITHOUT
+    # locking blocking. No prior-frame image is used for continuity by
+    # default — see pipeline/frame_continuity.py.
+    if buckets["location"]:
+        _prov_dropped("location", buckets["location"][1:])
+        packed_refs.append(
+            _prov(
+                _resize_to_box(
+                    buckets["location"][0],
+                    pack_dir / "location.jpg",
+                    LOCATION_MAX,
+                    LOCATION_MAX,
+                ),
+                "location",
+                [buckets["location"][0]],
+            )
+        )
+
     if buckets["directional"]:
         _prov_dropped("directional", buckets["directional"][1:])
         packed_refs.append(
@@ -293,21 +312,6 @@ def build_reference_pack(
                     )
                 )
         packed_refs.extend(packed_cast_refs)
-
-    if buckets["location"]:
-        _prov_dropped("location", buckets["location"][1:])
-        packed_refs.append(
-            _prov(
-                _resize_to_box(
-                    buckets["location"][0],
-                    pack_dir / "location.jpg",
-                    LOCATION_MAX,
-                    LOCATION_MAX,
-                ),
-                "location",
-                [buckets["location"][0]],
-            )
-        )
 
     if buckets["prop"]:
         prop_refs = buckets["prop"]
@@ -370,8 +374,9 @@ def build_reference_pack(
     # sheet. We don't have ip-adapter slots on this model — the
     # next-best lever is a short prompt-text preamble that names the
     # role of each image in the order they're passed. The order matches
-    # packed_refs construction above: directional (camera view) → cast
-    # states → location → prop → misc → prompt sheets → previous frames.
+    # packed_refs construction above: location (sublocation) → directional
+    # (camera view, optional) → cast states → prop → misc → prompt sheets →
+    # previous frames.
     #
     # Operators can disable the preamble by setting
     # MORPHEUSWIRE_FRAME_REF_PROTOCOL_PREAMBLE=0 to compare quality.
@@ -381,6 +386,9 @@ def build_reference_pack(
     if preamble_enabled and packed_refs:
         protocol_lines: list[str] = ["Reference protocol (in order):"]
         idx = 1
+        if buckets["location"]:
+            protocol_lines.append(f"  {idx}. location reference (architecture, materials, lighting)")
+            idx += 1
         if buckets["directional"]:
             protocol_lines.append(
                 f"  {idx}. directional blocking guide (camera-POV layout — match the camera "
@@ -392,9 +400,6 @@ def build_reference_pack(
             protocol_lines.append(
                 f"  {idx}. cast state reference {cast_ref_index} (preserve exact state, face, wardrobe, hair, age, and body continuity)"
             )
-            idx += 1
-        if buckets["location"]:
-            protocol_lines.append(f"  {idx}. location reference (architecture, materials, lighting)")
             idx += 1
         if buckets["prop"]:
             protocol_lines.append(f"  {idx}. prop reference (object identity, condition)")

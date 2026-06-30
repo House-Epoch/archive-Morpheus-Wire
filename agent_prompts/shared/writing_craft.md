@@ -84,8 +84,9 @@ A static background renders a dead frame. Every environment beat carries at leas
 one element of motion or life: wind in fabric or leaves, distant human activity,
 an animal crossing, light in motion (flicker, shifting sun, moving shadow), or
 sound made visible (rain on a surface, steam, breath in cold air). (Transient
-"happenings" of a shot — crowds, weather, time-of-day light — belong to the
-frame's atmosphere/`background_visual` overlay, never to the static room.)
+"happenings" of a shot — crowds, weather, time-of-day light — belong in the
+frame's `background_visual_description`, never invented as part of the static
+room itself.)
 
 ## Performance direction, not stage direction
 

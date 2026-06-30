@@ -460,6 +460,7 @@ def _check_edge_completeness(graph: NarrativeGraph, idx: dict) -> list[dict]:
 _REQUIRED_FRAME_FIELDS = [
     ("shot_description",        lambda f: f.shot_description),
     ("action_summary",          lambda f: f.action_summary),
+    ("background_visual_description", lambda f: f.background_visual_description),
 ]
 
 # Full enrichment required for cast members the camera is grammatically
