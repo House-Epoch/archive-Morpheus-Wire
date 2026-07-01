@@ -37,6 +37,9 @@ export function setBridgeAccessToken(token: string | null): void {
   bridgeAccessToken = token && token.trim() ? token : null;
 }
 
+// See selectProject() below for why calls are coalesced by project id.
+const selectProjectInFlight = new Map<string, Promise<{ projectId: string; apiBaseUrl: string } | null>>();
+
 function bridgeUrlBase(): string {
   if (bridgeBaseUrl && /^https?:\/\//i.test(bridgeBaseUrl)) {
     return bridgeBaseUrl;
@@ -290,15 +293,37 @@ export const bridgeService = {
   },
 
   async selectProject(projectId: string): Promise<{ projectId: string; apiBaseUrl: string } | null> {
-    const result = await bridgeFetch<{ projectId: string; apiBaseUrl: string }>(
-      `/bridge/projects/${encodeURIComponent(projectId)}/select`,
-      { method: 'POST' },
-    );
-    if (!result) {
-      return null;
+    // Coalesce concurrent calls for the same project id. HomeScreen's click
+    // handler and App.tsx's bridge-reconciliation effect can both fire
+    // selectProject for the same project within one render cycle (the
+    // reconciliation effect depends on state it itself sets via
+    // selectProject/setCurrentView, so it can re-run while an earlier call
+    // is still in flight) -- observed live as 3 concurrent POST /select
+    // requests for a single project-open, each kicking off its own backend
+    // spawn/hydrate attempt and compounding the slowness they're racing
+    // against. Sharing the in-flight promise makes every caller in that
+    // window await the same backend round trip instead of starting a new one.
+    const existing = selectProjectInFlight.get(projectId);
+    if (existing) {
+      return existing;
     }
-    configureBackendBase(result.apiBaseUrl);
-    return { projectId: result.projectId, apiBaseUrl: result.apiBaseUrl };
+    const request = (async () => {
+      const result = await bridgeFetch<{ projectId: string; apiBaseUrl: string }>(
+        `/bridge/projects/${encodeURIComponent(projectId)}/select`,
+        { method: 'POST' },
+      );
+      if (!result) {
+        return null;
+      }
+      configureBackendBase(result.apiBaseUrl);
+      return { projectId: result.projectId, apiBaseUrl: result.apiBaseUrl };
+    })();
+    selectProjectInFlight.set(projectId, request);
+    try {
+      return await request;
+    } finally {
+      selectProjectInFlight.delete(projectId);
+    }
   },
 
   async getBackendState(): Promise<BridgeBackendState | null> {

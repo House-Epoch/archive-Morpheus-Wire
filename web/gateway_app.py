@@ -1370,11 +1370,16 @@ async def _hydrate_project_assets_for_replica(
             for k in oldest[: len(_hydrate_last_run) - _HYDRATE_LAST_RUN_MAX_SIZE]:
                 _hydrate_last_run.pop(k, None)
     except Exception as exc:  # noqa: BLE001
+        # asyncio.TimeoutError (the expected case once the wait_for bound
+        # above trips) stringifies to "" -- error_type is what actually
+        # distinguishes a hydrate timeout from a genuine transport/auth
+        # failure in the logs.
         gateway_log(
             logging.WARNING,
             "assets_hydrate_on_spawn_failed",
             project_id=project_id,
             project_dir=str(project_dir),
+            error_type=type(exc).__name__,
             error=str(exc),
         )
 
