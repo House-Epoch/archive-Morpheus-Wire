@@ -357,13 +357,38 @@ export const useMorpheusStore = create<MorpheusState>()(
         return project;
       },
       selectProject: (project) =>
-        set({
-          currentProject: project,
-          // Selecting a real project clears the "user wants to be on home"
-          // intent so the auto-recovery on next session can run again. The
-          // explicit Back-to-projects flow re-sets this to true via
-          // setUserDismissedAutoSelect after calling selectProject(null).
-          userDismissedAutoSelect: project === null ? true : false,
+        set((state) => {
+          const switchingProject = state.currentProject?.id !== project?.id;
+          return {
+            currentProject: project,
+            ...(switchingProject
+              ? {
+                  creativeConcept: null,
+                  skeletonPlan: null,
+                  scriptText: '',
+                  entities: [],
+                  storyboardFrames: [],
+                  timelineFrames: [],
+                  dialogueBlocks: [],
+                  selectedFrameId: null,
+                  workers: [],
+                  messages: [],
+                  conversations: [],
+                  currentConversationId: null,
+                  focusedItem: null,
+                  highlightedItem: null,
+                  workflow: { approvals: {}, changeRequests: [] },
+                  pipelineBlocked: null,
+                  schemaUpdate: null,
+                  reports: {},
+                }
+              : {}),
+            // Selecting a real project clears the "user wants to be on home"
+            // intent so the auto-recovery on next session can run again. The
+            // explicit Back-to-projects flow re-sets this to true via
+            // setUserDismissedAutoSelect after calling selectProject(null).
+            userDismissedAutoSelect: project === null ? true : false,
+          };
         }),
       updateProjectStatus: (projectId, status) => {
         const { currentProject } = get();

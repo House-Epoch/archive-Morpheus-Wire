@@ -638,27 +638,6 @@ export function ProjectWorkspace() {
     );
   }
 
-  // First load for this project: show the standard loader so the user
-  // sees *something* during the cold spawn instead of empty DetailPanel
-  // / AgentChat shells.
-  if (loadState === 'loading' || loadState === 'initial') {
-    const hintLines = [
-      'Gathering your latest production.',
-      'Boards, references, and timeline will appear together.',
-    ];
-    if (loadAttempt > 1) {
-      hintLines.unshift(`Still opening ${currentProject.name}.`);
-    }
-    return (
-      <PageLoader
-        kicker="Morpheus"
-        title={`Opening ${currentProject.name}`}
-        message="Preparing your film workspace."
-        hintLines={hintLines}
-      />
-    );
-  }
-
   if (loadState === 'error') {
     return (
       <PageLoader
@@ -680,6 +659,12 @@ export function ProjectWorkspace() {
     );
   }
 
+  const isWorkspaceHydrating = loadState === 'loading' || loadState === 'initial';
+  const workspaceHydrateMessage =
+    loadAttempt > 1
+      ? `Still opening ${currentProject.name}.`
+      : 'Preparing the latest boards, references, and timeline.';
+
   const showWorkers =
     hasVisibleWorker || isGeneratingStatus;
 
@@ -687,6 +672,12 @@ export function ProjectWorkspace() {
   if (isMobile) {
     return (
       <div className="project-workspace-mobile" data-testid="project-workspace-mobile">
+        {isWorkspaceHydrating && (
+          <div className="workspace-loading-banner" data-testid="project-workspace-loading" role="status">
+            <strong>Opening {currentProject.name}</strong>
+            <span>{workspaceHydrateMessage}</span>
+          </div>
+        )}
         {mobileView === 'chat' ? <MobileAgentChat /> : <MobileDetailView />}
         {isTimelineTrayOpen && <MobileTimelineTray />}
         {showWorkers && <WorkerOverlay />}
@@ -697,6 +688,12 @@ export function ProjectWorkspace() {
   // Desktop Layout
   return (
     <div className="project-workspace-shell" data-testid="project-workspace-shell">
+      {isWorkspaceHydrating && (
+        <div className="workspace-loading-banner" data-testid="project-workspace-loading" role="status">
+          <strong>Opening {currentProject.name}</strong>
+          <span>{workspaceHydrateMessage}</span>
+        </div>
+      )}
       <div className="project-workspace" data-testid="project-workspace">
         <div className="workspace-main">
           <DetailPanel />

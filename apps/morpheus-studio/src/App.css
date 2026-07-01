@@ -7763,6 +7763,31 @@
   padding: 0 20px 20px;
 }
 
+.workspace-loading-banner {
+  position: absolute;
+  top: 72px;
+  left: 50%;
+  z-index: 40;
+  display: flex;
+  max-width: min(680px, calc(100vw - 32px));
+  transform: translateX(-50%);
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 8px;
+  background: rgba(8, 12, 20, 0.84);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.24);
+  color: var(--text-primary);
+  font-size: 13px;
+  pointer-events: none;
+  backdrop-filter: blur(12px);
+}
+
+.workspace-loading-banner span {
+  color: var(--text-secondary);
+}
+
 .project-workspace,
 .project-workspace-mobile {
   height: calc(100vh - 104px);
@@ -7775,6 +7800,7 @@
 }
 
 .project-workspace-mobile {
+  position: relative;
   display: flex;
   flex-direction: column;
   overflow: hidden;
