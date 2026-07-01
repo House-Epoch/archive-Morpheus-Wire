@@ -15,6 +15,18 @@ from pydantic import BaseModel
 
 from core.ulid import new_ulid
 
+# Max projects hydrated concurrently by bridge_list_projects. The studio home
+# lists up to 100 projects and previously fanned out an unbounded
+# asyncio.gather over every one — each hydrate opens several Supabase Storage
+# connections, so a 76-project list demanded 300-600 connections against the
+# 100-connection HTTP pool. That exhausted the pool (httpcore.PoolTimeout) and
+# starved the *concurrent* workspace-open request sharing it, surfacing as
+# "Could not open workspace — fetch timed out after 75s". Capping the fan-out
+# keeps pool usage bounded (a few projects' worth) so healthy hydrates land,
+# slow ones degrade to row summaries, and the pool stays available for the
+# open path. Overridable for tuning without a redeploy.
+_LIST_HYDRATE_CONCURRENCY = max(1, int(os.getenv("MORPHEUSWIRE_LIST_HYDRATE_CONCURRENCY") or "4"))
+
 
 class BridgeCreateProjectRequest(BaseModel):
     name: str
@@ -387,16 +399,26 @@ async def bridge_list_projects(
         # "costs a couple hundred ms minimum" per the debounce comment)
         # while a slow backend degrades to row-based summaries instead of
         # a multi-minute blank screen.
+        # Cap concurrent hydrations so the fan-out can't monopolize the shared
+        # HTTP pool (see _LIST_HYDRATE_CONCURRENCY). The overall 5s wait still
+        # bounds total latency; excess projects simply fall back to row-based
+        # summaries below.
+        hydrate_semaphore = asyncio.Semaphore(_LIST_HYDRATE_CONCURRENCY)
+
+        async def _bounded_hydrate(project_id: str, project_dir: Path) -> None:
+            async with hydrate_semaphore:
+                await deps.hydrate_project_assets_for_replica(
+                    project_id,
+                    owner_user_id,
+                    project_dir,
+                    force=False,
+                )
+
         try:
             await asyncio.wait_for(
                 asyncio.gather(
                     *(
-                        deps.hydrate_project_assets_for_replica(
-                            project_id,
-                            owner_user_id,
-                            project_dir,
-                            force=False,
-                        )
+                        _bounded_hydrate(project_id, project_dir)
                         for project_id, project_dir in hydrate_targets
                     ),
                     return_exceptions=True,

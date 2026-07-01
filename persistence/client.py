@@ -13,6 +13,39 @@ from core.logging import configure_logging, log_event, log_exception
 LOGGER = configure_logging("morpheuswire-runtime")
 
 
+def _pos_int_env(name: str, default: int) -> int:
+    raw = str(os.getenv(name) or "").strip()
+    if raw:
+        try:
+            value = int(raw)
+            if value > 0:
+                return value
+        except ValueError:
+            pass
+    return default
+
+
+def _pos_float_env(name: str, default: float) -> float:
+    raw = str(os.getenv(name) or "").strip()
+    if raw:
+        try:
+            value = float(raw)
+            if value > 0:
+                return value
+        except ValueError:
+            pass
+    return default
+
+
+# HTTP connection-pool sizing for the owned Supabase client. Defaults mirror
+# httpx's own (100 / 20) but are env-tunable. The pool-acquire timeout is the
+# important one: kept short so a saturated pool fails fast into the retry/
+# fallback path instead of hanging up to the 120s request timeout.
+_MAX_CONNECTIONS = _pos_int_env("SUPABASE_HTTP_MAX_CONNECTIONS", 100)
+_MAX_KEEPALIVE_CONNECTIONS = _pos_int_env("SUPABASE_HTTP_MAX_KEEPALIVE", 20)
+_POOL_ACQUIRE_TIMEOUT_SECONDS = _pos_float_env("SUPABASE_HTTP_POOL_TIMEOUT", 15.0)
+
+
 @dataclass(slots=True)
 class SupabaseSettings:
     url: str
@@ -119,7 +152,22 @@ class SupabaseClient:
             and (self._client_loop.is_closed() or (loop is not None and loop is not self._client_loop))
         )
         if self._http_client is None or stale:
-            self._http_client = httpx.AsyncClient(timeout=120.0)
+            # Explicit pool config. Previously this was `AsyncClient(timeout=
+            # 120.0)`, which sets the *pool-acquire* timeout to 120s too — so
+            # when the connection pool was exhausted (e.g. a project-list
+            # hydration storm), even unrelated calls hung up to 120s waiting
+            # for a free connection instead of failing fast. A short pool
+            # timeout lets a starved request surface quickly and hit the retry/
+            # fallback path rather than stalling the whole request (which the
+            # UI saw as the 75s "could not open workspace" timeout). Request
+            # duration (connect/read/write) stays at 120s.
+            self._http_client = httpx.AsyncClient(
+                timeout=httpx.Timeout(120.0, pool=_POOL_ACQUIRE_TIMEOUT_SECONDS),
+                limits=httpx.Limits(
+                    max_connections=_MAX_CONNECTIONS,
+                    max_keepalive_connections=_MAX_KEEPALIVE_CONNECTIONS,
+                ),
+            )
             self._owns_client = True
             self._client_loop = loop
         elif self._client_loop is None and loop is not None:

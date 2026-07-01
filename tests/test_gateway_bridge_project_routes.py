@@ -291,6 +291,46 @@ def test_bridge_list_projects_does_not_touch_unchanged_rows(tmp_path: Path) -> N
     assert "touches" not in calls
 
 
+def test_bridge_list_projects_bounds_hydration_concurrency(tmp_path: Path) -> None:
+    import dataclasses
+
+    calls: dict[str, Any] = {}
+    rows = [{"id": f"project_{i}", "name": f"P{i}", "status": "ready"} for i in range(30)]
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return rows
+
+    concurrency = {"current": 0, "max": 0}
+
+    async def tracking_hydrate(project_id: str, owner_user_id: str, project_dir: Path, *, force: bool = False):
+        concurrency["current"] += 1
+        concurrency["max"] = max(concurrency["max"], concurrency["current"])
+        await asyncio.sleep(0.01)
+        concurrency["current"] -= 1
+
+    # Local dirs must exist so build_project_summary_scoped is attempted (the
+    # hydrate path only runs for rows with ids, which all have).
+    for row in rows:
+        (tmp_path / "owner_1" / row["id"]).mkdir(parents=True, exist_ok=True)
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        build_project_summary_scoped=lambda *_a, **_k: {"id": "x"},
+    )
+    deps = dataclasses.replace(deps, hydrate_project_assets_for_replica=tracking_hydrate)
+
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_list_projects(object(), limit=100, deps=deps)
+    )
+
+    assert result["total"] == 30
+    # The fan-out must never exceed the configured cap, even with 30 projects.
+    assert concurrency["max"] <= gateway_bridge_projects._LIST_HYDRATE_CONCURRENCY
+    assert concurrency["max"] >= 1
+
+
 def test_bridge_select_project_starts_runtime_and_marks_opened(tmp_path: Path) -> None:
     calls: dict[str, Any] = {}
     project_dir = tmp_path / "owner_1" / "project_1"
