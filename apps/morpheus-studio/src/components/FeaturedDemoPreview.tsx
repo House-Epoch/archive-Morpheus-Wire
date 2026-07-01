@@ -69,7 +69,10 @@ interface FeaturedDemoFrame {
 
 interface FeaturedDemoManifest {
   version: number;
+  source?: string;
+  sourceType?: string;
   sourceProjectId?: string;
+  projectPath?: string;
   title: string;
   summary?: string;
   mediaStyle?: string;
@@ -98,6 +101,8 @@ interface FeaturedDemoManifest {
   };
   overviewVideoUrl?: string | null;
   coverImageUrl?: string | null;
+  coverImageOverrideUrl?: string | null;
+  projectCoverImageUrl?: string | null;
   posterUrl?: string | null;
 }
 
@@ -126,19 +131,13 @@ interface DemoVideoClip {
   label: string;
 }
 
-// Load order matters. The bundled static snapshot is always present and
-// serves in ~200ms; the dynamic gateway route lazily hydrates the featured
-// project scaffold and can stall 10s+ before 404-ing in environments where
-// that project's artifacts aren't provisioned. Try the fast static file
-// first and fall back to the dynamic route (which carries any admin cover
-// overrides / freshly signed asset URLs) only if the snapshot is missing.
-// Each fetch is capped by FEATURED_DEMO_FETCH_TIMEOUT_MS so a slow endpoint
-// can never block the landing preview.
-const FEATURED_DEMO_MANIFEST_URLS = [
-  '/demo/featured/manifest.json',
-  '/api/demo/featured',
-];
-const FEATURED_DEMO_FETCH_TIMEOUT_MS = 3000;
+// The bundled static snapshot renders immediately, then the live gateway
+// manifest replaces it when available. This keeps the landing page responsive
+// while still honoring the admin-selected featured project and fresh media URLs.
+const STATIC_FEATURED_DEMO_MANIFEST_URL = '/demo/featured/manifest.json';
+const LIVE_FEATURED_DEMO_MANIFEST_URL = '/api/demo/featured';
+const FEATURED_DEMO_STATIC_FETCH_TIMEOUT_MS = 2000;
+const FEATURED_DEMO_LIVE_FETCH_TIMEOUT_MS = 10000;
 
 async function fetchWithTimeout(url: string, timeoutMs: number): Promise<Response> {
   const controller = new AbortController();
@@ -471,35 +470,51 @@ function FeaturedDemoProjectShowcase({ mode = 'tabs', manifestOverride }: Featur
       return;
     }
     let cancelled = false;
+    const applyDemoManifest = (payload: FeaturedDemoManifest) => {
+      setDemo(payload);
+      setActiveFrameId(payload.timeline?.[0]?.id ?? null);
+      setLoadFailed(false);
+    };
+    const fetchDemoManifest = async (url: string, timeoutMs: number) => {
+      const response = await fetchWithTimeout(url, timeoutMs);
+      if (!response.ok) {
+        throw new Error(`${url} HTTP ${response.status}`);
+      }
+      return (await response.json()) as FeaturedDemoManifest;
+    };
     async function loadDemo() {
+      let staticPayload: FeaturedDemoManifest | null = null;
+      let staticError: Error | null = null;
+
       try {
-        let payload: FeaturedDemoManifest | null = null;
-        let lastError: Error | null = null;
-        for (const url of FEATURED_DEMO_MANIFEST_URLS) {
-          try {
-            const response = await fetchWithTimeout(url, FEATURED_DEMO_FETCH_TIMEOUT_MS);
-            if (!response.ok) {
-              throw new Error(`${url} HTTP ${response.status}`);
-            }
-            payload = (await response.json()) as FeaturedDemoManifest;
-            break;
-          } catch (error) {
-            lastError = error as Error;
-            if (cancelled) return;
-          }
-        }
-        if (!payload) {
-          throw lastError || new Error('Featured demo manifest unavailable');
-        }
+        staticPayload = await fetchDemoManifest(
+          STATIC_FEATURED_DEMO_MANIFEST_URL,
+          FEATURED_DEMO_STATIC_FETCH_TIMEOUT_MS,
+        );
         if (!cancelled) {
-          setDemo(payload);
-          setActiveFrameId(payload.timeline?.[0]?.id ?? null);
-          setLoadFailed(false);
+          applyDemoManifest(staticPayload);
+        }
+      } catch (error) {
+        staticError = error as Error;
+        if (cancelled) return;
+      }
+
+      try {
+        const livePayload = await fetchDemoManifest(
+          LIVE_FEATURED_DEMO_MANIFEST_URL,
+          FEATURED_DEMO_LIVE_FETCH_TIMEOUT_MS,
+        );
+        if (!cancelled) {
+          applyDemoManifest(livePayload);
         }
       } catch (error) {
         if (!cancelled) {
-          console.warn('Featured demo manifest unavailable:', error);
-          setLoadFailed(true);
+          if (!staticPayload) {
+            console.warn('Featured demo manifest unavailable:', error || staticError);
+            setLoadFailed(true);
+          } else {
+            console.debug('Live featured demo manifest unavailable; using bundled snapshot:', error);
+          }
         }
       }
     }

@@ -108,6 +108,62 @@ function projectIdFromRuntimeBase(baseUrl: string): string | null {
   }
 }
 
+function runtimeApiBaseForProject(projectId: string): string {
+  const runtimePath = `/runtime/${encodeURIComponent(projectId)}`;
+  if (apiBaseUrl && /^https?:\/\//i.test(apiBaseUrl)) {
+    try {
+      return `${new URL(apiBaseUrl, urlBase()).origin}${runtimePath}`;
+    } catch {
+      // Fall through to the bridge/same-origin base below.
+    }
+  }
+  if (bridgeBaseUrl) {
+    return `${bridgeBaseUrl}${runtimePath}`;
+  }
+  return runtimePath;
+}
+
+function runtimeWsBaseForProject(projectId: string): string {
+  const runtimePath = `/runtime/${encodeURIComponent(projectId)}/ws`;
+  if (wsBaseUrl && /^wss?:\/\//i.test(wsBaseUrl)) {
+    try {
+      const parsed = new URL(wsBaseUrl);
+      return `${parsed.protocol}//${parsed.host}${runtimePath}`;
+    } catch {
+      // Fall through to the HTTP/bridge base below.
+    }
+  }
+  if (apiBaseUrl && /^https?:\/\//i.test(apiBaseUrl)) {
+    try {
+      const origin = new URL(apiBaseUrl, urlBase()).origin.replace(/^http/i, 'ws');
+      return `${origin}${runtimePath}`;
+    } catch {
+      // Fall through to the bridge/same-origin base below.
+    }
+  }
+  if (bridgeBaseUrl) {
+    return `${bridgeBaseUrl.replace(/^http/i, 'ws')}${runtimePath}`;
+  }
+  return runtimePath;
+}
+
+function requestBaseForEndpoint(endpoint: string): string {
+  const endpointProjectId = projectIdFromEndpoint(endpoint);
+  const baseProjectId = projectIdFromRuntimeBase(apiBaseUrl);
+  if (endpointProjectId && baseProjectId && baseProjectId !== endpointProjectId) {
+    return runtimeApiBaseForProject(endpointProjectId);
+  }
+  return apiBaseUrl;
+}
+
+function webSocketBaseForProject(projectId: string): string {
+  const baseProjectId = projectIdFromRuntimeBase(wsBaseUrl);
+  if (baseProjectId && baseProjectId !== projectId) {
+    return runtimeWsBaseForProject(projectId);
+  }
+  return wsBaseUrl;
+}
+
 function shouldAttachAccessToken(parsed: URL): boolean {
   const path = parsed.pathname;
   return (
@@ -631,7 +687,8 @@ async function fetchApi<T>(
     options.headers = merged;
   }
 
-  const url = `${apiBaseUrl}${endpoint}`;
+  const requestBaseUrl = requestBaseForEndpoint(endpoint);
+  const url = `${requestBaseUrl}${endpoint}`;
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers = new Headers(options.headers || {});
   if (!isFormData && !headers.has('Content-Type')) {
@@ -772,7 +829,8 @@ async function fetchApiBlob(
     headers.set('Authorization', `Bearer ${apiAccessToken}`);
   }
 
-  const response = await fetch(`${apiBaseUrl}${endpoint}`, {
+  const requestBaseUrl = requestBaseForEndpoint(endpoint);
+  const response = await fetch(`${requestBaseUrl}${endpoint}`, {
     ...options,
     headers,
   });
@@ -1867,7 +1925,7 @@ export class WebSocketService {
     if (apiAccessToken) {
       try {
         const currentPath = new URL(wsBaseUrl, window.location.origin).pathname;
-        if (!currentPath.startsWith(`/runtime/${this.projectId}/ws`)) {
+        if (!currentPath.startsWith(`/runtime/${encodeURIComponent(this.projectId)}/ws`)) {
           await rebindProjectRuntime(this.projectId);
         }
       } catch {
@@ -1893,8 +1951,9 @@ export class WebSocketService {
     // throws "Failed to construct 'URL': Invalid URL" without an explicit
     // base, so resolve against window.location.origin first, then swap
     // the http(s) scheme to ws(s) for the WebSocket constructor.
+    const effectiveWsBaseUrl = webSocketBaseForProject(this.projectId);
     const resolvedHttp = new URL(
-      `${wsBaseUrl}/projects/${this.projectId}`,
+      `${effectiveWsBaseUrl}/projects/${encodeURIComponent(this.projectId)}`,
       window.location.origin,
     );
     const wsUrl = new URL(resolvedHttp.toString());
