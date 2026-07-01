@@ -24,11 +24,13 @@ pulling a request context through.
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 from pathlib import Path
 from typing import Any
 
 import httpx
+from core.logging import configure_logging, log_event
 from media.paths import (
     KIND_BY_PREFIX,
     MIRRORABLE_SUFFIXES,
@@ -53,6 +55,7 @@ DEFAULT_SIGNED_URL_TTL_SECONDS = 60 * 60  # 1 hour — refreshed on demand by UI
 _KIND_BY_PREFIX = KIND_BY_PREFIX
 _MIRRORABLE_SUFFIXES = MIRRORABLE_SUFFIXES
 _HTTP_CLIENTS_BY_LOOP: dict[int, httpx.AsyncClient] = {}
+_LOGGER = configure_logging("morpheuswire-media-mirror")
 
 
 class MediaMirrorUnavailable(RuntimeError):
@@ -327,8 +330,24 @@ async def create_signed_url(
 
     if use_transform and response.status_code >= 400:
         # Image transforms are an opt-in Supabase feature; if the project
-        # hasn't enabled it the endpoint 400s. Fall back to a plain signed URL
-        # so the browser still gets *something* renderable instead of a 502.
+        # hasn't enabled it the endpoint 400s (404 in practice — the whole
+        # /render/image/ route is absent, confirmed live 2026-07-01). Fall
+        # back to a plain signed URL so the browser still gets *something*
+        # renderable instead of a 502 -- but log it, because this fallback
+        # silently serves full-resolution originals for every thumbnail/
+        # preview request in the app with zero signal that resizing never
+        # actually happened. Every timeline frame, entity card, and cover
+        # image goes through this path, so a permanently-disabled transform
+        # add-on is a standing, invisible bandwidth/load-time cost, not a
+        # one-off hiccup.
+        log_event(
+            _LOGGER,
+            logging.WARNING,
+            "media_mirror_transform_unavailable_fallback_to_original",
+            object_key=object_key,
+            transform=transform,
+            status_code=response.status_code,
+        )
         response = await _storage_client().post(
             f"{SUPABASE_URL}/storage/v1/object/sign/{USER_MEDIA_BUCKET}/{object_key}",
             headers=headers,

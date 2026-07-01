@@ -1349,7 +1349,21 @@ async def _hydrate_project_assets_for_replica(
         # URLs direct from the CDN. The per-project sidecar + runtime
         # backend do their own full hydration via server.py when they
         # actually need the bytes on local disk.
-        await persistence.hydrate_project_tree(project_id, owner_root, scaffold_only=True)
+        #
+        # Bounded wait -- this call has no internal timeout, and a stalled
+        # Supabase REST/transport connection was observed live hanging it
+        # for ~10 minutes (assets_hydrate_on_spawn_failed eventually fired,
+        # but only after the caller had long since given up). force=True
+        # callers (bridge_select_project on first project open) block on
+        # this directly, so an unbounded hang here is exactly the "could
+        # not start project" / upstream-timeout symptom on brand-new
+        # projects. Same fallback shape as bridge_list_projects's hydrate
+        # cap: on timeout we skip straight to the except block below (log
+        # + return) instead of blocking the caller indefinitely.
+        await asyncio.wait_for(
+            persistence.hydrate_project_tree(project_id, owner_root, scaffold_only=True),
+            timeout=10.0,
+        )
         _hydrate_last_run[project_id] = now
         if len(_hydrate_last_run) > _HYDRATE_LAST_RUN_MAX_SIZE:
             oldest = sorted(_hydrate_last_run, key=lambda k: _hydrate_last_run[k])
