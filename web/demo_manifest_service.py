@@ -885,6 +885,22 @@ def _selected_demo_project_dir(
     return deps.user_project_dir(owner_user_id, project_id)
 
 
+# Only the small coordination files the public demo manifest builder reads
+# (project_manifest.json → project_file, graph/narrative_graph.json →
+# graph_artifact, source_files/pitch.md → source_file, reports/
+# project_cover_meta.json → report_artifact). The generic scaffold_only pull
+# also drags every log_artifact + creative_output — ~500 files for a mature
+# project — which blows the 10s hydrate timeout before the manifest lands,
+# so the public endpoint 404'd even though the artifacts exist in Storage.
+# Narrowing the kinds keeps this to ~20 files and well under the bound.
+DEMO_PUBLIC_HYDRATE_KINDS = (
+    "project_file",
+    "graph_artifact",
+    "source_file",
+    "report_artifact",
+)
+
+
 async def _hydrate_selected_demo_scaffold(
     row: dict[str, Any],
     project_dir: Path,
@@ -902,6 +918,7 @@ async def _hydrate_selected_demo_scaffold(
             owner_user_id,
             project_dir,
             force=True,
+            asset_kinds=DEMO_PUBLIC_HYDRATE_KINDS,
         )
     except Exception as exc:  # noqa: BLE001
         deps.gateway_log(

@@ -447,12 +447,18 @@ def test_public_featured_demo_hydrates_selected_project_scaffold(tmp_path: Path)
         selected_project_dir: Path,
         *,
         force: bool = False,
+        asset_kinds: tuple[str, ...] | None = None,
     ) -> None:
         calls["hydrates"].append((selected_project_id, selected_owner_id, selected_project_dir, force))
         assert selected_project_id == project_id
         assert selected_owner_id == owner_id
         assert selected_project_dir == project_dir
         assert force is True
+        # Public demo read must request a narrow, manifest-relevant set of
+        # kinds — not the full scaffold — so it never times out downloading
+        # hundreds of log files before project_manifest.json lands.
+        assert asset_kinds is not None
+        assert "project_file" in asset_kinds
         (project_dir / "frames").mkdir(parents=True)
         (project_dir / "frames" / "f_001.png").write_bytes(b"\x89PNG\r\n\x1a\n")
         (project_dir / "project_manifest.json").write_text(
@@ -481,6 +487,60 @@ def test_public_featured_demo_hydrates_selected_project_scaffold(tmp_path: Path)
     assert response.status_code == 200
     assert response.json()["timeline"][0]["imageUrl"] == "/api/demo/featured/file/frames/f_001.png"
     assert calls["hydrates"] == [(project_id, owner_id, project_dir, True)]
+
+
+def test_public_featured_demo_negative_caches_missing_artifacts(tmp_path: Path) -> None:
+    # When hydration can't produce project_manifest.json, the route must 404
+    # fast and NOT re-run the expensive hydrate on every subsequent hit — a
+    # single anonymous landing page previously stalled the worker for 12s per
+    # request against a broken featured project.
+    import web.routes.gateway_public as gp
+
+    gp._hydrate_miss_until.clear()
+
+    owner_id = "00000000-0000-0000-0000-000000000001"
+    project_id = "staff_project_missing_artifacts"
+    project_dir = tmp_path / owner_id / project_id
+    calls: dict[str, Any] = {"selects": [], "logs": [], "hydrates": []}
+
+    async def hydrate_never_succeeds(
+        selected_project_id: str,
+        selected_owner_id: str,
+        selected_project_dir: Path,
+        *,
+        force: bool = False,
+        asset_kinds: tuple[str, ...] | None = None,
+    ) -> None:
+        # Simulate a project whose artifacts don't exist in Storage: the
+        # hydrate runs but never writes project_manifest.json.
+        calls["hydrates"].append((selected_project_id, selected_owner_id, force))
+
+    client = _client_for(
+        rows=[
+            {
+                "singleton_key": "featured",
+                "source_type": "platform_project",
+                "project_id": project_id,
+                "owner_user_id": owner_id,
+                "project_path": f"{owner_id}/{project_id}",
+                "title": "Broken Demo",
+            }
+        ],
+        calls=calls,
+        user_project_dir=lambda _owner_id, _project_id: project_dir,
+        hydrate_project_assets_for_replica=hydrate_never_succeeds,
+    )
+
+    first = client.get("/api/demo/featured")
+    second = client.get("/api/demo/featured")
+
+    assert first.status_code == 404
+    assert second.status_code == 404
+    # Hydration attempted exactly once — the second hit was short-circuited
+    # by the negative cache.
+    assert len(calls["hydrates"]) == 1
+
+    gp._hydrate_miss_until.clear()
 
 
 def test_public_featured_demo_uses_signed_remote_project_media(tmp_path: Path) -> None:

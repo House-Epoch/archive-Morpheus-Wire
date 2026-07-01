@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Response
@@ -28,6 +31,7 @@ from web.demo_manifest_service import (
     _hydrate_selected_demo_scaffold,
     _safe_candidate_rel,
     _selected_demo_project_dir,
+    _selected_demo_project_identity,
     _target_under_project,
     cover_override_path,
     cover_override_content_type,
@@ -35,6 +39,42 @@ from web.demo_manifest_service import (
     remote_asset_profile_key,
     serialize_public_news_post,
 )
+
+
+# Negative cache for the featured-demo hydration path. When a public request
+# finds the configured project's artifacts missing, hydrating them (a full
+# Storage re-download with force=True) can take 10s+ and then still fail —
+# and without this guard every anonymous landing hit repeated that work,
+# serializing 12s stalls onto the single web worker. Remember a recent miss
+# so subsequent hits return a fast 404 instead of re-hydrating. Keyed by
+# (owner_user_id, project_id); a successful hydrate is never cached because
+# the local files are then present and the fast path serves them directly.
+_HYDRATE_MISS_TTL_SECONDS = 300.0
+# Even the first hydrate attempt is bounded — a stalled Storage download must
+# never hold the request (and the shared event loop) open indefinitely.
+_HYDRATE_TIMEOUT_SECONDS = 3.0
+_hydrate_miss_until: dict[tuple[str, str], float] = {}
+
+
+def _hydrate_recently_missed(identity: tuple[str, str] | None) -> bool:
+    if identity is None:
+        return False
+    expiry = _hydrate_miss_until.get(identity)
+    if expiry is None:
+        return False
+    if expiry <= time.monotonic():
+        _hydrate_miss_until.pop(identity, None)
+        return False
+    return True
+
+
+def _remember_hydrate_miss(identity: tuple[str, str] | None) -> None:
+    if identity is not None:
+        _hydrate_miss_until[identity] = time.monotonic() + _HYDRATE_MISS_TTL_SECONDS
+
+
+def _demo_manifest_present(project_dir: Path) -> bool:
+    return project_dir.exists() and (project_dir / "project_manifest.json").exists()
 
 
 async def public_featured_demo_project(
@@ -48,10 +88,28 @@ async def public_featured_demo_project(
     project_dir = _selected_demo_project_dir(setting, deps)
     if project_dir is None:
         return _build_minimal_demo_manifest(setting)
-    if not project_dir.exists() or not (project_dir / "project_manifest.json").exists():
-        await _hydrate_selected_demo_scaffold(setting, project_dir, deps)
-    if not project_dir.exists() or not (project_dir / "project_manifest.json").exists():
-        raise HTTPException(status_code=404, detail="featured_demo_project_artifacts_missing")
+
+    identity = _selected_demo_project_identity(setting)
+    if not _demo_manifest_present(project_dir):
+        # Skip the expensive re-download if this project's artifacts were
+        # recently found missing — fail fast instead of stalling every hit.
+        if _hydrate_recently_missed(identity):
+            raise HTTPException(status_code=404, detail="featured_demo_project_artifacts_missing")
+        try:
+            await asyncio.wait_for(
+                _hydrate_selected_demo_scaffold(setting, project_dir, deps),
+                timeout=_HYDRATE_TIMEOUT_SECONDS,
+            )
+        except (asyncio.TimeoutError, TimeoutError):
+            deps.gateway_log(
+                logging.WARNING,
+                "featured_demo_scaffold_hydrate_timeout",
+                timeout_seconds=_HYDRATE_TIMEOUT_SECONDS,
+            )
+        if not _demo_manifest_present(project_dir):
+            _remember_hydrate_miss(identity)
+            raise HTTPException(status_code=404, detail="featured_demo_project_artifacts_missing")
+
     return await _build_public_demo_manifest(setting, project_dir, deps)
 
 

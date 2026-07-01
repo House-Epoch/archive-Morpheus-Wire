@@ -1314,6 +1314,7 @@ async def _hydrate_project_assets_for_replica(
     project_dir: Path,
     *,
     force: bool = False,
+    asset_kinds: tuple[str, ...] | None = None,
 ) -> None:
     """Pull any `morpheuswire_project_assets` rows whose local file is missing.
 
@@ -1333,7 +1334,13 @@ async def _hydrate_project_assets_for_replica(
     if persistence is None:
         return
     now = time.monotonic()
-    if not force:
+    # Targeted mode: caller wants only a specific set of asset kinds (e.g. the
+    # featured-demo public read, which needs just the manifest + graph, not
+    # the full ~500-file scaffold). Always run it — it's cheap — and never
+    # touch the scaffold TTL cache, so a narrow pull can't mask a later
+    # full-scaffold hydrate that another code path needs.
+    targeted = asset_kinds is not None
+    if not force and not targeted:
         last = _hydrate_last_run.get(project_id)
         # Use explicit None check — monotonic() after a fresh process
         # start can be smaller than _HYDRATE_TTL_SECONDS, which would
@@ -1360,15 +1367,21 @@ async def _hydrate_project_assets_for_replica(
         # projects. Same fallback shape as bridge_list_projects's hydrate
         # cap: on timeout we skip straight to the except block below (log
         # + return) instead of blocking the caller indefinitely.
-        await asyncio.wait_for(
-            persistence.hydrate_project_tree(project_id, owner_root, scaffold_only=True),
-            timeout=10.0,
-        )
-        _hydrate_last_run[project_id] = now
-        if len(_hydrate_last_run) > _HYDRATE_LAST_RUN_MAX_SIZE:
-            oldest = sorted(_hydrate_last_run, key=lambda k: _hydrate_last_run[k])
-            for k in oldest[: len(_hydrate_last_run) - _HYDRATE_LAST_RUN_MAX_SIZE]:
-                _hydrate_last_run.pop(k, None)
+        if targeted:
+            hydrate_coro = persistence.hydrate_project_tree(
+                project_id, owner_root, asset_kinds=asset_kinds
+            )
+        else:
+            hydrate_coro = persistence.hydrate_project_tree(
+                project_id, owner_root, scaffold_only=True
+            )
+        await asyncio.wait_for(hydrate_coro, timeout=10.0)
+        if not targeted:
+            _hydrate_last_run[project_id] = now
+            if len(_hydrate_last_run) > _HYDRATE_LAST_RUN_MAX_SIZE:
+                oldest = sorted(_hydrate_last_run, key=lambda k: _hydrate_last_run[k])
+                for k in oldest[: len(_hydrate_last_run) - _HYDRATE_LAST_RUN_MAX_SIZE]:
+                    _hydrate_last_run.pop(k, None)
     except Exception as exc:  # noqa: BLE001
         # asyncio.TimeoutError (the expected case once the wait_for bound
         # above trips) stringifies to "" -- error_type is what actually
