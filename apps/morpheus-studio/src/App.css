@@ -6894,6 +6894,82 @@
   margin-top: 18px;
 }
 
+.directory-project-grid.is-loading {
+  opacity: 0.58;
+  pointer-events: none;
+}
+
+.directory-project-page-summary {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0;
+}
+
+.directory-project-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.directory-project-page-tabs {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+}
+
+.directory-project-page-tab-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.directory-project-page-gap {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.directory-project-page-btn,
+.directory-project-page-tab {
+  min-height: 34px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 160ms ease, color 160ms ease, background 160ms ease;
+}
+
+.directory-project-page-btn {
+  padding: 0 12px;
+}
+
+.directory-project-page-tab {
+  min-width: 34px;
+  padding: 0 10px;
+}
+
+.directory-project-page-btn:hover:not(:disabled),
+.directory-project-page-tab:hover:not(:disabled),
+.directory-project-page-tab.is-active {
+  border-color: rgba(101, 211, 255, 0.42);
+  background: rgba(101, 211, 255, 0.12);
+  color: var(--text-primary);
+}
+
+.directory-project-page-btn:disabled,
+.directory-project-page-tab:disabled {
+  cursor: default;
+  opacity: 0.54;
+}
+
 /* Wrapper so the delete button can sit next to the card <button> without
    being nested inside it (nested buttons are invalid HTML and trigger
    phantom click bubbles). The wrap is the element that gets hovered so
@@ -7490,6 +7566,16 @@
 @media (max-width: 600px) {
   .directory-project-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .directory-project-pagination {
+    flex-wrap: wrap;
+  }
+
+  .directory-project-page-tabs {
+    order: -1;
+    flex-basis: 100%;
+    flex-wrap: wrap;
   }
 }
 

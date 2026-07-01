@@ -27,7 +27,7 @@ const LAST_OPENED_PROJECT_KEY = 'morpheus-last-opened-project-id';
 const RECENT_PROJECT_LIMIT = 4;
 const HOME_PROJECT_REFRESH_VISIBLE_MS = 20000;
 const HOME_PROJECT_REFRESH_HIDDEN_MS = 60000;
-const HOME_PROJECT_PAGE_LIMIT = 24;
+const HOME_PROJECT_PAGE_LIMIT = 16;
 
 function getStoredProjectId(key: string): string | null {
   if (typeof window === 'undefined') {
@@ -122,6 +122,9 @@ export function HomeScreen() {
   const [isInitialProjectListLoading, setIsInitialProjectListLoading] = useState(() =>
     bridgeService.isAvailable(),
   );
+  const [projectListPage, setProjectListPage] = useState(0);
+  const [projectListTotal, setProjectListTotal] = useState(projects.length);
+  const [isProjectPageLoading, setIsProjectPageLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(() =>
     consumeSessionValue(HOME_ACTION_ERROR_SESSION_KEY),
   );
@@ -282,15 +285,22 @@ export function HomeScreen() {
       if (!bridgeService.isAvailable()) {
         if (!cancelled) {
           setDisplayProjects(projects);
+          setProjectListTotal(projects.length);
           setIsInitialProjectListLoading(false);
+          setIsProjectPageLoading(false);
         }
         return;
       }
       try {
-        const page = await bridgeService.listProjects({ limit: HOME_PROJECT_PAGE_LIMIT });
+        const page = await bridgeService.listProjects({
+          limit: HOME_PROJECT_PAGE_LIMIT,
+          offset: projectListPage * HOME_PROJECT_PAGE_LIMIT,
+        });
         if (!cancelled) {
           setDisplayProjects(page.items);
+          setProjectListTotal(page.total);
           setIsInitialProjectListLoading(false);
+          setIsProjectPageLoading(false);
         }
       } catch (error) {
         console.error('Failed to load Morpheus projects:', error);
@@ -299,7 +309,9 @@ export function HomeScreen() {
             setActionError('Failed to load web projects.');
           }
           setDisplayProjects(bridgeService.isAvailable() ? [] : projects);
+          setProjectListTotal(bridgeService.isAvailable() ? 0 : projects.length);
           setIsInitialProjectListLoading(false);
+          setIsProjectPageLoading(false);
         }
       }
     }
@@ -330,7 +342,7 @@ export function HomeScreen() {
         window.clearTimeout(refreshTimer);
       }
     };
-  }, [projects]);
+  }, [projectListPage, projects]);
 
   useEffect(() => {
     const handler = () => openCreateProjectModal();
@@ -389,6 +401,8 @@ export function HomeScreen() {
         return;
       }
       rememberProject(created.id);
+      setProjectListPage(0);
+      setProjectListTotal((total) => total + 1);
       setDisplayProjects((prev) => [created, ...prev.filter((project) => project.id !== created.id)]);
       selectProject(created);
       setCurrentView('onboarding');
@@ -415,6 +429,10 @@ export function HomeScreen() {
       // the refreshed list on the next hydrate tick. Keeps the UI
       // responsive even if Storage-object deletion is slow.
       setDisplayProjects((prev) => prev.filter((project) => project.id !== targetId));
+      setProjectListTotal((total) => Math.max(0, total - 1));
+      if (displayProjects.length <= 1 && projectListPage > 0) {
+        setProjectListPage((page) => Math.max(0, page - 1));
+      }
       if (currentProject?.id === targetId) {
         selectProject(null);
       }
@@ -494,13 +512,32 @@ export function HomeScreen() {
     );
   }, [lastOpenedProjectId, sortedProjects]);
 
-  const recentProjects = useMemo(
-    () => sortedProjects.filter((project) => project.id !== featuredProject?.id),
-    [featuredProject?.id, sortedProjects],
-  );
-  const visibleProjects = isManageMode ? sortedProjects : recentProjects;
+  const totalProjectPages = Math.max(1, Math.ceil(projectListTotal / HOME_PROJECT_PAGE_LIMIT));
+  const visiblePageNumber = Math.min(projectListPage + 1, totalProjectPages);
+  const visibleProjects = sortedProjects;
   const shouldShowHomeLoading = showSplash || isInitialProjectListLoading;
   const shouldFadeHomeLoading = showSplash && isSplashFading && !isInitialProjectListLoading;
+  const goToProjectPage = (page: number) => {
+    const nextPage = Math.max(0, Math.min(page, totalProjectPages - 1));
+    if (nextPage === projectListPage) {
+      return;
+    }
+    setActionError(null);
+    setIsProjectPageLoading(true);
+    setProjectListPage(nextPage);
+  };
+  const projectPageTabs = useMemo(() => {
+    if (totalProjectPages <= 7) {
+      return Array.from({ length: totalProjectPages }, (_, index) => index);
+    }
+    const candidates = new Set([0, totalProjectPages - 1]);
+    for (let index = projectListPage - 2; index <= projectListPage + 2; index += 1) {
+      if (index >= 0 && index < totalProjectPages) {
+        candidates.add(index);
+      }
+    }
+    return [...candidates].sort((left, right) => left - right);
+  }, [projectListPage, totalProjectPages]);
 
   const coverForProject = (project: Project) => {
     const primary =
@@ -871,6 +908,9 @@ export function HomeScreen() {
           <div className="directory-section-header">
             <div>
               <span className="section-kicker">All Projects</span>
+              <p className="directory-project-page-summary">
+                Page {visiblePageNumber} of {totalProjectPages} · {projectListTotal} projects
+              </p>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button
@@ -886,9 +926,53 @@ export function HomeScreen() {
           </div>
 
           {visibleProjects.length > 0 ? (
-            <div className="directory-project-grid">
-              {visibleProjects.map((project) => renderProjectCard(project))}
-            </div>
+            <>
+              <div
+                className={`directory-project-grid${isProjectPageLoading ? ' is-loading' : ''}`}
+                data-testid="home-project-page-grid"
+                aria-busy={isProjectPageLoading}
+              >
+                {visibleProjects.map((project) => renderProjectCard(project))}
+              </div>
+              <nav className="directory-project-pagination" aria-label="Project pages">
+                <button
+                  type="button"
+                  className="directory-project-page-btn"
+                  onClick={() => goToProjectPage(projectListPage - 1)}
+                  disabled={projectListPage === 0 || isProjectPageLoading}
+                >
+                  Previous
+                </button>
+                <div className="directory-project-page-tabs">
+                  {projectPageTabs.map((page, index) => {
+                    const previousPage = projectPageTabs[index - 1];
+                    const hasGap = previousPage !== undefined && page - previousPage > 1;
+                    return (
+                      <span key={page} className="directory-project-page-tab-wrap">
+                        {hasGap ? <span className="directory-project-page-gap">…</span> : null}
+                        <button
+                          type="button"
+                          className={`directory-project-page-tab${page === projectListPage ? ' is-active' : ''}`}
+                          onClick={() => goToProjectPage(page)}
+                          disabled={page === projectListPage || isProjectPageLoading}
+                          aria-current={page === projectListPage ? 'page' : undefined}
+                        >
+                          {page + 1}
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  className="directory-project-page-btn"
+                  onClick={() => goToProjectPage(projectListPage + 1)}
+                  disabled={projectListPage >= totalProjectPages - 1 || isProjectPageLoading}
+                >
+                  Next
+                </button>
+              </nav>
+            </>
           ) : featuredProject ? (
             <div className="directory-recent-empty">
               <p>The featured project is currently the only project in the directory.</p>
