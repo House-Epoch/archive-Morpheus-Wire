@@ -546,11 +546,24 @@ class Assets(Usage):
                 if signed:
                     return self._signed_response_url(str(signed), None)
             except Exception as _exc:
-                LOGGER.debug(
-                    "Supabase image transform sign failed for %s/%s; falling back to object sign: %s",
-                    bucket,
-                    object_path,
-                    _exc,
+                # This is the code path actually used for cast/locations/props/
+                # frames/covers/clips/exports (the "DB-first" branch in
+                # gateway_bridge_media.py) -- i.e. nearly every thumbnail/
+                # preview request in the app. It was DEBUG-only, which never
+                # reaches the persistent log sink (WARNING+ only, see
+                # core/logging.py), so this fallback was invisible even
+                # though it fires for effectively every transformed-image
+                # request when Supabase's image-transform endpoint isn't
+                # available. media/mirror.py's create_signed_url has the
+                # same pattern logged at WARNING for the same reason.
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "persistence_image_transform_unavailable_fallback_to_original",
+                    bucket=bucket,
+                    object_path=object_path,
+                    transform=transform,
+                    error=str(_exc)[:300],
                 )
 
         response = await self._request(
