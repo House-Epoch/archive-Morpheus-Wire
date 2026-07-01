@@ -76,7 +76,7 @@ import './App.css';
 type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
 type AppSurface = 'studio' | 'admin_console' | 'landing' | 'news_more' | 'profile';
 const STUDIO_PROJECT_HISTORY_VIEW = 'project';
-const STUDIO_PROJECT_PAGE_LIMIT = 24;
+const STUDIO_PROJECT_PAGE_LIMIT = 16;
 
 function formatAuthRedirectError() {
   const location = readAuthLocationState();

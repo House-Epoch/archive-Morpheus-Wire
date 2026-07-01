@@ -22,7 +22,7 @@ type WorkspaceLoadState = 'initial' | 'loading' | 'ready' | 'error';
 const ACTIVE_REFRESH_INTERVAL_MS = 5000;
 const IDLE_REFRESH_INTERVAL_MS = 15000;
 const HIDDEN_REFRESH_INTERVAL_MS = 60000;
-const WORKSPACE_PROJECT_PAGE_LIMIT = 24;
+const WORKSPACE_PROJECT_PAGE_LIMIT = 16;
 
 /**
  * Derive the current polling action from project status and worker state.
