@@ -376,18 +376,40 @@ async def bridge_list_projects(
         if row.get("id")
     ]
     if hydrate_targets:
-        await asyncio.gather(
-            *(
-                deps.hydrate_project_assets_for_replica(
-                    project_id,
-                    owner_user_id,
-                    project_dir,
-                    force=False,
-                )
-                for project_id, project_dir in hydrate_targets
-            ),
-            return_exceptions=True,
-        )
+        # Bounded wait -- this call was blocking on asyncio.gather() for as
+        # long as the SLOWEST project's hydrate took, even though every
+        # project already has a working fallback (summary_from_row, below)
+        # for when its local replica isn't hydrated yet. Live-measured: a
+        # list call for ~39 projects with cold/expired debounce entries
+        # (see _HYDRATE_TTL_SECONDS above) produced a 65-70s hang on this
+        # endpoint -- the single worst load time found in a full-site perf
+        # audit. Capping the wait lets healthy hydrates still land (each
+        # "costs a couple hundred ms minimum" per the debounce comment)
+        # while a slow backend degrades to row-based summaries instead of
+        # a multi-minute blank screen.
+        try:
+            await asyncio.wait_for(
+                asyncio.gather(
+                    *(
+                        deps.hydrate_project_assets_for_replica(
+                            project_id,
+                            owner_user_id,
+                            project_dir,
+                            force=False,
+                        )
+                        for project_id, project_dir in hydrate_targets
+                    ),
+                    return_exceptions=True,
+                ),
+                timeout=5.0,
+            )
+        except TimeoutError:
+            deps.gateway_log(
+                logging.WARNING,
+                "bridge_list_projects_hydrate_timeout",
+                owner_user_id=owner_user_id,
+                project_count=len(hydrate_targets),
+            )
 
     summaries: list[dict[str, Any]] = []
     for row in page_rows:

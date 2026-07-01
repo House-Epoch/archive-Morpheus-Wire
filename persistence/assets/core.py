@@ -587,9 +587,21 @@ class Assets(Usage):
         *,
         local_path: Path | None = None,
         metadata: dict[str, Any] | None = None,
+        _skip_ensure_project: bool = False,
     ) -> dict[str, Any]:
         normalized_rel = _normalize_rel_path(rel_path)
-        await self.ensure_project(project_dir)
+        if not _skip_ensure_project:
+            # ensure_project() itself calls back into ensure_asset_synced() for
+            # a project's exportPath once that file exists on disk (see
+            # persistence/projects.py:Projects.ensure_project). Without this
+            # guard, that call re-enters here, sees the same export file, and
+            # calls ensure_project() again -- infinite mutual recursion,
+            # reproduced live 2026-07-01: every project that finishes its
+            # export crashes its manifest sync with RecursionError. The
+            # caller already upserted the project row moments earlier in the
+            # same call, so re-verifying it here is redundant, not just
+            # broken.
+            await self.ensure_project(project_dir)
         # Compatibility no-op for older graph persistence hooks.
         if normalized_rel == "graph/narrative_graph.json":
             _lift_world_lock_pre_persist(project_dir)

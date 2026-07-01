@@ -1134,7 +1134,18 @@ def main() -> None:
         event="pipeline_completed",
         run_id=PIPELINE_RUN_ID,
         phase="pipeline_complete",
-        details={"export_path": export_path},
+        details={
+            "export_path": export_path,
+            # Phase-by-phase wall-clock breakdown, persisted so it lands in
+            # Supabase pipeline_events (and local project logs) instead of
+            # only ever being visible in the console print_summary() below.
+            # Timer itself is unchanged (pipeline/runtime/timer.py) -- this
+            # just captures the same numbers this call already had on hand.
+            "total_duration_seconds": round(pipeline_timer.elapsed(), 2),
+            "phase_durations_seconds": {
+                phase: round(t.elapsed(), 2) for phase, t in phase_timers.items()
+            },
+        },
     )
     print_summary(pipeline_timer, phase_timers, export_path)
 

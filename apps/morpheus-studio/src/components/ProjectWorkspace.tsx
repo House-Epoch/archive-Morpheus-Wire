@@ -299,6 +299,15 @@ export function ProjectWorkspace() {
         } catch (error) {
           lastError = error;
           const message = error instanceof Error ? error.message : '';
+          // Deliberately NOT retrying on our own ATTEMPT_TIMEOUT_MS timeout
+          // (message is "...timed out after Ns"): that timeout is already
+          // 75s, so retrying it up to maxAttempts (4) times compounds to a
+          // 5-minute worst case before the user ever sees an error -- this
+          // is the "opening the studio often fails, takes 1-4 minutes"
+          // symptom. 502/503/504/"Failed to fetch" are genuinely cheap to
+          // retry (the server responds fast either way); a client-side
+          // timeout already cost the full budget once and retrying it
+          // blind doesn't make the backend any faster.
           const isRetryable =
             isInitialLoadForProject &&
             attempt < maxAttempts - 1 &&
@@ -306,8 +315,6 @@ export function ProjectWorkspace() {
               || message.includes('502')
               || message.includes('503')
               || message.includes('504')
-              || message.includes('timed out')
-              || message.includes('timeout')
               || message.includes('Failed to fetch'));
           if (!isRetryable) {
             break;
@@ -382,6 +389,18 @@ export function ProjectWorkspace() {
         );
         setLoadState('error');
         setLoadError(message);
+        // Stop the WebSocket service's own reconnect loop against this
+        // now-confirmed-dead project id explicitly, rather than waiting for
+        // the projectId-keyed effect below to unwind on next render. That
+        // effect's cleanup does call API.ws.disconnect() (same call), but
+        // only once React actually processes the projectId change -- in the
+        // meantime the socket keeps retrying this id with its own escalating
+        // backoff (807ms up to ~13s, then a 30s slow-retry loop with no
+        // upper bound), which is the WebSocket noise/reconnect-storm half of
+        // the "opening the studio often fails" symptom. Disconnect is
+        // idempotent (WebSocketService.disconnect() checks its own state),
+        // so calling it here and again from the effect cleanup is safe.
+        API.ws.disconnect();
         selectProject(null);
         setCurrentView('home');
         return;
