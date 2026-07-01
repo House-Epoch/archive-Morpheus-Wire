@@ -15918,6 +15918,38 @@ button.outline-section-item {
   transition: width 140ms linear;
 }
 
+/* Slow-boot recovery affordance — shown when a boot step (auth config /
+   whitelist bootstrap) runs long, so a hang becomes recoverable instead of
+   a dead-end loader. */
+.mw-loader-slow {
+  margin-top: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: rgba(244,246,250,0.62);
+}
+
+.mw-loader-slow-retry {
+  border: 1px solid rgba(77,201,255,0.4);
+  border-radius: 999px;
+  padding: 5px 14px;
+  background: rgba(77,201,255,0.08);
+  color: #E8F6FF;
+  font: inherit;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.mw-loader-slow-retry:hover {
+  background: rgba(77,201,255,0.18);
+  border-color: rgba(77,201,255,0.7);
+}
+
 .mw-loader-bottom {
   display: flex;
   align-items: center;

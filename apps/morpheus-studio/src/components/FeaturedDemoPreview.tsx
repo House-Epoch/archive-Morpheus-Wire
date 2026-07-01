@@ -126,10 +126,29 @@ interface DemoVideoClip {
   label: string;
 }
 
+// Load order matters. The bundled static snapshot is always present and
+// serves in ~200ms; the dynamic gateway route lazily hydrates the featured
+// project scaffold and can stall 10s+ before 404-ing in environments where
+// that project's artifacts aren't provisioned. Try the fast static file
+// first and fall back to the dynamic route (which carries any admin cover
+// overrides / freshly signed asset URLs) only if the snapshot is missing.
+// Each fetch is capped by FEATURED_DEMO_FETCH_TIMEOUT_MS so a slow endpoint
+// can never block the landing preview.
 const FEATURED_DEMO_MANIFEST_URLS = [
-  '/api/demo/featured',
   '/demo/featured/manifest.json',
+  '/api/demo/featured',
 ];
+const FEATURED_DEMO_FETCH_TIMEOUT_MS = 3000;
+
+async function fetchWithTimeout(url: string, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
 const COVER_ART_MEDIA_STYLE: CSSProperties = {
   aspectRatio: 'auto',
@@ -458,7 +477,7 @@ function FeaturedDemoProjectShowcase({ mode = 'tabs', manifestOverride }: Featur
         let lastError: Error | null = null;
         for (const url of FEATURED_DEMO_MANIFEST_URLS) {
           try {
-            const response = await fetch(url);
+            const response = await fetchWithTimeout(url, FEATURED_DEMO_FETCH_TIMEOUT_MS);
             if (!response.ok) {
               throw new Error(`${url} HTTP ${response.status}`);
             }
