@@ -324,6 +324,16 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "writer_lease_conflict",
     "xai_image_generated",
     "xai_image_generation_failed",
+    "worker_shutdown_initiated",
+    "worker_shutdown_job_requeued",
+    "worker_shutdown_requeue_failed",
+    "worker_shutdown_handler_unavailable",
+    "worker_health_bind_failed",
+    "bridge_cover_heal_ensure_project_failed",
+    "bridge_list_projects_hydrate_timeout",
+    "featured_demo_scaffold_hydrate_timeout",
+    "persistence_image_transform_unavailable_fallback_to_original",
+    "project_dir_mtime_claim_failed",
 )
 
 KNOWN_EVENT_NAMES = frozenset(KNOWN_EVENT_NAMES_LIST)
