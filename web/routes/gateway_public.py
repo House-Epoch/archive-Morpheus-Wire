@@ -77,17 +77,52 @@ def _demo_manifest_present(project_dir: Path) -> bool:
     return project_dir.exists() and (project_dir / "project_manifest.json").exists()
 
 
+# Built-manifest cache. `_build_public_demo_manifest` re-signs ~40 Storage
+# URLs (frames, cast, cover, clips) on every call — a 5s+ per-request cost
+# that contends into multi-second tail latency on the single web worker.
+# The response already advertises `Cache-Control: max-age=300`, and the
+# signed URLs it embeds are valid ~1h, so caching the built payload in-process
+# for 300s is safe and collapses repeat hits from seconds to microseconds.
+# Keyed by the featured singleton (there is only ever one).
+_MANIFEST_CACHE_TTL_SECONDS = 300.0
+_MANIFEST_CACHE_KEY = "featured"
+_manifest_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+def _cached_featured_manifest() -> dict[str, Any] | None:
+    entry = _manifest_cache.get(_MANIFEST_CACHE_KEY)
+    if entry is None:
+        return None
+    expiry, payload = entry
+    if expiry <= time.monotonic():
+        _manifest_cache.pop(_MANIFEST_CACHE_KEY, None)
+        return None
+    return payload
+
+
+def _store_featured_manifest(payload: dict[str, Any]) -> dict[str, Any]:
+    _manifest_cache[_MANIFEST_CACHE_KEY] = (
+        time.monotonic() + _MANIFEST_CACHE_TTL_SECONDS,
+        payload,
+    )
+    return payload
+
+
 async def public_featured_demo_project(
     *,
     deps: GatewayPublicDependencies,
 ) -> dict[str, Any]:
+    cached = _cached_featured_manifest()
+    if cached is not None:
+        return cached
+
     setting = await _fetch_featured_demo_setting(deps)
     if not setting:
         raise HTTPException(status_code=404, detail="featured_demo_project_not_configured")
 
     project_dir = _selected_demo_project_dir(setting, deps)
     if project_dir is None:
-        return _build_minimal_demo_manifest(setting)
+        return _store_featured_manifest(_build_minimal_demo_manifest(setting))
 
     identity = _selected_demo_project_identity(setting)
     if not _demo_manifest_present(project_dir):
@@ -110,7 +145,9 @@ async def public_featured_demo_project(
             _remember_hydrate_miss(identity)
             raise HTTPException(status_code=404, detail="featured_demo_project_artifacts_missing")
 
-    return await _build_public_demo_manifest(setting, project_dir, deps)
+    return _store_featured_manifest(
+        await _build_public_demo_manifest(setting, project_dir, deps)
+    )
 
 
 # build_admin_demo_media_pool moved to web/featured_demo_service.py in Phase
