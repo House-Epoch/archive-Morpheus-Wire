@@ -183,9 +183,9 @@ async def _write_api_call(row: dict[str, Any], *, writer: Writer | None = None) 
                 _API_CALL_LOGS_COOLDOWN_SECONDS,
             )
             return
-        LOGGER.debug("api_call_log_write_failed: %s", text)
+        LOGGER.warning("api_call_log_write_failed: %s", text)
     except Exception as exc:  # noqa: BLE001
-        LOGGER.debug("api_call_log_write_exception: %s", exc)
+        LOGGER.warning("api_call_log_write_exception: %s", exc)
 
 
 def _schedule(coro: Any) -> None:
@@ -195,7 +195,7 @@ def _schedule(coro: Any) -> None:
         try:
             asyncio.run(coro)
         except Exception as exc:  # noqa: BLE001
-            LOGGER.debug("api_call_log_sync_write_failed: %s", exc)
+            LOGGER.warning("api_call_log_sync_write_failed: %s", exc)
         return
     loop.create_task(coro)
 

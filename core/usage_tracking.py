@@ -333,12 +333,12 @@ class UsageTracker:
             try:
                 await self._write(table, row)
             except Exception as exc:  # pragma: no cover - best-effort
-                logger.debug("usage_tracker_write_failed: %s", exc)
+                logger.warning("usage_tracker_write_failed: %s", exc)
             finally:
                 try:
                     self._queue.task_done()
                 except Exception as _exc:
-                    logger.debug("Queue task_done failed: %s", _exc, exc_info=True)
+                    logger.warning("Queue task_done failed: %s", _exc, exc_info=True)
 
     async def _write(self, table: str, row: dict[str, Any]) -> None:
         global _USAGE_DISABLED_UNTIL
@@ -360,7 +360,7 @@ class UsageTracker:
                     _USAGE_COOLDOWN_SECONDS,
                 )
                 return
-            logger.debug("usage_tracker_transport: %s", text)
+            logger.warning("usage_tracker_transport: %s", text)
 
     # ---- team / owner resolution ----
 
@@ -398,7 +398,7 @@ class UsageTracker:
         except Exception as exc:
             # Expected on this schema — morpheuswire_projects has no team_id
             # column; the membership join below is the live path.
-            logger.debug("usage_team_lookup_legacy_column_failed: %s", exc)
+            logger.warning("usage_team_lookup_legacy_column_failed: %s", exc)
         try:
             owner_rows = await self._persistence.select_rows(
                 USER_PROJECTS_TABLE,
@@ -419,7 +419,7 @@ class UsageTracker:
                 if member_rows:
                     team_id = member_rows[0].get("team_id")
         except Exception as exc:
-            logger.debug("usage_team_lookup_via_membership_failed: %s", exc)
+            logger.warning("usage_team_lookup_via_membership_failed: %s", exc)
         self._project_attribution_cache[project_id] = (team_id, owner_user_id)
         return team_id, owner_user_id
 
@@ -515,7 +515,7 @@ class UsageTracker:
                 json=patch,
             )
         except Exception as exc:
-            logger.debug("usage_tracker_complete_job_failed: %s", exc)
+            logger.warning("usage_tracker_complete_job_failed: %s", exc)
 
     async def record_token_usage(
         self,
@@ -709,7 +709,7 @@ def _submit_coroutine(coro: Any) -> None:
         try:
             asyncio.run(coro)
         except Exception as _exc:
-            logger.debug("Synchronous usage drain failed: %s", _exc, exc_info=True)
+            logger.warning("Synchronous usage drain failed: %s", _exc, exc_info=True)
 
 
 def record_token_usage_sync(**kwargs: Any) -> None:

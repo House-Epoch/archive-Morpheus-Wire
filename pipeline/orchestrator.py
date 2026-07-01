@@ -929,7 +929,7 @@ def main() -> None:
             phase=os.environ.get("MORPHEUSWIRE_CURRENT_PHASE") or "pipeline_boot",
         )
     except Exception as _exc:
-        _PIPELINE_LOGGER.debug("Usage tracking context setup failed: %s", _exc, exc_info=True)
+        _PIPELINE_LOGGER.warning("Usage tracking context setup failed: %s", _exc, exc_info=True)
     if LIVE_MODE:
         log("Live mode enabled — long-running batch phases will stream progress", CYAN)
 
@@ -1082,7 +1082,7 @@ def main() -> None:
 
                         schedule_manifest_sync(project_dir, reason=reason)
                     except Exception as exc:
-                        _PIPELINE_LOGGER.debug(
+                        _PIPELINE_LOGGER.warning(
                             "Manifest sync on prerequisite heal failed: %s",
                             exc,
                             exc_info=True,
@@ -1192,7 +1192,7 @@ def _drain_persistence_on_exit() -> None:
 
         shutdown_persistence()
     except Exception as _exc:  # noqa: bare-except-ok - teardown must never raise
-        _PIPELINE_LOGGER.debug("persistence drain on exit failed: %s", _exc, exc_info=True)
+        _PIPELINE_LOGGER.warning("persistence drain on exit failed: %s", _exc, exc_info=True)
 
 
 if __name__ == "__main__":
@@ -1211,7 +1211,7 @@ if __name__ == "__main__":
                 phase=os.environ.get(PHASE_ENV, "pipeline_boot"),
             )
         except Exception as _exc:
-            _PIPELINE_LOGGER.debug("Emit pipeline_interrupted event failed: %s", _exc, exc_info=True)
+            _PIPELINE_LOGGER.warning("Emit pipeline_interrupted event failed: %s", _exc, exc_info=True)
         sys.exit(130)
     except Exception as exc:
         # Last-resort guard: any exception escaping main() (init failure,
@@ -1233,7 +1233,7 @@ if __name__ == "__main__":
                 },
             )
         except Exception as _exc:
-            _PIPELINE_LOGGER.debug("Emit pipeline_crashed event failed: %s", _exc, exc_info=True)
+            _PIPELINE_LOGGER.warning("Emit pipeline_crashed event failed: %s", _exc, exc_info=True)
         raise
     finally:
         # Always drain the persistence background loop so in-flight cloud snapshot

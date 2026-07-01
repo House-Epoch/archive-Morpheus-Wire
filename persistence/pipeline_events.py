@@ -94,10 +94,10 @@ class PipelineEvents(PipelineJobs):
                     )
                     return
                 except Exception as retry_exc:  # noqa: BLE001
-                    LOGGER.debug("flush_pipeline_events_agent_context_retry_failed: %s", retry_exc)
-            LOGGER.debug("flush_pipeline_events_failed: %s", text)
+                    LOGGER.warning("flush_pipeline_events_agent_context_retry_failed: %s", retry_exc)
+            LOGGER.warning("flush_pipeline_events_failed: %s", text)
         except Exception as exc:  # noqa: bare-except-ok
-            LOGGER.debug("flush_pipeline_events_exception: %s", exc)
+            LOGGER.warning("flush_pipeline_events_exception: %s", exc)
 
     async def _schedule_event_flush(self) -> None:
         await asyncio.sleep(self._EVENT_FLUSH_INTERVAL)

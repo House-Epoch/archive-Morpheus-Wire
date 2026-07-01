@@ -73,7 +73,7 @@ async def probe_supabase_readiness(deps: GatewayHealthDependencies) -> str:
         return f"error:{probe.status_code}"
     except Exception as exc:
         deps.gateway_log(
-            logging.DEBUG,
+            logging.WARNING,
             "supabase_readiness_probe_unreachable",
             error_type=type(exc).__name__,
             error=str(exc)[:300],

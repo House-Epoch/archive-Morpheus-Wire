@@ -225,14 +225,14 @@ class CircuitBreaker:
             try:
                 listener(self.name)
             except Exception as _exc:
-                _logger.debug("Circuit breaker open listener failed: %s", _exc, exc_info=True)
+                _logger.warning("Circuit breaker open listener failed: %s", _exc, exc_info=True)
 
     def _fire_close(self) -> None:
         for listener in self._on_close_listeners:
             try:
                 listener(self.name)
             except Exception as _exc:
-                _logger.debug("Circuit breaker close listener failed: %s", _exc, exc_info=True)
+                _logger.warning("Circuit breaker close listener failed: %s", _exc, exc_info=True)
 
 
 # Process-wide registry so breakers are singletons per-name without
