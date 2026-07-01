@@ -277,6 +277,16 @@ DEFAULT_REASONING_MODEL = DEFAULT_MODEL
 DEFAULT_STAGE1_REASONING_MODEL = DEFAULT_MODEL
 DEFAULT_MULTI_AGENT_MODEL = DEFAULT_MODEL
 
+# Per-call model overrides are OFF by default: the pipeline deliberately runs a
+# single grok-latest surface, asserted by scripts/verify_json_dsl_replacement.py
+# and the client unit tests (a caller-supplied model is normalized away). Opt in
+# to let a DISTINCT per-call/env `model` argument win at the client so long-dead
+# overrides (MORPHEUSWIRE_MANIFEST_CLEANUP_MODEL etc., passed straight to the
+# client rather than through the flattening resolve_model_alias) can take effect.
+_HONOR_PER_CALL_MODEL = (
+    os.getenv("MORPHEUSWIRE_HONOR_PER_CALL_MODEL") or "0"
+).strip().lower() in {"1", "true", "yes", "on"}
+
 
 class LLMResponseTruncatedError(RuntimeError):
     """A model response was cut off at the output token cap (finish_reason=length).
@@ -284,6 +294,16 @@ class LLMResponseTruncatedError(RuntimeError):
     Surfaced as a clear, classified error instead of letting downstream JSON
     parsing fail with an opaque JSONDecodeError ("Unterminated string ...").
     The fix is to raise max_output_tokens for the call/provider.
+    """
+
+
+class LLMEmptyResponseError(RuntimeError):
+    """A model returned null/blank content with a non-length finish_reason.
+
+    A provider hiccup can return ``content=None`` (or an empty string). Stringifying
+    that produced the literal "None" and surfaced as an opaque JSONDecodeError;
+    classifying it lets the client retry once before failing. Distinct from
+    :class:`LLMResponseTruncatedError`, which means the output cap was hit.
     """
 
 
@@ -455,6 +475,9 @@ def build_prompt_cache_key(namespace: str, *parts: str) -> str:
 # additionalProperties, so tool arguments ride as a JSON-encoded string
 # (`arguments_json`) that the executor parses — this is the same shape
 # OpenAI's function-calling has always used for argument transport.
+# TODO(out-of-scope: full pydantic-model contract migration): these hand-written
+# dict schemas + the tolerant _parse_json_response recovery should become pydantic
+# models validated at the boundary, so response shape is enforced (not repaired).
 ACTION_PLAN_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
@@ -644,6 +667,15 @@ def resolve_model_alias(model: str, *, task_hint: str = "") -> str:
     Kept as a function (rather than inlined) so external callers and tests
     that import it keep working. The `task_hint` argument is preserved for
     signature compatibility but no longer routes between tiers.
+
+    NOTE: this intentionally flattens EVERY name to DEFAULT_MODEL (asserted by
+    scripts/verify_json_dsl_replacement.py). A per-call override therefore has to
+    bypass this and pass a distinct model straight to the client, which honours it
+    only when MORPHEUSWIRE_HONOR_PER_CALL_MODEL is set (see
+    _BaseXAIClient._resolve_call_model); the single-surface default is preserved.
+    TODO(out-of-scope: per-task provider routing table): replace this single-
+    surface flatten with a task_hint -> (provider, model) routing table so
+    subsystems can be pinned per task without env plumbing.
     """
     del task_hint  # tier hints retired; structured outputs apply uniformly.
     return DEFAULT_MODEL
@@ -666,6 +698,43 @@ def _build_messages(
     return built
 
 
+def _response_finish_reason(response: Any) -> Any:
+    """finish_reason of the first choice, or None when it can't be read."""
+    try:
+        return response.choices[0].finish_reason
+    except (AttributeError, IndexError, TypeError):
+        return None
+
+
+def _response_content_is_empty(response: Any) -> bool:
+    """True when the first choice carries null/blank content.
+
+    A provider hiccup can return ``content=None`` (or an empty string / a parts
+    list with no text) alongside a normal finish_reason. That is distinct from
+    truncation (finish_reason=length) and is worth one retry at the client before
+    it turns into an opaque downstream parse failure.
+    """
+    try:
+        content = response.choices[0].message.content
+    except (AttributeError, IndexError, TypeError):
+        return True
+    if content is None:
+        return True
+    if isinstance(content, str):
+        return not content.strip()
+    if isinstance(content, list):
+        for item in content:
+            if isinstance(item, str) and item.strip():
+                return False
+            if isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip():
+                return False
+            piece = getattr(item, "text", None)
+            if isinstance(piece, str) and piece.strip():
+                return False
+        return True
+    return not str(content).strip()
+
+
 def _extract_chat_text(response: Any) -> str:
     content = response.choices[0].message.content
     if isinstance(content, str):
@@ -684,6 +753,8 @@ def _extract_chat_text(response: Any) -> str:
                 if isinstance(piece, str):
                     parts.append(piece)
         text = "".join(parts).strip()
+    elif content is None:
+        text = ""
     else:
         text = str(content).strip()
 
@@ -692,15 +763,20 @@ def _extract_chat_text(response: Any) -> str:
     # JSON). Surface a clear, classified error so callers can raise the cap or
     # retry instead of failing later with an opaque JSONDecodeError. (A normal
     # "stop" or tool-call "tool_calls" finish_reason passes through untouched.)
-    try:
-        finish_reason = response.choices[0].finish_reason
-    except (AttributeError, IndexError, TypeError):
-        finish_reason = None
+    finish_reason = _response_finish_reason(response)
     if finish_reason == "length":
         raise LLMResponseTruncatedError(
             "Model response truncated at the output token cap "
             f"(finish_reason=length, {len(text)} chars produced). "
             "Raise max_output_tokens for this call/provider."
+        )
+    # Empty/None content classification: ``str(None)`` used to leak the literal
+    # "None" into JSON parsing and surface as an opaque JSONDecodeError. Classify
+    # it so _chat_create can retry once before it reaches the caller.
+    if not text:
+        raise LLMEmptyResponseError(
+            "Model returned empty/null content "
+            f"(finish_reason={finish_reason!r}, content_type={type(content).__name__})."
         )
     return text
 
@@ -760,6 +836,119 @@ def _get_vision_client_sync() -> "SyncXAIClient":
     return _VISION_CLIENT_SYNC
 
 
+# ── Sync chat resilience ──────────────────────────────────────────────────────
+# The async _chat_create already runs under the process-wide "xai.chat" circuit
+# breaker. Phase-1's skeleton + per-beat frame fan-out is ENTIRELY sync
+# (ThreadPoolExecutor), so the sync path needs the same protection: jittered
+# exponential backoff on transient 429/5xx/timeout wrapped in that same breaker.
+# Without it a rate-limit storm surfaces as raw HTTP/JSON errors and every sync
+# worker hammers xAI in lockstep. Tunables default to a short, bounded ladder.
+_SYNC_CHAT_MAX_RETRIES = max(0, int(os.getenv("MORPHEUSWIRE_XAI_SYNC_MAX_RETRIES", "4")))
+_SYNC_CHAT_BACKOFF_BASE_S = max(0.0, float(os.getenv("MORPHEUSWIRE_XAI_SYNC_BACKOFF_BASE_S", "0.5")))
+_SYNC_CHAT_BACKOFF_CAP_S = max(0.0, float(os.getenv("MORPHEUSWIRE_XAI_SYNC_BACKOFF_CAP_S", "20")))
+
+
+def _is_retryable_provider_error(exc: BaseException) -> bool:
+    """True for transient provider failures worth a backoff retry (429/5xx/timeout/conn)."""
+    try:
+        from openai import (
+            APIConnectionError,
+            APIStatusError,
+            APITimeoutError,
+            InternalServerError,
+            RateLimitError,
+        )
+    except Exception:  # noqa: BLE001 — openai is always installed; stay defensive
+        return False
+    if isinstance(exc, (APITimeoutError, APIConnectionError, RateLimitError, InternalServerError)):
+        return True
+    if isinstance(exc, APIStatusError):
+        status = getattr(exc, "status_code", None)
+        return status == 429 or (isinstance(status, int) and status >= 500)
+    return False
+
+
+def _sync_breaker_guard(create_call: Callable[[], Any]) -> Any:
+    """Run a sync chat call under the same "xai.chat" breaker the async path uses.
+
+    The breaker is async (asyncio.Lock), but its guarded critical sections hold no
+    awaits, so driving ``breaker.guard`` from a sync worker thread via a
+    short-lived event loop is safe under the GIL and shares state with the async
+    runtime's breaker. CircuitBreakerOpenError propagates so a sustained outage
+    fails fast. If the breaker can't be built, or we're already inside a running
+    loop (the sync client isn't meant to be called from async code), fall back to
+    a direct call rather than raise.
+    """
+    try:
+        from core.circuit_breaker import get_breaker
+        breaker = get_breaker(
+            "xai.chat",
+            failure_threshold=10,
+            window_seconds=60.0,
+            open_seconds=30.0,
+        )
+    except Exception:  # noqa: BLE001 — breaker is advisory; never block a call on it
+        return create_call()
+
+    import asyncio
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass  # no loop on this worker thread — safe to drive a transient one
+    else:
+        return create_call()
+
+    async def _guarded() -> Any:
+        async def _invoke() -> Any:
+            return create_call()
+
+        return await breaker.guard(_invoke)
+
+    return asyncio.run(_guarded())
+
+
+def _sync_guarded_chat_create(create_call: Callable[[], Any]) -> Any:
+    """Breaker-guarded sync chat call with jittered exponential backoff.
+
+    The retry ladder wraps the breaker (transient blips inside a closed window
+    heal); a CircuitBreakerOpenError fails fast and is never retried. Only
+    classified transient errors (429/5xx/timeout/connection) are retried.
+    """
+    import random
+    import time
+
+    try:
+        from core.circuit_breaker import CircuitBreakerOpenError
+    except Exception:  # noqa: BLE001
+        CircuitBreakerOpenError = ()  # type: ignore[assignment,misc]
+
+    attempt = 0
+    while True:
+        try:
+            return _sync_breaker_guard(create_call)
+        except CircuitBreakerOpenError:
+            raise  # deliberate fail-fast; do not retry a cooling-down breaker
+        except Exception as exc:  # noqa: BLE001 — retry only classified transients
+            attempt += 1
+            if attempt > _SYNC_CHAT_MAX_RETRIES or not _is_retryable_provider_error(exc):
+                raise
+            window = _SYNC_CHAT_BACKOFF_BASE_S * (2 ** (attempt - 1))
+            if _SYNC_CHAT_BACKOFF_CAP_S:
+                window = min(window, _SYNC_CHAT_BACKOFF_CAP_S)
+            delay = random.uniform(window / 2.0, window) if window > 0 else 0.0
+            logger.warning(
+                "xAI sync chat transient failure (%s: %s); retry %d/%d in %.2fs",
+                type(exc).__name__,
+                exc,
+                attempt,
+                _SYNC_CHAT_MAX_RETRIES,
+                delay,
+            )
+            if delay > 0:
+                time.sleep(delay)
+
+
 class _BaseXAIClient:
     def __init__(self, api_key: str | None = None, *, provider: str | None = None):
         # provider=None inherits the global default (MORPHEUSWIRE_LLM_PROVIDER);
@@ -772,6 +961,23 @@ class _BaseXAIClient:
                 f"{self.profile.api_key_envs[0]} environment variable is required "
                 f"for the LLM provider ({self.profile.label})"
             )
+
+    def _resolve_call_model(self, model: str) -> str:
+        """Honour an explicit per-call model override when opted in, else profile default.
+
+        The pipeline runs a single grok-latest surface: every generate method
+        defaults ``model`` to the module DEFAULT_MODEL sentinel, and that single
+        surface is asserted by the client unit tests + verify_json_dsl_replacement.
+        So overrides are OFF by default — any value resolves to this client's own
+        profile model (what a vision-pinned client needs: its profile stays grok
+        even when DEFAULT_MODEL points elsewhere). Set
+        MORPHEUSWIRE_HONOR_PER_CALL_MODEL=1 to let a DISTINCT per-call/env model
+        (e.g. MORPHEUSWIRE_MANIFEST_CLEANUP_MODEL passed straight to the client)
+        win, with default_model as the fallback.
+        """
+        if _HONOR_PER_CALL_MODEL and model and model != DEFAULT_MODEL:
+            return model
+        return self.profile.default_model
 
 
 class XAIClient(_BaseXAIClient):
@@ -810,10 +1016,23 @@ class XAIClient(_BaseXAIClient):
                 lambda: self.client.chat.completions.create(**request)
             )
 
+        async def _call_with_empty_retry() -> Any:
+            response = await _call_provider()
+            # Empty/None content is a provider hiccup distinct from truncation;
+            # retry once before it surfaces as an opaque downstream parse error.
+            if _response_content_is_empty(response) and _response_finish_reason(response) != "length":
+                logger.warning(
+                    "xAI (%s) returned empty content (finish_reason=%r); retrying once",
+                    self.profile.label,
+                    _response_finish_reason(response),
+                )
+                response = await _call_provider()
+            return response
+
         try:
             from observability.api_call_logger import record_api_call_async
         except Exception:
-            return await _call_provider()
+            return await _call_with_empty_retry()
 
         async with record_api_call_async(
             provider=self.profile.label,
@@ -827,7 +1046,7 @@ class XAIClient(_BaseXAIClient):
                 "structured_output": bool(request.get("response_format")),
             },
         ) as api_call:
-            response = await _call_provider()
+            response = await _call_with_empty_retry()
             api_call.set_response(
                 _api_response_summary(response),
                 status_code=200,
@@ -854,7 +1073,7 @@ class XAIClient(_BaseXAIClient):
                 model=model, task_hint=task_hint, temperature=temperature,
                 max_tokens=max_tokens, cache_key=cache_key, **kwargs,
             )
-        resolved_model = self.profile.default_model
+        resolved_model = self._resolve_call_model(model)
         schema_name = str(kwargs.pop("schema_name", "morpheuswire_text_response"))
         response_format = kwargs.pop("response_format", None)
         structured_text = response_format is None
@@ -949,7 +1168,7 @@ class XAIClient(_BaseXAIClient):
                 temperature=temperature, max_tokens=max_tokens, cache_key=cache_key,
                 schema_name=schema_name, **kwargs,
             )
-        resolved_model = self.profile.default_model
+        resolved_model = self._resolve_call_model(model)
 
         messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
         messages_payload = _augment_messages_for_json_object(messages_payload, schema, schema_name, profile=self.profile)
@@ -1124,10 +1343,33 @@ class SyncXAIClient(_BaseXAIClient):
         install_xai_trace(self.client, is_async=False)
 
     def _chat_create(self, **request: Any) -> Any:
+        """Sync chokepoint for chat-completion calls.
+
+        Mirrors the async path's resilience: the process-wide "xai.chat" circuit
+        breaker plus jittered exponential backoff on 429/5xx/timeout (Phase-1's
+        frame fan-out is entirely sync), and a single retry when the provider
+        returns empty content.
+        """
+        def _call_provider() -> Any:
+            return _sync_guarded_chat_create(
+                lambda: self.client.chat.completions.create(**request)
+            )
+
+        def _call_with_empty_retry() -> Any:
+            response = _call_provider()
+            if _response_content_is_empty(response) and _response_finish_reason(response) != "length":
+                logger.warning(
+                    "xAI (%s) returned empty content (finish_reason=%r); retrying once",
+                    self.profile.label,
+                    _response_finish_reason(response),
+                )
+                response = _call_provider()
+            return response
+
         try:
             from observability.api_call_logger import record_api_call
         except Exception:
-            return self.client.chat.completions.create(**request)
+            return _call_with_empty_retry()
         with record_api_call(
             provider=self.profile.label,
             api_name="chat.completions",
@@ -1140,7 +1382,7 @@ class SyncXAIClient(_BaseXAIClient):
                 "structured_output": bool(request.get("response_format")),
             },
         ) as api_call:
-            response = self.client.chat.completions.create(**request)
+            response = _call_with_empty_retry()
             api_call.set_response(
                 _api_response_summary(response),
                 status_code=200,
@@ -1167,7 +1409,7 @@ class SyncXAIClient(_BaseXAIClient):
                 model=model, task_hint=task_hint, temperature=temperature,
                 max_tokens=max_tokens, cache_key=cache_key, **kwargs,
             )
-        resolved_model = self.profile.default_model
+        resolved_model = self._resolve_call_model(model)
         schema_name = str(kwargs.pop("schema_name", "morpheuswire_text_response"))
         response_format = kwargs.pop("response_format", None)
         structured_text = response_format is None
@@ -1262,7 +1504,7 @@ class SyncXAIClient(_BaseXAIClient):
                 temperature=temperature, max_tokens=max_tokens, cache_key=cache_key,
                 schema_name=schema_name, **kwargs,
             )
-        resolved_model = self.profile.default_model
+        resolved_model = self._resolve_call_model(model)
 
         messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
         messages_payload = _augment_messages_for_json_object(messages_payload, schema, schema_name, profile=self.profile)
@@ -1350,7 +1592,7 @@ class SyncXAIClient(_BaseXAIClient):
         and cannot branch on intermediate results within a single turn —
         callers that need iterative branching must chain multiple calls.
         """
-        resolved_model = self.profile.default_model
+        resolved_model = self._resolve_call_model(model)
         catalog = _format_tool_catalog(tools)
 
         plan_system = (

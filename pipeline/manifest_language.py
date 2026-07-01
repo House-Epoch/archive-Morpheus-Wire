@@ -25,6 +25,7 @@ from core.visual_references import (
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import reporting as _pipeline_reporting
 from pipeline.llm.xai_client import (
+    PROVIDER_SUPPORTS_JSON_SCHEMA,
     SyncXAIClient,
     build_prompt_cache_key,
     image_path_to_data_url,
@@ -1040,17 +1041,30 @@ def _phase1_manifest_temperature(project_dir: Path | None) -> float:
 
 
 def _manifest_authoring_format() -> str:
-    """Phase-1 manifest authoring format.
+    """Phase-1 manifest authoring format, derived from provider capability.
 
     ``"dsl"`` — the model authors the tolerant marker DSL directly (the
     pre-grok-4.3 approach); the regex parser reads it. Best for non-schema-
     enforced providers (DeepSeek) that omit fields under strict json_schema.
-    ``"json"`` (default) — the model emits strict json_schema and the serializer
-    projects it to the marker. Default stays ``json`` so a code deploy is a no-op;
-    set MORPHEUSWIRE_MANIFEST_AUTHORING_FORMAT=dsl to activate DSL (instant
-    rollback by unsetting it).
+    ``"json"`` — the model emits strict json_schema and the serializer projects
+    it to the marker.
+
+    The DEFAULT now DERIVES from the active provider profile's json_schema
+    support so the two flags are coupled: a provider that enforces strict
+    json_schema (xAI/grok) defaults to ``json``; a json_object-only provider
+    (DeepSeek) defaults to ``dsl``. This stops the dangerous pairing — weak-JSON
+    provider + json (drops required fields), or strong provider + dsl — from
+    shipping by accident. An explicit MORPHEUSWIRE_MANIFEST_AUTHORING_FORMAT
+    still overrides for experiments; unset it to restore the derived default.
+    The DSL path stays as the weak-provider fallback either way.
     """
-    return (os.getenv("MORPHEUSWIRE_MANIFEST_AUTHORING_FORMAT") or "json").strip().lower()
+    override = (os.getenv("MORPHEUSWIRE_MANIFEST_AUTHORING_FORMAT") or "").strip().lower()
+    if override:
+        return override
+    # TODO(out-of-scope: eval harness): validate this provider->format coupling
+    # empirically by measuring json-vs-dsl skeleton fidelity per provider, rather
+    # than assuming supports_json_schema is the right split point.
+    return "json" if PROVIDER_SUPPORTS_JSON_SCHEMA else "dsl"
 
 
 def _manifest_marker_has_core_sections(marker: str) -> bool:

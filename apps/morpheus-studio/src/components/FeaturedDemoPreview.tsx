@@ -462,11 +462,22 @@ function FeaturedDemoProjectShowcase({ mode = 'tabs', manifestOverride }: Featur
   const previewMotionRef = useScrollResponsiveDemoGlow<HTMLDivElement>();
   const timelineRailRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
+  // When a manifestOverride is supplied (embeds/tests) we render it directly
+  // instead of fetching. Sync on change during render rather than inside the
+  // effect below — the React-recommended alternative that avoids a
+  // setState-in-effect cascade (https://react.dev/learn/you-might-not-need-an-effect).
+  const [prevManifestOverride, setPrevManifestOverride] = useState(manifestOverride);
+  if (prevManifestOverride !== manifestOverride) {
+    setPrevManifestOverride(manifestOverride);
     if (manifestOverride) {
       setDemo(manifestOverride);
       setActiveFrameId(manifestOverride.timeline?.[0]?.id ?? null);
       setLoadFailed(false);
+    }
+  }
+
+  useEffect(() => {
+    if (manifestOverride) {
       return;
     }
     let cancelled = false;
@@ -548,9 +559,16 @@ function FeaturedDemoProjectShowcase({ mode = 'tabs', manifestOverride }: Featur
   const cast = useMemo(() => demo?.entities.cast ?? [], [demo]);
   const locations = useMemo(() => demo?.entities.locations ?? [], [demo]);
   const props = useMemo(() => demo?.entities.props ?? [], [demo]);
-  const activeFrame =
-    frames.find((frame) => frame.id === activeFrameId) ?? frames[0] ?? null;
-  const activeImageUrl = activeFrame?.imageUrl || demo?.posterUrl || frames[0]?.imageUrl || null;
+  const activeFrame = useMemo(
+    () => frames.find((frame) => frame.id === activeFrameId) ?? frames[0] ?? null,
+    [activeFrameId, frames],
+  );
+  // Memoize so the derived URL is a stable dependency of previewVideoClips
+  // below; a plain const trips the compiler's preserve-manual-memoization rule.
+  const activeImageUrl = useMemo(
+    () => activeFrame?.imageUrl || demo?.posterUrl || frames[0]?.imageUrl || null,
+    [activeFrame, demo, frames],
+  );
   const previewVideoClips = useMemo(
     () => (demo ? demoVideoClips(
       demo,

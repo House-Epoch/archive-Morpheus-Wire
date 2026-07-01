@@ -323,6 +323,30 @@ function isSystemCheckpointForProject(message: AgentMessage, projectId?: string)
   );
 }
 
+// Strip a bearer ?access_token=<JWT> from a project cover URL before it is
+// persisted to localStorage. Returns the project unchanged when there is no
+// token to remove; on a parse failure it drops the cover rather than risk
+// leaking the credential to disk. See the partialize comment for the full
+// rationale (covers re-resolve at runtime via withBridgeAccessToken).
+function stripPersistedCoverToken(project: Project): Project {
+  const url = project.coverImageUrl;
+  if (!url || !url.includes('access_token')) {
+    return project;
+  }
+  try {
+    const isAbsolute = /^[a-z][a-z0-9+.-]*:\/\//i.test(url);
+    const parsed = new URL(url, 'http://persist.invalid');
+    parsed.searchParams.delete('access_token');
+    const query = parsed.searchParams.toString();
+    const sanitized = isAbsolute
+      ? parsed.toString()
+      : `${parsed.pathname}${query ? `?${query}` : ''}${parsed.hash}`;
+    return { ...project, coverImageUrl: sanitized };
+  } catch {
+    return { ...project, coverImageUrl: null };
+  }
+}
+
 export const useMorpheusStore = create<MorpheusState>()(
   persist(
     (set, get) => ({
@@ -848,16 +872,18 @@ export const useMorpheusStore = create<MorpheusState>()(
         // v3 -> v4: drop the cached workspace collections. They are
         // re-fetched from the backend on project load, and keeping them here
         // is what overflowed the localStorage quota.
-        const {
-          entities: _entities,
-          storyboardFrames: _storyboardFrames,
-          timelineFrames: _timelineFrames,
-          dialogueBlocks: _dialogueBlocks,
-          videoExports: _videoExports,
-          reports: _reports,
-          workflow: _workflow,
-          ...lean
-        } = state;
+        // Clone-and-delete rather than destructure-to-omit: the throwaway
+        // `_entities`-style bindings a destructure would create each trip
+        // no-unused-vars. Every key is optional on Partial<MorpheusState>, so
+        // delete is type-safe here.
+        const lean: PersistedMorpheusState = { ...state };
+        delete lean.entities;
+        delete lean.storyboardFrames;
+        delete lean.timelineFrames;
+        delete lean.dialogueBlocks;
+        delete lean.videoExports;
+        delete lean.reports;
+        delete lean.workflow;
 
         return {
           ...lean,
@@ -872,8 +898,21 @@ export const useMorpheusStore = create<MorpheusState>()(
       // them here added megabytes for zero benefit and blew the quota. Keep
       // them out of localStorage entirely.
       partialize: (state) => ({
-        projects: state.projects,
-        currentProject: state.currentProject,
+        // SECURITY (launch blocker): never let a bearer access_token reach
+        // localStorage. Cover URLs are stamped with ?access_token=<JWT> so
+        // <img> requests authenticate (services/bridge.ts withBridgeAccessToken);
+        // strip that token before persisting. Covers still render — in-memory
+        // state keeps the tokened URL for the session, and on reload
+        // HomeScreen re-applies a fresh token via
+        // withBridgeAccessToken(project.coverImageUrl). The token is
+        // short-lived, so the persisted copy was never a reliable render
+        // source anyway.
+        // TODO(media-signed-urls): route all media through /media/signed-urls
+        // + a short-lived WS ticket so cover URLs embed no credential at all.
+        projects: state.projects.map(stripPersistedCoverToken),
+        currentProject: state.currentProject
+          ? stripPersistedCoverToken(state.currentProject)
+          : state.currentProject,
         userDismissedAutoSelect: state.userDismissedAutoSelect,
         creativeConcept: state.creativeConcept,
         creativityLevel: state.creativityLevel,

@@ -54,6 +54,7 @@ docs/*
 !docs/PIPELINE_AUDIT_*.md
 !docs/B2_LEGACY_RUNNER_DRAIN_PLAN.md
 !docs/MORPHEUS_AGENT_AUDIT.md
+!docs/PRODUCTION_READINESS.md
 !docs/NB2_REFERENCE_LAB_FINDINGS.md
 !docs/DIRECTIONAL_TEXT3D_INTERFACE.md
 !docs/nb2_reference_lab_runs.jsonl
@@ -107,3 +108,15 @@ media/__pycache__/
 # Local CLI orchestrator sandbox run artifacts
 .run_projects/
 .obs_run_*/
+
+# Local dev scratch scripts (ad-hoc probes, not for VCS)
+.local/
+
+# Debug-run logs (test38 harness + playwright install helper)
+.test38-*.log
+.playwright-install.log
+
+# Windows drive-letter path accident: a script that writes to a literal "C:/..."
+# path creates a real ./C: tree on POSIX (e.g. CI). Ignore it so it can never be
+# committed. (.test-artifacts/ is already ignored under "Test artifacts" above.)
+/C:/

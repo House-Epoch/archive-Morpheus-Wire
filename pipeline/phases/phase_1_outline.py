@@ -19,6 +19,7 @@ from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import reporting as _pipeline_reporting
 from pipeline.llm.xai_client import (
     DEFAULT_STAGE1_REASONING_MODEL,
+    LLMResponseTruncatedError,
     build_prompt_cache_key,
     resolve_model_alias,
 )
@@ -60,6 +61,13 @@ PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS = int(
     # Per-beat frame JSON. DeepSeek (reasoning model) burns hidden tokens before
     # content, so 8000 truncated some beats mid-string. 16000 gives headroom.
     os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_MAX_OUTPUT_TOKENS", "16000")
+)
+PHASE_1_MANIFEST_MAX_OUTPUT_TOKENS_CEILING = int(
+    # Upper bound for the one-shot escalation on a truncated (finish_reason=length)
+    # skeleton/frame call. grok-latest and deepseek-v4-flash both accept up to
+    # 65536 output tokens, so a doubled retry is clamped here — the escalation is
+    # bounded and can never request an impossible cap.
+    os.getenv("MORPHEUSWIRE_MANIFEST_MAX_OUTPUT_TOKENS_CEILING", "65536")
 )
 PHASE_1_MANIFEST_FRAME_WORKERS = max(
     1, int(os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_WORKERS", "6"))
@@ -220,6 +228,38 @@ def _write_phase_checkpoint(phase_num: int, payload: dict[str, Any]) -> None:
     del payload
 
 
+def _manifest_generate_with_escalation(
+    generate: Callable[[int], tuple[str, str | None]],
+    *,
+    base_max_tokens: int,
+    ceiling: int,
+    label: str,
+) -> tuple[str, str | None]:
+    """Call ``generate(max_output_tokens)``, escalating once on truncation.
+
+    A finish_reason=length response raises LLMResponseTruncatedError; left
+    uncaught it crashes Phase 1 and the worker re-runs the whole job at the SAME
+    token cap forever. Retry once at 2x tokens (clamped to ``ceiling``) so a large
+    story gets a real chance to fit before the error surfaces. Bounded by design:
+    a single escalation, never above the per-profile ceiling.
+    """
+    try:
+        return generate(base_max_tokens)
+    except LLMResponseTruncatedError as exc:
+        escalated = min(base_max_tokens * 2, ceiling)
+        if escalated <= base_max_tokens:
+            log_warn(
+                f"{label}: response truncated at output cap {base_max_tokens} "
+                f"(already at ceiling {ceiling}); surfacing truncation"
+            )
+            raise
+        log_warn(
+            f"{label}: response truncated at output cap {base_max_tokens}; "
+            f"retrying once at {escalated} tokens ({exc})"
+        )
+        return generate(escalated)
+
+
 def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
     """Phase 1 -- hermetic skeleton + per-beat frame waves -> manifest.md."""
     cfg = _require_active()
@@ -232,8 +272,14 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
     creative_dir = base / "creative_output"
     manifest_path = _manifest_language._manifest_doc_path(base)
     # Authoring format: DSL (tolerant marker the model writes directly) or JSON
-    # (strict schema). Controlled by MORPHEUSWIRE_MANIFEST_AUTHORING_FORMAT.
+    # (strict schema). Derived from provider capability (see manifest_language).
     _dsl_authoring = _manifest_language._manifest_authoring_format() == "dsl"
+    # Keep the user/correction wording consistent with the system prompt's format:
+    # under DSL the model must emit the marker DSL, not a "JSON construction block",
+    # so a repair attempt can't be told to emit JSON while the prompt demands DSL.
+    _skeleton_block_label = (
+        "skeleton marker-DSL block" if _dsl_authoring else "skeleton JSON construction block"
+    )
     skeleton_prompt_path = cfg.prompts_dir / (
         "manifest_hermetic_skeleton_dsl.md" if _dsl_authoring else "manifest_hermetic_skeleton.md"
     )
@@ -320,12 +366,13 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
                 "actively stages, but a prop-light or dialogue-only scene may legitimately "
                 "have a minimal or empty props record -- do NOT fabricate worn accessories "
                 "to satisfy the gate, and do NOT bind one object into every frame. Emit the "
-                "///Props section even when it is minimal. Rewrite the complete skeleton JSON "
-                "construction block, targeting the missing records, cast states, "
+                "///Props section even when it is minimal. Rewrite the complete "
+                + _skeleton_block_label
+                + ", targeting the missing records, cast states, "
                 "sublocations, and declaration fields named above. Do not include frames.\n"
             )
         prompt = (
-            "SOURCE DOCUMENT -- emit only the Manifest skeleton JSON construction block. Do not include frames.\n"
+            f"SOURCE DOCUMENT -- emit only the Manifest {_skeleton_block_label}. Do not include frames.\n"
             f"GLOBAL FRAME BUDGET: {frame_budget_label}\n"
             "\n"
             + _charter_text(creative_freedom)
@@ -355,13 +402,25 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         ]
         if visual_reference_cache_key:
             skeleton_cache_parts.append(visual_reference_cache_key)
-        raw, _response_id = _manifest_language._manifest_agent_generate(
-            prompt=prompt,
-            system_prompt=skeleton_system_prompt,
-            max_output_tokens=PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS,
-            project_dir=base,
-            visual_references=visual_references,
-            cache_key=build_prompt_cache_key("manifest-hermetic-skeleton", *skeleton_cache_parts),
+        skeleton_cache_key = build_prompt_cache_key("manifest-hermetic-skeleton", *skeleton_cache_parts)
+
+        def _generate(max_output_tokens: int) -> tuple[str, str | None]:
+            return _manifest_language._manifest_agent_generate(
+                prompt=prompt,
+                system_prompt=skeleton_system_prompt,
+                max_output_tokens=max_output_tokens,
+                project_dir=base,
+                visual_references=visual_references,
+                cache_key=skeleton_cache_key,
+            )
+
+        # Escalate the output cap once if the skeleton is truncated (finish_reason
+        # =length) instead of letting the whole Phase-1 job re-run at the same cap.
+        raw, _response_id = _manifest_generate_with_escalation(
+            _generate,
+            base_max_tokens=PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS,
+            ceiling=PHASE_1_MANIFEST_MAX_OUTPUT_TOKENS_CEILING,
+            label=f"Hermetic skeleton ({attempt})",
         )
         return _manifest_language._canonicalize_manifest_language(
             _manifest_language._strip_manifest_response_fences(raw)
@@ -432,14 +491,26 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         ]
         if visual_reference_cache_key:
             frame_cache_parts.append(visual_reference_cache_key)
-        raw, _response_id = _manifest_language._manifest_agent_generate(
-            prompt=prompt,
-            system_prompt=frame_system_prompt,
-            max_output_tokens=PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS,
-            kind="frame_layer",
-            project_dir=base,
-            visual_references=visual_references,
-            cache_key=build_prompt_cache_key("manifest-hermetic-frame", *frame_cache_parts),
+        frame_cache_key = build_prompt_cache_key("manifest-hermetic-frame", *frame_cache_parts)
+
+        def _generate(max_output_tokens: int) -> tuple[str, str | None]:
+            return _manifest_language._manifest_agent_generate(
+                prompt=prompt,
+                system_prompt=frame_system_prompt,
+                max_output_tokens=max_output_tokens,
+                kind="frame_layer",
+                project_dir=base,
+                visual_references=visual_references,
+                cache_key=frame_cache_key,
+            )
+
+        # Escalate the output cap once on truncation (finish_reason=length) so a
+        # dense beat's frames aren't lost to a fixed cap and re-requested forever.
+        raw, _response_id = _manifest_generate_with_escalation(
+            _generate,
+            base_max_tokens=PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS,
+            ceiling=PHASE_1_MANIFEST_MAX_OUTPUT_TOKENS_CEILING,
+            label=f"Frame layer {beat_id} ({attempt})",
         )
         return _manifest_language._manifest_sanitize_frame_output(raw)
 

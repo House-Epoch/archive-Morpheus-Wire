@@ -13,16 +13,35 @@ if str(REPO_ROOT) not in sys.path:
 
 
 # ── Observability: mechanical all-contact reports as part of the test harness ──
-# Every session captures continuity contact-point records + prompt traces; on
-# finish, a mechanical debrief PDF is written to the operator's Downloads IFF
-# something was captured (trivial unit runs produce nothing). Opt out with
-# MORPHEUSWIRE_OBSERVABILITY_REPORTS=0. Fail-safe: never breaks the suite.
+# When enabled, every session captures continuity contact-point records + prompt
+# traces; on finish a mechanical debrief PDF is written to the operator's
+# Downloads IFF something was captured (trivial unit runs produce nothing).
+# Opt-IN, default OFF: set MORPHEUSWIRE_OBSERVABILITY_REPORTS=1 to enable. It
+# previously defaulted ON and wrote a PDF to Downloads on EVERY run (including
+# --collect-only); it now stays silent unless explicitly turned on, and never
+# runs during collection-only. Fail-safe: never breaks the suite.
 def _observability_enabled() -> bool:
-    return os.getenv("MORPHEUSWIRE_OBSERVABILITY_REPORTS", "1").strip().lower() not in ("0", "false", "no", "")
+    # Truthy opt-in only; unset/empty/"0"/"false"/"no" all stay OFF.
+    return os.getenv("MORPHEUSWIRE_OBSERVABILITY_REPORTS", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+# --collect-only is a discovery pass, not a run, so it must never emit a debrief
+# (it historically still wrote a PDF to Downloads). Captured once in
+# pytest_configure and honoured by every observability hook below.
+_MW_COLLECT_ONLY = False
+
+
+def _is_collection_only(config) -> bool:
+    try:
+        return bool(config.getoption("--collect-only", default=False))
+    except Exception:  # noqa: bare-except-ok - option may be absent on old pytest
+        return False
 
 
 def pytest_configure(config):
-    if not _observability_enabled():
+    global _MW_COLLECT_ONLY
+    _MW_COLLECT_ONLY = _is_collection_only(config)
+    if not _observability_enabled() or _MW_COLLECT_ONLY:
         return
     run_dir = Path(os.getenv("MORPHEUSWIRE_OBS_RUN_DIR") or (Path("/tmp") / f"mw_obs_{int(time.time())}"))
     try:
@@ -44,7 +63,7 @@ _MW_TEST_OUTCOMES: list = []
 def pytest_runtest_logreport(report):
     # Collect every test's outcome (the call phase, or a failing setup/teardown)
     # so the debrief PDF can report ALL tests in the session.
-    if not _observability_enabled():
+    if not _observability_enabled() or _MW_COLLECT_ONLY:
         return
     if report.when == "call" or (report.when in ("setup", "teardown") and report.outcome != "passed"):
         _MW_TEST_OUTCOMES.append({
@@ -83,7 +102,7 @@ def _discover_session_project_dir(session_start: float) -> Path | None:
 
 
 def pytest_sessionfinish(session, exitstatus):
-    if not _observability_enabled():
+    if not _observability_enabled() or _MW_COLLECT_ONLY:
         return
     run_dir = getattr(session.config, "_mw_obs_run_dir", None)
     run_dir = Path(run_dir) if run_dir else None
