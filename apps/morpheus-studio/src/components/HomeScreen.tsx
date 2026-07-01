@@ -90,6 +90,11 @@ function recoverableProjectCoverUrl(project: Project): string {
   return `/bridge/projects/${encodeURIComponent(project.id)}/cover?v=${encodeURIComponent(cacheHint)}`;
 }
 
+function projectTime(value: Date | string | null | undefined): number {
+  const time = value ? new Date(value).getTime() : 0;
+  return Number.isFinite(time) ? time : 0;
+}
+
 function ProjectCoverPlaceholder({ projectName, className = '' }: { projectName: string; className?: string }) {
   return (
     <div
@@ -125,6 +130,7 @@ export function HomeScreen() {
   const [projectListPage, setProjectListPage] = useState(0);
   const [projectListTotal, setProjectListTotal] = useState(projects.length);
   const [isProjectPageLoading, setIsProjectPageLoading] = useState(false);
+  const [recentOpenedProjects, setRecentOpenedProjects] = useState<Project[]>([]);
   const [actionError, setActionError] = useState<string | null>(() =>
     consumeSessionValue(HOME_ACTION_ERROR_SESSION_KEY),
   );
@@ -256,10 +262,16 @@ export function HomeScreen() {
   });
   const [isSplashFading, setIsSplashFading] = useState(false);
 
-  const rememberProject = (projectId: string) => {
-    setLastOpenedProjectId(projectId);
+  const rememberProject = (project: Project) => {
+    const openedAt = new Date();
+    const projectWithOpenedAt = { ...project, lastOpenedAt: openedAt };
+    setRecentOpenedProjects((prev) => [
+      projectWithOpenedAt,
+      ...prev.filter((item) => item.id !== project.id),
+    ].slice(0, RECENT_PROJECT_LIMIT + 2));
+    setLastOpenedProjectId(project.id);
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem(LAST_OPENED_PROJECT_KEY, projectId);
+      window.localStorage.setItem(LAST_OPENED_PROJECT_KEY, project.id);
     }
   };
 
@@ -286,19 +298,29 @@ export function HomeScreen() {
         if (!cancelled) {
           setDisplayProjects(projects);
           setProjectListTotal(projects.length);
+          setRecentOpenedProjects([]);
           setIsInitialProjectListLoading(false);
           setIsProjectPageLoading(false);
         }
         return;
       }
       try {
-        const page = await bridgeService.listProjects({
-          limit: HOME_PROJECT_PAGE_LIMIT,
-          offset: projectListPage * HOME_PROJECT_PAGE_LIMIT,
-        });
+        const [page, recentPage] = await Promise.all([
+          bridgeService.listProjects({
+            limit: HOME_PROJECT_PAGE_LIMIT,
+            offset: projectListPage * HOME_PROJECT_PAGE_LIMIT,
+            sort: 'created',
+          }),
+          bridgeService.listProjects({
+            limit: RECENT_PROJECT_LIMIT + 2,
+            offset: 0,
+            sort: 'last_opened',
+          }),
+        ]);
         if (!cancelled) {
           setDisplayProjects(page.items);
           setProjectListTotal(page.total);
+          setRecentOpenedProjects(recentPage.items.filter((project) => project.lastOpenedAt));
           setIsInitialProjectListLoading(false);
           setIsProjectPageLoading(false);
         }
@@ -310,6 +332,7 @@ export function HomeScreen() {
           }
           setDisplayProjects(bridgeService.isAvailable() ? [] : projects);
           setProjectListTotal(bridgeService.isAvailable() ? 0 : projects.length);
+          setRecentOpenedProjects([]);
           setIsInitialProjectListLoading(false);
           setIsProjectPageLoading(false);
         }
@@ -400,7 +423,7 @@ export function HomeScreen() {
         setActionError('Project runtime failed to start. Check the deployment logs and try again.');
         return;
       }
-      rememberProject(created.id);
+      rememberProject(created);
       setProjectListPage(0);
       setProjectListTotal((total) => total + 1);
       setDisplayProjects((prev) => [created, ...prev.filter((project) => project.id !== created.id)]);
@@ -466,7 +489,7 @@ export function HomeScreen() {
     // backend to spawn, but the workspace fetch is what the user's
     // waiting on anyway.
     setOpeningProjectId(project.id);
-    rememberProject(project.id);
+    rememberProject(project);
     selectProject(project);
     // Decide the destination view from the project's status here at
     // click time — this is the user-driven intent path. The App.tsx
@@ -498,23 +521,37 @@ export function HomeScreen() {
   const sortedProjects = useMemo(
     () =>
       [...displayProjects].sort(
-        (left, right) => new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime(),
+        (left, right) => projectTime(right.createdAt) - projectTime(left.createdAt),
       ),
     [displayProjects],
   );
 
   const featuredProject = useMemo(() => {
-    if (!sortedProjects.length) {
+    if (!sortedProjects.length && !recentOpenedProjects.length) {
       return null;
     }
     return (
+      recentOpenedProjects[0] ??
       sortedProjects.find((project) => project.id === lastOpenedProjectId) ?? sortedProjects[0] ?? null
     );
-  }, [lastOpenedProjectId, sortedProjects]);
+  }, [lastOpenedProjectId, recentOpenedProjects, sortedProjects]);
 
   const totalProjectPages = Math.max(1, Math.ceil(projectListTotal / HOME_PROJECT_PAGE_LIMIT));
-  const visiblePageNumber = Math.min(projectListPage + 1, totalProjectPages);
   const visibleProjects = sortedProjects;
+  const visibleProjectCount = visibleProjects.length;
+  const rangeStart = projectListTotal > 0 && visibleProjectCount > 0
+    ? projectListPage * HOME_PROJECT_PAGE_LIMIT + 1
+    : 0;
+  const rangeEnd = projectListTotal > 0
+    ? Math.min(projectListPage * HOME_PROJECT_PAGE_LIMIT + visibleProjectCount, projectListTotal)
+    : 0;
+  const projectRangeLabel = projectListTotal > 0 ? `${rangeStart}-${rangeEnd}/${projectListTotal}` : '0/0';
+  const featuredIsLastOpened = Boolean(
+    featuredProject &&
+      (featuredProject.id === lastOpenedProjectId ||
+        recentOpenedProjects.some((project) => project.id === featuredProject.id)),
+  );
+  const recentListProjects = recentOpenedProjects.slice(0, RECENT_PROJECT_LIMIT + 2);
   const shouldShowHomeLoading = showSplash || isInitialProjectListLoading;
   const shouldFadeHomeLoading = showSplash && isSplashFading && !isInitialProjectListLoading;
   const goToProjectPage = (page: number) => {
@@ -809,7 +846,7 @@ export function HomeScreen() {
               aria-busy={openingProjectId === featuredProject.id}
             >
               <span className="directory-feature-portrait-kicker">
-                {featuredProject.id === lastOpenedProjectId ? 'Last opened' : 'Latest update'}
+                {featuredIsLastOpened ? 'Last opened' : 'Latest created'}
               </span>
               {renderProjectCover(featuredProject, 'directory-feature-portrait-image', {
                 eager: true,
@@ -863,7 +900,7 @@ export function HomeScreen() {
             <aside className="directory-recent-list glass-panel">
               <span className="section-kicker">Recent projects</span>
               <ul className="directory-recent-list-items">
-                {sortedProjects.slice(0, RECENT_PROJECT_LIMIT + 2).map((p) => {
+                {recentListProjects.map((p) => {
                   const isActive = p.id === featuredProject.id;
                   const phase = projectPhaseStage(p.status);
                   return (
@@ -886,6 +923,11 @@ export function HomeScreen() {
                   );
                 })}
               </ul>
+              {!recentListProjects.length ? (
+                <div className="directory-recent-empty">
+                  <p>Open a project to pin it here.</p>
+                </div>
+              ) : null}
             </aside>
               </div>
             ) : (
@@ -908,9 +950,6 @@ export function HomeScreen() {
           <div className="directory-section-header">
             <div>
               <span className="section-kicker">All Projects</span>
-              <p className="directory-project-page-summary">
-                Page {visiblePageNumber} of {totalProjectPages} · {projectListTotal} projects
-              </p>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button
@@ -934,44 +973,47 @@ export function HomeScreen() {
               >
                 {visibleProjects.map((project) => renderProjectCard(project))}
               </div>
-              <nav className="directory-project-pagination" aria-label="Project pages">
-                <button
-                  type="button"
-                  className="directory-project-page-btn"
-                  onClick={() => goToProjectPage(projectListPage - 1)}
-                  disabled={projectListPage === 0 || isProjectPageLoading}
-                >
-                  Previous
-                </button>
-                <div className="directory-project-page-tabs">
-                  {projectPageTabs.map((page, index) => {
-                    const previousPage = projectPageTabs[index - 1];
-                    const hasGap = previousPage !== undefined && page - previousPage > 1;
-                    return (
-                      <span key={page} className="directory-project-page-tab-wrap">
-                        {hasGap ? <span className="directory-project-page-gap">…</span> : null}
-                        <button
-                          type="button"
-                          className={`directory-project-page-tab${page === projectListPage ? ' is-active' : ''}`}
-                          onClick={() => goToProjectPage(page)}
-                          disabled={page === projectListPage || isProjectPageLoading}
-                          aria-current={page === projectListPage ? 'page' : undefined}
-                        >
-                          {page + 1}
-                        </button>
-                      </span>
-                    );
-                  })}
-                </div>
-                <button
-                  type="button"
-                  className="directory-project-page-btn"
-                  onClick={() => goToProjectPage(projectListPage + 1)}
-                  disabled={projectListPage >= totalProjectPages - 1 || isProjectPageLoading}
-                >
-                  Next
-                </button>
-              </nav>
+              <div className="directory-project-page-footer">
+                <span className="directory-project-page-summary">{projectRangeLabel}</span>
+                <nav className="directory-project-pagination" aria-label="Project pages">
+                  <button
+                    type="button"
+                    className="directory-project-page-btn"
+                    onClick={() => goToProjectPage(projectListPage - 1)}
+                    disabled={projectListPage === 0 || isProjectPageLoading}
+                  >
+                    Previous
+                  </button>
+                  <div className="directory-project-page-tabs">
+                    {projectPageTabs.map((page, index) => {
+                      const previousPage = projectPageTabs[index - 1];
+                      const hasGap = previousPage !== undefined && page - previousPage > 1;
+                      return (
+                        <span key={page} className="directory-project-page-tab-wrap">
+                          {hasGap ? <span className="directory-project-page-gap">…</span> : null}
+                          <button
+                            type="button"
+                            className={`directory-project-page-tab${page === projectListPage ? ' is-active' : ''}`}
+                            onClick={() => goToProjectPage(page)}
+                            disabled={page === projectListPage || isProjectPageLoading}
+                            aria-current={page === projectListPage ? 'page' : undefined}
+                          >
+                            {page + 1}
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    className="directory-project-page-btn"
+                    onClick={() => goToProjectPage(projectListPage + 1)}
+                    disabled={projectListPage >= totalProjectPages - 1 || isProjectPageLoading}
+                  >
+                    Next
+                  </button>
+                </nav>
+              </div>
             </>
           ) : featuredProject ? (
             <div className="directory-recent-empty">

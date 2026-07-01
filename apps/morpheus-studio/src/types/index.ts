@@ -54,6 +54,7 @@ export interface Project {
   status: ProjectStatus;
   createdAt: Date;
   updatedAt: Date;
+  lastOpenedAt?: Date | null;
   creativityLevel: CreativityLevel;
   generationMode: GenerationMode;
   progress: number;

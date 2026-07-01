@@ -154,6 +154,7 @@ def summary_from_row(
         "status": row.get("status") or "onboarding",
         "createdAt": row.get("created_at"),
         "updatedAt": row.get("updated_at"),
+        "lastOpenedAt": row.get("last_opened_at"),
         "creativityLevel": (row.get("concept") or {}).get("creativeFreedom") or "balanced",
         "generationMode": "assisted",
         "progress": int(row.get("progress") or 0),
@@ -360,6 +361,7 @@ async def bridge_list_projects(
     limit: int = 20,
     offset: int = 0,
     hydrate: bool = False,
+    sort: str = "created",
     deps: GatewayBridgeProjectDependencies,
 ) -> dict[str, Any]:
     """List only the authenticated user's projects, paginated."""
@@ -379,6 +381,24 @@ async def bridge_list_projects(
             error=str(exc.detail),
         )
         raise
+
+    if sort == "last_opened":
+        all_rows.sort(
+            key=lambda row: (
+                str(row.get("last_opened_at") or ""),
+                str(row.get("updated_at") or ""),
+                str(row.get("created_at") or ""),
+            ),
+            reverse=True,
+        )
+    else:
+        all_rows.sort(
+            key=lambda row: (
+                str(row.get("created_at") or ""),
+                str(row.get("updated_at") or ""),
+            ),
+            reverse=True,
+        )
 
     total = len(all_rows)
     page_rows = all_rows[offset : offset + limit]
@@ -956,12 +976,14 @@ def register_gateway_bridge_project_routes(
         limit: int = 20,
         offset: int = 0,
         hydrate: bool = False,
+        sort: str = "created",
     ) -> dict[str, Any]:
         return await bridge_list_projects(
             request,
             limit=limit,
             offset=offset,
             hydrate=hydrate,
+            sort=sort,
             deps=deps_factory(),
         )
 

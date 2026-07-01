@@ -790,7 +790,7 @@ async def fetch_user_projects_rows(owner_user_id: str) -> list[dict[str, Any]]:
         {
             "select": USER_PROJECT_SELECT_COLUMNS,
             "owner_user_id": f"eq.{owner_user_id}",
-            "order": "updated_at.desc",
+            "order": "created_at.desc",
         },
     )
 

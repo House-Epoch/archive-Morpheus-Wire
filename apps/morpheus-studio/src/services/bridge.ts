@@ -162,6 +162,7 @@ export async function bridgeFetch<T>(path: string, options: RequestInit = {}, al
 }
 
 function toProject(summary: BridgeProjectSummary): Project {
+  const lastOpenedAt = summary.lastOpenedAt ? new Date(summary.lastOpenedAt) : null;
   return {
     id: summary.id,
     name: summary.name,
@@ -169,6 +170,7 @@ function toProject(summary: BridgeProjectSummary): Project {
     status: (summary.status as Project['status']) || 'draft',
     createdAt: new Date(summary.createdAt),
     updatedAt: new Date(summary.updatedAt),
+    lastOpenedAt,
     creativityLevel: summary.creativityLevel,
     generationMode: summary.generationMode,
     progress: summary.progress,
@@ -182,7 +184,7 @@ export const bridgeService = {
     return typeof window !== 'undefined';
   },
 
-  async listProjects(options: { limit?: number; offset?: number } = {}): Promise<{
+  async listProjects(options: { limit?: number; offset?: number; sort?: 'created' | 'last_opened' } = {}): Promise<{
     items: Project[];
     total: number;
     limit: number;
@@ -191,7 +193,11 @@ export const bridgeService = {
   }> {
     const limit = Math.max(1, Math.min(options.limit ?? 20, 100));
     const offset = Math.max(0, options.offset ?? 0);
-    const qs = new URLSearchParams({ limit: String(limit), offset: String(offset) }).toString();
+    const qs = new URLSearchParams({
+      limit: String(limit),
+      offset: String(offset),
+      sort: options.sort ?? 'created',
+    }).toString();
     const payload = await bridgeFetch<{
       items: BridgeProjectSummary[];
       total: number;

@@ -6900,19 +6900,29 @@
 }
 
 .directory-project-page-summary {
-  margin: 4px 0 0;
+  min-width: 82px;
+  margin: 0;
   color: var(--text-secondary);
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0;
 }
 
+.directory-project-page-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 16px;
+}
+
 .directory-project-pagination {
+  flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
-  margin-top: 16px;
+  margin: 0;
 }
 
 .directory-project-page-tabs {
@@ -7568,7 +7578,17 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
+  .directory-project-page-footer {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .directory-project-page-summary {
+    min-width: 0;
+  }
+
   .directory-project-pagination {
+    width: 100%;
     flex-wrap: wrap;
   }
 
