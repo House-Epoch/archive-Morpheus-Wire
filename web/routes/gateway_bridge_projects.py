@@ -359,6 +359,7 @@ async def bridge_list_projects(
     *,
     limit: int = 20,
     offset: int = 0,
+    hydrate: bool = False,
     deps: GatewayBridgeProjectDependencies,
 ) -> dict[str, Any]:
     """List only the authenticated user's projects, paginated."""
@@ -387,7 +388,7 @@ async def bridge_list_projects(
         for row in page_rows
         if row.get("id")
     ]
-    if hydrate_targets:
+    if hydrate and hydrate_targets:
         # Bounded wait -- this call was blocking on asyncio.gather() for as
         # long as the SLOWEST project's hydrate took, even though every
         # project already has a working fallback (summary_from_row, below)
@@ -954,11 +955,13 @@ def register_gateway_bridge_project_routes(
         request: Request,
         limit: int = 20,
         offset: int = 0,
+        hydrate: bool = False,
     ) -> dict[str, Any]:
         return await bridge_list_projects(
             request,
             limit=limit,
             offset=offset,
+            hydrate=hydrate,
             deps=deps_factory(),
         )
 

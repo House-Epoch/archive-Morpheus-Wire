@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from PIL import Image, ImageDraw, ImageFont
 
 from web.sidecar_upload_helpers import record_cover_upload_meta, save_cover_upload_as_png
@@ -556,7 +556,7 @@ async def bridge_project_cover(
         "bridge_cover_missing",
         project_id=project_id,
     )
-    raise HTTPException(status_code=404, detail="Project cover is not available yet.")
+    return Response(status_code=204, headers={"Cache-Control": COVER_PLACEHOLDER_CACHE_CONTROL})
 
 
 async def bridge_upload_project_cover(

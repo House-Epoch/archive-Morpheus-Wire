@@ -2381,11 +2381,13 @@ async def bridge_list_projects(
     request: Request,
     limit: int = 20,
     offset: int = 0,
+    hydrate: bool = False,
 ) -> dict[str, Any]:
     return await _gateway_bridge_projects.bridge_list_projects(
         request,
         limit=limit,
         offset=offset,
+        hydrate=hydrate,
         deps=_gateway_bridge_project_dependencies(),
     )
 

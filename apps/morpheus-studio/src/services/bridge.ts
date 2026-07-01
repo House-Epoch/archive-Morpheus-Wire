@@ -1,5 +1,5 @@
 import type { Project } from '../types';
-import { configureBackendBase, refreshApiAccessToken } from './api';
+import { configureBackendBase, markProjectRuntimeSelectStarted, refreshApiAccessToken } from './api';
 import type {
   BridgeBackendState,
   BridgeCreateProjectRequest,
@@ -308,6 +308,7 @@ export const bridgeService = {
       return existing;
     }
     const request = (async () => {
+      markProjectRuntimeSelectStarted(projectId);
       const result = await bridgeFetch<{ projectId: string; apiBaseUrl: string }>(
         `/bridge/projects/${encodeURIComponent(projectId)}/select`,
         { method: 'POST' },

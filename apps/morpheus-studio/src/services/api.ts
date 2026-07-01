@@ -140,6 +140,13 @@ function withAccessTokenQuery(url: string): string {
 const rebindInFlight = new Map<string, Promise<boolean>>();
 const rebindCooldownUntil = new Map<string, number>();
 const REBIND_FAILURE_COOLDOWN_MS = 5000;
+const selectRecentlyStartedUntil = new Map<string, number>();
+const SELECT_REBIND_SUPPRESSION_MS = 30_000;
+
+export function markProjectRuntimeSelectStarted(projectId: string): void {
+  if (!projectId) return;
+  selectRecentlyStartedUntil.set(projectId, Date.now() + SELECT_REBIND_SUPPRESSION_MS);
+}
 
 async function rebindProjectRuntime(projectId: string): Promise<boolean> {
   if (!projectId || !apiAccessToken) {
@@ -147,6 +154,13 @@ async function rebindProjectRuntime(projectId: string): Promise<boolean> {
   }
 
   const now = Date.now();
+  const selectSuppressedUntil = selectRecentlyStartedUntil.get(projectId) ?? 0;
+  if (selectSuppressedUntil > now) {
+    return false;
+  }
+  if (selectSuppressedUntil) {
+    selectRecentlyStartedUntil.delete(projectId);
+  }
   const cooldownUntil = rebindCooldownUntil.get(projectId) ?? 0;
   if (cooldownUntil > now) {
     return false;
@@ -357,6 +371,125 @@ function transformCacheSuffix(transform?: MediaTransformOptions): string {
   return parts.length ? `::${parts.join('-')}` : '';
 }
 
+interface MediaBatchEntry {
+  cacheKey: string;
+  fallback: string;
+  parsed: { projectId: string; kind: ResolvableMediaKind; filename: string; cacheKey: string };
+  transform?: MediaTransformOptions;
+  resolve: (url: string | undefined) => void;
+}
+
+const mediaBatchQueues = new Map<string, MediaBatchEntry[]>();
+const mediaBatchTimers = new Map<string, number>();
+const MEDIA_BATCH_DELAY_MS = 16;
+const MEDIA_BATCH_MAX_ITEMS = 80;
+
+function mediaTransformPayload(transform?: MediaTransformOptions): Record<string, unknown> {
+  const payload: Record<string, unknown> = {};
+  if (transform?.width) payload.width = Math.round(transform.width);
+  if (transform?.height) payload.height = Math.round(transform.height);
+  if (transform?.resize) payload.resize = transform.resize;
+  if (transform?.quality) payload.quality = Math.round(transform.quality);
+  if (transform?.format) payload.format = transform.format;
+  return payload;
+}
+
+function enqueueMediaSignedUrl(entry: MediaBatchEntry): void {
+  const projectId = entry.parsed.projectId;
+  const queue = mediaBatchQueues.get(projectId) ?? [];
+  queue.push(entry);
+  mediaBatchQueues.set(projectId, queue);
+
+  const existingTimer = mediaBatchTimers.get(projectId);
+  if (existingTimer === undefined) {
+    const timer = window.setTimeout(() => {
+      mediaBatchTimers.delete(projectId);
+      void flushMediaSignedUrlBatch(projectId);
+    }, MEDIA_BATCH_DELAY_MS);
+    mediaBatchTimers.set(projectId, timer);
+  }
+
+  if (queue.length >= MEDIA_BATCH_MAX_ITEMS) {
+    const timer = mediaBatchTimers.get(projectId);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      mediaBatchTimers.delete(projectId);
+    }
+    void flushMediaSignedUrlBatch(projectId);
+  }
+}
+
+async function flushMediaSignedUrlBatch(projectId: string): Promise<void> {
+  const entries = mediaBatchQueues.get(projectId)?.splice(0, MEDIA_BATCH_MAX_ITEMS) ?? [];
+  if (!entries.length) {
+    mediaBatchQueues.delete(projectId);
+    return;
+  }
+  if ((mediaBatchQueues.get(projectId)?.length ?? 0) === 0) {
+    mediaBatchQueues.delete(projectId);
+  } else if (!mediaBatchTimers.has(projectId)) {
+    const timer = window.setTimeout(() => {
+      mediaBatchTimers.delete(projectId);
+      void flushMediaSignedUrlBatch(projectId);
+    }, MEDIA_BATCH_DELAY_MS);
+    mediaBatchTimers.set(projectId, timer);
+  }
+
+  try {
+    const response = await fetch(`${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(projectId)}/media/signed-urls`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiAccessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        items: entries.map((entry) => ({
+          kind: entry.parsed.kind,
+          filename: entry.parsed.filename,
+          ...mediaTransformPayload(entry.transform),
+        })),
+      }),
+    });
+    if (!response.ok) {
+      entries.forEach((entry) => entry.resolve(entry.fallback));
+      return;
+    }
+    const payload = (await response.json()) as {
+      items?: Array<{ index?: number; signedUrl?: string | null; url?: string | null; ttlSeconds?: number; ok?: boolean }>;
+    };
+    const byIndex = new Map<number, NonNullable<typeof payload.items>[number]>();
+    for (const item of payload.items ?? []) {
+      if (typeof item.index === 'number') byIndex.set(item.index, item);
+    }
+    entries.forEach((entry, index) => {
+      const item = byIndex.get(index);
+      const signedUrl =
+        typeof item?.signedUrl === 'string' && item.signedUrl
+          ? item.signedUrl
+          : typeof item?.url === 'string' && item.url
+            ? item.url
+            : undefined;
+      if (!signedUrl) {
+        entry.resolve(entry.fallback);
+        return;
+      }
+      const ttlSeconds =
+        typeof item?.ttlSeconds === 'number' && item.ttlSeconds > 60
+          ? item.ttlSeconds
+          : Math.floor(MEDIA_URL_CACHE_TTL_MS / 1000);
+      mediaUrlCache.set(entry.cacheKey, {
+        url: signedUrl,
+        expiresAt: Date.now() + ttlSeconds * 1000,
+      });
+      entry.resolve(signedUrl);
+    });
+  } catch {
+    entries.forEach((entry) => entry.resolve(entry.fallback));
+  } finally {
+    entries.forEach((entry) => mediaUrlInFlight.delete(entry.cacheKey));
+  }
+}
+
 async function resolveProjectMediaUrl(
   url: string | null | undefined,
   transform?: MediaTransformOptions,
@@ -389,55 +522,9 @@ async function resolveProjectMediaUrl(
     return existing;
   }
 
-  const params = new URLSearchParams({
-    kind: parsed.kind,
-    filename: parsed.filename,
+  const attempt = new Promise<string | undefined>((resolve) => {
+    enqueueMediaSignedUrl({ cacheKey, fallback, parsed, transform, resolve });
   });
-  if (transform?.width) params.set('width', String(Math.round(transform.width)));
-  if (transform?.height) params.set('height', String(Math.round(transform.height)));
-  if (transform?.resize) params.set('resize', transform.resize);
-  if (transform?.quality) params.set('quality', String(Math.round(transform.quality)));
-  if (transform?.format) params.set('format', transform.format);
-
-  const attempt = (async (): Promise<string | undefined> => {
-    try {
-      const response = await fetch(
-        `${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(parsed.projectId)}/media/signed-url?${params.toString()}`,
-        {
-          headers: {
-            Authorization: `Bearer ${apiAccessToken}`,
-          },
-        },
-      );
-      if (!response.ok) {
-        return fallback;
-      }
-
-      const payload = (await response.json()) as { signedUrl?: string; url?: string; ttlSeconds?: number };
-      const signedUrl =
-        typeof payload.signedUrl === 'string' && payload.signedUrl
-          ? payload.signedUrl
-          : typeof payload.url === 'string' && payload.url
-            ? payload.url
-            : undefined;
-      if (!signedUrl) {
-        return fallback;
-      }
-      const ttlSeconds =
-        typeof payload.ttlSeconds === 'number' && payload.ttlSeconds > 60
-          ? payload.ttlSeconds
-          : Math.floor(MEDIA_URL_CACHE_TTL_MS / 1000);
-      mediaUrlCache.set(cacheKey, {
-        url: signedUrl,
-        expiresAt: Date.now() + ttlSeconds * 1000,
-      });
-      return signedUrl;
-    } catch {
-      return fallback;
-    } finally {
-      mediaUrlInFlight.delete(cacheKey);
-    }
-  })();
 
   mediaUrlInFlight.set(cacheKey, attempt);
   return attempt;

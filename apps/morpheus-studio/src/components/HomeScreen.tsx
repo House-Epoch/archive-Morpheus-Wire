@@ -27,7 +27,7 @@ const LAST_OPENED_PROJECT_KEY = 'morpheus-last-opened-project-id';
 const RECENT_PROJECT_LIMIT = 4;
 const HOME_PROJECT_REFRESH_VISIBLE_MS = 20000;
 const HOME_PROJECT_REFRESH_HIDDEN_MS = 60000;
-const HOME_PROJECT_PAGE_LIMIT = 100;
+const HOME_PROJECT_PAGE_LIMIT = 24;
 
 function getStoredProjectId(key: string): string | null {
   if (typeof window === 'undefined') {

@@ -238,22 +238,18 @@ def test_bridge_list_projects_preserves_cover_summary_when_disk_returns_none(tmp
     assert patched_summary["coverSummary"] == "Existing summary from regen"
 
 
-def test_bridge_project_cover_missing_returns_not_available(tmp_path: Path) -> None:
+def test_bridge_project_cover_missing_returns_empty_response(tmp_path: Path) -> None:
     calls: dict[str, Any] = {}
     deps = _deps(tmp_path, calls)
 
     import asyncio
 
-    try:
-        asyncio.run(
-            gateway_bridge_covers.bridge_project_cover(
-                "project_1",
-                object(),
-                deps=deps,
-            )
+    response = asyncio.run(
+        gateway_bridge_covers.bridge_project_cover(
+            "project_1",
+            object(),
+            deps=deps,
         )
-    except HTTPException as exc:
-        assert exc.status_code == 404
-        assert exc.detail == "Project cover is not available yet."
-    else:
-        raise AssertionError("missing project cover should return 404")
+    )
+
+    assert response.status_code == 204

@@ -322,13 +322,34 @@ def test_bridge_list_projects_bounds_hydration_concurrency(tmp_path: Path) -> No
     deps = dataclasses.replace(deps, hydrate_project_assets_for_replica=tracking_hydrate)
 
     result = asyncio.run(
-        gateway_bridge_projects.bridge_list_projects(object(), limit=100, deps=deps)
+        gateway_bridge_projects.bridge_list_projects(object(), limit=100, hydrate=True, deps=deps)
     )
 
     assert result["total"] == 30
     # The fan-out must never exceed the configured cap, even with 30 projects.
     assert concurrency["max"] <= gateway_bridge_projects._LIST_HYDRATE_CONCURRENCY
     assert concurrency["max"] >= 1
+
+
+def test_bridge_list_projects_skips_hydration_by_default(tmp_path: Path) -> None:
+    import dataclasses
+
+    calls: dict[str, Any] = {}
+    rows = [{"id": "project_1", "name": "Project One", "status": "ready"}]
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return rows
+
+    async def tracking_hydrate(*_args: Any, **_kwargs: Any):
+        calls["hydrated"] = True
+
+    deps = _deps(tmp_path, calls, fetch_user_projects_rows=fetch_user_projects_rows)
+    deps = dataclasses.replace(deps, hydrate_project_assets_for_replica=tracking_hydrate)
+
+    result = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+
+    assert result["total"] == 1
+    assert "hydrated" not in calls
 
 
 def test_bridge_select_project_starts_runtime_and_marks_opened(tmp_path: Path) -> None:
