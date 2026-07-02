@@ -624,6 +624,19 @@ from the 2026-07-01 changes.
   live. Phase-1 room-intent data is still authored + persisted (the future
   microservice's input). Tests pin `full` in conftest for the 3D-machinery
   suites; `tests/test_scene_construction_bypass.py` covers the mode.
+- **G-FIXES VALIDATED IN PRODUCTION (2026-07-02 03:42 UTC):** the exact
+  job that hard-failed twice on "manifest declares 125 //:Frames but graph
+  has 171 frame(s)" completed on the fixed worker: the stale graph was set
+  aside (`graph/narrative_graph.stale.20260702T034224941122Z.json`), the
+  graph rebuilt from the manifest (125 frames, matching), the contract gate
+  passed, and phases 2+3 ran in scene-construction BYPASS mode (~4 min vs
+  ~18 min for the previous full-3D run). Validation itself surfaced one more
+  operational finding: an ORPHANED old worker container
+  (`worker:7827c5fb:492293c83a4b`, alive across multiple deploys since
+  2026-07-01 evening) claimed the first requeue and ran it on pre-fix code —
+  revision-pinning the job (`payload.dispatch_revision`) routed it to the
+  new worker. Operator action: kill the orphan in the Railway dashboard;
+  hand-requeued jobs during deploy windows should pin the target revision.
 - **G6. Full fresh-clone drive (project `drive_grokjson_…`): phases 1-3 clean
   end-to-end on the new stack.** Phase 1 ≈3 min; phases 2+3 ≈18 min for 113
   frames; ZERO warning/error events during the successful runs. The Phase-2
