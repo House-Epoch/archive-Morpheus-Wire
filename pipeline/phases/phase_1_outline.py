@@ -260,6 +260,25 @@ def _manifest_generate_with_escalation(
         return generate(escalated)
 
 
+def _frame_ledger_skeleton_text(skeleton_text: str, beat: dict[str, Any]) -> str:
+    """Skeleton text to embed in one beat's frame prompt.
+
+    ``MORPHEUSWIRE_MANIFEST_FRAME_LEDGER`` — resolved via os.getenv at call
+    time like the neighboring manifest flags — selects between:
+
+    * ``"scoped"`` (default): the beat-scoped ledger projection — full detail
+      only for the target beat's entities, id-resolvable stubs for everything
+      else — so the full skeleton is not re-sent for every beat + repair wave.
+    * ``"full"``: the legacy behavior (entire skeleton embedded verbatim).
+
+    Unrecognized values fall back to ``"scoped"``.
+    """
+    mode = (os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_LEDGER") or "scoped").strip().lower()
+    if mode == "full":
+        return skeleton_text
+    return _manifest_language.manifest_skeleton_beat_ledger(skeleton_text, beat)
+
+
 def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
     """Phase 1 -- hermetic skeleton + per-beat frame waves -> manifest.md."""
     cfg = _require_active()
@@ -448,10 +467,18 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
                 f"{previous_count} frame block(s), but the required count is {target_count}. "
                 "Rewrite only this beat's frames[] JSON with the exact target count.\n"
             )
+        # Beat-scoped ledger projection (MORPHEUSWIRE_MANIFEST_FRAME_LEDGER):
+        # full detail for this beat's entities, id-resolvable stubs for the
+        # rest, instead of re-sending the entire skeleton on every beat call.
+        ledger_skeleton_text = _frame_ledger_skeleton_text(skeleton_text, beat)
+        log(
+            f"frame ledger for {beat_id}: "
+            f"{len(skeleton_text)} -> {len(ledger_skeleton_text)} chars"
+        )
         prompt = (
             "MANIFEST SKELETON (fixed entity ledger -- use these ids exactly):\n"
             "---BEGIN SKELETON---\n"
-            + skeleton_text
+            + ledger_skeleton_text
             + "\n---END SKELETON---\n\n"
             f"TARGET BEAT ID: {beat_id}\n"
             f"TARGET FRAME COUNT FOR THIS BEAT: {target_count}\n"
@@ -485,7 +512,10 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
             creative_freedom_permission,
             creative_freedom_failure_modes,
             _charter_hash,
-            hashlib.sha256(skeleton_text.encode("utf-8")).hexdigest(),
+            # Hash the ACTUAL skeleton text sent (the ledger projection), so
+            # switching MORPHEUSWIRE_MANIFEST_FRAME_LEDGER or changing scoped
+            # content can never replay a stale cached frame batch.
+            hashlib.sha256(ledger_skeleton_text.encode("utf-8")).hexdigest(),
             hashlib.sha256(source_slice.encode("utf-8")).hexdigest(),
             hashlib.sha256(previous_output.encode("utf-8")).hexdigest(),
         ]

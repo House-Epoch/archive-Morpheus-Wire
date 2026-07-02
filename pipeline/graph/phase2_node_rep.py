@@ -80,6 +80,7 @@ from pipeline.graph.progress_markers import (
     emit_checkpoint,
     emit_substage,
 )
+from pipeline.llm.xai_client import LLMResponseTruncatedError
 
 
 logger = logging.getLogger("graph.phase2_node_rep")
@@ -862,6 +863,16 @@ class Phase2RepLLM(Protocol):
     ) -> dict[str, Any]: ...
 
 
+def _phase2_node_max_tokens_ceiling() -> int:
+    """Output-token ceiling for the one-shot truncation escalation (audit A8)."""
+    raw = (os.getenv("MORPHEUSWIRE_PHASE2_NODE_MAX_TOKENS_CEILING") or "").strip()
+    try:
+        value = int(raw) if raw else 8192
+    except ValueError:
+        value = 8192
+    return max(1, value)
+
+
 async def _phase2_generate_json(
     llm: Phase2RepLLM,
     *,
@@ -877,6 +888,14 @@ async def _phase2_generate_json(
     test double, or a client without the vision method) fall back to the text-only
     ``generate_json`` — never drop the call. Fail-safe: a vision-call TypeError /
     unexpected error degrades to the text path rather than failing the frame.
+
+    Truncation escalation (audit A8, mirrors Phase 1's
+    ``_manifest_generate_with_escalation``): a finish_reason=length response
+    raises :class:`LLMResponseTruncatedError`; left uncaught, the checkpoint
+    wave re-runs the node at the SAME output cap forever. Retry ONCE with
+    ``max_tokens`` doubled, clamped to ``MORPHEUSWIRE_PHASE2_NODE_MAX_TOKENS_CEILING``
+    (default 8192); at/above the ceiling the truncation surfaces to the
+    existing stub/retry machinery unchanged.
     """
     paths = [str(p) for p in (image_paths or []) if p]
 
@@ -899,23 +918,50 @@ async def _phase2_generate_json(
         except Exception:  # noqa: BLE001 - observability never breaks the run
             pass
 
-    if paths and hasattr(llm, "generate_json_with_images"):
+    async def _invoke(call_kwargs: dict[str, Any]) -> dict[str, Any]:
+        if paths and hasattr(llm, "generate_json_with_images"):
+            try:
+                result = await llm.generate_json_with_images(image_paths=paths, **call_kwargs)
+                _record_vision_contact("engine", "images attached to authoring turn")
+                return result
+            except TypeError:
+                # Client signature mismatch -> degrade to text-only rather than fail.
+                logger.warning("phase2 vision call signature mismatch; falling back to text")
+                _record_vision_contact("fallback", "vision signature mismatch — degraded to text")
+        elif paths:
+            logger.warning(
+                "phase2 authoring turn has %d grounding image(s) but the LLM adapter "
+                "exposes no generate_json_with_images — agents are planning BLIND",
+                len(paths),
+            )
+            _record_vision_contact("fallback", "adapter lacks vision method — degraded to text")
+        return await llm.generate_json(**call_kwargs)
+
+    try:
+        return await _invoke(kwargs)
+    except LLMResponseTruncatedError as exc:
+        label = str(kwargs.get("cache_key") or "phase2_node")
         try:
-            result = await llm.generate_json_with_images(image_paths=paths, **kwargs)
-            _record_vision_contact("engine", "images attached to authoring turn")
-            return result
-        except TypeError:
-            # Client signature mismatch -> degrade to text-only rather than fail.
-            logger.warning("phase2 vision call signature mismatch; falling back to text")
-            _record_vision_contact("fallback", "vision signature mismatch — degraded to text")
-    elif paths:
+            base_tokens = int(kwargs.get("max_tokens") or PHASE2_NODE_MAX_TOKENS)
+        except (TypeError, ValueError):
+            base_tokens = PHASE2_NODE_MAX_TOKENS
+        ceiling = _phase2_node_max_tokens_ceiling()
+        escalated = min(base_tokens * 2, ceiling)
+        if escalated <= base_tokens:
+            logger.warning(
+                "phase2 %s: response truncated at output cap %d (already at "
+                "ceiling %d); surfacing truncation",
+                label, base_tokens, ceiling,
+            )
+            raise
         logger.warning(
-            "phase2 authoring turn has %d grounding image(s) but the LLM adapter "
-            "exposes no generate_json_with_images — agents are planning BLIND",
-            len(paths),
+            "phase2 %s: response truncated at output cap %d; retrying once at "
+            "%d tokens (%s)",
+            label, base_tokens, escalated, exc,
         )
-        _record_vision_contact("fallback", "adapter lacks vision method — degraded to text")
-    return await llm.generate_json(**kwargs)
+        retry_kwargs = dict(kwargs)
+        retry_kwargs["max_tokens"] = escalated
+        return await _invoke(retry_kwargs)
 
 
 CheckpointValidator = Callable[[Any], bool]
@@ -953,13 +999,19 @@ def _spawn_checkpoint_namespace(spawn: dict[str, Any]) -> str:
         # v12: boundary semantics (wall|open|barrier + per-wall height), barriers
         # (railings/fences/blockades/beams, 4 height tiers), paths (roads/
         # streets/trails), floor patches; object yaw + mount height.
-        "version": 12,
+        # v13: scene-scoped context files (audit B4) — per-scene prompts now
+        # embed a scene projection of the context files. Fingerprints stay
+        # GLOBAL (the scoped text is a pure function of the full files + the
+        # scene + the mode), and the scope mode participates in identity so
+        # switching scene<->full never resumes cross-mode cached payloads.
+        "version": 13,
         "scenes": spawn.get("scenes") or [],
         "cast_roster": spawn.get("cast_roster") or [],
         "prop_roster": spawn.get("prop_roster") or [],
         "world_lock": spawn.get("world_lock") or {},
         "dialogue_policy": spawn.get("dialogue_policy") or {},
         "context_files": _context_file_fingerprints(spawn.get("context_files") or []),
+        "context_scope": _stage2_context_scope_mode(),
         "charter": hashlib.sha256(
             creative_freedom_charter_text().encode("utf-8")
         ).hexdigest()[:16],
@@ -1729,6 +1781,341 @@ def _stage2_context_file_block(
         lines.append("```")
         remaining -= len(clipped)
     return "\n".join(lines).strip()
+
+
+# ─── Scene-scoped context files (audit B4 — the big Stage-2 token cut) ──────
+# The spawn reads each Stage-1 context file ONCE per run, then every per-scene
+# agent call re-sent the FULL text on every prompt. Under
+# ``MORPHEUSWIRE_STAGE2_CONTEXT_SCOPE=scene`` (default) each file is projected
+# down to the target scene before the prompt is built; ``full`` preserves the
+# legacy full-text behavior. Scoping is strictly conservative: any file whose
+# format cannot be confidently scoped passes through unchanged (correctness
+# over savings), and a scoping error never breaks the authoring call.
+
+
+def _stage2_context_scope_mode() -> str:
+    mode = (os.getenv("MORPHEUSWIRE_STAGE2_CONTEXT_SCOPE") or "scene").strip().lower()
+    return mode if mode in {"scene", "full"} else "scene"
+
+
+def _context_scope_norm_id(value: Any) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", str(value or "").strip().lower()).strip("_")
+
+
+def _scene_beat_id_candidates(scene_id: str) -> set[str]:
+    """Ids under which this scene's ///Beats block may be declared.
+
+    ``parser.core._manifest_translate_beats`` derives Stage-2 scene ids as
+    ``_ensure_prefix_id(beat_id, "scene", ...)`` — beat ``beat_01`` becomes
+    scene ``scene_beat_01`` — so both the scene id itself and its de-prefixed
+    form count as the owning beat id.
+    """
+    sid = _context_scope_norm_id(scene_id)
+    candidates = {sid}
+    if sid.startswith("scene_"):
+        candidates.add(sid[len("scene_"):])
+    return {candidate for candidate in candidates if candidate}
+
+
+def _scoped_manifest_marker_text(text: str, scene: dict[str, Any]) -> str:
+    """Project manifest.md marker text down to one scene's entity ledger.
+
+    Reuses Phase 1's :func:`manifest_skeleton_beat_ledger` (the beat-scoped
+    projection already trusted by the per-beat frame waves): ///Project,
+    ///World, ///VisualDirection stay full; the ///Cast + ///Props blocks for
+    the scene's declared entities and the ///Locations block owning the
+    scene's location (root or sub-location id) stay full; every other entity
+    block reduces to id/name/summary plus id-resolvable child stubs. On top
+    of that, ///Beats blocks keep only this scene's own beat when the scene
+    id maps to a declared beat id (else all beats stay — small, and not
+    confidently derivable).
+    """
+    from pipeline.manifest_language import manifest_skeleton_beat_ledger
+
+    beat_shaped = {
+        "cast_present": [str(cid) for cid in (scene.get("cast_in_scene") or [])],
+        "props_present": [str(pid) for pid in (scene.get("prop_in_scene") or [])],
+        "primary_location": str(scene.get("location") or ""),
+    }
+    ledger = manifest_skeleton_beat_ledger(text, beat_shaped)
+    if not (ledger or "").strip():
+        return text
+    return _scoped_manifest_beats_filter(ledger, str(scene.get("scene_id") or ""))
+
+
+def _scoped_manifest_beats_filter(ledger_text: str, scene_id: str) -> str:
+    """Keep only this scene's ///Beats block(s) when the mapping is derivable.
+
+    When no declared beat id maps to the scene id (synthesized scene ids,
+    hand-written manifests), ALL beats stay — the ledger already keeps them
+    small and story ordering is preserved.
+    """
+    from pipeline.manifest_language import (
+        _manifest_gate_field,
+        _manifest_ledger_section_kind,
+    )
+
+    candidates = _scene_beat_id_candidates(scene_id)
+    if not candidates:
+        return ledger_text
+
+    blocks: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    for raw_line in (ledger_text or "").splitlines():
+        if raw_line.strip().startswith("///"):
+            current = {"section": _manifest_ledger_section_kind(raw_line), "lines": [raw_line]}
+            blocks.append(current)
+            continue
+        if current is None:
+            current = {"section": None, "lines": []}
+            blocks.append(current)
+        current["lines"].append(raw_line)
+
+    def _beat_block_id(block_lines: list[str]) -> str:
+        for raw_line in block_lines[1:]:
+            line = raw_line.strip()
+            if line.startswith("//:"):
+                break  # beat ids live at the top level, before child records
+            if not line.startswith("/:"):
+                continue
+            key, _tags, value = _manifest_gate_field(line)
+            if key == "id" and value:
+                return _context_scope_norm_id(value)
+        return ""
+
+    matched: set[int] = set()
+    for index, block in enumerate(blocks):
+        if block["section"] != "Beats":
+            continue
+        beat_id = _beat_block_id(block["lines"])
+        if beat_id and beat_id in candidates:
+            matched.add(index)
+    if not matched:
+        return ledger_text
+    out_lines: list[str] = []
+    for index, block in enumerate(blocks):
+        if block["section"] == "Beats" and index not in matched:
+            continue
+        out_lines.extend(block["lines"])
+    output = "\n".join(out_lines).strip()
+    return output + ("\n" if output else "")
+
+
+_STAGE2_SCENE_HEADER_RE = re.compile(r"^///(?:SCENE|BEAT):\s*(.*)$")
+
+
+def _scoped_projection_text(text: str, scene_id: str) -> str:
+    """Scope manifest_frame_projection.md creative text to one scene.
+
+    The projection is block-structured: one ``///BEAT:``/``///SCENE:`` header
+    line per scene — its ``id=`` field is the exact string Stage-2 scene ids
+    were parsed from — followed by that scene's frame markers, prose, and
+    frame contracts. The target scene's block stays full; every other scene
+    reduces to its header line (story ordering stays readable). When no
+    header matches the scene id the file passes through unchanged.
+    """
+    target = str(scene_id or "").strip()
+    if not target or not (text or "").strip():
+        return text
+    lines = text.splitlines()
+    headers: list[tuple[int, str]] = []
+    for index, line in enumerate(lines):
+        match = _STAGE2_SCENE_HEADER_RE.match(line.strip())
+        if match:
+            header_id = str(_parse_tag_fields(match.group(1)).get("id") or "").strip()
+            headers.append((index, header_id))
+    if not headers or all(header_id != target for _, header_id in headers):
+        return text
+    out: list[str] = list(lines[: headers[0][0]])
+    for pos, (start, header_id) in enumerate(headers):
+        end = headers[pos + 1][0] if pos + 1 < len(headers) else len(lines)
+        if header_id == target:
+            out.extend(lines[start:end])
+        else:
+            out.append(lines[start])
+    return "\n".join(out).rstrip() + "\n"
+
+
+_STAGE2_OUTLINE_TAG_RE = re.compile(r"^///([A-Za-z_]+):")
+_STAGE2_OUTLINE_KNOWN_TAGS = frozenset({"SETTING", "CAST", "LOCATION", "PROP", "BEAT", "SCENE"})
+_STAGE2_OUTLINE_REDUCED_HEADER_KEYS = frozenset({"id", "name", "summary"})
+
+
+def _outline_header_field(block_lines: list[str], key: str) -> str:
+    if not block_lines:
+        return ""
+    header = block_lines[0].strip()
+    _tag, _sep, body = header.partition(":")
+    return str(_parse_tag_fields(body).get(key) or "").strip()
+
+
+def _outline_nested_ids(block_lines: list[str]) -> set[str]:
+    """Normalized `/:id=` values declared inside a block's child records."""
+    nested: set[str] = set()
+    for raw_line in block_lines[1:]:
+        line = raw_line.strip()
+        if line.startswith("/:id="):
+            nested.add(_context_scope_norm_id(line[len("/:id="):]))
+    return {value for value in nested if value}
+
+
+def _outline_child_stub_line(line: str) -> bool:
+    stripped = line.strip()
+    if stripped.startswith("[//:") or stripped == "]":
+        return True
+    return bool(re.match(r"^/:(?:id|tag|parent_[\w\-]+)=", stripped))
+
+
+def _outline_reduced_block(block_lines: list[str]) -> list[str]:
+    """Reduce an off-scene entity block to resolvable stubs.
+
+    The header line keeps only its id/name/summary segments; bracketed
+    ``[//:child ... ]`` records keep their opener, id-bearing lines
+    (``/:id=``, ``/:tag=``, ``/:parent_*=``), and closer, so every declared
+    id stays referenceable while descriptions and wardrobe detail drop.
+    """
+    if not block_lines:
+        return []
+    header = block_lines[0].strip()
+    tag, _sep, body = header.partition(":")
+    segments = [segment.strip() for segment in body.split(" | ") if segment.strip()]
+    kept_segments = [
+        segment for segment in segments
+        if segment.split("=", 1)[0].strip().lower() in _STAGE2_OUTLINE_REDUCED_HEADER_KEYS
+    ]
+    reduced = [f"{tag}: " + " | ".join(kept_segments)] if kept_segments else [block_lines[0]]
+    for raw_line in block_lines[1:]:
+        if _outline_child_stub_line(raw_line):
+            reduced.append(raw_line)
+    return reduced
+
+
+def _scoped_outline_text(text: str, scene: dict[str, Any]) -> str:
+    """Scope legacy outline-skeleton text to one scene.
+
+    Handles the dialect emitted by ``parser.core._manifest_translate_entities``
+    / ``_manifest_translate_beats`` (also the on-disk ``outline_skeleton.md``):
+    single ``///TAG: k=v | k=v`` header lines with bracketed ``[//:child ...]``
+    records, plus one ``///BEAT:`` line per scene. ///SETTING: stays full;
+    ///CAST + ///LOCATION + ///PROP blocks for the scene's declared entities
+    (locations match root or nested sub-location ids, including per-frame
+    blueprint overrides) stay full; other entity blocks reduce to their
+    id/name/summary header segments plus id-resolvable child stub lines;
+    ///BEAT lines keep only this scene's when its id resolves. ANY unknown
+    ///TAG: means an unrecognized dialect — the whole file passes through
+    unchanged (correctness over savings).
+    """
+    if not (text or "").strip():
+        return text
+    scene_id = str(scene.get("scene_id") or "").strip()
+    cast_ids = {_context_scope_norm_id(cid) for cid in (scene.get("cast_in_scene") or [])}
+    prop_ids = {_context_scope_norm_id(pid) for pid in (scene.get("prop_in_scene") or [])}
+    loc_ids = {_context_scope_norm_id(scene.get("location"))}
+    for blueprint in scene.get("frame_blueprints") or []:
+        if isinstance(blueprint, dict):
+            loc_ids.add(_context_scope_norm_id(blueprint.get("location")))
+    cast_ids.discard("")
+    prop_ids.discard("")
+    loc_ids.discard("")
+
+    blocks: list[tuple[str | None, list[str]]] = []
+    tag: str | None = None
+    acc: list[str] = []
+    saw_tag = False
+    for line in text.splitlines():
+        match = _STAGE2_OUTLINE_TAG_RE.match(line.strip())
+        if match:
+            blocks.append((tag, acc))
+            tag, acc = match.group(1).upper(), [line]
+            saw_tag = True
+            if tag not in _STAGE2_OUTLINE_KNOWN_TAGS:
+                return text  # unrecognized dialect — pass through unchanged
+        else:
+            acc.append(line)
+    blocks.append((tag, acc))
+    if not saw_tag:
+        return text
+
+    matched_beat = bool(scene_id) and any(
+        block_tag in {"BEAT", "SCENE"} and _outline_header_field(block_lines, "id") == scene_id
+        for block_tag, block_lines in blocks
+    )
+
+    out: list[str] = []
+    for block_tag, block_lines in blocks:
+        if block_tag is None or block_tag == "SETTING":
+            out.extend(block_lines)  # preamble + world grounding stay full
+            continue
+        if block_tag in {"BEAT", "SCENE"}:
+            # Keep only this scene's beat line when its id resolves; when it
+            # never matches, keep all beat lines (not confidently scoped).
+            if not matched_beat or _outline_header_field(block_lines, "id") == scene_id:
+                out.extend(block_lines)
+            continue
+        block_id = _context_scope_norm_id(_outline_header_field(block_lines, "id"))
+        keep_ids = cast_ids if block_tag == "CAST" else prop_ids if block_tag == "PROP" else loc_ids
+        keep_full = bool(block_id) and block_id in keep_ids
+        if block_tag == "LOCATION" and not keep_full:
+            # The scene may sit in a sub-location declared inside this block.
+            keep_full = bool(loc_ids & _outline_nested_ids(block_lines))
+        if keep_full:
+            out.extend(block_lines)
+        else:
+            out.extend(_outline_reduced_block(block_lines))
+    return "\n".join(out).rstrip() + "\n"
+
+
+def _scene_scoped_context_files(
+    context_files: list[dict[str, str]] | None,
+    scene: dict[str, Any],
+) -> list[dict[str, str]]:
+    """Project the run-level context files down to one scene (audit B4).
+
+    Dispatches on the known Stage-1 artifact names; every unknown path,
+    unconfident parse, or scoping error passes the file through unchanged.
+    Scoped records are rebuilt via :func:`_context_file_record` so their
+    sha256/chars fingerprints describe what is actually SENT.
+    ``MORPHEUSWIRE_STAGE2_CONTEXT_SCOPE=full`` returns the records untouched.
+    """
+    records = [item for item in (context_files or []) if isinstance(item, dict)]
+    if _stage2_context_scope_mode() != "scene":
+        return records
+    scene_id = str(scene.get("scene_id") or "").strip()
+    scoped: list[dict[str, str]] = []
+    stats: list[str] = []
+    for item in records:
+        path = str(item.get("path") or "")
+        text = str(item.get("text") or "")
+        name = path.replace("\\", "/").rsplit("/", 1)[-1].strip().lower()
+        try:
+            if name == "manifest.md":
+                label, new_text = "manifest", _scoped_manifest_marker_text(text, scene)
+            elif name == "manifest_frame_projection.md":
+                label, new_text = "projection", _scoped_projection_text(text, scene_id)
+            elif name in {"derived_outline_from_manifest.md", "outline_skeleton.md"}:
+                label, new_text = "outline", _scoped_outline_text(text, scene)
+            else:
+                scoped.append(item)
+                continue
+        except Exception:  # noqa: BLE001 — scoping must never break authoring
+            logger.warning(
+                "stage2 context scope: scoping %s failed for scene %s; passing file through unscoped",
+                name or path, scene_id,
+            )
+            scoped.append(item)
+            continue
+        if not (new_text or "").strip() or new_text == text:
+            scoped.append(item)
+            continue
+        scoped.append(_context_file_record(path, new_text, source=str(item.get("source") or "")))
+        stats.append(f"{label} {len(text)}->{len(new_text)}")
+    if stats:
+        logger.info(
+            "stage2 context scope scene=%s: %s",
+            scene_id,
+            ", ".join([stats[0] + " chars", *stats[1:]]),
+        )
+    return scoped
 
 
 _KV_RE = re.compile(r"([\w\-]+)\s*=\s*([^|]*)")
@@ -3035,7 +3422,8 @@ async def _run_spatial_distance_agent(
         "balcony and the person below them MUST differ by the storey height.\n"
     )
     async with sem:
-        return await llm.generate_json(
+        return await _phase2_generate_json(
+            llm,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
             model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
@@ -3118,7 +3506,8 @@ async def _run_set_designer_agent(
         else f"set_designer:{sid}:r{round_idx + 1}of{round_total}"
     )
     async with sem:
-        return await llm.generate_json(
+        return await _phase2_generate_json(
+            llm,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
             model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
@@ -3303,7 +3692,8 @@ async def _run_scene_stager(
         f"preserve their local_frame order, cast, props, camera direction, dialogue intent, and action description; enrich only missing eyeline/facing details."
     )
     async with sem:
-        return await llm.generate_json(
+        return await _phase2_generate_json(
+            llm,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
             model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
@@ -3397,7 +3787,8 @@ async def _run_prose_writer(
         f"Do not wait for src_lines/text-coordinate handoff and do not treat a short dialogue intent label as the finished spoken line.\n"
     )
     async with sem:
-        return await llm.generate_json(
+        return await _phase2_generate_json(
+            llm,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
             model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
@@ -3487,7 +3878,7 @@ def _frame_contract_schema() -> dict[str, Any]:
                     # (camera south of subject), 90 = camera east. Overrides
                     # facing/angle for in-between angles like 35° or 140°.
                     "orbit_deg": {"type": "number", "minimum": 0.0, "maximum": 360.0},
-                    # SINGLE-SUBJECT shot: frame ONLY `on` (+ ots); other cast
+                    # SINGLE-SUBJECT shot: frame ONLY `on`; other cast
                     # may legitimately be out of frame. Use for inserts,
                     # close-ups, reactions, and POV-adjacent coverage.
                     "solo": {"type": "boolean"},
@@ -3968,22 +4359,11 @@ async def _run_frame_contract_writer(
         f"stage1_location_frame_state: {_json_excerpt(marker.get('location_frame_state'), 800)}\n"
         f"cast_brief: {_json_excerpt(cast_brief, 1200)}\n"
         f"prop_brief: {_json_excerpt(prop_brief, 1200)}\n"
-        f"Treat non-empty Stage 1 marker fields as locked source data. Copy or reflect them exactly where the schema has the matching field; only synthesize details for fields Stage 1 left blank.\n"
-        f"Emit one cast_bundles item for every cast_in_frame id and one prop_bundles item for every prop_in_frame id. "
-        f"These replace separate per-cast/per-prop agents, so every same-frame field sensitivity must be emitted in field_sensitivities for downstream REP coordination.\n"
-        f"Coordinate authoring (THE SHIFT): YOU author placement on the top-down grid (+x=east/+z=north/0,0=center, x,z in -1..1 FRACTIONS of the stage — the stage is REAL METERS wide, so x=1.0 is AT the wall: a conversation pair in a 6m room belongs at ±0.15-0.25 (1-2m apart), NEVER at opposite walls unless the story demands that distance). "
-        f"Author each cast_bundles[].fields.x/z and ALWAYS author the top-level camera_intent — every frame gets a deliberate camera (mode rig|focus|global; PREFER rig: targets + optional position). The directional engine then SOLVES screen geometry + the cardinal cam_direction FROM your coordinates — it no longer overrides them. "
-        f"camera_intent.facing is the cardinal the camera LOOKS TOWARD in BOTH modes: for a global camera it is the wall camera's facing; for a focus camera it is the BACKGROUND contract — the engine orbits the camera to the opposite side of `on` so the named wall reads BEHIND the subject and selects that cardinal location cell. "
-        f"VARY facing across a multi-wall scene (a static facing makes every frame show the same wall); `angle` is only the orbit fallback when facing is empty. "
-        f"THE CAMERA SYSTEM — you are the cinematographer; the engine is your camera operator. Think in two decisions per shot: WHERE the camera stands, and WHAT it watches. (1) RIG mode (mode=rig — preferred for deliberate shots): set `position` (a mark/structure/entity id, '<base>:n|s|e|w', '<entity>:behind|front|left|right[:gap_m]' relative to that entity and your first target — the generalized over-shoulder — or literal x,z; add camera_zone=<zone_id> to stand in an adjacent zone like the lane below) and `targets` (1-4 ids). The engine AUTO-AIMS at the targets' 3D centroid, including vertical tilt across levels: one target = a locked single-subject shot, several = group framing. The engine NEVER moves a rig — your position choice IS the framing: walk closer for intimacy, back off for context, raise height_m to look down a level, drop it to 0.4 for power. Omit `position` entirely and the rig AUTO-PLACES itself at the nearest distance that frames all targets (along `facing`, or south of them) — so when unsure, give only targets. `position` accepts ONLY a REAL mark/structure/entity id from THIS scene, '<base>:n|s|e|w', or '<entity>:behind|front|left|right[:gap]' — NEVER invent names like 'center' or 'cam_rig' (unknown names auto-place). If a selected position physically cannot hold a spread group, the shot degrades to a clean framing of targets[0] (put the subject that MUST be seen first). (2) FOCUS mode (orbital coverage): `on` + optional `also`/`ots`/`orbit_deg` (0-360)/`facing` — the engine orbits the subject at `dist` and fits everyone declared; solo=true frames ONLY on/ots (close-ups, inserts, reactions — other cast legitimately out of frame). (3) GLOBAL mode (placed master): x,z + cardinal `facing`, or look_at=<id> to target-lock it. LOGIC: every frame asks what the VIEWER must read this beat — choose targets for that, then choose a position that tells it (behind a watcher to share their gaze; in the lane looking up to make a balcony figure loom; beside the orchid pot so an offered flower fills the foreground). Vary position AND height across consecutive frames; never repeat a setup; single-subject and group coverage are both first-class — do NOT default to framing everyone. height_m: 1.6 eye default, 3-4 crane-down, 0.3-0.6 low hero angle. "
-        f"POSE the previs mannequin when the action reads through the body: cast_bundles[].fields.left_arm/right_arm (down|raised|extended_forward|bent_holding|on_hip|crossed|swing_back|pointing|reaching_up|reaching_down|out_to_side|behind_back|hand_on_chest|hand_to_face|covering_face|waving|carrying_low|offering|clasped_front|saluting|shielding), torso_lean_deg (-20..60), head_yaw_deg (-90..90, + = the figure's right), head_pitch_deg (-60..60, + = looking UP — use for cross-level gazes), left_leg/right_leg (straight|forward_step|back_step|wide|raised_knee|kick_forward|kneel_down|crossed|heel_raised|bent_relaxed), and weight_on (left|right|both — shifts the hips over the supporting leg with pelvis tilt + shoulder counter-tilt so the stance carries BODY WEIGHT). These drive the articulated block figure in the storyboard render — author them whenever a reach, point, gesture, stance, or head-turn matters to the shot. "
-        f"So cast_bundles screen_position/facing_direction/eye_direction and composition.blocking become DERIVED reflections of the grid you authored; set them as best-effort reflections, never as a conflicting hand-authored screen-space angle that fights your own (x,z). When a frame carries no grid scene_intent the deterministic screen-space fallback still applies (legacy/migration-safe path).\n"
+        f"Treat non-empty Stage 1 marker fields as locked source data. Copy or reflect them exactly where the schema has the matching field; only synthesize values Stage 1 left blank.\n"
+        f"Emit one cast_bundles item for every cast_in_frame id and one prop_bundles item for every prop_in_frame id.\n"
+        f"Author placement per the system prompt's camera system: per-cast fields.x/z on the meters-fraction grid and ALWAYS a top-level camera_intent (mode rig|focus|global; prefer rig with targets). The engine derives screen geometry and the cardinal from your coordinates.\n"
+        f"Namespace field_sensitivities paths (cast.<id>.*, prop.<id>.*) and include relation_axis + rhythm_role on every item.\n"
         + frame_grounding_block
-        + f"Frame-to-frame action rhythm is the core philosophy: beat 1 sets up a subject/event/cast/prop/action pressure, "
-        f"and beat 2 pays it off, redirects it, or cuts to a readable reaction. Use field_sensitivities to move events forward across any concrete frame shell, composition, shot_variation, dialogue, directing, environment, background, cast.<id>.*, or prop.<id>.* field. "
-        f"Every field_sensitivities item must include relation_axis and rhythm_role; use namespaced field paths such as cast.cast_nova.screen_position, never bare cast_nova.screen_position.\n"
-        f"suggested_duration is the direct video generation duration for this frame's authored rise/resolve motion, clamped 1-10 seconds. "
-        f"Choose it from physical timing: a small turn or door close can be 1-2s, standing or crossing a short room 2-4s, dialogue/reaction holds as long as the spoken or visible action needs.\n"
         + _creative_freedom_prompt_block(dialogue_policy)
         + f"Honor this tier when setting the dialogue.coverage field: at strict/balanced never invent spoken lines, "
         f"only reflect Stage 1 dialogue the marker already carries; at creative/unbounded you may mark coverage for "
@@ -6533,13 +6913,16 @@ async def run_tier0_scene_construction(
     t0_jobs: list[CheckpointJob] = []
     for scene in scenes:
         sid = scene["scene_id"]
+        # Scene-scoped context files (audit B4) — projected ONCE per scene;
+        # both Tier-0 agents for the scene share the same projection.
+        scene_context = _scene_scoped_context_files(context_files, scene)
         t0_jobs.append((
             f"{sid}__spatial",
             f"spatial_distance:{sid}",
-            lambda scene=scene: _run_spatial_distance_agent(
+            lambda scene=scene, ctx=scene_context: _run_spatial_distance_agent(
                 llm, scene, spawn["cast_roster"], spawn["prop_roster"],
                 spawn["world_lock"], sem, sp_spatial,
-                spawn.get("dialogue_policy") or {}, context_files,
+                spawn.get("dialogue_policy") or {}, ctx,
             ),
             lambda payload, sid=sid: (
                 isinstance(payload, dict)
@@ -6550,10 +6933,10 @@ async def run_tier0_scene_construction(
         t0_jobs.append((
             f"{sid}__setdesign",
             f"set_designer:{sid}",
-            lambda scene=scene: _settle_set_designer_floorplan(
+            lambda scene=scene, ctx=scene_context: _settle_set_designer_floorplan(
                 llm, scene, spawn["cast_roster"], spawn["prop_roster"],
                 spawn["world_lock"], sem, sp_setdesign,
-                spawn.get("dialogue_policy") or {}, context_files,
+                spawn.get("dialogue_policy") or {}, ctx,
             ),
             lambda payload, sid=sid: (
                 isinstance(payload, dict)
@@ -7086,6 +7469,15 @@ async def _run_frame_authoring_rounds(
     for scene, marker, frame_id in frame_spawn:
         frames_by_scene.setdefault(scene["scene_id"], []).append(frame_id)
 
+    # Scene-scoped context files (audit B4) — projected ONCE per scene (not
+    # per frame, not per round); every frame job in the scene, across all
+    # authoring rounds, reuses the same projection.
+    context_by_scene: dict[str, list[dict[str, str]]] = {}
+    for scene, _marker, _frame_id in frame_spawn:
+        sid = scene["scene_id"]
+        if sid not in context_by_scene:
+            context_by_scene[sid] = _scene_scoped_context_files(context_files, scene)
+
     # Legacy prior-FRAME continuity hint (used only on round 1, as before).
     prior_frame_hint: dict[str, dict[str, Any] | None] = {}
     prev_by_scene: dict[str, tuple[str, dict[str, Any]]] = {}
@@ -7169,12 +7561,13 @@ async def _run_frame_authoring_rounds(
                 f"frame_contract:{frame_id}",
                 lambda scene=scene, marker=marker, frame_id=frame_id,
                        prev_contract=prev_contract, neighbor=neighbor,
-                       img_paths=img_paths, round_idx=round_idx, focus=focus:
+                       img_paths=img_paths, round_idx=round_idx, focus=focus,
+                       ctx=context_by_scene.get(sid):
                     _run_frame_contract_writer(
                         llm, scene, marker, frame_id,
                         prose_by_scene.get(scene["scene_id"], []),
                         prev_contract,
-                        spawn["world_lock"], sem, sp_contract, context_files,
+                        spawn["world_lock"], sem, sp_contract, ctx,
                         dialogue_policy=spawn.get("dialogue_policy"),
                         round_idx=round_idx, round_total=round_total, round_focus=focus,
                         image_paths=img_paths or None,
@@ -7318,6 +7711,7 @@ async def run_phase2_node_rep(
         "started_at": datetime.now(timezone.utc).isoformat(),
         "cast_roster_repairs": spawn.get("cast_roster_repairs") or {},
         "context_files": _context_file_fingerprints(context_files),
+        "context_scope": _stage2_context_scope_mode(),
         "checkpoint_namespace": checkpoint_namespace,
         "checkpoint_waves": {},
     }
@@ -7366,15 +7760,18 @@ async def run_phase2_node_rep(
     t1_jobs: list[CheckpointJob] = []
     for scene in spawn["scenes"]:
         sid = scene["scene_id"]
+        # Scene-scoped context files (audit B4) — projected ONCE per scene;
+        # the stager + prose writer for the scene share the same projection.
+        scene_context = _scene_scoped_context_files(context_files, scene)
         t1_jobs.append(
             (
                 f"{sid}__stager",
                 f"scene_stager:{sid}",
-                lambda scene=scene: _run_scene_stager(
+                lambda scene=scene, ctx=scene_context: _run_scene_stager(
                     llm, scene, spawn["cast_roster"], spawn["prop_roster"],
                     spawn["world_lock"], sem, sp_stager,
                     spawn.get("dialogue_policy") or {},
-                    context_files,
+                    ctx,
                 ),
                 lambda payload, sid=sid: (
                     isinstance(payload, dict)
@@ -7387,10 +7784,10 @@ async def run_phase2_node_rep(
             (
                 f"{sid}__prose",
                 f"prose_writer:{sid}",
-                lambda scene=scene: _run_prose_writer(
+                lambda scene=scene, ctx=scene_context: _run_prose_writer(
                     llm, scene, spawn["cast_seeds"], spawn["world_lock"], sem, sp_prose,
                     spawn.get("dialogue_policy") or {},
-                    context_files,
+                    ctx,
                 ),
                 lambda payload, sid=sid: (
                     isinstance(payload, dict)

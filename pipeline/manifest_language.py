@@ -2652,6 +2652,238 @@ def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
     return beats
 
 
+# ─── Beat-scoped skeleton ledger (frame-wave token reduction) ────────────────
+#
+# The per-beat frame calls used to embed the ENTIRE canonicalized skeleton in
+# every prompt; with N beats plus repair waves the full text was re-sent N+
+# times. The frame agent only needs full visual detail for the TARGET beat's
+# entities — every other declared entity just has to stay id-resolvable so the
+# fixed-ledger contract ("use these ids exactly") holds. These tables define
+# the reduced projection applied to non-beat entities.
+
+_MANIFEST_LEDGER_REDUCED_TOP_FIELDS: dict[str, frozenset[str]] = {
+    "Cast": frozenset({"id", "name", "summary"}),
+    "Props": frozenset({"id", "name", "summary"}),
+    "Locations": frozenset({"id", "name", "summary"}),
+}
+
+_MANIFEST_LEDGER_REDUCED_CHILD_FIELDS: dict[str, dict[str, frozenset[str]]] = {
+    "Cast": {
+        "Age": frozenset({"parent_cast_id", "id"}),
+        "State": frozenset({"parent_cast_id", "parent_age_id", "id", "name"}),
+    },
+    "Props": {
+        "State": frozenset({"parent_prop_id", "id", "name"}),
+    },
+    "Locations": {
+        # //:Landmark records (and views/descriptions) drop entirely for
+        # non-beat locations; sublocation ids stay resolvable.
+        "Sub_Locations": frozenset({"parent_location_id", "id", "name"}),
+    },
+}
+
+
+def _manifest_ledger_section_kind(header_line: str) -> str | None:
+    """Canonical section name for a `///Header` line, or None when unknown."""
+    body = header_line.strip()[3:].strip().split("/:", 1)[0].strip()
+    kind = _manifest_gate_norm_key(body.split()[0] if body else "")
+    return _MANIFEST_CANONICAL_MAIN_NODES.get(kind)
+
+
+def _manifest_ledger_child_kind(child_line: str) -> str:
+    """Canonical child-record name for a `//:Header` line ('' when unknown)."""
+    body = child_line.strip()[3:].strip().split("=", 1)[0].split("::", 1)[0].strip()
+    return _MANIFEST_CANONICAL_CHILD_NODES.get(_manifest_gate_norm_key(body), "")
+
+
+def _manifest_ledger_beat_scope(beat: dict[str, Any]) -> tuple[set[str], set[str], str]:
+    """Normalized (cast_present ids, props_present ids, primary_location) for a beat.
+
+    Accepts both beat shapes the pipeline carries: JSON-schema beats with
+    explicit list/str fields, and `_manifest_extract_beat_blocks` records whose
+    references live in `header_text` marker lines
+    (`/:cast_present::id1::id2`, `/:primary_location::loc_x`, ...).
+    """
+    header_refs: dict[str, tuple[list[str], str]] = {}
+    for raw_line in str(beat.get("header_text") or "").splitlines():
+        line = raw_line.strip()
+        if not line.startswith("/:"):
+            continue
+        key, tags, value = _manifest_gate_field(line)
+        if key in {"cast_present", "props_present", "primary_location"} and key not in header_refs:
+            header_refs[key] = (tags, value)
+
+    def _reference_values(field: str) -> list[str]:
+        explicit = beat.get(field)
+        if isinstance(explicit, (list, tuple, set)):
+            return [str(item) for item in explicit]
+        if isinstance(explicit, str):
+            return [explicit]
+        tags, value = header_refs.get(field, ([], ""))
+        return list(tags) if tags else ([value] if value else [])
+
+    cast_ids = {
+        _manifest_gate_entity_id(item, "cast")
+        for item in _reference_values("cast_present")
+        if str(item or "").strip()
+    }
+    prop_ids = {
+        _manifest_gate_entity_id(item, "prop")
+        for item in _reference_values("props_present")
+        if str(item or "").strip()
+    }
+    location_refs = [item for item in _reference_values("primary_location") if str(item or "").strip()]
+    # Chained forms (`/:primary_location::loc_root::loc_sub`) resolve to the
+    # most specific (last) id, mirroring the contract gate.
+    primary_location = _manifest_gate_entity_id(location_refs[-1], "loc") if location_refs else ""
+    return cast_ids, prop_ids, primary_location
+
+
+def _manifest_ledger_block_ids(
+    block_lines: list[str],
+    prefix: str,
+    child_kinds: frozenset[str],
+) -> tuple[str, set[str]]:
+    """Root `/:id` plus matching child-record ids declared inside one block."""
+    root_id = ""
+    child_ids: set[str] = set()
+    context = "top"
+    for raw_line in block_lines[1:]:
+        line = raw_line.strip()
+        if line.startswith("//:"):
+            context = _manifest_ledger_child_kind(line)
+            continue
+        if not line.startswith("/:"):
+            continue
+        key, _tags, value = _manifest_gate_field(line)
+        if key != "id" or not value:
+            continue
+        if context == "top":
+            if not root_id:
+                root_id = _manifest_gate_entity_id(value, prefix)
+        elif context in child_kinds:
+            child_ids.add(_manifest_gate_entity_id(value, prefix))
+    return root_id, child_ids
+
+
+def manifest_skeleton_beat_ledger(skeleton_text: str, beat: dict[str, Any]) -> str:
+    """Project the full skeleton marker into a beat-scoped entity ledger.
+
+    Token-volume reduction for the Phase-1 per-beat frame waves. Kept FULL:
+    ///Project, ///World (incl //:Principles + //:Species), ///VisualDirection,
+    every ///Beats block (small; carries story ordering), the ///Cast blocks
+    named in the beat's cast_present, the ///Props blocks named in
+    props_present, and the ///Locations block that owns the beat's
+    primary_location — matched against its root id or any of its declared
+    //:Sub_Locations ids. Every OTHER cast/prop/location block reduces to
+    id/name/summary plus id-resolvable child stubs (age ids, state ids,
+    sublocation ids) so the fixed-ledger contract — every declared id stays
+    referenceable — holds while clothing/description/landmark detail drops.
+
+    Deterministic and whitespace-clean. Unknown top-level sections and any
+    preamble before the first `///` pass through untouched (safety); malformed
+    lines pass through inside kept-full blocks and drop inside reduced blocks.
+    An empty or unresolvable primary_location keeps ALL locations reduced and
+    warns once.
+    """
+    text = skeleton_text or ""
+    if not text.strip():
+        return ""
+
+    cast_keep, prop_keep, primary_location = _manifest_ledger_beat_scope(beat)
+
+    # Split into top-level blocks (`///Header` .. next `///Header`).
+    blocks: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    for raw_line in text.splitlines():
+        if raw_line.strip().startswith("///"):
+            current = {"section": _manifest_ledger_section_kind(raw_line), "lines": [raw_line]}
+            blocks.append(current)
+            continue
+        if current is None:
+            current = {"section": None, "lines": []}  # preamble: pass through
+            blocks.append(current)
+        current["lines"].append(raw_line)
+
+    # Resolve which ///Locations block owns the beat's primary location: the
+    # root block whose own id — or one of its declared sublocation ids —
+    # matches. That whole block (all //:Sub_Locations + //:Landmark children)
+    # is kept full.
+    owner_index: int | None = None
+    has_location_blocks = any(block["section"] == "Locations" for block in blocks)
+    if primary_location:
+        for index, block in enumerate(blocks):
+            if block["section"] != "Locations":
+                continue
+            root_id, sub_ids = _manifest_ledger_block_ids(
+                block["lines"], "loc", frozenset({"Sub_Locations"})
+            )
+            if primary_location == root_id or primary_location in sub_ids:
+                owner_index = index
+                break
+    if owner_index is None and (primary_location or has_location_blocks):
+        beat_id = str(beat.get("id") or "").strip() or "unknown"
+        log_warn(
+            f"frame ledger: beat '{beat_id}' primary_location "
+            f"'{primary_location or '(empty)'}' does not match a declared location; "
+            "keeping all locations reduced"
+        )
+
+    def _emit_full(block_lines: list[str], out: list[str]) -> None:
+        for raw_line in block_lines:
+            line = raw_line.rstrip()
+            if line.strip():
+                out.append(line)
+
+    def _emit_reduced(block_lines: list[str], section: str, out: list[str]) -> None:
+        top_keep = _MANIFEST_LEDGER_REDUCED_TOP_FIELDS[section]
+        child_keeps = _MANIFEST_LEDGER_REDUCED_CHILD_FIELDS[section]
+        out.append(block_lines[0].strip())
+        context: str | None = "top"
+        for raw_line in block_lines[1:]:
+            line = raw_line.strip()
+            if not line:
+                continue
+            if line.startswith("//:"):
+                child = _manifest_ledger_child_kind(line)
+                if child in child_keeps:
+                    context = child
+                    out.append(line)
+                else:
+                    context = None  # dropped child record (e.g. //:Landmark)
+                continue
+            if context is None or not line.startswith("/:"):
+                continue  # off-ledger / malformed lines drop in reduced blocks
+            keep = top_keep if context == "top" else child_keeps[context]
+            key, _tags, _value = _manifest_gate_field(line)
+            if key in keep:
+                out.append(line)
+
+    out_lines: list[str] = []
+    for index, block in enumerate(blocks):
+        section = block["section"]
+        block_lines = block["lines"]
+        if section in _MANIFEST_LEDGER_REDUCED_TOP_FIELDS:
+            if section == "Locations":
+                keep_full = index == owner_index
+            else:
+                prefix = "cast" if section == "Cast" else "prop"
+                keep_ids = cast_keep if section == "Cast" else prop_keep
+                root_id, _child_ids = _manifest_ledger_block_ids(block_lines, prefix, frozenset())
+                keep_full = bool(root_id) and root_id in keep_ids
+            if keep_full:
+                _emit_full(block_lines, out_lines)
+            else:
+                _emit_reduced(block_lines, section, out_lines)
+            continue
+        # ///Project, ///World, ///VisualDirection, ///Beats, preamble text,
+        # and unknown sections pass through untouched.
+        _emit_full(block_lines, out_lines)
+
+    output = "\n".join(out_lines).strip()
+    return output + ("\n" if output else "")
+
+
 def _manifest_find_anchor_position(source: str, anchor: str) -> int:
     anchor = (anchor or "").strip()
     if not source or not anchor:
