@@ -551,8 +551,11 @@ def cold_place_items(
             posture = str(rec.get("posture") or posture).strip().lower()
             surface = str(rec.get("surface") or surface).strip()
 
-        # (2) set-designer placement.
-        if (x is None or z is None) and eid in set_index:
+        # (2) set-designer placement — PROPS ONLY. The set designer designs the
+        # ENVIRONMENT and never stages people: cast positions come from the
+        # frame contracts (1) and spatial sensitivities (3) exclusively.
+        if (x is None or z is None) and eid in set_index \
+                and not str(eid).startswith("cast_"):
             xz = _coerce_xz(set_index[eid])
             if xz is not None:
                 x, z = xz
@@ -594,7 +597,21 @@ def cold_place_items(
             else:
                 surface = "floor"
 
-        placements.append({
+        # Story elevation (meters above ground level): authored placement wins,
+        # then the spatial-distance sensitivity record. Drives the engine's
+        # vertical truth (solve metrics + previs + spatial grounding text).
+        elevation_m = 0.0
+        for _src in (authored.get(eid), spatial_index.get(eid), set_index.get(eid)):
+            if isinstance(_src, Mapping):
+                try:
+                    _ev = float(_src.get("elevation_m") or 0.0)
+                except (TypeError, ValueError):
+                    _ev = 0.0
+                if _ev:
+                    elevation_m = _ev
+                    break
+
+        placement: dict[str, Any] = {
             "entity_id": eid,
             "x": _round(_clamp(x)),
             "z": _round(_clamp(z)),
@@ -602,7 +619,29 @@ def cold_place_items(
             "looking_at": looking_at,
             "posture": posture,
             "surface": surface,
-        })
+            "elevation_m": elevation_m,
+        }
+        # ZONE-SNAP: an entity whose story elevation matches a floorplan zone
+        # (within 1m) STANDS IN that zone — without this, a lane vendor with
+        # elevation -7 floats below an empty floor inside the room shell.
+        if elevation_m and not placement.get("zone"):
+            for zn in (getattr(floorplan, "zones", None) or []):
+                try:
+                    if abs(float(getattr(zn, "elevation_m", 0.0) or 0.0) - elevation_m) <= 1.0:
+                        placement["zone"] = str(getattr(zn, "zone_id", "") or "")
+                        break
+                except (TypeError, ValueError):
+                    continue
+        # Mannequin pose detail (authored on the frame contract; optional).
+        if isinstance(rec, Mapping):
+            for pose_key in ("left_arm", "right_arm", "left_leg", "right_leg",
+                             "weight_on", "zone"):
+                if rec.get(pose_key):
+                    placement[pose_key] = str(rec[pose_key])
+            for pose_key in ("torso_lean_deg", "head_yaw_deg", "head_pitch_deg"):
+                if isinstance(rec.get(pose_key), (int, float)):
+                    placement[pose_key] = float(rec[pose_key])
+        placements.append(placement)
 
     # ── Deterministic co-framing floor ──────────────────────────────────────
     # ANY upstream advisory tier (bad spatial pin / ring) can fling two co-present
@@ -613,7 +652,14 @@ def cold_place_items(
     # function of (floorplan, placements, scene_seed) -> byte-identical across the
     # scene's frames.
     cast_pl = [p for p in placements if str(p["entity_id"]).startswith("cast_")]
-    advisory = [p for p in cast_pl if p["entity_id"] not in authored_xz]
+    # Boundary-authored coords (|x| or |z| pinned at ~1.0) are the normalized-
+    # units confusion (the writer thought in meters): treat them as ADVISORY so
+    # the co-framing floor can pull an impossible wall-to-wall "conversation"
+    # back to a frameable spread. Deliberate interior placements are untouched.
+    def _boundary(p):
+        return abs(float(p.get("x") or 0.0)) >= 0.95 or abs(float(p.get("z") or 0.0)) >= 0.95
+    advisory = [p for p in cast_pl
+                if p["entity_id"] not in authored_xz or _boundary(p)]
     if len(advisory) >= 2:
         ax = [p["x"] for p in advisory]
         az = [p["z"] for p in advisory]
@@ -684,7 +730,23 @@ def cold_place_items(
     _li = _local_frame_index(frame_id)
     det_angle = _FOCUS_ANGLES[((_li - 1) if _li else seed) % len(_FOCUS_ANGLES)]
 
-    if isinstance(cam_intent, Mapping) and str(cam_intent.get("mode") or "").lower() in ("global", "focus"):
+    if isinstance(cam_intent, Mapping) and str(cam_intent.get("mode") or "").lower() == "rig" \
+            and cam_intent.get("targets"):
+        # RIG: position + targets + auto-aim. Carried verbatim — the engine
+        # owns the aim; the author owns the position.
+        cam_xz = _coerce_xz(cam_intent)
+        rx, rz = cam_xz if cam_xz is not None else (0.0, 0.0)
+        camera = {"mode": "rig", "x": _round(_clamp(rx)), "z": _round(_clamp(rz)),
+                  "facing": facing, "on": "", "ots": "", "angle": "", "dist": 0.0,
+                  "targets": [str(t) for t in cam_intent.get("targets") if str(t)]}
+        for key in ("position", "camera_zone"):
+            if cam_intent.get(key):
+                camera[key] = str(cam_intent[key])
+        for key in ("pos_dist", "height_m", "elevation_m"):
+            val = _as_float(cam_intent.get(key))
+            if val is not None:
+                camera[key] = val
+    elif isinstance(cam_intent, Mapping) and str(cam_intent.get("mode") or "").lower() in ("global", "focus"):
         # An EXPLICITLY authored angle/facing is intentional operator cinematography
         # and still wins; but a flat auto-authored focus intent (no angle) no longer
         # flattens the per-frame variety — it falls back to the engine's det_angle.
@@ -694,12 +756,15 @@ def cold_place_items(
             # Honor authored `also` (round-tripped two-shot); else default to the
             # other co-present cast so a re-run keeps both principals framed.
             authored_also = cam_intent.get("also")
-            if isinstance(authored_also, (list, tuple)) and authored_also:
+            if cam_intent.get("solo"):
+                # Authored SINGLE-SUBJECT shot: never conscript co-present cast.
+                also = []
+            elif isinstance(authored_also, (list, tuple)) and authored_also:
                 # cast-only: `also` keeps co-PRINCIPALS in frame; a stray prop id
                 # (camera_intent is additionalProperties:True) must not skew the
                 # centroid. Mirrors the cast scoping of the default branch below.
                 also = [str(a) for a in authored_also if str(a).startswith("cast_")]
-            else:
+            elif not cam_intent.get("solo"):
                 _on = str(cam_intent.get("on") or primary)
                 also = [p["entity_id"] for p in cast_placements
                         if p["entity_id"] != _on]
@@ -709,12 +774,21 @@ def cold_place_items(
                       "angle": authored_angle or det_angle,
                       "dist": _as_float(cam_intent.get("dist")) or focus_dist,
                       "also": also}
+            _orbit = _as_float(cam_intent.get("orbit_deg"))
+            if _orbit is not None:
+                camera["orbit_deg"] = _orbit
         else:
             cam_xz = _coerce_xz(cam_intent)
             cam_x, cam_y = cam_xz if cam_xz is not None else _camera_pos_for_facing(facing, seed)
             camera = {"mode": "global", "x": _round(_clamp(cam_x)),
                       "z": _round(_clamp(cam_y)), "facing": facing,
                       "on": "", "ots": "", "angle": "", "dist": 0.0}
+            _look = str(cam_intent.get("look_at") or "").strip()
+            if _look:
+                camera["look_at"] = _look
+        _height = _as_float(cam_intent.get("height_m"))
+        if _height is not None and _height > 0:
+            camera["height_m"] = _height
     elif primary:
         # Default for cast frames: focus on the subject, swap angle per frame so
         # consecutive shots never repeat an angle and cycle the eight 45° steps.
@@ -724,9 +798,16 @@ def cold_place_items(
         # shot is ABOUT; `also` is the cast roster only (no props).
         co_principals = [p["entity_id"] for p in cast_placements
                          if p["entity_id"] != primary]
+        # The camera stands on the SAME level as its focal subject — shooting a
+        # balcony scene from the balcony, not floating at street level.
+        _primary_elev = next(
+            (float(pl.get("elevation_m") or 0.0) for pl in placements
+             if pl.get("entity_id") == primary),
+            0.0,
+        )
         camera = {"mode": "focus", "x": 0.0, "z": 0.0, "facing": facing,
                   "on": primary, "ots": "", "angle": det_angle, "dist": focus_dist,
-                  "also": co_principals}
+                  "also": co_principals, "elevation_m": _primary_elev}
     else:
         # Empty / establishing frame: global cardinal master.
         cam_x, cam_y = _camera_pos_for_facing(facing, seed)

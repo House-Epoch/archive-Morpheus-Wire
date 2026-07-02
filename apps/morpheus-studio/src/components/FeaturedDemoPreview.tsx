@@ -69,7 +69,10 @@ interface FeaturedDemoFrame {
 
 interface FeaturedDemoManifest {
   version: number;
+  source?: string;
+  sourceType?: string;
   sourceProjectId?: string;
+  projectPath?: string;
   title: string;
   summary?: string;
   mediaStyle?: string;
@@ -98,6 +101,8 @@ interface FeaturedDemoManifest {
   };
   overviewVideoUrl?: string | null;
   coverImageUrl?: string | null;
+  coverImageOverrideUrl?: string | null;
+  projectCoverImageUrl?: string | null;
   posterUrl?: string | null;
 }
 
@@ -126,10 +131,23 @@ interface DemoVideoClip {
   label: string;
 }
 
-const FEATURED_DEMO_MANIFEST_URLS = [
-  '/api/demo/featured',
-  '/demo/featured/manifest.json',
-];
+// The bundled static snapshot renders immediately, then the live gateway
+// manifest replaces it when available. This keeps the landing page responsive
+// while still honoring the admin-selected featured project and fresh media URLs.
+const STATIC_FEATURED_DEMO_MANIFEST_URL = '/demo/featured/manifest.json';
+const LIVE_FEATURED_DEMO_MANIFEST_URL = '/api/demo/featured';
+const FEATURED_DEMO_STATIC_FETCH_TIMEOUT_MS = 2000;
+const FEATURED_DEMO_LIVE_FETCH_TIMEOUT_MS = 10000;
+
+async function fetchWithTimeout(url: string, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
 const COVER_ART_MEDIA_STYLE: CSSProperties = {
   aspectRatio: 'auto',
@@ -444,43 +462,70 @@ function FeaturedDemoProjectShowcase({ mode = 'tabs', manifestOverride }: Featur
   const previewMotionRef = useScrollResponsiveDemoGlow<HTMLDivElement>();
   const timelineRailRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
+  // When a manifestOverride is supplied (embeds/tests) we render it directly
+  // instead of fetching. Sync on change during render rather than inside the
+  // effect below — the React-recommended alternative that avoids a
+  // setState-in-effect cascade (https://react.dev/learn/you-might-not-need-an-effect).
+  const [prevManifestOverride, setPrevManifestOverride] = useState(manifestOverride);
+  if (prevManifestOverride !== manifestOverride) {
+    setPrevManifestOverride(manifestOverride);
     if (manifestOverride) {
       setDemo(manifestOverride);
       setActiveFrameId(manifestOverride.timeline?.[0]?.id ?? null);
       setLoadFailed(false);
+    }
+  }
+
+  useEffect(() => {
+    if (manifestOverride) {
       return;
     }
     let cancelled = false;
+    const applyDemoManifest = (payload: FeaturedDemoManifest) => {
+      setDemo(payload);
+      setActiveFrameId(payload.timeline?.[0]?.id ?? null);
+      setLoadFailed(false);
+    };
+    const fetchDemoManifest = async (url: string, timeoutMs: number) => {
+      const response = await fetchWithTimeout(url, timeoutMs);
+      if (!response.ok) {
+        throw new Error(`${url} HTTP ${response.status}`);
+      }
+      return (await response.json()) as FeaturedDemoManifest;
+    };
     async function loadDemo() {
+      let staticPayload: FeaturedDemoManifest | null = null;
+      let staticError: Error | null = null;
+
       try {
-        let payload: FeaturedDemoManifest | null = null;
-        let lastError: Error | null = null;
-        for (const url of FEATURED_DEMO_MANIFEST_URLS) {
-          try {
-            const response = await fetch(url);
-            if (!response.ok) {
-              throw new Error(`${url} HTTP ${response.status}`);
-            }
-            payload = (await response.json()) as FeaturedDemoManifest;
-            break;
-          } catch (error) {
-            lastError = error as Error;
-            if (cancelled) return;
-          }
-        }
-        if (!payload) {
-          throw lastError || new Error('Featured demo manifest unavailable');
-        }
+        staticPayload = await fetchDemoManifest(
+          STATIC_FEATURED_DEMO_MANIFEST_URL,
+          FEATURED_DEMO_STATIC_FETCH_TIMEOUT_MS,
+        );
         if (!cancelled) {
-          setDemo(payload);
-          setActiveFrameId(payload.timeline?.[0]?.id ?? null);
-          setLoadFailed(false);
+          applyDemoManifest(staticPayload);
+        }
+      } catch (error) {
+        staticError = error as Error;
+        if (cancelled) return;
+      }
+
+      try {
+        const livePayload = await fetchDemoManifest(
+          LIVE_FEATURED_DEMO_MANIFEST_URL,
+          FEATURED_DEMO_LIVE_FETCH_TIMEOUT_MS,
+        );
+        if (!cancelled) {
+          applyDemoManifest(livePayload);
         }
       } catch (error) {
         if (!cancelled) {
-          console.warn('Featured demo manifest unavailable:', error);
-          setLoadFailed(true);
+          if (!staticPayload) {
+            console.warn('Featured demo manifest unavailable:', error || staticError);
+            setLoadFailed(true);
+          } else {
+            console.debug('Live featured demo manifest unavailable; using bundled snapshot:', error);
+          }
         }
       }
     }
@@ -514,9 +559,16 @@ function FeaturedDemoProjectShowcase({ mode = 'tabs', manifestOverride }: Featur
   const cast = useMemo(() => demo?.entities.cast ?? [], [demo]);
   const locations = useMemo(() => demo?.entities.locations ?? [], [demo]);
   const props = useMemo(() => demo?.entities.props ?? [], [demo]);
-  const activeFrame =
-    frames.find((frame) => frame.id === activeFrameId) ?? frames[0] ?? null;
-  const activeImageUrl = activeFrame?.imageUrl || demo?.posterUrl || frames[0]?.imageUrl || null;
+  const activeFrame = useMemo(
+    () => frames.find((frame) => frame.id === activeFrameId) ?? frames[0] ?? null,
+    [activeFrameId, frames],
+  );
+  // Memoize so the derived URL is a stable dependency of previewVideoClips
+  // below; a plain const trips the compiler's preserve-manual-memoization rule.
+  const activeImageUrl = useMemo(
+    () => activeFrame?.imageUrl || demo?.posterUrl || frames[0]?.imageUrl || null,
+    [activeFrame, demo, frames],
+  );
   const previewVideoClips = useMemo(
     () => (demo ? demoVideoClips(
       demo,
@@ -1549,8 +1601,11 @@ function DemoTimelineStrip({
     );
   };
 
+  // Unlike the editor timeline, the demo strip shows a single bundle card,
+  // so it sizes to the strip (via .featured-demo-tour-timeline CSS) instead
+  // of a duration-derived pixel width that can overflow the tour panel.
   const renderVideoSegment = () => (
-    <div className="timeline-video-segment compact bundle" style={{ width: `${Math.max(420, Math.round(totalDuration * 50))}px` }}>
+    <div className="timeline-video-segment compact bundle">
       <div className="timeline-video-segment-shell">
         <button type="button" className="timeline-video-segment-card selected" aria-label="Review video bundle">
           <div className="timeline-video-segment-media">

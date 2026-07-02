@@ -177,6 +177,7 @@ def _splice_into_manifest(
         "videoOptimizedPromptBlock": "",
         "sourceText": "",
         "dialogue": "",
+        "backgroundVisualDescription": "",
         "sfxDescription": "",
         "atmosphericSoundDescription": "",
         "shotDescription": "",

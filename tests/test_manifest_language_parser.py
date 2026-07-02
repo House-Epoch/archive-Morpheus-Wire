@@ -193,6 +193,7 @@ def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     assert frame.prop_visible[0].prop_id == "prop_sarah_phone"
     assert frame.dialogue[0].cast_id == "cast_sarah"
     assert "dry cleaning" in frame.dialogue[0].text
+    assert "A busy mall" in frame.background_visual_description
     assert frame.sfx_description == "register beeps, shoe-store music, fountain spray, and overlapping mall footsteps"
     assert frame.atmospheric_sound_description == "warm public mall ambience with shoppers passing close to the fountain court"
     assert "distant wide angle" in frame.shot_description
@@ -782,7 +783,7 @@ def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
 
     monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
 
-    text, response_id = manifest_language._manifest_agent_generate(
+    text, room_intents = manifest_language._manifest_agent_generate(
         prompt="prompt",
         system_prompt="system",
         cache_key="cache",
@@ -795,7 +796,10 @@ def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
     assert "/:cast_active_age::cast_sarah::default" in text
     assert "/:lighting" not in text
     assert "/:emotion" not in text
-    assert response_id is None
+    # G1: the second element now carries per-frame room intents (one entry
+    # per batch frame; {} when a frame authored none).
+    assert isinstance(room_intents, list)
+    assert len(room_intents) == 1
     assert calls[0][0] == "json"
     assert calls[0][1]["schema"] == manifest_language.MANIFEST_FRAME_BATCH_SCHEMA
     assert calls[0][1]["schema_name"] == "manifest_frame_batch"
@@ -1249,9 +1253,7 @@ def test_manifest_language_canonicalizes_case_without_breaking_aliases():
     assert "/:age=24" in canonical
     assert "/:time_of_day=Evening" in canonical
     assert "/:cast_visible::cast_sarah" in canonical
-    # `background` is no longer an alias for the removed
-    # background_visual_description field; it now just case-folds in place.
-    assert "/:background=The mall hums." in canonical
+    assert "/:background_visual_description=The mall hums." in canonical
     assert "/:shot_description=medium shot" in canonical
 
 

@@ -25,6 +25,7 @@ from core.visual_references import (
 from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import reporting as _pipeline_reporting
 from pipeline.llm.xai_client import (
+    PROVIDER_SUPPORTS_JSON_SCHEMA,
     SyncXAIClient,
     build_prompt_cache_key,
     image_path_to_data_url,
@@ -613,6 +614,76 @@ def _persist_frame_intent_sidecar(
         return
 
 
+def manifest_frame_batch_room_intents(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Per-frame FrameSceneIntent payloads, in batch order, from a frame-batch JSON.
+
+    Extracts the Phase-1 authored room intent (`camera_intent` +
+    `cast_placements`) that the marker serializer drops (the text DSL has no
+    channel for structured coords). One entry per frame; an entry is `{}` when
+    that frame authored no usable intent. Key names match
+    `schema_support.FrameSceneIntent` (`camera` / `placements`) so the parser's
+    sidecar attach constructs the model directly.
+    """
+    intents: list[dict[str, Any]] = []
+    for frame in (data or {}).get("frames") or []:
+        payload: dict[str, Any] = {}
+        cam = frame.get("camera_intent") if isinstance(frame, dict) else None
+        if isinstance(cam, dict) and str(cam.get("mode") or "").strip():
+            camera = {
+                key: cam[key]
+                for key in ("mode", "x", "z", "facing", "on", "ots")
+                if cam.get(key) not in (None, "")
+            }
+            if camera.get("mode"):
+                payload["camera"] = camera
+        placements: list[dict[str, Any]] = []
+        for placement in (frame.get("cast_placements") or []) if isinstance(frame, dict) else []:
+            if not isinstance(placement, dict):
+                continue
+            if not str(placement.get("entity_id") or "").strip():
+                continue
+            placements.append({
+                key: placement[key]
+                for key in ("entity_id", "x", "z", "facing", "looking_at")
+                if placement.get(key) not in (None, "")
+            })
+        if placements:
+            payload["placements"] = placements
+        intents.append(payload)
+    return intents
+
+
+def manifest_frame_intent_sidecar(
+    beat_order: list[str],
+    block_counts: dict[str, int],
+    intents_by_beat: dict[str, list[dict[str, Any]] | None],
+) -> dict[str, dict[str, Any]]:
+    """Key per-beat room intents by the FINAL renumbered graph frame ids.
+
+    `_manifest_renumber_frames` renames frame blocks sequentially in document
+    order (beats in document order, frames in batch order within each beat),
+    and the parser assigns graph ids `f_{i:03d}` in that same order — so the
+    j-th frame of beat k maps to `f_{global:03d}` where global is the running
+    document index (1-based). A beat whose intents list is None or whose
+    length disagrees with its stitched block count contributes nothing (order
+    alignment would be unsafe); its frames still consume global indices.
+    """
+    sidecar: dict[str, dict[str, Any]] = {}
+    global_index = 0
+    for beat_id in beat_order:
+        count = int(block_counts.get(beat_id, 0) or 0)
+        intents = intents_by_beat.get(beat_id)
+        aligned = isinstance(intents, list) and len(intents) == count
+        for local in range(count):
+            global_index += 1
+            if not aligned:
+                continue
+            payload = intents[local]
+            if isinstance(payload, dict) and payload:
+                sidecar[f"f_{global_index:03d}"] = payload
+    return sidecar
+
+
 def load_frame_intent_sidecar(project_dir: Path) -> dict[str, dict[str, Any]]:
     """Read the per-frame scene-intent sidecar. Missing/unreadable -> {} (legacy path)."""
     try:
@@ -879,6 +950,7 @@ _MANIFEST_FRAME_SCHEMA = {
         "cast_visible": {"type": "array", "items": _MANIFEST_CAST_VISIBLE_SCHEMA},
         "props": {"type": "array", "items": _MANIFEST_PROP_VISIBLE_SCHEMA},
         "dialogue": {"type": "array", "items": _MANIFEST_DIALOGUE_SCHEMA},
+        "background_visual_description": {"type": "string"},
         "sfx_description": {"type": "string"},
         "atmospheric_sound_description": {"type": "string"},
         "shot_description": {"type": "string"},
@@ -1009,6 +1081,7 @@ def manifest_frame_batch_json_to_marker(data: dict[str, Any]) -> str:
                 trailing_value=dlg.get("text"),
             )
 
+        _emit_field(out, "background_visual_description", frame.get("background_visual_description"))
         _emit_field(out, "sfx_description", frame.get("sfx_description"))
         _emit_field(out, "atmospheric_sound_description", frame.get("atmospheric_sound_description"))
         _emit_field(out, "shot_description", frame.get("shot_description"))
@@ -1035,6 +1108,79 @@ def _phase1_manifest_temperature(project_dir: Path | None) -> float:
     if not tier:
         return PHASE_1_MANIFEST_TEMPERATURE
     return creative_freedom_temperature(tier)
+
+
+def _manifest_authoring_format() -> str:
+    """Phase-1 manifest authoring format, derived from provider capability.
+
+    ``"dsl"`` — the model authors the tolerant marker DSL directly (the
+    pre-grok-4.3 approach); the regex parser reads it. Best for non-schema-
+    enforced providers (DeepSeek) that omit fields under strict json_schema.
+    ``"json"`` — the model emits strict json_schema and the serializer projects
+    it to the marker.
+
+    The DEFAULT now DERIVES from the active provider profile's json_schema
+    support so the two flags are coupled: a provider that enforces strict
+    json_schema (xAI/grok) defaults to ``json``; a json_object-only provider
+    (DeepSeek) defaults to ``dsl``. This stops the dangerous pairing — weak-JSON
+    provider + json (drops required fields), or strong provider + dsl — from
+    shipping by accident. An explicit MORPHEUSWIRE_MANIFEST_AUTHORING_FORMAT
+    still overrides for experiments; unset it to restore the derived default.
+    The DSL path stays as the weak-provider fallback either way.
+    """
+    override = (os.getenv("MORPHEUSWIRE_MANIFEST_AUTHORING_FORMAT") or "").strip().lower()
+    if override:
+        return override
+    # TODO(out-of-scope: eval harness): validate this provider->format coupling
+    # empirically by measuring json-vs-dsl skeleton fidelity per provider, rather
+    # than assuming supports_json_schema is the right split point.
+    return "json" if PROVIDER_SUPPORTS_JSON_SCHEMA else "dsl"
+
+
+def _manifest_marker_has_core_sections(marker: str) -> bool:
+    """True when DSL output carries the mandatory top-level sections."""
+    text = marker or ""
+    return all(
+        re.search(r"^" + re.escape(sec), text, re.MULTILINE)
+        for sec in ("///World", "///Cast", "///Beats")
+    )
+
+
+def _generate_skeleton_dsl(
+    client: "SyncXAIClient",
+    *,
+    prompt: str,
+    system_prompt: str,
+    messages: list[dict[str, Any]] | None,
+    model: str,
+    cache_key: str,
+    max_output_tokens: int,
+    temperature: float,
+) -> str:
+    """Author the manifest skeleton as marker DSL (raw-text mode).
+
+    response_format={"type":"text"} bypasses the structured-text JSON wrapper so
+    the model returns the marker DSL directly; the tolerant canonicalizer +
+    regex parser then read it. Geometry (floorplans) is NOT authored here — it is
+    owned by the Phase-2 set-designer, which writes room_intent.json.
+    """
+    text_kwargs: dict[str, Any] = {
+        "model": model,
+        "cache_key": cache_key,
+        "max_tokens": max_output_tokens,
+        "temperature": temperature,
+        "response_format": {"type": "text"},
+    }
+    if messages is not None:
+        raw = client.generate_text(messages=messages, **text_kwargs)
+    else:
+        raw = client.generate_text(prompt=prompt, system_prompt=system_prompt, **text_kwargs)
+    marker = _canonicalize_manifest_language(_strip_manifest_response_fences(raw))
+    if not _manifest_marker_has_core_sections(marker):
+        raise RuntimeError(
+            f"manifest_skeleton DSL output missing required sections (got {len(marker)} chars)"
+        )
+    return marker
 
 
 def _manifest_agent_generate(
@@ -1077,6 +1223,17 @@ def _manifest_agent_generate(
         visual_references=visual_references or [],
     )
     if kind == "skeleton":
+        if _manifest_authoring_format() == "dsl":
+            return _generate_skeleton_dsl(
+                client,
+                prompt=prompt,
+                system_prompt=system_prompt,
+                messages=messages,
+                model=model,
+                cache_key=cache_key,
+                max_output_tokens=max_output_tokens,
+                temperature=manifest_temperature,
+            ), None
         request: dict[str, Any] = {
             "schema": MANIFEST_SKELETON_SCHEMA,
             "model": model,
@@ -1116,7 +1273,10 @@ def _manifest_agent_generate(
             **request,
         )
         if isinstance(data, dict) and isinstance(data.get("frames"), list):
-            return manifest_frame_batch_json_to_marker(data), None
+            # Second element: per-frame room intents (camera_intent /
+            # cast_placements) the marker projection drops — the caller keys
+            # them by final frame id and persists to frame_intent.json.
+            return manifest_frame_batch_json_to_marker(data), manifest_frame_batch_room_intents(data)
         raise RuntimeError("manifest_frame_batch JSON construction block was empty or malformed")
 
     raise ValueError(f"unknown manifest agent construction block kind: {kind!r}")
@@ -1330,6 +1490,9 @@ _MANIFEST_CANONICAL_FIELDS = {
     "prop": "props",
     "dialogue": "dialogue",
     "dialog": "dialogue",
+    "background": "background_visual_description",
+    "background_visual": "background_visual_description",
+    "background_visual_description": "background_visual_description",
     "sfx": "sfx_description",
     "sfx_description": "sfx_description",
     "atmosphere": "atmospheric_sound_description",
@@ -1432,6 +1595,7 @@ def _canonicalize_manifest_language(text: str) -> str:
                     "shot_description",
                     "sfx_description",
                     "atmospheric_sound_description",
+                    "background_visual_description",
                 ):
                     if normalized_left.startswith(open_field + "_"):
                         left = _manifest_canonical_key(open_field, _MANIFEST_CANONICAL_FIELDS)
@@ -1904,7 +2068,21 @@ def _manifest_document_issues(project_dir: Path) -> list[str]:
             f"line {line_no}: non-manifest prose is not allowed; write a complete //:Frames block instead"
         )
     issues.extend(_manifest_contract_issues(_canonicalize_manifest_language(text)))
-    return _dedupe_issues(issues)
+    deduped = _dedupe_issues(issues)
+    # Tolerance restore: demote completeness/descriptive gaps (missing summaries,
+    # single-state cast, no sublocations) from blocking to advisory at the source
+    # so every consumer (the Phase-1 gate, quality_gates, phase_reuse, Phase 2)
+    # is tolerant of DeepSeek's non-schema-enforced output. Structural breaks
+    # (undeclared id references, missing sections, bad /: syntax) still block.
+    blocking = [issue for issue in deduped if not _manifest_issue_is_advisory(issue)]
+    advisory = [issue for issue in deduped if _manifest_issue_is_advisory(issue)]
+    if advisory:
+        _MANIFEST_LOGGER.info(
+            "manifest gate demoted %d completeness issue(s) to advisory (non-blocking): %s",
+            len(advisory),
+            "; ".join(advisory[:6]),
+        )
+    return blocking
 
 
 # Manifest-gate issues that are completeness/specificity concerns rather than
@@ -1918,6 +2096,15 @@ _MANIFEST_ADVISORY_ISSUE_STEMS: tuple[str, ...] = (
                                   # landmark collection); repointing is UNSAFE
                                   # (breaks root-keyed landmark anchoring), so we
                                   # only nudge via warning, never auto-repoint.
+    # Descriptive-completeness gaps (non-structural). DeepSeek's json_object mode
+    # is not schema-enforced, so it omits optional descriptive fields that grok's
+    # strict json_schema always emitted. These lower richness but do NOT break
+    # referential integrity (ids still resolve) or downstream parsing
+    # (parser/core.py falls back to name/description), so the gate warns and
+    # continues instead of hard-failing — restoring the pre-grok-4.3 tolerance.
+    "declares no summary",              # cast / location / sublocation / prop state summaries
+    "declares no non-base cast state",  # single-state ("one-look") cast is legitimate
+    "declares no sublocations",         # frames fall back to the root location (see above)
 )
 
 
@@ -2262,6 +2449,7 @@ def _manifest_repair_context_snippets(text: str, entity_id: str) -> list[str]:
     contextual_fields = {
         "cast_visible",
         "dialogue",
+        "background_visual_description",
         "shot_description",
         "lighting",
         "location",
@@ -2279,7 +2467,7 @@ def _manifest_repair_context_snippets(text: str, entity_id: str) -> list[str]:
             key, tags, value = _manifest_gate_field(line)
             if key not in contextual_fields:
                 continue
-            if entity_id not in line and key not in {"shot_description", "lighting"}:
+            if entity_id not in line and key not in {"background_visual_description", "shot_description", "lighting"}:
                 continue
             label = key.replace("_", " ")
             tag_text = " ".join(tag.replace("_", " ") for tag in tags if tag and tag != entity_id)
@@ -2535,6 +2723,238 @@ def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
 
     finish(len(lines))
     return beats
+
+
+# ─── Beat-scoped skeleton ledger (frame-wave token reduction) ────────────────
+#
+# The per-beat frame calls used to embed the ENTIRE canonicalized skeleton in
+# every prompt; with N beats plus repair waves the full text was re-sent N+
+# times. The frame agent only needs full visual detail for the TARGET beat's
+# entities — every other declared entity just has to stay id-resolvable so the
+# fixed-ledger contract ("use these ids exactly") holds. These tables define
+# the reduced projection applied to non-beat entities.
+
+_MANIFEST_LEDGER_REDUCED_TOP_FIELDS: dict[str, frozenset[str]] = {
+    "Cast": frozenset({"id", "name", "summary"}),
+    "Props": frozenset({"id", "name", "summary"}),
+    "Locations": frozenset({"id", "name", "summary"}),
+}
+
+_MANIFEST_LEDGER_REDUCED_CHILD_FIELDS: dict[str, dict[str, frozenset[str]]] = {
+    "Cast": {
+        "Age": frozenset({"parent_cast_id", "id"}),
+        "State": frozenset({"parent_cast_id", "parent_age_id", "id", "name"}),
+    },
+    "Props": {
+        "State": frozenset({"parent_prop_id", "id", "name"}),
+    },
+    "Locations": {
+        # //:Landmark records (and views/descriptions) drop entirely for
+        # non-beat locations; sublocation ids stay resolvable.
+        "Sub_Locations": frozenset({"parent_location_id", "id", "name"}),
+    },
+}
+
+
+def _manifest_ledger_section_kind(header_line: str) -> str | None:
+    """Canonical section name for a `///Header` line, or None when unknown."""
+    body = header_line.strip()[3:].strip().split("/:", 1)[0].strip()
+    kind = _manifest_gate_norm_key(body.split()[0] if body else "")
+    return _MANIFEST_CANONICAL_MAIN_NODES.get(kind)
+
+
+def _manifest_ledger_child_kind(child_line: str) -> str:
+    """Canonical child-record name for a `//:Header` line ('' when unknown)."""
+    body = child_line.strip()[3:].strip().split("=", 1)[0].split("::", 1)[0].strip()
+    return _MANIFEST_CANONICAL_CHILD_NODES.get(_manifest_gate_norm_key(body), "")
+
+
+def _manifest_ledger_beat_scope(beat: dict[str, Any]) -> tuple[set[str], set[str], str]:
+    """Normalized (cast_present ids, props_present ids, primary_location) for a beat.
+
+    Accepts both beat shapes the pipeline carries: JSON-schema beats with
+    explicit list/str fields, and `_manifest_extract_beat_blocks` records whose
+    references live in `header_text` marker lines
+    (`/:cast_present::id1::id2`, `/:primary_location::loc_x`, ...).
+    """
+    header_refs: dict[str, tuple[list[str], str]] = {}
+    for raw_line in str(beat.get("header_text") or "").splitlines():
+        line = raw_line.strip()
+        if not line.startswith("/:"):
+            continue
+        key, tags, value = _manifest_gate_field(line)
+        if key in {"cast_present", "props_present", "primary_location"} and key not in header_refs:
+            header_refs[key] = (tags, value)
+
+    def _reference_values(field: str) -> list[str]:
+        explicit = beat.get(field)
+        if isinstance(explicit, (list, tuple, set)):
+            return [str(item) for item in explicit]
+        if isinstance(explicit, str):
+            return [explicit]
+        tags, value = header_refs.get(field, ([], ""))
+        return list(tags) if tags else ([value] if value else [])
+
+    cast_ids = {
+        _manifest_gate_entity_id(item, "cast")
+        for item in _reference_values("cast_present")
+        if str(item or "").strip()
+    }
+    prop_ids = {
+        _manifest_gate_entity_id(item, "prop")
+        for item in _reference_values("props_present")
+        if str(item or "").strip()
+    }
+    location_refs = [item for item in _reference_values("primary_location") if str(item or "").strip()]
+    # Chained forms (`/:primary_location::loc_root::loc_sub`) resolve to the
+    # most specific (last) id, mirroring the contract gate.
+    primary_location = _manifest_gate_entity_id(location_refs[-1], "loc") if location_refs else ""
+    return cast_ids, prop_ids, primary_location
+
+
+def _manifest_ledger_block_ids(
+    block_lines: list[str],
+    prefix: str,
+    child_kinds: frozenset[str],
+) -> tuple[str, set[str]]:
+    """Root `/:id` plus matching child-record ids declared inside one block."""
+    root_id = ""
+    child_ids: set[str] = set()
+    context = "top"
+    for raw_line in block_lines[1:]:
+        line = raw_line.strip()
+        if line.startswith("//:"):
+            context = _manifest_ledger_child_kind(line)
+            continue
+        if not line.startswith("/:"):
+            continue
+        key, _tags, value = _manifest_gate_field(line)
+        if key != "id" or not value:
+            continue
+        if context == "top":
+            if not root_id:
+                root_id = _manifest_gate_entity_id(value, prefix)
+        elif context in child_kinds:
+            child_ids.add(_manifest_gate_entity_id(value, prefix))
+    return root_id, child_ids
+
+
+def manifest_skeleton_beat_ledger(skeleton_text: str, beat: dict[str, Any]) -> str:
+    """Project the full skeleton marker into a beat-scoped entity ledger.
+
+    Token-volume reduction for the Phase-1 per-beat frame waves. Kept FULL:
+    ///Project, ///World (incl //:Principles + //:Species), ///VisualDirection,
+    every ///Beats block (small; carries story ordering), the ///Cast blocks
+    named in the beat's cast_present, the ///Props blocks named in
+    props_present, and the ///Locations block that owns the beat's
+    primary_location — matched against its root id or any of its declared
+    //:Sub_Locations ids. Every OTHER cast/prop/location block reduces to
+    id/name/summary plus id-resolvable child stubs (age ids, state ids,
+    sublocation ids) so the fixed-ledger contract — every declared id stays
+    referenceable — holds while clothing/description/landmark detail drops.
+
+    Deterministic and whitespace-clean. Unknown top-level sections and any
+    preamble before the first `///` pass through untouched (safety); malformed
+    lines pass through inside kept-full blocks and drop inside reduced blocks.
+    An empty or unresolvable primary_location keeps ALL locations reduced and
+    warns once.
+    """
+    text = skeleton_text or ""
+    if not text.strip():
+        return ""
+
+    cast_keep, prop_keep, primary_location = _manifest_ledger_beat_scope(beat)
+
+    # Split into top-level blocks (`///Header` .. next `///Header`).
+    blocks: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    for raw_line in text.splitlines():
+        if raw_line.strip().startswith("///"):
+            current = {"section": _manifest_ledger_section_kind(raw_line), "lines": [raw_line]}
+            blocks.append(current)
+            continue
+        if current is None:
+            current = {"section": None, "lines": []}  # preamble: pass through
+            blocks.append(current)
+        current["lines"].append(raw_line)
+
+    # Resolve which ///Locations block owns the beat's primary location: the
+    # root block whose own id — or one of its declared sublocation ids —
+    # matches. That whole block (all //:Sub_Locations + //:Landmark children)
+    # is kept full.
+    owner_index: int | None = None
+    has_location_blocks = any(block["section"] == "Locations" for block in blocks)
+    if primary_location:
+        for index, block in enumerate(blocks):
+            if block["section"] != "Locations":
+                continue
+            root_id, sub_ids = _manifest_ledger_block_ids(
+                block["lines"], "loc", frozenset({"Sub_Locations"})
+            )
+            if primary_location == root_id or primary_location in sub_ids:
+                owner_index = index
+                break
+    if owner_index is None and (primary_location or has_location_blocks):
+        beat_id = str(beat.get("id") or "").strip() or "unknown"
+        log_warn(
+            f"frame ledger: beat '{beat_id}' primary_location "
+            f"'{primary_location or '(empty)'}' does not match a declared location; "
+            "keeping all locations reduced"
+        )
+
+    def _emit_full(block_lines: list[str], out: list[str]) -> None:
+        for raw_line in block_lines:
+            line = raw_line.rstrip()
+            if line.strip():
+                out.append(line)
+
+    def _emit_reduced(block_lines: list[str], section: str, out: list[str]) -> None:
+        top_keep = _MANIFEST_LEDGER_REDUCED_TOP_FIELDS[section]
+        child_keeps = _MANIFEST_LEDGER_REDUCED_CHILD_FIELDS[section]
+        out.append(block_lines[0].strip())
+        context: str | None = "top"
+        for raw_line in block_lines[1:]:
+            line = raw_line.strip()
+            if not line:
+                continue
+            if line.startswith("//:"):
+                child = _manifest_ledger_child_kind(line)
+                if child in child_keeps:
+                    context = child
+                    out.append(line)
+                else:
+                    context = None  # dropped child record (e.g. //:Landmark)
+                continue
+            if context is None or not line.startswith("/:"):
+                continue  # off-ledger / malformed lines drop in reduced blocks
+            keep = top_keep if context == "top" else child_keeps[context]
+            key, _tags, _value = _manifest_gate_field(line)
+            if key in keep:
+                out.append(line)
+
+    out_lines: list[str] = []
+    for index, block in enumerate(blocks):
+        section = block["section"]
+        block_lines = block["lines"]
+        if section in _MANIFEST_LEDGER_REDUCED_TOP_FIELDS:
+            if section == "Locations":
+                keep_full = index == owner_index
+            else:
+                prefix = "cast" if section == "Cast" else "prop"
+                keep_ids = cast_keep if section == "Cast" else prop_keep
+                root_id, _child_ids = _manifest_ledger_block_ids(block_lines, prefix, frozenset())
+                keep_full = bool(root_id) and root_id in keep_ids
+            if keep_full:
+                _emit_full(block_lines, out_lines)
+            else:
+                _emit_reduced(block_lines, section, out_lines)
+            continue
+        # ///Project, ///World, ///VisualDirection, ///Beats, preamble text,
+        # and unknown sections pass through untouched.
+        _emit_full(block_lines, out_lines)
+
+    output = "\n".join(out_lines).strip()
+    return output + ("\n" if output else "")
 
 
 def _manifest_find_anchor_position(source: str, anchor: str) -> int:
@@ -2848,6 +3268,7 @@ def _manifest_sanitize_contextual_fields(text: str) -> str:
         "dialogue",
         "location",
         "props",
+        "background_visual_description",
         "sfx_description",
         "atmospheric_sound_description",
         "shot_description",

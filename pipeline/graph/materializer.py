@@ -425,6 +425,7 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
         "composition",
         "background",
         "directing",
+        "backgroundVisualDescription",
         "sfxDescription",
         "atmosphericSoundDescription",
         "shotDescription",
@@ -491,6 +492,7 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
             "videoOptimizedPromptBlock": prompt_text,
             "sourceText": frame.source_text,
             "dialogue": [turn.model_dump() for turn in frame.dialogue],
+            "backgroundVisualDescription": frame.background_visual_description,
             "sfxDescription": frame.sfx_description,
             "atmosphericSoundDescription": frame.atmospheric_sound_description,
             "shotDescription": frame.shot_description,
@@ -526,5 +528,18 @@ def materialize_manifest(graph: NarrativeGraph, manifest_path: Path) -> int:
         json.dumps(manifest, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
-    tmp_path.replace(manifest_path)
+    # Atomic publish. On Windows this rename can transiently fail with
+    # PermissionError (WinError 5) when an AV/indexer or a sibling reader holds
+    # the destination for a moment; retry with backoff before giving up rather
+    # than letting a flaky filesystem instant abort the whole frame run.
+    import time as _time
+
+    for _attempt in range(10):
+        try:
+            tmp_path.replace(manifest_path)
+            break
+        except PermissionError:
+            if _attempt == 9:
+                raise
+            _time.sleep(0.1 * (_attempt + 1))
     return len(manifest.get("frames", []))

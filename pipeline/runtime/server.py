@@ -142,6 +142,36 @@ def _server_already_running(project_dir: Path | None = None) -> bool:
     return False
 
 
+def _claim_default_project_slot(project_dir: Path | None) -> None:
+    """Mark this run's project as the container's most-recently-active one.
+
+    A shared per-container sidecar resolves its default project as the
+    newest-mtime directory under the projects root, so a finished or
+    cancelled run for another project can leave its directory "newest" and
+    permanently poison every later boot on the container. The run that is
+    about to execute is by definition the most recently active project, so
+    bump the directory mtime before probing sidecar identity.
+    """
+    if project_dir is None:
+        return
+    try:
+        os.utime(project_dir, None)
+    except OSError as exc:
+        _PIPELINE_LOGGER.warning(
+            "project_dir_mtime_claim_failed dir=%s err=%s", project_dir, exc,
+            extra={
+                "event": "project_dir_mtime_claim_failed",
+                "fields": {"project_dir": str(project_dir), "error": str(exc)},
+            },
+        )
+
+
+# How long to keep re-probing a shared sidecar whose default project has not
+# yet flipped to this run's project after the mtime claim above.
+SIDECAR_IDENTITY_RETRIES = 5
+SIDECAR_IDENTITY_RETRY_INTERVAL = 2  # seconds
+
+
 def start_server(
     dry_run: bool,
     *,
@@ -156,15 +186,29 @@ def start_server(
         log(f"Managed backend mode detected for {SERVER_URL} -- skipping server start")
         return
 
+    _claim_default_project_slot(project_dir)
     if _server_already_running(project_dir):
         log_ok(f"Server already running at {SERVER_URL} -- skipping start")
         return
 
     if _server_health_responds():
-        # A sidecar answers on this port but serves a DIFFERENT project —
-        # reusing it would route every phase HTTP call to the wrong project,
-        # and spawning a second server would lose the port-bind race against
-        # it. Halt explicitly instead.
+        # A sidecar answers on this port but currently reports a DIFFERENT
+        # project. Its default-project resolution follows the newest-mtime
+        # project dir, so after the mtime claim above it should flip to this
+        # run's project — give it a few probes before declaring a genuine
+        # conflict (another project actively running on this container).
+        for _ in range(SIDECAR_IDENTITY_RETRIES):
+            time.sleep(SIDECAR_IDENTITY_RETRY_INTERVAL)
+            _claim_default_project_slot(project_dir)
+            if _server_already_running(project_dir):
+                log_ok(
+                    f"Server already running at {SERVER_URL} -- adopted after "
+                    "default-project flip"
+                )
+                return
+        # Reusing a sidecar bound to another project would route phase HTTP
+        # calls to the wrong project, and spawning a second server would lose
+        # the port-bind race against it. Halt explicitly instead.
         fail(
             f"A sidecar at {SERVER_URL} is already running for a different "
             f"project (this run: {project_dir}). Stop the orphaned sidecar "

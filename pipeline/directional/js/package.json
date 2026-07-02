@@ -9,9 +9,7 @@
     "selftest": "node selftest.js"
   },
   "dependencies": {
-    "three": "^0.169.0"
-  },
-  "optionalDependencies": {
+    "three": "^0.169.0",
     "puppeteer": "^23.11.1"
   }
 }

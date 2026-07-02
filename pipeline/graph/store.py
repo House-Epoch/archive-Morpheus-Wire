@@ -79,17 +79,40 @@ def _cast_bible_matches(candidate: dict[str, Any], *, run_id: str = "", sequence
     return True
 
 
-def _raw_model_data(value):
-    """Recursively unwrap Pydantic models without invoking serializers."""
-    if isinstance(value, BaseModel):
-        return {
-            field_name: _raw_model_data(getattr(value, field_name))
-            for field_name in value.__class__.model_fields
-        }
-    if isinstance(value, dict):
-        return {key: _raw_model_data(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple, set)):
-        return [_raw_model_data(item) for item in value]
+def _raw_model_data(value, _seen=None, _depth=0):
+    """Recursively unwrap Pydantic models without invoking serializers.
+
+    Cycle- and depth-guarded. Once continuity/anchor refs are attached, the
+    graph holds a back-reference that makes a container reappear within its own
+    ancestry — and it runs through a dict/list, not a model, so model-only
+    tracking missed it and the recursion blew the C stack (CPython surfaces that
+    on Windows as a baffling ``SystemError: unknown opcode 255``, before any high
+    depth limit is reached). We track EVERY container (model, dict, list, tuple,
+    set) by object id along the current descent path, backtracked on exit, and
+    break on the first repeat. The 40-level backstop is far above legitimate
+    graph nesting yet well below the stack-overflow threshold, covering any
+    pathological non-cyclic depth too.
+    """
+    if _seen is None:
+        _seen = set()
+    if _depth > 40:
+        return None
+    if isinstance(value, (BaseModel, dict, list, tuple, set)):
+        vid = id(value)
+        if vid in _seen:
+            return None
+        _seen.add(vid)
+        try:
+            if isinstance(value, BaseModel):
+                return {
+                    field_name: _raw_model_data(getattr(value, field_name), _seen, _depth + 1)
+                    for field_name in value.__class__.model_fields
+                }
+            if isinstance(value, dict):
+                return {key: _raw_model_data(item, _seen, _depth + 1) for key, item in value.items()}
+            return [_raw_model_data(item, _seen, _depth + 1) for item in value]
+        finally:
+            _seen.discard(vid)
     return value
 
 

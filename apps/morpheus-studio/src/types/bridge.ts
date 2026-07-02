@@ -5,6 +5,7 @@ export interface BridgeProjectSummary {
   status: string;
   createdAt: string;
   updatedAt: string;
+  lastOpenedAt?: string | null;
   creativityLevel: 'strict' | 'balanced' | 'creative' | 'unbounded';
   generationMode: 'guided' | 'assisted' | 'open';
   progress: number;

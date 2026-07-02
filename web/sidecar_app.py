@@ -7,6 +7,7 @@ agent process management, and Layer 1 programmatic gateways.
 import asyncio
 import atexit
 import contextvars
+import hmac
 import json
 import logging
 import os
@@ -24,6 +25,7 @@ from dotenv import load_dotenv
 import httpx
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from web import sidecar_agent_process as _sidecar_agent_process
 from web import sidecar_approval_runtime as _sidecar_approval_runtime
@@ -524,7 +526,15 @@ _replicate_runtime_deps = _sidecar_replicate_runtime.SidecarReplicateRuntimeDepe
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global http_client, server_loop
-    http_client = httpx.AsyncClient(timeout=None)
+    # Never timeout=None: a black-holed connection must fail the coroutine, not
+    # hang it forever. connect is bounded tight (10s is ample for a TLS
+    # handshake to Replicate / xAI / Supabase); read/write/pool keep the 300s
+    # budget the pipeline handlers were designed around (pipeline/handlers/base.py
+    # uses httpx.Timeout(300.0, connect=30.0) for the client it self-creates —
+    # this shared client is handed to those same handlers via handler_factory).
+    # Replicate create/poll/download apply tighter per-request overrides in
+    # web.sidecar_replicate.
+    http_client = httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=10.0))
     server_loop = asyncio.get_running_loop()
     persistence = get_projects_persistence(http_client)
     # Forward every WARNING+ log_event from pipeline/handlers/base, web gateway,
@@ -696,6 +706,33 @@ app.middleware("http")(ui_route_audit_middleware)
 # worker, forwarded by orchestrator internal-API clients) so media cost rows
 # written during /internal/* generations carry usage_job_id.
 app.middleware("http")(_sidecar_internal_generation.usage_job_binding_middleware)
+
+
+# Defense-in-depth for the internal generation API. The /internal/* routes
+# trust the gateway-forwarded identity headers (X-Morpheuswire-User-*) and are
+# only meant to be reached from the orchestrator over loopback. When an
+# operator provisions MORPHEUSWIRE_INTERNAL_SHARED_SECRET, require a matching
+# X-Morpheuswire-Internal-Secret header on every /internal/* call so a stray
+# in-cluster peer cannot drive billable generations. When the secret is unset
+# we preserve today's behavior (no hard dependency), so nothing breaks before
+# the secret is rolled out to the internal-API callers. Registered last so it
+# runs outermost — unauthorized requests are rejected before any project /
+# usage context is resolved.
+_INTERNAL_SHARED_SECRET = (os.getenv("MORPHEUSWIRE_INTERNAL_SHARED_SECRET") or "").strip()
+_INTERNAL_SECRET_HEADER = "x-morpheuswire-internal-secret"
+
+
+@app.middleware("http")
+async def _internal_shared_secret_guard(request: Request, call_next):
+    if _INTERNAL_SHARED_SECRET and request.url.path.startswith("/internal/"):
+        provided = (request.headers.get(_INTERNAL_SECRET_HEADER) or "").strip()
+        # Constant-time compare so a mismatch length/prefix can't be timed.
+        if not hmac.compare_digest(provided, _INTERNAL_SHARED_SECRET):
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "invalid_internal_shared_secret"},
+            )
+    return await call_next(request)
 
 
 # ---------------------------------------------------------------------------
@@ -2029,6 +2066,51 @@ _stage_context_summary = _chat_runtime.stage_context_summary
 _run_morpheus_chat = _chat_runtime.run_morpheus_chat
 
 
+def _run_checkpoint_change_request(gate: str, feedback: str) -> Any:
+    """Execute a review-gate change request through the agent, then record the
+    exchange in the active chat conversation so the user sees what was done."""
+    result = _chat_runtime.run_checkpoint_change_request(gate, feedback)
+    try:
+        conv_id = _resolve_conversation_id(None)
+        history = _load_conversation_history(conv_id)
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        now_iso = datetime.now(timezone.utc).isoformat()
+        history.append(
+            {
+                "id": f"user-gate-{now_ms}",
+                "role": "user",
+                "content": f"[{str(gate).strip().lower() or 'review'} gate change request] {str(feedback).strip()}",
+                "timestamp": now_iso,
+                "mode": "execute",
+            }
+        )
+        agent_message: dict[str, Any] = {
+            "id": f"agent-gate-{now_ms}",
+            "role": "agent",
+            "content": result.text,
+            "timestamp": now_iso,
+            "mode": "execute",
+            "attachments": result.attachments,
+        }
+        history.append(agent_message)
+        _save_conversation_history(conv_id, history)
+        _touch_conversation_in_index(
+            conv_id,
+            preview=_conversation_preview(history),
+            message_count=len(history),
+        )
+    except Exception as exc:  # noqa: BLE001 — persistence is advisory; the edit already ran
+        log_exception_with_context(
+            "Chat",
+            "gate_change_request_persist_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=PROJECT_DIR.name,
+            gate=str(gate),
+        )
+    return result
+
+
 async def _spawn_pipeline_phase_job(
     job_name: str,
     phase_numbers: int | list[int],
@@ -2762,6 +2844,7 @@ app.include_router(
             cancel_queue_job=_cancel_queue_job,
             log_exception=log_exception_with_context,
             log_event=log_event,
+            run_checkpoint_change_request=_run_checkpoint_change_request,
         )
     )
 )
@@ -3301,4 +3384,16 @@ mount_static_web(app, WEB_DIST_DIR)
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("SW_PORT", "8000")))
+    # Worker/hosted-mode entry: the orchestrator reaches this sidecar over
+    # loopback (127.0.0.1), so bind loopback by default and only expose on all
+    # interfaces when an operator explicitly opts in (e.g. a container that must
+    # accept off-host traffic). Gateway-spawned per-project sidecars bind
+    # 127.0.0.1 via their own launch path and are unaffected.
+    _bind_all = (os.getenv("MORPHEUSWIRE_SIDECAR_BIND_ALL") or "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+    _bind_host = "0.0.0.0" if _bind_all else "127.0.0.1"  # noqa: S104 - 0.0.0.0 is opt-in only
+    uvicorn.run(app, host=_bind_host, port=int(os.getenv("SW_PORT", "8000")))

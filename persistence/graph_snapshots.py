@@ -110,6 +110,11 @@ class GraphSnapshots(Projects):
         # No caller consumes the returned row, so skip the read-back
         # (`return_representation=False`) to keep the heavy `graph` blob out
         # of the response and shorten the statement's lock hold.
+        #
+        # Residual statement timeouts (Postgres 57014 surfaced as HTTP 500,
+        # observed live 2026-07-02 with `attempts: 1`) are now retried with
+        # exponential backoff inside SupabaseClient._request — 5xx statuses
+        # and 57014-in-body are both retryable there.
         await self.upsert_rows(
             MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE,
             payload,

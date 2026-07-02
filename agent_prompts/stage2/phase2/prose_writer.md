@@ -140,8 +140,8 @@ staged room.
 
 - Every location carries a top-down FLOORPLAN: a grid (grid_width/grid_depth),
   walls per cardinal with openings (windows/doors map to a wall side), and
-  objects with a logical SHAPE (box | low_box | cylinder | pillar | sphere |
-  cone) + SIZE (small | medium | large). Coordinates are NORMALIZED -1..1:
+  objects with a logical SHAPE (box | low_box | tall_box | slab | wedge |
+  cylinder | pillar | sphere | cone | arch) + SIZE (small | medium | large). Coordinates are NORMALIZED -1..1:
   0,0 = room center, +x = east, +z = north.
 - SUBLOCATION COVERAGE: every distinct point the story is staged in OR that
   carries unique value (balcony, window, stall, threshold, courtyard corner)

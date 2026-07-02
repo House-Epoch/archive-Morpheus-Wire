@@ -30,7 +30,6 @@ You receive:
 - `stage1_frame_blueprints` when present. These are the authoritative
   local_frame order, cast/prop visibility, camera, dialogue intent, and
   action descriptions from the outline.
-- `scene_staging` (start/mid/end spatial-intent beats from outline)
 - `cast_roster` (canonical `cast_<id>` set for whole project)
 - `prop_roster` (canonical `prop_<id>` set for whole project)
 - `previous_scene_last_frame` (closure block of the previous scene's
@@ -121,8 +120,12 @@ Manifest-agent ledger rules apply here:
   noun ("crowd", "horizon", "distance").
 - Vary the camera direction on EVERY frame within the scene: no two
   consecutive frames may share `cam_direction`. A deterministic post-pass
-  enforces this and will rotate any repeat, but author distinct,
-  motivated angles so the enforced value is the one you intended.
+  enforces this on YOUR markers and will rotate any repeat, so author
+  distinct, motivated angles so the enforced value is the one you intended.
+  Note the FINAL per-frame cardinal is later derived by the engine from the
+  frame contract writer's `camera_intent`; your `cam_direction` seeds the
+  initial view resolution, so keep it consistent with the geography you
+  intend rather than treating it as the last word.
 - Vary which cast holds primary visual focus; don't keep the same
   cast as `[0]` of `cast_in_frame` for the entire scene.
 
@@ -164,7 +167,7 @@ shared method below so your markers stay consistent with that chain.
 **Every location carries a top-down FLOORPLAN.** It is a grid
 (`grid_width`/`grid_depth`), walls per cardinal with openings (windows/doors
 each mapped to a wall side), and objects with a logical SHAPE
-(`box` | `low_box` | `cylinder` | `pillar` | `sphere` | `cone`) plus SIZE
+(`box` | `low_box` | `tall_box` | `slab` | `wedge` | `cylinder` | `pillar` | `sphere` | `cone` | `arch`) plus SIZE
 (`small` | `medium` | `large`). Coordinates are NORMALIZED `-1..1`:
 `0,0` = room center, `+x` = east, `+z` = north. When you stage a frame you
 place cast and props as room COORDINATES on this grid; cast/objects snap to
@@ -226,7 +229,8 @@ areas. Treat each as first-class on every emission:
    sense.
 
 2. **SHAPE.** Every set object/prop must carry its correct rough FORM + SIZE —
-   `box | low_box | cylinder | pillar | sphere | cone` and `small | medium | large`.
+   `box | low_box | tall_box | slab | wedge | cylinder | pillar | sphere | cone | arch`
+   and `small | medium | large`.
    A flat board or table is a `low_box`, NOT a person-shaped solid; a column is a
    `pillar`; a vase or stool is a `cylinder`; a globe or fountain is a `sphere`.
    Wrong shape/size makes the blocking render lie to the next agent and to the image

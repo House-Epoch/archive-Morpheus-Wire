@@ -263,6 +263,14 @@ class FloorplanOpening(BaseModel):
 class FloorplanWall(BaseModel):
     side: str = ""                                       # north | south | east | west
     desc: str = ""                                       # what is on this wall
+    # BOUNDARY SEMANTICS: the wall is the OUTERMOST scope of the stage.
+    #   "wall"    — a real architectural wall (interior rooms)
+    #   "open"    — pure scope edge, nothing built (outdoor scenes: the stage
+    #               is large and the boundary is just where coverage ends)
+    #   "barrier" — a low boundary at height_m (a perimeter fence/parapet)
+    kind: str = "wall"
+    # Per-wall height override in meters (0 = the floorplan's wall_height).
+    height_m: float = 0.0
     openings: list[FloorplanOpening] = Field(default_factory=list)  # typed windows / doors / passages
 
     @model_validator(mode="before")
@@ -337,10 +345,136 @@ class FloorplanObject(BaseModel):
     z: float = 0.0
     landmark: bool = False
     rationale: str = ""                                  # why this object exists, e.g. "desk: supports the authored computer"
-    shape: str = "box"                                   # rough form: box|low_box|cylinder|pillar|sphere|cone
+    shape: str = "box"                                   # box|low_box|tall_box|slab|wedge|cylinder|pillar|sphere|cone|arch
     size: str = "medium"                                 # small | medium | large (rough footprint)
     height: Optional[float] = None                       # explicit world-unit height; None -> _SIZE_DIMS fallback
+    # Explicit REAL-METER dimensions (0 = unset -> size keyword fallback).
+    # A counter is 0.9m tall and 2m wide BY DIMENSION, not by keyword.
+    w_m: float = 0.0
+    d_m: float = 0.0
+    h_m: float = 0.0
+    # Place this object IN an adjacent zone (x,z then normalize within the
+    # zone rect; it stands at the zone's elevation) — shop fronts, stalls and
+    # racks DRESS the lane a balcony overlooks.
+    zone: str = ""
+    # Orientation on the floor (degrees, 0 = long side running east-west,
+    # + = counter-clockwise seen from above): diagonal counters, angled desks.
+    yaw_deg: float = 0.0
+    # Mount height in METERS: base of the object lifted off its floor — a
+    # hanging lantern 2.0, a wall scroll 1.2, a shelf 1.5. 0 = on the floor.
+    mount_y_m: float = 0.0
     claimed_props: list[FloorplanClaimedProp] = Field(default_factory=list)  # props pinned to this object (stable layer)
+
+    @model_validator(mode="after")
+    def _clamp_coords(self):
+        """Authors sometimes slip into meters; clamp into the normalized box
+        so furniture never lands outside the walls."""
+        self.x = max(-1.0, min(1.0, float(self.x or 0.0)))
+        self.z = max(-1.0, min(1.0, float(self.z or 0.0)))
+        return self
+
+
+class FloorplanZone(BaseModel):
+    """An ADJACENT stage area at a signed elevation (textual 3D interface).
+
+    Models the visible world BEYOND the primary wall shell — the lane 7m below
+    a balcony, an upper landing, a courtyard outside the door — so cross-level
+    and through-opening shots have real geometry in the previs instead of void.
+    Coordinates are METERS, center offsets from the stage center (zones usually
+    sit outside the -1..1 normalized in-room space)."""
+
+    zone_id: str = ""
+    x_m: float = 0.0
+    z_m: float = 0.0
+    width_m: float = 6.0
+    depth_m: float = 6.0
+    elevation_m: float = 0.0     # SIGNED meters vs the stage floor (street below ≈ -7)
+    desc: str = ""
+
+
+class FloorplanBarrier(BaseModel):
+    """A LINE element: railing, fence, blockade, parapet, hedge, or overhead
+    beam — runs from one point to another at a tiered height. Distinct from
+    walls (the scope boundary) and objects (footprint solids)."""
+
+    barrier_id: str = ""
+    kind: str = "railing"        # railing|fence|blockade|parapet|hedge|beam
+    x1: float = 0.0              # endpoints, normalized -1..1 (of stage or zone)
+    z1: float = 0.0
+    x2: float = 0.0
+    z2: float = 0.0
+    # Four standard height tiers: 1=0.35m (curb/step), 2=0.75m (low fence),
+    # 3=1.1m (railing/parapet), 4=1.8m (blockade/tall fence).
+    height_tier: int = 3
+    height_m: float = 0.0        # explicit override; 0 = use the tier
+    mount_y_m: float = 0.0       # lift off the floor (a BEAM at 2.2m overhead)
+    desc: str = ""
+    zone: str = ""               # run inside an adjacent zone
+
+
+class FloorplanPath(BaseModel):
+    """A GROUND strip: road, street, trail, or corridor — a polyline of points
+    rendered as flat paving so movement routes and streets read in previs."""
+
+    path_id: str = ""
+    kind: str = "street"         # road|street|trail|corridor|bridge
+    points: list[FloorplanMark] = Field(default_factory=list)  # ordered polyline (x,z normalized)
+    width_m: float = 2.0
+    desc: str = ""
+    zone: str = ""
+
+
+class FloorplanFloorPatch(BaseModel):
+    """A distinct GROUND region: a raised tatami platform, a stone apron, a
+    rug — renders as a thin tinted slab so floor changes read in previs."""
+
+    patch_id: str = ""
+    x: float = 0.0               # center, normalized -1..1
+    z: float = 0.0
+    w_m: float = 2.0
+    d_m: float = 2.0
+    height_m: float = 0.0        # raised platform height (0 = flush tint only)
+    desc: str = ""
+    zone: str = ""
+
+
+class FloorplanBuilding(BaseModel):
+    """A BUILDING MASS in scope — exterior scenes model EVERY visible building
+    as its own volume (the brothel facade, the flower shop, neighbors), not a
+    single room shell. Solid mass + roof; door/window insets on the facade."""
+
+    building_id: str = ""
+    name: str = ""
+    desc: str = ""
+    x: float = 0.0               # center, normalized -1..1 (of stage or zone)
+    z: float = 0.0
+    w_m: float = 6.0             # footprint meters
+    d_m: float = 5.0
+    h_m: float = 4.0             # eave height; storeys imply it (3.2m/storey)
+    yaw_deg: float = 0.0
+    facade: str = ""             # side facing the action: north|south|east|west
+    openings: list[FloorplanOpening] = Field(default_factory=list)  # doors/windows on the facade
+    zone: str = ""               # stands in an adjacent zone
+
+
+class FloorplanStair(BaseModel):
+    """A STAIR run — straight or curved — connecting levels. Runs from
+    (x1,z1) at its base elevation to (x2,z2) rising rise_m (signed; negative
+    descends). Curved stairs bow along curve_deg (+ bulges left of travel).
+    Stairs are SHOT INFRASTRUCTURE: they create high/low staging and motion
+    paths between levels."""
+
+    stair_id: str = ""
+    kind: str = "straight"       # straight | curved
+    x1: float = 0.0              # base endpoint, normalized -1..1 (stage or zone)
+    z1: float = 0.0
+    x2: float = 0.0              # top endpoint
+    z2: float = 0.0
+    width_m: float = 1.2
+    rise_m: float = 3.0          # signed total rise from base to top
+    curve_deg: float = 0.0       # 0 = straight; ±15..120 = arc bulge
+    zone: str = ""
+    desc: str = ""
 
 
 class Floorplan(BaseModel):
@@ -348,9 +482,16 @@ class Floorplan(BaseModel):
 
     grid_width: float = 8.0
     grid_depth: float = 8.0
+    wall_height: float = 0.0     # meters; 0/absent -> renderer default (2.4)
     walls: list[FloorplanWall] = Field(default_factory=list)
     objects: list[FloorplanObject] = Field(default_factory=list)
     marks: list[FloorplanMark] = Field(default_factory=list)  # named positioned points (stable layer, Phase B)
+    zones: list[FloorplanZone] = Field(default_factory=list)  # adjacent areas at signed elevations
+    buildings: list[FloorplanBuilding] = Field(default_factory=list)  # building masses in scope
+    stairs: list[FloorplanStair] = Field(default_factory=list)        # level connectors
+    barriers: list[FloorplanBarrier] = Field(default_factory=list)  # railings/fences/blockades/beams
+    paths: list[FloorplanPath] = Field(default_factory=list)        # roads/streets/trails
+    floor_patches: list[FloorplanFloorPatch] = Field(default_factory=list)  # ground regions
 
 
 class EntityPlacement(BaseModel):
@@ -374,6 +515,42 @@ class EntityPlacement(BaseModel):
     #                    wall-cling (base on the wall plane, body flat to wall)
     # The engine resolves base_y from this; default "floor" -> base_y=0.
     surface: str = "floor"
+    # Story elevation in METERS relative to the location's reference floor —
+    # SIGNED: negative for entities visible on a lower level (a street below a
+    # balcony location ≈ -7.0), positive for higher (an upper window ≈ +7.0).
+    # Folds into the engine's base_y, so solve metrics, prompt text, and the
+    # previs render all share one vertical truth. 0.0 = this floor (legacy).
+    elevation_m: float = 0.0
+    # ZONE placement: when set to a floorplan zone_id, (x,z) normalize within
+    # THAT zone's rect (not the stage) and elevation defaults to the zone's —
+    # how a cast member stands in the lane below the balcony.
+    zone: str = ""
+    # ── Mannequin pose detail (textual 3D interface; all optional) ──────────
+    # Arms by vocabulary name (mirrors the renderer's ARM_POSES table):
+    # down | raised | extended_forward | bent_holding | on_hip | crossed |
+    # swing_back | pointing | reaching_up | reaching_down | out_to_side |
+    # behind_back | hand_on_chest | hand_to_face | covering_face | waving |
+    # carrying_low | offering | clasped_front | saluting | shielding.
+    # Empty -> the posture preset's default.
+    left_arm: str = ""
+    right_arm: str = ""
+    # Torso forward lean in degrees (None -> posture preset default).
+    torso_lean_deg: Optional[float] = None
+    # Head turn in degrees, positive = toward the figure's right (None -> 0).
+    head_yaw_deg: Optional[float] = None
+    # Head pitch in degrees, positive = looking UP (a balcony watcher looking
+    # down at the lane ≈ -25; someone gazing up at a balcony ≈ +35).
+    head_pitch_deg: Optional[float] = None
+    # Legs by vocabulary name (mirrors the renderer's LEG_POSES table):
+    # straight | forward_step | back_step | wide | raised_knee | kick_forward |
+    # kneel_down | crossed | heel_raised | bent_relaxed.
+    # Empty -> the posture preset's default.
+    left_leg: str = ""
+    right_leg: str = ""
+    # Weight distribution: left | right | both. A single-side weight shifts the
+    # hips over the supporting leg with pelvis tilt + shoulder counter-tilt
+    # (contrapposto), so the figure reads as carrying its body weight.
+    weight_on: str = ""
 
 
 class CameraIntent(BaseModel):
@@ -389,11 +566,41 @@ class CameraIntent(BaseModel):
     ots: str = ""                                        # over-the-shoulder subject (focus mode)
     angle: str = ""                                      # focus orbit fallback when no cardinal facing: front|back|left|right (world-absolute)
     dist: float = 0.0                                    # focus camera distance from subject (0 -> engine default)
+    # Camera's floor elevation in METERS (the level the camera stands on).
+    # Eye height is added by the engine. 0.0 = ground level.
+    elevation_m: float = 0.0
     # Other beat principals to KEEP IN FRAME alongside `on` (focus mode). The
     # engine aims at the centroid of {on + present `also`} and widens dist so the
     # lateral spread fits the FOV. Default-empty -> single-subject behavior, so
     # already-persisted sidecars (no `also`) decode unchanged.
     also: list[str] = Field(default_factory=list)
+    # ── Camera control (textual 3D interface; all optional) ─────────────────
+    # TARGET LOCK for global cameras: an entity id, mark id, or anchor
+    # expression the camera aims at EXACTLY (true forward vector + vertical
+    # tilt to the target's height), instead of a cardinal snap.
+    look_at: str = ""
+    # Lens height in METERS above the camera's floor (overrides the default
+    # 1.6m human eye height: a 3.5m crane look-down, a 0.4m floor-level rig).
+    height_m: Optional[float] = None
+    # Free orbit for focus cameras, in degrees: 0 = the subject's front view
+    # (camera due south of the subject), 90 = camera due east. Overrides
+    # facing/angle when set, enabling arbitrary in-between angles.
+    orbit_deg: Optional[float] = None
+    # SINGLE-SUBJECT shot: when true the camera frames ONLY `on` (and `ots`);
+    # no co-principals are auto-added and off-screen others are intentional.
+    solo: bool = False
+    # ── RIG mode (mode="rig"): position anchor + targets + AUTO-AIM ─────────
+    # The unified camera: stand the camera at `position` and it auto-aims at
+    # the 3D chest-centroid of `targets` (1 = single-target lock, 2+ = group
+    # framing). position grammar: a mark/structure/entity id, "<base>:n|s|e|w",
+    # or "<entity>:behind|front|left|right[:gap]" relative to the entity↔
+    # targets[0] axis (the generalized OTS). The engine NEVER moves a rig.
+    targets: list[str] = Field(default_factory=list)
+    position: str = ""
+    pos_dist: Optional[float] = None        # gap meters for entity-relative positions
+    # Stand the camera IN a floorplan zone: x,z normalize within the zone rect
+    # and elevation_m defaults to the zone's (a lane-level rig below a balcony).
+    camera_zone: str = ""
 
 
 class FrameSceneIntent(BaseModel):

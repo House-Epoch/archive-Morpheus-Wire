@@ -80,6 +80,7 @@ from pipeline.graph.progress_markers import (
     emit_checkpoint,
     emit_substage,
 )
+from pipeline.llm.xai_client import LLMResponseTruncatedError
 
 
 logger = logging.getLogger("graph.phase2_node_rep")
@@ -140,6 +141,22 @@ POSTURE_VOCAB = [
     "walking", "running", "leaning", "hunched",
     "falling", "striking", "lunging",
 ]
+# Mannequin arm vocabulary (textual 3D interface) — must mirror the renderer's
+# ARM_POSES table in pipeline/directional/js/directional-renderer.js.
+_ARM_POSE_VOCAB = [
+    "down", "raised", "extended_forward", "bent_holding", "on_hip",
+    "crossed", "swing_back", "pointing", "reaching_up", "reaching_down",
+    "out_to_side", "behind_back", "hand_on_chest", "hand_to_face",
+    "covering_face", "waving", "carrying_low", "offering", "clasped_front",
+    "saluting", "shielding",
+]
+# Mannequin leg vocabulary — mirrors the renderer's LEG_POSES table.
+_LEG_POSE_VOCAB = [
+    "straight", "forward_step", "back_step", "wide", "raised_knee",
+    "kick_forward", "kneel_down", "crossed", "heel_raised", "bent_relaxed",
+]
+# Weight distribution for the contrapposto stance solve.
+_WEIGHT_VOCAB = ["left", "right", "both"]
 FACING_VOCAB = [
     "forward", "backward",
     "profile_left", "profile_right",
@@ -394,6 +411,38 @@ def _fill_stage1_cast_frame_state_maps(
 # is the source of truth, and structural fields are derived in Python.
 
 
+def _normalize_frame_contract(contract: dict[str, Any]) -> dict[str, Any]:
+    """Backfill any required FRAME_CONTRACT field a model dropped.
+
+    The Phase 2 quality gate requires every contract to carry a fixed set of
+    fields with the right container types. Strict-`json_schema` providers always
+    emit them; `json_object` providers (e.g. DeepSeek) occasionally drop one,
+    which fails the gate and discards an otherwise usable run. This fills ONLY
+    missing/mistyped fields with safe, graphable defaults — a no-op when every
+    field is already present and well-typed (so production behaviour is
+    unchanged). Note: a dropped ``prop_bundles`` defaults to empty, so a prop the
+    model omitted is not recovered here — only made gate-valid.
+    """
+    if not isinstance(contract, dict):
+        return contract
+    for field in ("composition", "directing", "shot_variation"):
+        if not isinstance(contract.get(field), dict):
+            contract[field] = {}
+    for field in ("field_sensitivities", "shot_type_sensitivities", "cast_bundles", "prop_bundles"):
+        if not isinstance(contract.get(field), list):
+            contract[field] = []
+    if not isinstance(contract.get("action_summary"), str):
+        contract["action_summary"] = str(contract.get("action_summary") or "")
+    dur = contract.get("suggested_duration")
+    if isinstance(dur, bool) or not isinstance(dur, int) or not (1 <= dur <= 10):
+        try:
+            dur = int(dur)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            dur = 4
+        contract["suggested_duration"] = max(1, min(10, dur))
+    return contract
+
+
 def _stub_frame_contract(
     scene: dict[str, Any],
     marker: dict[str, Any],
@@ -440,6 +489,7 @@ def _stub_frame_contract(
         local_frame=lf,
     )
     background_sound = str(marker.get("background_sound") or "").strip() or _default_background_sound(scene, marker, {})
+    background_action = str(marker.get("background_action") or "").strip() or "ambient"
     ambient_motion = str(marker.get("ambient_motion") or "").strip() or _default_ambient_motion(
         scene,
         marker,
@@ -473,6 +523,9 @@ def _stub_frame_contract(
             f"camera-direction {cam}; {stage1_description or f'frame {lf} beat'}"
         ),
         "lighting": "ambient soft neutral light motivated by the scene environment",
+        "background_visual_description": (
+            f"{scene.get('location') or 'scene location'}; {background_action}; {ambient_motion}"
+        ),
         "sfx_description": background_sound,
         "atmospheric_sound_description": ambient_motion,
         "composition": {
@@ -496,10 +549,17 @@ def _stub_frame_contract(
                 "weather": scene.get("time_of_day") or "indoor",
                 "ambient_motion": ambient_motion,
             },
+            "materials_present": ["scene environment"],
+            "foreground_objects": "subject in foreground",
+            "midground_detail": scene.get("location") or "scene midground",
+            "background_depth": "scene background",
         },
         "background": {
+            "visible_description": scene.get("location") or "scene location",
+            "background_action": background_action,
             "background_sound": background_sound,
             "background_music": "diegetic",
+            "depth_layers": "near, mid, far",
         },
         "directing": {
             "dramatic_purpose": "beat continuation",
@@ -803,6 +863,16 @@ class Phase2RepLLM(Protocol):
     ) -> dict[str, Any]: ...
 
 
+def _phase2_node_max_tokens_ceiling() -> int:
+    """Output-token ceiling for the one-shot truncation escalation (audit A8)."""
+    raw = (os.getenv("MORPHEUSWIRE_PHASE2_NODE_MAX_TOKENS_CEILING") or "").strip()
+    try:
+        value = int(raw) if raw else 8192
+    except ValueError:
+        value = 8192
+    return max(1, value)
+
+
 async def _phase2_generate_json(
     llm: Phase2RepLLM,
     *,
@@ -818,6 +888,14 @@ async def _phase2_generate_json(
     test double, or a client without the vision method) fall back to the text-only
     ``generate_json`` — never drop the call. Fail-safe: a vision-call TypeError /
     unexpected error degrades to the text path rather than failing the frame.
+
+    Truncation escalation (audit A8, mirrors Phase 1's
+    ``_manifest_generate_with_escalation``): a finish_reason=length response
+    raises :class:`LLMResponseTruncatedError`; left uncaught, the checkpoint
+    wave re-runs the node at the SAME output cap forever. Retry ONCE with
+    ``max_tokens`` doubled, clamped to ``MORPHEUSWIRE_PHASE2_NODE_MAX_TOKENS_CEILING``
+    (default 8192); at/above the ceiling the truncation surfaces to the
+    existing stub/retry machinery unchanged.
     """
     paths = [str(p) for p in (image_paths or []) if p]
 
@@ -840,23 +918,50 @@ async def _phase2_generate_json(
         except Exception:  # noqa: BLE001 - observability never breaks the run
             pass
 
-    if paths and hasattr(llm, "generate_json_with_images"):
+    async def _invoke(call_kwargs: dict[str, Any]) -> dict[str, Any]:
+        if paths and hasattr(llm, "generate_json_with_images"):
+            try:
+                result = await llm.generate_json_with_images(image_paths=paths, **call_kwargs)
+                _record_vision_contact("engine", "images attached to authoring turn")
+                return result
+            except TypeError:
+                # Client signature mismatch -> degrade to text-only rather than fail.
+                logger.warning("phase2 vision call signature mismatch; falling back to text")
+                _record_vision_contact("fallback", "vision signature mismatch — degraded to text")
+        elif paths:
+            logger.warning(
+                "phase2 authoring turn has %d grounding image(s) but the LLM adapter "
+                "exposes no generate_json_with_images — agents are planning BLIND",
+                len(paths),
+            )
+            _record_vision_contact("fallback", "adapter lacks vision method — degraded to text")
+        return await llm.generate_json(**call_kwargs)
+
+    try:
+        return await _invoke(kwargs)
+    except LLMResponseTruncatedError as exc:
+        label = str(kwargs.get("cache_key") or "phase2_node")
         try:
-            result = await llm.generate_json_with_images(image_paths=paths, **kwargs)
-            _record_vision_contact("engine", "images attached to authoring turn")
-            return result
-        except TypeError:
-            # Client signature mismatch -> degrade to text-only rather than fail.
-            logger.warning("phase2 vision call signature mismatch; falling back to text")
-            _record_vision_contact("fallback", "vision signature mismatch — degraded to text")
-    elif paths:
+            base_tokens = int(kwargs.get("max_tokens") or PHASE2_NODE_MAX_TOKENS)
+        except (TypeError, ValueError):
+            base_tokens = PHASE2_NODE_MAX_TOKENS
+        ceiling = _phase2_node_max_tokens_ceiling()
+        escalated = min(base_tokens * 2, ceiling)
+        if escalated <= base_tokens:
+            logger.warning(
+                "phase2 %s: response truncated at output cap %d (already at "
+                "ceiling %d); surfacing truncation",
+                label, base_tokens, ceiling,
+            )
+            raise
         logger.warning(
-            "phase2 authoring turn has %d grounding image(s) but the LLM adapter "
-            "exposes no generate_json_with_images — agents are planning BLIND",
-            len(paths),
+            "phase2 %s: response truncated at output cap %d; retrying once at "
+            "%d tokens (%s)",
+            label, base_tokens, escalated, exc,
         )
-        _record_vision_contact("fallback", "adapter lacks vision method — degraded to text")
-    return await llm.generate_json(**kwargs)
+        retry_kwargs = dict(kwargs)
+        retry_kwargs["max_tokens"] = escalated
+        return await _invoke(retry_kwargs)
 
 
 CheckpointValidator = Callable[[Any], bool]
@@ -880,13 +985,33 @@ def _spawn_checkpoint_namespace(spawn: dict[str, Any]) -> str:
         # v7: Part A — authored camera_intent/cast (x,z) coordinates + the
         # synchronous multi-round frame-authoring loop change worker outputs;
         # bump invalidates pre-Part-A cached contracts so the new behavior runs.
-        "version": 7,
+        # v8: spatial-distance agent now REQUIRES signed elevation_m per
+        # record and the extraction carries it to cold placement; cached v7
+        # payloads lack it.
+        # v9: set-designer floorplan scale is mandated in REAL-WORLD METERS
+        # (schema floor 3.0) — cached v8 floorplans may carry token-grid scale.
+        # v10: textual 3D interface — wall_height + zones on the floorplan,
+        # mannequin pose fields on cast bundles, camera look_at/height_m/
+        # orbit_deg; cached v9 payloads lack all of these.
+        # v11: expressive set design — per-object real-meter dims (w_m/d_m/h_m),
+        # zone dressing, wedge/slab/tall_box/arch shapes, coordinate clamp;
+        # cached v10 floorplans lack the expressive fields.
+        # v12: boundary semantics (wall|open|barrier + per-wall height), barriers
+        # (railings/fences/blockades/beams, 4 height tiers), paths (roads/
+        # streets/trails), floor patches; object yaw + mount height.
+        # v13: scene-scoped context files (audit B4) — per-scene prompts now
+        # embed a scene projection of the context files. Fingerprints stay
+        # GLOBAL (the scoped text is a pure function of the full files + the
+        # scene + the mode), and the scope mode participates in identity so
+        # switching scene<->full never resumes cross-mode cached payloads.
+        "version": 13,
         "scenes": spawn.get("scenes") or [],
         "cast_roster": spawn.get("cast_roster") or [],
         "prop_roster": spawn.get("prop_roster") or [],
         "world_lock": spawn.get("world_lock") or {},
         "dialogue_policy": spawn.get("dialogue_policy") or {},
         "context_files": _context_file_fingerprints(spawn.get("context_files") or []),
+        "context_scope": _stage2_context_scope_mode(),
         "charter": hashlib.sha256(
             creative_freedom_charter_text().encode("utf-8")
         ).hexdigest()[:16],
@@ -1656,6 +1781,341 @@ def _stage2_context_file_block(
         lines.append("```")
         remaining -= len(clipped)
     return "\n".join(lines).strip()
+
+
+# ─── Scene-scoped context files (audit B4 — the big Stage-2 token cut) ──────
+# The spawn reads each Stage-1 context file ONCE per run, then every per-scene
+# agent call re-sent the FULL text on every prompt. Under
+# ``MORPHEUSWIRE_STAGE2_CONTEXT_SCOPE=scene`` (default) each file is projected
+# down to the target scene before the prompt is built; ``full`` preserves the
+# legacy full-text behavior. Scoping is strictly conservative: any file whose
+# format cannot be confidently scoped passes through unchanged (correctness
+# over savings), and a scoping error never breaks the authoring call.
+
+
+def _stage2_context_scope_mode() -> str:
+    mode = (os.getenv("MORPHEUSWIRE_STAGE2_CONTEXT_SCOPE") or "scene").strip().lower()
+    return mode if mode in {"scene", "full"} else "scene"
+
+
+def _context_scope_norm_id(value: Any) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", str(value or "").strip().lower()).strip("_")
+
+
+def _scene_beat_id_candidates(scene_id: str) -> set[str]:
+    """Ids under which this scene's ///Beats block may be declared.
+
+    ``parser.core._manifest_translate_beats`` derives Stage-2 scene ids as
+    ``_ensure_prefix_id(beat_id, "scene", ...)`` — beat ``beat_01`` becomes
+    scene ``scene_beat_01`` — so both the scene id itself and its de-prefixed
+    form count as the owning beat id.
+    """
+    sid = _context_scope_norm_id(scene_id)
+    candidates = {sid}
+    if sid.startswith("scene_"):
+        candidates.add(sid[len("scene_"):])
+    return {candidate for candidate in candidates if candidate}
+
+
+def _scoped_manifest_marker_text(text: str, scene: dict[str, Any]) -> str:
+    """Project manifest.md marker text down to one scene's entity ledger.
+
+    Reuses Phase 1's :func:`manifest_skeleton_beat_ledger` (the beat-scoped
+    projection already trusted by the per-beat frame waves): ///Project,
+    ///World, ///VisualDirection stay full; the ///Cast + ///Props blocks for
+    the scene's declared entities and the ///Locations block owning the
+    scene's location (root or sub-location id) stay full; every other entity
+    block reduces to id/name/summary plus id-resolvable child stubs. On top
+    of that, ///Beats blocks keep only this scene's own beat when the scene
+    id maps to a declared beat id (else all beats stay — small, and not
+    confidently derivable).
+    """
+    from pipeline.manifest_language import manifest_skeleton_beat_ledger
+
+    beat_shaped = {
+        "cast_present": [str(cid) for cid in (scene.get("cast_in_scene") or [])],
+        "props_present": [str(pid) for pid in (scene.get("prop_in_scene") or [])],
+        "primary_location": str(scene.get("location") or ""),
+    }
+    ledger = manifest_skeleton_beat_ledger(text, beat_shaped)
+    if not (ledger or "").strip():
+        return text
+    return _scoped_manifest_beats_filter(ledger, str(scene.get("scene_id") or ""))
+
+
+def _scoped_manifest_beats_filter(ledger_text: str, scene_id: str) -> str:
+    """Keep only this scene's ///Beats block(s) when the mapping is derivable.
+
+    When no declared beat id maps to the scene id (synthesized scene ids,
+    hand-written manifests), ALL beats stay — the ledger already keeps them
+    small and story ordering is preserved.
+    """
+    from pipeline.manifest_language import (
+        _manifest_gate_field,
+        _manifest_ledger_section_kind,
+    )
+
+    candidates = _scene_beat_id_candidates(scene_id)
+    if not candidates:
+        return ledger_text
+
+    blocks: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    for raw_line in (ledger_text or "").splitlines():
+        if raw_line.strip().startswith("///"):
+            current = {"section": _manifest_ledger_section_kind(raw_line), "lines": [raw_line]}
+            blocks.append(current)
+            continue
+        if current is None:
+            current = {"section": None, "lines": []}
+            blocks.append(current)
+        current["lines"].append(raw_line)
+
+    def _beat_block_id(block_lines: list[str]) -> str:
+        for raw_line in block_lines[1:]:
+            line = raw_line.strip()
+            if line.startswith("//:"):
+                break  # beat ids live at the top level, before child records
+            if not line.startswith("/:"):
+                continue
+            key, _tags, value = _manifest_gate_field(line)
+            if key == "id" and value:
+                return _context_scope_norm_id(value)
+        return ""
+
+    matched: set[int] = set()
+    for index, block in enumerate(blocks):
+        if block["section"] != "Beats":
+            continue
+        beat_id = _beat_block_id(block["lines"])
+        if beat_id and beat_id in candidates:
+            matched.add(index)
+    if not matched:
+        return ledger_text
+    out_lines: list[str] = []
+    for index, block in enumerate(blocks):
+        if block["section"] == "Beats" and index not in matched:
+            continue
+        out_lines.extend(block["lines"])
+    output = "\n".join(out_lines).strip()
+    return output + ("\n" if output else "")
+
+
+_STAGE2_SCENE_HEADER_RE = re.compile(r"^///(?:SCENE|BEAT):\s*(.*)$")
+
+
+def _scoped_projection_text(text: str, scene_id: str) -> str:
+    """Scope manifest_frame_projection.md creative text to one scene.
+
+    The projection is block-structured: one ``///BEAT:``/``///SCENE:`` header
+    line per scene — its ``id=`` field is the exact string Stage-2 scene ids
+    were parsed from — followed by that scene's frame markers, prose, and
+    frame contracts. The target scene's block stays full; every other scene
+    reduces to its header line (story ordering stays readable). When no
+    header matches the scene id the file passes through unchanged.
+    """
+    target = str(scene_id or "").strip()
+    if not target or not (text or "").strip():
+        return text
+    lines = text.splitlines()
+    headers: list[tuple[int, str]] = []
+    for index, line in enumerate(lines):
+        match = _STAGE2_SCENE_HEADER_RE.match(line.strip())
+        if match:
+            header_id = str(_parse_tag_fields(match.group(1)).get("id") or "").strip()
+            headers.append((index, header_id))
+    if not headers or all(header_id != target for _, header_id in headers):
+        return text
+    out: list[str] = list(lines[: headers[0][0]])
+    for pos, (start, header_id) in enumerate(headers):
+        end = headers[pos + 1][0] if pos + 1 < len(headers) else len(lines)
+        if header_id == target:
+            out.extend(lines[start:end])
+        else:
+            out.append(lines[start])
+    return "\n".join(out).rstrip() + "\n"
+
+
+_STAGE2_OUTLINE_TAG_RE = re.compile(r"^///([A-Za-z_]+):")
+_STAGE2_OUTLINE_KNOWN_TAGS = frozenset({"SETTING", "CAST", "LOCATION", "PROP", "BEAT", "SCENE"})
+_STAGE2_OUTLINE_REDUCED_HEADER_KEYS = frozenset({"id", "name", "summary"})
+
+
+def _outline_header_field(block_lines: list[str], key: str) -> str:
+    if not block_lines:
+        return ""
+    header = block_lines[0].strip()
+    _tag, _sep, body = header.partition(":")
+    return str(_parse_tag_fields(body).get(key) or "").strip()
+
+
+def _outline_nested_ids(block_lines: list[str]) -> set[str]:
+    """Normalized `/:id=` values declared inside a block's child records."""
+    nested: set[str] = set()
+    for raw_line in block_lines[1:]:
+        line = raw_line.strip()
+        if line.startswith("/:id="):
+            nested.add(_context_scope_norm_id(line[len("/:id="):]))
+    return {value for value in nested if value}
+
+
+def _outline_child_stub_line(line: str) -> bool:
+    stripped = line.strip()
+    if stripped.startswith("[//:") or stripped == "]":
+        return True
+    return bool(re.match(r"^/:(?:id|tag|parent_[\w\-]+)=", stripped))
+
+
+def _outline_reduced_block(block_lines: list[str]) -> list[str]:
+    """Reduce an off-scene entity block to resolvable stubs.
+
+    The header line keeps only its id/name/summary segments; bracketed
+    ``[//:child ... ]`` records keep their opener, id-bearing lines
+    (``/:id=``, ``/:tag=``, ``/:parent_*=``), and closer, so every declared
+    id stays referenceable while descriptions and wardrobe detail drop.
+    """
+    if not block_lines:
+        return []
+    header = block_lines[0].strip()
+    tag, _sep, body = header.partition(":")
+    segments = [segment.strip() for segment in body.split(" | ") if segment.strip()]
+    kept_segments = [
+        segment for segment in segments
+        if segment.split("=", 1)[0].strip().lower() in _STAGE2_OUTLINE_REDUCED_HEADER_KEYS
+    ]
+    reduced = [f"{tag}: " + " | ".join(kept_segments)] if kept_segments else [block_lines[0]]
+    for raw_line in block_lines[1:]:
+        if _outline_child_stub_line(raw_line):
+            reduced.append(raw_line)
+    return reduced
+
+
+def _scoped_outline_text(text: str, scene: dict[str, Any]) -> str:
+    """Scope legacy outline-skeleton text to one scene.
+
+    Handles the dialect emitted by ``parser.core._manifest_translate_entities``
+    / ``_manifest_translate_beats`` (also the on-disk ``outline_skeleton.md``):
+    single ``///TAG: k=v | k=v`` header lines with bracketed ``[//:child ...]``
+    records, plus one ``///BEAT:`` line per scene. ///SETTING: stays full;
+    ///CAST + ///LOCATION + ///PROP blocks for the scene's declared entities
+    (locations match root or nested sub-location ids, including per-frame
+    blueprint overrides) stay full; other entity blocks reduce to their
+    id/name/summary header segments plus id-resolvable child stub lines;
+    ///BEAT lines keep only this scene's when its id resolves. ANY unknown
+    ///TAG: means an unrecognized dialect — the whole file passes through
+    unchanged (correctness over savings).
+    """
+    if not (text or "").strip():
+        return text
+    scene_id = str(scene.get("scene_id") or "").strip()
+    cast_ids = {_context_scope_norm_id(cid) for cid in (scene.get("cast_in_scene") or [])}
+    prop_ids = {_context_scope_norm_id(pid) for pid in (scene.get("prop_in_scene") or [])}
+    loc_ids = {_context_scope_norm_id(scene.get("location"))}
+    for blueprint in scene.get("frame_blueprints") or []:
+        if isinstance(blueprint, dict):
+            loc_ids.add(_context_scope_norm_id(blueprint.get("location")))
+    cast_ids.discard("")
+    prop_ids.discard("")
+    loc_ids.discard("")
+
+    blocks: list[tuple[str | None, list[str]]] = []
+    tag: str | None = None
+    acc: list[str] = []
+    saw_tag = False
+    for line in text.splitlines():
+        match = _STAGE2_OUTLINE_TAG_RE.match(line.strip())
+        if match:
+            blocks.append((tag, acc))
+            tag, acc = match.group(1).upper(), [line]
+            saw_tag = True
+            if tag not in _STAGE2_OUTLINE_KNOWN_TAGS:
+                return text  # unrecognized dialect — pass through unchanged
+        else:
+            acc.append(line)
+    blocks.append((tag, acc))
+    if not saw_tag:
+        return text
+
+    matched_beat = bool(scene_id) and any(
+        block_tag in {"BEAT", "SCENE"} and _outline_header_field(block_lines, "id") == scene_id
+        for block_tag, block_lines in blocks
+    )
+
+    out: list[str] = []
+    for block_tag, block_lines in blocks:
+        if block_tag is None or block_tag == "SETTING":
+            out.extend(block_lines)  # preamble + world grounding stay full
+            continue
+        if block_tag in {"BEAT", "SCENE"}:
+            # Keep only this scene's beat line when its id resolves; when it
+            # never matches, keep all beat lines (not confidently scoped).
+            if not matched_beat or _outline_header_field(block_lines, "id") == scene_id:
+                out.extend(block_lines)
+            continue
+        block_id = _context_scope_norm_id(_outline_header_field(block_lines, "id"))
+        keep_ids = cast_ids if block_tag == "CAST" else prop_ids if block_tag == "PROP" else loc_ids
+        keep_full = bool(block_id) and block_id in keep_ids
+        if block_tag == "LOCATION" and not keep_full:
+            # The scene may sit in a sub-location declared inside this block.
+            keep_full = bool(loc_ids & _outline_nested_ids(block_lines))
+        if keep_full:
+            out.extend(block_lines)
+        else:
+            out.extend(_outline_reduced_block(block_lines))
+    return "\n".join(out).rstrip() + "\n"
+
+
+def _scene_scoped_context_files(
+    context_files: list[dict[str, str]] | None,
+    scene: dict[str, Any],
+) -> list[dict[str, str]]:
+    """Project the run-level context files down to one scene (audit B4).
+
+    Dispatches on the known Stage-1 artifact names; every unknown path,
+    unconfident parse, or scoping error passes the file through unchanged.
+    Scoped records are rebuilt via :func:`_context_file_record` so their
+    sha256/chars fingerprints describe what is actually SENT.
+    ``MORPHEUSWIRE_STAGE2_CONTEXT_SCOPE=full`` returns the records untouched.
+    """
+    records = [item for item in (context_files or []) if isinstance(item, dict)]
+    if _stage2_context_scope_mode() != "scene":
+        return records
+    scene_id = str(scene.get("scene_id") or "").strip()
+    scoped: list[dict[str, str]] = []
+    stats: list[str] = []
+    for item in records:
+        path = str(item.get("path") or "")
+        text = str(item.get("text") or "")
+        name = path.replace("\\", "/").rsplit("/", 1)[-1].strip().lower()
+        try:
+            if name == "manifest.md":
+                label, new_text = "manifest", _scoped_manifest_marker_text(text, scene)
+            elif name == "manifest_frame_projection.md":
+                label, new_text = "projection", _scoped_projection_text(text, scene_id)
+            elif name in {"derived_outline_from_manifest.md", "outline_skeleton.md"}:
+                label, new_text = "outline", _scoped_outline_text(text, scene)
+            else:
+                scoped.append(item)
+                continue
+        except Exception:  # noqa: BLE001 — scoping must never break authoring
+            logger.warning(
+                "stage2 context scope: scoping %s failed for scene %s; passing file through unscoped",
+                name or path, scene_id,
+            )
+            scoped.append(item)
+            continue
+        if not (new_text or "").strip() or new_text == text:
+            scoped.append(item)
+            continue
+        scoped.append(_context_file_record(path, new_text, source=str(item.get("source") or "")))
+        stats.append(f"{label} {len(text)}->{len(new_text)}")
+    if stats:
+        logger.info(
+            "stage2 context scope scene=%s: %s",
+            scene_id,
+            ", ".join([stats[0] + " chars", *stats[1:]]),
+        )
+    return scoped
 
 
 _KV_RE = re.compile(r"([\w\-]+)\s*=\s*([^|]*)")
@@ -2532,7 +2992,8 @@ def _spatial_distance_schema(
                     "type": "object",
                     "additionalProperties": False,
                     "required": ["node_id", "kind", "field", "x", "z",
-                                 "relationship", "reason", "confidence"],
+                                 "elevation_m", "relationship", "reason",
+                                 "confidence"],
                     "properties": {
                         "node_id": node_schema,
                         # kind/field must carry "spatial" so the cold
@@ -2541,6 +3002,10 @@ def _spatial_distance_schema(
                         "field": {"type": "string", "enum": ["spatial_position"]},
                         "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
                         "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                        # Story elevation in METERS relative to THIS location's
+                        # reference floor. NEGATIVE for entities visible on a
+                        # lower level (a street below a balcony). 0 = this floor.
+                        "elevation_m": {"type": "number", "minimum": -30.0, "maximum": 30.0},
                         "relationship": {"type": "string"},
                         "reason": {"type": "string"},
                         "confidence": {"type": "number", "minimum": 0.0, "maximum": 1.0},
@@ -2563,11 +3028,190 @@ def _set_designer_schema() -> dict[str, Any]:
             "floorplan": {
                 "type": "object",
                 "additionalProperties": False,
-                # marks is required for strict mode; an empty list = no marks yet.
-                "required": ["grid_width", "grid_depth", "walls", "objects", "marks"],
+                # every property required for strict mode; wall_height 0 = the
+                # renderer default, an empty zones list = no adjacent areas.
+                "required": ["grid_width", "grid_depth", "wall_height", "walls",
+                             "objects", "marks", "zones", "barriers", "paths",
+                             "floor_patches", "buildings", "stairs"],
                 "properties": {
-                    "grid_width": {"type": "number", "minimum": 1.0},
-                    "grid_depth": {"type": "number", "minimum": 1.0},
+                    # REAL-WORLD METERS of the playable stage. Floor 3m so a
+                    # solve camera always has room to retreat to its framing-
+                    # tier minimum distance inside the wall shell.
+                    "grid_width": {"type": "number", "minimum": 3.0, "maximum": 80.0},
+                    "grid_depth": {"type": "number", "minimum": 3.0, "maximum": 80.0},
+                    # Wall height in METERS (optional; 0/absent -> default 2.4).
+                    # Author the location's true verticality: a grand hall 4-6m,
+                    # an open-air courtyard 0 walls would instead omit sides.
+                    "wall_height": {"type": "number", "minimum": 0.0, "maximum": 12.0},
+                    # ZONES (optional): adjacent visible areas BEYOND the wall
+                    # shell at signed elevations — the lane 7m below a balcony,
+                    # a courtyard outside the door. METERS, center offsets from
+                    # stage center. Author one whenever the scene LOOKS at
+                    # something outside/below/above the primary stage.
+                    "zones": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["zone_id", "x_m", "z_m", "width_m",
+                                         "depth_m", "elevation_m", "desc"],
+                            "properties": {
+                                "zone_id": {"type": "string", "minLength": 1},
+                                "x_m": {"type": "number", "minimum": -60.0, "maximum": 60.0},
+                                "z_m": {"type": "number", "minimum": -60.0, "maximum": 60.0},
+                                "width_m": {"type": "number", "minimum": 1.0, "maximum": 80.0},
+                                "depth_m": {"type": "number", "minimum": 1.0, "maximum": 80.0},
+                                "elevation_m": {"type": "number", "minimum": -30.0, "maximum": 30.0},
+                                "desc": {"type": "string"},
+                            },
+                        },
+                    },
+                    # BARRIERS: line elements — railings, fences, blockades,
+                    # parapets, hedges, overhead beams. Height tiers:
+                    # 1=0.35m curb/step, 2=0.75m low fence, 3=1.1m railing,
+                    # 4=1.8m blockade/tall fence. Beams ride mount_y_m overhead.
+                    "barriers": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["barrier_id", "kind", "x1", "z1", "x2", "z2",
+                                         "height_tier", "mount_y_m", "zone", "desc"],
+                            "properties": {
+                                "barrier_id": {"type": "string", "minLength": 1},
+                                "kind": {"type": "string",
+                                         "enum": ["railing", "fence", "blockade",
+                                                  "parapet", "hedge", "beam"]},
+                                "x1": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z1": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "x2": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z2": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "height_tier": {"type": "integer", "minimum": 1, "maximum": 4},
+                                "mount_y_m": {"type": "number", "minimum": 0.0, "maximum": 6.0},
+                                "zone": {"type": "string", "maxLength": 60},
+                                "desc": {"type": "string"},
+                            },
+                        },
+                    },
+                    # BUILDINGS: every building mass in scope — exterior scenes
+                    # model EACH visible building as its own volume (the brothel,
+                    # the flower shop, the neighbors), never a single room shell.
+                    "buildings": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["building_id", "name", "desc", "x", "z",
+                                         "w_m", "d_m", "h_m", "yaw_deg", "facade",
+                                         "openings", "zone"],
+                            "properties": {
+                                "building_id": {"type": "string", "minLength": 1},
+                                "name": {"type": "string"},
+                                "desc": {"type": "string"},
+                                "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "w_m": {"type": "number", "minimum": 2.0, "maximum": 60.0},
+                                "d_m": {"type": "number", "minimum": 2.0, "maximum": 60.0},
+                                # eave height: ~3.2m per storey
+                                "h_m": {"type": "number", "minimum": 2.5, "maximum": 30.0},
+                                "yaw_deg": {"type": "number", "minimum": -180.0, "maximum": 180.0},
+                                # the side facing the action (door/window insets render there)
+                                "facade": {"type": "string", "enum": ["north", "south", "east", "west"]},
+                                "openings": {
+                                    "type": "array", "maxItems": 6,
+                                    "items": {
+                                        "type": "object",
+                                        "additionalProperties": False,
+                                        "required": ["type", "offset", "desc"],
+                                        "properties": {
+                                            "type": {"type": "string", "enum": ["door", "window", "arch", "passage"]},
+                                            "offset": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                            "desc": {"type": "string"},
+                                        },
+                                    },
+                                },
+                                "zone": {"type": "string", "maxLength": 60},
+                            },
+                        },
+                    },
+                    # STAIRS: level connectors — straight or curved, width and
+                    # signed rise; SHOT INFRASTRUCTURE for high/low staging.
+                    "stairs": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["stair_id", "kind", "x1", "z1", "x2", "z2",
+                                         "width_m", "rise_m", "curve_deg", "zone", "desc"],
+                            "properties": {
+                                "stair_id": {"type": "string", "minLength": 1},
+                                "kind": {"type": "string", "enum": ["straight", "curved"]},
+                                "x1": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z1": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "x2": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z2": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "width_m": {"type": "number", "minimum": 0.6, "maximum": 8.0},
+                                "rise_m": {"type": "number", "minimum": -12.0, "maximum": 12.0},
+                                "curve_deg": {"type": "number", "minimum": -120.0, "maximum": 120.0},
+                                "zone": {"type": "string", "maxLength": 60},
+                                "desc": {"type": "string"},
+                            },
+                        },
+                    },
+                    # PATHS: ground strips — roads, streets, trails, corridors,
+                    # bridges. Ordered polyline points (x,z fractions of the
+                    # stage, or of the named zone).
+                    "paths": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["path_id", "kind", "points", "width_m", "zone", "desc"],
+                            "properties": {
+                                "path_id": {"type": "string", "minLength": 1},
+                                "kind": {"type": "string",
+                                         "enum": ["road", "street", "trail", "corridor", "bridge"]},
+                                "points": {
+                                    "type": "array", "minItems": 2, "maxItems": 8,
+                                    "items": {
+                                        "type": "object",
+                                        "additionalProperties": False,
+                                        "required": ["mark_id", "x", "z", "desc"],
+                                        "properties": {
+                                            "mark_id": {"type": "string"},
+                                            "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                            "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                            "desc": {"type": "string"},
+                                        },
+                                    },
+                                },
+                                "width_m": {"type": "number", "minimum": 0.5, "maximum": 12.0},
+                                "zone": {"type": "string", "maxLength": 60},
+                                "desc": {"type": "string"},
+                            },
+                        },
+                    },
+                    # FLOOR PATCHES: distinct ground regions — a raised tatami
+                    # platform, a stone apron, a rug (height_m 0 = flush tint).
+                    "floor_patches": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["patch_id", "x", "z", "w_m", "d_m",
+                                         "height_m", "zone", "desc"],
+                            "properties": {
+                                "patch_id": {"type": "string", "minLength": 1},
+                                "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "w_m": {"type": "number", "minimum": 0.3, "maximum": 60.0},
+                                "d_m": {"type": "number", "minimum": 0.3, "maximum": 60.0},
+                                "height_m": {"type": "number", "minimum": 0.0, "maximum": 3.0},
+                                "zone": {"type": "string", "maxLength": 60},
+                                "desc": {"type": "string"},
+                            },
+                        },
+                    },
                     # Named positioned points on the STABLE LAYER (Phase B). Authored
                     # once the room is blocked out (round 3); empty until then. A mark is
                     # a blocking/anchor point independent of any object; claimed props and
@@ -2591,11 +3235,19 @@ def _set_designer_schema() -> dict[str, Any]:
                         "items": {
                             "type": "object",
                             "additionalProperties": False,
-                            "required": ["side", "desc", "openings"],
+                            "required": ["side", "desc", "kind", "height_m", "openings"],
                             "properties": {
                                 "side": {"type": "string",
                                          "enum": ["north", "south", "east", "west"]},
                                 "desc": {"type": "string"},
+                                # BOUNDARY SEMANTICS — the wall is the OUTERMOST
+                                # scope of the stage: "wall" = a real interior
+                                # wall; "open" = nothing built (OUTDOOR scenes:
+                                # author a LARGE stage and open edges); "barrier"
+                                # = a low perimeter (fence/parapet) at height_m.
+                                "kind": {"type": "string", "enum": ["wall", "open", "barrier"]},
+                                # Per-wall height in meters (0 = the floorplan default).
+                                "height_m": {"type": "number", "minimum": 0.0, "maximum": 12.0},
                                 # Typed openings carry a SHAPE (door|window|arch|passage)
                                 # plus a position (offset -1..1 along the wall) so a door
                                 # sits where a door belongs and a window is an elevated
@@ -2633,6 +3285,8 @@ def _set_designer_schema() -> dict[str, Any]:
                             # by an empty array / empty string, not an omitted key.
                             "required": ["object_id", "name", "desc", "x", "z",
                                          "landmark", "rationale", "shape", "size",
+                                         "w_m", "d_m", "h_m", "zone",
+                                         "yaw_deg", "mount_y_m",
                                          "claimed_props"],
                             "properties": {
                                 "object_id": {"type": "string", "minLength": 1},
@@ -2643,10 +3297,31 @@ def _set_designer_schema() -> dict[str, Any]:
                                 "landmark": {"type": "boolean"},
                                 "rationale": {"type": "string"},
                                 "shape": {"type": "string",
-                                          "enum": ["box", "low_box", "cylinder",
-                                                   "pillar", "sphere", "cone"]},
+                                          "enum": ["box", "low_box", "tall_box",
+                                                   "slab", "wedge", "cylinder",
+                                                   "pillar", "sphere", "cone",
+                                                   "arch"]},
                                 "size": {"type": "string",
                                          "enum": ["small", "medium", "large"]},
+                                # REAL-METER dimensions (0 = unset -> size
+                                # keyword). Author them for every functional
+                                # object: a counter 2.0 x 0.6 x 0.9, a folding
+                                # screen 1.8 x 0.1 x 1.7, a kang bed 2 x 1.4
+                                # x 0.5 — verticality makes the room READ.
+                                "w_m": {"type": "number", "minimum": 0.0, "maximum": 15.0},
+                                "d_m": {"type": "number", "minimum": 0.0, "maximum": 15.0},
+                                "h_m": {"type": "number", "minimum": 0.0, "maximum": 8.0},
+                                # Place IN an adjacent zone (zone_id) so the
+                                # area a scene OVERLOOKS is dressed too — a
+                                # shop front, stalls, orchid racks in the lane.
+                                # "" = on the main stage.
+                                "zone": {"type": "string", "maxLength": 60},
+                                # Floor orientation in degrees (diagonal/angled
+                                # furniture) and mount height in meters (a
+                                # hanging lantern 2.0, a wall scroll 1.2,
+                                # a shelf 1.5; 0 = on the floor).
+                                "yaw_deg": {"type": "number", "minimum": -180.0, "maximum": 180.0},
+                                "mount_y_m": {"type": "number", "minimum": 0.0, "maximum": 6.0},
                                 # STABLE LAYER (Phase B): props CLAIMED on this object,
                                 # pinned for the whole scene so they land at the same
                                 # coords in every shot. Empty list = no claims here.
@@ -2735,10 +3410,20 @@ async def _run_spatial_distance_agent(
         "OPPOSITE sides within a tight radius (about 0.2-0.35 from the surface center), "
         "NOT in opposite room corners. Their x/z must straddle the surface center "
         "(surface at (0,0) -> one at (-0.3,0), the other at (0.3,0)). Keep co-present "
-        "cast within ~0.6 of each other so a single shot frames both.\n"
+        "cast within ~0.6 of each other so a single shot frames both. "
+        "ELEVATION: elevation_m is METERS relative to THIS location's own reference "
+        "floor (one storey is about 3.5m). Entities standing on this location's floor "
+        "use 0. When a shot at this location shows an entity on a DIFFERENT level — "
+        "a person in the street seen from a third-floor balcony location, someone at "
+        "an upper window seen from the street, a stage or a pit — give THAT entity "
+        "the signed offset: the street below a third-floor balcony is about -7.0; an "
+        "upper window seen from the street is about +7.0. NEVER place two entities "
+        "the story separates by floors at the same elevation_m: a watcher on a "
+        "balcony and the person below them MUST differ by the storey height.\n"
     )
     async with sem:
-        return await llm.generate_json(
+        return await _phase2_generate_json(
+            llm,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
             model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
@@ -2821,7 +3506,8 @@ async def _run_set_designer_agent(
         else f"set_designer:{sid}:r{round_idx + 1}of{round_total}"
     )
     async with sem:
-        return await llm.generate_json(
+        return await _phase2_generate_json(
+            llm,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
             model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
@@ -3006,7 +3692,8 @@ async def _run_scene_stager(
         f"preserve their local_frame order, cast, props, camera direction, dialogue intent, and action description; enrich only missing eyeline/facing details."
     )
     async with sem:
-        return await llm.generate_json(
+        return await _phase2_generate_json(
+            llm,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
             model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
@@ -3100,7 +3787,8 @@ async def _run_prose_writer(
         f"Do not wait for src_lines/text-coordinate handoff and do not treat a short dialogue intent label as the finished spoken line.\n"
     )
     async with sem:
-        return await llm.generate_json(
+        return await _phase2_generate_json(
+            llm,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
             model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
@@ -3147,7 +3835,23 @@ def _frame_contract_schema() -> dict[str, Any]:
                 "type": "object",
                 "additionalProperties": False,
                 "properties": {
-                    "mode": {"type": "string", "enum": ["focus", "global"]},
+                    "mode": {"type": "string", "enum": ["focus", "global", "rig"]},
+                    # ── RIG mode: position + targets + AUTO-AIM (preferred) ──
+                    # Stand the camera somewhere and it aims itself at the 3D
+                    # centroid of `targets` (1 = single-subject lock, 2+ =
+                    # group framing — including cross-level pairs).
+                    "targets": {"type": "array", "maxItems": 4,
+                                "items": {"type": "string", "maxLength": 80}},
+                    # Where the rig stands: a mark/structure/entity id,
+                    # "<base>:n|s|e|w" (a step off it), or
+                    # "<entity>:behind|front|left|right[:gap_m]" relative to
+                    # the entity->targets[0] axis (generalized over-shoulder).
+                    # Empty -> the literal x,z below.
+                    "position": {"type": "string", "maxLength": 100},
+                    "pos_dist": {"type": "number", "minimum": 0.3, "maximum": 6.0},
+                    # Stand the camera IN a floorplan zone (x,z normalize
+                    # within the zone; elevation inherited): a lane-level rig.
+                    "camera_zone": {"type": "string", "maxLength": 60},
                     "on": {"type": "string", "maxLength": 80},
                     "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
                     "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
@@ -3162,6 +3866,22 @@ def _frame_contract_schema() -> dict[str, Any]:
                     # Focus orbit fallback used only when `facing` is empty.
                     "angle": {"type": "string", "maxLength": 40},
                     "dist": {"type": "number", "minimum": 0.0, "maximum": 10.0},
+                    # ── Camera control (textual 3D interface; all optional) ──
+                    # TARGET LOCK (global mode): entity/mark id the camera aims
+                    # at EXACTLY — true vector + vertical tilt, not a cardinal
+                    # snap. Prefer this whenever the shot watches a subject.
+                    "look_at": {"type": "string", "maxLength": 80},
+                    # Lens height in meters above the camera's floor (default
+                    # human eye 1.6): 3.0-4.0 = crane look-down, 0.3-0.6 = low rig.
+                    "height_m": {"type": "number", "minimum": 0.2, "maximum": 12.0},
+                    # Free orbit for focus mode, degrees: 0 = subject's front
+                    # (camera south of subject), 90 = camera east. Overrides
+                    # facing/angle for in-between angles like 35° or 140°.
+                    "orbit_deg": {"type": "number", "minimum": 0.0, "maximum": 360.0},
+                    # SINGLE-SUBJECT shot: frame ONLY `on`; other cast
+                    # may legitimately be out of frame. Use for inserts,
+                    # close-ups, reactions, and POV-adjacent coverage.
+                    "solo": {"type": "boolean"},
                 },
             },
             # Reciprocal Keyframe Model — frame state ⇄ video action.
@@ -3188,7 +3908,9 @@ def _frame_contract_schema() -> dict[str, Any]:
             "environment": {
                 "type": "object",
                 "additionalProperties": False,
-                "required": ["lighting", "atmosphere"],
+                "required": ["lighting", "atmosphere", "materials_present",
+                             "foreground_objects", "midground_detail",
+                             "background_depth"],
                 "properties": {
                     "lighting": {
                         "type": "object",
@@ -3210,15 +3932,28 @@ def _frame_contract_schema() -> dict[str, Any]:
                             "ambient_motion": {"type": "string", "minLength": 1, "maxLength": 80},
                         },
                     },
+                    "materials_present": {
+                        "type": "array",
+                        "items": {"type": "string", "minLength": 1},
+                        "minItems": 1,
+                    },
+                    "foreground_objects": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "midground_detail": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "background_depth": {"type": "string", "minLength": 1, "maxLength": 200},
                 },
             },
             "background": {
                 "type": "object",
                 "additionalProperties": False,
-                "required": ["background_sound", "background_music"],
+                "required": ["visible_description", "background_action",
+                             "background_sound", "background_music",
+                             "depth_layers"],
                 "properties": {
+                    "visible_description": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "background_action": {"type": "string", "minLength": 1, "maxLength": 200},
                     "background_sound": {"type": "string", "minLength": 1, "maxLength": 80},
                     "background_music": {"type": "string", "minLength": 1, "maxLength": 60},
+                    "depth_layers": {"type": "string", "minLength": 1, "maxLength": 200},
                 },
             },
             "directing": {
@@ -3411,6 +4146,26 @@ def _frame_contract_cast_bundle_schema() -> dict[str, Any]:
                     "movement": {"type": "string", "minLength": 1, "maxLength": 160},
                     "acting_cue": {"type": "string", "minLength": 1, "maxLength": 200},
                     "voice_quality": {"type": "string", "minLength": 1, "maxLength": 120},
+                    # ── Mannequin pose detail (textual 3D interface; OPTIONAL,
+                    # kept out of `required`). Refines the posture preset on the
+                    # previs block figure so the pose READS in the storyboard:
+                    # arms by name, torso lean and head turn in degrees.
+                    # Zone placement: set to a floorplan zone_id to place this
+                    # cast IN that adjacent area (x,z normalize within the zone;
+                    # elevation inherited) — e.g. down in the lane below.
+                    "zone": {"type": "string", "maxLength": 60},
+                    "left_arm": {"type": "string", "enum": _ARM_POSE_VOCAB},
+                    "right_arm": {"type": "string", "enum": _ARM_POSE_VOCAB},
+                    "left_leg": {"type": "string", "enum": _LEG_POSE_VOCAB},
+                    "right_leg": {"type": "string", "enum": _LEG_POSE_VOCAB},
+                    # Weight distribution drives the contrapposto solve: hips
+                    # shift over the supporting leg, pelvis tilts, shoulders
+                    # counter — the figure reads as carrying body weight.
+                    "weight_on": {"type": "string", "enum": _WEIGHT_VOCAB},
+                    "torso_lean_deg": {"type": "number", "minimum": -20.0, "maximum": 60.0},
+                    "head_yaw_deg": {"type": "number", "minimum": -90.0, "maximum": 90.0},
+                    # + = looking UP (cross-level gaze: balcony watcher ≈ -25, looking up ≈ +35).
+                    "head_pitch_deg": {"type": "number", "minimum": -60.0, "maximum": 60.0},
                 },
             },
         },
@@ -3523,15 +4278,15 @@ async def _run_frame_contract_writer(
     directional_block = ""
     if resolved_view["camera_facing"]:
         directional_block = (
-            "\n## Camera-facing location view (LOCKED — the location reference is the source of truth)\n"
+            "\n## Camera-facing location view (LOCKED — compose background from this)\n"
             f"camera_facing: {resolved_view['camera_facing']}\n"
             f"location_view: {str(resolved_view['view_text'])[:400]}\n"
             f"location_landmarks: {location_landmarks}\n"
-            "Stage the shot composition consistent with this established view. Do NOT "
-            "invent a different wall, vista, or orientation — frame what is actually "
+            "Compose background.visible_description from this established view. Do NOT "
+            "invent a different wall, vista, or orientation — describe what is actually "
             f"seen when the camera faces {resolved_view['camera_facing']} in this location. "
             "When the view text is blank, stay consistent with the location's geography "
-            "and keep composition continuous with adjacent camera angles.\n"
+            "and keep the background continuous with adjacent camera angles.\n"
         )
     # Part A — per-round visual grounding + round framing. Empty on single-pass
     # (legacy text-only) runs; populated each turn of the synchronous loop.
@@ -3554,11 +4309,22 @@ async def _run_frame_contract_writer(
                     "Attached image: your frame's TOP-DOWN FLOORPLAN with current cast + camera "
                     "markers. Place cast (x,z) + camera_intent onto this known room.\n"
                 )
+        else:
+            grounding_parts.append(
+                "No images this round — work TEXT-ONLY from the POSITION FORM: the neighbor "
+                "camera/cast coordinates above and your own prior contract below. Author cast "
+                "(x,z) + camera_intent from those numbers so the camera MOVES coherently across "
+                "the scene.\n"
+            )
         if neighbor_sensitivities:
             grounding_parts.append(
                 "\n## Neighbor-frame sensitivities (REP — what changed around you this round)\n"
                 + neighbor_sensitivities[:1200] + "\n"
             )
+        # After the first wave, in text-only mode, attach the movement-reasoning
+        # rubric so the agent justifies displacement vs a camera-only re-frame.
+        if not image_paths and round_idx > 0:
+            grounding_parts.append(_FRAME_MOVEMENT_REASONING_BLOCK)
         frame_grounding_block = "".join(grounding_parts)
     prompt = (
         (context_block + "\n\n" if context_block else "")
@@ -3593,20 +4359,11 @@ async def _run_frame_contract_writer(
         f"stage1_location_frame_state: {_json_excerpt(marker.get('location_frame_state'), 800)}\n"
         f"cast_brief: {_json_excerpt(cast_brief, 1200)}\n"
         f"prop_brief: {_json_excerpt(prop_brief, 1200)}\n"
-        f"Treat non-empty Stage 1 marker fields as locked source data. Copy or reflect them exactly where the schema has the matching field; only synthesize details for fields Stage 1 left blank.\n"
-        f"Emit one cast_bundles item for every cast_in_frame id and one prop_bundles item for every prop_in_frame id. "
-        f"These replace separate per-cast/per-prop agents, so every same-frame field sensitivity must be emitted in field_sensitivities for downstream REP coordination.\n"
-        f"Coordinate authoring (THE SHIFT): YOU author placement on the top-down grid (+x=east/+z=north/0,0=center, x,z in -1..1). "
-        f"Author each cast_bundles[].fields.x/z and the top-level camera_intent (mode focus|global, on=<cast_id>, x, z, facing, angle, dist). The directional engine then SOLVES screen geometry + the cardinal cam_direction FROM your coordinates — it no longer overrides them. "
-        f"camera_intent.facing is the cardinal the camera LOOKS TOWARD in BOTH modes: for a global camera it is the wall camera's facing; for a focus camera it is the BACKGROUND contract — the engine orbits the camera to the opposite side of `on` so the named wall reads BEHIND the subject and selects that cardinal location cell. "
-        f"VARY facing across a multi-wall scene (a static facing makes every frame show the same wall); `angle` is only the orbit fallback when facing is empty. "
-        f"So cast_bundles screen_position/facing_direction/eye_direction and composition.blocking become DERIVED reflections of the grid you authored; set them as best-effort reflections, never as a conflicting hand-authored screen-space angle that fights your own (x,z). When a frame carries no grid scene_intent the deterministic screen-space fallback still applies (legacy/migration-safe path).\n"
+        f"Treat non-empty Stage 1 marker fields as locked source data. Copy or reflect them exactly where the schema has the matching field; only synthesize values Stage 1 left blank.\n"
+        f"Emit one cast_bundles item for every cast_in_frame id and one prop_bundles item for every prop_in_frame id.\n"
+        f"Author placement per the system prompt's camera system: per-cast fields.x/z on the meters-fraction grid and ALWAYS a top-level camera_intent (mode rig|focus|global; prefer rig with targets). The engine derives screen geometry and the cardinal from your coordinates.\n"
+        f"Namespace field_sensitivities paths (cast.<id>.*, prop.<id>.*) and include relation_axis + rhythm_role on every item.\n"
         + frame_grounding_block
-        + f"Frame-to-frame action rhythm is the core philosophy: beat 1 sets up a subject/event/cast/prop/action pressure, "
-        f"and beat 2 pays it off, redirects it, or cuts to a readable reaction. Use field_sensitivities to move events forward across any concrete frame shell, composition, shot_variation, dialogue, directing, environment, background, cast.<id>.*, or prop.<id>.* field. "
-        f"Every field_sensitivities item must include relation_axis and rhythm_role; use namespaced field paths such as cast.cast_nova.screen_position, never bare cast_nova.screen_position.\n"
-        f"suggested_duration is the direct video generation duration for this frame's authored rise/resolve motion, clamped 1-10 seconds. "
-        f"Choose it from physical timing: a small turn or door close can be 1-2s, standing or crossing a short room 2-4s, dialogue/reaction holds as long as the spoken or visible action needs.\n"
         + _creative_freedom_prompt_block(dialogue_policy)
         + f"Honor this tier when setting the dialogue.coverage field: at strict/balanced never invent spoken lines, "
         f"only reflect Stage 1 dialogue the marker already carries; at creative/unbounded you may mark coverage for "
@@ -3697,6 +4454,18 @@ def _contract_flat_field(contract: dict[str, Any], field_name: str) -> str:
             light.get("color_temp"),
             light.get("motivated_source"),
         )
+    if field_name == "background_visual_description":
+        return _join_contract_parts(
+            bg.get("visible_description"),
+            bg.get("background_action"),
+            bg.get("depth_layers"),
+            env.get("foreground_objects"),
+            env.get("midground_detail"),
+            env.get("background_depth"),
+            atmo.get("weather"),
+            atmo.get("ambient_motion"),
+            direct_block.get("background_life"),
+        )
     if field_name == "sfx_description":
         return str(bg.get("background_sound") or "").strip()
     if field_name == "atmospheric_sound_description":
@@ -3784,6 +4553,7 @@ async def _run_per_cast_bundle(
         f"stage1_blocking: {marker.get('blocking','')}\n"
         f"\n## Contract shell hints (already chosen)\n"
         f"shot_description: {_contract_flat_field(contract_shell, 'shot_description')}\n"
+        f"background_visual_description: {_contract_flat_field(contract_shell, 'background_visual_description')}\n"
         f"lighting: {_contract_flat_field(contract_shell, 'lighting')}\n"
         f"\n## Stager hints\n"
         f"screen_position: {screen_position_hint}\n"
@@ -4242,9 +5012,36 @@ def _set_design_rounds() -> int:
 # Round indices beyond this list reuse the final ("settle") focus.
 _SET_DESIGN_ROUND_FOCUS: tuple[str, ...] = (
     # Round 1 — scale + the four cardinal walls.
-    "ROUND FOCUS (1/scale+shell): Establish the room SCALE (grid_width, grid_depth) "
-    "and author ALL FOUR cardinal walls (north/south/east/west) with descriptions. "
-    "Do not worry yet about typed openings or filling the room with objects.",
+    "YOU DESIGN THE ENVIRONMENT ONLY — never place, stage, or position PEOPLE; "
+    "cast staging belongs to the spatial and frame agents. Objects may exist FOR "
+    "someone (a cushion at the table) but no cast ids appear in your output. "
+    "ROUND FOCUS (1/scale+shell): Establish the SCALE (grid_width, grid_depth) "
+    "and author ALL FOUR cardinal boundaries with descriptions. THE WALL IS THE "
+    "OUTERMOST SCOPE of the stage: an interior room uses kind=wall at its true "
+    "height; an OUTDOOR scene uses a LARGE stage with kind=open edges (nothing "
+    "built — the boundary is just where coverage ends) or kind=barrier for a "
+    "perimeter fence/parapet. Use BARRIERS for line elements anywhere on the "
+    "stage — railings, fences, blockades, parapets, hedges, and overhead beams "
+    "(height tiers: 1=0.35m curb, 2=0.75m low fence, 3=1.1m railing, 4=1.8m "
+    "blockade; beams set mount_y_m ~2.2). Use PATHS for roads/streets/trails/"
+    "corridors (polyline + width_m) and FLOOR_PATCHES for distinct ground — a "
+    "raised platform, a stone apron, a rug. Exterior scopes model EVERY "
+    "visible BUILDING as its own mass (buildings[]: footprint + eave height "
+    "~3.2m/storey + facade openings) — multiple buildings when the scene has "
+    "them. STAIRS connect levels (straight or curved, width_m + signed "
+    "rise_m) — author one wherever the story moves between heights; stairs "
+    "create the high/low shot staging. "
+    "SCALE IS REAL-WORLD METERS of the playable stage — author the location's TRUE "
+    "size, not a token grid: a small private room 3-6m, a shop interior 5-10m, a "
+    "hall or large interior 12-25m, an exterior lane/courtyard/street 15-40m. The "
+    "stage must be big enough that every camera setup the scene needs (wide "
+    "establishing shots included) fits INSIDE the walls with realistic subject "
+    "distances. Also author wall_height in meters (ordinary room ~2.4-3, grand "
+    "hall 4-6, open air = omit that wall instead), and a ZONE for every adjacent "
+    "visible area the scene looks at beyond the shell — a street below a balcony "
+    "(elevation_m -7), a courtyard outside the door (elevation_m 0) — so "
+    "cross-level and through-opening shots have real geometry. Do not worry yet "
+    "about typed openings or filling the room with objects.",
     # Round 2 — typed openings + the landmark object.
     "ROUND FOCUS (2/openings+landmark): Keep the prior scale + walls. ADD the typed "
     "openings to each wall (door/window/arch/passage with an offset -1..1 along the "
@@ -4252,7 +5049,20 @@ _SET_DESIGN_ROUND_FOCUS: tuple[str, ...] = (
     "descriptions only if needed; do not remove walls.",
     # Round 3 — remaining objects + set dressing + LOGIC check.
     "ROUND FOCUS (3/objects+logic): Keep the prior scale, walls, openings, and "
-    "landmark. ADD the remaining objects and set dressing. Then run a LOGIC CHECK: "
+    "landmark. ADD the remaining objects and set dressing — a lived-in room has "
+    "6-12 named objects (every functional surface the scene needs PLUS wall "
+    "furniture and dressing: screens, shelves, lanterns, racks, bedding). "
+    "UNITS: object x,z are FRACTIONS of the stage (-1..1, 0=center) — NEVER "
+    "meters; sizes ARE meters via w_m/d_m/h_m (author all three for every "
+    "functional object; verticality makes the room read — but dims must be REAL "
+    "furniture sizes: a go table 0.6-0.9m, a desk 1.2m, a counter 2.0m, a "
+    "cushion 0.5m; furniture never exceeds a third of the stage's short side, "
+    "only a landmark platform/stage may). Use the full shape "
+    "vocabulary (tall_box for screens/cabinets, slab for counters/platforms, "
+    "wedge for steps/roofs, arch for doorframes). DRESS THE ZONES: any zone "
+    "the scene overlooks (the lane below a balcony) needs its own objects — "
+    "set zone=<zone_id> on them (their x,z are fractions of THAT zone). "
+    "Then run a LOGIC CHECK: "
     "for every authored prop in prop_in_scene and every implied action, ensure its "
     "supporting furniture/surface/seat/fixture exists — add any missing supporter. "
     "Every object must keep a NAME and a rationale. "
@@ -4275,7 +5085,20 @@ def _frame_authoring_rounds() -> int:
     Ripple-Effect synchronous loop: ALL frames in a scene finish round N before
     any starts N+1, each round re-grounded on the prior round's solved camera /
     storyboard so the scene settles a coherent MOVING camera (plan Part A §4.3).
+
+    When the scene-construction layer is bypassed
+    (`_scene_construction_mode()` == "bypass") the loop has no renders to
+    re-ground on, so this always returns 1 (single pass) regardless of the
+    env value.
     """
+    if _scene_construction_bypassed():
+        raw = (os.getenv("MORPHEUSWIRE_FRAME_AUTHORING_ROUNDS") or "").strip()
+        if raw and raw != "1":
+            logger.info(
+                "frame authoring rounds forced to 1: scene-construction bypass "
+                "(MORPHEUSWIRE_FRAME_AUTHORING_ROUNDS=%s ignored)", raw,
+            )
+        return 1
     raw = os.getenv("MORPHEUSWIRE_FRAME_AUTHORING_ROUNDS", "3")
     try:
         rounds = int(str(raw).strip())
@@ -4342,6 +5165,14 @@ def _contract_to_skeleton(contract: dict[str, Any], marker: dict[str, Any]) -> d
             rec["looking_at"] = str(fields["looking_at"])
         if fields.get("posture"):
             rec["posture"] = str(fields["posture"])
+        # Mannequin pose detail — optional, carried verbatim to cold placement.
+        for pose_key in ("left_arm", "right_arm", "left_leg", "right_leg",
+                         "weight_on", "zone"):
+            if fields.get(pose_key):
+                rec[pose_key] = str(fields[pose_key])
+        for pose_key in ("torso_lean_deg", "head_yaw_deg", "head_pitch_deg"):
+            if isinstance(fields.get(pose_key), (int, float)):
+                rec[pose_key] = float(fields[pose_key])
         cast_placements.append(rec)
     skeleton: dict[str, Any] = {"id": frame_id, "cast_ids": cast_ids, "prop_ids": prop_ids}
     if cast_placements:
@@ -5921,6 +6752,7 @@ def _render_frame_contract(
     for field_name in (
         "shot_description",
         "lighting",
+        "background_visual_description",
         "sfx_description",
         "atmospheric_sound_description",
     ):
@@ -6094,13 +6926,16 @@ async def run_tier0_scene_construction(
     t0_jobs: list[CheckpointJob] = []
     for scene in scenes:
         sid = scene["scene_id"]
+        # Scene-scoped context files (audit B4) — projected ONCE per scene;
+        # both Tier-0 agents for the scene share the same projection.
+        scene_context = _scene_scoped_context_files(context_files, scene)
         t0_jobs.append((
             f"{sid}__spatial",
             f"spatial_distance:{sid}",
-            lambda scene=scene: _run_spatial_distance_agent(
+            lambda scene=scene, ctx=scene_context: _run_spatial_distance_agent(
                 llm, scene, spawn["cast_roster"], spawn["prop_roster"],
                 spawn["world_lock"], sem, sp_spatial,
-                spawn.get("dialogue_policy") or {}, context_files,
+                spawn.get("dialogue_policy") or {}, ctx,
             ),
             lambda payload, sid=sid: (
                 isinstance(payload, dict)
@@ -6111,10 +6946,10 @@ async def run_tier0_scene_construction(
         t0_jobs.append((
             f"{sid}__setdesign",
             f"set_designer:{sid}",
-            lambda scene=scene: _settle_set_designer_floorplan(
+            lambda scene=scene, ctx=scene_context: _settle_set_designer_floorplan(
                 llm, scene, spawn["cast_roster"], spawn["prop_roster"],
                 spawn["world_lock"], sem, sp_setdesign,
-                spawn.get("dialogue_policy") or {}, context_files,
+                spawn.get("dialogue_policy") or {}, ctx,
             ),
             lambda payload, sid=sid: (
                 isinstance(payload, dict)
@@ -6165,6 +7000,10 @@ async def run_tier0_scene_construction(
                     continue
                 # proposed_value carries the {x,z} pin the cold placer reads.
                 proposed = {"x": item.get("x"), "z": item.get("z")}
+                try:
+                    elevation_m = float(item.get("elevation_m") or 0.0)
+                except (TypeError, ValueError):
+                    elevation_m = 0.0
                 _record_sensitivity(
                     sensitivities,
                     agent_id="spatial_distance_agent",
@@ -6181,6 +7020,9 @@ async def run_tier0_scene_construction(
                     "kind": str(item.get("kind") or "spatial_distance"),
                     "field": str(item.get("field") or "spatial_position"),
                     "proposed_value": proposed,
+                    # Signed story elevation (meters vs the location floor) —
+                    # read by cold_place_items via _spatial_index.
+                    "elevation_m": elevation_m,
                 })
             spatial_by_scene[sid] = records
         else:
@@ -6409,6 +7251,58 @@ def _cold_place_from_contract(
         return None
 
 
+def _scene_construction_mode() -> str:
+    """See :func:`pipeline.graph.directional.scene_construction_mode` (canonical)."""
+    from pipeline.graph.directional import scene_construction_mode
+
+    return scene_construction_mode()
+
+
+def _scene_construction_bypassed() -> bool:
+    return _scene_construction_mode() == "bypass"
+
+
+def _rep_text_only() -> bool:
+    """REP frame-authoring runs TEXT-ONLY (no grounding images) when set.
+
+    True when MORPHEUSWIRE_REP_TEXT_ONLY is set (test mode: the agent works
+    purely from the position-engine FORM — its own prior contract plus the
+    neighbor camera/cast (x,z) coordinates and durations as text) OR when the
+    scene-construction layer is bypassed (`_scene_construction_mode()` ==
+    "bypass": there is no 3D layer to render grounding images from). Renders
+    and the storyboard board are skipped in both cases.
+    """
+    if _scene_construction_bypassed():
+        return True
+    return (os.getenv("MORPHEUSWIRE_REP_TEXT_ONLY") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+# Injected (round 2+) into the text-only frame-authoring prompt. Makes the agent
+# reason about cross-frame movement from coordinates alone before re-authoring.
+_FRAME_MOVEMENT_REASONING_BLOCK = (
+    "\n## Movement reasoning (text-only REP — reason from the POSITION FORM, no images)\n"
+    "You are correcting positions from the directional/position engine's solved FORM for THIS "
+    "frame plus its neighbors (above) and your own prior contract (below). No images are given "
+    "— reason spatially from the (x,z) coordinates, camera_intent, and durations.\n"
+    "Before you re-author cast (x,z) + camera_intent, reason explicitly:\n"
+    "1. CAUSE: why did the previous frame leave the camera/subject where it did, and where must "
+    "they be for the next frame? Any movement needs a readable cause (a look, a step toward a "
+    "goal, a reaction) — not drift.\n"
+    "2. REASONABLENESS vs TIME & DENSITY: suggested_duration is the interval to the next beat; a "
+    "subject can only travel a plausible distance in that time. Given how densely frames cover "
+    "this stretch, do the start/end positions interpolate smoothly, or do they imply teleporting "
+    "between adjacent frames? Keep displacement within what the duration physically allows.\n"
+    "3. MOVE THE SUBJECT, OR JUST THE CAMERA? Decide whether the beat truly needs the SUBJECT to "
+    "relocate, or whether it reads better as a CAMERA change only — hold the subject ~in place "
+    "and re-frame (new camera position / facing / height, or a different focus target). PREFER a "
+    "camera-only change unless the story genuinely requires the subject to move; over-moving "
+    "subjects between dense frames reads as jitter.\n"
+    "Author (x,z) so motion across this frame and its neighbors BEGINS and ENDS where it is "
+    "physically sensible for the time and frame density; otherwise hold position and move the "
+    "camera. Note the decision briefly in directing / field_sensitivities.\n"
+)
+
+
 def _frame_authoring_neighbor_text(
     scene_frame_ids: list[str], frame_id: str, best_contract: dict[str, dict[str, Any]]
 ) -> str:
@@ -6445,7 +7339,9 @@ def _frame_authoring_neighbor_text(
             if "x" in f or "z" in f:
                 cast_bits.append(f"{b.get('cast_id', '')}@(x={f.get('x', '')},z={f.get('z', '')})")
         cast_desc = ("cast " + ", ".join(cast_bits)) if cast_bits else ""
-        lines.append(f"{rel} frame {scene_frame_ids[j]}: camera {cam_desc}. {cast_desc}".strip())
+        dur = c.get("suggested_duration", "")
+        dur_bit = f" (dur≈{dur}s to next beat)" if dur not in ("", None) else ""
+        lines.append(f"{rel} frame {scene_frame_ids[j]}{dur_bit}: camera {cam_desc}. {cast_desc}".strip())
     return "\n".join(lines)
 
 
@@ -6600,6 +7496,15 @@ async def _run_frame_authoring_rounds(
     for scene, marker, frame_id in frame_spawn:
         frames_by_scene.setdefault(scene["scene_id"], []).append(frame_id)
 
+    # Scene-scoped context files (audit B4) — projected ONCE per scene (not
+    # per frame, not per round); every frame job in the scene, across all
+    # authoring rounds, reuses the same projection.
+    context_by_scene: dict[str, list[dict[str, str]]] = {}
+    for scene, _marker, _frame_id in frame_spawn:
+        sid = scene["scene_id"]
+        if sid not in context_by_scene:
+            context_by_scene[sid] = _scene_scoped_context_files(context_files, scene)
+
     # Legacy prior-FRAME continuity hint (used only on round 1, as before).
     prior_frame_hint: dict[str, dict[str, Any] | None] = {}
     prev_by_scene: dict[str, tuple[str, dict[str, Any]]] = {}
@@ -6623,7 +7528,7 @@ async def _run_frame_authoring_rounds(
     # One directional provider for the whole loop (Chromium startup is expensive).
     provider: Any = None
     grounding_dir = project_dir / "creative_output" / "stage2_grounding"
-    if round_total > 1:
+    if round_total > 1 and not _rep_text_only():
         try:
             from pipeline.directional import DirectionalProvider
             provider = DirectionalProvider()
@@ -6636,7 +7541,7 @@ async def _run_frame_authoring_rounds(
 
     # Round-1 grounding = the FLOORPLAN only, rendered from the t0 deterministic
     # intent (no camera view exists until round 1's placement is solved).
-    if round_total > 1:
+    if round_total > 1 and not _rep_text_only():
         try:
             frame_images, _ = _render_frame_authoring_grounding(
                 frame_spawn, dict(t0_result.get("frame_intents") or {}), t0_result,
@@ -6667,10 +7572,13 @@ async def _run_frame_authoring_rounds(
                 _frame_authoring_neighbor_text(frames_by_scene.get(sid, []), frame_id, best_contract)
                 if round_idx > 0 else ""
             )
-            img_paths = list(frame_images.get(frame_id, []))
-            board = frame_board.get(frame_id)
-            if board:
-                img_paths.append(board)
+            if _rep_text_only():
+                img_paths = []  # text-only: the position FORM lives in prev_contract + neighbor text
+            else:
+                img_paths = list(frame_images.get(frame_id, []))
+                board = frame_board.get(frame_id)
+                if board:
+                    img_paths.append(board)
             tier_key = (
                 frame_id if round_total <= 1
                 else f"{frame_id}:r{round_idx + 1}of{round_total}"
@@ -6680,12 +7588,13 @@ async def _run_frame_authoring_rounds(
                 f"frame_contract:{frame_id}",
                 lambda scene=scene, marker=marker, frame_id=frame_id,
                        prev_contract=prev_contract, neighbor=neighbor,
-                       img_paths=img_paths, round_idx=round_idx, focus=focus:
+                       img_paths=img_paths, round_idx=round_idx, focus=focus,
+                       ctx=context_by_scene.get(sid):
                     _run_frame_contract_writer(
                         llm, scene, marker, frame_id,
                         prose_by_scene.get(scene["scene_id"], []),
                         prev_contract,
-                        spawn["world_lock"], sem, sp_contract, context_files,
+                        spawn["world_lock"], sem, sp_contract, ctx,
                         dialogue_policy=spawn.get("dialogue_policy"),
                         round_idx=round_idx, round_total=round_total, round_focus=focus,
                         image_paths=img_paths or None,
@@ -6716,8 +7625,9 @@ async def _run_frame_authoring_rounds(
                 best_contract[frame_id] = r
             # else keep the prior round's best (last-good); stubbed at the end.
 
-        # Re-ground for the NEXT round (skip after the final round).
-        if round_idx < round_total - 1:
+        # Re-ground for the NEXT round (skip after the final round, and entirely
+        # in text-only mode — the agent re-reads neighbor coordinates, not renders).
+        if round_idx < round_total - 1 and not _rep_text_only():
             intents_by_frame: dict[str, dict[str, Any]] = {}
             for scene, marker, frame_id in frame_spawn:
                 c = best_contract.get(frame_id)
@@ -6732,6 +7642,31 @@ async def _run_frame_authoring_rounds(
                 )
             except Exception:  # noqa: BLE001 - grounding is additive
                 pass
+
+    # Text-only authored BLIND (no images fed to any agent), but render the
+    # SETTLED positions ONCE through the directional engine so its output is
+    # viewable for QC/report. These renders are never returned to an agent.
+    if _rep_text_only():
+        try:
+            from pipeline.directional import DirectionalProvider
+            render_provider: Any = DirectionalProvider()
+        except Exception:  # noqa: BLE001 - engine unavailable -> placeholder renders
+            render_provider = None
+        settled_intents: dict[str, dict[str, Any]] = {}
+        for scene, marker, frame_id in frame_spawn:
+            c = best_contract.get(frame_id)
+            if isinstance(c, dict):
+                intent = _cold_place_from_contract(c, marker, scene, t0_result)
+                if isinstance(intent, dict):
+                    settled_intents[frame_id] = intent
+        try:
+            _render_frame_authoring_grounding(
+                frame_spawn, settled_intents, t0_result,
+                out_dir=grounding_dir, provider=render_provider, with_camera_view=True,
+            )
+            summary["tier_calls"]["t2_text_only_settled_renders"] = len(settled_intents)
+        except Exception:  # noqa: BLE001 - render is additive, never fatal
+            pass
 
     # Assemble contract_results in spawn order; stub frames that never authored.
     contract_results: list[dict[str, Any]] = []
@@ -6803,6 +7738,7 @@ async def run_phase2_node_rep(
         "started_at": datetime.now(timezone.utc).isoformat(),
         "cast_roster_repairs": spawn.get("cast_roster_repairs") or {},
         "context_files": _context_file_fingerprints(context_files),
+        "context_scope": _stage2_context_scope_mode(),
         "checkpoint_namespace": checkpoint_namespace,
         "checkpoint_waves": {},
     }
@@ -6812,33 +7748,48 @@ async def run_phase2_node_rep(
     # per-frame FrameSceneIntents, and persist the frame-intent + identity
     # sidecars. Additive + fail-safe: any failure falls back to stubs and the
     # downstream legacy screen-space path still applies.
-    logger.info("phase2_node_rep tier 0: %d spatial_distance + %d set_designer agents", len(spawn["scenes"]), len(spawn["scenes"]))
     t0_result: dict[str, Any] = {}
-    try:
-        t0_result = await run_tier0_scene_construction(
-            project_dir,
-            spawn,
-            llm=llm,
-            sem=sem,
-            checkpoint_namespace=checkpoint_namespace,
-            sp_spatial=sp_spatial,
-            sp_setdesign=sp_setdesign,
-            context_files=context_files,
+    if _scene_construction_bypassed():
+        # The 3D scene-construction layer is being extracted into a separate
+        # microservice. In bypass mode nothing here runs: no Tier-0 agents, no
+        # floorplans, no previs renders, no engine solve — locations serve the
+        # prompt-driven cardinal view images and the frame writers author the
+        # legacy screen-space fields directly (any authored room intent is
+        # retained as data for the future service, unsolved). Execution falls
+        # through to Tier 1 with an empty t0_result.
+        logger.info(
+            "phase2_node_rep tier 0 BYPASSED (MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE=bypass): "
+            "no scene-construction agents, no previs renders, no engine solve"
         )
-        summary["checkpoint_waves"]["t0_scene_construction"] = t0_result.get("checkpoint")
-        summary["tier_calls"]["t0"] = t0_result.get("jobs", 0)
-        summary["tier_calls"]["t0_spatial_stubs"] = t0_result.get("spatial_stubs", 0)
-        summary["tier_calls"]["t0_setdesign_stubs"] = t0_result.get("setdesign_stubs", 0)
-        summary["tier_calls"]["t0_sensitivities"] = t0_result.get("sensitivities_recorded", 0)
-        summary["scene_construction"] = {
-            "frame_intents_written": t0_result.get("frame_intents_written", 0),
-            "registry_size": len(t0_result.get("registry") or {}),
-            "set_object_ids": t0_result.get("set_object_ids") or [],
-        }
-    except Exception as exc:  # noqa: BLE001 - scene construction must never break a run
-        logger.warning("phase2_node_rep tier 0 scene construction skipped: %s", exc)
-        summary["errors"].append({"tier": "0", "error": f"{type(exc).__name__}: {exc}",
-                                  "remediation": "legacy_screen_space_path"})
+        summary["tier_calls"]["t0"] = "bypassed"
+        summary["scene_construction"] = {"mode": "bypass"}
+    else:
+        logger.info("phase2_node_rep tier 0: %d spatial_distance + %d set_designer agents", len(spawn["scenes"]), len(spawn["scenes"]))
+        try:
+            t0_result = await run_tier0_scene_construction(
+                project_dir,
+                spawn,
+                llm=llm,
+                sem=sem,
+                checkpoint_namespace=checkpoint_namespace,
+                sp_spatial=sp_spatial,
+                sp_setdesign=sp_setdesign,
+                context_files=context_files,
+            )
+            summary["checkpoint_waves"]["t0_scene_construction"] = t0_result.get("checkpoint")
+            summary["tier_calls"]["t0"] = t0_result.get("jobs", 0)
+            summary["tier_calls"]["t0_spatial_stubs"] = t0_result.get("spatial_stubs", 0)
+            summary["tier_calls"]["t0_setdesign_stubs"] = t0_result.get("setdesign_stubs", 0)
+            summary["tier_calls"]["t0_sensitivities"] = t0_result.get("sensitivities_recorded", 0)
+            summary["scene_construction"] = {
+                "frame_intents_written": t0_result.get("frame_intents_written", 0),
+                "registry_size": len(t0_result.get("registry") or {}),
+                "set_object_ids": t0_result.get("set_object_ids") or [],
+            }
+        except Exception as exc:  # noqa: BLE001 - scene construction must never break a run
+            logger.warning("phase2_node_rep tier 0 scene construction skipped: %s", exc)
+            summary["errors"].append({"tier": "0", "error": f"{type(exc).__name__}: {exc}",
+                                      "remediation": "legacy_screen_space_path"})
 
     # ── TIER 1: Scene-level (parallel) ──────────────────────────────
     logger.info("phase2_node_rep tier 1: %d scene_stagers + %d prose_writers", len(spawn["scenes"]), len(spawn["scenes"]))
@@ -6851,15 +7802,18 @@ async def run_phase2_node_rep(
     t1_jobs: list[CheckpointJob] = []
     for scene in spawn["scenes"]:
         sid = scene["scene_id"]
+        # Scene-scoped context files (audit B4) — projected ONCE per scene;
+        # the stager + prose writer for the scene share the same projection.
+        scene_context = _scene_scoped_context_files(context_files, scene)
         t1_jobs.append(
             (
                 f"{sid}__stager",
                 f"scene_stager:{sid}",
-                lambda scene=scene: _run_scene_stager(
+                lambda scene=scene, ctx=scene_context: _run_scene_stager(
                     llm, scene, spawn["cast_roster"], spawn["prop_roster"],
                     spawn["world_lock"], sem, sp_stager,
                     spawn.get("dialogue_policy") or {},
-                    context_files,
+                    ctx,
                 ),
                 lambda payload, sid=sid: (
                     isinstance(payload, dict)
@@ -6872,10 +7826,10 @@ async def run_phase2_node_rep(
             (
                 f"{sid}__prose",
                 f"prose_writer:{sid}",
-                lambda scene=scene: _run_prose_writer(
+                lambda scene=scene, ctx=scene_context: _run_prose_writer(
                     llm, scene, spawn["cast_seeds"], spawn["world_lock"], sem, sp_prose,
                     spawn.get("dialogue_policy") or {},
-                    context_files,
+                    ctx,
                 ),
                 lambda payload, sid=sid: (
                     isinstance(payload, dict)
@@ -7117,6 +8071,9 @@ async def run_phase2_node_rep(
         + tc.get("t3_cast_stubs", 0) + tc.get("t3_prop_stubs", 0)
     )
     summary["total_stubs"] = total_stubs
+    # Guarantee every persisted contract is gate-valid (fills only fields a
+    # json_object provider dropped; no-op for strict-schema providers).
+    contract_results = [_normalize_frame_contract(c) for c in contract_results]
     contracts_path = co_dir / "phase2_node_rep_frame_contracts.json"
     contracts_doc = {
         "schema": "phase2_node_rep_frame_contracts.v1",

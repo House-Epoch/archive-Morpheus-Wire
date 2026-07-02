@@ -27,6 +27,7 @@ from media.paths import (
     prop_generated_dir,
     video_clips_dir,
 )
+from persistence.client import SupabaseRequestError
 from persistence.graph_snapshots import _lift_world_lock_pre_persist
 from persistence.usage import Usage
 from core.logging import configure_logging, log_event
@@ -215,6 +216,35 @@ def guess_asset_kind(rel_path: str | Path) -> str:
     if rel.startswith("logs/"):
         return "log_artifact"
     return "project_file"
+
+
+# Artifact classes whose Supabase upload is best-effort during a tree sync.
+# These are derivative / observability files that every run regenerates from
+# canonical sources: reference-pack sidecar images (`build_reference_pack`
+# rebuilds them per frame from the canonical cast/location/prop composites),
+# report artifacts, and log streams. Losing one upload costs an inspection
+# artifact, not project state — so a flaky Storage 400/5xx on one of these
+# must NOT abort the whole sync pass (which, in the worker, escalates to
+# `worker_mid_phase_sync_failed` / kills the partial-output upload after a
+# pipeline failure — the D4/G4 coupling that stranded a 36-frame project on
+# one ref-pack PUT 400, 2026-07-01 20:4x UTC).
+#
+# Deliberately NOT in this list (kept fatal on upload failure) because a
+# downstream phase or the web pod hydrates them back from Supabase:
+# manifest / graph artifacts, creative_output, frames/composed media,
+# frames/prompts payloads (phase-5 input), video clips/exports, cast/
+# location/prop composites, source files, and project scaffolding.
+_NONESSENTIAL_SYNC_REL_PREFIXES = (
+    "frames/ref_packs/",
+    "video/ref_packs/",
+    "reports/",
+    "logs/",
+)
+
+
+def is_nonessential_sync_rel(rel_path: str | Path) -> bool:
+    rel = _normalize_rel_path(rel_path)
+    return rel.startswith(_NONESSENTIAL_SYNC_REL_PREFIXES)
 
 
 def should_persist_rel_path(rel_path: str | Path) -> bool:
@@ -546,11 +576,24 @@ class Assets(Usage):
                 if signed:
                     return self._signed_response_url(str(signed), None)
             except Exception as _exc:
-                LOGGER.debug(
-                    "Supabase image transform sign failed for %s/%s; falling back to object sign: %s",
-                    bucket,
-                    object_path,
-                    _exc,
+                # This is the code path actually used for cast/locations/props/
+                # frames/covers/clips/exports (the "DB-first" branch in
+                # gateway_bridge_media.py) -- i.e. nearly every thumbnail/
+                # preview request in the app. It was DEBUG-only, which never
+                # reaches the persistent log sink (WARNING+ only, see
+                # core/logging.py), so this fallback was invisible even
+                # though it fires for effectively every transformed-image
+                # request when Supabase's image-transform endpoint isn't
+                # available. media/mirror.py's create_signed_url has the
+                # same pattern logged at WARNING for the same reason.
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "persistence_image_transform_unavailable_fallback_to_original",
+                    bucket=bucket,
+                    object_path=object_path,
+                    transform=transform,
+                    error=str(_exc)[:300],
                 )
 
         response = await self._request(
@@ -587,9 +630,21 @@ class Assets(Usage):
         *,
         local_path: Path | None = None,
         metadata: dict[str, Any] | None = None,
+        _skip_ensure_project: bool = False,
     ) -> dict[str, Any]:
         normalized_rel = _normalize_rel_path(rel_path)
-        await self.ensure_project(project_dir)
+        if not _skip_ensure_project:
+            # ensure_project() itself calls back into ensure_asset_synced() for
+            # a project's exportPath once that file exists on disk (see
+            # persistence/projects.py:Projects.ensure_project). Without this
+            # guard, that call re-enters here, sees the same export file, and
+            # calls ensure_project() again -- infinite mutual recursion,
+            # reproduced live 2026-07-01: every project that finishes its
+            # export crashes its manifest sync with RecursionError. The
+            # caller already upserted the project row moments earlier in the
+            # same call, so re-verifying it here is redundant, not just
+            # broken.
+            await self.ensure_project(project_dir)
         # Compatibility no-op for older graph persistence hooks.
         if normalized_rel == "graph/narrative_graph.json":
             _lift_world_lock_pre_persist(project_dir)
@@ -617,13 +672,47 @@ class Assets(Usage):
             return row
 
         expected_cache_control = self._cache_control_for_kind(asset_kind)
-        await self._upload_storage_object(
-            bucket,
-            object_path,
-            content,
-            content_type=content_type,
-            cache_control=expected_cache_control,
-        )
+        try:
+            await self._upload_storage_object(
+                bucket,
+                object_path,
+                content,
+                content_type=content_type,
+                cache_control=expected_cache_control,
+            )
+        except SupabaseRequestError as exc:
+            # Storage 400s have two known causes: a half-written source file
+            # captured mid-write by a concurrent sync pass (the pipeline
+            # subprocess and the worker's mid-phase sync share the project
+            # dir), and an intermittent edge-proxy rejection (see the PUT
+            # rationale in _upload_storage_object). Both are best answered
+            # by ONE re-read of the file from disk + one more PUT; a second
+            # 400 is treated as persistent and propagates. 5xx/timeouts/
+            # connection errors are already retried inside
+            # SupabaseClient._request and arrive here exhausted — re-raise.
+            if exc.status_code != 400:
+                raise
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "storage_upload_400_reread_retry",
+                project_id=project_dir.name,
+                rel=normalized_rel,
+                bucket=bucket,
+                object_path=object_path,
+                attempt=2,
+                error=str(exc)[:300],
+            )
+            content = resolved_local.read_bytes()
+            checksum = hashlib.sha256(content).hexdigest()
+            byte_size = len(content)
+            await self._upload_storage_object(
+                bucket,
+                object_path,
+                content,
+                content_type=content_type,
+                cache_control=expected_cache_control,
+            )
         await self._verify_upload_cache_control(
             bucket,
             object_path,
@@ -1153,7 +1242,13 @@ class Assets(Usage):
                 1, int(os.environ.get("MORPHEUSWIRE_SYNC_CONCURRENCY", "8"))
             )
 
-        stats = {"synced": 0, "skipped": 0, "unlinked": 0, "freed_bytes": 0}
+        stats = {
+            "synced": 0,
+            "skipped": 0,
+            "unlinked": 0,
+            "freed_bytes": 0,
+            "failed_nonessential": 0,
+        }
         stats_lock = asyncio.Lock()
         semaphore = asyncio.Semaphore(concurrency)
 
@@ -1201,6 +1296,34 @@ class Assets(Usage):
                     )
                     async with stats_lock:
                         stats["skipped"] += 1
+                    return
+                except Exception as exc:
+                    # One flaky upload of a NON-ESSENTIAL artifact (ref-pack
+                    # sidecar images, report/log artifacts) must not abort
+                    # the whole tree sync: the abort surfaced in the worker
+                    # as `worker_mid_phase_sync_failed`, blocked the
+                    # partial-output upload after a pipeline failure, and
+                    # contributed to dead-lettering an otherwise healthy
+                    # 36-frame project (G4/D4, 2026-07-01). Degrade those
+                    # classes to one WARNING and keep draining the tree.
+                    # Essential artifacts (manifest, graph, media primaries,
+                    # prompts, creative output) still raise — silently
+                    # dropping those would hand downstream phases a
+                    # incomplete cloud state.
+                    if not is_nonessential_sync_rel(rel):
+                        raise
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "sync_project_tree_nonessential_upload_failed",
+                        project_id=project_dir.name,
+                        rel=rel,
+                        asset_kind=guess_asset_kind(rel),
+                        error_type=type(exc).__name__,
+                        error=str(exc)[:300],
+                    )
+                    async with stats_lock:
+                        stats["failed_nonessential"] += 1
                     return
                 asset_kind = guess_asset_kind(rel)
                 local_unlinked = 0
@@ -1270,6 +1393,7 @@ class Assets(Usage):
                         "skipped": stats["skipped"],
                         "unlinked": stats["unlinked"],
                         "freed_bytes": stats["freed_bytes"],
+                        "failed_nonessential": stats["failed_nonessential"],
                         "total": len(paths_to_sync),
                     }
                     try:
@@ -1677,6 +1801,7 @@ __all__ = [
     "MORPHEUSWIRE_PROJECT_ASSETS_TABLE",
     "MORPHEUSWIRE_PROJECT_EXPORTS_TABLE",
     "guess_asset_kind",
+    "is_nonessential_sync_rel",
     "should_persist_rel_path",
     "_normalize_rel_path",
     "_parse_iso_timestamp_seconds",

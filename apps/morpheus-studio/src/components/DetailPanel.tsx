@@ -5,6 +5,7 @@ import API, { preloadMediaWindow } from '../services/api';
 import { MediaImage } from './MediaImage';
 import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { IdeaContextReview } from './IdeaContextReview';
+import { OutlineReview } from './OutlineReview';
 import { LoadingScreen, type HeadlineItem } from './LoadingScreen';
 import { ShotListView } from './ShotListView';
 // StagingBlockMap import removed with the deleted detail-editor-bar block.
@@ -1003,7 +1004,10 @@ export function DetailPanel() {
     switch (activeTab) {
       case 'outline':
         return (
-          <IdeaContextReview />
+          <>
+            <OutlineReview />
+            <IdeaContextReview />
+          </>
         );
 
       case 'script': {

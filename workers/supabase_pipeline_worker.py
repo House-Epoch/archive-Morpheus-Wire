@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -115,6 +116,15 @@ WORKER_FAILURE_BACKOFF_SECONDS = float(
 # exact retry loop we're guarding against.
 WORKER_ERROR_MARK_RETRIES = int(
     os.getenv("MORPHEUSWIRE_WORKER_ERROR_MARK_RETRIES") or "3"
+)
+# Upper bound on how long the graceful-shutdown drain may run before we
+# stop waiting and let the process exit. Railway sends SIGTERM on every
+# rolling deploy and follows with SIGKILL after a short grace window, so
+# the proactive in-flight requeue must finish well inside it. Kept small:
+# the drain only issues one PATCH per in-flight job (<= MAX_CONCURRENT_JOBS).
+WORKER_SHUTDOWN_DRAIN_TIMEOUT_SECONDS = max(
+    1.0,
+    float(os.getenv("MORPHEUSWIRE_WORKER_SHUTDOWN_DRAIN_TIMEOUT_SECONDS") or "15"),
 )
 WORKER_SUPABASE_TRANSIENT_RETRIES = max(
     1,
@@ -775,7 +785,12 @@ def _worker_health_host() -> str:
 
 
 def _worker_health_port() -> int:
-    raw = str(os.getenv("MORPHEUSWIRE_WORKER_HEALTH_PORT") or os.getenv("PORT") or "8080").strip()
+    # Default to 8080, NOT $PORT. The sidecar health server already defaults
+    # to $PORT (falling back to 8000), so honoring $PORT here too made both
+    # bind the same socket whenever Railway injected PORT — the worker then
+    # crash-looped on EADDRINUSE. An explicit MORPHEUSWIRE_WORKER_HEALTH_PORT
+    # still wins for deployments that need a specific healthcheck port.
+    raw = str(os.getenv("MORPHEUSWIRE_WORKER_HEALTH_PORT") or "8080").strip()
     try:
         port = int(raw)
     except ValueError:
@@ -841,7 +856,10 @@ async def _handle_health_request(reader: asyncio.StreamReader, writer: asyncio.S
                 method=method,
             )
             return
-        if normalized_path not in {"/health", "/api/health"}:
+        # /ready and /api/ready mirror the health payload so a future shared
+        # /ready healthcheck (already used elsewhere) resolves on the worker
+        # role too, without a second endpoint or divergent status contract.
+        if normalized_path not in {"/health", "/api/health", "/ready", "/api/ready"}:
             await _write_health_response(
                 writer,
                 status_line="404 Not Found",
@@ -875,7 +893,32 @@ async def _start_worker_health_server() -> asyncio.AbstractServer | None:
         return None
     host = _worker_health_host()
     port = _worker_health_port()
-    server = await asyncio.start_server(_handle_health_request, host=host, port=port)
+    try:
+        server = await asyncio.start_server(_handle_health_request, host=host, port=port)
+    except OSError as exc:
+        # A bare start_server bind failure (most often EADDRINUSE) used to
+        # take the worker down silently into a Railway restart loop with no
+        # actionable log line. Name the port and the most likely cause — a
+        # collision with the sidecar, which also binds a health port — then
+        # re-raise so the failure is still fatal and visible.
+        log_event(
+            LOGGER,
+            logging.CRITICAL,
+            "worker_health_bind_failed",
+            worker_name=WORKER_NAME,
+            host=host,
+            port=port,
+            error_type=type(exc).__name__,
+            error=str(exc),
+            message=(
+                f"Worker health server failed to bind {host}:{port}. This is "
+                "almost always a port collision — the sidecar and worker health "
+                "servers both listen on a health port, and default to the same "
+                "one when PORT is set. Set MORPHEUSWIRE_WORKER_HEALTH_PORT to a "
+                "free port (default 8080) distinct from the sidecar's port."
+            ),
+        )
+        raise
     log_event(
         LOGGER,
         logging.INFO,
@@ -4378,11 +4421,32 @@ async def _run_claimed_job_body(
                     target_phase=target_phase,
                     worker_name=WORKER_NAME,
                 )
-            await persistence.sync_project_tree(
-                project_dir,
-                unlink_uploaded=False,
-                heartbeat=_failure_sync_heartbeat,
-            )
+            try:
+                await persistence.sync_project_tree(
+                    project_dir,
+                    unlink_uploaded=False,
+                    heartbeat=_failure_sync_heartbeat,
+                )
+            except Exception as failure_sync_exc:
+                # The partial-output upload is diagnostic best-effort. If it
+                # raises (e.g. a flaky Storage 400 that persistence could not
+                # absorb), letting it propagate would skip the failure
+                # classification below entirely: the job would be marked
+                # "Worker error: Supabase request failed ..." by the
+                # supervisor instead of the pipeline's real failure, the
+                # circuit-breaker bookkeeping would be lost, and one flaky
+                # upload would masquerade as the job's cause of death (the
+                # G4/D4 coupling from 2026-07-01, where a ref-pack PUT 400
+                # shadowed "Phase 5 failed for 1 frame(s)").
+                log_exception(
+                    LOGGER,
+                    "worker_partial_sync_failed",
+                    failure_sync_exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    job_key=job_key,
+                    phase="post_failure_partial_sync",
+                )
             failure_payload = progress_state.snapshot_payload(target_phase=target_phase)
             # Circuit breaker bookkeeping. Compute a signature over the last
             # few stderr lines; if it matches the previous failure we keep
@@ -4782,6 +4846,13 @@ async def main() -> None:
     # see disjoint rows.
     slot_sem = asyncio.Semaphore(MAX_CONCURRENT_JOBS)
     active_tasks: set[asyncio.Task[None]] = set()
+    # Track the claimed-job dict behind each in-flight supervise task so a
+    # shutdown signal can requeue exactly the rows this worker still owns
+    # (see the SIGTERM/SIGINT handler below). Keyed by task so the claim
+    # loop's done-callback can prune it in O(1).
+    in_flight_jobs: dict[asyncio.Task[None], dict] = {}
+    shutdown_event = asyncio.Event()
+    shutdown_state: dict[str, Any] = {"signal": None, "task": None}
 
     async def _supervise_job(job: dict) -> None:
         try:
@@ -4915,8 +4986,138 @@ async def main() -> None:
             if WORKER_FAILURE_BACKOFF_SECONDS > 0:
                 await asyncio.sleep(WORKER_FAILURE_BACKOFF_SECONDS)
 
+    async def _drain_and_requeue_on_shutdown(jobs: list[dict], signal_name: str) -> None:
+        """Proactively hand in-flight rows back to the queue on shutdown.
+
+        Railway SIGTERMs the worker on every rolling deploy, and the default
+        SIGTERM disposition would terminate the process before
+        ``run_claimed_job``'s own -15/-2 requeue branch runs — leaving the
+        row at status='running' until the claim RPC's ~5-min reclaim window
+        (operators saw ~10-min orphans). We mirror that requeue path here,
+        proactively, using the same status='queued'/attempt-reset write so a
+        single deploy can't dead-letter interrupted work. Then we cancel the
+        in-flight supervise tasks: their subprocesses get killed via
+        ``_run_claimed_job_body``'s finally, and freeing the slots unblocks a
+        claim loop parked in ``slot_sem.acquire()`` so ``main()`` exits
+        promptly. ``_supervise_job`` catches ``Exception`` (not
+        ``CancelledError``), so cancellation unwinds without tripping the
+        error-marking path, and the ownership-filtered heartbeat can never
+        stamp the requeued row back to 'running'.
+        """
+        for job in jobs:
+            project_id = str(job.get("project_id") or "").strip()
+            job_key = str(job.get("job_key") or job.get("id") or "").strip()
+            if not project_id or not job_key:
+                continue
+            target_phase = int(job.get("target_phase") or 0)
+            active_phase = int(job.get("active_phase") or target_phase or 0) or target_phase
+            existing_payload = job.get("payload")
+            interrupt_payload = dict(existing_payload) if isinstance(existing_payload, dict) else {}
+            interrupt_payload["interrupted_at"] = _utc_iso()
+            interrupt_payload["interrupted_by"] = WORKER_NAME
+            interrupt_payload["interrupt_signal"] = signal_name
+            try:
+                # Mirror the subprocess -15/-2 requeue path (status='queued',
+                # progress=0, worker_name cleared). update_pipeline_job zeros
+                # attempt_count and clears next_eligible_at on the 'queued'
+                # branch, so the next worker gets a fresh claim without
+                # dead-letter pressure.
+                await persistence.update_pipeline_job(
+                    project_id=project_id,
+                    job_key=job_key,
+                    status="queued",
+                    progress=0,
+                    message="Interrupted by worker shutdown — requeued for the next worker",
+                    active_phase=active_phase,
+                    target_phase=target_phase,
+                    cancel_requested=False,
+                    payload=interrupt_payload,
+                    worker_name="",
+                )
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "worker_shutdown_job_requeued",
+                    worker_name=WORKER_NAME,
+                    project_id=project_id,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                    signal=signal_name,
+                )
+            except Exception as exc:  # pragma: no cover - best-effort shutdown drain
+                log_exception(
+                    LOGGER,
+                    "worker_shutdown_requeue_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    job_key=job_key,
+                )
+        for task in list(active_tasks):
+            task.cancel()
+
+    def _initiate_graceful_shutdown(signal_name: str) -> None:
+        if shutdown_event.is_set():
+            # A second signal (Railway escalating, or a double Ctrl-C). Let
+            # the default disposition / pending SIGKILL take over instead of
+            # re-draining — the first drain is already in flight.
+            return
+        shutdown_state["signal"] = signal_name
+        # Snapshot the owned jobs synchronously, BEFORE the drain's task
+        # cancellations fire the done-callback that prunes in_flight_jobs, so
+        # the requeue sees the full owned set.
+        jobs_snapshot = [dict(job) for job in in_flight_jobs.values()]
+        shutdown_event.set()
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_shutdown_initiated",
+            worker_name=WORKER_NAME,
+            signal=signal_name,
+            in_flight=len(jobs_snapshot),
+        )
+        shutdown_state["task"] = loop.create_task(
+            _drain_and_requeue_on_shutdown(jobs_snapshot, signal_name)
+        )
+
+    loop = asyncio.get_running_loop()
+    for _shutdown_sig, _shutdown_sig_name in (
+        (signal.SIGTERM, "SIGTERM"),
+        (signal.SIGINT, "SIGINT"),
+    ):
+        try:
+            loop.add_signal_handler(
+                _shutdown_sig,
+                _initiate_graceful_shutdown,
+                _shutdown_sig_name,
+            )
+        except (NotImplementedError, RuntimeError):
+            # add_signal_handler is unavailable on the Windows event loop (and
+            # inside some embedded loops). Fall back to the process-global
+            # signal.signal, hopping back onto the loop thread so the async
+            # drain runs safely. This keeps local dev on Windows shutting down
+            # cleanly instead of orphaning jobs.
+            try:
+                signal.signal(
+                    _shutdown_sig,
+                    lambda _signum, _frame, _name=_shutdown_sig_name: loop.call_soon_threadsafe(
+                        _initiate_graceful_shutdown, _name
+                    ),
+                )
+            except (ValueError, OSError, RuntimeError):
+                # Non-main thread or an unsupported signal on this platform.
+                # Best effort only — the subprocess -15/-2 requeue path in
+                # run_claimed_job remains the backstop.
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "worker_shutdown_handler_unavailable",
+                    worker_name=WORKER_NAME,
+                    signal=_shutdown_sig_name,
+                )
+
     try:
-        while True:
+        while not shutdown_event.is_set():
             await _publish_rep_health_if_due()
             await _publish_worker_heartbeat_if_due()
             if local_claims_blocked:
@@ -4930,6 +5131,12 @@ async def main() -> None:
                 last_stale_running_repair = now
                 await repair_stale_running_jobs(persistence)
             await slot_sem.acquire()
+            if shutdown_event.is_set():
+                # A shutdown signal landed while we were parked waiting for a
+                # slot. Hand the slot back and stop claiming; the drain task
+                # requeues whatever is still in flight.
+                slot_sem.release()
+                break
             try:
                 # Pass WORKER_ORIGIN to the claim RPC so the filter added in
                 # migration 20260429030000_claim_rpc_worker_origin_filter.sql
@@ -5001,20 +5208,42 @@ async def main() -> None:
             )
             task = asyncio.create_task(_supervise_job(job))
             active_tasks.add(task)
+            # Remember the job dict so a shutdown signal can requeue this row.
+            in_flight_jobs[task] = job
 
             def _on_done(t: asyncio.Task[None]) -> None:
                 active_tasks.discard(t)
+                in_flight_jobs.pop(t, None)
                 slot_sem.release()
 
             task.add_done_callback(_on_done)
     finally:
+        # On a signalled shutdown, let the drain finish requeuing owned rows
+        # and cancelling the in-flight subprocesses first — but bounded, so a
+        # wedged Supabase PATCH can't hold us past Railway's SIGKILL grace
+        # window. shield() keeps the timeout from cancelling a mid-requeue
+        # write; we just stop waiting on it.
+        shutdown_task = shutdown_state.get("task")
+        if shutdown_task is not None:
+            with suppress(Exception):
+                await asyncio.wait_for(
+                    asyncio.shield(shutdown_task),
+                    timeout=WORKER_SHUTDOWN_DRAIN_TIMEOUT_SECONDS,
+                )
         if health_server is not None:
             health_server.close()
-            await health_server.wait_closed()
+            with suppress(Exception):
+                await health_server.wait_closed()
         # Drain in-flight jobs on shutdown so Railway restarts don't leave
         # orphaned "running" rows that only age out via the 5-min reclaim
-        # window baked into claim_morpheuswire_pipeline_job.
+        # window baked into claim_morpheuswire_pipeline_job. On a signalled
+        # shutdown the rows are already requeued by the drain, so cancel the
+        # supervise tasks (killing their subprocesses) instead of waiting out
+        # full-length jobs; otherwise fall back to the historical wait-drain.
         if active_tasks:
+            if shutdown_event.is_set():
+                for task in list(active_tasks):
+                    task.cancel()
             await asyncio.gather(*active_tasks, return_exceptions=True)
 
 

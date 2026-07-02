@@ -269,6 +269,11 @@ def test_frame_prompt_uses_n1f_hidden_generation_template(tmp_path: Path) -> Non
     assert prompt.startswith("{All text inside this bracket is hidden instructional context.")
     assert "IS the canonical background" in prompt
     assert "it is authoritative, not a suggestion" in prompt
+    # Anti-stuck contract: camera variation is a MANDATE, not permission — every
+    # frame must change both angle and shot size vs the prior frame, and must
+    # never clone the prior frame's composition.
+    assert "CAMERA — MANDATORY VARIATION" in prompt
+    assert "Never reproduce the previous frame's composition" in prompt
     # The old drift-licensing language must NOT come back (it caused background drift).
     for banned in (
         "can be altered for positional",

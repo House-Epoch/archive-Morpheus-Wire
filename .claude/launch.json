@@ -5,7 +5,8 @@
       "name": "studio-web",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "apps/morpheus-studio", "run", "dev:web"],
-      "port": 5173
+      "port": 5173,
+      "autoPort": false
     },
     {
       "name": "gateway",

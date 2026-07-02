@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from web.workspace_assets import project_file_url as _project_file_url
+from web.workspace_assets import project_thumbnail_url as _project_thumbnail_url
 from web.workspace_media import (
     _annotate_timeline_video_pushes,
     _build_expanded_frame,
@@ -157,6 +158,7 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
                 "dialogueRef": dialogue_ids[0] if dialogue_ids else None,
                 "sourceText": frame.get("source_text") or "",
                 "shotDescription": frame.get("shot_description") or "",
+                "backgroundVisualDescription": frame.get("background_visual_description") or "",
                 "sfxDescription": frame.get("sfx_description") or "",
                 "atmosphericSoundDescription": frame.get("atmospheric_sound_description") or "",
                 "lighting": frame.get("lighting") or "",
@@ -247,6 +249,7 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             "sceneId": frame.get("sceneId") or "",
             "sequence": _sequence_for_frame(frame, len(timeline) + 1),
             "imageUrl": _project_file_url(project_dir, image_display_rel),
+            "thumbnailUrl": _project_thumbnail_url(project_dir, image_display_rel),
             "videoUrl": _project_file_url(project_dir, video_rel),
             "imagePath": image_display_rel,
             "videoPath": video_rel,
@@ -319,6 +322,7 @@ def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> lis
                 ),
                 "shotType": (shot_type or manifest_frame.get("formulaTag") or ("expanded" if frame.get("isExpanded") else "frame")).title(),
                 "imageUrl": frame["imageUrl"],
+                "thumbnailUrl": frame.get("thumbnailUrl"),
                 "status": "approved" if frame.get("status") == "complete" else "pending",
             }
         )

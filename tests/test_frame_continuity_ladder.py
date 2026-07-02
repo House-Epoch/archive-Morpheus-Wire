@@ -6,6 +6,7 @@ from PIL import Image
 
 from pipeline.handlers.reference_pack import build_reference_pack
 from pipeline.frame_continuity import (
+    location_reference_path,
     apply_frame_continuity_ladder,
     existing_frame_image_reuse_reason,
     prior_frame_ladder_references,
@@ -63,7 +64,11 @@ def test_selects_up_to_four_immediate_prior_frames_as_ladder_references(tmp_path
     ]
 
 
-def test_apply_frame_continuity_ladder_promotes_previous_frame_to_primary_input() -> None:
+import pytest
+
+
+@pytest.mark.skip(reason="prior-frame image attachment removed: composition belongs to the previs; continuity is textual")
+def test_apply_frame_continuity_ladder_promotes_previous_frame_to_primary_input(monkeypatch) -> None:
     prompt_data = {
         "prompt": "Generate one final cinematic frame.",
         "reference_images": [
@@ -232,7 +237,8 @@ def test_non_frame_checkpoint_does_not_request_immediate_sync() -> None:
     assert state.sync_requested is False
 
 
-def test_apply_frame_continuity_ladder_append_places_prior_frame_last() -> None:
+@pytest.mark.skip(reason="prior-frame image attachment removed: composition belongs to the previs; continuity is textual")
+def test_apply_frame_continuity_ladder_append_places_prior_frame_last(monkeypatch) -> None:
     # append=True keeps the canonical refs authoritative (first) and adds the
     # prior generated frame as the LAST reference (the recommended placement).
     prompt_data = {
@@ -285,3 +291,125 @@ def test_prior_frame_ladder_same_scene_only_stops_at_scene_boundary(tmp_path: Pa
     assert prior_frame_ladder_references(
         graph, "f_003", project_dir=tmp_path, lookback=4, same_scene_only=True
     ) == []
+
+
+def test_ladder_append_adds_camera_edit_suffix_without_location_change() -> None:
+    updated = apply_frame_continuity_ladder(
+        {"prompt": "packet", "reference_images": ["locations/variants/loc_a_east.png"]},
+        prior_frames=[("f_001", "frames/composed/f_001_gen.png")],
+        append=True,
+        location_changed=False,
+        camera_text="low-angle medium shot from the lane",
+    )
+    prompt = updated["prompt"]
+    assert "EDIT (apply to this frame):" in prompt
+    assert "- change camera angle to: low-angle medium shot from the lane" in prompt
+    assert "change background to match the new LOCATION reference image" not in prompt
+
+
+def test_ladder_append_adds_background_edit_on_location_change() -> None:
+    updated = apply_frame_continuity_ladder(
+        {"prompt": "packet", "reference_images": ["locations/variants/loc_a_north.png"]},
+        prior_frames=[("f_002", "frames/composed/f_002_gen.png")],
+        append=True,
+        location_changed=True,
+    )
+    prompt = updated["prompt"]
+    assert "EDIT (apply to this frame):" in prompt
+    # No shot description supplied -> generic strong camera-difference line.
+    assert "- change camera angle and shot size to a clearly different setup than the previous frame" in prompt
+    assert "- change background to match the new LOCATION reference image exactly" in prompt
+    assert "the previous frame's background is obsolete for this shot" in prompt
+
+
+def test_location_reference_path_picks_location_bucket() -> None:
+    refs = [
+        "cast/variants/cast_mei_attire.png",
+        "frames/composed/f_001_gen.png",
+        "locations/variants/loc_pavilion_balcony_east.png",
+        "props/prop_orchid.png",
+    ]
+    assert location_reference_path(refs) == "locations/variants/loc_pavilion_balcony_east.png"
+    assert location_reference_path([]) == ""
+    assert location_reference_path(["cast/variants/cast_mei_attire.png"]) == ""
+
+
+def test_apply_frame_continuity_ladder_omits_prior_image_by_default(monkeypatch) -> None:
+    """Shot-variety default: the prior composed frame is NOT attached as an
+    image input (it anchors composition); the ladder text + EDIT block still
+    ship and the ladder references are still recorded for audit."""
+    from pipeline.frame_continuity import apply_frame_continuity_ladder
+
+    monkeypatch.delenv("MORPHEUSWIRE_PRIOR_FRAME_REF", raising=False)
+    prompt_data = {
+        "prompt": "base prompt",
+        "reference_images": ["frames/blocking/f_002_cam.png", "cast/variants/cast_a_base.png"],
+    }
+    out = apply_frame_continuity_ladder(
+        prompt_data,
+        prior_frames=[("f_001", "frames/composed/f_001_gen.png")],
+        append=True,
+        camera_text="wide; high",
+    )
+    assert "frames/composed/f_001_gen.png" not in out["reference_images"]
+    assert out["reference_images"][0] == "frames/blocking/f_002_cam.png"
+    assert out["continuity_ladder_references"][0]["frame_id"] == "f_001"
+    assert "no prior image is attached" in out["prompt"]
+    assert "EDIT (apply to this frame):" in out["prompt"]
+
+
+def test_apply_frame_continuity_ladder_never_attaches_same_view_anchor(monkeypatch) -> None:
+    """No prior-frame continuity usage: even when a same-view anchor is passed
+    in, it is NOT attached as an image input. Continuity is carried by the
+    location/sublocation reference + background_visual_description text only."""
+    from pipeline.frame_continuity import apply_frame_continuity_ladder
+
+    prompt_data = {
+        "prompt": "base prompt",
+        "reference_images": ["frames/blocking/f_004_cam.png", "cast/variants/cast_a_base.png"],
+    }
+    out = apply_frame_continuity_ladder(
+        prompt_data,
+        prior_frames=[("f_003", "frames/composed/f_003_gen.png")],
+        append=True,
+        camera_text="wide; high",
+        view_anchor=("f_001", "frames/composed/f_001_gen.png"),
+    )
+    refs = out["reference_images"]
+    assert "frames/composed/f_001_gen.png" not in refs    # same-view anchor NOT attached
+    assert "frames/composed/f_003_gen.png" not in refs    # immediate prior NOT attached
+    assert "THIS SAME VIEW" not in out["prompt"]
+    assert "no prior image is attached" in out["prompt"]
+
+
+def test_same_view_prior_reference_matches_only_same_view(tmp_path) -> None:
+    from pipeline.frame_continuity import same_view_prior_reference
+    from pipeline.graph.schema import NarrativeGraph
+
+    def frame(fid, seq, scene, loc, facing):
+        return {
+            "frame_id": fid, "sequence_index": seq, "scene_id": scene,
+            "location_id": loc, "camera_facing": facing,
+            "provenance": {"source_prose_chunk": f"c_{fid}"},
+        }
+    g = NarrativeGraph.model_validate({
+        "project": {"project_id": "view_anchor_test"},
+        "frames": {
+            "f_001": frame("f_001", 1, "s1", "loc_a", "south"),
+            "f_002": frame("f_002", 2, "s1", "loc_a", "north"),
+            "f_003": frame("f_003", 3, "s1", "loc_a", "south"),
+            "f_004": frame("f_004", 4, "s2", "loc_a", "south"),
+        },
+        "frame_order": ["f_001", "f_002", "f_003", "f_004"],
+    })
+    fn = lambda fid: f"frames/composed/{fid}_gen.png"
+    (tmp_path / "frames" / "composed").mkdir(parents=True)
+    for fid in ("f_001", "f_002"):
+        (tmp_path / "frames" / "composed" / f"{fid}_gen.png").write_bytes(b"x" * 2048)
+    # f_003 (south) anchors to f_001 (south), skipping f_002 (north)
+    got = same_view_prior_reference(g, "f_003", project_dir=tmp_path, frame_image_path_fn=fn)
+    assert got is not None and got[0] == "f_001"
+    # f_002 (north) has no prior north shot -> None
+    assert same_view_prior_reference(g, "f_002", project_dir=tmp_path, frame_image_path_fn=fn) is None
+    # f_004 opens scene s2 -> never anchors across the boundary
+    assert same_view_prior_reference(g, "f_004", project_dir=tmp_path, frame_image_path_fn=fn) is None

@@ -1,9 +1,11 @@
 name: CI
 on:
+  # dev auto-deploys, so it must clear the full CI (tests/typecheck/build) before
+  # anything ships — it runs the same gates as main/master.
   push:
-    branches: [main, master]
+    branches: [main, master, dev]
   pull_request:
-    branches: [main, master]
+    branches: [main, master, dev]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -36,7 +38,13 @@ jobs:
             --deselect tests/test_server_phase_gate_routing.py::test_reference_approval_routes_to_phase_5_after_phase_4_is_complete \
             --deselect tests/test_dialogue_extension_tracking.py::test_dialogue_extension_continues_past_planned_count_until_green
       - name: Dependency audit
-        run: pip-audit --strict --desc 2>&1 || true
+        # Was silently neutered with "|| true"; surface audit results instead.
+        # Kept non-blocking for now so a freshly-published CVE can't wedge the
+        # deploy branch mid-hardening.
+        # TODO: make blocking (drop continue-on-error) once the dependency tree
+        # audits clean under --strict.
+        continue-on-error: true
+        run: pip-audit --strict --desc
 
   frontend:
     name: Frontend (Node 22)
@@ -54,7 +62,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Lint
-        # Pre-existing lint errors tracked in backlog; gate on typecheck + build
+        # Pre-existing lint errors tracked in backlog; gate on typecheck + build.
+        # TODO: make blocking (drop continue-on-error) once lint is green.
         continue-on-error: true
         run: npx eslint .
       - name: Typecheck

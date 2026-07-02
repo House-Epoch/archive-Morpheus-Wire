@@ -15,6 +15,8 @@ export function useCheckpointActions(
     currentProject,
     hydrateWorkspace,
     resolveCheckpoint,
+    setMessages,
+    currentConversationId,
   } = useMorpheusStore();
   const [checkpointError, setCheckpointError] = useState<string | null>(null);
   const [checkpointAction, setCheckpointAction] = useState<CheckpointAction | null>(null);
@@ -69,6 +71,16 @@ export function useCheckpointActions(
             ? await API.skeleton.requestEdit(currentProject.id, feedback).then(() => API.workspace.get(currentProject.id))
             : await API.workflow.requestChanges(currentProject.id, message.checkpoint.gate, feedback);
         hydrateWorkspace(snapshot);
+        // The backend executes the change request through the Morpheus agent
+        // and records the exchange in the active conversation — pull the
+        // refreshed history so the user sees what was actually done (or an
+        // honest failure report) instead of a silently-resolved card.
+        try {
+          const history = await API.chat.getHistory(currentProject.id, currentConversationId || undefined);
+          setMessages(history.messages);
+        } catch (historyError) {
+          console.warn(`[${logLabel}] chat refresh after edit failed:`, historyError);
+        }
         setInputValue('');
         succeeded = true;
       } else if (action === 'accept') {

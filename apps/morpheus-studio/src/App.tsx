@@ -76,7 +76,7 @@ import './App.css';
 type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
 type AppSurface = 'studio' | 'admin_console' | 'landing' | 'news_more' | 'profile';
 const STUDIO_PROJECT_HISTORY_VIEW = 'project';
-const STUDIO_PROJECT_PAGE_LIMIT = 100;
+const STUDIO_PROJECT_PAGE_LIMIT = 16;
 
 function formatAuthRedirectError() {
   const location = readAuthLocationState();
@@ -270,12 +270,33 @@ function clearTrialInviteFromLocation() {
   window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
 }
 
-function AccessLoadingScreen({ message }: { message: string }) {
+function AccessLoadingScreen({
+  message,
+  progress,
+  showSlowNotice,
+  onRetry,
+}: {
+  message: string;
+  progress?: number;
+  showSlowNotice?: boolean;
+  onRetry?: () => void;
+}) {
   // The boot splash is the LoadingScreen from ./components/LoadingScreen —
   // a full-bleed toroidal-ribbon canvas with a rotating headline. We pass
   // the auth state text in as the first headline so the user sees what's
   // being verified before the default "Warming the wire…" cycle takes over.
-  return <LoadingScreen message={message} />;
+  // `progress` reflects the real boot milestone (config → session →
+  // bootstrap) rather than a time-based fill, and the slow-notice gives the
+  // user a way out if a step stalls.
+  return (
+    <LoadingScreen
+      message={message}
+      progress={progress}
+      showSlowNotice={showSlowNotice}
+      onRetry={onRetry}
+      slowNoticeText="This is taking longer than expected. Check your connection or retry."
+    />
+  );
 }
 
 function StudioRuntime({
@@ -331,9 +352,14 @@ function StudioRuntime({
           bridgeService.getBackendState().catch(() => null),
           bridgeService
             .listProjects({ limit: STUDIO_PROJECT_PAGE_LIMIT })
-            .catch(() => ({ items: [], total: 0, limit: STUDIO_PROJECT_PAGE_LIMIT, offset: 0, nextOffset: null })),
+            .catch(() => null),
         ]);
         if (cancelled) {
+          return;
+        }
+        if (!projectPage) {
+          // Leave current UI state alone if the list fetch fails — deselecting
+          // here would kick the user out of a live project on a network blip.
           return;
         }
 
@@ -341,10 +367,16 @@ function StudioRuntime({
         const isTransientOnboardingProject =
           Boolean(currentProjectId && currentProject && currentView === 'onboarding') &&
           ['onboarding', 'draft'].includes(String(currentProjectStatus || '').toLowerCase());
+        // This fetch only covers the first page of a paginated list, so a
+        // project opened from pagination page 2+ is legitimately absent here.
+        // Absence proves deletion only when the page holds the complete list.
+        const pageHasAllProjects = projectPage.total <= bridgeProjects.length;
+        const shouldCarryCurrentProject =
+          Boolean(currentProject) &&
+          !bridgeProjects.some((project) => project.id === currentProjectId) &&
+          (!pageHasAllProjects || isTransientOnboardingProject);
         const reconciledProjects =
-          isTransientOnboardingProject &&
-          currentProject &&
-          !bridgeProjects.some((project) => project.id === currentProjectId)
+          shouldCarryCurrentProject && currentProject
             ? [currentProject, ...bridgeProjects]
             : bridgeProjects;
         setProjects(reconciledProjects);
@@ -671,6 +703,11 @@ function App() {
   const [loadingBootstrap, setLoadingBootstrap] = useState(false);
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  // Boot recovery: `bootAttempt` re-runs the two boot effects when the user
+  // hits Retry on a stalled loader; `bootSlow` surfaces that retry after the
+  // boot has been running longer than expected.
+  const [bootAttempt, setBootAttempt] = useState(0);
+  const [bootSlow, setBootSlow] = useState(false);
 
   useEffect(() => {
     const handleSurfaceChange = () => {
@@ -710,6 +747,9 @@ function App() {
   useEffect(() => {
     let cancelled = false;
     let subscription: { unsubscribe(): void } | null = null;
+    // A retry (bootAttempt bump) re-enters this effect after the previous
+    // run cleared the gate — flip it back on so the loader shows again.
+    setLoadingConfig(true);
 
     async function initializeAuth() {
       try {
@@ -866,7 +906,7 @@ function App() {
       cancelled = true;
       subscription?.unsubscribe();
     };
-  }, []);
+  }, [bootAttempt]);
 
   // Track which user we've already hydrated the bootstrap payload for.
   // Supabase emits a fresh Session object on TOKEN_REFRESHED and (in newer
@@ -935,7 +975,41 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [authConfig?.authEnabled, session?.user?.id, session?.access_token]);
+  }, [authConfig?.authEnabled, session?.user?.id, session?.access_token, bootAttempt]);
+
+  // Boot-stall recovery. While a boot gate is up, arm an 8s timer; if the
+  // boot hasn't cleared by then, reveal a Retry affordance so a slow or
+  // hung step is recoverable instead of a dead end.
+  const bootActive = loadingConfig || (Boolean(session?.access_token) && loadingBootstrap);
+
+  useEffect(() => {
+    if (!bootActive) {
+      setBootSlow(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setBootSlow(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, [bootActive, bootAttempt]);
+
+  const retryBoot = () => {
+    setBootSlow(false);
+    setStatusMessage(null);
+    // Clear the identity guard so the bootstrap effect actually re-fetches
+    // for the current user instead of short-circuiting on "same user".
+    bootstrappedUserIdRef.current = null;
+    setBootAttempt((n) => n + 1);
+  };
+
+  // Real boot progress — advances only at genuine milestones (config →
+  // session → bootstrap) so the bar never implies motion that isn't
+  // happening.
+  const bootProgress = !authConfig
+    ? 0.2
+    : loadingConfig
+      ? 0.55
+      : loadingBootstrap
+        ? 0.85
+        : 1;
 
   const supportEmail = bootstrap?.supportEmail || authConfig?.supportEmail || 'info@morpheuswire.io';
   const authLocation = readAuthLocationState();
@@ -1277,11 +1351,25 @@ function App() {
   };
 
   if (loadingConfig) {
-    return <AccessLoadingScreen message="Checking authentication settings and whitelist configuration." />;
+    return (
+      <AccessLoadingScreen
+        message="Checking authentication settings and whitelist configuration."
+        progress={bootProgress}
+        showSlowNotice={bootSlow}
+        onRetry={retryBoot}
+      />
+    );
   }
 
   if (session?.access_token && loadingBootstrap) {
-    return <AccessLoadingScreen message="Verifying whitelist access and restoring your studio session." />;
+    return (
+      <AccessLoadingScreen
+        message="Verifying whitelist access and restoring your studio session."
+        progress={bootProgress}
+        showSlowNotice={bootSlow}
+        onRetry={retryBoot}
+      />
+    );
   }
 
   const authActionContinueUrl = authLocation.isActionPath

@@ -281,19 +281,49 @@ def _render_floorplan_topdown(
     except Exception:  # noqa: BLE001 - decoration is additive
         pass
 
-    # Structures from the env (landmarks etc.) as faint squares, normalized coords.
+    # Structures drawn at their REAL footprint when a size is known (a big stage
+    # reads as a big rectangle, not a dot); else a small square. A greedy
+    # anti-overlap placer keeps dense scenes legible instead of stacking text.
     half_w, half_d = _half_extents(env)
+    _label_boxes: list[tuple[float, float, float, float]] = []
+
+    def _place_label(ax: float, ay: float, text: str, fill) -> None:
+        if not text:
+            return
+        try:
+            tb = draw.textbbox((ax, ay), text, font=font)
+            tw, th = tb[2] - tb[0], tb[3] - tb[1]
+        except Exception:  # noqa: BLE001 - metrics best-effort
+            tw, th = len(text) * 6, 12
+        y = ay
+        for _ in range(10):  # nudge down until clear of prior labels (capped)
+            box = (ax, y, ax + tw, y + th)
+            if not any(box[0] < b[2] and box[2] > b[0] and box[1] < b[3] and box[3] > b[1]
+                       for b in _label_boxes):
+                break
+            y += th + 2
+        _label_boxes.append((ax, y, ax + tw, y + th))
+        draw.rectangle((ax - 1, y - 1, ax + tw + 1, y + th + 1), fill=(18, 22, 30))
+        draw.text((ax, y), text, fill=fill, font=font)
+
     try:
         for s in (env or {}).get("structures", []) or []:
             pos = (s or {}).get("pos") or {}
-            # env structures are WORLD units; convert back to -1..1 for plotting.
-            nx = (float(pos.get("x", 0.0)) / half_w) if half_w else 0.0
-            nz = (float(pos.get("z", 0.0)) / half_d) if half_d else 0.0
+            wx, wz = float(pos.get("x", 0.0)), float(pos.get("z", 0.0))
+            nx = (wx / half_w) if half_w else 0.0
+            nz = (wz / half_d) if half_d else 0.0
             sx, sy = _norm_to_px(nx, nz, _FP_W, _FP_H)
-            draw.rectangle((sx - 8, sy - 8, sx + 8, sy + 8), outline=_FP_PROP_FILL, width=2)
-            sid = str((s or {}).get("id") or "")
-            if sid:
-                draw.text((sx + 10, sy - 6), sid, fill=_FP_PROP_FILL, font=font)
+            size = (s or {}).get("size") or {}
+            sw = float(size.get("w", 0.0) or 0.0)
+            sd = float(size.get("d", size.get("l", 0.0)) or 0.0)
+            if sw > 0 and sd > 0 and half_w and half_d:
+                x0, y0 = _norm_to_px((wx - sw / 2) / half_w, (wz - sd / 2) / half_d, _FP_W, _FP_H)
+                x1, y1 = _norm_to_px((wx + sw / 2) / half_w, (wz + sd / 2) / half_d, _FP_W, _FP_H)
+                draw.rectangle((min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)),
+                               outline=_FP_PROP_FILL, width=2)
+            else:
+                draw.rectangle((sx - 8, sy - 8, sx + 8, sy + 8), outline=_FP_PROP_FILL, width=2)
+            _place_label(sx + 10, sy - 6, str((s or {}).get("id") or ""), _FP_PROP_FILL)
     except Exception:  # noqa: BLE001 - structures are additive
         pass
 
@@ -306,8 +336,7 @@ def _render_floorplan_topdown(
             fill = _FP_CAST_FILL if eid.startswith("cast_") else _FP_PROP_FILL
             draw.ellipse((px - _FP_DOT_R, py - _FP_DOT_R, px + _FP_DOT_R, py + _FP_DOT_R),
                          fill=fill, outline=(0, 0, 0))
-            if eid:
-                draw.text((px + _FP_DOT_R + 2, py - 7), eid, fill=(225, 230, 240), font=font)
+            _place_label(px + _FP_DOT_R + 2, py - 7, eid, (225, 230, 240))
         except Exception:  # noqa: BLE001 - one bad placement never drops the render
             continue
 
@@ -409,7 +438,9 @@ def _render_camera_view(
         try:
             provider.render_capture(  # type: ignore[attr-defined]
                 env, entities, engine_cam, str(out_path),
-                opts={"width": _CAM_W, "height": _CAM_H},
+                # labels ON: this is the OBSERVABILITY grounding render the Frame
+                # Contract Writer reads — entity names/facing + legend must show.
+                opts={"width": _CAM_W, "height": _CAM_H, "labels": True},
             )
             if out_path.exists() and out_path.stat().st_size > 0:
                 return out_path

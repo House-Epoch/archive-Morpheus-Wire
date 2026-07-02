@@ -140,6 +140,9 @@ class GenerateLocationGridRequest(BaseModel):
     # per-cardinal panels and renders a rough directional grid PNG to condition
     # the nano-banana generation. Absent → legacy generic preset-template path.
     floorplan: Optional[dict] = None
+    # Per-cardinal semantic view text (prompt-driven panel source; the only
+    # source in scene-construction bypass mode).
+    cardinal_views: Optional[dict] = None
     # SUB-LOCATION (first-class) generation: when this request is for a
     # sub-location, ``location_id`` IS the sub id, ``root_floorplan`` carries the
     # parent root's Floorplan JSON, and ``sub_anchor`` is the sub's authored

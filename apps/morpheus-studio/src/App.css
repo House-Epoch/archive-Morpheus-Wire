@@ -2415,6 +2415,25 @@
   height: 100%;
 }
 
+/* VIDEO media view renders a single bundle card. Size it to the strip
+   instead of letting the rail's min-width: max-content propagate an
+   intrinsic width past the tour panel, and contain the poster/clip so
+   the wide, short media slot does not zoom-crop it. */
+.featured-demo-tour-timeline .timeline-linear-strip.is-video-strip {
+  width: 100%;
+  min-width: 0;
+}
+
+.featured-demo-tour-timeline .timeline-video-segment {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.featured-demo-tour-timeline .timeline-video-segment-preview {
+  object-fit: contain;
+}
+
 .featured-demo-tour-timeline .timeline-frame {
   height: 104px;
   max-height: 104px;
@@ -6894,6 +6913,92 @@
   margin-top: 18px;
 }
 
+.directory-project-grid.is-loading {
+  opacity: 0.58;
+  pointer-events: none;
+}
+
+.directory-project-page-summary {
+  min-width: 82px;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0;
+}
+
+.directory-project-page-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.directory-project-pagination {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 0;
+}
+
+.directory-project-page-tabs {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+}
+
+.directory-project-page-tab-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.directory-project-page-gap {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.directory-project-page-btn,
+.directory-project-page-tab {
+  min-height: 34px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 160ms ease, color 160ms ease, background 160ms ease;
+}
+
+.directory-project-page-btn {
+  padding: 0 12px;
+}
+
+.directory-project-page-tab {
+  min-width: 34px;
+  padding: 0 10px;
+}
+
+.directory-project-page-btn:hover:not(:disabled),
+.directory-project-page-tab:hover:not(:disabled),
+.directory-project-page-tab.is-active {
+  border-color: rgba(101, 211, 255, 0.42);
+  background: rgba(101, 211, 255, 0.12);
+  color: var(--text-primary);
+}
+
+.directory-project-page-btn:disabled,
+.directory-project-page-tab:disabled {
+  cursor: default;
+  opacity: 0.54;
+}
+
 /* Wrapper so the delete button can sit next to the card <button> without
    being nested inside it (nested buttons are invalid HTML and trigger
    phantom click bubbles). The wrap is the element that gets hovered so
@@ -7081,6 +7186,43 @@
 .directory-project-card-manage-action.is-danger:hover:not(:disabled) {
   background: rgba(120, 30, 30, 0.6);
   border-color: rgba(255, 80, 80, 0.7);
+}
+/* Multi-select pill — first row of the manage overlay. Checked cards are
+   marked for the header's bulk "Delete selected (N)" action, so the
+   selected state carries the danger tint. */
+.directory-project-card-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 72%;
+  padding: 8px 14px;
+  background: rgba(20, 28, 40, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.directory-project-card-select:hover {
+  background: rgba(34, 46, 64, 0.96);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+.directory-project-card-select.is-selected {
+  background: rgba(120, 30, 30, 0.6);
+  border-color: rgba(255, 80, 80, 0.7);
+  color: #ffd7d7;
+}
+.directory-project-card-select input {
+  accent-color: #ff6b6b;
+  cursor: pointer;
+}
+.directory-bulk-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 .directory-project-card-wrap.is-drag-over .directory-project-card-manage-overlay {
   background: rgba(8, 32, 22, 0.88);
@@ -7491,6 +7633,26 @@
   .directory-project-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+
+  .directory-project-page-footer {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .directory-project-page-summary {
+    min-width: 0;
+  }
+
+  .directory-project-pagination {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .directory-project-page-tabs {
+    order: -1;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+  }
 }
 
 /* Modal */
@@ -7775,6 +7937,7 @@
 }
 
 .project-workspace-mobile {
+  position: relative;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -10071,6 +10234,26 @@ button.outline-section-item {
   color: var(--text-secondary);
   font-size: 12px;
   line-height: 1.5;
+}
+
+.shot-list-direction summary {
+  color: var(--text-muted);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.shot-list-direction[open] summary {
+  color: var(--text-secondary);
+}
+
+.shot-list-direction p {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .scene-outline-card {
@@ -15918,6 +16101,38 @@ button.outline-section-item {
   transition: width 140ms linear;
 }
 
+/* Slow-boot recovery affordance — shown when a boot step (auth config /
+   whitelist bootstrap) runs long, so a hang becomes recoverable instead of
+   a dead-end loader. */
+.mw-loader-slow {
+  margin-top: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: rgba(244,246,250,0.62);
+}
+
+.mw-loader-slow-retry {
+  border: 1px solid rgba(77,201,255,0.4);
+  border-radius: 999px;
+  padding: 5px 14px;
+  background: rgba(77,201,255,0.08);
+  color: #E8F6FF;
+  font: inherit;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.mw-loader-slow-retry:hover {
+  background: rgba(77,201,255,0.18);
+  border-color: rgba(77,201,255,0.7);
+}
+
 .mw-loader-bottom {
   display: flex;
   align-items: center;
@@ -17788,4 +18003,43 @@ button.outline-section-item {
 
 .branding-support-pill a:hover {
   text-decoration: underline;
+}
+
+
+/* Per-frame QC-in-progress badge (driven by frame_qc_status pipeline events) */
+.timeline-frame-qc-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 10px;
+  background: rgba(10, 12, 16, 0.78);
+  color: #ffd166;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  z-index: 3;
+  pointer-events: none;
+}
+.timeline-frame-qc-spinner {
+  width: 10px;
+  height: 10px;
+  border: 2px solid rgba(255, 209, 102, 0.35);
+  border-top-color: #ffd166;
+  border-radius: 50%;
+  animation: timeline-qc-spin 0.8s linear infinite;
+}
+@keyframes timeline-qc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .timeline-frame-qc-spinner {
+    animation: none;
+  }
 }

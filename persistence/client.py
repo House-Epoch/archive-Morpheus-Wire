@@ -13,6 +13,39 @@ from core.logging import configure_logging, log_event, log_exception
 LOGGER = configure_logging("morpheuswire-runtime")
 
 
+def _pos_int_env(name: str, default: int) -> int:
+    raw = str(os.getenv(name) or "").strip()
+    if raw:
+        try:
+            value = int(raw)
+            if value > 0:
+                return value
+        except ValueError:
+            pass
+    return default
+
+
+def _pos_float_env(name: str, default: float) -> float:
+    raw = str(os.getenv(name) or "").strip()
+    if raw:
+        try:
+            value = float(raw)
+            if value > 0:
+                return value
+        except ValueError:
+            pass
+    return default
+
+
+# HTTP connection-pool sizing for the owned Supabase client. Defaults mirror
+# httpx's own (100 / 20) but are env-tunable. The pool-acquire timeout is the
+# important one: kept short so a saturated pool fails fast into the retry/
+# fallback path instead of hanging up to the 120s request timeout.
+_MAX_CONNECTIONS = _pos_int_env("SUPABASE_HTTP_MAX_CONNECTIONS", 100)
+_MAX_KEEPALIVE_CONNECTIONS = _pos_int_env("SUPABASE_HTTP_MAX_KEEPALIVE", 20)
+_POOL_ACQUIRE_TIMEOUT_SECONDS = _pos_float_env("SUPABASE_HTTP_POOL_TIMEOUT", 15.0)
+
+
 @dataclass(slots=True)
 class SupabaseSettings:
     url: str
@@ -38,6 +71,21 @@ class SupabaseSettings:
                 60, int(os.getenv("SUPABASE_SIGNED_URL_TTL_SECONDS") or "3600")
             ),
         )
+
+
+class SupabaseRequestError(RuntimeError):
+    """Supabase request failed with an HTTP status after retries.
+
+    Subclasses RuntimeError so every existing ``except RuntimeError`` /
+    ``except Exception`` caller keeps working; carries the final
+    ``status_code`` so upload paths can make status-specific decisions
+    (e.g. the storage-400 re-read-and-retry in persistence/assets/core.py)
+    without parsing the message string.
+    """
+
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
 def _preview_text(value: Any, *, limit: int = 800) -> str:
@@ -119,7 +167,22 @@ class SupabaseClient:
             and (self._client_loop.is_closed() or (loop is not None and loop is not self._client_loop))
         )
         if self._http_client is None or stale:
-            self._http_client = httpx.AsyncClient(timeout=120.0)
+            # Explicit pool config. Previously this was `AsyncClient(timeout=
+            # 120.0)`, which sets the *pool-acquire* timeout to 120s too — so
+            # when the connection pool was exhausted (e.g. a project-list
+            # hydration storm), even unrelated calls hung up to 120s waiting
+            # for a free connection instead of failing fast. A short pool
+            # timeout lets a starved request surface quickly and hit the retry/
+            # fallback path rather than stalling the whole request (which the
+            # UI saw as the 75s "could not open workspace" timeout). Request
+            # duration (connect/read/write) stays at 120s.
+            self._http_client = httpx.AsyncClient(
+                timeout=httpx.Timeout(120.0, pool=_POOL_ACQUIRE_TIMEOUT_SECONDS),
+                limits=httpx.Limits(
+                    max_connections=_MAX_CONNECTIONS,
+                    max_keepalive_connections=_MAX_KEEPALIVE_CONNECTIONS,
+                ),
+            )
             self._owns_client = True
             self._client_loop = loop
         elif self._client_loop is None and loop is not None:
@@ -133,9 +196,14 @@ class SupabaseClient:
             self._client_loop = None
 
     # Retry config for transient Supabase failures. PostgREST and Storage can
-    # surface brief edge/pooler failures as 502/503/504 or wrapped 400/429
-    # responses with a transient signature in the body.
-    _RETRY_STATUS = (502, 503, 504)
+    # surface brief edge/pooler failures as any 5xx (500 included — Postgres
+    # statement timeouts arrive as HTTP 500 with SQLSTATE 57014 in the body,
+    # observed live 2026-07-02 on the graph-snapshot upsert, which previously
+    # failed on attempt 1 because only 502/503/504 were retryable) or as
+    # wrapped 400/429 responses with a transient signature in the body.
+    # 408 (request timeout) and 429 (rate limit) are the only retryable 4xx;
+    # every other 4xx is a caller bug and is never retried.
+    _RETRY_STATUS = (408, 429)
     _RETRY_MAX_ATTEMPTS = 5
     _RETRY_BASE_DELAY_SECONDS = 0.5
     _BODY_RETRY_MARKERS = (
@@ -146,8 +214,18 @@ class SupabaseClient:
         "too many connections",
         "too_many_connections",
         "remaining connection slots are reserved",
+        # Postgres statement timeout (SQLSTATE 57014). Covers 400-wrapped
+        # bodies here; plain HTTP 500 carriers are already retried by the
+        # 5xx status rule in _is_retryable_status.
+        '"57014"',
+        "statement timeout",
+        "canceling statement",
     )
     _BODY_RETRY_STATUS = (400, 429)
+
+    @classmethod
+    def _is_retryable_status(cls, status_code: int) -> bool:
+        return status_code in cls._RETRY_STATUS or 500 <= status_code <= 599
 
     async def _request(
         self,
@@ -230,7 +308,7 @@ class SupabaseClient:
                         **debug_fields,
                     )
             if (
-                response.status_code in self._RETRY_STATUS
+                self._is_retryable_status(response.status_code)
                 and attempt < self._RETRY_MAX_ATTEMPTS
             ) or wrapped_transient:
                 if not wrapped_transient:
@@ -266,8 +344,9 @@ class SupabaseClient:
                         response_preview=_preview_text(details),
                         **debug_fields,
                     )
-                raise RuntimeError(
-                    f"Supabase request failed: {method} {path} -> {response.status_code} {details}"
+                raise SupabaseRequestError(
+                    f"Supabase request failed: {method} {path} -> {response.status_code} {details}",
+                    status_code=response.status_code,
                 ) from exc
             return response
 
@@ -284,9 +363,10 @@ class SupabaseClient:
                 response_preview=_preview_text(details),
                 **debug_fields,
             )
-            raise RuntimeError(
+            raise SupabaseRequestError(
                 f"Supabase request failed after {self._RETRY_MAX_ATTEMPTS} attempts: "
-                f"{method} {path} -> {last_response.status_code} {details}"
+                f"{method} {path} -> {last_response.status_code} {details}",
+                status_code=last_response.status_code,
             )
         if last_transport_exc is not None:
             raise RuntimeError(
@@ -389,4 +469,4 @@ class SupabaseClient:
         return response.json()
 
 
-__all__ = ["SupabaseClient", "SupabaseSettings"]
+__all__ = ["SupabaseClient", "SupabaseRequestError", "SupabaseSettings"]

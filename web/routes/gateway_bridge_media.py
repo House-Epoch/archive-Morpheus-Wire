@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from pathlib import Path
@@ -7,6 +8,7 @@ from typing import Any, Awaitable, Callable
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from media.paths import indexed_asset_kind_for_media_kind, relative_media_path_candidates
 
@@ -19,6 +21,21 @@ class GatewayBridgeMediaDependencies:
     media_mirror: Any
     current_correlation_id: Callable[[], str | None]
     gateway_log: Callable[..., None]
+
+
+class BridgeMediaSignedUrlBatchItem(BaseModel):
+    kind: str
+    filename: str
+    ttl: int = 3600
+    width: int | None = None
+    height: int | None = None
+    resize: str | None = None
+    quality: int | None = None
+    format: str | None = None
+
+
+class BridgeMediaSignedUrlBatchRequest(BaseModel):
+    items: list[BridgeMediaSignedUrlBatchItem] = Field(default_factory=list, max_length=80)
 
 
 async def bridge_media_signed_url(
@@ -244,6 +261,65 @@ async def bridge_media_signed_url(
     return result
 
 
+async def bridge_media_signed_url_batch(
+    project_id: str,
+    request: Request,
+    payload: BridgeMediaSignedUrlBatchRequest,
+    *,
+    deps: GatewayBridgeMediaDependencies,
+) -> dict[str, Any]:
+    """Issue signed URLs for multiple media objects in one browser request."""
+    items = payload.items[:80]
+    if not items:
+        return {"items": []}
+
+    user = await deps.require_authenticated_user(request)
+    resolved_project_dir = await deps.resolve_authorized_project_dir(str(user.get("id") or ""), project_id)
+
+    async def _one(index: int, item: BridgeMediaSignedUrlBatchItem) -> dict[str, Any]:
+        item_deps = GatewayBridgeMediaDependencies(
+            require_authenticated_user=lambda _request: _return_user(user),
+            resolve_authorized_project_dir=lambda _owner_user_id, _project_id: _return_path(resolved_project_dir),
+            get_assets_persistence=deps.get_assets_persistence,
+            media_mirror=deps.media_mirror,
+            current_correlation_id=deps.current_correlation_id,
+            gateway_log=deps.gateway_log,
+        )
+        try:
+            result = await bridge_media_signed_url(
+                project_id,
+                request,
+                kind=item.kind,
+                filename=item.filename,
+                ttl=item.ttl,
+                width=item.width,
+                height=item.height,
+                resize=item.resize,
+                quality=item.quality,
+                format=item.format,
+                deps=item_deps,
+            )
+            return {"index": index, "ok": True, **result}
+        except HTTPException as exc:
+            return {
+                "index": index,
+                "ok": False,
+                "status": exc.status_code,
+                "detail": exc.detail,
+            }
+
+    results = await asyncio.gather(*(_one(index, item) for index, item in enumerate(items)))
+    return {"items": results}
+
+
+async def _return_user(user: dict[str, Any]) -> dict[str, Any]:
+    return user
+
+
+async def _return_path(path: Path) -> Path:
+    return path
+
+
 def register_gateway_bridge_media_routes(
     app: FastAPI,
     deps_factory: Callable[[], GatewayBridgeMediaDependencies],
@@ -272,5 +348,18 @@ def register_gateway_bridge_media_routes(
             resize=resize,
             quality=quality,
             format=format,
+            deps=deps_factory(),
+        )
+
+    @app.post("/bridge/projects/{project_id}/media/signed-urls")
+    async def bridge_media_signed_url_batch_route(
+        project_id: str,
+        request: Request,
+        payload: BridgeMediaSignedUrlBatchRequest,
+    ) -> dict[str, Any]:
+        return await bridge_media_signed_url_batch(
+            project_id,
+            request,
+            payload,
             deps=deps_factory(),
         )

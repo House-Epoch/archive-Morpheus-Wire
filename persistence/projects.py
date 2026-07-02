@@ -132,7 +132,15 @@ class Projects(SupabaseClient):
         if export_rel:
             export_path = project_dir / export_rel
             if export_path.exists():
-                await self.ensure_asset_synced(project_dir, export_rel, local_path=export_path)
+                # _skip_ensure_project=True: the upsert_rows() call above
+                # already guaranteed this project's row exists, so
+                # ensure_asset_synced() doesn't need to re-verify it -- doing
+                # so would call back into this exact method (mutual
+                # recursion; see the matching comment in
+                # persistence/assets/core.py:ensure_asset_synced).
+                await self.ensure_asset_synced(
+                    project_dir, export_rel, local_path=export_path, _skip_ensure_project=True
+                )
         return rows[0] if rows else payload
 
     async def fetch_project(self, project_id: str) -> dict[str, Any] | None:

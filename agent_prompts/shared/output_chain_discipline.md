@@ -14,7 +14,8 @@ areas. Treat each as first-class on every emission:
    sense.
 
 2. **SHAPE.** Every set object/prop must carry its correct rough FORM + SIZE —
-   `box | low_box | cylinder | pillar | sphere | cone` and `small | medium | large`.
+   `box | low_box | tall_box | slab | wedge | cylinder | pillar | sphere | cone | arch`
+   and `small | medium | large`.
    A flat board or table is a `low_box`, NOT a person-shaped solid; a column is a
    `pillar`; a vase or stool is a `cylinder`; a globe or fountain is a `sphere`.
    Wrong shape/size makes the blocking render lie to the next agent and to the image

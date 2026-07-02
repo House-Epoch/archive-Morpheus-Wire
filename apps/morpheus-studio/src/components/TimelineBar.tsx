@@ -34,6 +34,18 @@ import {
 } from '../services/mediaTools';
 import { dialogueCaptionForFrame, dialoguesForFrame } from '../lib/dialogueDisplay';
 
+// React Compiler note: this timeline surface is large and highly stateful, so
+// the compiler bails on optimizing it wholesale. That means its otherwise
+// correct manual useMemo/useCallback cannot be "preserved," and
+// react-hooks/preserve-manual-memoization fires across the file — even on
+// trivial callbacks like `() => setClipMenu(null)`. The compiler is not run in
+// our Vite build, so these diagnostics are advisory; disable the rule
+// file-wide rather than churn a critical editing component to satisfy an
+// optimizer that never runs here.
+// TODO(react-compiler): split TimelineBar into smaller components so the
+// compiler can optimize it, then remove this file-level disable.
+/* eslint-disable react-hooks/preserve-manual-memoization */
+
 const PX_PER_SECOND = 50;
 const MIN_DURATION = 2;
 const MAX_DURATION = 15;
@@ -487,6 +499,12 @@ export function TimelineBar() {
     }
   }, []);
 
+  // Self-rescheduling rAF loop. Referencing `runEdgeHoverScroll` by name
+  // inside its own body trips the React Compiler immutability rule
+  // (temporal-dead-zone access of the not-yet-declared const), so bounce the
+  // re-schedule through a ref that always points at the latest loop body.
+  const runEdgeHoverScrollRef = useRef<(timestamp: number) => void>(() => {});
+
   const runEdgeHoverScroll = useCallback((timestamp: number) => {
     const rail = timelineScrollRef.current;
     const { direction, intensity } = edgeScrollStateRef.current;
@@ -499,7 +517,7 @@ export function TimelineBar() {
     const previousTimestamp = edgeScrollLastTimestampRef.current;
     edgeScrollLastTimestampRef.current = timestamp;
     if (previousTimestamp === null) {
-      edgeScrollRafRef.current = window.requestAnimationFrame(runEdgeHoverScroll);
+      edgeScrollRafRef.current = window.requestAnimationFrame(runEdgeHoverScrollRef.current);
       return;
     }
     const elapsedSeconds = Math.min(0.05, Math.max(0, (timestamp - previousTimestamp) / 1000));
@@ -521,8 +539,15 @@ export function TimelineBar() {
     }
 
     rail.scrollLeft = nextScrollLeft;
-    edgeScrollRafRef.current = window.requestAnimationFrame(runEdgeHoverScroll);
+    edgeScrollRafRef.current = window.requestAnimationFrame(runEdgeHoverScrollRef.current);
   }, []);
+
+  // Keep the ref pointed at the current loop body. `runEdgeHoverScroll` is
+  // stable (empty deps), so this effectively runs once, but syncing via an
+  // effect avoids a ref write during render.
+  useEffect(() => {
+    runEdgeHoverScrollRef.current = runEdgeHoverScroll;
+  }, [runEdgeHoverScroll]);
 
   const startEdgeHoverScroll = useCallback((direction: EdgeScrollDirection, intensity: number) => {
     const nextState = { direction, intensity };
@@ -626,6 +651,11 @@ export function TimelineBar() {
 
   useEffect(() => {
     if (isTimelineCollapsed || resizeState) {
+      // Collapsing/resizing must halt any in-flight edge-hover auto-scroll:
+      // stopEdgeHoverScroll cancels the rAF and resets state. The reset is an
+      // incidental setState, so react-hooks/set-state-in-effect misfires — the
+      // effect is genuinely needed to cancel the animation frame.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       stopEdgeHoverScroll();
     }
   }, [isTimelineCollapsed, resizeState, stopEdgeHoverScroll]);
@@ -684,14 +714,27 @@ export function TimelineBar() {
     };
   }, [isTimelineCollapsed]);
 
-  useEffect(() => {
+  // Keep the window center index within bounds as frames are added/removed.
+  // This is derived from timelineFrames.length, so adjust it during render
+  // (the React-recommended alternative to a setState-in-effect) rather than in
+  // an effect that re-runs after paint. The prev-count guard keeps the clamp
+  // from re-running every render, and the functional updater is a no-op when
+  // the index is already in range.
+  const [clampedFrameCount, setClampedFrameCount] = useState(timelineFrames.length);
+  if (clampedFrameCount !== timelineFrames.length) {
+    setClampedFrameCount(timelineFrames.length);
     setTimelineWindowCenterIndex((current) => Math.max(0, Math.min(timelineFrames.length - 1, current)));
-  }, [timelineFrames.length]);
+  }
 
   useEffect(() => {
     if (selectedTimelineIndex < 0) {
       return;
     }
+    // scrollTimelineToIndex performs this effect's real work: an imperative DOM
+    // rail.scrollTo that must run post-render. Its incidental
+    // setTimelineWindowCenterIndex trips react-hooks/set-state-in-effect, but
+    // the effect is genuinely required for the scroll (not a derived-state case).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     scrollTimelineToIndex(selectedTimelineIndex, 'smooth');
   }, [scrollTimelineToIndex, selectedTimelineIndex]);
 
@@ -1610,6 +1653,17 @@ export function TimelineBar() {
             }}
           >
             {renderMediaContent(frame, isTimelineExpanded ? 'large' : 'small', shouldMountMedia)}
+
+            {frame.qcStatus === 'running' ? (
+              <div
+                className="timeline-frame-qc-badge"
+                data-testid={`timeline-frame-qc-${frame.id}`}
+                title="Quality check in progress"
+              >
+                <span className="timeline-frame-qc-spinner" aria-hidden="true" />
+                <span className="timeline-frame-qc-label">QC</span>
+              </div>
+            ) : null}
 
             {showDialogueOverlay && hasDialogue ? (
               <div

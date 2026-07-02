@@ -55,6 +55,26 @@ gateway_retry = retry(
 )
 
 
+# Per-request HTTP timeouts for Replicate traffic. The shared AsyncClient
+# (web.sidecar_app lifespan) carries a safe default, but these explicit
+# overrides make the intent obvious per call class and, critically, ensure a
+# black-holed TCP connection fails the generation coroutine instead of hanging
+# it forever (the client was previously created with timeout=None).
+_REPLICATE_CONNECT_TIMEOUT_S = 10.0
+# The create POST carries `Prefer: wait`, so Replicate holds the socket open
+# up to its ~60s server-side wait window before replying inline; keep the read
+# timeout comfortably above that so a legitimate wait is never killed. `write`
+# is generous because reference images ride along as (potentially multi-MB)
+# base64 data URIs in the request body.
+_REPLICATE_CREATE_TIMEOUT = httpx.Timeout(
+    120.0, connect=_REPLICATE_CONNECT_TIMEOUT_S, write=60.0
+)
+# Poll GETs and streamed downloads return promptly (or chunk steadily); a 60s
+# read budget is generous while still bounding a stalled connection.
+_REPLICATE_POLL_TIMEOUT = httpx.Timeout(60.0, connect=_REPLICATE_CONNECT_TIMEOUT_S)
+_REPLICATE_DOWNLOAD_TIMEOUT = httpx.Timeout(60.0, connect=_REPLICATE_CONNECT_TIMEOUT_S)
+
+
 @dataclass(frozen=True)
 class ReplicateApiDependencies:
     get_http_client: Callable[[], httpx.AsyncClient | None]
@@ -553,6 +573,7 @@ async def replicate_predict(
                 f"https://api.replicate.com/v1/models/{model}/predictions",
                 json={"input": pred_input},
                 headers=headers,
+                timeout=_REPLICATE_CREATE_TIMEOUT,
             )
         else:
             async with record_api_call_async(
@@ -571,6 +592,7 @@ async def replicate_predict(
                     f"https://api.replicate.com/v1/models/{model}/predictions",
                     json={"input": pred_input},
                     headers=headers,
+                    timeout=_REPLICATE_CREATE_TIMEOUT,
                 )
                 api_call.set_response(_safe_response_json(resp), status_code=resp.status_code)
         if resp.status_code in (429, 500, 503):
@@ -654,7 +676,7 @@ async def poll_replicate_prediction(
             try:
                 from observability.api_call_logger import record_api_call_async
             except Exception:  # noqa: bare-except-ok - API-call audit is optional
-                resp = await client.get(url, headers=headers)
+                resp = await client.get(url, headers=headers, timeout=_REPLICATE_POLL_TIMEOUT)
                 resp.raise_for_status()
                 data = resp.json()
             else:
@@ -670,7 +692,7 @@ async def poll_replicate_prediction(
                         **deps.replicate_trace_fields(headers),
                     },
                 ) as api_call:
-                    resp = await client.get(url, headers=headers)
+                    resp = await client.get(url, headers=headers, timeout=_REPLICATE_POLL_TIMEOUT)
                     api_call.set_response(_safe_response_json(resp), status_code=resp.status_code)
                     resp.raise_for_status()
                     data = resp.json()
@@ -706,7 +728,7 @@ async def download_file(url: str, output: Path, *, deps: ReplicateApiDependencie
     """Download a URL to a local path using atomic write."""
     client = _require_http_client(deps)
     tmp = output.with_suffix(output.suffix + ".tmp")
-    async with client.stream("GET", url) as resp:
+    async with client.stream("GET", url, timeout=_REPLICATE_DOWNLOAD_TIMEOUT) as resp:
         resp.raise_for_status()
         with open(tmp, "wb") as f:
             async for chunk in resp.aiter_bytes(8192):

@@ -220,10 +220,13 @@ PHASE_1_MANIFEST_MODEL = resolve_model_alias(
 )
 PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
 PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS = int(
-    os.getenv("MORPHEUSWIRE_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS", "24000")
+    # See phase_1_outline.py: DeepSeek reasoning model needs a high cap or the
+    # large skeleton manifest JSON truncates mid-string. v4-flash allows 65536.
+    os.getenv("MORPHEUSWIRE_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS", "49152")
 )
 PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS = int(
-    os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_MAX_OUTPUT_TOKENS", "8000")
+    # See phase_1_outline.py: DeepSeek frame JSON truncated at 8000; raise headroom.
+    os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_MAX_OUTPUT_TOKENS", "16000")
 )
 PHASE_1_MANIFEST_FRAME_WORKERS = max(
     1, int(os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_WORKERS", "6"))
@@ -926,7 +929,7 @@ def main() -> None:
             phase=os.environ.get("MORPHEUSWIRE_CURRENT_PHASE") or "pipeline_boot",
         )
     except Exception as _exc:
-        _PIPELINE_LOGGER.debug("Usage tracking context setup failed: %s", _exc, exc_info=True)
+        _PIPELINE_LOGGER.warning("Usage tracking context setup failed: %s", _exc, exc_info=True)
     if LIVE_MODE:
         log("Live mode enabled — long-running batch phases will stream progress", CYAN)
 
@@ -1079,7 +1082,7 @@ def main() -> None:
 
                         schedule_manifest_sync(project_dir, reason=reason)
                     except Exception as exc:
-                        _PIPELINE_LOGGER.debug(
+                        _PIPELINE_LOGGER.warning(
                             "Manifest sync on prerequisite heal failed: %s",
                             exc,
                             exc_info=True,
@@ -1131,7 +1134,18 @@ def main() -> None:
         event="pipeline_completed",
         run_id=PIPELINE_RUN_ID,
         phase="pipeline_complete",
-        details={"export_path": export_path},
+        details={
+            "export_path": export_path,
+            # Phase-by-phase wall-clock breakdown, persisted so it lands in
+            # Supabase pipeline_events (and local project logs) instead of
+            # only ever being visible in the console print_summary() below.
+            # Timer itself is unchanged (pipeline/runtime/timer.py) -- this
+            # just captures the same numbers this call already had on hand.
+            "total_duration_seconds": round(pipeline_timer.elapsed(), 2),
+            "phase_durations_seconds": {
+                phase: round(t.elapsed(), 2) for phase, t in phase_timers.items()
+            },
+        },
     )
     print_summary(pipeline_timer, phase_timers, export_path)
 
@@ -1178,7 +1192,7 @@ def _drain_persistence_on_exit() -> None:
 
         shutdown_persistence()
     except Exception as _exc:  # noqa: bare-except-ok - teardown must never raise
-        _PIPELINE_LOGGER.debug("persistence drain on exit failed: %s", _exc, exc_info=True)
+        _PIPELINE_LOGGER.warning("persistence drain on exit failed: %s", _exc, exc_info=True)
 
 
 if __name__ == "__main__":
@@ -1197,7 +1211,7 @@ if __name__ == "__main__":
                 phase=os.environ.get(PHASE_ENV, "pipeline_boot"),
             )
         except Exception as _exc:
-            _PIPELINE_LOGGER.debug("Emit pipeline_interrupted event failed: %s", _exc, exc_info=True)
+            _PIPELINE_LOGGER.warning("Emit pipeline_interrupted event failed: %s", _exc, exc_info=True)
         sys.exit(130)
     except Exception as exc:
         # Last-resort guard: any exception escaping main() (init failure,
@@ -1219,7 +1233,7 @@ if __name__ == "__main__":
                 },
             )
         except Exception as _exc:
-            _PIPELINE_LOGGER.debug("Emit pipeline_crashed event failed: %s", _exc, exc_info=True)
+            _PIPELINE_LOGGER.warning("Emit pipeline_crashed event failed: %s", _exc, exc_info=True)
         raise
     finally:
         # Always drain the persistence background loop so in-flight cloud snapshot

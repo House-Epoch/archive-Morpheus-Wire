@@ -790,7 +790,7 @@ async def fetch_user_projects_rows(owner_user_id: str) -> list[dict[str, Any]]:
         {
             "select": USER_PROJECT_SELECT_COLUMNS,
             "owner_user_id": f"eq.{owner_user_id}",
-            "order": "updated_at.desc",
+            "order": "created_at.desc",
         },
     )
 
@@ -1298,6 +1298,23 @@ class RuntimeManager:
 _HYDRATE_TTL_SECONDS = 30.0
 _HYDRATE_LAST_RUN_MAX_SIZE = 200
 _hydrate_last_run: dict[str, float] = {}
+# Web replicas render from the manifest, graph, creative-output and source
+# files; they never read a project's local log files (log viewing hits
+# Storage/DB directly). The generic scaffold set (ASSET_SCAFFOLD_KINDS in
+# persistence/assets/core.py) also includes "log_artifact", which for a
+# mature project is the overwhelming majority of files — e.g. 396 of ~500 for
+# the featured project. Pulling them made open-project (force_hydrate) and
+# back-to-studio (bridge_list_projects) spend their whole 10s/5s hydrate
+# budget downloading logs the UI never shows, so both routinely hit the cap
+# and degraded. Hydrate the scaffold minus logs: same coordination files,
+# ~5x fewer downloads. Kept in sync with ASSET_SCAFFOLD_KINDS by hand (the
+# only intentional difference is the dropped "log_artifact").
+_WEB_SCAFFOLD_ASSET_KINDS = (
+    "source_file",
+    "creative_output",
+    "graph_artifact",
+    "project_file",
+)
 _RUNTIME_IDLE_TTL_SECONDS = max(
     60.0,
     float(os.getenv("MORPHEUSWIRE_RUNTIME_IDLE_TTL_SECONDS", "900") or 900.0),
@@ -1314,6 +1331,7 @@ async def _hydrate_project_assets_for_replica(
     project_dir: Path,
     *,
     force: bool = False,
+    asset_kinds: tuple[str, ...] | None = None,
 ) -> None:
     """Pull any `morpheuswire_project_assets` rows whose local file is missing.
 
@@ -1333,7 +1351,13 @@ async def _hydrate_project_assets_for_replica(
     if persistence is None:
         return
     now = time.monotonic()
-    if not force:
+    # Targeted mode: caller wants only a specific set of asset kinds (e.g. the
+    # featured-demo public read, which needs just the manifest + graph, not
+    # the full ~500-file scaffold). Always run it — it's cheap — and never
+    # touch the scaffold TTL cache, so a narrow pull can't mask a later
+    # full-scaffold hydrate that another code path needs.
+    targeted = asset_kinds is not None
+    if not force and not targeted:
         last = _hydrate_last_run.get(project_id)
         # Use explicit None check — monotonic() after a fresh process
         # start can be smaller than _HYDRATE_TTL_SECONDS, which would
@@ -1349,18 +1373,47 @@ async def _hydrate_project_assets_for_replica(
         # URLs direct from the CDN. The per-project sidecar + runtime
         # backend do their own full hydration via server.py when they
         # actually need the bytes on local disk.
-        await persistence.hydrate_project_tree(project_id, owner_root, scaffold_only=True)
-        _hydrate_last_run[project_id] = now
-        if len(_hydrate_last_run) > _HYDRATE_LAST_RUN_MAX_SIZE:
-            oldest = sorted(_hydrate_last_run, key=lambda k: _hydrate_last_run[k])
-            for k in oldest[: len(_hydrate_last_run) - _HYDRATE_LAST_RUN_MAX_SIZE]:
-                _hydrate_last_run.pop(k, None)
+        #
+        # Bounded wait -- this call has no internal timeout, and a stalled
+        # Supabase REST/transport connection was observed live hanging it
+        # for ~10 minutes (assets_hydrate_on_spawn_failed eventually fired,
+        # but only after the caller had long since given up). force=True
+        # callers (bridge_select_project on first project open) block on
+        # this directly, so an unbounded hang here is exactly the "could
+        # not start project" / upstream-timeout symptom on brand-new
+        # projects. Same fallback shape as bridge_list_projects's hydrate
+        # cap: on timeout we skip straight to the except block below (log
+        # + return) instead of blocking the caller indefinitely.
+        if targeted:
+            hydrate_coro = persistence.hydrate_project_tree(
+                project_id, owner_root, asset_kinds=asset_kinds
+            )
+        else:
+            # Web scaffold pull, minus log_artifact (see
+            # _WEB_SCAFFOLD_ASSET_KINDS). project_manifest.json /
+            # onboarding_config.json are still guaranteed by
+            # hydrate_project_tree's required-scaffolds re-download pass.
+            hydrate_coro = persistence.hydrate_project_tree(
+                project_id, owner_root, asset_kinds=_WEB_SCAFFOLD_ASSET_KINDS
+            )
+        await asyncio.wait_for(hydrate_coro, timeout=10.0)
+        if not targeted:
+            _hydrate_last_run[project_id] = now
+            if len(_hydrate_last_run) > _HYDRATE_LAST_RUN_MAX_SIZE:
+                oldest = sorted(_hydrate_last_run, key=lambda k: _hydrate_last_run[k])
+                for k in oldest[: len(_hydrate_last_run) - _HYDRATE_LAST_RUN_MAX_SIZE]:
+                    _hydrate_last_run.pop(k, None)
     except Exception as exc:  # noqa: BLE001
+        # asyncio.TimeoutError (the expected case once the wait_for bound
+        # above trips) stringifies to "" -- error_type is what actually
+        # distinguishes a hydrate timeout from a genuine transport/auth
+        # failure in the logs.
         gateway_log(
             logging.WARNING,
             "assets_hydrate_on_spawn_failed",
             project_id=project_id,
             project_dir=str(project_dir),
+            error_type=type(exc).__name__,
             error=str(exc),
         )
 
@@ -2328,11 +2381,13 @@ async def bridge_list_projects(
     request: Request,
     limit: int = 20,
     offset: int = 0,
+    hydrate: bool = False,
 ) -> dict[str, Any]:
     return await _gateway_bridge_projects.bridge_list_projects(
         request,
         limit=limit,
         offset=offset,
+        hydrate=hydrate,
         deps=_gateway_bridge_project_dependencies(),
     )
 

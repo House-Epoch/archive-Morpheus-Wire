@@ -22,7 +22,7 @@ import math
 import os
 import re
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 from pipeline.graph.schema import (
     NarrativeGraph, FrameNode, FrameCastVisible, CastNode,
@@ -1140,6 +1140,7 @@ def _build_prompt_sheet_video_text(
     dialogue_coverage_lines: list[str],
     prompt_mode: str,
     ambient_sound: str = "",
+    background_visual_description: str = "",
     sfx_description: str = "",
     atmospheric_sound_description: str = "",
     shot_description: str = "",
@@ -1174,6 +1175,10 @@ def _build_prompt_sheet_video_text(
         atmosphere_lines.append(f"lighting: {lighting}")
     if emotion:
         atmosphere_lines.append(f"emotion: {emotion}")
+    # background_visual_description ships LAST: every other atmosphere/shot
+    # line is established first, background description closes the section.
+    if background_visual_description:
+        atmosphere_lines.append(f"background_visual_description: {background_visual_description}")
     atmosphere_section = ""
     if atmosphere_lines:
         atmosphere_section = "atmosphere_direction:\n" + "\n".join(f"  - {line}" for line in atmosphere_lines)
@@ -2499,16 +2504,16 @@ def _frame_visible_prop_lines(
 def _frame_blocking_reference_enabled() -> bool:
     """Whether the directional engine's camera-POV render is attached to frames.
 
-    Default ON. Only ever attaches a TRUE 3D capture — the SVG top-down fallback is
-    filtered upstream in ``resolve_frame_pov_reference`` (the renderer contract says
-    that schematic must never reach the image model) — so it stays a safe no-op
-    wherever the render dependency (puppeteer + three) is unavailable. It does cost
-    a per-frame engine render at assembly time on projects where the dependency IS
-    present; set ``MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE=0`` to compare frame
-    quality with the blocking guide off.
+    Default OFF. The lightweight-3D camera-POV capture is bypassed in favor of
+    the restored background_visual_description text-based background. Only
+    ever attaches a TRUE 3D capture when explicitly re-enabled — the SVG
+    top-down fallback is filtered upstream in ``resolve_frame_pov_reference``
+    (the renderer contract says that schematic must never reach the image
+    model). Set ``MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE=1`` to turn the 3D
+    blocking guide back on.
     """
     return os.getenv(
-        "MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "1"
+        "MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "0"
     ).strip().lower() not in {"0", "false", "no", "off"}
 
 
@@ -2517,12 +2522,33 @@ def _frame_reference_images(
     frame: FrameNode,
     prompt_node: FramePromptNode | None,
     project_dir: str | Path | None,
-) -> tuple[list[str], list[str], list[str], list[str]]:
+) -> tuple[list[str], list[str], list[str], list[str], list[str]]:
     reference_images: list[str] = []
     cast_refs: list[str] = []
     location_refs: list[str] = []
     prop_refs: list[str] = []
+    pov_refs: list[str] = []
     seen: set[str] = set()
+
+    # FIRST image input: the directional engine's camera-POV previs render
+    # (frames/blocking/{id}_cam.png). It is the storyboard for this exact shot —
+    # the strongest reference slot belongs to it so the model binds composition
+    # (camera position/angle + subject placement and scale) before identity and
+    # set dressing. Only a TRUE 3D capture is attached (the SVG fallback is
+    # filtered in resolve_frame_pov_reference).
+    frame_id = str(getattr(frame, "frame_id", "") or "")
+    if frame_id and project_dir and _frame_blocking_reference_enabled():
+        try:
+            from pipeline.graph.directional_bridge import resolve_frame_pov_reference
+
+            pov_ref = resolve_frame_pov_reference(graph, frame_id, Path(project_dir))
+        except Exception:  # noqa: BLE001 - blocking render must never break assembly
+            pov_ref = None
+        if pov_ref:
+            before = len(reference_images)
+            _direct_prompt_add_ref(reference_images, seen, project_dir, pov_ref)
+            if len(reference_images) > before:
+                pov_refs.append(reference_images[-1])
 
     for cast_id in _frame_visible_cast_ids(graph, frame, prompt_node):
         visible_item = next(
@@ -2604,23 +2630,6 @@ def _frame_reference_images(
         if len(reference_images) > before:
             location_refs.append(reference_images[-1])
 
-    # STEP 5(b): the directional engine's camera-POV render (the "camera view
-    # image" from the camera's pointing direction, frames/blocking/{id}_cam.png).
-    # Attached on its own 'directional' reference slot — alongside, not instead of,
-    # the cardinal location reference above. Only a TRUE 3D capture is attached
-    # (the top-down SVG fallback is filtered in resolve_frame_pov_reference), so
-    # this is a safe no-op wherever the render dependency is unavailable.
-    frame_id = str(getattr(frame, "frame_id", "") or "")
-    if frame_id and project_dir and _frame_blocking_reference_enabled():
-        try:
-            from pipeline.graph.directional_bridge import resolve_frame_pov_reference
-
-            pov_ref = resolve_frame_pov_reference(graph, frame_id, Path(project_dir))
-        except Exception:  # noqa: BLE001 - blocking render must never break assembly
-            pov_ref = None
-        if pov_ref:
-            _direct_prompt_add_ref(reference_images, seen, project_dir, pov_ref)
-
     for prop_id in _frame_visible_prop_ids(graph, frame, prompt_node):
         prop_node = graph.props.get(prop_id)
         visible_item = next(
@@ -2648,7 +2657,82 @@ def _frame_reference_images(
         if len(reference_images) > before:
             prop_refs.append(reference_images[-1])
 
-    return reference_images, cast_refs, location_refs, prop_refs
+    # IMAGE-INPUT ORDER: LOCATION first (image #1) so the room is the DOMINANT
+    # conditioning signal and the background reflects the canonical location;
+    # then any previs, then cast, then props. With MORPHEUSWIRE_FRAME_BLOCKING_
+    # REFERENCE=0 the previs is absent and LOCATION is literally image #1. The
+    # per-ref text legend still names each role, so binding stays reliable.
+    _ordered: list[str] = []
+    _oseen: set[str] = set()
+    for _group in (location_refs, pov_refs, cast_refs, prop_refs):
+        for _r in _group:
+            if _r not in _oseen:
+                _oseen.add(_r)
+                _ordered.append(_r)
+    reference_images = _ordered
+
+    return reference_images, cast_refs, location_refs, prop_refs, pov_refs
+
+
+def _frame_reference_legend_lines(
+    reference_images: list[str],
+    pov_refs: list[str],
+    cast_refs: list[str],
+    location_refs: list[str],
+    prop_refs: list[str],
+    cast_names: Mapping[str, str] | None = None,
+) -> list[str]:
+    """One labeled line per attached reference image, in attach order.
+
+    nano-banana-2 binds references far more reliably when each image's ROLE is
+    named in the text ("labeled refs" lab finding). The previs line carries the
+    construction directive: match its camera and subject placement, take nothing
+    else from it.
+    """
+    pov = set(pov_refs)
+    cast = set(cast_refs)
+    loc = set(location_refs)
+    props = set(prop_refs)
+    lines: list[str] = []
+    for i, ref in enumerate(reference_images, start=1):
+        if ref in pov:
+            lines.append(
+                f"image {i} — CAMERA BLOCKING SCHEMATIC of THIS exact shot: a low-"
+                "fidelity 3D previs of the same location from this frame's camera. "
+                "It is the storyboard: match its camera position, camera angle, and "
+                "each subject's position and size in frame EXACTLY. The COLOR KEY "
+                "table in its top-right corner identifies each figure's body color "
+                "and the universal limb tints (cyan = the figure's LEFT side, orange "
+                "= RIGHT side) — use it to read poses, then ignore it. Geometry "
+                "guidance ONLY — take no colors, materials, lighting, or style from "
+                "it, and never depict the key or any schematic colors."
+            )
+        elif ref in cast:
+            name = ""
+            if cast_names:
+                stem = Path(ref).stem
+                for cid, cname in cast_names.items():
+                    if stem.startswith(cid) or cid in ref:
+                        name = cname
+                        break
+            label = f" ({name})" if name else ""
+            lines.append(
+                f"image {i} — cast identity reference{label}: lock this person's "
+                "likeness, face, and wardrobe exactly."
+            )
+        elif ref in loc:
+            lines.append(
+                f"image {i} — LOCATION reference: the canonical background for this "
+                "frame; reproduce this place faithfully."
+            )
+        elif ref in props:
+            lines.append(
+                f"image {i} — prop reference: depict this object faithfully where "
+                "the blocking places it."
+            )
+        else:
+            lines.append(f"image {i} — supplementary reference.")
+    return lines
 
 
 def _frame_prompt_node_sheet_text(
@@ -2769,6 +2853,152 @@ def _frame_directional_view_lines(graph: NarrativeGraph, frame: FrameNode) -> li
     return lines
 
 
+
+def _frame_continuity_context_lines(
+    graph: NarrativeGraph,
+    frame: FrameNode,
+    frame_id: str,
+) -> list[str]:
+    """Narrative-temporal context lines (restored from the pre-engine prompt era).
+
+    Previous/current/next beat one-liners plus deterministic cast
+    entering/leaving deltas derived from consecutive frames' cast_visible —
+    graph-derived (never free prose), so it cannot drift from the contracts.
+    A scene boundary is announced instead of cross-scene continuity.
+    """
+    order = list(getattr(graph, "frame_order", []) or [])
+    try:
+        idx = order.index(frame_id)
+    except ValueError:
+        return []
+
+    def _beat(f: FrameNode | None) -> str:
+        if f is None:
+            return ""
+        for attr in ("narrative_beat", "action_summary", "source_text"):
+            value = _compact_text(str(getattr(f, attr, "") or ""))
+            if value:
+                return value[:140]
+        return ""
+
+    def _scene(f: FrameNode | None) -> str:
+        if f is None:
+            return ""
+        return str(getattr(f, "scene_id", "") or getattr(f, "beat_id", "") or "").strip()
+
+    def _cast_ids(f: FrameNode | None) -> set[str]:
+        ids: set[str] = set()
+        for item in (getattr(f, "cast_visible", []) or []):
+            cid = str(getattr(item, "cast_id", "") or "").strip()
+            if cid:
+                ids.add(cid)
+        return ids
+
+    prev_frame = graph.frames.get(order[idx - 1]) if idx > 0 else None
+    next_frame = graph.frames.get(order[idx + 1]) if idx + 1 < len(order) else None
+
+    lines: list[str] = []
+    same_scene_prev = prev_frame is not None and _scene(prev_frame) == _scene(frame)
+    if prev_frame is None:
+        lines.append("This is the FIRST frame of the film.")
+    elif not same_scene_prev:
+        lines.append("This frame OPENS a new scene — a deliberate location/time change from the previous shot.")
+    else:
+        prev_beat = _beat(prev_frame)
+        if prev_beat:
+            lines.append(f"Previous beat: {prev_beat}")
+
+    current_beat = _beat(frame)
+    if current_beat:
+        lines.append(f"Current beat: {current_beat}")
+
+    if next_frame is not None and _scene(next_frame) == _scene(frame):
+        next_beat = _beat(next_frame)
+        if next_beat:
+            lines.append(f"Next beat (do not depict yet): {next_beat}")
+
+    if same_scene_prev:
+        prev_cast = _cast_ids(prev_frame)
+        cur_cast = _cast_ids(frame)
+        entering = sorted(cur_cast - prev_cast)
+        leaving = sorted(prev_cast - cur_cast)
+        if entering:
+            lines.append(
+                "Cast ENTERING frame this shot (absent from the previous shot): "
+                + ", ".join(entering)
+            )
+        if leaving:
+            lines.append(
+                "Cast LEAVING frame (visible in the previous shot, NOT in this one — do not render): "
+                + ", ".join(leaving)
+            )
+    return lines
+
+
+def _frame_pose_trail_lines(
+    graph: NarrativeGraph,
+    frame: FrameNode,
+    frame_id: str,
+    *,
+    max_history: int = 3,
+) -> list[str]:
+    """Per-cast pose transition trail (restored May-16 POSE LOCK capability).
+
+    Walks back over up to ``max_history`` same-scene frames and emits each
+    visible cast member's recent posture/action evolution ending at this
+    frame's pose, with lock language — so the model treats the pose as a step
+    in a continuous performance rather than re-rolling posture every shot.
+    Graph-derived (cast_visible posture/action), never free prose.
+    """
+    order = list(getattr(graph, "frame_order", []) or [])
+    try:
+        idx = order.index(frame_id)
+    except ValueError:
+        return []
+    scene = str(getattr(frame, "scene_id", "") or "").strip()
+
+    def _pose_of(f: FrameNode | None, cast_id: str) -> str:
+        for item in (getattr(f, "cast_visible", []) or []):
+            if str(getattr(item, "cast_id", "") or "") != cast_id:
+                continue
+            raw_posture = getattr(item, "posture", "") or ""
+            posture = _compact_text(str(getattr(raw_posture, "value", raw_posture) or "")).lower()
+            action = _compact_text(str(getattr(item, "action", "") or ""))
+            if posture and action and posture.lower() not in action.lower():
+                return f"{posture} ({action[:60]})"
+            return action[:70] or posture
+        return ""
+
+    prior_frames: list[FrameNode] = []
+    for back in range(idx - 1, -1, -1):
+        prior = graph.frames.get(order[back])
+        if prior is None or str(getattr(prior, "scene_id", "") or "").strip() != scene:
+            break
+        prior_frames.append(prior)
+        if len(prior_frames) >= max_history:
+            break
+    prior_frames.reverse()
+    if not prior_frames:
+        return []
+
+    lines: list[str] = []
+    for item in (getattr(frame, "cast_visible", []) or []):
+        cast_id = str(getattr(item, "cast_id", "") or "").strip()
+        if not cast_id:
+            continue
+        current = _pose_of(frame, cast_id)
+        trail = [p for p in (_pose_of(f, cast_id) for f in prior_frames) if p]
+        if not trail or not current:
+            continue
+        steps = trail + [f"NOW: {current}"]
+        lines.append(
+            f"{cast_id} pose trail: " + " -> ".join(steps)
+            + ". Continue this evolution coherently; do not reset to an earlier "
+            "pose or invent an unrelated posture unless the blocking calls for it."
+        )
+    return lines
+
+
 def _frame_color_key_lines(
     graph: NarrativeGraph,
     frame: FrameNode,
@@ -2830,15 +3060,22 @@ def _assemble_image_prompt_from_frame_prompt_node(
     try:
         from pipeline.graph.directional_bridge import apply_frame_geometry
 
-        apply_frame_geometry(graph, frame_id)
+        apply_frame_geometry(graph, frame_id, frame_override=frame)
     except Exception:  # noqa: BLE001 - the directional solve must never break assembly
         pass
 
-    reference_images, cast_refs, location_refs, prop_refs = _frame_reference_images(
+    reference_images, cast_refs, location_refs, prop_refs, pov_refs = _frame_reference_images(
         graph,
         frame,
         prompt_node,
         project_dir,
+    )
+    _cast_names = {
+        cid: str(getattr(node, "name", "") or "")
+        for cid, node in (getattr(graph, "cast", {}) or {}).items()
+    }
+    reference_legend_lines = _frame_reference_legend_lines(
+        reference_images, pov_refs, cast_refs, location_refs, prop_refs, _cast_names
     )
     reference_manifest = _direct_prompt_reference_manifest(
         project_dir,
@@ -2859,31 +3096,63 @@ def _assemble_image_prompt_from_frame_prompt_node(
     visible_prop_ids = _frame_visible_prop_ids(graph, frame, prompt_node)
     visible_cast_lines = _frame_visible_cast_lines(graph, frame, visible_cast_ids)
     visible_prop_lines = _frame_visible_prop_lines(graph, frame, visible_prop_ids)
+    # FRAME EDIT MODE (env-gated MORPHEUSWIRE_FRAME_EDIT_MODE): collapse the full
+    # instruction preset to a single img2img edit directive — edit the grounding /
+    # previs image in place, keep its pose + camera, make it cinematic, no labels.
+    # The WORLD-LOCKED clause is retained (it is the only thing binding the output
+    # to the LOCATION reference — without it the model reinvents the room per frame).
     hidden_instruction = (
-        "{All text inside this bracket is hidden instructional context. The provided "
-        "LOCATION reference image IS the canonical background for this exact camera "
-        "direction: it is authoritative, not a suggestion. Reproduce that same place "
-        "faithfully -- preserve its room geometry, walls, windows, doors, built "
-        "structures, furniture, materials, surfaces, color palette, and lighting. Do "
-        "NOT invent, swap, or redesign the environment, and do NOT substitute a "
-        "different room or a different view of it. The camera may only change framing, "
-        "zoom, and position WITHIN that established space for optimal cinematic "
-        "composition and realistic depth; the space itself must read as the same "
-        "location in the reference. N1F is to be unique compositionally per frame while "
-        "all f_xxx_gen.PNG images share one consistent world and entity identity. "
-        "Entity Context is provided with cast images textually tagged to identify cast "
-        "visually by name. Preserve each cast member's likeness and identity exactly; "
-        "you may re-pose, re-angle, translate, or omit cast members (any angle view or "
-        "lack of view) to meet the frame's optimal composition, but keep them inside "
-        "and consistent with the authoritative background. The reference layout image "
-        "is positional/spatial guidance for placing cast and items; you may adjust "
-        "their placement for natural, physically plausible composition as they would "
-        "appear in real life, WITHOUT altering the surrounding environment. New image "
-        "output must never feature reference-image name tags, subtitles, captions, "
-        "watermarks, broken physics, unsupported weight, or inconsistent depth. For any "
-        "television, document, phone, tablet, or visual display, ensure it faces a "
-        "plausible direction; its face need not directly face the camera and its "
-        "content may be skewed or obstructed by the framing}"
+        "[edit image, maintain original pose and camera angle, render only the "
+        "figures shown (do not add, remove, or duplicate people; treat tall "
+        "screens or props as set dressing, not people). The attached LOCATION "
+        "reference image IS the canonical background: preserve its architecture, "
+        "walls, windows, doors, furniture, materials, colour palette, and lighting "
+        "EXACTLY — do not invent, add, remove, move, or redesign any part of the "
+        "environment, and never substitute a different room; the camera only views "
+        "that same established space from its stated angle. Transform into a "
+        "cinematic shot from the demonstrated composition, no labelling]"
+    ) if os.getenv("MORPHEUSWIRE_FRAME_EDIT_MODE", "").strip().lower() in ("1", "true", "yes") else (
+        "{All text inside this bracket is hidden instructional context. Obey these "
+        "numbered rules:\n"
+        "1. CAMERA — MANDATORY VARIATION: this frame MUST be shot from a clearly "
+        "different camera setup than the previous frame (the last image input, when "
+        "present): change BOTH the angle (e.g., low angle, high angle, over-the-"
+        "shoulder, profile, three-quarter, reverse) AND the shot size or focal plane "
+        "(e.g., wide establishing, medium, close-up, shallow depth of field). Never "
+        "reproduce the previous frame's composition, framing, or camera position; "
+        "when no previous frame is provided, choose the most cinematic setup for "
+        "this frame's action. "
+        "Choose the coverage that best serves this frame's action, with cinematic "
+        "depth and foreground/background layering.\n"
+        "2. WORLD — LOCKED: the provided LOCATION reference image IS the canonical "
+        "background for this frame: it is authoritative, not a suggestion. Reproduce "
+        "that same place faithfully — preserve its room geometry, walls, windows, "
+        "doors, built structures, furniture, materials, surfaces, color palette, and "
+        "lighting. Do NOT invent, swap, or redesign the environment, and do NOT "
+        "substitute a different room. The new camera views that same established "
+        "space from its new angle.\n"
+        "3. CAST — LOCKED: Entity Context is provided with cast images textually "
+        "tagged to identify cast visually by name. Preserve each cast member's "
+        "likeness, wardrobe, and identity exactly; you may re-pose, re-angle, "
+        "translate, or omit cast members (any angle view or lack of view) to serve "
+        "the new camera, but keep them inside and consistent with the authoritative "
+        "background.\n"
+        "4. PREVIS — THE STORYBOARD: when the FIRST image input is a low-fidelity "
+        "3D blocking schematic (colored blocks, labeled walls, capsule figures), it "
+        "previsualizes THIS exact shot. Construct the image on its skeleton: same "
+        "camera position, same camera angle, and each labeled subject at the same "
+        "position and scale in frame. It is geometry-only guidance — take no "
+        "colors, materials, lighting, or rendering style from it, and never depict "
+        "the schematic itself.\n"
+        "5. The stated cast/item positions are positional/spatial guidance in world "
+        "space, not screen space: with a new camera they may land differently in "
+        "frame; adjust placement for natural, physically plausible composition "
+        "WITHOUT altering the surrounding environment.\n"
+        "6. New image output must never feature reference-image name tags, "
+        "subtitles, captions, watermarks, broken physics, unsupported weight, or "
+        "inconsistent depth. For any television, document, phone, tablet, or visual "
+        "display, ensure it faces a plausible direction; its face need not directly "
+        "face the camera and its content may be skewed or obstructed by the framing}"
     )
     # frame.shot_description is emitted exactly ONCE, under the "DRIVING SHOT
     # DESCRIPTION" frame_field below. It used to ALSO be appended here as a bare
@@ -2925,6 +3194,9 @@ def _assemble_image_prompt_from_frame_prompt_node(
             f"{prefix}Render this exact held pose as a still — frozen, no motion blur "
             f"and no mid-action: {held_pose}"
         )
+    # POSE LOCK trail (May-16 capability, graph-derived): each cast member's
+    # recent same-scene pose evolution ending at this frame, with lock language.
+    held_pose_lines.extend(_frame_pose_trail_lines(graph, frame, frame_id))
     # B4: dialogue delivery shapes the visible expression/staging (not the
     # spoken words — the still never renders text).
     # Dialogue presence is computed from the SAME union the video assembler
@@ -2950,21 +3222,54 @@ def _assemble_image_prompt_from_frame_prompt_node(
         graph, frame, visible_cast_ids, visible_prop_ids, project_dir
     )
     frame_fields = [
+        _format_section("IMAGE INPUTS (your materials, in attach order)", reference_legend_lines),
         _format_section("DRIVING SHOT DESCRIPTION", [getattr(frame, "shot_description", "")]),
+        _format_section(
+            "CONTINUITY CONTEXT",
+            _frame_continuity_context_lines(graph, frame, frame_id),
+        ),
         _format_section("HELD POSE (still anchor)", held_pose_lines),
         _format_section("DIALOGUE DELIVERY (visible cue only)", delivery_lines),
         _format_section("CAMERA FACING + LOCATION VIEW (locked)", _frame_directional_view_lines(graph, frame)),
-        _format_section(
-            "ATMOSPHERE / HAPPENINGS OVERLAY (on top of the locked location; does not change geometry)",
-            [getattr(frame, "background_visual", "")],
-        ),
         _format_section("BLOCKING COLOR KEY", color_key_lines),
         _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
+        _format_section(
+            "SPATIAL GROUNDING",
+            list(getattr(frame, "spatial_grounding", None) or []),
+        ),
         _format_section("VISIBLE CAST", visible_cast_lines),
         _format_section("CAST-TO-CAST RELATIONS (advisory)", cast_to_cast_lines),
         _format_section("VISIBLE PROPS", visible_prop_lines),
         _format_section("WORLD VISUAL CONTEXT", [_reference_world_prompt(graph, "frame", prompt_node)]),
+        # BACKGROUND ships LAST: every other section (cast, props, blocking,
+        # world context) is established first, then the background visual
+        # description closes out the prompt as the final word on the room.
+        _format_section("BACKGROUND", [getattr(frame, "background_visual_description", "")]),
     ]
+    # FRAME EDIT MODE: PREPEND the directional engine's solved FORM (camera + each
+    # subject's facing/gaze) with an authoritative "hold orientation, do not face
+    # camera" directive. Without this, the img2img edit collapses every shot into a
+    # lens-facing portrait because the front-facing cast reference dominates and the
+    # solved orientation sits buried mid-prompt.
+    if os.getenv("MORPHEUSWIRE_FRAME_EDIT_MODE", "").strip().lower() in ("1", "true", "yes"):
+        _df_lines = [
+            "The blocking engine SOLVED the camera and every subject's body/head facing "
+            "and gaze. Reproduce that orientation EXACTLY: each subject is engaged with "
+            "the scene and the other subjects — they do NOT face or look into the camera "
+            "unless their eye_direction is 'at_camera'. Never turn a profile or "
+            "three-quarter-away subject into a camera-facing portrait; keep each gaze on "
+            "its stated target.",
+        ]
+        _df_lines.extend(_frame_directional_view_lines(graph, frame))
+        _df_lines.append(
+            "Each subject's exact body_facing / head_facing / eye_direction / looking_at "
+            "is listed under VISIBLE CAST below and is AUTHORITATIVE for orientation."
+        )
+        frame_fields = [
+            _format_section(
+                "DIRECTIONAL FORM — ORIENTATION IS AUTHORITATIVE (prepended)", _df_lines
+            )
+        ] + frame_fields
     prompt = "\n\n".join(
         section
         for section in [
@@ -3204,6 +3509,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         getattr(frame, "action_summary", ""),
     ) or _direct_prompt_join(
         getattr(frame, "shot_description", ""),
+        getattr(frame, "background_visual_description", ""),
     )
     lead_lines = ["Generate a cinematic motion clip with native audio."]
 
@@ -3394,9 +3700,9 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
                 frame_scalar("sfx_description"),
                 frame_scalar("atmospheric_sound_description"),
             ]),
-            _format_section("FRAME ATMOSPHERE (happenings overlay on the locked location)", [
-                frame_scalar("background_visual"),
-            ]),
+            # BACKGROUND ships LAST, same rationale as the image prompt: every
+            # other section is established first, background description closes.
+            _format_section("BACKGROUND", [frame_scalar("background_visual_description")]),
         ]
         if section
     )
@@ -3467,9 +3773,9 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "dialogue_turns": dialogue_turn_payloads,
         "speaker_tag": speaker_tag_text,
         "tone_delivery": tone_delivery_text,
+        "background_visual_description": frame_scalar("background_visual_description"),
         "sfx_description": frame_scalar("sfx_description"),
         "atmospheric_sound_description": frame_scalar("atmospheric_sound_description"),
-        "background_visual": frame_scalar("background_visual"),
         "shot_description": frame_scalar("shot_description"),
         "voice_delivery": dialogue_delivery,
         "dialogue_pacing": dialogue_pacing,
@@ -3835,6 +4141,29 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
         "size": size_map.get(ar, "landscape_16_9"),  # canonical schema key — do not use legacy 'image_size'
         "out_path": location_primary_path(location_id),
     }
+
+    # Per-cardinal SEMANTIC view text (northfacing/southfacing/eastfacing/
+    # westfacing/exterior_view) — the prompt-driven driver for the location
+    # image grid. In scene-construction BYPASS mode this is the ONLY panel
+    # source; in full mode the grid handler prefers floorplan-derived panels
+    # when a floorplan is present and falls back to these.
+    cardinal_views = {}
+    for attr in ("northfacing", "southfacing", "eastfacing", "westfacing", "exterior_view"):
+        value = str(getattr(loc, attr, "") or "").strip()
+        if value:
+            cardinal_views[attr] = value
+    if cardinal_views:
+        payload["cardinal_views"] = cardinal_views
+
+    from pipeline.graph.directional import scene_construction_bypassed
+
+    if scene_construction_bypassed():
+        # The 3D layer is bypassed: never carry floorplan geometry into the
+        # location prompt — location images are generated purely from the
+        # semantic per-cardinal descriptions above (no rough-grid render, no
+        # img2img conditioning), regardless of any floorplan that leaked in
+        # from an older run or a Phase-1 sidecar.
+        return payload
 
     # Carry the LLM-authored top-down floorplan as JSON (NOT through the text
     # manifest DSL, which drops the coords). The location-grid handler uses it

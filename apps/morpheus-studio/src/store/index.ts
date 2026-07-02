@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { persist, createJSONStorage } from 'zustand/middleware';
 import { SkeletonAPI, precacheWorkspaceMedia } from '../services/api';
 import type {
   Project,
@@ -48,6 +48,78 @@ function createUlid(): string {
   }
   return result;
 }
+
+// localStorage wrapper that never lets a quota overflow crash the app.
+// partialize already keeps the persisted payload tiny, but a future field
+// could grow unexpectedly; if setItem throws QuotaExceededError we evict our
+// own key (the only thing we own) and retry once, then give up silently so
+// the store keeps working in-memory for the session.
+const STORAGE_KEY = 'morpheus-storage';
+
+const memoryFallback: Record<string, string> = {};
+
+const quotaSafeStorage: Storage = {
+  get length() {
+    try {
+      return window.localStorage.length;
+    } catch {
+      return Object.keys(memoryFallback).length;
+    }
+  },
+  key(index: number) {
+    try {
+      return window.localStorage.key(index);
+    } catch {
+      return Object.keys(memoryFallback)[index] ?? null;
+    }
+  },
+  getItem(key: string) {
+    try {
+      return window.localStorage.getItem(key);
+    } catch {
+      return key in memoryFallback ? memoryFallback[key] : null;
+    }
+  },
+  removeItem(key: string) {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      /* ignore */
+    }
+    delete memoryFallback[key];
+  },
+  setItem(key: string, value: string) {
+    try {
+      window.localStorage.setItem(key, value);
+      return;
+    } catch (error) {
+      // Quota (or private-mode) failure. Drop our own cached blob and retry —
+      // a stale oversized value from a previous build is the usual culprit.
+      try {
+        window.localStorage.removeItem(STORAGE_KEY);
+        window.localStorage.setItem(key, value);
+        return;
+      } catch {
+        // Still failing: keep the session alive in memory and warn once.
+        console.warn(
+          'morpheus-storage: localStorage write failed, falling back to in-memory persistence for this session',
+          error
+        );
+        memoryFallback[key] = value;
+      }
+    }
+  },
+  clear() {
+    try {
+      window.localStorage.clear();
+    } catch {
+      /* ignore */
+    }
+    for (const key of Object.keys(memoryFallback)) {
+      delete memoryFallback[key];
+    }
+  },
+};
 
 interface MorpheusState {
   // Navigation
@@ -109,6 +181,7 @@ interface MorpheusState {
   removeFrame: (id: string) => void;
   expandFrame: (id: string, direction: 'before' | 'after') => void;
   updateFrameImage: (id: string, imageUrl: string, thumbnailUrl?: string | null) => void;
+  updateFrameQcStatus: (id: string, qcStatus: TimelineFrame['qcStatus']) => void;
   updateFrameDuration: (id: string, duration: number) => void;
   approveTimeline: () => void;
   linkFrameToDialogue: (frameId: string, dialogueId: string) => void;
@@ -250,6 +323,30 @@ function isSystemCheckpointForProject(message: AgentMessage, projectId?: string)
   );
 }
 
+// Strip a bearer ?access_token=<JWT> from a project cover URL before it is
+// persisted to localStorage. Returns the project unchanged when there is no
+// token to remove; on a parse failure it drops the cover rather than risk
+// leaking the credential to disk. See the partialize comment for the full
+// rationale (covers re-resolve at runtime via withBridgeAccessToken).
+function stripPersistedCoverToken(project: Project): Project {
+  const url = project.coverImageUrl;
+  if (!url || !url.includes('access_token')) {
+    return project;
+  }
+  try {
+    const isAbsolute = /^[a-z][a-z0-9+.-]*:\/\//i.test(url);
+    const parsed = new URL(url, 'http://persist.invalid');
+    parsed.searchParams.delete('access_token');
+    const query = parsed.searchParams.toString();
+    const sanitized = isAbsolute
+      ? parsed.toString()
+      : `${parsed.pathname}${query ? `?${query}` : ''}${parsed.hash}`;
+    return { ...project, coverImageUrl: sanitized };
+  } catch {
+    return { ...project, coverImageUrl: null };
+  }
+}
+
 export const useMorpheusStore = create<MorpheusState>()(
   persist(
     (set, get) => ({
@@ -284,13 +381,38 @@ export const useMorpheusStore = create<MorpheusState>()(
         return project;
       },
       selectProject: (project) =>
-        set({
-          currentProject: project,
-          // Selecting a real project clears the "user wants to be on home"
-          // intent so the auto-recovery on next session can run again. The
-          // explicit Back-to-projects flow re-sets this to true via
-          // setUserDismissedAutoSelect after calling selectProject(null).
-          userDismissedAutoSelect: project === null ? true : false,
+        set((state) => {
+          const switchingProject = state.currentProject?.id !== project?.id;
+          return {
+            currentProject: project,
+            ...(switchingProject
+              ? {
+                  creativeConcept: null,
+                  skeletonPlan: null,
+                  scriptText: '',
+                  entities: [],
+                  storyboardFrames: [],
+                  timelineFrames: [],
+                  dialogueBlocks: [],
+                  selectedFrameId: null,
+                  workers: [],
+                  messages: [],
+                  conversations: [],
+                  currentConversationId: null,
+                  focusedItem: null,
+                  highlightedItem: null,
+                  workflow: { approvals: {}, changeRequests: [] },
+                  pipelineBlocked: null,
+                  schemaUpdate: null,
+                  reports: {},
+                }
+              : {}),
+            // Selecting a real project clears the "user wants to be on home"
+            // intent so the auto-recovery on next session can run again. The
+            // explicit Back-to-projects flow re-sets this to true via
+            // setUserDismissedAutoSelect after calling selectProject(null).
+            userDismissedAutoSelect: project === null ? true : false,
+          };
         }),
       updateProjectStatus: (projectId, status) => {
         const { currentProject } = get();
@@ -390,6 +512,15 @@ export const useMorpheusStore = create<MorpheusState>()(
             frame.id === id
               ? { ...frame, imageUrl, thumbnailUrl: nextThumbnail, status: 'complete' }
               : frame
+          ),
+        }));
+      },
+      updateFrameQcStatus: (id, qcStatus) => {
+        // QC state renders on the timeline cards only (StoryboardFrame has no
+        // qcStatus field).
+        set((state) => ({
+          timelineFrames: state.timelineFrames.map((frame) =>
+            frame.id === id && frame.qcStatus !== qcStatus ? { ...frame, qcStatus } : frame
           ),
         }));
       },
@@ -676,6 +807,16 @@ export const useMorpheusStore = create<MorpheusState>()(
     }),
     {
       name: 'morpheus-storage',
+      // Quota-safe storage. The workspace collections used to be cached in
+      // localStorage, which on a mid-pipeline project serialised to >5MB and
+      // tripped `Failed to execute 'setItem' on 'Storage': ... exceeded the
+      // quota`, crashing every subsequent persist write. The collections are
+      // now dropped from partialize (they are server-authoritative — every
+      // project load re-fetches them via refreshWorkspace -> hydrateWorkspace),
+      // but we still guard setItem so a future oversized write can never wedge
+      // the app: on quota failure we evict our own key and retry once, and if
+      // that still fails we degrade to in-memory only rather than throw.
+      storage: createJSONStorage(() => quotaSafeStorage),
       // v3 (2026-04-22): volume detach + scaffold-only hydrate + signed
       // URL rewrites changed every imageUrl / videoUrl / thumbnailUrl
       // shape in the workspace snapshot. Cached entities / frames from
@@ -684,7 +825,13 @@ export const useMorpheusStore = create<MorpheusState>()(
       // the workspace collections so refreshWorkspace re-fetches with
       // fresh CDN-signed URLs. projects + currentProject are preserved
       // so the user still lands on their last project.
-      version: 3,
+      // v4 (2026-06-30): stop caching the workspace in localStorage. The
+      // heavy collections were dropped from partialize because they
+      // serialised past the 5MB quota and crashed every persist write. Bump
+      // the version so any existing oversized v3 blob is migrated (the heavy
+      // keys are stripped here, then the new partialize rewrites a small
+      // payload on the next persist).
+      version: 4,
       migrate: (persistedState: unknown, fromVersion: number) => {
         const state =
           persistedState && typeof persistedState === 'object'
@@ -722,28 +869,56 @@ export const useMorpheusStore = create<MorpheusState>()(
           };
         }
 
+        // v3 -> v4: drop the cached workspace collections. They are
+        // re-fetched from the backend on project load, and keeping them here
+        // is what overflowed the localStorage quota.
+        // Clone-and-delete rather than destructure-to-omit: the throwaway
+        // `_entities`-style bindings a destructure would create each trip
+        // no-unused-vars. Every key is optional on Partial<MorpheusState>, so
+        // delete is type-safe here.
+        const lean: PersistedMorpheusState = { ...state };
+        delete lean.entities;
+        delete lean.storyboardFrames;
+        delete lean.timelineFrames;
+        delete lean.dialogueBlocks;
+        delete lean.videoExports;
+        delete lean.reports;
+        delete lean.workflow;
+
         return {
-          ...state,
+          ...lean,
           projects,
           currentProject,
         };
       },
+      // Persist ONLY lightweight, genuinely-local UI/authoring state. The
+      // heavy workspace collections (entities, storyboardFrames,
+      // timelineFrames, dialogueBlocks, videoExports, reports, workflow) are
+      // server-authoritative and re-fetched on every project load, so caching
+      // them here added megabytes for zero benefit and blew the quota. Keep
+      // them out of localStorage entirely.
       partialize: (state) => ({
-        projects: state.projects,
-        currentProject: state.currentProject,
+        // SECURITY (launch blocker): never let a bearer access_token reach
+        // localStorage. Cover URLs are stamped with ?access_token=<JWT> so
+        // <img> requests authenticate (services/bridge.ts withBridgeAccessToken);
+        // strip that token before persisting. Covers still render — in-memory
+        // state keeps the tokened URL for the session, and on reload
+        // HomeScreen re-applies a fresh token via
+        // withBridgeAccessToken(project.coverImageUrl). The token is
+        // short-lived, so the persisted copy was never a reliable render
+        // source anyway.
+        // TODO(media-signed-urls): route all media through /media/signed-urls
+        // + a short-lived WS ticket so cover URLs embed no credential at all.
+        projects: state.projects.map(stripPersistedCoverToken),
+        currentProject: state.currentProject
+          ? stripPersistedCoverToken(state.currentProject)
+          : state.currentProject,
         userDismissedAutoSelect: state.userDismissedAutoSelect,
         creativeConcept: state.creativeConcept,
         creativityLevel: state.creativityLevel,
         generationMode: state.generationMode,
         skeletonPlan: state.skeletonPlan,
         scriptText: state.scriptText,
-        entities: state.entities,
-        storyboardFrames: state.storyboardFrames,
-        timelineFrames: state.timelineFrames,
-        dialogueBlocks: state.dialogueBlocks,
-        videoExports: state.videoExports,
-        workflow: state.workflow,
-        reports: state.reports,
       }),
     }
   )

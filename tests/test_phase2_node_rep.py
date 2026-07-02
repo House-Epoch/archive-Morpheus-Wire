@@ -202,22 +202,6 @@ def test_frame_contract_writer_schema_accepts_manifest_state_contract_fields() -
     assert "spatial_position" in prop_fields["required"]
 
 
-def test_frame_contract_schema_has_no_visual_description_requirement() -> None:
-    # Regression: the per-frame background_visual_description was removed, so the
-    # Tier-2 contract schema must NOT force the writer to emit a visual-
-    # description field nothing consumes. Only the audio fields remain required.
-    schema = _frame_contract_schema()
-    background = schema["properties"]["background"]
-    assert background["required"] == ["background_sound", "background_music"]
-    for dead in ("visible_description", "background_action", "depth_layers"):
-        assert dead not in background["properties"]
-
-    environment = schema["properties"]["environment"]
-    assert environment["required"] == ["lighting", "atmosphere"]
-    for dead in ("materials_present", "foreground_objects", "midground_detail", "background_depth"):
-        assert dead not in environment["properties"]
-
-
 def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path: Path) -> None:
     spawn = {
         "scenes": [

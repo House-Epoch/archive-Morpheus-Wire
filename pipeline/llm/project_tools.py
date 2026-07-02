@@ -224,6 +224,8 @@ _MUTATING_PROJECT_TOOLS = {
     "add_frame",
     "run_mass_edit",
     "transform_media",
+    # Composite workflow: entity reference refresh + frame propagation
+    "update_entity_reference_and_propagate",
 }
 
 
@@ -522,7 +524,7 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
                 "for graph rehydration. Use this as Morpheus's primary write path for frame/storyboard "
                 "changes after user confirmation. Each patch targets a /:id frame id and updates or "
                 "removes manifest fields such as location, cast_visible, dialogue, "
-                "shot_description, lighting, and emotion."
+                "background_visual_description, shot_description, lighting, and emotion."
             ),
             "parameters": {
                 "type": "object",
@@ -1152,6 +1154,58 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
                 },
             },
         ])
+    tools.append(
+        {
+            "type": "function",
+            "name": "update_entity_reference_and_propagate",
+            "description": (
+                "THE workflow tool for asset-change requests: update a cast/location/prop "
+                "reference and apply the change to every frame that shows it, in one call. "
+                "Steps it performs: (1) optional graph-node field updates, (2) reference image "
+                "refresh — either an edit of the current reference (reference_edit_prompt) or a "
+                "full regeneration from the assembled prompt (regenerate_reference=true), "
+                "(3) find all frames showing the entity (optionally filtered to one state_tag or "
+                "scene_id), (4) edit each frame's head image with the refreshed reference attached "
+                "as a model input. Use dry_run=true first when the user has not confirmed scope; "
+                "it returns the matched frames without changing anything. Prefer this over hand-"
+                "chaining update_graph_node + regenerate_cast_composite + find_frames_with_entity "
+                "+ edit_frame."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "entity_kind": {"type": "string", "enum": ["cast", "location", "prop"]},
+                    "entity_id": {"type": "string"},
+                    "updates": {
+                        "type": "object",
+                        "description": "Optional graph-node field updates applied before the media refresh.",
+                    },
+                    "reference_edit_prompt": {
+                        "type": "string",
+                        "description": "Edit instruction applied to the CURRENT reference image (e.g. 'change the rain slicker from yellow to bright orange').",
+                    },
+                    "regenerate_reference": {
+                        "type": "boolean",
+                        "description": "Regenerate the reference from the graph-assembled prompt instead of editing the current image. Use after updates changed the node's appearance fields.",
+                    },
+                    "state_tag": {
+                        "type": "string",
+                        "description": "Only propagate to frames where the entity appears in this state variant.",
+                    },
+                    "scene_id": {"type": "string", "description": "Restrict propagation to one beat/scene."},
+                    "propagate": {"type": "boolean", "description": "Set false to only refresh the reference without touching frames."},
+                    "frame_edit_prompt": {
+                        "type": "string",
+                        "description": "Instruction for the per-frame edits. Defaults to matching the entity to the attached updated reference.",
+                    },
+                    "max_frames": {"type": "integer", "minimum": 1, "maximum": 60},
+                    "dry_run": {"type": "boolean"},
+                },
+                "required": ["entity_kind", "entity_id"],
+            },
+        }
+    )
+
     # Media-Tools surface (slice D): append read + mutating bindings for
     # the chat agent. The mutating subset is gated by allow_mutations
     # below — read tools stay regardless.
@@ -1498,6 +1552,7 @@ def make_project_tool_executor(
             "frame_reference_images": reference_images,
             "cast_visible": cast_visible,
             "dialogue": dialogue_turns,
+            "background_visual_description": str(getattr(frame, "background_visual_description", "") or ""),
             "sfx_description": str(getattr(frame, "sfx_description", "") or ""),
             "atmospheric_sound_description": str(getattr(frame, "atmospheric_sound_description", "") or ""),
             "shot_description": str(getattr(frame, "shot_description", "") or ""),
@@ -3226,7 +3281,7 @@ def make_project_tool_executor(
     # Frame attributes worth searching, in snippet-preference order.
     _FRAME_SEARCH_ATTRS = (
         "action_summary", "narrative_beat", "source_text", "shot_description",
-        "emotion", "lighting",
+        "background_visual_description", "emotion", "lighting",
         "sfx_description", "atmospheric_sound_description",
     )
 
@@ -4001,6 +4056,195 @@ def make_project_tool_executor(
     # Media-Tools surface (slice D): merge in the chat-agent bindings.
     from pipeline.llm.media_tools_agent import make_media_tools_agent_handlers
     tool_map.update(make_media_tools_agent_handlers(project_root=project_root))
+
+    # ── Composite workflow: entity reference update + frame propagation ──
+    # One deterministic lever for the highest-value chat workflow: change a
+    # cast/location/prop reference (node fields, an image edit, or a full
+    # regeneration), then sweep every frame that shows the entity and edit
+    # each frame image WITH the refreshed reference attached as a model
+    # input. Chaining these four tools ad hoc is exactly where the LLM
+    # planner used to drop the ball (plan with zero actions, or edit the
+    # reference and never touch the frames) — so the chain lives in code.
+    _ENTITY_POINTER_FIELDS = {
+        "cast": ("composite_path", "composite_status"),
+        "location": ("primary_image_path", "image_status"),
+        "prop": ("image_path", "image_status"),
+    }
+
+    def _update_entity_reference_and_propagate(
+        entity_kind: str,
+        entity_id: str,
+        updates: dict[str, Any] | None = None,
+        reference_edit_prompt: str = "",
+        regenerate_reference: bool = False,
+        state_tag: str = "",
+        propagate: bool = True,
+        frame_edit_prompt: str = "",
+        scene_id: str | None = None,
+        max_frames: int = 24,
+        dry_run: bool = False,
+    ) -> str:
+        kind = str(entity_kind or "").strip().lower()
+        if kind not in _ENTITY_POINTER_FIELDS:
+            raise ValueError("entity_kind must be one of cast|location|prop")
+        target = str(entity_id or "").strip()
+        if not target:
+            raise ValueError("entity_id is required")
+        pointer_field, status_field = _ENTITY_POINTER_FIELDS[kind]
+        report: dict[str, Any] = {
+            "entity_kind": kind,
+            "entity_id": target,
+            "steps": [],
+            "ok": True,
+        }
+
+        # 1. Node property updates (description, state variant text, name...).
+        if updates:
+            patch_graph_node(
+                project_root, kind, target, dict(updates), modified_by="morpheus_apply_mode"
+            )
+            report["steps"].append({"step": "update_node", "ok": True, "fields": sorted(updates)})
+
+        # 2. Reference image refresh.
+        new_ref_rel = ""
+        if str(reference_edit_prompt or "").strip():
+            node = get_graph_node(project_root, kind, target) or {}
+            current_rel = str(node.get(pointer_field) or "").strip()
+            if not current_rel and kind == "cast":
+                current_rel = cast_composite_path(target)
+            if not current_rel:
+                raise FileNotFoundError(
+                    f"{kind} {target} has no {pointer_field}; regenerate_reference=true instead"
+                )
+            input_abs = _resolve_read_path(current_rel)
+            if not Path(input_abs).exists():
+                raise FileNotFoundError(f"reference image missing on disk: {current_rel}")
+            stem, _dot, ext = current_rel.rpartition(".")
+            out_rel = f"{stem or current_rel}_edit_{int(datetime.now(timezone.utc).timestamp())}.{ext or 'png'}"
+            output_abs = _resolve_write_path(out_rel)
+            edit_response = json.loads(
+                _post_internal_api(
+                    "/internal/edit-image",
+                    {
+                        "input_path": str(input_abs),
+                        "prompt": str(reference_edit_prompt),
+                        "size": "portrait_9_16" if kind == "cast" else "landscape_16_9",
+                        "output_path": str(output_abs),
+                        "output_format": (ext or "png"),
+                        "reference_images": [],
+                    },
+                    timeout=1800.0,
+                )
+            )
+            new_ref_rel = _project_relative(output_abs)
+            patch_graph_node(
+                project_root,
+                kind,
+                target,
+                {pointer_field: new_ref_rel, status_field: "agent_locked"},
+                modified_by="morpheus_apply_mode",
+            )
+            mark_project_file_change(project_root, new_ref_rel, source="morpheus_entity_reference_edit")
+            report["steps"].append(
+                {
+                    "step": "edit_reference",
+                    "ok": True,
+                    "reference_path": new_ref_rel,
+                    "prediction_id": edit_response.get("prediction_id"),
+                }
+            )
+        elif regenerate_reference:
+            regen = {
+                "cast": _regenerate_cast_composite,
+                "location": _regenerate_location_reference,
+                "prop": _regenerate_prop_reference,
+            }[kind]
+            regen_payload = json.loads(regen(target, force=True))
+            new_ref_rel = str(regen_payload.get("graph_image_path") or "")
+            report["steps"].append(
+                {"step": "regenerate_reference", "ok": bool(new_ref_rel), "reference_path": new_ref_rel}
+            )
+        else:
+            node = get_graph_node(project_root, kind, target) or {}
+            new_ref_rel = str(node.get(pointer_field) or "").strip()
+        report["reference_path"] = new_ref_rel
+
+        # 3. Scope: every frame showing the entity (optionally one state/scene).
+        frames_payload = json.loads(
+            _find_frames_with_entity(kind, target, scene_id=scene_id)
+        )
+        frames = list(frames_payload.get("frames") or [])
+        wanted_state = str(state_tag or "").strip().lower()
+        if wanted_state:
+            frames = [
+                f for f in frames
+                if wanted_state in str(f.get("detail") or "").strip().lower()
+            ]
+        matched_ids = [str(f.get("frame_id")) for f in frames if f.get("frame_id")]
+        report["frames_matched"] = matched_ids
+        scoped_ids = matched_ids[: max(0, int(max_frames))]
+        report["frames_beyond_max"] = matched_ids[len(scoped_ids):]
+
+        if dry_run or not propagate:
+            report["frames_planned"] = scoped_ids
+            report["propagated"] = False
+            return json.dumps(report, ensure_ascii=False, indent=2)
+
+        # 4. Per-frame edit with the refreshed reference attached.
+        edit_handler = tool_map.get("edit_frame")
+        if edit_handler is None:
+            raise RuntimeError("edit_frame media tool is unavailable in this executor")
+        prompt = str(frame_edit_prompt or "").strip() or (
+            f"Update {target} in this frame to exactly match the attached reference image "
+            f"(the entity's current canonical look). Change nothing else about the composition."
+        )
+        edited: list[dict[str, Any]] = []
+        failed: list[dict[str, Any]] = []
+        for fid in scoped_ids:
+            try:
+                result = edit_handler(
+                    frame_id=fid,
+                    user_prompt=prompt,
+                    reference_paths=[new_ref_rel] if new_ref_rel else [],
+                )
+                entry = {"frame_id": fid}
+                if isinstance(result, dict):
+                    entry["committed"] = bool(result.get("committed"))
+                    if result.get("failure"):
+                        entry["failure"] = str(result["failure"])
+                    if result.get("error"):
+                        entry["failure"] = str(result["error"])
+                (edited if entry.get("committed") else failed).append(entry)
+            except Exception as exc:  # noqa: BLE001 — keep sweeping, report at the end
+                failed.append({"frame_id": fid, "failure": f"{type(exc).__name__}: {exc}"})
+        report["frames_edited"] = edited
+        report["frames_failed"] = failed
+        report["propagated"] = True
+        report["ok"] = not failed
+        report["summary"] = (
+            f"Reference for {target} {'updated' if new_ref_rel else 'unchanged'}; "
+            f"{len(edited)}/{len(scoped_ids)} frame(s) re-edited"
+            + (f", {len(failed)} failed" if failed else "")
+            + (f", {len(report['frames_beyond_max'])} beyond max_frames — re-run scoped to them" if report["frames_beyond_max"] else "")
+            + "."
+        )
+        return json.dumps(report, ensure_ascii=False, indent=2)
+
+    tool_map["update_entity_reference_and_propagate"] = (
+        lambda **kwargs: _update_entity_reference_and_propagate(
+            kwargs["entity_kind"],
+            kwargs["entity_id"],
+            updates=kwargs.get("updates"),
+            reference_edit_prompt=str(kwargs.get("reference_edit_prompt") or ""),
+            regenerate_reference=bool(kwargs.get("regenerate_reference", False)),
+            state_tag=str(kwargs.get("state_tag") or ""),
+            propagate=bool(kwargs.get("propagate", True)),
+            frame_edit_prompt=str(kwargs.get("frame_edit_prompt") or ""),
+            scene_id=kwargs.get("scene_id"),
+            max_frames=int(kwargs.get("max_frames", 24)),
+            dry_run=bool(kwargs.get("dry_run", False)),
+        )
+    )
 
     def _execute(name: str, arguments_json: str) -> str:
         if name not in tool_map:

@@ -268,7 +268,7 @@ async def _maybe_modulate_replicate_breaker() -> None:
         score = await aggregate_health_signals(persistence, "replicate")
         modulate_local_breaker(_REPLICATE_BREAKER, score)
     except Exception:
-        logger.debug("REP health modulation failed", exc_info=True)
+        logger.warning("REP health modulation failed", exc_info=True)
 
 
 def _trace_fields(extra_headers: dict[str, str] | None = None, **fields: Any) -> dict[str, Any]:

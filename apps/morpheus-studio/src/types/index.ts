@@ -54,6 +54,7 @@ export interface Project {
   status: ProjectStatus;
   createdAt: Date;
   updatedAt: Date;
+  lastOpenedAt?: Date | null;
   creativityLevel: CreativityLevel;
   generationMode: GenerationMode;
   progress: number;
@@ -144,6 +145,8 @@ export interface OutlineFrame {
   camera?: string;
   shotTypeTag?: string;
   shotDescription?: string;
+  actionSummary?: string;
+  narrativeBeat?: string;
   backgroundVisualDescription?: string;
   sfxDescription?: string;
   atmosphericSoundDescription?: string;
@@ -312,6 +315,8 @@ export interface TimelineFrame {
   videoPushDuration?: number;
   prompt: string;
   status: 'pending' | 'generating' | 'complete' | 'approved';
+  // Live per-frame QC state from /api/projects/:id/events?event=frame_qc_status
+  qcStatus?: 'running' | 'pass' | 'corrected' | 'flagged' | 'skipped';
   duration: number; // 2-15 seconds
   dialogueId?: string; // Primary dialogue block (back-compat; first entry of dialogueIds)
   dialogueIds?: string[]; // Every DialogueBlock linked to this frame — used by the timeline overlay so multi-line frames render all their dialogues, not just the first

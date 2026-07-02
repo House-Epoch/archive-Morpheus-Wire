@@ -9,6 +9,7 @@ import logging
 import mimetypes
 import os
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -129,6 +130,25 @@ def _parse_json_response(raw_text: str, *, context: str = "") -> dict[str, Any]:
                 )
             return payload
 
+        # Final fallback: structurally repair malformed JSON. Providers without
+        # strict json_schema enforcement (e.g. DeepSeek's json_object mode) can
+        # emit a large object with a single stray missing colon / unescaped
+        # quote that the recovery passes above cannot fix — json_repair salvages
+        # these. Best-effort: only accepted when it yields a non-empty dict.
+        try:
+            from json_repair import repair_json
+
+            repaired = repair_json(text, return_objects=True)
+            if isinstance(repaired, dict) and repaired:
+                logger.warning(
+                    "Recovered malformed JSON via json_repair%s (len=%d)",
+                    f" ({context})" if context else "",
+                    len(text),
+                )
+                return repaired
+        except Exception:  # noqa: BLE001 — repair is strictly best-effort
+            pass
+
         # Truly unrecoverable: log enough context to diagnose without another
         # redeploy, then surface the original error so the caller can retry.
         preview = text[:300].replace("\n", "\\n")
@@ -168,17 +188,156 @@ except Exception:  # noqa: BLE001 — tracking is advisory
 from core.cost_tracking import get_cost_tracker  # noqa: E402
 _COST_TRACKER = get_cost_tracker()
 
-# Single model surface. `grok-latest` is the xAI alias that always points
-# at the current Grok release (see https://docs.x.ai/developers/models/grok-4.3).
-# Legacy constants below stay exported so older callers/imports keep working,
-# but they all resolve to the same model now — every LLM task in the pipeline
-# runs on `grok-latest` with structured outputs (json_schema) instead of the
-# previous custom tier-routing.
-DEFAULT_MODEL = os.getenv("MORPHEUSWIRE_GROK_MODEL", "grok-latest")
+# ── Provider selection ───────────────────────────────────────────────────────
+# The pipeline historically spoke only to xAI (Grok) over an OpenAI-compatible
+# surface. Set MORPHEUSWIRE_LLM_PROVIDER=deepseek to retarget every chat call at
+# DeepSeek instead (provider A/B testing). DeepSeek is also OpenAI-compatible, so
+# only three things change — base_url, api key, and model — plus two capability
+# downgrades handled below:
+#   * DeepSeek rejects strict `json_schema` response_format (HTTP 400
+#     "This response_format type is unavailable now"), so generate_json falls
+#     back to `{"type": "json_object"}` and embeds the schema in the prompt; the
+#     existing tolerant `_parse_json_response` recovers the object.
+#   * DeepSeek chat models are not multimodal — any request carrying an
+#     `image_url` content part is rejected (HTTP 400 "unknown variant
+#     `image_url`"). Vision call sites therefore fail under DeepSeek; this is the
+#     accepted trade-off of a full swap.
+LLM_PROVIDER = (os.getenv("MORPHEUSWIRE_LLM_PROVIDER") or "xai").strip().lower()
+
+XAI_BASE_URL = "https://api.x.ai/v1"  # retained for back-compat imports
+
+@dataclass(frozen=True)
+class _ProviderProfile:
+    """Resolved config for one LLM provider surface.
+
+    The pipeline default is chosen by MORPHEUSWIRE_LLM_PROVIDER (xai/grok-latest
+    unless explicitly overridden — the DeepSeek v4 Flash trial has been reverted).
+    Specific subsystems pin themselves to xAI/grok by constructing a client with
+    ``provider="xai"`` — required for any multimodal/vision call (DeepSeek is
+    text-only) and for the Morpheus chat agent.
+    """
+
+    name: str
+    label: str
+    base_url: str
+    default_model: str
+    api_key_envs: tuple[str, ...]
+    supports_json_schema: bool
+    supports_vision: bool
+    min_max_tokens: int
+
+
+def _build_provider_profile(provider: str | None) -> "_ProviderProfile":
+    """Build a provider profile by name (defaults to the global LLM_PROVIDER)."""
+    name = (provider or LLM_PROVIDER or "xai").strip().lower()
+    if name == "deepseek":
+        # deepseek-v4-flash is a reasoning model: it spends completion-token
+        # budget on hidden reasoning before emitting `content`, so too small a
+        # cap returns empty/truncated content with finish_reason=length. Floor
+        # the cap so answers survive. DeepSeek rejects strict json_schema and is
+        # not multimodal, so json_object + xAI-pinned vision call sites apply.
+        return _ProviderProfile(
+            name="deepseek",
+            label="deepseek",
+            base_url=os.getenv("MORPHEUSWIRE_DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
+            default_model=os.getenv("MORPHEUSWIRE_DEEPSEEK_MODEL", "deepseek-v4-flash"),
+            # DeepSeek exposes the key under DEEPSEEK_API in this repo's .env;
+            # accept the more conventional names too so the swap is portable.
+            api_key_envs=("DEEPSEEK_API", "DEEPSEEK_API_KEY", "DEEPSEEK_API_TOKEN"),
+            supports_json_schema=False,
+            supports_vision=False,
+            min_max_tokens=int(os.getenv("MORPHEUSWIRE_DEEPSEEK_MIN_MAX_TOKENS", "16000")),
+        )
+    # Single xAI model surface. `grok-latest` always points at the current Grok
+    # release; it honours strict json_schema and is multimodal.
+    return _ProviderProfile(
+        name="xai",
+        label="xai",
+        base_url=XAI_BASE_URL,
+        default_model=os.getenv("MORPHEUSWIRE_GROK_MODEL", "grok-latest"),
+        api_key_envs=("XAI_API_KEY",),
+        supports_json_schema=True,
+        supports_vision=True,
+        min_max_tokens=0,
+    )
+
+
+_DEFAULT_PROFILE = _build_provider_profile(LLM_PROVIDER)
+
+# Back-compat module-level constants — many modules import these directly. They
+# mirror the default profile; per-client overrides flow through _ProviderProfile.
+PROVIDER_LABEL = _DEFAULT_PROFILE.label
+PROVIDER_BASE_URL = _DEFAULT_PROFILE.base_url
+DEFAULT_MODEL = _DEFAULT_PROFILE.default_model
+_PROVIDER_API_KEY_ENVS = _DEFAULT_PROFILE.api_key_envs
+PROVIDER_SUPPORTS_JSON_SCHEMA = _DEFAULT_PROFILE.supports_json_schema
+PROVIDER_MIN_MAX_TOKENS = _DEFAULT_PROFILE.min_max_tokens
+
 DEFAULT_REASONING_MODEL = DEFAULT_MODEL
 DEFAULT_STAGE1_REASONING_MODEL = DEFAULT_MODEL
 DEFAULT_MULTI_AGENT_MODEL = DEFAULT_MODEL
-XAI_BASE_URL = "https://api.x.ai/v1"
+
+# Per-call model overrides are OFF by default: the pipeline deliberately runs a
+# single grok-latest surface, asserted by scripts/verify_json_dsl_replacement.py
+# and the client unit tests (a caller-supplied model is normalized away). Opt in
+# to let a DISTINCT per-call/env `model` argument win at the client so long-dead
+# overrides (MORPHEUSWIRE_MANIFEST_CLEANUP_MODEL etc., passed straight to the
+# client rather than through the flattening resolve_model_alias) can take effect.
+_HONOR_PER_CALL_MODEL = (
+    os.getenv("MORPHEUSWIRE_HONOR_PER_CALL_MODEL") or "0"
+).strip().lower() in {"1", "true", "yes", "on"}
+
+
+class LLMResponseTruncatedError(RuntimeError):
+    """A model response was cut off at the output token cap (finish_reason=length).
+
+    Surfaced as a clear, classified error instead of letting downstream JSON
+    parsing fail with an opaque JSONDecodeError ("Unterminated string ...").
+    The fix is to raise max_output_tokens for the call/provider.
+    """
+
+
+class LLMEmptyResponseError(RuntimeError):
+    """A model returned null/blank content with a non-length finish_reason.
+
+    A provider hiccup can return ``content=None`` (or an empty string). Stringifying
+    that produced the literal "None" and surfaced as an opaque JSONDecodeError;
+    classifying it lets the client retry once before failing. Distinct from
+    :class:`LLMResponseTruncatedError`, which means the output cap was hit.
+    """
+
+
+def _resolve_provider_api_key(
+    override: str | None = None, *, profile: "_ProviderProfile | None" = None
+) -> str:
+    """Resolve the given provider's API key.
+
+    In xAI mode an explicit override (callers that pass a Grok key resolved from
+    XAI_API_KEY at the call site) wins, preserving prior behaviour. In DeepSeek
+    mode that override is almost always an xAI key, so we ignore it and read the
+    DeepSeek key from the environment — otherwise the swap would ship a Grok key
+    to api.deepseek.com and every call would 401.
+    """
+    profile = profile or _DEFAULT_PROFILE
+    if profile.name != "deepseek" and override:
+        return override
+    for name in profile.api_key_envs:
+        value = os.getenv(name)
+        if value:
+            return value
+    return override or ""
+
+
+def _provider_max_tokens(
+    max_tokens: int | None, *, profile: "_ProviderProfile | None" = None
+) -> int | None:
+    """Apply the given provider's minimum output-token floor (reasoning models)."""
+    if max_tokens is None:
+        return None
+    profile = profile or _DEFAULT_PROFILE
+    if profile.min_max_tokens and max_tokens < profile.min_max_tokens:
+        return profile.min_max_tokens
+    return max_tokens
 
 
 def _track_xai_usage(
@@ -316,6 +475,9 @@ def build_prompt_cache_key(namespace: str, *parts: str) -> str:
 # additionalProperties, so tool arguments ride as a JSON-encoded string
 # (`arguments_json`) that the executor parses — this is the same shape
 # OpenAI's function-calling has always used for argument transport.
+# TODO(out-of-scope: full pydantic-model contract migration): these hand-written
+# dict schemas + the tolerant _parse_json_response recovery should become pydantic
+# models validated at the boundary, so response shape is enforced (not repaired).
 ACTION_PLAN_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
@@ -377,15 +539,68 @@ _STRUCTURED_TEXT_SYSTEM_APPENDIX = (
 )
 
 
-def _structured_text_response_format(schema_name: str = "morpheuswire_text_response") -> dict[str, Any]:
-    return {
-        "type": "json_schema",
-        "json_schema": {
-            "name": schema_name,
-            "schema": STRUCTURED_TEXT_SCHEMA,
-            "strict": True,
-        },
-    }
+def _json_schema_response_format(
+    schema: dict[str, Any], schema_name: str, *, profile: "_ProviderProfile | None" = None
+) -> dict[str, Any]:
+    """Build the response_format for the given provider.
+
+    xAI honours strict `json_schema`; DeepSeek (and any json_object-only
+    provider) rejects it with HTTP 400, so we fall back to `json_object` and
+    lean on `_augment_messages_for_json_object` + the tolerant parser to keep
+    the output shaped like the requested schema.
+    """
+    profile = profile or _DEFAULT_PROFILE
+    if profile.supports_json_schema:
+        return {
+            "type": "json_schema",
+            "json_schema": {
+                "name": schema_name,
+                "schema": schema,
+                "strict": True,
+            },
+        }
+    return {"type": "json_object"}
+
+
+def _augment_messages_for_json_object(
+    messages: list[dict[str, Any]],
+    schema: dict[str, Any],
+    schema_name: str,
+    *,
+    profile: "_ProviderProfile | None" = None,
+) -> list[dict[str, Any]]:
+    """Inline the JSON schema as prose for json_object-only providers.
+
+    Providers without strict `json_schema` do not enforce the shape, so we
+    describe it in the system prompt. This also satisfies DeepSeek's hard
+    requirement that the word "json" appear somewhere in the input when
+    `response_format={"type":"json_object"}` is set.
+    """
+    profile = profile or _DEFAULT_PROFILE
+    if profile.supports_json_schema:
+        return messages
+    try:
+        schema_blob = json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
+    except (TypeError, ValueError):
+        schema_blob = "{}"
+    instruction = (
+        "Output contract: respond with exactly one JSON object and nothing else "
+        "(no prose, no markdown fences). The object must conform to this JSON "
+        f"Schema named {schema_name!r}:\n{schema_blob}\n"
+        "Include every required property; do not emit properties outside the schema."
+    )
+    copied = [dict(message) for message in messages]
+    for message in copied:
+        if message.get("role") == "system" and isinstance(message.get("content"), str):
+            message["content"] = (message["content"].rstrip() + "\n\n" + instruction).strip()
+            return copied
+    return [{"role": "system", "content": instruction}, *copied]
+
+
+def _structured_text_response_format(
+    schema_name: str = "morpheuswire_text_response", *, profile: "_ProviderProfile | None" = None
+) -> dict[str, Any]:
+    return _json_schema_response_format(STRUCTURED_TEXT_SCHEMA, schema_name, profile=profile)
 
 
 def _with_structured_text_contract(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -452,6 +667,15 @@ def resolve_model_alias(model: str, *, task_hint: str = "") -> str:
     Kept as a function (rather than inlined) so external callers and tests
     that import it keep working. The `task_hint` argument is preserved for
     signature compatibility but no longer routes between tiers.
+
+    NOTE: this intentionally flattens EVERY name to DEFAULT_MODEL (asserted by
+    scripts/verify_json_dsl_replacement.py). A per-call override therefore has to
+    bypass this and pass a distinct model straight to the client, which honours it
+    only when MORPHEUSWIRE_HONOR_PER_CALL_MODEL is set (see
+    _BaseXAIClient._resolve_call_model); the single-surface default is preserved.
+    TODO(out-of-scope: per-task provider routing table): replace this single-
+    surface flatten with a task_hint -> (provider, model) routing table so
+    subsystems can be pinned per task without env plumbing.
     """
     del task_hint  # tier hints retired; structured outputs apply uniformly.
     return DEFAULT_MODEL
@@ -474,25 +698,87 @@ def _build_messages(
     return built
 
 
+def _response_finish_reason(response: Any) -> Any:
+    """finish_reason of the first choice, or None when it can't be read."""
+    try:
+        return response.choices[0].finish_reason
+    except (AttributeError, IndexError, TypeError):
+        return None
+
+
+def _response_content_is_empty(response: Any) -> bool:
+    """True when the first choice carries null/blank content.
+
+    A provider hiccup can return ``content=None`` (or an empty string / a parts
+    list with no text) alongside a normal finish_reason. That is distinct from
+    truncation (finish_reason=length) and is worth one retry at the client before
+    it turns into an opaque downstream parse failure.
+    """
+    try:
+        content = response.choices[0].message.content
+    except (AttributeError, IndexError, TypeError):
+        return True
+    if content is None:
+        return True
+    if isinstance(content, str):
+        return not content.strip()
+    if isinstance(content, list):
+        for item in content:
+            if isinstance(item, str) and item.strip():
+                return False
+            if isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip():
+                return False
+            piece = getattr(item, "text", None)
+            if isinstance(piece, str) and piece.strip():
+                return False
+        return True
+    return not str(content).strip()
+
+
 def _extract_chat_text(response: Any) -> str:
     content = response.choices[0].message.content
     if isinstance(content, str):
-        return content.strip()
-    if isinstance(content, list):
+        text = content.strip()
+    elif isinstance(content, list):
         parts: list[str] = []
         for item in content:
             if isinstance(item, str):
                 parts.append(item)
             elif isinstance(item, dict):
-                text = item.get("text")
-                if isinstance(text, str):
-                    parts.append(text)
+                piece = item.get("text")
+                if isinstance(piece, str):
+                    parts.append(piece)
             else:
-                text = getattr(item, "text", None)
-                if isinstance(text, str):
-                    parts.append(text)
-        return "".join(parts).strip()
-    return str(content).strip()
+                piece = getattr(item, "text", None)
+                if isinstance(piece, str):
+                    parts.append(piece)
+        text = "".join(parts).strip()
+    elif content is None:
+        text = ""
+    else:
+        text = str(content).strip()
+
+    # Truncation guard: finish_reason=="length" means the response was cut off
+    # at the output token cap, leaving partial/invalid content (e.g. unterminated
+    # JSON). Surface a clear, classified error so callers can raise the cap or
+    # retry instead of failing later with an opaque JSONDecodeError. (A normal
+    # "stop" or tool-call "tool_calls" finish_reason passes through untouched.)
+    finish_reason = _response_finish_reason(response)
+    if finish_reason == "length":
+        raise LLMResponseTruncatedError(
+            "Model response truncated at the output token cap "
+            f"(finish_reason=length, {len(text)} chars produced). "
+            "Raise max_output_tokens for this call/provider."
+        )
+    # Empty/None content classification: ``str(None)`` used to leak the literal
+    # "None" into JSON parsing and surface as an opaque JSONDecodeError. Classify
+    # it so _chat_create can retry once before it reaches the caller.
+    if not text:
+        raise LLMEmptyResponseError(
+            "Model returned empty/null content "
+            f"(finish_reason={finish_reason!r}, content_type={type(content).__name__})."
+        )
+    return text
 
 
 def _image_to_data_url(image_path: str | Path) -> str:
@@ -508,19 +794,198 @@ def image_path_to_data_url(image_path: str | Path) -> str:
     return _image_to_data_url(image_path)
 
 
+def _messages_have_images(messages: Optional[list[dict[str, Any]]]) -> bool:
+    """True if any message carries an image content part (multimodal request)."""
+    if not messages:
+        return False
+    for message in messages:
+        if not isinstance(message, dict):
+            continue
+        content = message.get("content")
+        if not isinstance(content, list):
+            continue
+        for part in content:
+            if isinstance(part, dict) and (
+                part.get("type") in {"image_url", "input_image", "image"}
+                or "image_url" in part
+            ):
+                return True
+    return False
+
+
+# Cached xAI-pinned clients that transparently service multimodal calls when the
+# default provider is text-only (DeepSeek can't accept image_url content). Built
+# lazily so a text-only deployment without XAI_API_KEY only fails if a vision
+# call is actually attempted. Vision flows through generate_text (e.g. the prompt
+# refiner) and generate_json (frame QC / director), so both auto-route.
+_VISION_CLIENT_ASYNC: "XAIClient | None" = None
+_VISION_CLIENT_SYNC: "SyncXAIClient | None" = None
+
+
+def _get_vision_client_async() -> "XAIClient":
+    global _VISION_CLIENT_ASYNC
+    if _VISION_CLIENT_ASYNC is None:
+        _VISION_CLIENT_ASYNC = XAIClient(provider="xai")
+    return _VISION_CLIENT_ASYNC
+
+
+def _get_vision_client_sync() -> "SyncXAIClient":
+    global _VISION_CLIENT_SYNC
+    if _VISION_CLIENT_SYNC is None:
+        _VISION_CLIENT_SYNC = SyncXAIClient(provider="xai")
+    return _VISION_CLIENT_SYNC
+
+
+# ── Sync chat resilience ──────────────────────────────────────────────────────
+# The async _chat_create already runs under the process-wide "xai.chat" circuit
+# breaker. Phase-1's skeleton + per-beat frame fan-out is ENTIRELY sync
+# (ThreadPoolExecutor), so the sync path needs the same protection: jittered
+# exponential backoff on transient 429/5xx/timeout wrapped in that same breaker.
+# Without it a rate-limit storm surfaces as raw HTTP/JSON errors and every sync
+# worker hammers xAI in lockstep. Tunables default to a short, bounded ladder.
+_SYNC_CHAT_MAX_RETRIES = max(0, int(os.getenv("MORPHEUSWIRE_XAI_SYNC_MAX_RETRIES", "4")))
+_SYNC_CHAT_BACKOFF_BASE_S = max(0.0, float(os.getenv("MORPHEUSWIRE_XAI_SYNC_BACKOFF_BASE_S", "0.5")))
+_SYNC_CHAT_BACKOFF_CAP_S = max(0.0, float(os.getenv("MORPHEUSWIRE_XAI_SYNC_BACKOFF_CAP_S", "20")))
+
+
+def _is_retryable_provider_error(exc: BaseException) -> bool:
+    """True for transient provider failures worth a backoff retry (429/5xx/timeout/conn)."""
+    try:
+        from openai import (
+            APIConnectionError,
+            APIStatusError,
+            APITimeoutError,
+            InternalServerError,
+            RateLimitError,
+        )
+    except Exception:  # noqa: BLE001 — openai is always installed; stay defensive
+        return False
+    if isinstance(exc, (APITimeoutError, APIConnectionError, RateLimitError, InternalServerError)):
+        return True
+    if isinstance(exc, APIStatusError):
+        status = getattr(exc, "status_code", None)
+        return status == 429 or (isinstance(status, int) and status >= 500)
+    return False
+
+
+def _sync_breaker_guard(create_call: Callable[[], Any]) -> Any:
+    """Run a sync chat call under the same "xai.chat" breaker the async path uses.
+
+    The breaker is async (asyncio.Lock), but its guarded critical sections hold no
+    awaits, so driving ``breaker.guard`` from a sync worker thread via a
+    short-lived event loop is safe under the GIL and shares state with the async
+    runtime's breaker. CircuitBreakerOpenError propagates so a sustained outage
+    fails fast. If the breaker can't be built, or we're already inside a running
+    loop (the sync client isn't meant to be called from async code), fall back to
+    a direct call rather than raise.
+    """
+    try:
+        from core.circuit_breaker import get_breaker
+        breaker = get_breaker(
+            "xai.chat",
+            failure_threshold=10,
+            window_seconds=60.0,
+            open_seconds=30.0,
+        )
+    except Exception:  # noqa: BLE001 — breaker is advisory; never block a call on it
+        return create_call()
+
+    import asyncio
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass  # no loop on this worker thread — safe to drive a transient one
+    else:
+        return create_call()
+
+    async def _guarded() -> Any:
+        async def _invoke() -> Any:
+            return create_call()
+
+        return await breaker.guard(_invoke)
+
+    return asyncio.run(_guarded())
+
+
+def _sync_guarded_chat_create(create_call: Callable[[], Any]) -> Any:
+    """Breaker-guarded sync chat call with jittered exponential backoff.
+
+    The retry ladder wraps the breaker (transient blips inside a closed window
+    heal); a CircuitBreakerOpenError fails fast and is never retried. Only
+    classified transient errors (429/5xx/timeout/connection) are retried.
+    """
+    import random
+    import time
+
+    try:
+        from core.circuit_breaker import CircuitBreakerOpenError
+    except Exception:  # noqa: BLE001
+        CircuitBreakerOpenError = ()  # type: ignore[assignment,misc]
+
+    attempt = 0
+    while True:
+        try:
+            return _sync_breaker_guard(create_call)
+        except CircuitBreakerOpenError:
+            raise  # deliberate fail-fast; do not retry a cooling-down breaker
+        except Exception as exc:  # noqa: BLE001 — retry only classified transients
+            attempt += 1
+            if attempt > _SYNC_CHAT_MAX_RETRIES or not _is_retryable_provider_error(exc):
+                raise
+            window = _SYNC_CHAT_BACKOFF_BASE_S * (2 ** (attempt - 1))
+            if _SYNC_CHAT_BACKOFF_CAP_S:
+                window = min(window, _SYNC_CHAT_BACKOFF_CAP_S)
+            delay = random.uniform(window / 2.0, window) if window > 0 else 0.0
+            logger.warning(
+                "xAI sync chat transient failure (%s: %s); retry %d/%d in %.2fs",
+                type(exc).__name__,
+                exc,
+                attempt,
+                _SYNC_CHAT_MAX_RETRIES,
+                delay,
+            )
+            if delay > 0:
+                time.sleep(delay)
+
+
 class _BaseXAIClient:
-    def __init__(self, api_key: str | None = None):
-        self.api_key = api_key or os.getenv("XAI_API_KEY", "")
+    def __init__(self, api_key: str | None = None, *, provider: str | None = None):
+        # provider=None inherits the global default (MORPHEUSWIRE_LLM_PROVIDER);
+        # provider="xai" pins this client to grok regardless of the default
+        # (required for vision QC, the Morpheus agent, and any multimodal call).
+        self.profile = _build_provider_profile(provider) if provider else _DEFAULT_PROFILE
+        self.api_key = _resolve_provider_api_key(api_key, profile=self.profile)
         if not self.api_key:
-            raise ValueError("XAI_API_KEY environment variable is required")
+            raise ValueError(
+                f"{self.profile.api_key_envs[0]} environment variable is required "
+                f"for the LLM provider ({self.profile.label})"
+            )
+
+    def _resolve_call_model(self, model: str) -> str:
+        """Honour an explicit per-call model override when opted in, else profile default.
+
+        The pipeline runs a single grok-latest surface: every generate method
+        defaults ``model`` to the module DEFAULT_MODEL sentinel, and that single
+        surface is asserted by the client unit tests + verify_json_dsl_replacement.
+        So overrides are OFF by default — any value resolves to this client's own
+        profile model (what a vision-pinned client needs: its profile stays grok
+        even when DEFAULT_MODEL points elsewhere). Set
+        MORPHEUSWIRE_HONOR_PER_CALL_MODEL=1 to let a DISTINCT per-call/env model
+        (e.g. MORPHEUSWIRE_MANIFEST_CLEANUP_MODEL passed straight to the client)
+        win, with default_model as the fallback.
+        """
+        if _HONOR_PER_CALL_MODEL and model and model != DEFAULT_MODEL:
+            return model
+        return self.profile.default_model
 
 
 class XAIClient(_BaseXAIClient):
     """Async xAI client for runtime modules."""
 
-    def __init__(self, api_key: str | None = None):
-        super().__init__(api_key=api_key)
-        self.client = AsyncOpenAI(api_key=self.api_key, base_url=XAI_BASE_URL)
+    def __init__(self, api_key: str | None = None, *, provider: str | None = None):
+        super().__init__(api_key=api_key, provider=provider)
+        self.client = AsyncOpenAI(api_key=self.api_key, base_url=self.profile.base_url)
         from pipeline.llm._prompt_trace import install_xai_trace
         install_xai_trace(self.client, is_async=True)
 
@@ -551,13 +1016,26 @@ class XAIClient(_BaseXAIClient):
                 lambda: self.client.chat.completions.create(**request)
             )
 
+        async def _call_with_empty_retry() -> Any:
+            response = await _call_provider()
+            # Empty/None content is a provider hiccup distinct from truncation;
+            # retry once before it surfaces as an opaque downstream parse error.
+            if _response_content_is_empty(response) and _response_finish_reason(response) != "length":
+                logger.warning(
+                    "xAI (%s) returned empty content (finish_reason=%r); retrying once",
+                    self.profile.label,
+                    _response_finish_reason(response),
+                )
+                response = await _call_provider()
+            return response
+
         try:
             from observability.api_call_logger import record_api_call_async
         except Exception:
-            return await _call_provider()
+            return await _call_with_empty_retry()
 
         async with record_api_call_async(
-            provider="xai",
+            provider=self.profile.label,
             api_name="chat.completions",
             method="POST",
             endpoint="/chat/completions",
@@ -568,7 +1046,7 @@ class XAIClient(_BaseXAIClient):
                 "structured_output": bool(request.get("response_format")),
             },
         ) as api_call:
-            response = await _call_provider()
+            response = await _call_with_empty_retry()
             api_call.set_response(
                 _api_response_summary(response),
                 status_code=200,
@@ -589,14 +1067,20 @@ class XAIClient(_BaseXAIClient):
         cache_key: str = "",
         **kwargs: Any,
     ) -> str:
-        resolved_model = resolve_model_alias(model, task_hint=task_hint)
+        if not self.profile.supports_vision and _messages_have_images(messages):
+            return await _get_vision_client_async().generate_text(
+                prompt=prompt, system_prompt=system_prompt, messages=messages,
+                model=model, task_hint=task_hint, temperature=temperature,
+                max_tokens=max_tokens, cache_key=cache_key, **kwargs,
+            )
+        resolved_model = self._resolve_call_model(model)
         schema_name = str(kwargs.pop("schema_name", "morpheuswire_text_response"))
         response_format = kwargs.pop("response_format", None)
         structured_text = response_format is None
         messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
         if structured_text:
             messages_payload = _with_structured_text_contract(messages_payload)
-            response_format = _structured_text_response_format(schema_name)
+            response_format = _structured_text_response_format(schema_name, profile=self.profile)
         request: dict[str, Any] = {
             "model": resolved_model,
             "messages": messages_payload,
@@ -604,8 +1088,9 @@ class XAIClient(_BaseXAIClient):
             "response_format": response_format,
             **kwargs,
         }
-        if max_tokens is not None:
-            request["max_tokens"] = max_tokens
+        resolved_max_tokens = _provider_max_tokens(max_tokens, profile=self.profile)
+        if resolved_max_tokens is not None:
+            request["max_tokens"] = resolved_max_tokens
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         usage_metadata = _request_usage_metadata(
@@ -634,7 +1119,7 @@ class XAIClient(_BaseXAIClient):
         async with record_agent_run_async(
             agent_name=schema_name,
             agent_role=task_hint or "xai_text",
-            provider="xai",
+            provider=self.profile.label,
             model=resolved_model,
             prompt=_agent_prompt_identity(
                 messages_payload,
@@ -676,25 +1161,27 @@ class XAIClient(_BaseXAIClient):
         schema_name: str = "morpheuswire_output",
         **kwargs: Any,
     ) -> dict[str, Any]:
-        resolved_model = resolve_model_alias(model, task_hint=task_hint)
+        if not self.profile.supports_vision and _messages_have_images(messages):
+            return await _get_vision_client_async().generate_json(
+                schema=schema, prompt=prompt, system_prompt=system_prompt,
+                messages=messages, model=model, task_hint=task_hint,
+                temperature=temperature, max_tokens=max_tokens, cache_key=cache_key,
+                schema_name=schema_name, **kwargs,
+            )
+        resolved_model = self._resolve_call_model(model)
 
         messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
+        messages_payload = _augment_messages_for_json_object(messages_payload, schema, schema_name, profile=self.profile)
         request: dict[str, Any] = {
             "model": resolved_model,
             "messages": messages_payload,
             "temperature": temperature,
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": schema_name,
-                    "schema": schema,
-                    "strict": True,
-                },
-            },
+            "response_format": _json_schema_response_format(schema, schema_name, profile=self.profile),
             **kwargs,
         }
-        if max_tokens is not None:
-            request["max_tokens"] = max_tokens
+        resolved_max_tokens = _provider_max_tokens(max_tokens, profile=self.profile)
+        if resolved_max_tokens is not None:
+            request["max_tokens"] = resolved_max_tokens
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         usage_metadata = _request_usage_metadata(
@@ -720,7 +1207,7 @@ class XAIClient(_BaseXAIClient):
         async with record_agent_run_async(
             agent_name=schema_name,
             agent_role=task_hint or "xai_json",
-            provider="xai",
+            provider=self.profile.label,
             model=resolved_model,
             prompt=_agent_prompt_identity(
                 messages_payload,
@@ -849,19 +1336,42 @@ class XAIClient(_BaseXAIClient):
 class SyncXAIClient(_BaseXAIClient):
     """Sync xAI client for subprocess-style agent runners."""
 
-    def __init__(self, api_key: str | None = None):
-        super().__init__(api_key=api_key)
-        self.client = OpenAI(api_key=self.api_key, base_url=XAI_BASE_URL)
+    def __init__(self, api_key: str | None = None, *, provider: str | None = None):
+        super().__init__(api_key=api_key, provider=provider)
+        self.client = OpenAI(api_key=self.api_key, base_url=self.profile.base_url)
         from pipeline.llm._prompt_trace import install_xai_trace
         install_xai_trace(self.client, is_async=False)
 
     def _chat_create(self, **request: Any) -> Any:
+        """Sync chokepoint for chat-completion calls.
+
+        Mirrors the async path's resilience: the process-wide "xai.chat" circuit
+        breaker plus jittered exponential backoff on 429/5xx/timeout (Phase-1's
+        frame fan-out is entirely sync), and a single retry when the provider
+        returns empty content.
+        """
+        def _call_provider() -> Any:
+            return _sync_guarded_chat_create(
+                lambda: self.client.chat.completions.create(**request)
+            )
+
+        def _call_with_empty_retry() -> Any:
+            response = _call_provider()
+            if _response_content_is_empty(response) and _response_finish_reason(response) != "length":
+                logger.warning(
+                    "xAI (%s) returned empty content (finish_reason=%r); retrying once",
+                    self.profile.label,
+                    _response_finish_reason(response),
+                )
+                response = _call_provider()
+            return response
+
         try:
             from observability.api_call_logger import record_api_call
         except Exception:
-            return self.client.chat.completions.create(**request)
+            return _call_with_empty_retry()
         with record_api_call(
-            provider="xai",
+            provider=self.profile.label,
             api_name="chat.completions",
             method="POST",
             endpoint="/chat/completions",
@@ -872,7 +1382,7 @@ class SyncXAIClient(_BaseXAIClient):
                 "structured_output": bool(request.get("response_format")),
             },
         ) as api_call:
-            response = self.client.chat.completions.create(**request)
+            response = _call_with_empty_retry()
             api_call.set_response(
                 _api_response_summary(response),
                 status_code=200,
@@ -893,14 +1403,20 @@ class SyncXAIClient(_BaseXAIClient):
         cache_key: str = "",
         **kwargs: Any,
     ) -> str:
-        resolved_model = resolve_model_alias(model, task_hint=task_hint)
+        if not self.profile.supports_vision and _messages_have_images(messages):
+            return _get_vision_client_sync().generate_text(
+                prompt=prompt, system_prompt=system_prompt, messages=messages,
+                model=model, task_hint=task_hint, temperature=temperature,
+                max_tokens=max_tokens, cache_key=cache_key, **kwargs,
+            )
+        resolved_model = self._resolve_call_model(model)
         schema_name = str(kwargs.pop("schema_name", "morpheuswire_text_response"))
         response_format = kwargs.pop("response_format", None)
         structured_text = response_format is None
         messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
         if structured_text:
             messages_payload = _with_structured_text_contract(messages_payload)
-            response_format = _structured_text_response_format(schema_name)
+            response_format = _structured_text_response_format(schema_name, profile=self.profile)
         request: dict[str, Any] = {
             "model": resolved_model,
             "messages": messages_payload,
@@ -908,8 +1424,9 @@ class SyncXAIClient(_BaseXAIClient):
             "response_format": response_format,
             **kwargs,
         }
-        if max_tokens is not None:
-            request["max_tokens"] = max_tokens
+        resolved_max_tokens = _provider_max_tokens(max_tokens, profile=self.profile)
+        if resolved_max_tokens is not None:
+            request["max_tokens"] = resolved_max_tokens
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         usage_metadata = _request_usage_metadata(
@@ -938,7 +1455,7 @@ class SyncXAIClient(_BaseXAIClient):
         with record_agent_run(
             agent_name=schema_name,
             agent_role=task_hint or "xai_text",
-            provider="xai",
+            provider=self.profile.label,
             model=resolved_model,
             prompt=_agent_prompt_identity(
                 messages_payload,
@@ -980,25 +1497,27 @@ class SyncXAIClient(_BaseXAIClient):
         schema_name: str = "morpheuswire_output",
         **kwargs: Any,
     ) -> dict[str, Any]:
-        resolved_model = resolve_model_alias(model, task_hint=task_hint)
+        if not self.profile.supports_vision and _messages_have_images(messages):
+            return _get_vision_client_sync().generate_json(
+                schema=schema, prompt=prompt, system_prompt=system_prompt,
+                messages=messages, model=model, task_hint=task_hint,
+                temperature=temperature, max_tokens=max_tokens, cache_key=cache_key,
+                schema_name=schema_name, **kwargs,
+            )
+        resolved_model = self._resolve_call_model(model)
 
         messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
+        messages_payload = _augment_messages_for_json_object(messages_payload, schema, schema_name, profile=self.profile)
         request: dict[str, Any] = {
             "model": resolved_model,
             "messages": messages_payload,
             "temperature": temperature,
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": schema_name,
-                    "schema": schema,
-                    "strict": True,
-                },
-            },
+            "response_format": _json_schema_response_format(schema, schema_name, profile=self.profile),
             **kwargs,
         }
-        if max_tokens is not None:
-            request["max_tokens"] = max_tokens
+        resolved_max_tokens = _provider_max_tokens(max_tokens, profile=self.profile)
+        if resolved_max_tokens is not None:
+            request["max_tokens"] = resolved_max_tokens
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         usage_metadata = _request_usage_metadata(
@@ -1024,7 +1543,7 @@ class SyncXAIClient(_BaseXAIClient):
         with record_agent_run(
             agent_name=schema_name,
             agent_role=task_hint or "xai_json",
-            provider="xai",
+            provider=self.profile.label,
             model=resolved_model,
             prompt=_agent_prompt_identity(
                 messages_payload,
@@ -1059,6 +1578,7 @@ class SyncXAIClient(_BaseXAIClient):
         model: str = DEFAULT_MODEL,
         task_hint: str = "",
         cache_key: str = "",
+        on_no_actions: str = "",
         **kwargs: Any,
     ) -> str:
         """Single-shot action-plan loop using structured outputs.
@@ -1073,7 +1593,7 @@ class SyncXAIClient(_BaseXAIClient):
         and cannot branch on intermediate results within a single turn —
         callers that need iterative branching must chain multiple calls.
         """
-        resolved_model = resolve_model_alias(model, task_hint=task_hint)
+        resolved_model = self._resolve_call_model(model)
         catalog = _format_tool_catalog(tools)
 
         plan_system = (
@@ -1099,6 +1619,25 @@ class SyncXAIClient(_BaseXAIClient):
         )
 
         actions = plan.get("actions") or []
+        if not actions and on_no_actions:
+            # Callers in execute mode pass a corrective nudge: a confirmed
+            # mutation request that plans zero actions is the classic
+            # "reassuring prose, no work" failure. Re-plan once with the
+            # nudge; if the model still refuses to act, hand back a marked
+            # result so the synthesis/stitch layer must be honest about it.
+            plan = self.generate_json(
+                prompt=f"{prompt}\n\n{on_no_actions}",
+                system_prompt=plan_system,
+                schema=ACTION_PLAN_SCHEMA,
+                model=resolved_model,
+                task_hint=task_hint,
+                cache_key=f"{cache_key}:noact-retry" if cache_key else "",
+                schema_name="morpheus_action_plan",
+                **kwargs,
+            )
+            actions = plan.get("actions") or []
+            if not actions:
+                return "[NO_TOOLS_EXECUTED] " + str(plan.get("final_text") or "").strip()
         if not actions:
             return str(plan.get("final_text") or "").strip()
 
@@ -1127,7 +1666,10 @@ class SyncXAIClient(_BaseXAIClient):
             f"Tool results:\n{results_block}\n\n"
             + (f"Your draft response before running the tools:\n{draft}\n\n" if draft else "")
             + "Write the final response now. Do not paste raw tool output unless "
-            "the user asked for it."
+            "the user asked for it. HONESTY RULES: any result containing TOOL_ERROR, "
+            '"error", "committed": false, or "ok": false means that action FAILED — '
+            "state plainly which action failed and why, and do not claim the work "
+            "succeeded. Only describe as done what the results prove actually happened."
         )
         return self.generate_text(
             prompt=synthesis_prompt,

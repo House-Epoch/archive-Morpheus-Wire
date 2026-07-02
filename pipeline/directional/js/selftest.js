@@ -110,5 +110,118 @@ console.log('--- corner-subject de-degeneracy (back vs left) ---');
 console.log('back facing:', backFacing, '| left facing:', leftFacing);
 check('corner back != left body_facing', backFacing !== leftFacing, true);
 
+// --- Spatial grounding: elevation, distances, apparent size, pairs. ---
+{
+  const envS = { id: 'lane', grid: { width: 16, depth: 16 }, walls: [], structures: [] };
+  const castS = [
+    // Mei on a third-floor balcony (+7m), Lin at street level, 6m apart laterally.
+    { id: 'cast_mei', kind: 'cast', pos: { x: 0, z: -3 }, elevation: 7, facing: 'cast_lin' },
+    { id: 'cast_lin', kind: 'cast', pos: { x: 0, z: 3 }, facing: 'cast_mei' },
+  ];
+  const s = eng.solveFrame(envS, castS, { mode: 'global', pos: { x: 0, z: 7 }, facing: 'north' });
+  const mei = s.entities.find((e) => e.id === 'cast_mei');
+  const lin = s.entities.find((e) => e.id === 'cast_lin');
+  console.log('--- spatial grounding ---');
+  check('mei elevated base_y', mei.base_y, 7);
+  check('mei high in frame', mei.vertical_screen, 'high');
+  check('lin level in frame', lin.vertical_screen, 'level');
+  check('lin appears larger than mei', lin.apparent_height_frac > mei.apparent_height_frac, true);
+  const pair = s.spatial_pairs[0];
+  check('pair vertical 7m', pair.vertical_m, 7);
+  check('pair higher is mei', pair.higher, 'cast_mei');
+  check('pair 3d distance > lateral', pair.distance_m > pair.lateral_m, true);
+  check('camera eye stamped', typeof s.camera.eye_y, 'number');
+}
+
+// --- (D) framing-tier min_dist: a too-close authored dist is floored. ---
+{
+  const solo = [{ id: 'cast_solo', kind: 'cast', pos: { x: 0, z: 0 }, facing: 'north' }];
+  const near = eng.solveFrame(smallEnv, solo, { mode: 'focus', on: 'cast_solo', angle: 'front', dist: 0.8 });
+  const floored = eng.solveFrame(smallEnv, solo, { mode: 'focus', on: 'cast_solo', angle: 'front', dist: 0.8, min_dist: 2.4 });
+  const dNear = near.entities[0].distance_m;
+  const dFloored = floored.entities[0].distance_m;
+  console.log('--- focus min_dist clamp ---');
+  console.log('near distance_m:', dNear, '| floored distance_m:', dFloored);
+  check('unfloored stays close', dNear < 1.5, true);
+  check('min_dist floors the orbit', dFloored >= 2.3, true);
+  check('floored subject <= ~100% frame height', floored.entities[0].apparent_height_frac <= 1.05, true);
+}
+
+// --- (E) camera control: look_at lock, height_m, orbit_deg, pose passthrough. ---
+{
+  const solo = [
+    { id: 'cast_a', kind: 'cast', pos: { x: -2, z: -1 }, facing: 'camera',
+      posture: 'standing', pose: { right_arm: 'extended_forward', torso_lean_deg: 15 } },
+  ];
+  console.log('--- camera control + pose passthrough ---');
+  // look_at target lock: exact forward vector toward the entity + aim stamped.
+  const locked = eng.solveFrame(smallEnv, solo, { mode: 'global', pos: { x: 2, z: 2 }, look_at: 'cast_a' });
+  const fwd = locked.camera.forward;
+  const expLen = Math.hypot(-4, -3);
+  check('look_at fwd x', Math.abs(fwd.x - (-4 / expLen)) < 0.01, true);
+  check('look_at fwd z', Math.abs(fwd.z - (-3 / expLen)) < 0.01, true);
+  check('look_at aim stamped', locked.camera.aim && locked.camera.aim.x === -2, true);
+  check('look_at aim_y at chest', locked.camera.aim_y, 1.2);
+  check('look_at entity on-screen', locked.entities[0].off_screen, false);
+  // height_m overrides the eye height.
+  const high = eng.solveFrame(smallEnv, solo, { mode: 'global', pos: { x: 2, z: 2 }, look_at: 'cast_a', height_m: 3.5 });
+  check('height_m eye_y', high.camera.eye_y, 3.5);
+  // orbit_deg: 90° puts the focus camera due EAST of the subject.
+  const orb = eng.solveFrame(smallEnv, solo, { mode: 'focus', on: 'cast_a', orbit_deg: 90, dist: 2.5 });
+  check('orbit 90 camera east of subject', orb.camera.pos.x > -2 + 2.0, true);
+  check('orbit 90 faces west', orb.camera.cardinal, 'west');
+  // pose passthrough to the solved entity (renderer contract).
+  check('pose passthrough', orb.entities[0].pose && orb.entities[0].pose.right_arm, 'extended_forward');
+}
+
+// --- (F) RIG mode: position anchor + targets + auto-aim. ---
+{
+  const duo = [
+    { id: 'cast_a', kind: 'cast', pos: { x: -1.5, z: 0 }, facing: 'cast_b' },
+    { id: 'cast_b', kind: 'cast', pos: { x: 1.5, z: 0 }, facing: 'cast_a' },
+  ];
+  console.log('--- rig mode ---');
+  // single-target lock from behind cast_b (generalized OTS axis a<-b)
+  const rig1 = eng.solveFrame(smallEnv, duo, { mode: 'rig', position: 'cast_b:behind:1.0', targets: ['cast_a'] });
+  check('rig behind-b pos x', rig1.camera.pos.x, 2.5);
+  check('rig aims at a', rig1.camera.aim && rig1.camera.aim.x === -1.5, true);
+  check('rig faces west', rig1.camera.cardinal, 'west');
+  check('rig target onscreen', rig1.entities[0].off_screen, false);
+  check('rig fit reported', typeof rig1.camera.targets_fit.lateral_norm, 'number');
+  // multi-target group framing from a literal corner position
+  const rig2 = eng.solveFrame(smallEnv, duo, { mode: 'rig', position: { x: 0, z: 2.6 }, targets: ['cast_a', 'cast_b'] });
+  check('rig2 aim centroid x', rig2.camera.aim.x, 0);
+  check('rig2 both onscreen', rig2.entities.every((e) => !e.off_screen), true);
+  // side position: left of the a->b axis
+  const rig3 = eng.solveFrame(smallEnv, duo, { mode: 'rig', position: 'cast_b:left:1.2', targets: ['cast_a'] });
+  check('rig3 resolves off-axis', Math.abs(rig3.camera.pos.z) > 0.5, true);
+}
+
+// --- (G) rig foolproofing: auto-position + primary-target fallback. ---
+{
+  const duo = [
+    { id: 'cast_a', kind: 'cast', pos: { x: -1.5, z: 0 }, facing: 'cast_b' },
+    { id: 'cast_b', kind: 'cast', pos: { x: 1.5, z: 0 }, facing: 'cast_a' },
+  ];
+  console.log('--- rig foolproofing ---');
+  // no position at all -> the rig places itself where everything fits.
+  // (8x8 env: in an ENCLOSED room the wall-aware retreat stays inside the
+  // shell, so the fit guarantee is 'best physically possible', not absolute.)
+  const auto = eng.solveFrame(env, duo, { mode: 'rig', targets: ['cast_a', 'cast_b'] });
+  check('auto-positioned flag', auto.camera.auto_positioned, true);
+  check('auto rig fits all', auto.entities.every((e) => !e.off_screen), true);
+  check('auto fit <= 1', auto.camera.targets_fit.lateral_norm <= 1, true);
+  // an impossible SELECTED position (between a cross-level pair) degrades to
+  // a clean primary-target shot, recorded as fit_fallback.
+  const cross = [
+    { id: 'cast_hi', kind: 'cast', pos: { x: 0, z: -2 }, elevation: 7, facing: 'cast_lo' },
+    { id: 'cast_lo', kind: 'cast', pos: { x: 0, z: 2 }, facing: 'cast_hi' },
+  ];
+  const wedged = eng.solveFrame(smallEnv, cross,
+    { mode: 'rig', position: { x: 0.4, z: 0 }, targets: ['cast_lo', 'cast_hi'], height_m: 1.0 });
+  check('fallback recorded', wedged.camera.fit_fallback, 'primary_target');
+  check('primary aimed', wedged.camera.aim_y < 2, true);
+}
+
 console.log(`\n${failures === 0 ? 'ALL PASS' : failures + ' FAILURES'}`);
 process.exit(failures === 0 ? 0 : 1);

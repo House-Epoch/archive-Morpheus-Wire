@@ -19,6 +19,7 @@ from pipeline import project_runtime_config as _project_runtime_config
 from pipeline import reporting as _pipeline_reporting
 from pipeline.llm.xai_client import (
     DEFAULT_STAGE1_REASONING_MODEL,
+    LLMResponseTruncatedError,
     build_prompt_cache_key,
     resolve_model_alias,
 )
@@ -50,10 +51,23 @@ PHASE_1_MANIFEST_MODEL = resolve_model_alias(
 )
 PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
 PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS = int(
-    os.getenv("MORPHEUSWIRE_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS", "24000")
+    # The hermetic skeleton is one large structured manifest. DeepSeek-v4-flash
+    # is a reasoning model (burns hidden reasoning tokens before content), so a
+    # low cap truncates the JSON mid-string -> JSONDecodeError. v4-flash accepts
+    # up to 65536 output tokens; 49152 leaves headroom for large stories.
+    os.getenv("MORPHEUSWIRE_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS", "49152")
 )
 PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS = int(
-    os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_MAX_OUTPUT_TOKENS", "8000")
+    # Per-beat frame JSON. DeepSeek (reasoning model) burns hidden tokens before
+    # content, so 8000 truncated some beats mid-string. 16000 gives headroom.
+    os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_MAX_OUTPUT_TOKENS", "16000")
+)
+PHASE_1_MANIFEST_MAX_OUTPUT_TOKENS_CEILING = int(
+    # Upper bound for the one-shot escalation on a truncated (finish_reason=length)
+    # skeleton/frame call. grok-latest and deepseek-v4-flash both accept up to
+    # 65536 output tokens, so a doubled retry is clamped here — the escalation is
+    # bounded and can never request an impossible cap.
+    os.getenv("MORPHEUSWIRE_MANIFEST_MAX_OUTPUT_TOKENS_CEILING", "65536")
 )
 PHASE_1_MANIFEST_FRAME_WORKERS = max(
     1, int(os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_WORKERS", "6"))
@@ -214,6 +228,57 @@ def _write_phase_checkpoint(phase_num: int, payload: dict[str, Any]) -> None:
     del payload
 
 
+def _manifest_generate_with_escalation(
+    generate: Callable[[int], tuple[str, str | None]],
+    *,
+    base_max_tokens: int,
+    ceiling: int,
+    label: str,
+) -> tuple[str, str | None]:
+    """Call ``generate(max_output_tokens)``, escalating once on truncation.
+
+    A finish_reason=length response raises LLMResponseTruncatedError; left
+    uncaught it crashes Phase 1 and the worker re-runs the whole job at the SAME
+    token cap forever. Retry once at 2x tokens (clamped to ``ceiling``) so a large
+    story gets a real chance to fit before the error surfaces. Bounded by design:
+    a single escalation, never above the per-profile ceiling.
+    """
+    try:
+        return generate(base_max_tokens)
+    except LLMResponseTruncatedError as exc:
+        escalated = min(base_max_tokens * 2, ceiling)
+        if escalated <= base_max_tokens:
+            log_warn(
+                f"{label}: response truncated at output cap {base_max_tokens} "
+                f"(already at ceiling {ceiling}); surfacing truncation"
+            )
+            raise
+        log_warn(
+            f"{label}: response truncated at output cap {base_max_tokens}; "
+            f"retrying once at {escalated} tokens ({exc})"
+        )
+        return generate(escalated)
+
+
+def _frame_ledger_skeleton_text(skeleton_text: str, beat: dict[str, Any]) -> str:
+    """Skeleton text to embed in one beat's frame prompt.
+
+    ``MORPHEUSWIRE_MANIFEST_FRAME_LEDGER`` — resolved via os.getenv at call
+    time like the neighboring manifest flags — selects between:
+
+    * ``"scoped"`` (default): the beat-scoped ledger projection — full detail
+      only for the target beat's entities, id-resolvable stubs for everything
+      else — so the full skeleton is not re-sent for every beat + repair wave.
+    * ``"full"``: the legacy behavior (entire skeleton embedded verbatim).
+
+    Unrecognized values fall back to ``"scoped"``.
+    """
+    mode = (os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_LEDGER") or "scoped").strip().lower()
+    if mode == "full":
+        return skeleton_text
+    return _manifest_language.manifest_skeleton_beat_ledger(skeleton_text, beat)
+
+
 def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
     """Phase 1 -- hermetic skeleton + per-beat frame waves -> manifest.md."""
     cfg = _require_active()
@@ -225,7 +290,18 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
     base = cfg.project_dir
     creative_dir = base / "creative_output"
     manifest_path = _manifest_language._manifest_doc_path(base)
-    skeleton_prompt_path = cfg.prompts_dir / "manifest_hermetic_skeleton.md"
+    # Authoring format: DSL (tolerant marker the model writes directly) or JSON
+    # (strict schema). Derived from provider capability (see manifest_language).
+    _dsl_authoring = _manifest_language._manifest_authoring_format() == "dsl"
+    # Keep the user/correction wording consistent with the system prompt's format:
+    # under DSL the model must emit the marker DSL, not a "JSON construction block",
+    # so a repair attempt can't be told to emit JSON while the prompt demands DSL.
+    _skeleton_block_label = (
+        "skeleton marker-DSL block" if _dsl_authoring else "skeleton JSON construction block"
+    )
+    skeleton_prompt_path = cfg.prompts_dir / (
+        "manifest_hermetic_skeleton_dsl.md" if _dsl_authoring else "manifest_hermetic_skeleton.md"
+    )
     frame_prompt_path = cfg.prompts_dir / "manifest_hermetic_frame.md"
 
     if dry_run:
@@ -309,12 +385,13 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
                 "actively stages, but a prop-light or dialogue-only scene may legitimately "
                 "have a minimal or empty props record -- do NOT fabricate worn accessories "
                 "to satisfy the gate, and do NOT bind one object into every frame. Emit the "
-                "///Props section even when it is minimal. Rewrite the complete skeleton JSON "
-                "construction block, targeting the missing records, cast states, "
+                "///Props section even when it is minimal. Rewrite the complete "
+                + _skeleton_block_label
+                + ", targeting the missing records, cast states, "
                 "sublocations, and declaration fields named above. Do not include frames.\n"
             )
         prompt = (
-            "SOURCE DOCUMENT -- emit only the Manifest skeleton JSON construction block. Do not include frames.\n"
+            f"SOURCE DOCUMENT -- emit only the Manifest {_skeleton_block_label}. Do not include frames.\n"
             f"GLOBAL FRAME BUDGET: {frame_budget_label}\n"
             "\n"
             + _charter_text(creative_freedom)
@@ -344,13 +421,25 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         ]
         if visual_reference_cache_key:
             skeleton_cache_parts.append(visual_reference_cache_key)
-        raw, _response_id = _manifest_language._manifest_agent_generate(
-            prompt=prompt,
-            system_prompt=skeleton_system_prompt,
-            max_output_tokens=PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS,
-            project_dir=base,
-            visual_references=visual_references,
-            cache_key=build_prompt_cache_key("manifest-hermetic-skeleton", *skeleton_cache_parts),
+        skeleton_cache_key = build_prompt_cache_key("manifest-hermetic-skeleton", *skeleton_cache_parts)
+
+        def _generate(max_output_tokens: int) -> tuple[str, str | None]:
+            return _manifest_language._manifest_agent_generate(
+                prompt=prompt,
+                system_prompt=skeleton_system_prompt,
+                max_output_tokens=max_output_tokens,
+                project_dir=base,
+                visual_references=visual_references,
+                cache_key=skeleton_cache_key,
+            )
+
+        # Escalate the output cap once if the skeleton is truncated (finish_reason
+        # =length) instead of letting the whole Phase-1 job re-run at the same cap.
+        raw, _response_id = _manifest_generate_with_escalation(
+            _generate,
+            base_max_tokens=PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS,
+            ceiling=PHASE_1_MANIFEST_MAX_OUTPUT_TOKENS_CEILING,
+            label=f"Hermetic skeleton ({attempt})",
         )
         return _manifest_language._canonicalize_manifest_language(
             _manifest_language._strip_manifest_response_fences(raw)
@@ -364,12 +453,16 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         target_count: int,
         attempt: str,
         previous_output: str = "",
-    ) -> str:
-        """Phase 1 inner — call the manifest agent for one beat's frame layer under the active creative-freedom tier."""
+    ) -> tuple[str, list[dict[str, Any]] | None]:
+        """Phase 1 inner — call the manifest agent for one beat's frame layer under the active creative-freedom tier.
+
+        Returns (sanitized frame marker text, per-frame room intents aligned to
+        that marker's frame blocks — or None when alignment is unsafe).
+        """
         beat_id = str(beat["id"])
         log(f"Dispatching frame layer for {beat_id} (target={target_count}, {attempt})")
         if target_count <= 0:
-            return ""
+            return "", None
         correction = ""
         if previous_output:
             previous_count = _manifest_language._manifest_frame_block_count(previous_output)
@@ -378,10 +471,18 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
                 f"{previous_count} frame block(s), but the required count is {target_count}. "
                 "Rewrite only this beat's frames[] JSON with the exact target count.\n"
             )
+        # Beat-scoped ledger projection (MORPHEUSWIRE_MANIFEST_FRAME_LEDGER):
+        # full detail for this beat's entities, id-resolvable stubs for the
+        # rest, instead of re-sending the entire skeleton on every beat call.
+        ledger_skeleton_text = _frame_ledger_skeleton_text(skeleton_text, beat)
+        log(
+            f"frame ledger for {beat_id}: "
+            f"{len(skeleton_text)} -> {len(ledger_skeleton_text)} chars"
+        )
         prompt = (
             "MANIFEST SKELETON (fixed entity ledger -- use these ids exactly):\n"
             "---BEGIN SKELETON---\n"
-            + skeleton_text
+            + ledger_skeleton_text
             + "\n---END SKELETON---\n\n"
             f"TARGET BEAT ID: {beat_id}\n"
             f"TARGET FRAME COUNT FOR THIS BEAT: {target_count}\n"
@@ -415,24 +516,54 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
             creative_freedom_permission,
             creative_freedom_failure_modes,
             _charter_hash,
-            hashlib.sha256(skeleton_text.encode("utf-8")).hexdigest(),
+            # Hash the ACTUAL skeleton text sent (the ledger projection), so
+            # switching MORPHEUSWIRE_MANIFEST_FRAME_LEDGER or changing scoped
+            # content can never replay a stale cached frame batch.
+            hashlib.sha256(ledger_skeleton_text.encode("utf-8")).hexdigest(),
             hashlib.sha256(source_slice.encode("utf-8")).hexdigest(),
             hashlib.sha256(previous_output.encode("utf-8")).hexdigest(),
         ]
         if visual_reference_cache_key:
             frame_cache_parts.append(visual_reference_cache_key)
-        raw, _response_id = _manifest_language._manifest_agent_generate(
-            prompt=prompt,
-            system_prompt=frame_system_prompt,
-            max_output_tokens=PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS,
-            kind="frame_layer",
-            project_dir=base,
-            visual_references=visual_references,
-            cache_key=build_prompt_cache_key("manifest-hermetic-frame", *frame_cache_parts),
-        )
-        return _manifest_language._manifest_sanitize_frame_output(raw)
+        frame_cache_key = build_prompt_cache_key("manifest-hermetic-frame", *frame_cache_parts)
 
-    def _build_manifest_from_skeleton(skeleton_text: str, *, attempt: str) -> tuple[str, list[str]]:
+        def _generate(max_output_tokens: int) -> tuple[str, list[dict[str, Any]] | None]:
+            return _manifest_language._manifest_agent_generate(
+                prompt=prompt,
+                system_prompt=frame_system_prompt,
+                max_output_tokens=max_output_tokens,
+                kind="frame_layer",
+                project_dir=base,
+                visual_references=visual_references,
+                cache_key=frame_cache_key,
+            )
+
+        # Escalate the output cap once on truncation (finish_reason=length) so a
+        # dense beat's frames aren't lost to a fixed cap and re-requested forever.
+        raw, room_intents = _manifest_generate_with_escalation(
+            _generate,
+            base_max_tokens=PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS,
+            ceiling=PHASE_1_MANIFEST_MAX_OUTPUT_TOKENS_CEILING,
+            label=f"Frame layer {beat_id} ({attempt})",
+        )
+        sanitized = _manifest_language._manifest_sanitize_frame_output(raw)
+        # Room intents ride out-of-band to frame_intent.json (G1). Alignment is
+        # order-based, so keep them only when the sanitized marker still has
+        # exactly one block per batch frame; otherwise drop them (fail-safe —
+        # the legacy screen-space path applies for this beat).
+        if isinstance(room_intents, list):
+            block_count = _manifest_language._manifest_frame_block_count(sanitized)
+            if block_count != len(room_intents):
+                log_warn(
+                    f"{beat_id}: room-intent alignment unsafe "
+                    f"({len(room_intents)} intents vs {block_count} frame blocks); dropping intents"
+                )
+                room_intents = None
+        return sanitized, room_intents
+
+    def _build_manifest_from_skeleton(
+        skeleton_text: str, *, attempt: str
+    ) -> tuple[str, list[str], dict[str, dict[str, Any]]]:
         skeleton_text = _manifest_language._canonicalize_manifest_language(
             _manifest_language._strip_manifest_response_fences(skeleton_text)
         )
@@ -440,7 +571,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         skeleton_text = _manifest_language._manifest_sanitize_contextual_fields(skeleton_text)
         beats = _manifest_language._manifest_extract_beat_blocks(skeleton_text)
         if not beats:
-            return "", ["Hermetic skeleton JSON construction block produced no beat records"]
+            return "", ["Hermetic skeleton JSON construction block produced no beat records"], {}
 
         slices = _manifest_language._manifest_source_slices_for_beats(source_inputs, beats)
         targets = _manifest_language._manifest_allocate_frame_targets(beats, slices, frame_budget)
@@ -452,6 +583,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         )
 
         frame_outputs: dict[str, str] = {}
+        frame_room_intents: dict[str, list[dict[str, Any]] | None] = {}
         failures: list[str] = []
         positive_beats = [beat for beat in beats if targets.get(str(beat["id"]), 0) > 0]
         with ThreadPoolExecutor(max_workers=min(PHASE_1_MANIFEST_FRAME_WORKERS, max(1, len(positive_beats)))) as executor:
@@ -470,9 +602,13 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
                 beat = futures[future]
                 beat_id = str(beat["id"])
                 try:
-                    frame_outputs[beat_id] = future.result()
+                    frame_outputs[beat_id], frame_room_intents[beat_id] = future.result()
                 except Exception as exc:  # noqa: bare-except-ok
-                    failures.append(f"{beat_id}: frame worker failed ({type(exc).__name__}: {exc})")
+                    # One beat's bad/truncated JSON (DeepSeek json_object is not
+                    # schema-enforced) must not sink the whole attempt. Leave the
+                    # beat empty (count 0) so the repair wave below re-requests it
+                    # instead of hard-failing here.
+                    log_warn(f"{beat_id}: frame worker failed ({type(exc).__name__}: {exc}); queuing for repair")
                     continue
                 count = _manifest_language._manifest_frame_block_count(frame_outputs[beat_id])
                 log(f"Frame layer complete for {beat_id}: {count}/{targets.get(beat_id, 0)} frame(s)")
@@ -480,8 +616,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         for beat in beats:
             beat_id = str(beat["id"])
             frame_outputs.setdefault(beat_id, "")
-        if failures:
-            return "", failures
+            frame_room_intents.setdefault(beat_id, None)
 
         mismatches = [
             beat
@@ -491,7 +626,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         ]
         if mismatches:
             log_warn(
-                "Frame target mismatch after initial wave; retrying "
+                "Frame repair wave (failed or count-mismatched beats); retrying "
                 + ", ".join(str(beat["id"]) for beat in mismatches[:8])
             )
             with ThreadPoolExecutor(max_workers=min(PHASE_1_MANIFEST_FRAME_WORKERS, max(1, len(mismatches)))) as executor:
@@ -512,20 +647,31 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
                     beat = futures[future]
                     beat_id = str(beat["id"])
                     try:
-                        frame_outputs[beat_id] = future.result()
+                        frame_outputs[beat_id], frame_room_intents[beat_id] = future.result()
                     except Exception as exc:  # noqa: bare-except-ok
                         failures.append(f"{beat_id}: frame repair failed ({type(exc).__name__}: {exc})")
                         continue
                     count = _manifest_language._manifest_frame_block_count(frame_outputs[beat_id])
                     log(f"Frame repair complete for {beat_id}: {count}/{targets.get(beat_id, 0)} frame(s)")
         if failures:
-            return "", failures
+            return "", failures, {}
 
         manifest_text = _manifest_language._manifest_stitch_frame_outputs(skeleton_text, beats, frame_outputs)
         manifest_text = _manifest_language._manifest_renumber_frames(manifest_text)
         manifest_text = _manifest_language._manifest_strip_source_anchor_lines(manifest_text)
         manifest_text = _manifest_language._manifest_sanitize_contextual_fields(manifest_text)
-        return manifest_text, []
+        # Key the authored room intents by the final renumbered ids (G1): beats
+        # in document order, frames in batch order — the same order the parser
+        # assigns graph frame ids in.
+        beat_order = [str(beat["id"]) for beat in beats]
+        block_counts = {
+            beat_id: _manifest_language._manifest_frame_block_count(frame_outputs.get(beat_id, ""))
+            for beat_id in beat_order
+        }
+        intent_sidecar = _manifest_language.manifest_frame_intent_sidecar(
+            beat_order, block_counts, frame_room_intents
+        )
+        return manifest_text, [], intent_sidecar
 
     manifest_text = ""
     issues: list[str] = []
@@ -536,7 +682,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
             build_failures = [f"Hermetic skeleton returned incomplete output ({len(skeleton_text.strip())} chars)"]
             issues = []
             continue
-        manifest_text, build_failures = _build_manifest_from_skeleton(skeleton_text, attempt=attempt)
+        manifest_text, build_failures, intent_sidecar = _build_manifest_from_skeleton(skeleton_text, attempt=attempt)
         if build_failures:
             issues = []
             for issue in build_failures:
@@ -548,6 +694,23 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
             continue
         manifest_path.write_text(manifest_text, encoding="utf-8")
         log_ok(f"Manifest written: {manifest_path.relative_to(base)} ({manifest_path.stat().st_size:,} bytes)")
+        # Persist the authored room intents keyed by final frame ids (G1). A
+        # re-authored manifest must never leave a stale sidecar behind, so an
+        # empty result removes the file. Fail-safe: sidecar trouble never
+        # breaks Phase 1 (the parser falls back to the legacy path).
+        try:
+            sidecar_path = base / _manifest_language.FRAME_INTENT_SIDECAR_REL
+            if intent_sidecar:
+                _manifest_language._persist_frame_intent_sidecar(base, intent_sidecar)
+                log_ok(
+                    f"Frame room-intent sidecar written: {len(intent_sidecar)} frame(s) "
+                    f"-> {sidecar_path.relative_to(base)}"
+                )
+            elif sidecar_path.exists():
+                sidecar_path.unlink()
+                log_warn("Frame room-intent sidecar cleared (no aligned intents this run)")
+        except Exception as exc:  # noqa: bare-except-ok — sidecar must never break Phase 1
+            log_warn(f"Frame room-intent sidecar persist failed ({type(exc).__name__}: {exc})")
 
         issues = _manifest_language._manifest_document_issues(base)
         if issues:
