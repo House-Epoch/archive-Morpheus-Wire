@@ -4419,7 +4419,9 @@ _HYBRID_CHUNK_PROMPT_FILES = {
     "video_resolve": "stage2/phase2/rep_video_resolve.md",
 }
 
-_HYBRID_TELEMETRY_KEYS = ("frames", "chunk_calls", "lint_retries", "grok_fallbacks")
+_HYBRID_TELEMETRY_KEYS = (
+    "frames", "frame_rounds", "chunk_calls", "lint_retries", "grok_fallbacks",
+)
 
 
 class _HybridChunkError(Exception):
@@ -4754,6 +4756,7 @@ async def _run_frame_contract_writer_hybrid(
     )
     revision_round = round_idx > 0 and isinstance(previous_contract, dict) \
         and bool(previous_contract.get("cast_bundles"))
+    telemetry["frame_rounds"] += 1
     if not revision_round:
         telemetry["frames"] += 1
 
@@ -4861,17 +4864,22 @@ def _log_hybrid_chunk_summary(
     telemetry = hybrid_state.get("telemetry") or {}
     for sid in frames_by_scene:
         t = telemetry.get(sid) or dict.fromkeys(_HYBRID_TELEMETRY_KEYS, 0)
-        rate = (t["grok_fallbacks"] / t["frames"]) if t.get("frames") else 0.0
+        # Plan §6 metric: fallbacks per CHUNK-AUTHORING ATTEMPT (frame-rounds),
+        # so multi-round runs can't push the rate past 1.0.
+        attempts = t.get("frame_rounds") or t.get("frames") or 0
+        rate = (t["grok_fallbacks"] / attempts) if attempts else 0.0
         scenes[sid] = {**t, "fallback_rate": round(rate, 4)}
         for key in totals:
             totals[key] += int(t.get(key, 0))
         logger.info(
             "phase2_node_rep hybrid_chunks complete: scene=%s frames=%d "
-            "chunk_calls=%d lint_retries=%d grok_fallbacks=%d fallback_rate=%.3f",
-            sid, t.get("frames", 0), t.get("chunk_calls", 0),
+            "frame_rounds=%d chunk_calls=%d lint_retries=%d grok_fallbacks=%d "
+            "fallback_rate=%.3f",
+            sid, t.get("frames", 0), t.get("frame_rounds", 0), t.get("chunk_calls", 0),
             t.get("lint_retries", 0), t.get("grok_fallbacks", 0), rate,
         )
-    total_rate = (totals["grok_fallbacks"] / totals["frames"]) if totals["frames"] else 0.0
+    total_attempts = totals["frame_rounds"] or totals["frames"]
+    total_rate = (totals["grok_fallbacks"] / total_attempts) if total_attempts else 0.0
     summary["hybrid_chunks"] = {
         "scenes": scenes,
         "totals": {**totals, "fallback_rate": round(total_rate, 4)},

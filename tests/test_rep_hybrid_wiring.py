@@ -310,7 +310,8 @@ def test_chunk_lint_retry_then_grok_fallback_ordering(
     assert contract.get("kind") == "full_json_fallback"
     # Telemetry: 4 first-pass chunk calls + 1 retry; 1 lint retry; 1 fallback.
     t = state["telemetry"]["s1"]
-    assert t == {"frames": 1, "chunk_calls": 5, "lint_retries": 1, "grok_fallbacks": 1}
+    assert t == {"frames": 1, "frame_rounds": 1, "chunk_calls": 5,
+                 "lint_retries": 1, "grok_fallbacks": 1}
 
 
 def test_provider_error_joins_retry_then_fallback(
@@ -382,7 +383,8 @@ def test_hybrid_contract_flows_through_json_downstream_seam(
     assert state["image_start_prose"][FRAME_ID] == contract["image_start_text"]
     # No fallback, one retryless pass per chunk.
     assert state["telemetry"]["s1"] == {
-        "frames": 1, "chunk_calls": 4, "lint_retries": 0, "grok_fallbacks": 0,
+        "frames": 1, "frame_rounds": 1, "chunk_calls": 4,
+        "lint_retries": 0, "grok_fallbacks": 0,
     }
 
 
@@ -458,8 +460,10 @@ def test_revision_round_skips_work_order_and_carries_theta_and_inbox(
     assert "Revise your chunk ONLY" in prompt
     # inbox is consumed by the revision, not copied onto the new contract
     assert not contract.get("incoming_sensitivities")
-    # frames counter untouched on revision rounds (fallback_rate stays honest)
+    # frames counter untouched on revision rounds; frame_rounds still ticks
+    # (the fallback_rate denominator counts every authoring attempt)
     assert state["telemetry"]["s1"]["frames"] == 0
+    assert state["telemetry"]["s1"]["frame_rounds"] == 1
     assert state["telemetry"]["s1"]["chunk_calls"] == 4
 
 
