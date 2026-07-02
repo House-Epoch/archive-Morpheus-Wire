@@ -1601,8 +1601,11 @@ function DemoTimelineStrip({
     );
   };
 
+  // Unlike the editor timeline, the demo strip shows a single bundle card,
+  // so it sizes to the strip (via .featured-demo-tour-timeline CSS) instead
+  // of a duration-derived pixel width that can overflow the tour panel.
   const renderVideoSegment = () => (
-    <div className="timeline-video-segment compact bundle" style={{ width: `${Math.max(420, Math.round(totalDuration * 50))}px` }}>
+    <div className="timeline-video-segment compact bundle">
       <div className="timeline-video-segment-shell">
         <button type="button" className="timeline-video-segment-card selected" aria-label="Review video bundle">
           <div className="timeline-video-segment-media">

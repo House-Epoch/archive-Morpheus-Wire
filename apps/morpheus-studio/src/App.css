@@ -2415,6 +2415,25 @@
   height: 100%;
 }
 
+/* VIDEO media view renders a single bundle card. Size it to the strip
+   instead of letting the rail's min-width: max-content propagate an
+   intrinsic width past the tour panel, and contain the poster/clip so
+   the wide, short media slot does not zoom-crop it. */
+.featured-demo-tour-timeline .timeline-linear-strip.is-video-strip {
+  width: 100%;
+  min-width: 0;
+}
+
+.featured-demo-tour-timeline .timeline-video-segment {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.featured-demo-tour-timeline .timeline-video-segment-preview {
+  object-fit: contain;
+}
+
 .featured-demo-tour-timeline .timeline-frame {
   height: 104px;
   max-height: 104px;
