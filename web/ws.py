@@ -21,6 +21,11 @@ class RuntimeWebSocketContext:
     reset_correlation_id: Callable[[Any], None]
     gateway_log: Callable[..., None]
     runtime_ws_max_size_bytes: int
+    # Optional observer credential resolver (share-token → ShareAccess). Lets a
+    # valid view-only link subscribe to the read-only event stream without a
+    # bearer. The upstream project socket is push-only (client frames are
+    # ignored by the sidecar), so no extra write gating is needed here.
+    resolve_share_access: Callable[[WebSocket, str], Awaitable[Any | None]] | None = None
 
 
 async def proxy_runtime_ws(
@@ -38,8 +43,16 @@ async def proxy_runtime_ws(
     correlation_tokens = context.bind_correlation_id(inbound_cid, "gateway")
     try:
         try:
-            user = await context.require_authenticated_user(websocket)
-            owner_user_id = str(user.get("id") or "")
+            share_access = (
+                await context.resolve_share_access(websocket, project_id)
+                if context.resolve_share_access is not None
+                else None
+            )
+            if share_access is not None:
+                owner_user_id = str(share_access.owner_user_id)
+            else:
+                user = await context.require_authenticated_user(websocket)
+                owner_user_id = str(user.get("id") or "")
             project_dir = await context.resolve_authorized_project_dir(owner_user_id, project_id)
             port = await context.ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
             upstream_project_id = socket_project_id or project_id

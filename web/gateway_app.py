@@ -75,6 +75,7 @@ from web.workspace_api import (
 )
 from web import auth_middleware as _auth_middleware
 from web import gateway_project_summary as _gateway_project_summary
+from web import project_share_links as _project_share_links
 from web import proxy as _gateway_proxy
 from web import ws as _gateway_ws
 from web.gateway_write_leases import (
@@ -100,6 +101,7 @@ from web.routes import gateway_diagnostics as _gateway_diagnostics
 from web.routes import gateway_health as _gateway_health
 from web.routes import gateway_profile as _gateway_profile
 from web.routes import gateway_public as _gateway_public
+from web.routes import gateway_share_links as _gateway_share_links
 from web.routes import gateway_static as _gateway_static
 
 # Pillar 2.2B — application-level webhook alert dispatcher. All imports
@@ -2245,6 +2247,45 @@ def _gateway_bridge_media_dependencies() -> _gateway_bridge_media.GatewayBridgeM
         media_mirror=media_mirror,
         current_correlation_id=current_correlation_id,
         gateway_log=gateway_log,
+        resolve_share_access=_resolve_share_access,
+    )
+
+
+async def _ensure_project_workspace_ready(
+    project_id: str,
+    project_dir: Path,
+    owner_user_id: str,
+) -> None:
+    await _gateway_bridge_projects.ensure_project_workspace_ready(
+        project_id,
+        project_dir,
+        owner_user_id,
+        deps=_gateway_bridge_project_dependencies(),
+    )
+
+
+def _gateway_share_link_dependencies() -> _gateway_share_links.GatewayShareLinkDependencies:
+    return _gateway_share_links.GatewayShareLinkDependencies(
+        require_authenticated_user=require_authenticated_user,
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        fetch_user_project_row=fetch_user_project_row,
+        project_summary_from_row=_summary_from_row,
+        ensure_project_workspace_ready=_ensure_project_workspace_ready,
+        supabase_rest_select=supabase_rest_select,
+        supabase_rest_write=supabase_rest_write,
+        now_utc=now_utc,
+        gateway_log=gateway_log,
+    )
+
+
+async def _resolve_share_access(
+    request: Request | WebSocket,
+    project_id: str,
+) -> _project_share_links.ShareAccess | None:
+    return await _gateway_share_links.resolve_share_access(
+        request,
+        project_id,
+        deps=_gateway_share_link_dependencies(),
     )
 
 
@@ -2278,6 +2319,7 @@ _gateway_bridge_jobs.register_gateway_bridge_job_routes(app, _gateway_bridge_job
 _gateway_bridge_covers.register_gateway_bridge_cover_routes(app, _gateway_bridge_cover_dependencies)
 _gateway_bridge_media.register_gateway_bridge_media_routes(app, _gateway_bridge_media_dependencies)
 _gateway_bridge_projects.register_gateway_bridge_project_routes(app, _gateway_bridge_project_dependencies)
+_gateway_share_links.register_gateway_share_link_routes(app, _gateway_share_link_dependencies)
 from web.routes.media_tools import register_media_tools_routes as _register_media_tools_routes
 from pipeline.agent.operations.media_tools.sidecar import install_runtime_backend_resolver as _install_media_tools_runtime_backend_resolver
 _install_media_tools_runtime_backend_resolver(ensure_runtime_backend)
@@ -2562,6 +2604,7 @@ def _runtime_proxy_context() -> _gateway_proxy.RuntimeProxyContext:
         write_lease_headers=_write_lease_headers,
         gateway_log=gateway_log,
         hop_by_hop_headers=HOP_BY_HOP_HEADERS,
+        resolve_share_access=_resolve_share_access,
     )
 
 
@@ -2576,6 +2619,7 @@ def _runtime_ws_context() -> _gateway_ws.RuntimeWebSocketContext:
         reset_correlation_id=reset_correlation_id,
         gateway_log=gateway_log,
         runtime_ws_max_size_bytes=RUNTIME_WS_MAX_SIZE_BYTES,
+        resolve_share_access=_resolve_share_access,
     )
 
 

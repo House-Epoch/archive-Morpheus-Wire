@@ -21,6 +21,10 @@ class GatewayBridgeMediaDependencies:
     media_mirror: Any
     current_correlation_id: Callable[[], str | None]
     gateway_log: Callable[..., None]
+    # Optional observer credential resolver (share-token → ShareAccess). Media
+    # signing is a pure read, so a valid view-only link may use it without a
+    # bearer. None disables observer access.
+    resolve_share_access: Callable[[Request, str], Awaitable[Any | None]] | None = None
 
 
 class BridgeMediaSignedUrlBatchItem(BaseModel):
@@ -53,8 +57,16 @@ async def bridge_media_signed_url(
     deps: GatewayBridgeMediaDependencies,
 ) -> dict[str, Any]:
     """Issue a Supabase Storage signed URL for one media object in this project."""
-    user = await deps.require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
+    share_access = (
+        await deps.resolve_share_access(request, project_id)
+        if deps.resolve_share_access is not None
+        else None
+    )
+    if share_access is not None:
+        owner_user_id = str(share_access.owner_user_id)
+    else:
+        user = await deps.require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
     project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
 
     kind_norm = (kind or "").strip().lower()
@@ -273,7 +285,15 @@ async def bridge_media_signed_url_batch(
     if not items:
         return {"items": []}
 
-    user = await deps.require_authenticated_user(request)
+    share_access = (
+        await deps.resolve_share_access(request, project_id)
+        if deps.resolve_share_access is not None
+        else None
+    )
+    if share_access is not None:
+        user = {"id": str(share_access.owner_user_id)}
+    else:
+        user = await deps.require_authenticated_user(request)
     resolved_project_dir = await deps.resolve_authorized_project_dir(str(user.get("id") or ""), project_id)
 
     async def _one(index: int, item: BridgeMediaSignedUrlBatchItem) -> dict[str, Any]:

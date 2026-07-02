@@ -32,6 +32,7 @@ export function MobileAgentChat() {
     setIsTimelineTrayOpen,
     highlightedItem,
     setHighlightedItem,
+    isObserver,
   } = useMorpheusStore();
 
   const [inputValue, setInputValue] = useState('');
@@ -193,6 +194,7 @@ export function MobileAgentChat() {
   };
 
   const renderCheckpointActions = (message: AgentMessage) => {
+    if (isObserver) return null;
     if (!message.checkpoint) return null;
     if (message.id !== activeCheckpoint?.id) return null;
     return (
@@ -493,6 +495,22 @@ export function MobileAgentChat() {
       </div>
 
       {/* Input */}
+      {isObserver ? (
+        <div style={{
+          padding: '12px 16px',
+          borderTop: '1px solid var(--border-subtle)',
+          background: 'var(--bg-secondary)',
+        }}>
+          <p style={{
+            fontSize: '12px',
+            color: 'var(--text-muted)',
+            textAlign: 'center',
+            margin: 0,
+          }}>
+            Read-only shared view — chat, reviews, and edits are disabled.
+          </p>
+        </div>
+      ) : (
       <div style={{
         padding: '12px 16px',
         borderTop: '1px solid var(--border-subtle)',
@@ -558,6 +576,7 @@ export function MobileAgentChat() {
             : 'Long press a visual target, then prompt Morpheus to suggest, apply, or regenerate.'}
         </p>
       </div>
+      )}
     </div>
   );
 }

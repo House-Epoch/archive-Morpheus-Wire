@@ -40,6 +40,9 @@ const NewsMorePage = lazy(() =>
 const ProfilePage = lazy(() =>
   import('./components/ProfilePage').then((m) => ({ default: m.ProfilePage })),
 );
+const ObserverView = lazy(() =>
+  import('./components/ObserverView').then((m) => ({ default: m.ObserverView })),
+);
 import { bridgeService, setApiAccessToken, setAuthRefreshHandler, setBridgeAccessToken } from './services';
 import { configureProfileApi } from './lib/profileApi';
 import { configureEconomyApi } from './lib/economyApi';
@@ -245,6 +248,15 @@ function pushStudioProjectHistoryEntry(projectId: string) {
     document.title,
     next,
   );
+}
+
+function readShareTokenFromLocation(): string | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  const url = new URL(window.location.href);
+  const token = url.searchParams.get('share')?.trim();
+  return token || null;
 }
 
 function readTrialInviteFromLocation(): { email: string; token: string } | null {
@@ -614,6 +626,10 @@ function StudioRuntime({
 }
 
 function App() {
+  // Observer share link (/?share=<token>): a whole separate, auth-free
+  // surface. Captured once on boot — an observer session stays an observer
+  // session for the lifetime of the tab.
+  const [observerShareToken] = useState<string | null>(() => readShareTokenFromLocation());
   const [surface, setSurface] = useState<AppSurface>(() => readSurfaceFromLocation());
   const [authConfig, setAuthConfig] = useState<AuthRuntimeConfig | null>(null);
   const [supabaseClient, setSupabaseClient] = useState<SupabaseClient | null>(null);
@@ -1349,6 +1365,17 @@ function App() {
       setBusy(false);
     }
   };
+
+  if (observerShareToken) {
+    // View-only share link — no session, whitelist, or bootstrap required.
+    // The token itself is the credential; the gateway scopes it to a single
+    // project and rejects every mutating request.
+    return (
+      <Suspense fallback={<LoadingScreen message="Opening shared project…" />}>
+        <ObserverView shareToken={observerShareToken} />
+      </Suspense>
+    );
+  }
 
   if (loadingConfig) {
     return (

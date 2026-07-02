@@ -94,6 +94,7 @@ export function AgentChat() {
     currentConversationId,
     setCurrentConversationId,
     schemaUpdate,
+    isObserver,
   } = useMorpheusStore();
   const [isRefreshingSchema, setIsRefreshingSchema] = useState(false);
   // Session-scoped suppression: once the user has clicked Update for a
@@ -468,6 +469,7 @@ export function AgentChat() {
   };
 
   const renderCheckpointActions = (message: AgentMessage) => {
+    if (isObserver) return null;
     if (!message.checkpoint) return null;
     if (message.id !== activeCheckpoint?.id) return null;
     return (
@@ -838,6 +840,13 @@ export function AgentChat() {
         </div>
       )}
 
+      {isObserver ? (
+        <div className="agent-input-container">
+          <p className="agent-helper-copy agent-observer-note">
+            Read-only shared view — chat, reviews, and edits are disabled.
+          </p>
+        </div>
+      ) : (
       <div className="agent-input-container">
         <div className="agent-input-wrapper">
           <textarea
@@ -879,6 +888,7 @@ export function AgentChat() {
             : 'Tip: shift-click anything in the workspace, then prompt Morpheus to conversate or execute.'}
         </p>
       </div>
+      )}
     </div>
   );
 }

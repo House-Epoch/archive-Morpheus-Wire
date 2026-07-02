@@ -68,6 +68,11 @@ function urlBase(): string {
   return 'http://localhost';
 }
 let apiAccessToken: string | null = null;
+// Observer share token (set when the studio was opened via a /?share=<token>
+// view-only link). Rides on runtime requests as an X-Share-Token header (or a
+// share_token query param for media/WS URLs) instead of a bearer; the gateway
+// grants strictly read-only access to the shared project.
+let apiShareToken: string | null = null;
 const bridgeBaseUrl = (() => {
   const explicit = import.meta.env.VITE_BRIDGE_URL as string | undefined;
   if (explicit) {
@@ -176,15 +181,19 @@ function shouldAttachAccessToken(parsed: URL): boolean {
 }
 
 function withAccessTokenQuery(url: string): string {
-  if (!apiAccessToken) {
+  if (!apiAccessToken && !apiShareToken) {
     return url;
   }
   try {
     const parsed = new URL(url, urlBase());
-    if (!shouldAttachAccessToken(parsed) || parsed.searchParams.has('access_token')) {
+    if (!shouldAttachAccessToken(parsed)) {
       return parsed.toString();
     }
-    parsed.searchParams.set('access_token', apiAccessToken);
+    if (apiAccessToken && !parsed.searchParams.has('access_token')) {
+      parsed.searchParams.set('access_token', apiAccessToken);
+    } else if (apiShareToken && !parsed.searchParams.has('share_token')) {
+      parsed.searchParams.set('share_token', apiShareToken);
+    }
     return parsed.toString();
   } catch {
     return url;
@@ -205,7 +214,7 @@ export function markProjectRuntimeSelectStarted(projectId: string): void {
 }
 
 async function rebindProjectRuntime(projectId: string): Promise<boolean> {
-  if (!projectId || !apiAccessToken) {
+  if (!projectId || (!apiAccessToken && !apiShareToken)) {
     return false;
   }
 
@@ -229,12 +238,18 @@ async function rebindProjectRuntime(projectId: string): Promise<boolean> {
 
   const attempt = (async (): Promise<boolean> => {
     try {
-      const response = await fetch(`${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(projectId)}/select`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiAccessToken}`,
-        },
-      });
+      // Observer sessions rebind through the public share select endpoint —
+      // the share token is the credential; there is no bearer to send.
+      const response = apiShareToken
+        ? await fetch(`${bridgeBaseUrl}/share/projects/${encodeURIComponent(apiShareToken)}/select`, {
+            method: 'POST',
+          })
+        : await fetch(`${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(projectId)}/select`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${apiAccessToken}`,
+            },
+          });
       if (!response.ok) {
         rebindCooldownUntil.set(projectId, Date.now() + REBIND_FAILURE_COOLDOWN_MS);
         return false;
@@ -296,6 +311,51 @@ export function configureBackendBase(apiUrl: string): void {
 
 export function setApiAccessToken(token: string | null): void {
   apiAccessToken = token && token.trim() ? token.trim() : null;
+}
+
+export function setApiShareToken(token: string | null): void {
+  apiShareToken = token && token.trim() ? token.trim() : null;
+}
+
+export interface SharedProjectPayload {
+  projectId: string;
+  apiBaseUrl: string;
+  project: {
+    id: string;
+    name: string | null;
+    description: string | null;
+    status: string | null;
+    progress: number | null;
+    createdAt: string | null;
+    updatedAt: string | null;
+    creativityLevel: string | null;
+    generationMode: string | null;
+    coverSummary: string | null;
+  };
+}
+
+// Open a project through a public observer share link. Mirrors
+// bridgeService.selectProject but authenticates with the share token alone —
+// no Supabase session required. Configures the runtime base on success so
+// subsequent API/WS calls target the shared project's runtime.
+export async function openSharedProject(token: string): Promise<SharedProjectPayload> {
+  const response = await fetch(`${bridgeBaseUrl}/share/projects/${encodeURIComponent(token)}/select`, {
+    method: 'POST',
+  });
+  if (!response.ok) {
+    let detail = `HTTP ${response.status}`;
+    try {
+      const payload = await response.json();
+      detail = payload?.detail || payload?.message || detail;
+    } catch {
+      // Keep the status fallback.
+    }
+    throw new Error(detail);
+  }
+  const payload = (await response.json()) as SharedProjectPayload;
+  markProjectRuntimeSelectStarted(payload.projectId);
+  configureBackendBase(payload.apiBaseUrl);
+  return payload;
 }
 
 // Token-refresh bridge. App.tsx installs a handler that calls
@@ -492,12 +552,15 @@ async function flushMediaSignedUrlBatch(projectId: string): Promise<void> {
   }
 
   try {
+    const signedUrlHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (apiAccessToken) {
+      signedUrlHeaders.Authorization = `Bearer ${apiAccessToken}`;
+    } else if (apiShareToken) {
+      signedUrlHeaders['X-Share-Token'] = apiShareToken;
+    }
     const response = await fetch(`${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(projectId)}/media/signed-urls`, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiAccessToken}`,
-        'Content-Type': 'application/json',
-      },
+      headers: signedUrlHeaders,
       body: JSON.stringify({
         items: entries.map((entry) => ({
           kind: entry.parsed.kind,
@@ -559,7 +622,7 @@ async function resolveProjectMediaUrl(
     return normalized;
   }
   const parsed = parseProjectMediaSource(normalized);
-  if (!parsed || !apiAccessToken || !parsed.filename) {
+  if (!parsed || (!apiAccessToken && !apiShareToken) || !parsed.filename) {
     return fallback;
   }
 
@@ -696,6 +759,8 @@ async function fetchApi<T>(
   }
   if (apiAccessToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${apiAccessToken}`);
+  } else if (apiShareToken && !headers.has('X-Share-Token')) {
+    headers.set('X-Share-Token', apiShareToken);
   }
 
   const response = await fetch(url, {
@@ -827,6 +892,8 @@ async function fetchApiBlob(
   const headers = new Headers(options.headers || {});
   if (apiAccessToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${apiAccessToken}`);
+  } else if (apiShareToken && !headers.has('X-Share-Token')) {
+    headers.set('X-Share-Token', apiShareToken);
   }
 
   const requestBaseUrl = requestBaseForEndpoint(endpoint);
@@ -1922,7 +1989,7 @@ export class WebSocketService {
     // `connect()` / project. The current generation wins.
     if (generation !== this.connectionGeneration) return;
 
-    if (apiAccessToken) {
+    if (apiAccessToken || apiShareToken) {
       try {
         const currentPath = new URL(wsBaseUrl, window.location.origin).pathname;
         if (!currentPath.startsWith(`/runtime/${encodeURIComponent(this.projectId)}/ws`)) {
@@ -1960,6 +2027,8 @@ export class WebSocketService {
     wsUrl.protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     if (apiAccessToken) {
       wsUrl.searchParams.set('access_token', apiAccessToken);
+    } else if (apiShareToken) {
+      wsUrl.searchParams.set('share_token', apiShareToken);
     }
     const socket = new WebSocket(wsUrl.toString());
     this.ws = socket;

@@ -557,15 +557,16 @@ async def bridge_update_project(
     return {"updated": project_id, "patch": patch}
 
 
-async def bridge_select_project(
+async def ensure_project_workspace_ready(
     project_id: str,
-    request: Request,
+    project_dir: Path,
+    owner_user_id: str,
     *,
     deps: GatewayBridgeProjectDependencies,
-) -> dict[str, Any]:
-    user = await deps.require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+) -> None:
+    """Rehydrate project artifacts from the Storage mirror if needed and spawn
+    the per-project runtime. Shared by the owner select flow and the public
+    observer share-link select flow."""
     manifest_path = project_dir / "project_manifest.json"
     manifest_missing = not manifest_path.exists()
     force_cloud_refresh = deps.should_force_cloud_scaffold()
@@ -641,6 +642,18 @@ async def bridge_select_project(
             )
 
     await deps.ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id, force_hydrate=True)
+
+
+async def bridge_select_project(
+    project_id: str,
+    request: Request,
+    *,
+    deps: GatewayBridgeProjectDependencies,
+) -> dict[str, Any]:
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+    await ensure_project_workspace_ready(project_id, project_dir, owner_user_id, deps=deps)
     try:
         await deps.touch_user_project_row(owner_user_id, project_id, mark_opened=True)
     except HTTPException as exc:
@@ -852,6 +865,7 @@ async def cascade_delete_project_state(
         ("morpheuswire_project_graph_snapshots", "project_id"),
         ("morpheuswire_project_exports", "project_id"),
         ("morpheuswire_project_memberships", "project_id"),
+        ("morpheuswire_project_share_links", "project_id"),
         ("morpheuswire_project_assets", "project_id"),
         ("morpheuswire_projects", "id"),
     ]
@@ -941,6 +955,7 @@ async def bridge_cleanup_orphan_projects(
         ("morpheuswire_pipeline_events", "project_id"),
         ("morpheuswire_project_exports", "project_id"),
         ("morpheuswire_project_memberships", "project_id"),
+        ("morpheuswire_project_share_links", "project_id"),
     ]:
         try:
             rows = await deps.supabase_rest_select(
