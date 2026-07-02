@@ -19,6 +19,7 @@ import { bridgeService } from '../services';
 import { withBridgeAccessToken } from '../services/bridge';
 import type { Project } from '../types';
 import { PROJECT_STATUS_LABELS } from '../lib/pipelineDisplay';
+import { projectDisplayName } from '../lib/projectDisplay';
 
 const HOME_SPLASH_MIN_DURATION_MS = 3500;
 const HOME_SPLASH_SESSION_KEY = 'morpheus-home-splash-seen';
@@ -142,6 +143,12 @@ export function HomeScreen() {
   // card gets an action menu overlay (edit / delete / share / upload
   // cover) instead of the bare click-to-open behaviour.
   const [isManageMode, setIsManageMode] = useState(false);
+  // Multi-select in manage mode: checked project ids persist across
+  // pagination pages so a sweep can collect cards from several pages
+  // before one bulk delete.
+  const [selectedProjectIds, setSelectedProjectIds] = useState<Set<string>>(new Set());
+  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [uploadingCoverId, setUploadingCoverId] = useState<string | null>(null);
@@ -468,6 +475,63 @@ export function HomeScreen() {
     }
   };
 
+  const toggleProjectSelected = (projectId: string) => {
+    setSelectedProjectIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(projectId)) {
+        next.delete(projectId);
+      } else {
+        next.add(projectId);
+      }
+      return next;
+    });
+  };
+
+  const handleConfirmBulkDelete = async () => {
+    if (isBulkDeleting || selectedProjectIds.size === 0) {
+      return;
+    }
+    setIsBulkDeleting(true);
+    setActionError(null);
+    const ids = [...selectedProjectIds];
+    const failedIds: string[] = [];
+    let deletedFromPage = 0;
+    // Sequential on purpose: each delete cascades Storage + DB clean-up on
+    // the backend, and a parallel burst of those has produced 502s before.
+    for (const id of ids) {
+      try {
+        await bridgeService.deleteProject(id);
+        if (displayProjects.some((project) => project.id === id)) {
+          deletedFromPage += 1;
+        }
+        setDisplayProjects((prev) => prev.filter((project) => project.id !== id));
+        setRecentOpenedProjects((prev) => prev.filter((project) => project.id !== id));
+        setProjectListTotal((total) => Math.max(0, total - 1));
+        setSelectedProjectIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+        if (currentProject?.id === id) {
+          selectProject(null);
+        }
+      } catch (error) {
+        console.error('Failed to delete project:', error);
+        failedIds.push(id);
+      }
+    }
+    if (deletedFromPage >= displayProjects.length && projectListPage > 0) {
+      setProjectListPage((page) => Math.max(0, page - 1));
+    }
+    if (failedIds.length > 0) {
+      setActionError(
+        `Failed to delete ${failedIds.length} of ${ids.length} selected project${ids.length === 1 ? '' : 's'}. Try again.`,
+      );
+    }
+    setShowBulkDeleteConfirm(false);
+    setIsBulkDeleting(false);
+  };
+
   const handleProjectClick = async (project: Project) => {
     if (openingProjectId) {
       // Don't fire a second select while one is already in flight \u2014 the runtime
@@ -595,7 +659,7 @@ export function HomeScreen() {
     if (shouldShowPlaceholder) {
       return (
         <ProjectCoverPlaceholder
-          projectName={project.name}
+          projectName={projectDisplayName(project)}
           className={[className, options.placeholderClassName].filter(Boolean).join(' ')}
         />
       );
@@ -603,7 +667,7 @@ export function HomeScreen() {
     return (
       <MediaImage
         src={coverImageUrl}
-        alt={project.name}
+        alt={projectDisplayName(project)}
         className={className}
         eager={options.eager}
         onErrored={() => setCoverImageFailedIds((prev) => ({ ...prev, [project.id]: true }))}
@@ -643,6 +707,7 @@ export function HomeScreen() {
     const isDragOver = coverDragOverId === project.id;
     const isRenaming = renamingProjectId === project.id;
     const showShareToast = shareToastId === project.id;
+    const isSelected = selectedProjectIds.has(project.id);
     return (
       <div
         key={project.id}
@@ -721,7 +786,7 @@ export function HomeScreen() {
                 onBlur={() => void handleRenameProject(project.id)}
               />
             ) : (
-              <span className="directory-project-card-title">{project.name}</span>
+              <span className="directory-project-card-title">{projectDisplayName(project)}</span>
             )}
           </div>
         </button>
@@ -730,13 +795,30 @@ export function HomeScreen() {
             projects is on. Edit, Delete, Share link, Upload/regenerate cover. */}
         {isManageMode ? (
           <div className="directory-project-card-manage-overlay" data-testid={`project-card-manage-${project.id}`}>
+            <label
+              className={`directory-project-card-select${isSelected ? ' is-selected' : ''}`}
+              title="Select for bulk delete"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <input
+                type="checkbox"
+                checked={isSelected}
+                onChange={() => toggleProjectSelected(project.id)}
+                disabled={isBulkDeleting}
+                data-testid={`project-card-select-${project.id}`}
+              />
+              <span>{isSelected ? 'Selected' : 'Select'}</span>
+            </label>
+
             <button
               type="button"
               className="directory-project-card-manage-action"
               onClick={(e) => {
                 e.stopPropagation();
                 setRenamingProjectId(project.id);
-                setRenameDraft(project.name);
+                // Don't seed the rename input with an id-as-name fallback —
+                // the user should type a real name, not edit "proj_…".
+                setRenameDraft(project.name === project.id ? '' : project.name);
               }}
               title="Rename project"
             >
@@ -853,7 +935,7 @@ export function HomeScreen() {
                 placeholderClassName: 'directory-feature-cover-placeholder',
               })}
               <div className="directory-feature-portrait-overlay">
-                <h3 className="directory-feature-portrait-title">{featuredProject.name}</h3>
+                <h3 className="directory-feature-portrait-title">{projectDisplayName(featuredProject)}</h3>
               </div>
               {openingProjectId === featuredProject.id ? (
                 <div className="directory-project-card-loading" aria-hidden>
@@ -866,7 +948,7 @@ export function HomeScreen() {
             {/* CENTER: project description + Open workspace CTA. */}
             <div className="directory-feature-description glass-panel">
               <span className="directory-feature-kicker">Keep shaping the dream</span>
-              <h2 className="directory-feature-title">{featuredProject.name}</h2>
+              <h2 className="directory-feature-title">{projectDisplayName(featuredProject)}</h2>
               <p className="directory-feature-summary">{projectSummary(featuredProject)}</p>
               <div className="directory-feature-meta">
                 <span>
@@ -916,7 +998,7 @@ export function HomeScreen() {
                           className={`directory-recent-list-dot stage-${phase}`}
                           aria-hidden="true"
                         />
-                        <span className="directory-recent-list-name">{p.name}</span>
+                        <span className="directory-recent-list-name">{projectDisplayName(p)}</span>
                         <span className="directory-recent-list-meta">{p.progress}%</span>
                       </button>
                     </li>
@@ -952,10 +1034,27 @@ export function HomeScreen() {
               <span className="section-kicker">All Projects</span>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
+              {isManageMode && selectedProjectIds.size > 0 ? (
+                <button
+                  type="button"
+                  className="btn-danger directory-bulk-delete-btn"
+                  onClick={() => setShowBulkDeleteConfirm(true)}
+                  disabled={isBulkDeleting || Boolean(deletingProjectId)}
+                  data-testid="home-bulk-delete-projects"
+                >
+                  <Trash2 size={14} />
+                  Delete selected ({selectedProjectIds.size})
+                </button>
+              ) : null}
               <button
                 type="button"
                 className={`btn-secondary directory-manage-toggle${isManageMode ? ' is-active' : ''}`}
-                onClick={() => setIsManageMode((v) => !v)}
+                onClick={() => {
+                  if (isManageMode) {
+                    setSelectedProjectIds(new Set());
+                  }
+                  setIsManageMode((v) => !v);
+                }}
                 data-testid="home-manage-projects-toggle"
                 title={isManageMode ? 'Exit manage mode' : 'Manage projects'}
               >
@@ -1112,7 +1211,7 @@ export function HomeScreen() {
       {deleteTarget ? (
         <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="delete-project-title">
           <div className="modal-dialog modal-dialog-danger">
-            <h2 id="delete-project-title" className="modal-title">Delete "{deleteTarget.name}"?</h2>
+            <h2 id="delete-project-title" className="modal-title">Delete "{projectDisplayName(deleteTarget)}"?</h2>
             <p className="modal-body-text">
               This removes the project from your directory, clears its generated frames,
               clips, and references from storage, and deletes its database rows. This
@@ -1141,6 +1240,47 @@ export function HomeScreen() {
                   </>
                 ) : (
                   'Delete project'
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {showBulkDeleteConfirm ? (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="bulk-delete-projects-title">
+          <div className="modal-dialog modal-dialog-danger">
+            <h2 id="bulk-delete-projects-title" className="modal-title">
+              Delete {selectedProjectIds.size} selected project{selectedProjectIds.size === 1 ? '' : 's'}?
+            </h2>
+            <p className="modal-body-text">
+              This removes the checked projects from your directory, clears their
+              generated frames, clips, and references from storage, and deletes
+              their database rows. This cannot be undone.
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setShowBulkDeleteConfirm(false)}
+                disabled={isBulkDeleting}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-danger"
+                data-testid="confirm-bulk-delete-projects"
+                onClick={() => void handleConfirmBulkDelete()}
+                disabled={isBulkDeleting}
+              >
+                {isBulkDeleting ? (
+                  <>
+                    <Loader2 size={14} className="btn-spinner" />
+                    <span>Deleting {selectedProjectIds.size} left…</span>
+                  </>
+                ) : (
+                  `Delete ${selectedProjectIds.size} project${selectedProjectIds.size === 1 ? '' : 's'}`
                 )}
               </button>
             </div>

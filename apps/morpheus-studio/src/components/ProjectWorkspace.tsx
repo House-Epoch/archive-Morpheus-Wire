@@ -13,6 +13,7 @@ import { workerStatusUnavailable } from './workerActivityState';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import { showFullErrorToast } from '../lib/errorToast';
+import { projectDisplayName } from '../lib/projectDisplay';
 import type { ProjectStatus, TimelineFrame, WorkspaceSnapshot, WorkerStatus } from '../types';
 import type { WorkflowGate } from '../lib/pipelineDisplay';
 import { DEFAULT_POLLING_STRATEGY, type PollingAction } from '../hooks/useAdaptivePolling';
@@ -643,7 +644,7 @@ export function ProjectWorkspace() {
       <PageLoader
         variant="error"
         kicker="Morpheus"
-        title={`Couldn't open ${currentProject.name}`}
+        title={`Couldn't open ${projectDisplayName(currentProject)}`}
         message={loadError || 'The workspace failed to load. Check your session and try again.'}
         onRetry={() => {
           lastLoadedProjectIdRef.current = null;
@@ -660,9 +661,10 @@ export function ProjectWorkspace() {
   }
 
   const isWorkspaceHydrating = loadState === 'loading' || loadState === 'initial';
+  const displayName = projectDisplayName(currentProject);
   const workspaceHydrateMessage =
     loadAttempt > 1
-      ? `Still opening ${currentProject.name}.`
+      ? `Still opening ${displayName}.`
       : 'Preparing the latest boards, references, and timeline.';
 
   // Hold the full-bleed brand splash until the first workspace snapshot
@@ -673,7 +675,7 @@ export function ProjectWorkspace() {
     return (
       <PageLoader
         kicker="Morpheus"
-        title={`Opening ${currentProject.name}`}
+        title={`Opening ${displayName}`}
         message={workspaceHydrateMessage}
       />
     );

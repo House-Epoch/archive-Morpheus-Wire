@@ -7187,6 +7187,43 @@
   background: rgba(120, 30, 30, 0.6);
   border-color: rgba(255, 80, 80, 0.7);
 }
+/* Multi-select pill — first row of the manage overlay. Checked cards are
+   marked for the header's bulk "Delete selected (N)" action, so the
+   selected state carries the danger tint. */
+.directory-project-card-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 72%;
+  padding: 8px 14px;
+  background: rgba(20, 28, 40, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.directory-project-card-select:hover {
+  background: rgba(34, 46, 64, 0.96);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+.directory-project-card-select.is-selected {
+  background: rgba(120, 30, 30, 0.6);
+  border-color: rgba(255, 80, 80, 0.7);
+  color: #ffd7d7;
+}
+.directory-project-card-select input {
+  accent-color: #ff6b6b;
+  cursor: pointer;
+}
+.directory-bulk-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .directory-project-card-wrap.is-drag-over .directory-project-card-manage-overlay {
   background: rgba(8, 32, 22, 0.88);
 }
