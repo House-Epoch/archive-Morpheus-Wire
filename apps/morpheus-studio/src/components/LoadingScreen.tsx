@@ -17,11 +17,12 @@ interface LoadingScreenProps {
   // Kept for backward-compatible call sites. Loader headline copy is generic
   // by design and does not render caller-provided status, project, or path text.
   message?: string;
-  // Short caller-provided status line ("Opening Project X · Preparing the
-  // latest boards…") rendered as plain text under the progress line. Unlike
-  // the rotating headline (which injects HTML and stays generic by design),
-  // this is the sanctioned slot for per-load status copy.
-  statusNote?: string;
+  // Caller-provided status ("Opening Project X" + detail) rendered in the
+  // headline slot above the progress line, REPLACING the rotating generic
+  // copy for the duration of the load. Unlike the rotating headline (which
+  // injects HTML and stays generic by design), this renders as escaped
+  // plain text, so it is the sanctioned slot for per-load status copy.
+  statusNote?: string | { kicker?: string; title: string; detail?: string };
   headlineItems?: HeadlineItem[];
   compact?: boolean;
   showProgress?: boolean;
@@ -114,6 +115,7 @@ export function LoadingScreen({
   slowNoticeText = 'This is taking longer than expected.',
 }: LoadingScreenProps) {
   const isControlled = typeof controlledProgress === 'number';
+  const status = typeof statusNote === 'string' ? { title: statusNote } : statusNote;
   // Keep loader copy generic: caller-provided status/project/path strings are
   // intentionally ignored, and the remaining safe items shuffle per mount.
   const headline = useMemo<HeadlineItem[]>(() => {
@@ -126,15 +128,19 @@ export function LoadingScreen({
   const activeHeadlineIndex = headline.length > 0 ? hlIdx % headline.length : 0;
 
   // Rotating headline — title dwell is longer, tips the longest (they need
-  // reading time). Snippets flick by fastest.
+  // reading time). Snippets flick by fastest. Idle while a caller status
+  // occupies the headline slot.
   useEffect(() => {
+    if (statusNote) {
+      return;
+    }
     const item = headline[activeHeadlineIndex];
     const dwell = item.kind === 'title' ? 5200 : item.kind === 'snippet' ? 4200 : 6400;
     const timer = window.setTimeout(() => {
       setHlIdx((i) => (i + 1) % headline.length);
     }, dwell);
     return () => window.clearTimeout(timer);
-  }, [activeHeadlineIndex, headline]);
+  }, [activeHeadlineIndex, headline, statusNote]);
 
   // Ambient progress. The line fills over totalDurationSeconds then caps at
   // 100 %. Skipped entirely when the caller supplies a real `progress` value
@@ -198,29 +204,31 @@ export function LoadingScreen({
           <MorpheusRibbonAnimation className="mw-loader-ribbon" auraClassName="mw-loader-ribbon-aura" />
 
           <div className="mw-loader-headline" aria-live="polite">
-            {headline.map((item, i) => (
-              <div
-                key={`${item.kind}-${i}-${item.text.slice(0, 24)}`}
-                className={`mw-loader-hl-item ${i === activeHeadlineIndex ? 'is-on' : ''}`}
-              >
-                {item.kicker ? <div className="mw-loader-hl-kicker">{item.kicker}</div> : null}
-                <p
-                  className={`mw-loader-hl-line ${item.kind === 'tip' ? 'is-tip' : ''}`}
-                  dangerouslySetInnerHTML={{ __html: item.text }}
-                />
+            {status ? (
+              <div className="mw-loader-hl-item is-on" role="status">
+                {status.kicker ? <div className="mw-loader-hl-kicker">{status.kicker}</div> : null}
+                <p className="mw-loader-hl-line">{status.title}</p>
+                {status.detail ? <p className="mw-loader-hl-line is-tip">{status.detail}</p> : null}
               </div>
-            ))}
+            ) : (
+              headline.map((item, i) => (
+                <div
+                  key={`${item.kind}-${i}-${item.text.slice(0, 24)}`}
+                  className={`mw-loader-hl-item ${i === activeHeadlineIndex ? 'is-on' : ''}`}
+                >
+                  {item.kicker ? <div className="mw-loader-hl-kicker">{item.kicker}</div> : null}
+                  <p
+                    className={`mw-loader-hl-line ${item.kind === 'tip' ? 'is-tip' : ''}`}
+                    dangerouslySetInnerHTML={{ __html: item.text }}
+                  />
+                </div>
+              ))
+            )}
           </div>
 
           {showProgress ? (
             <div className="mw-loader-progress" role="presentation">
               <div className="mw-loader-progress-fill" style={{ width: `${(shownProgress * 100).toFixed(1)}%` }} />
-            </div>
-          ) : null}
-
-          {statusNote ? (
-            <div className="mw-loader-status" role="status">
-              {statusNote}
             </div>
           ) : null}
 

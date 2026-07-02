@@ -16064,20 +16064,6 @@ button.outline-section-item {
   transition: width 140ms linear;
 }
 
-/* Caller-provided status line ("Opening Project X · Preparing the latest
-   boards…") under the progress bar — the per-load counterpart to the
-   generic rotating headline above it. */
-.mw-loader-status {
-  margin-top: 16px;
-  max-width: min(560px, calc(100vw - 48px));
-  font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  line-height: 1.5;
-  text-align: center;
-  color: rgba(244,246,250,0.62);
-}
-
 /* Slow-boot recovery affordance — shown when a boot step (auth config /
    whitelist bootstrap) runs long, so a hang becomes recoverable instead of
    a dead-end loader. */
