@@ -17,6 +17,11 @@ interface LoadingScreenProps {
   // Kept for backward-compatible call sites. Loader headline copy is generic
   // by design and does not render caller-provided status, project, or path text.
   message?: string;
+  // Short caller-provided status line ("Opening Project X · Preparing the
+  // latest boards…") rendered as plain text under the progress line. Unlike
+  // the rotating headline (which injects HTML and stays generic by design),
+  // this is the sanctioned slot for per-load status copy.
+  statusNote?: string;
   headlineItems?: HeadlineItem[];
   compact?: boolean;
   showProgress?: boolean;
@@ -94,6 +99,7 @@ const HEADLINE_DEFAULT: HeadlineItem[] = [
 ];
 
 export function LoadingScreen({
+  statusNote,
   headlineItems,
   compact = false,
   showProgress = true,
@@ -209,6 +215,12 @@ export function LoadingScreen({
           {showProgress ? (
             <div className="mw-loader-progress" role="presentation">
               <div className="mw-loader-progress-fill" style={{ width: `${(shownProgress * 100).toFixed(1)}%` }} />
+            </div>
+          ) : null}
+
+          {statusNote ? (
+            <div className="mw-loader-status" role="status">
+              {statusNote}
             </div>
           ) : null}
 

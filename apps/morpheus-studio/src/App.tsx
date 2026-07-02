@@ -352,9 +352,14 @@ function StudioRuntime({
           bridgeService.getBackendState().catch(() => null),
           bridgeService
             .listProjects({ limit: STUDIO_PROJECT_PAGE_LIMIT })
-            .catch(() => ({ items: [], total: 0, limit: STUDIO_PROJECT_PAGE_LIMIT, offset: 0, nextOffset: null })),
+            .catch(() => null),
         ]);
         if (cancelled) {
+          return;
+        }
+        if (!projectPage) {
+          // Leave current UI state alone if the list fetch fails — deselecting
+          // here would kick the user out of a live project on a network blip.
           return;
         }
 
@@ -362,10 +367,16 @@ function StudioRuntime({
         const isTransientOnboardingProject =
           Boolean(currentProjectId && currentProject && currentView === 'onboarding') &&
           ['onboarding', 'draft'].includes(String(currentProjectStatus || '').toLowerCase());
+        // This fetch only covers the first page of a paginated list, so a
+        // project opened from pagination page 2+ is legitimately absent here.
+        // Absence proves deletion only when the page holds the complete list.
+        const pageHasAllProjects = projectPage.total <= bridgeProjects.length;
+        const shouldCarryCurrentProject =
+          Boolean(currentProject) &&
+          !bridgeProjects.some((project) => project.id === currentProjectId) &&
+          (!pageHasAllProjects || isTransientOnboardingProject);
         const reconciledProjects =
-          isTransientOnboardingProject &&
-          currentProject &&
-          !bridgeProjects.some((project) => project.id === currentProjectId)
+          shouldCarryCurrentProject && currentProject
             ? [currentProject, ...bridgeProjects]
             : bridgeProjects;
         setProjects(reconciledProjects);

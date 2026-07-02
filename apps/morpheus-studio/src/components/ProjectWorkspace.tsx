@@ -665,6 +665,20 @@ export function ProjectWorkspace() {
       ? `Still opening ${currentProject.name}.`
       : 'Preparing the latest boards, references, and timeline.';
 
+  // Hold the full-bleed brand splash until the first workspace snapshot
+  // hydrates. Mounting DetailPanel/AgentChat/TimelineBar mid-hydrate showed
+  // empty (or previous-project) panels behind a small "Opening…" banner —
+  // the loader now owns the whole transition and carries that status text.
+  if (isWorkspaceHydrating) {
+    return (
+      <PageLoader
+        kicker="Morpheus"
+        title={`Opening ${currentProject.name}`}
+        message={workspaceHydrateMessage}
+      />
+    );
+  }
+
   const showWorkers =
     hasVisibleWorker || isGeneratingStatus;
 
@@ -672,12 +686,6 @@ export function ProjectWorkspace() {
   if (isMobile) {
     return (
       <div className="project-workspace-mobile" data-testid="project-workspace-mobile">
-        {isWorkspaceHydrating && (
-          <div className="workspace-loading-banner" data-testid="project-workspace-loading" role="status">
-            <strong>Opening {currentProject.name}</strong>
-            <span>{workspaceHydrateMessage}</span>
-          </div>
-        )}
         {mobileView === 'chat' ? <MobileAgentChat /> : <MobileDetailView />}
         {isTimelineTrayOpen && <MobileTimelineTray />}
         {showWorkers && <WorkerOverlay />}
@@ -688,12 +696,6 @@ export function ProjectWorkspace() {
   // Desktop Layout
   return (
     <div className="project-workspace-shell" data-testid="project-workspace-shell">
-      {isWorkspaceHydrating && (
-        <div className="workspace-loading-banner" data-testid="project-workspace-loading" role="status">
-          <strong>Opening {currentProject.name}</strong>
-          <span>{workspaceHydrateMessage}</span>
-        </div>
-      )}
       <div className="project-workspace" data-testid="project-workspace">
         <div className="workspace-main">
           <DetailPanel />

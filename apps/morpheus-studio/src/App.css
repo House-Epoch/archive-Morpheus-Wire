@@ -7888,31 +7888,6 @@
   padding: 0 20px 20px;
 }
 
-.workspace-loading-banner {
-  position: absolute;
-  top: 72px;
-  left: 50%;
-  z-index: 40;
-  display: flex;
-  max-width: min(680px, calc(100vw - 32px));
-  transform: translateX(-50%);
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  border-radius: 8px;
-  background: rgba(8, 12, 20, 0.84);
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.24);
-  color: var(--text-primary);
-  font-size: 13px;
-  pointer-events: none;
-  backdrop-filter: blur(12px);
-}
-
-.workspace-loading-banner span {
-  color: var(--text-secondary);
-}
-
 .project-workspace,
 .project-workspace-mobile {
   height: calc(100vh - 104px);
@@ -16087,6 +16062,20 @@ button.outline-section-item {
   border-radius: 999px;
   box-shadow: 0 0 12px rgba(123,92,255,0.5);
   transition: width 140ms linear;
+}
+
+/* Caller-provided status line ("Opening Project X · Preparing the latest
+   boards…") under the progress bar — the per-load counterpart to the
+   generic rotating headline above it. */
+.mw-loader-status {
+  margin-top: 16px;
+  max-width: min(560px, calc(100vw - 48px));
+  font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  text-align: center;
+  color: rgba(244,246,250,0.62);
 }
 
 /* Slow-boot recovery affordance — shown when a boot step (auth config /
