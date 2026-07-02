@@ -72,21 +72,59 @@ def test_fcw_eye_direction_enum_matches_code_vocab() -> None:
     assert "away" not in match.group(1).split("|")
 
 
-def test_fcw_no_longer_mandates_unemittable_environment_background_fields() -> None:
+def _iter_required_field_names(schema: dict, prefix: str = "") -> set[str]:
+    """Collect every field name in the schema's `required` lists, recursively."""
+    names: set[str] = set()
+    if isinstance(schema, dict):
+        for name in schema.get("required", []) or []:
+            names.add(name)
+        for sub in (schema.get("properties") or {}).values():
+            names |= _iter_required_field_names(sub)
+        items = schema.get("items")
+        if isinstance(items, dict):
+            names |= _iter_required_field_names(items)
+    return names
+
+
+def test_fcw_documents_every_schema_required_field() -> None:
+    """The FCW system prompt must name every field the strict schema REQUIRES.
+
+    2026-06 the schema dropped the verbose environment/background fields and
+    the prompt was trimmed to match; late-06 the schema regrew them (plus the
+    rig camera + mannequin pose fields) and the prompt lagged. This walk pins
+    prompt ⊇ schema.required so the drift class cannot reopen in either
+    direction.
+    """
+    from pipeline.graph.phase2_node_rep import _frame_contract_schema
+
     text = _read("stage2/phase2/frame_contract_writer.md")
-    for dead_field in (
-        "visible_description",
-        "materials_present",
-        "foreground_objects",
-        "midground_detail",
-        "background_depth",
-        "depth_layers",
-    ):
-        assert dead_field not in text, dead_field
-    # background_action survives only as the Stage-1 input seed name.
-    occurrences = [m.start() for m in re.finditer(r"background_action", text)]
-    for pos in occurrences:
-        assert text[max(0, pos - 7):pos] == "stage1_", "background_action is not an output field"
+    for field in sorted(_iter_required_field_names(_frame_contract_schema())):
+        assert field in text, f"schema-required field {field!r} missing from FCW prompt"
+
+
+def test_fcw_documents_optional_camera_and_pose_authoring_fields() -> None:
+    """The Part-A authored-placement fields are optional in the schema but are
+    the method's core — the prompt must name them and their key enums."""
+    from pipeline.graph.phase2_node_rep import _frame_contract_schema
+
+    schema = _frame_contract_schema()
+    text = _read("stage2/phase2/frame_contract_writer.md")
+    camera_props = set((schema["properties"]["camera_intent"]["properties"]).keys())
+    for field in sorted(camera_props):
+        assert field in text, f"camera_intent.{field} missing from FCW prompt"
+    assert '"rig"' in str(schema["properties"]["camera_intent"]["properties"]["mode"]["enum"]) or \
+        "rig" in schema["properties"]["camera_intent"]["properties"]["mode"]["enum"]
+    assert "rig|focus|global" in text
+    cast_props = set(
+        schema["properties"]["cast_bundles"]["items"]["properties"]["fields"]["properties"].keys()
+    )
+    for field in sorted(cast_props):
+        assert field in text, f"cast_bundles.fields.{field} missing from FCW prompt"
+    # The FCW camera_intent has no `ots`/`also` properties — the prompt must
+    # not teach them (additionalProperties: False would reject the output).
+    if "ots" not in camera_props:
+        assert '"ots"' not in text
+    assert '"also"' not in text
 
 
 def test_scene_stager_does_not_author_camera_intent() -> None:
@@ -170,18 +208,16 @@ def test_engine_authority_text_is_single_regime() -> None:
     for rel in ("stage2/phase2/scene_stager.md",
                 "stage2/phase2/set_designer_agent.md",
                 "stage2/phase2/spatial_distance_agent.md",
-                "stage2/phase2/frame_contract_writer.md"):
+                "stage2/phase2/frame_contract_writer.md",
+                "manifest_hermetic_frame.md"):
         assert instruction in _read(rel), f"{rel} INSTRUCTION copy drifted from canonical"
-    # The retired "engine WINS over anything free-authored" phrasing is gone.
-    for rel in ("shared/output_chain_discipline.md",
-                "stage2/phase2/scene_stager.md",
-                "stage2/phase2/set_designer_agent.md",
-                "stage2/phase2/spatial_distance_agent.md",
-                "stage2/phase2/eyeline_coordinator.md",
-                "stage2/phase2/prose_writer.md",
-                "stage2/phase2/frame_contract_writer.md"):
-        assert "WIN over any" not in _read(rel), rel
-        assert "WIN over anything" not in _read(rel), rel
+    # The retired "engine WINS over anything free-authored" phrasing is gone
+    # from EVERY prompt file (the 2026-06 fix missed the Phase-1 prompts by
+    # only checking Stage 2 — scan the whole corpus so it cannot recur).
+    for path in sorted(PROMPTS.rglob("*.md")):
+        text = path.read_text(encoding="utf-8")
+        assert "WIN over any" not in text, str(path)
+        assert "WIN over anything" not in text, str(path)
 
 
 def test_field_definitions_use_bare_cast_id_convention() -> None:

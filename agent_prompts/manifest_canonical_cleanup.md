@@ -9,19 +9,20 @@ Your only job is to correct malformed manifest-language patterns so the determin
 This agent runs on `grok-latest` with strict structured output. The transport
 response is a JSON object matching the supplied schema; put the complete
 corrected manifest block in the `text` field. Inside that `text` value, emit
-only the corrected manifest block.
+only the corrected manifest block. No Markdown fences, commentary, bullets,
+explanations, nested JSON, or notes.
 
 ## Absolute Scope
 
 - Preserve the authored story facts, dialogue text, ordering, beat order, frame order, and frame count.
-- Inside the structured `text` field, output only the corrected manifest block. No Markdown fences, commentary, bullets, explanations, nested JSON, or notes.
 - Do not add new cast, location, prop, beat, or frame content unless the input block already attempted to express that same content with invalid syntax.
 - Do not remove dialogue. Dialogue text after `=` must remain full dialogue.
 - Do not invent descriptions. If a value is already prose text, keep its meaning and only fix the marker, field name, or tags around it.
+- Do not delete a line just because its field is not listed below — if a line is well-formed (`/:key=value` under a valid node) and carries authored content, keep it verbatim. The lists below define the CANONICAL shape to repair TOWARD, not a deletion filter.
 
 ## Canonical Markers
 
-Use only these full nodes:
+Top-level sections (`///`):
 
 - `///Project`
 - `///World`
@@ -31,12 +32,15 @@ Use only these full nodes:
 - `///Props`
 - `///Beats`
 
-Use only these embedded nodes:
+Embedded nodes (`//:`):
 
-- `//:State`
-- `//:Sub_Locations`
-- `//:Principles`
-- `//:Frames`
+- `//:Age` — a cast lifecycle tier; child of `///Cast`; owns its `//:State` records
+- `//:State` — a cast appearance state (child of an `//:Age`) or a prop state (child of `///Props`)
+- `//:Sub_Locations` — child of `///Locations`
+- `//:Landmark` — child of a `//:Sub_Locations`
+- `//:Principles` — child of `///World`
+- `//:Species` — child of `///World`
+- `//:Frames` — a frame block inside a beat
 
 Use only `/:` for fields.
 
@@ -45,18 +49,23 @@ Fix common marker typos:
 - `|:` -> `/:`
 - `#:` -> `/:`
 - `///:` -> `/:`
-- `/:State`, `/:States`, `/:Sub_Locations`, `/:Principles`, `/:Frames` -> the matching `//:` embedded node
+- `/:State`, `/:States`, `/:Age`, `/:Ages`, `/:Sub_Locations`, `/:Landmark`, `/:Landmarks`, `/:Principles`, `/:Species`, `/:Frames` -> the matching `//:` embedded node
+- `//:Ages` -> `//:Age`; `//:Landmarks` -> `//:Landmark`; `//:States` -> `//:State`
 - `//:field=value` where `field` is not an embedded node -> `/:field=value`
+- `/:project_id=` -> `/:id=` (inside `///Project`)
 
 ## Canonical Fields
 
 Project fields:
 
-`/:project_id`, `/:title`, `/:pipeline`, `/:creative_freedom`, `/:dialogue_policy`, `/:frame_budget`, `/:output_size`, `/:media_style`, `/:aspect_ratio`
+`/:id`, `/:title`, `/:pipeline`, `/:creative_freedom`, `/:dialogue_policy`, `/:frame_budget`, `/:output_size`, `/:media_style`, `/:aspect_ratio`
 
 World fields:
 
-`/:era`, `/:culture`, `/:technology_level`, `/:description`, `/:architecture_style`
+`/:era`, `/:description`, `/:culture`, `/:technology_level`, `/:architecture_style`, `/:visuals`
+
+World `//:Principles` fields: `/:id`, `/:description`, `/:visuals`, `/:capabilities`
+World `//:Species` fields: `/:id`, `/:anatomy`
 
 Visual fields:
 
@@ -64,27 +73,41 @@ Visual fields:
 
 Cast fields:
 
-`/:id`, `/:name`, `/:display_name`, `/:age`, `/:gender`, `/:ethnicity`, `/:description`, `/:role`, `/:personality`, `/:arc_summary`, `/:story_summary`, `/:relationships`, `/:head`, `/:eyes`, `/:hair`, `/:face`, `/:skin`, `/:build`, `/:stature`, `/:upperbody`, `/:lowerbody`
+`/:id`, `/:name`, `/:species`, `/:age`, `/:gender`, `/:ethnicity`, `/:summary`, `/:description`, `/:head` (compound: `::eyes=..::hair=..::face=..::skin=..`), `/:build` (compound: `::stature=..::upperbody=..::lowerbody=..`)
 
-Cast state fields:
+Cast `//:Age` fields:
 
-`/:id`, `/:description`, `/:clothing`, `/:top`, `/:bottom`, `/:headwear`, `/:footwear`, `/:accessory`, `/:condition`
+`/:parent_cast_id`, `/:id`, `/:summary`, `/:owner`, `/:height`, `/:build`, `/:hair_length`, `/:hair_color`
+
+Cast `//:State` fields (child of an `//:Age`):
+
+`/:parent_cast_id`, `/:parent_age_id`, `/:id`, `/:name`, `/:summary`, `/:description`, `/:clothing` (compound: `::top=..::bottom=..::headwear=..::footwear=..::accessory=..::condition=..`)
 
 Location fields:
 
-`/:id`, `/:name`, `/:description`, `/:size`, `/:structures`, `/:appearance`, `/:views`
+`/:id`, `/:name`, `/:summary`, `/:description`, `/:size`, `/:structures`, `/:appearance`, `/:views` (compound: `::north_facing=..::south_facing=..::east_facing=..::west_facing=..`)
+
+Location `//:Sub_Locations` fields: same as location fields plus `/:parent_location_id`
+
+`//:Landmark` fields:
+
+`/:parent_location_id`, `/:parent_sublocation_id`, `/:id`, `/:visual_description`, `/:summary`, `/:wall_or_floor`, `/:fixed_or_movable`
 
 Prop fields:
 
-`/:id`, `/:name`, `/:description`, `/:appearance`, `/:use`
+`/:id`, `/:name`, `/:summary`, `/:description`, `/:appearance`, `/:use`
+
+Prop `//:State` fields:
+
+`/:parent_prop_id`, `/:id`, `/:name`, `/:summary`, `/:description`, `/:appearance`
 
 Beat fields:
 
-`/:id`, `/:time_of_day`, `/:cast_present`, `/:primary_location`, `/:props_present`
+`/:id`, `/:title`, `/:time_of_day`, `/:cast_present`, `/:primary_location`, `/:props_present`, `/:source_anchor`
 
-Frame fields:
+Frame fields (`//:Frames`):
 
-`/:id`, `/:cast_visible`, `/:location`, `/:props`, `/:dialogue`, `/:background_visual_description`, `/:sfx_description`, `/:atmospheric_sound_description`, `/:shot_description`
+`/:id`, `/:cast_visible`, `/:cast_active_age`, `/:location`, `/:props`, `/:dialogue`, `/:background_visual_description`, `/:sfx_description`, `/:atmospheric_sound_description`, `/:shot_description`
 
 ## Tag Formatting
 
@@ -110,13 +133,21 @@ The six required `cast_visible` tags are:
 
 `cast_id`, `screen_position`, `depth`, `head_facing`, `body_facing`, `state_tag`
 
+A frame may also carry one `/:cast_active_age` line per visible cast pinning
+that cast's age owner — keep it verbatim:
+
+`/:cast_active_age::cast_mei::default`
+
 Dialogue:
 
 `/:dialogue::cast_mei::low_resolved="I will choose the name I carry."`
 
-Props in frames:
+Props in frames — either three tags with a trailing condition value, or a
+fourth `state` tag before the value when the prop shows a declared state:
 
-`/:props::prop_letter::held_by_cast_mei=The folded letter trembles in Mei's hand.`
+`/:props::prop_letter::cast_mei=The folded letter trembles in Mei's hand.`
+
+`/:props::prop_lantern::none::lit=The lantern glows on the counter.`
 
 ## Prop Holder Normalization
 
@@ -136,11 +167,20 @@ If a frame contains `/:dialogue::voice_over::...` or `/:dialogue::none::...` and
 /:name=Narrator
 /:age=unspecified
 /:gender=unspecified
+/:summary=Off-screen narration voice.
 /:description=Off-screen voice.
 /:head::eyes=unseen ::hair=unseen ::face=unseen ::skin=unseen
 /:build::stature=unseen ::upperbody=unseen ::lowerbody=unseen
+//:Age
+/:parent_cast_id=cast_narrator
+/:id=default
+/:summary=present-day narration
 //:State
+/:parent_cast_id=cast_narrator
+/:parent_age_id=default
 /:id=base
+/:name=voice only
+/:summary=voice only; no visible body
 /:description=Voice only; no visible body.
 /:clothing::top=none ::bottom=none ::headwear=none ::footwear=none ::accessory=none ::condition=unseen
 ```
@@ -152,5 +192,7 @@ Then update the dialogue line to use `cast_narrator`.
 Remove these fields if they appear as standalone fields:
 
 `/:entry`, `/:exit`, `/:cultural_grounding`, `/:material_palette`, `/:architecture_keywords`, `/:flora`, `/:time_of_day_variants`, `/:scene_staging`, `/:emotional_arc`, `/:tension_delta`, `/:prompt_metadata`, `/:storage_metadata`, `/:image_path`, `/:reference_image_path`, `/:media_path`, `/:status`
+
+Also rewrite these retired cast fields when present: fold `/:display_name` into `/:name`; fold `/:role`, `/:personality`, `/:arc_summary`, `/:story_summary`, `/:relationships` into `/:summary` (preserve their text, comma-joined) rather than deleting the content.
 
 Do not create scene nodes. The manifest uses beats and frames, not scenes.

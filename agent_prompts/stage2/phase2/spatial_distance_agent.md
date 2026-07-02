@@ -72,9 +72,14 @@ single entity and proposes WHERE it sits relative to the room / others.
 ## Discipline
 
 - `node_id` MUST be a canonical id from `cast_in_scene` / `prop_in_scene`.
-- `x` / `z` are grid coordinates in -1..1. Anchor relationships to real
-  distances: adjacent ≈ 0.2-0.4 apart, conversational ≈ 0.5-0.8 apart,
-  across-the-room ≈ 1.0-1.6 apart.
+- `x` / `z` are grid coordinates in -1..1, expressed as FRACTIONS of the
+  room's real extent (the set designer's `grid_width`/`grid_depth` are real
+  meters). Reason in physical distance FIRST, then convert: intimate < 0.5m,
+  adjacent/handling ≈ 1m, conversational ≈ 1-2m, across-the-room = most of
+  the room. In an ordinary ~8m room, a conversing pair sits roughly 0.25-0.5
+  apart in normalized units; in a large hall the same meters are a smaller
+  fraction. Never pin a conversing pair at opposite walls unless the story
+  demands that distance.
 - Use `relationship` to name the entity each one relates to ("close to
   cast_lin", "guarding the door", "behind the desk").
 - `kind` should contain the word `spatial` and `field` should be

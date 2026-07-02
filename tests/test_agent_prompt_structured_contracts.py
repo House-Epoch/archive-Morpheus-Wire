@@ -6,12 +6,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_prompt_index_documents_grok_latest_structured_contract() -> None:
+def test_prompt_index_documents_provider_derived_authoring_contract() -> None:
     text = (ROOT / "agent_prompts" / "README.md").read_text(encoding="utf-8")
 
-    assert "All runtime text agents use `grok-latest` with structured JSON output" in text
+    assert "Under the default provider (xAI `grok-latest`)" in text
     assert "strict JSON schema" in text
     assert "`text` field" in text
+    # The DSL path is the documented weak-provider fallback, not "retired".
+    assert "The marker-DSL authoring path is NOT retired" in text
+    assert "manifest_hermetic_skeleton_dsl.md" in text
+    assert "model-authored marker/DSL output is retired" not in text
 
 
 def test_manifest_cleanup_prompt_uses_structured_text_wrapper() -> None:
