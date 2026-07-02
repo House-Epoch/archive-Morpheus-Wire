@@ -283,11 +283,28 @@ OPERATIONAL:
         cache_key: str = "",
         max_tool_turns: int = 16,
         conversation_history: list[dict[str, Any]] | None = None,
+        preapproved: bool = False,
     ) -> MorpheusResult:
         import time as _time
         prompt = str(content or "").strip()
         mode_normalized = str(mode or "suggest").strip().lower()
         full_system_prompt = self._compose_system_prompt(system_prompt)
+
+        if preapproved:
+            # Review-gate change requests arrive already confirmed — the user
+            # wrote the edit at an explicit gate. Skip the classify/approve
+            # round-trip and go straight to the execute tier.
+            return self._run_execute_tier(
+                effective_prompt=prompt,
+                intent=MorpheusIntent(
+                    intent="execute",
+                    reasoning="Pre-approved review-gate change request.",
+                    execute_task=prompt,
+                    task_steps=[],
+                ),
+                full_system_prompt=full_system_prompt,
+                cache_key=cache_key,
+            )
 
         # Detect explicit user actions (approve / decline / reinstruct) before
         # intent classification so we can route directly without ambiguity.
@@ -417,6 +434,22 @@ OPERATIONAL:
                 attachments=attachments,
             )
 
+        return self._run_execute_tier(
+            effective_prompt=effective_prompt,
+            intent=intent,
+            full_system_prompt=full_system_prompt,
+            cache_key=cache_key,
+        )
+
+    def _run_execute_tier(
+        self,
+        *,
+        effective_prompt: str,
+        intent: "MorpheusIntent",
+        full_system_prompt: str,
+        cache_key: str,
+    ) -> MorpheusResult:
+        import time as _time
         tool_executor = make_project_tool_executor(
             project_root=self.project_root,
             repo_root=self.repo_root,
@@ -450,6 +483,12 @@ OPERATIONAL:
             "to ask which tool; apply the confirmed change with update_graph_node, then verify_edit. (This is a "
             "node-property edit and is distinct from the storyboard image-fix path below; the rehydration caveat "
             "there does not apply to a single node-property update.)\n"
+            "  - Asset-change PROPAGATION (the user changes how a cast/location/prop LOOKS and the change must "
+            "reach the frames): call update_entity_reference_and_propagate ONCE. It updates node fields, "
+            "refreshes the reference image (reference_edit_prompt for an image edit, or regenerate_reference "
+            "after appearance-field updates), finds every frame showing the entity (state_tag/scene_id scope), "
+            "and edits each frame with the new reference attached. This single call IS the whole workflow — do "
+            "not hand-chain the four underlying tools.\n"
             "  - Storyboard continuity: audit_storyboard_continuity first with user_request/frame_ids "
             "when available. For each fix in the returned rep_storyboard_audit.fixes list, call "
             "apply_rep_fix(target_frame_id, anchor_frame_id, edit_prompt, source, severity, issue_type, mode) "
@@ -498,6 +537,11 @@ OPERATIONAL:
                 model=self.EXECUTE_MODEL,
                 task_hint="",
                 cache_key=f"{cache_key}:execute" if cache_key else "",
+                on_no_actions=(
+                    "This is a CONFIRMED execute request: the user already approved the change. "
+                    "You returned no actions. Plan the concrete tool calls now and execute them. "
+                    "If the request genuinely requires no project change, say exactly why."
+                ),
             )
         LOGGER.info(
             "morpheus_execute_completed elapsed=%.2fs result_len=%d",
@@ -508,7 +552,11 @@ OPERATIONAL:
         stitch_prompt = (
             "The execute tier has completed. Present the result to the user in Morpheus's voice.\n"
             "Open with a simple conversational sentence. Do not invent extra work. Do not paste raw JSON, "
-            "tool transcripts, or a data-heavy report. Keep any useful visual markers from the execution report.\n\n"
+            "tool transcripts, or a data-heavy report. Keep any useful visual markers from the execution report.\n"
+            "HONESTY RULES (non-negotiable): if the execute-tier result starts with [NO_TOOLS_EXECUTED], "
+            "or reports tool errors / failed / uncommitted work, you MUST tell the user plainly that the "
+            "change was NOT applied (or only partially applied) and what happened. NEVER describe a change "
+            "as done unless the result shows it actually committed.\n\n"
             f"Original user request:\n{effective_prompt}\n\n"
             f"Execute-tier result:\n{execute_result}"
         )

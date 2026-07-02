@@ -57,6 +57,49 @@ class SidecarChatRuntime:
     def stage_context_summary(self) -> str:
         return _chat_context.stage_context_summary(self.chat_context_deps())
 
+    def run_checkpoint_change_request(self, gate: str, feedback: str) -> MorpheusResult:
+        """Execute a review-gate change request through the agent's execute tier.
+
+        Gate change requests are pre-approved by construction — the user wrote
+        the edit at an explicit review gate — so this skips the chat tier's
+        classify/approve round-trip. Before this existed, the feedback was
+        appended to workspace state (or logs/ui_skeleton_feedback.json) and
+        nothing ever consumed it: the UI acknowledged an edit that never fired.
+        """
+        api_key = self.xai_api_key()
+        if not api_key:
+            return MorpheusResult(
+                text=(
+                    "The change request was recorded, but the runtime backend has no XAI_API_KEY, "
+                    "so it could not be applied automatically."
+                ),
+                intent="error",
+                action="error",
+            )
+        gate_label = str(gate or "").strip().lower() or "review"
+        system_prompt = (
+            "Mode: review-gate change request (pre-approved). The user wrote this change request at the "
+            f"'{gate_label}' review gate; the pipeline is parked there until they re-accept the gate. "
+            "Apply the requested change to the project NOW using the mutating tools, then report what "
+            "changed in 2-4 plain sentences. Scope hints by gate: skeleton → outline/manifest text "
+            "(edit_skeleton_section, update_manifest_frame_blocks); entity_review/references → "
+            "cast/location/prop nodes and reference images (update_graph_node, "
+            "update_entity_reference_and_propagate); timeline → frame images and prompts (edit_frame, "
+            "regenerate_frame, update_manifest_frame_blocks, update_entity_reference_and_propagate for "
+            "asset-look changes that span frames)."
+        )
+        system_prompt += self.stage_context_summary()
+        project_root = self.project_dir()
+        agent = self.morpheus_agent_factory(api_key, project_root, self.app_dir, self.skills_dir)
+        return agent.run(
+            str(feedback or "").strip(),
+            system_prompt=system_prompt,
+            mode="execute",
+            cache_key=f"{project_root.name}-gate-edit-{gate_label}",
+            conversation_history=[],
+            preapproved=True,
+        )
+
     def run_morpheus_chat(
         self,
         content: str,

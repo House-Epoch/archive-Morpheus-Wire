@@ -1578,6 +1578,7 @@ class SyncXAIClient(_BaseXAIClient):
         model: str = DEFAULT_MODEL,
         task_hint: str = "",
         cache_key: str = "",
+        on_no_actions: str = "",
         **kwargs: Any,
     ) -> str:
         """Single-shot action-plan loop using structured outputs.
@@ -1618,6 +1619,25 @@ class SyncXAIClient(_BaseXAIClient):
         )
 
         actions = plan.get("actions") or []
+        if not actions and on_no_actions:
+            # Callers in execute mode pass a corrective nudge: a confirmed
+            # mutation request that plans zero actions is the classic
+            # "reassuring prose, no work" failure. Re-plan once with the
+            # nudge; if the model still refuses to act, hand back a marked
+            # result so the synthesis/stitch layer must be honest about it.
+            plan = self.generate_json(
+                prompt=f"{prompt}\n\n{on_no_actions}",
+                system_prompt=plan_system,
+                schema=ACTION_PLAN_SCHEMA,
+                model=resolved_model,
+                task_hint=task_hint,
+                cache_key=f"{cache_key}:noact-retry" if cache_key else "",
+                schema_name="morpheus_action_plan",
+                **kwargs,
+            )
+            actions = plan.get("actions") or []
+            if not actions:
+                return "[NO_TOOLS_EXECUTED] " + str(plan.get("final_text") or "").strip()
         if not actions:
             return str(plan.get("final_text") or "").strip()
 
@@ -1646,7 +1666,10 @@ class SyncXAIClient(_BaseXAIClient):
             f"Tool results:\n{results_block}\n\n"
             + (f"Your draft response before running the tools:\n{draft}\n\n" if draft else "")
             + "Write the final response now. Do not paste raw tool output unless "
-            "the user asked for it."
+            "the user asked for it. HONESTY RULES: any result containing TOOL_ERROR, "
+            '"error", "committed": false, or "ok": false means that action FAILED — '
+            "state plainly which action failed and why, and do not claim the work "
+            "succeeded. Only describe as done what the results prove actually happened."
         )
         return self.generate_text(
             prompt=synthesis_prompt,

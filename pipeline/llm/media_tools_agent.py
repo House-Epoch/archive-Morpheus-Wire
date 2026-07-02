@@ -94,12 +94,17 @@ def build_media_tools_agent_tools() -> list[dict[str, Any]]:
         {
             "type": "function",
             "name": "edit_frame",
-            "description": "Apply a user-style edit prompt to a frame's head image. The prior bytes are archived to the 3-deep revision stack and the new render becomes the new head. Returns the new artifact + commit_id.",
+            "description": "Apply a user-style edit prompt to a frame's head image. The prior bytes are archived to the 3-deep revision stack and the new render becomes the new head. Returns the new artifact + commit_id. Pass reference_paths (project-relative image paths, e.g. a cast composite or location reference) when the edit must match an updated asset reference — the edit model receives them as additional image inputs.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "frame_id": {"type": "string"},
                     "user_prompt": {"type": "string", "minLength": 1},
+                    "reference_paths": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Project-relative reference image paths appended to the edit model's image inputs.",
+                    },
                 },
                 "required": ["frame_id", "user_prompt"],
             },
@@ -377,8 +382,20 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
 
     # ---- Mutating skills (async-wrapped) ----
 
-    def _edit_frame(*, frame_id: str, user_prompt: str) -> dict[str, Any]:
+    def _edit_frame(
+        *, frame_id: str, user_prompt: str, reference_paths: list[str] | None = None,
+    ) -> dict[str, Any]:
         head_rel = frame_image_path(frame_id)
+        reference_refs = [
+            MediaRef(
+                project_id=project_id,
+                media_id=f"ref:{Path(str(rel)).stem}",
+                kind="image",
+                rel_path=str(rel),
+            )
+            for rel in (reference_paths or [])
+            if str(rel or "").strip()
+        ]
         async def go() -> dict[str, Any]:
             env_url = os.environ.get("SW_SERVER_URL")
             sidecar_url = env_url.rstrip("/") if env_url else await resolve_sidecar_url(project_id, project_dir)
@@ -387,6 +404,7 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
                     inp=EditMediaInput(
                         media_ref=_media_ref_for_frame(frame_id),
                         user_prompt=user_prompt,
+                        reference_media_refs=reference_refs,
                     ),
                     project_dir=project_dir,
                     sidecar_url=sidecar_url,
@@ -707,7 +725,11 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
         "list_frame_revisions": lambda **kw: _list_frame_revisions(frame_id=str(kw["frame_id"])),
         "edit_frame": lambda **kw: _ledgered(
             "edit_frame", [str(kw["frame_id"])],
-            lambda: _edit_frame(frame_id=str(kw["frame_id"]), user_prompt=str(kw["user_prompt"])),
+            lambda: _edit_frame(
+                frame_id=str(kw["frame_id"]),
+                user_prompt=str(kw["user_prompt"]),
+                reference_paths=[str(p) for p in (kw.get("reference_paths") or [])],
+            ),
             idempotency_key=kw.get("idempotency_key"),
         ),
         "regenerate_frame": lambda **kw: _ledgered(

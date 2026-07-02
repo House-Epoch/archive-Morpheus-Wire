@@ -2066,6 +2066,51 @@ _stage_context_summary = _chat_runtime.stage_context_summary
 _run_morpheus_chat = _chat_runtime.run_morpheus_chat
 
 
+def _run_checkpoint_change_request(gate: str, feedback: str) -> Any:
+    """Execute a review-gate change request through the agent, then record the
+    exchange in the active chat conversation so the user sees what was done."""
+    result = _chat_runtime.run_checkpoint_change_request(gate, feedback)
+    try:
+        conv_id = _resolve_conversation_id(None)
+        history = _load_conversation_history(conv_id)
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        now_iso = datetime.now(timezone.utc).isoformat()
+        history.append(
+            {
+                "id": f"user-gate-{now_ms}",
+                "role": "user",
+                "content": f"[{str(gate).strip().lower() or 'review'} gate change request] {str(feedback).strip()}",
+                "timestamp": now_iso,
+                "mode": "execute",
+            }
+        )
+        agent_message: dict[str, Any] = {
+            "id": f"agent-gate-{now_ms}",
+            "role": "agent",
+            "content": result.text,
+            "timestamp": now_iso,
+            "mode": "execute",
+            "attachments": result.attachments,
+        }
+        history.append(agent_message)
+        _save_conversation_history(conv_id, history)
+        _touch_conversation_in_index(
+            conv_id,
+            preview=_conversation_preview(history),
+            message_count=len(history),
+        )
+    except Exception as exc:  # noqa: BLE001 — persistence is advisory; the edit already ran
+        log_exception_with_context(
+            "Chat",
+            "gate_change_request_persist_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=PROJECT_DIR.name,
+            gate=str(gate),
+        )
+    return result
+
+
 async def _spawn_pipeline_phase_job(
     job_name: str,
     phase_numbers: int | list[int],
@@ -2799,6 +2844,7 @@ app.include_router(
             cancel_queue_job=_cancel_queue_job,
             log_exception=log_exception_with_context,
             log_event=log_event,
+            run_checkpoint_change_request=_run_checkpoint_change_request,
         )
     )
 )
