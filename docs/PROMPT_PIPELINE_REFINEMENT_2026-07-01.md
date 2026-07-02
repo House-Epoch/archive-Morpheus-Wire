@@ -539,3 +539,77 @@ structurally. Items 13-15 are the token-bill work — on current defaults they c
 the per-project LLM input volume by an estimated 40-60% with no quality loss
 (most of the cut is text the model receives 3-180 times per project without
 needing it).
+
+---
+
+## G. Production drive findings (2026-07-02, post-flip verification runs)
+
+Observed while driving real jobs through the flipped (grok+JSON) production
+stack. All are pre-existing behaviors surfaced by the drive, not regressions
+from the 2026-07-01 changes.
+
+- **G1. Phase-1 room intent has no persistence path.**
+  `_persist_frame_intent_sidecar` is called only from `phase2_node_rep.py`
+  (7133, 7435). The Phase-1 frame batch schema carries `camera_intent` /
+  `cast_placements` and its comment promises "carried out-of-band to
+  frame_intent.json … re-attached in the parser," but no Phase-1 code extracts
+  them — `manifest_frame_batch_json_to_marker` drops them. Likely reason it
+  was never wired: `_manifest_renumber_frames` rewrites frame ids after
+  stitching, so per-beat persistence would key intents to pre-renumber ids.
+  Either wire extraction at renumber time (ids known) or remove the fields
+  from the Phase-1 prompt/schema to save output tokens. Phase-2's FCW authors
+  the authoritative room intent either way.
+- **G2. Manifest re-authoring does not invalidate the persisted graph —
+  Phase 3 hard-fails on the count mismatch.** Re-running skeleton_generation
+  on a project that already has `graph/narrative_graph.json` produced
+  "manifest.md declares 125 //:Frames block(s) but graph has 171 frame(s)"
+  (the stale graph resumed/overlay-merged instead of rebuilding; the
+  simplified-graph contract gate correctly refused to continue). Contributing
+  mechanism: the asset-sync process writes storage keys INTO
+  `narrative_graph.json` after media unlink (`persistence/assets/core.py:956,
+  1033`), refreshing its mtime — which can defeat the
+  text-sources-newer-than-graph staleness check. Also: hydration is additive
+  (`target.exists()` fast path), so deleting Supabase asset rows cannot clear
+  a stale local file on the worker volume; and the worker payload maps no
+  flag to the orchestrator's `--rebuild-graph`. Recommend: invalidate/delete
+  the graph artifacts whenever Phase 1 re-authors manifest.md (the
+  skeleton edit/new_seed flow should do this server-side), and add a
+  `rebuildGraph` payload passthrough for ops.
+- **G3. A non-Railway dev machine polls the production job queue.** Events
+  from `C:\Users\thriv\…` (local Windows checkout) appear in production
+  `morpheuswire_pipeline_events` (`assets_hydrate_on_spawn_failed`, recurring
+  since at least 2026-07-01). It did not claim the drive jobs (the Railway
+  worker did), but an off-revision claimer is exactly what
+  `dispatch_revision` pinning exists to prevent — and requeued/legacy jobs
+  without pins are claimable by it. Its hydration also fails on Windows
+  MAX_PATH for `creative_output/phase2_node_rep_checkpoints/<ns>/…` paths
+  (WinError 206). Recommend: stop it, or isolate it behind its own queue/env
+  flag, and consider long-path support (`\\?\` prefix) for local dev.
+- **G4. Supabase write-reliability, second instance.** The graph snapshot
+  upsert (`morpheuswire_project_graph_snapshots`) failed with Postgres 57014
+  `statement timeout` on a large graph JSON during the Phase-3 run —
+  same class as the storage-400 ref-pack PUT that stranded the earlier
+  Phase-5 job (D4). Large-payload writes need chunking/timeout raise/retry.
+- **G5. What the flip verified clean.** Fresh Phase-1 run on grok+JSON with
+  the rewritten prompts: exit 0 in 7m56s; 115k-char manifest; 10/10 cast with
+  age→state chains; 9 sublocations; 23 beats / 125 frames; `cast_active_age`
+  pins; zero removed-field leaks; floorplans in `room_intent.json`; no
+  truncation escalations; no cleanup rejections; the only warning-level event
+  during the run was G3's unrelated local-machine noise.
+- **G6. Full fresh-clone drive (project `drive_grokjson_…`): phases 1-3 clean
+  end-to-end on the new stack.** Phase 1 ≈3 min; phases 2+3 ≈18 min for 113
+  frames; ZERO warning/error events during the successful runs. The Phase-2
+  outputs show the rewritten FCW prompt working: `frame_intent.json` carries
+  107/113 frames with authored placements, camera modes split **76 focus /
+  31 rig** (the rig mode exists only in the new prompt), and arm-pose detail
+  used sparingly (3 frames) as instructed. The set designer authored 6
+  floorplans with REAL varied scale (6×5, 5×5, 12×14 — not the 8×8 default)
+  and shape-typed objects. Two small observations: one object shipped shape
+  `tall_box` (not in the documented `box|low_box|cylinder|pillar|sphere|cone`
+  enum — the set-designer schema evidently does not enum-enforce `shape`),
+  and hand-enqueued jobs MUST carry `payload.workerOrigin =
+  'deploy-hermetic-v2'` (or omit the key) — the claim RPC filters on origin,
+  so a custom label makes a job silently unclaimable. The worker's
+  hydration-completeness gate also requires a root `project_manifest.json`
+  scaffold before any job runs (good guard; relevant to ops-created
+  projects).
