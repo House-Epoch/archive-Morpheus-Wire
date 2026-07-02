@@ -1,5 +1,20 @@
 # Prompt & Pipeline Refinement Review — 2026-07-01
 
+> **Execution status (same day):** items 0-12 of section F plus B3/B4 SHIPPED
+> in commits `b10413ab` (prompt corpus truth pass), `c55c8eeb` (ledger
+> projection, scene-scoped context, FCW fragment slim, Phase-2 truncation
+> escalation), `0a018541` (boot-watchdog + demo VIDEO overflow). Live eval on
+> the JSON path: skeleton passes all structural checks; 3/3 frames emit
+> `camera_intent` + `cast_placements`. Full suite: zero new failures vs HEAD
+> (and one pre-existing failure fixed). STILL OPEN: the provider flip
+> completion check below, demo Frame 001 curation (owner action — re-render or
+> swap via admin console), B2 (drop Phase-1 JSON floorplans), C1 (single
+> include mechanism), D1/D2 (wardrobe-continuity validator, voice authoring),
+> D3 (advisory events), D4 (frame-scoped Phase-5 retry), and the
+> **27 pre-existing directional-engine test failures that have had dev CI red
+> since `fc1d45b7`** — a separate investigation (solver behavior vs stale
+> expectations).
+
 Scope: the runtime prompt corpus (`agent_prompts/`), the inline prompt fragments in
 `pipeline/`, the Phase-1 → Phase-2 authoring flow, token economics, and product
 feature quality. Follow-up to `docs/PIPELINE_AUDIT_2026-06-10.md` — most of that
