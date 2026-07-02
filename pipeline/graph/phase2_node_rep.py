@@ -4213,7 +4213,7 @@ def _frame_contract_prop_bundle_schema() -> dict[str, Any]:
     }
 
 
-async def _run_frame_contract_writer(
+async def _run_frame_contract_writer_json(
     llm: Phase2RepLLM,
     scene: dict[str, Any],
     marker: dict[str, Any],
@@ -4231,6 +4231,7 @@ async def _run_frame_contract_writer(
     round_focus: str = "",
     image_paths: list[str] | None = None,
     neighbor_sensitivities: str = "",
+    schema: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Phase 2 Tier 2 worker — emit one frame's cast/prop/dialogue contract under the active creative-freedom tier.
 
@@ -4241,8 +4242,11 @@ async def _run_frame_contract_writer(
     is the refreshed cross-frame REP text. ``previous_contract`` carries this frame's
     OWN prior-round contract so it self-corrects. ``round_total <= 1`` is the legacy
     single-pass text-only behavior.
+
+    ``schema`` overrides the response schema (hybrid ROUND-0 work order slims
+    it); ``None`` — the json-mode default — keeps today's full frame contract.
     """
-    schema = _frame_contract_schema()
+    schema = schema if schema is not None else _frame_contract_schema()
     dialogue_policy = dialogue_policy or {}
     prev_block = ""
     if previous_contract:
@@ -4391,6 +4395,451 @@ async def _run_frame_contract_writer(
             max_tokens=PHASE2_NODE_MAX_TOKENS,
             cache_key=cache_key,
         )
+
+
+# ─── Hybrid REP chunk authoring (MORPHEUSWIRE_PHASE2_AUTHORING_FORMAT=hybrid) ─
+# Gate-3 scope (docs/rep_migration_workflow.md §3.3): ROUND 0 — one slim
+# json_schema WORK ORDER per frame (structure only, rep_work_order.md) —
+# then ROUND 1 — four plain-text chunk calls (STORY | BLOCKING | IMAGE-START |
+# VIDEO-RESOLVE) on the chunk provider, extracted/linted by
+# pipeline/graph/rep_chunks.py and assembled mechanically into the slim
+# contract. Round-1-only: no barrier re-solve, no θ, no ripple rounds (those
+# are Stage 4). Fallback ladder per chunk: one retry with lint feedback, then
+# the CURRENT full-json frame-contract call for that frame only.
+#
+# INERT by default: every import below is lazy and every entry point is
+# guarded by _phase2_hybrid_authoring(), so with the env flag unset (or
+# =json) the existing path executes exactly as before.
+
+_HYBRID_CHUNK_PROMPT_FILES = {
+    "story": "stage2/phase2/rep_story.md",
+    "blocking": "stage2/phase2/rep_blocking.md",
+    "image_start": "stage2/phase2/rep_image_start.md",
+    "video_resolve": "stage2/phase2/rep_video_resolve.md",
+}
+
+_HYBRID_TELEMETRY_KEYS = ("frames", "chunk_calls", "lint_retries", "grok_fallbacks")
+
+
+class _HybridChunkError(Exception):
+    """One chunk failed extraction/lint twice — the frame falls back to the
+    full-json frame-contract call (the existing code path)."""
+
+    def __init__(self, kind: str, detail: str) -> None:
+        super().__init__(f"chunk {kind} failed after lint retry: {detail}")
+        self.kind = kind
+        self.detail = detail
+
+
+def _phase2_hybrid_authoring() -> bool:
+    """True iff the hybrid REP chunk-authoring path is active.
+
+    Cheap env pre-check keeps the default json path free of any rep_chunks
+    import: with the flag unset (or =json) this returns False without
+    importing anything new."""
+    raw = (os.environ.get("MORPHEUSWIRE_PHASE2_AUTHORING_FORMAT") or "").strip().lower()
+    if raw != "hybrid":
+        return False
+    from pipeline.graph import rep_chunks
+
+    return rep_chunks.authoring_format() == "hybrid"
+
+
+async def _run_frame_contract_writer(
+    llm: Phase2RepLLM,
+    scene: dict[str, Any],
+    marker: dict[str, Any],
+    frame_id: str,
+    prose_paragraphs: list[str],
+    previous_contract: Optional[dict[str, Any]],
+    world_lock: dict[str, str],
+    sem: asyncio.Semaphore,
+    system_prompt: str,
+    context_files: list[dict[str, str]] | None = None,
+    dialogue_policy: dict[str, Any] | None = None,
+    *,
+    round_idx: int = 0,
+    round_total: int = 1,
+    round_focus: str = "",
+    image_paths: list[str] | None = None,
+    neighbor_sensitivities: str = "",
+    hybrid_state: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Tier-2 frame-author dispatcher: hybrid two-step when
+    MORPHEUSWIRE_PHASE2_AUTHORING_FORMAT=hybrid, else today's single
+    full-json frame-contract call (byte-identical json path)."""
+    if _phase2_hybrid_authoring():
+        return await _run_frame_contract_writer_hybrid(
+            llm, scene, marker, frame_id, prose_paragraphs, previous_contract,
+            world_lock, sem, system_prompt, context_files, dialogue_policy,
+            round_idx=round_idx, round_total=round_total, round_focus=round_focus,
+            image_paths=image_paths, neighbor_sensitivities=neighbor_sensitivities,
+            hybrid_state=hybrid_state,
+        )
+    return await _run_frame_contract_writer_json(
+        llm, scene, marker, frame_id, prose_paragraphs, previous_contract,
+        world_lock, sem, system_prompt, context_files, dialogue_policy,
+        round_idx=round_idx, round_total=round_total, round_focus=round_focus,
+        image_paths=image_paths, neighbor_sensitivities=neighbor_sensitivities,
+    )
+
+
+def _init_hybrid_wave_state(
+    frame_spawn: list[tuple[dict[str, Any], dict[str, Any], str]],
+) -> dict[str, Any]:
+    """Shared per-wave registry for the hybrid path.
+
+    - ``next_frame_id``: N → N+1 within the same scene only (scene-hermetic;
+      cross-scene pairs are always cuts, design lock §1.2/§1.4);
+    - ``opening_hint``: deterministic Stage-1 opening hint per frame — the
+      video_resolve seam target while the next frame's image_start prose has
+      not yet landed in this wave;
+    - ``image_start_prose``: filled as image_start chunks complete, so a
+      video_resolve authored later in the wave lands on the real still;
+    - ``telemetry``: per-scene chunk-call / lint-retry / fallback counters.
+    """
+    next_frame_id: dict[str, str] = {}
+    opening_hint: dict[str, str] = {}
+    prev_by_scene: dict[str, str] = {}
+    for scene, marker, frame_id in frame_spawn:
+        sid = scene["scene_id"]
+        if sid in prev_by_scene:
+            next_frame_id[prev_by_scene[sid]] = frame_id
+        prev_by_scene[sid] = frame_id
+        hint_parts = [str(marker.get("description") or "").strip()]
+        if marker.get("cast_frame_state_maps"):
+            hint_parts.append(
+                "cast_frame_states: " + _json_excerpt(marker.get("cast_frame_state_maps"), 400)
+            )
+        opening_hint[frame_id] = " | ".join(part for part in hint_parts if part)[:600]
+    return {
+        "next_frame_id": next_frame_id,
+        "opening_hint": opening_hint,
+        "image_start_prose": {},
+        "telemetry": {},
+    }
+
+
+def _hybrid_marker_dialogue_lines(marker: dict[str, Any]) -> list[str]:
+    """Verbatim dialogue lines the STORY chunk must carry (structured
+    pass-through; same records _apply_dialogue_plan_to_stagers binds)."""
+    lines: list[str] = []
+    for record in marker.get("dialogue_lines") or []:
+        if isinstance(record, dict):
+            line = str(record.get("line") or "").strip()
+            if line:
+                lines.append(line)
+    return lines
+
+
+def _hybrid_chunk_user_message(
+    kind: str,
+    scene: dict[str, Any],
+    marker: dict[str, Any],
+    frame_id: str,
+    work_order: dict[str, Any],
+    *,
+    next_frame_hint: str = "",
+    dialogue_policy: dict[str, Any] | None = None,
+) -> str:
+    """Compact work-order rendering for one chunk call: the round-0
+    structured fields + the scene/frame situation + the same LOCKED Stage-1
+    marker data the frame-contract-writer prompt carries (keep the stage1_*
+    lines in sync with _run_frame_contract_writer_json's prompt)."""
+    location_seeds = scene.get("location_seeds") or {}
+    effective_loc_id = str(marker.get("location") or scene.get("location") or "").strip()
+    loc_seed = location_seeds.get(effective_loc_id) or {}
+    resolved_view = resolve_directional_view(loc_seed, marker.get("cam_direction"))
+    directional_block = ""
+    if resolved_view["camera_facing"]:
+        location_landmarks = ", ".join(str(item) for item in (loc_seed.get("landmarks") or []))[:300]
+        directional_block = (
+            "\n## Camera-facing location view (LOCKED — compose background from this)\n"
+            f"camera_facing: {resolved_view['camera_facing']}\n"
+            f"location_view: {str(resolved_view['view_text'])[:400]}\n"
+            f"location_landmarks: {location_landmarks}\n"
+        )
+    parts = [
+        "## Work order (structured — locked this round; do NOT restate as data, "
+        "write the prose it demands)\n"
+        f"{_json_excerpt(work_order, 4000)}\n",
+        "## Frame\n"
+        f"frame_id: {frame_id}\n"
+        f"scene_id: {scene['scene_id']}\n"
+        f"local_frame: {marker.get('local_frame', 1)}\n",
+        "## Scene context\n"
+        f"mood: {', '.join(scene.get('mood', []))}\n"
+        f"pacing: {scene.get('pacing','')}\n"
+        f"location: {scene.get('location','')}\n"
+        f"time_of_day: {scene.get('time_of_day','')}\n",
+        "## Marker (locked Stage-1 source data)\n"
+        f"cam_direction: {marker.get('cam_direction','')}\n"
+        + directional_block +
+        f"cast_in_frame: {marker.get('cast_in_frame', [])}\n"
+        f"prop_in_frame: {marker.get('prop_in_frame', [])}\n"
+        f"has_dialogue: {marker.get('has_dialogue')}\n"
+        f"stage1_description: {marker.get('description','')}\n"
+        f"stage1_shot_type_tag: {marker.get('shot_type_tag','')}\n"
+        f"stage1_blocking: {marker.get('blocking','')}\n"
+        f"stage1_dialogue_hint: {marker.get('dialogue','')}\n"
+        f"stage1_background_sound: {marker.get('background_sound','')}\n"
+        f"stage1_background_action: {marker.get('background_action','')}\n"
+        f"stage1_ambient_motion: {marker.get('ambient_motion','')}\n"
+        f"stage1_suggested_duration: {marker.get('suggested_duration','')}\n"
+        f"stage1_cast_frame_state_maps: {_json_excerpt(marker.get('cast_frame_state_maps'), 800)}\n"
+        f"stage1_prop_frame_state_maps: {_json_excerpt(marker.get('prop_frame_state_maps'), 600)}\n"
+        f"stage1_location_frame_state: {_json_excerpt(marker.get('location_frame_state'), 600)}\n"
+        "Treat non-empty Stage 1 marker fields as locked source data.\n",
+    ]
+    if kind == "story":
+        lines = _hybrid_marker_dialogue_lines(marker)
+        tier = str((dialogue_policy or {}).get("creative_freedom") or "balanced")
+        parts.append(
+            "## Dialogue (structured pass-through — verbatim on strict/balanced tiers)\n"
+            f"tier: {tier}\n"
+            + ("\n".join(lines) + "\n" if lines else "(no dialogue lines bound to this frame)\n")
+        )
+    if kind == "video_resolve":
+        parts.append(
+            "## Seam target — the NEXT frame's opening still your motion must land on\n"
+            + (next_frame_hint or "(scene-final frame — land on a held, settled end state)")
+            + "\n"
+        )
+    return "\n".join(parts)
+
+
+def _hybrid_chunk_lint_errors(
+    kind: str,
+    chunk: Any,
+    lint_order: dict[str, Any],
+    dialogue_lines: list[str],
+    tier: str,
+) -> list[Any]:
+    """Deterministic error-severity findings for one extracted chunk
+    (rep_chunks lint suite; coverage lint already folds the image_start
+    motion-verb lint in)."""
+    from pipeline.graph import rep_chunks
+
+    findings = list(rep_chunks.lint_coverage(kind, chunk.prose, lint_order))
+    if kind == rep_chunks.CHUNK_BLOCKING:
+        findings.extend(rep_chunks.lint_blocking(chunk.prose))
+    if kind == rep_chunks.CHUNK_STORY:
+        findings.extend(rep_chunks.lint_dialogue_verbatim(chunk.prose, dialogue_lines, tier))
+    if not chunk.prose.strip():
+        findings.append(rep_chunks.LintFinding(
+            kind="empty_chunk",
+            message=f"{kind} chunk returned no prose body",
+            severity="error",
+        ))
+    findings.extend(chunk.lint_notes)
+    return [f for f in findings if f.severity == "error"]
+
+
+async def _author_hybrid_chunk(
+    chunk_client: Any,
+    kind: str,
+    *,
+    scene: dict[str, Any],
+    marker: dict[str, Any],
+    frame_id: str,
+    work_order: dict[str, Any],
+    sem: asyncio.Semaphore,
+    dialogue_policy: dict[str, Any],
+    next_frame_hint: str,
+    telemetry: dict[str, int],
+) -> Any:
+    """ROUND-1 worker for one chunk: plain-text call → extract → lint →
+    ONE retry with lint feedback → _HybridChunkError (frame-level Grok
+    fallback). Cache key rep_chunk:<frame_id>:<kind>:r1 (drift_report
+    attribution twin of frame_contract:<frame_id>:rNofM)."""
+    from agent_prompts import load_system_prompt
+    from pipeline.graph import rep_chunks
+
+    system_prompt = load_system_prompt(
+        _HYBRID_CHUNK_PROMPT_FILES[kind], fallback=f"(rep {kind} chunk prompt missing)"
+    )
+    base_message = _hybrid_chunk_user_message(
+        kind, scene, marker, frame_id, work_order,
+        next_frame_hint=next_frame_hint, dialogue_policy=dialogue_policy,
+    )
+    lint_order: dict[str, Any] = {
+        **(work_order if isinstance(work_order, dict) else {}),
+        "cast_in_frame": list(marker.get("cast_in_frame") or []),
+        "cast_names": {
+            cid: str((scene.get("cast_seeds") or {}).get(cid, {}).get("name") or "")
+            for cid in (marker.get("cast_in_frame") or [])
+        },
+        "next_frame_opening_pose": next_frame_hint if kind == rep_chunks.CHUNK_VIDEO_RESOLVE else "",
+    }
+    dialogue_lines = _hybrid_marker_dialogue_lines(marker) if kind == rep_chunks.CHUNK_STORY else []
+    tier = str(dialogue_policy.get("creative_freedom") or "balanced")
+
+    feedback = ""
+    last_detail = ""
+    for attempt in range(2):
+        try:
+            async with sem:
+                telemetry["chunk_calls"] += 1
+                raw = await chunk_client.generate_plain_text(
+                    prompt=base_message + feedback,
+                    system_prompt=system_prompt,
+                    task_hint=f"rep_chunk_{kind}",
+                    temperature=_phase2_temperature(dialogue_policy),
+                    max_tokens=PHASE2_NODE_MAX_TOKENS,
+                    cache_key=f"rep_chunk:{frame_id}:{kind}:r1",
+                )
+            chunk = rep_chunks.extract_chunk(kind, raw)
+            errors = _hybrid_chunk_lint_errors(kind, chunk, lint_order, dialogue_lines, tier)
+            if not errors:
+                return chunk
+            last_detail = "; ".join(f.message for f in errors)
+        except Exception as exc:  # noqa: BLE001 - provider failure joins the retry→fallback ladder
+            last_detail = f"{type(exc).__name__}: {exc}"
+        if attempt == 0:
+            telemetry["lint_retries"] += 1
+            feedback = (
+                "\n\n## Lint feedback — your previous response failed these checks "
+                "(fix ALL of them, keep the required output format)\n- "
+                + last_detail.replace("; ", "\n- ")
+            )
+    raise _HybridChunkError(kind, last_detail)
+
+
+async def _run_frame_contract_writer_hybrid(
+    llm: Phase2RepLLM,
+    scene: dict[str, Any],
+    marker: dict[str, Any],
+    frame_id: str,
+    prose_paragraphs: list[str],
+    previous_contract: Optional[dict[str, Any]],
+    world_lock: dict[str, str],
+    sem: asyncio.Semaphore,
+    system_prompt: str,
+    context_files: list[dict[str, str]] | None = None,
+    dialogue_policy: dict[str, Any] | None = None,
+    *,
+    round_idx: int = 0,
+    round_total: int = 1,
+    round_focus: str = "",
+    image_paths: list[str] | None = None,
+    neighbor_sensitivities: str = "",
+    hybrid_state: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Two-step hybrid Tier-2 frame author (Gate 3, round-1-only).
+
+    ROUND 0: the same json_schema call pattern/prompt as the json path but
+    with rep_work_order.md + the slim structured-only schema. ROUND 1: four
+    chunk calls on the chunk provider, then rep_chunks.assemble_contract —
+    the assembled dict returns through the exact seam a json-mode contract
+    does (checkpoint validation, bundle folding, REP wave, sensitivity
+    publish, _render_frame_contract) with no downstream special-casing.
+    ``system_prompt`` (the full frame-contract-writer prompt) is kept for
+    the per-frame Grok fallback only.
+    """
+    from agent_prompts import load_system_prompt
+    from pipeline.graph import rep_chunks
+    from pipeline.llm.phase2_chunk_client import get_chunk_client
+
+    dialogue_policy = dialogue_policy or {}
+    state = hybrid_state if isinstance(hybrid_state, dict) else _init_hybrid_wave_state(
+        [(scene, marker, frame_id)]
+    )
+    telemetry = state.setdefault("telemetry", {}).setdefault(
+        scene["scene_id"], dict.fromkeys(_HYBRID_TELEMETRY_KEYS, 0)
+    )
+    telemetry["frames"] += 1
+
+    # ROUND 0 — the work order (structure only).
+    sp_work_order = load_system_prompt(
+        "stage2/phase2/rep_work_order.md", fallback="(rep work order prompt missing)"
+    )
+    work_order = await _run_frame_contract_writer_json(
+        llm, scene, marker, frame_id, prose_paragraphs, previous_contract,
+        world_lock, sem, sp_work_order, context_files, dialogue_policy,
+        round_idx=round_idx, round_total=round_total, round_focus=round_focus,
+        image_paths=image_paths, neighbor_sensitivities=neighbor_sensitivities,
+        schema=rep_chunks.slim_work_order_schema(_frame_contract_schema()),
+    )
+
+    # Seam hint for VIDEO-RESOLVE: the NEXT frame's image_start prose when it
+    # already landed in this wave, else its Stage-1 opening hint.
+    next_fid = str((state.get("next_frame_id") or {}).get(frame_id) or "")
+    next_frame_hint = ""
+    if next_fid:
+        next_frame_hint = (
+            str((state.get("image_start_prose") or {}).get(next_fid) or "")
+            or str((state.get("opening_hint") or {}).get(next_fid) or "")
+        )
+
+    # ROUND 1 — four parallel chunk calls, per-chunk retry ladder.
+    chunk_client = get_chunk_client()
+    results = await asyncio.gather(
+        *(
+            _author_hybrid_chunk(
+                chunk_client, kind,
+                scene=scene, marker=marker, frame_id=frame_id,
+                work_order=work_order, sem=sem, dialogue_policy=dialogue_policy,
+                next_frame_hint=next_frame_hint if kind == rep_chunks.CHUNK_VIDEO_RESOLVE else "",
+                telemetry=telemetry,
+            )
+            for kind in rep_chunks.CHUNK_KINDS
+        ),
+        return_exceptions=True,
+    )
+    for result in results:
+        if isinstance(result, BaseException) and not isinstance(result, Exception):
+            raise result  # CancelledError and friends must propagate
+    failures = [r for r in results if isinstance(r, Exception)]
+    if failures:
+        telemetry["grok_fallbacks"] += 1
+        logger.warning(
+            "phase2_node_rep hybrid %s: %s — falling back to the full-json "
+            "frame contract for this frame only",
+            frame_id, failures[0],
+        )
+        return await _run_frame_contract_writer_json(
+            llm, scene, marker, frame_id, prose_paragraphs, previous_contract,
+            world_lock, sem, system_prompt, context_files, dialogue_policy,
+            round_idx=round_idx, round_total=round_total, round_focus=round_focus,
+            image_paths=image_paths, neighbor_sensitivities=neighbor_sensitivities,
+        )
+
+    chunks = dict(zip(rep_chunks.CHUNK_KINDS, results))
+    contract = rep_chunks.assemble_contract(work_order, chunks)
+    contract.setdefault("frame_id", frame_id)  # checkpoint validator keys on it
+    image_chunk = chunks.get(rep_chunks.CHUNK_IMAGE_START)
+    if image_chunk is not None and image_chunk.prose:
+        state.setdefault("image_start_prose", {})[frame_id] = image_chunk.prose
+    return contract
+
+
+def _log_hybrid_chunk_summary(
+    hybrid_state: dict[str, Any],
+    frames_by_scene: dict[str, list[str]],
+    summary: dict[str, Any],
+) -> None:
+    """One telemetry line per scene (pattern-matches the r2_option1 completion
+    summary) + persist the counters into the phase2_node_rep summary JSON."""
+    scenes: dict[str, dict[str, Any]] = {}
+    totals = dict.fromkeys(_HYBRID_TELEMETRY_KEYS, 0)
+    telemetry = hybrid_state.get("telemetry") or {}
+    for sid in frames_by_scene:
+        t = telemetry.get(sid) or dict.fromkeys(_HYBRID_TELEMETRY_KEYS, 0)
+        rate = (t["grok_fallbacks"] / t["frames"]) if t.get("frames") else 0.0
+        scenes[sid] = {**t, "fallback_rate": round(rate, 4)}
+        for key in totals:
+            totals[key] += int(t.get(key, 0))
+        logger.info(
+            "phase2_node_rep hybrid_chunks complete: scene=%s frames=%d "
+            "chunk_calls=%d lint_retries=%d grok_fallbacks=%d fallback_rate=%.3f",
+            sid, t.get("frames", 0), t.get("chunk_calls", 0),
+            t.get("lint_retries", 0), t.get("grok_fallbacks", 0), rate,
+        )
+    total_rate = (totals["grok_fallbacks"] / totals["frames"]) if totals["frames"] else 0.0
+    summary["hybrid_chunks"] = {
+        "scenes": scenes,
+        "totals": {**totals, "fallback_rate": round(total_rate, 4)},
+    }
 
 
 # ─── Legacy bundle writer schemas ──────────────────────────────────────────
@@ -7496,6 +7945,11 @@ async def _run_frame_authoring_rounds(
     for scene, marker, frame_id in frame_spawn:
         frames_by_scene.setdefault(scene["scene_id"], []).append(frame_id)
 
+    # Hybrid REP chunk authoring (Gate 3): one shared wave registry — seam
+    # hints + per-scene chunk telemetry. None on the default json path, so
+    # the flag-off run is untouched.
+    hybrid_state = _init_hybrid_wave_state(frame_spawn) if _phase2_hybrid_authoring() else None
+
     # Scene-scoped context files (audit B4) — projected ONCE per scene (not
     # per frame, not per round); every frame job in the scene, across all
     # authoring rounds, reuses the same projection.
@@ -7589,7 +8043,7 @@ async def _run_frame_authoring_rounds(
                 lambda scene=scene, marker=marker, frame_id=frame_id,
                        prev_contract=prev_contract, neighbor=neighbor,
                        img_paths=img_paths, round_idx=round_idx, focus=focus,
-                       ctx=context_by_scene.get(sid):
+                       ctx=context_by_scene.get(sid), hybrid_state=hybrid_state:
                     _run_frame_contract_writer(
                         llm, scene, marker, frame_id,
                         prose_by_scene.get(scene["scene_id"], []),
@@ -7599,6 +8053,7 @@ async def _run_frame_authoring_rounds(
                         round_idx=round_idx, round_total=round_total, round_focus=focus,
                         image_paths=img_paths or None,
                         neighbor_sensitivities=neighbor,
+                        hybrid_state=hybrid_state,
                     ),
                 lambda payload, frame_id=frame_id: (
                     isinstance(payload, dict) and payload.get("frame_id") == frame_id
@@ -7686,6 +8141,11 @@ async def _run_frame_authoring_rounds(
     summary["tier_calls"]["t2"] = len(frame_spawn)
     summary["tier_calls"]["t2_stubs"] = t2_stubs
     summary["tier_calls"]["t2_rounds"] = round_total
+
+    # Hybrid chunk telemetry: one summary line per scene + counters into the
+    # phase2_node_rep summary JSON (fallback_rate is the plan §6 metric).
+    if hybrid_state is not None:
+        _log_hybrid_chunk_summary(hybrid_state, frames_by_scene, summary)
 
     # Persist the settled AUTHORED scene_intents over the deterministic sidecar.
     try:
