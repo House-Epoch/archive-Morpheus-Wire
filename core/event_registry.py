@@ -169,6 +169,9 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "project_deleted",
     "project_file_sync_then_sign_failed",
     "project_script_failed",
+    "project_share_link_created",
+    "project_share_link_opened",
+    "project_share_link_revoked",
     "projection_generated",
     "proxy_runtime_http_upstream_failed",
     "proxy_runtime_http_upstream_unavailable",
@@ -189,6 +192,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "replicate_prediction_status",
     "replicate_upload_prepare",
     "request_changes_active_jobs_lookup_failed",
+    "request_changes_agent_failed",
     "request_changes_cancel_failed",
     "request_changes_jobs_cancelled",
     "required_asset_sync_failed",
@@ -198,6 +202,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "schema_refresh_snapshot_upsert_failed",
     "server_identity_unverified",
     "server_startup_timeout",
+    "share_link_view_count_bump_failed",
     "signed_url_resolution_failed",
     "stale_entity_asset_row_delete_failed",
     "stale_entity_image_unlink_failed",
@@ -336,6 +341,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "featured_demo_scaffold_hydrate_timeout",
     "persistence_image_transform_unavailable_fallback_to_original",
     "project_dir_mtime_claim_failed",
+    "skeleton_edit_request_agent_failed",
 )
 
 KNOWN_EVENT_NAMES = frozenset(KNOWN_EVENT_NAMES_LIST)
