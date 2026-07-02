@@ -431,6 +431,12 @@ def test_revision_round_skips_work_order_and_carries_theta_and_inbox(
     state = pnr._init_hybrid_wave_state([(SCENE, MARKER, FRAME_ID)])
     state["theta_line"] = {"s1": "θ CUT_RHYTHM: median_run=2.0 | AXIS_SIDE: bar→north"}
     prior = _work_order_payload()
+    prior["field_sensitivities"] = [{
+        "counterfactual": "stale round-1 sensitivity that must NOT accumulate",
+        "predicted_delta": "keep",
+        "confidence": 0.6,
+        "communication_target": "next_frame",
+    }]
     prior["incoming_sensitivities"] = [{
         "counterfactual": "if zane moves off the rail",
         "predicted_delta": "reframe wider",
@@ -460,6 +466,11 @@ def test_revision_round_skips_work_order_and_carries_theta_and_inbox(
     assert "Revise your chunk ONLY" in prompt
     # inbox is consumed by the revision, not copied onto the new contract
     assert not contract.get("incoming_sensitivities")
+    # this round's [sens] emission REPLACES the outgoing set — the stale
+    # round-1 item must not accumulate (only GOOD_CHUNKS' video_resolve sens)
+    sens = contract.get("field_sensitivities") or []
+    assert len(sens) == 1, f"expected only the re-emitted sens, got {sens}"
+    assert sens[0]["communication_target"] == "scene.AXIS_SIDE"
     # frames counter untouched on revision rounds; frame_rounds still ticks
     # (the fallback_rate denominator counts every authoring attempt)
     assert state["telemetry"]["s1"]["frames"] == 0

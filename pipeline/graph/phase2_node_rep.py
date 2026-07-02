@@ -4765,6 +4765,14 @@ async def _run_frame_contract_writer_hybrid(
         # after the barrier), never a fresh Grok work order: the protocol
         # coordinates via θ + inboxes, agents only think (plan §0).
         work_order = copy.deepcopy(previous_contract)
+        # "Re-emit only unresolved" is enforced MECHANICALLY: this round's
+        # [sens] emission REPLACES the frame's outgoing set. Without this the
+        # passthrough copies round N-1's items and _apply_sens_tag appends the
+        # re-emitted ones — observed as monotonic growth (77→98→128), never
+        # resolution. The consumed inbox is dropped for the same reason; the
+        # barrier re-routes whatever the new emission still targets.
+        work_order["field_sensitivities"] = []
+        work_order.pop("incoming_sensitivities", None)
     else:
         # ROUND 0 — the work order (structure only).
         sp_work_order = load_system_prompt(
@@ -4796,6 +4804,9 @@ async def _run_frame_contract_writer_hybrid(
             + "Revise your chunk ONLY where the θ state or an addressed sensitivity "
               "moved against it; otherwise re-state it unchanged. Re-emit [sens] "
               "lines ONLY for conditions still unresolved.\n"
+              "IMAGE-START discipline still applies on revision: the still stays a "
+              "motionless held state — do NOT import motion language from the "
+              "transition/resolve fields in the form above.\n"
         )
 
     # Seam hint for VIDEO-RESOLVE: the NEXT frame's image_start prose when it
