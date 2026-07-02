@@ -5085,7 +5085,20 @@ def _frame_authoring_rounds() -> int:
     Ripple-Effect synchronous loop: ALL frames in a scene finish round N before
     any starts N+1, each round re-grounded on the prior round's solved camera /
     storyboard so the scene settles a coherent MOVING camera (plan Part A §4.3).
+
+    When the scene-construction layer is bypassed
+    (`_scene_construction_mode()` == "bypass") the loop has no renders to
+    re-ground on, so this always returns 1 (single pass) regardless of the
+    env value.
     """
+    if _scene_construction_bypassed():
+        raw = (os.getenv("MORPHEUSWIRE_FRAME_AUTHORING_ROUNDS") or "").strip()
+        if raw and raw != "1":
+            logger.info(
+                "frame authoring rounds forced to 1: scene-construction bypass "
+                "(MORPHEUSWIRE_FRAME_AUTHORING_ROUNDS=%s ignored)", raw,
+            )
+        return 1
     raw = os.getenv("MORPHEUSWIRE_FRAME_AUTHORING_ROUNDS", "3")
     try:
         rounds = int(str(raw).strip())
@@ -7238,15 +7251,29 @@ def _cold_place_from_contract(
         return None
 
 
+def _scene_construction_mode() -> str:
+    """See :func:`pipeline.graph.directional.scene_construction_mode` (canonical)."""
+    from pipeline.graph.directional import scene_construction_mode
+
+    return scene_construction_mode()
+
+
+def _scene_construction_bypassed() -> bool:
+    return _scene_construction_mode() == "bypass"
+
+
 def _rep_text_only() -> bool:
     """REP frame-authoring runs TEXT-ONLY (no grounding images) when set.
 
-    Test mode (MORPHEUSWIRE_REP_TEXT_ONLY): the agent works purely from the
-    position-engine FORM — its own prior contract plus the neighbor camera/cast
-    (x,z) coordinates and durations as text — so a non-vision model (DeepSeek)
-    can author and self-correct movement without any image inputs. Renders and
-    the storyboard board are skipped. Default off; the visual path is unchanged.
+    True when MORPHEUSWIRE_REP_TEXT_ONLY is set (test mode: the agent works
+    purely from the position-engine FORM — its own prior contract plus the
+    neighbor camera/cast (x,z) coordinates and durations as text) OR when the
+    scene-construction layer is bypassed (`_scene_construction_mode()` ==
+    "bypass": there is no 3D layer to render grounding images from). Renders
+    and the storyboard board are skipped in both cases.
     """
+    if _scene_construction_bypassed():
+        return True
     return (os.getenv("MORPHEUSWIRE_REP_TEXT_ONLY") or "").strip().lower() in ("1", "true", "yes", "on")
 
 
@@ -7721,33 +7748,48 @@ async def run_phase2_node_rep(
     # per-frame FrameSceneIntents, and persist the frame-intent + identity
     # sidecars. Additive + fail-safe: any failure falls back to stubs and the
     # downstream legacy screen-space path still applies.
-    logger.info("phase2_node_rep tier 0: %d spatial_distance + %d set_designer agents", len(spawn["scenes"]), len(spawn["scenes"]))
     t0_result: dict[str, Any] = {}
-    try:
-        t0_result = await run_tier0_scene_construction(
-            project_dir,
-            spawn,
-            llm=llm,
-            sem=sem,
-            checkpoint_namespace=checkpoint_namespace,
-            sp_spatial=sp_spatial,
-            sp_setdesign=sp_setdesign,
-            context_files=context_files,
+    if _scene_construction_bypassed():
+        # The 3D scene-construction layer is being extracted into a separate
+        # microservice. In bypass mode nothing here runs: no Tier-0 agents, no
+        # floorplans, no previs renders, no engine solve — locations serve the
+        # prompt-driven cardinal view images and the frame writers author the
+        # legacy screen-space fields directly (any authored room intent is
+        # retained as data for the future service, unsolved). Execution falls
+        # through to Tier 1 with an empty t0_result.
+        logger.info(
+            "phase2_node_rep tier 0 BYPASSED (MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE=bypass): "
+            "no scene-construction agents, no previs renders, no engine solve"
         )
-        summary["checkpoint_waves"]["t0_scene_construction"] = t0_result.get("checkpoint")
-        summary["tier_calls"]["t0"] = t0_result.get("jobs", 0)
-        summary["tier_calls"]["t0_spatial_stubs"] = t0_result.get("spatial_stubs", 0)
-        summary["tier_calls"]["t0_setdesign_stubs"] = t0_result.get("setdesign_stubs", 0)
-        summary["tier_calls"]["t0_sensitivities"] = t0_result.get("sensitivities_recorded", 0)
-        summary["scene_construction"] = {
-            "frame_intents_written": t0_result.get("frame_intents_written", 0),
-            "registry_size": len(t0_result.get("registry") or {}),
-            "set_object_ids": t0_result.get("set_object_ids") or [],
-        }
-    except Exception as exc:  # noqa: BLE001 - scene construction must never break a run
-        logger.warning("phase2_node_rep tier 0 scene construction skipped: %s", exc)
-        summary["errors"].append({"tier": "0", "error": f"{type(exc).__name__}: {exc}",
-                                  "remediation": "legacy_screen_space_path"})
+        summary["tier_calls"]["t0"] = "bypassed"
+        summary["scene_construction"] = {"mode": "bypass"}
+    else:
+        logger.info("phase2_node_rep tier 0: %d spatial_distance + %d set_designer agents", len(spawn["scenes"]), len(spawn["scenes"]))
+        try:
+            t0_result = await run_tier0_scene_construction(
+                project_dir,
+                spawn,
+                llm=llm,
+                sem=sem,
+                checkpoint_namespace=checkpoint_namespace,
+                sp_spatial=sp_spatial,
+                sp_setdesign=sp_setdesign,
+                context_files=context_files,
+            )
+            summary["checkpoint_waves"]["t0_scene_construction"] = t0_result.get("checkpoint")
+            summary["tier_calls"]["t0"] = t0_result.get("jobs", 0)
+            summary["tier_calls"]["t0_spatial_stubs"] = t0_result.get("spatial_stubs", 0)
+            summary["tier_calls"]["t0_setdesign_stubs"] = t0_result.get("setdesign_stubs", 0)
+            summary["tier_calls"]["t0_sensitivities"] = t0_result.get("sensitivities_recorded", 0)
+            summary["scene_construction"] = {
+                "frame_intents_written": t0_result.get("frame_intents_written", 0),
+                "registry_size": len(t0_result.get("registry") or {}),
+                "set_object_ids": t0_result.get("set_object_ids") or [],
+            }
+        except Exception as exc:  # noqa: BLE001 - scene construction must never break a run
+            logger.warning("phase2_node_rep tier 0 scene construction skipped: %s", exc)
+            summary["errors"].append({"tier": "0", "error": f"{type(exc).__name__}: {exc}",
+                                      "remediation": "legacy_screen_space_path"})
 
     # ── TIER 1: Scene-level (parallel) ──────────────────────────────
     logger.info("phase2_node_rep tier 1: %d scene_stagers + %d prose_writers", len(spawn["scenes"]), len(spawn["scenes"]))

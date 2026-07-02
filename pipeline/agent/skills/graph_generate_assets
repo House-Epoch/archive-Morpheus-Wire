@@ -491,6 +491,11 @@ async def generate_one(
         # location-grid handler so it can derive per-cardinal panel text and
         # render a rough directional grid PNG for conditioning. Additive +
         # fail-safe: absent → key omitted, legacy generic preset path applies.
+        # Per-cardinal semantic view text: the prompt-driven panel source
+        # (the ONLY source in scene-construction bypass mode).
+        cardinal_views = prompt_data.get("cardinal_views")
+        if cardinal_views:
+            body["cardinal_views"] = cardinal_views
         floorplan = prompt_data.get("floorplan")
         if floorplan:
             body["floorplan"] = floorplan

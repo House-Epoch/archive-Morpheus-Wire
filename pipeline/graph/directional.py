@@ -16,8 +16,35 @@ view for a given camera facing instead of each guessing independently.
 
 from __future__ import annotations
 
+import os
 import re
 from typing import Any
+
+
+def scene_construction_mode() -> str:
+    """Operating mode of the 3D scene-construction / previs layer.
+
+    ``bypass`` (DEFAULT) — the in-process 3D layer is OFF while it is
+    extracted into a separate microservice: no Tier-0 scene-construction
+    agents, single text-only frame-authoring round, no previs renders, no
+    engine geometry solve, no floorplan conditioning of location images.
+    Locations are served by the prompt-driven per-cardinal semantic view
+    descriptions, and the deterministic ``cam_direction`` -> cardinal view /
+    image selection in THIS module still applies (it is a pure text/dict
+    lookup with no 3D dependency).
+
+    ``full`` — the pre-microservice in-process 3D path.
+
+    Canonical helper — phase2_node_rep, directional_bridge, the prompt
+    assembler, and the parser all read the mode from here.
+    """
+    raw = (os.getenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE") or "bypass").strip().lower()
+    return raw if raw in ("bypass", "full") else "bypass"
+
+
+def scene_construction_bypassed() -> bool:
+    return scene_construction_mode() == "bypass"
+
 
 # Horizontal cam_direction tokens map to an authored directional view
 # field. "above" (overhead establishing) borrows the exterior vista; "low"

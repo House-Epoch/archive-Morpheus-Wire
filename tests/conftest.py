@@ -11,6 +11,15 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+# The 3D scene-construction layer defaults to BYPASS in production while it is
+# extracted into a separate microservice (MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE,
+# see pipeline/graph/directional.py). The unit suites for that machinery
+# (tier-0, directional engine/bridge, grid blocking, floorplan conditioning)
+# legitimately test the FULL path, so the harness pins `full` as the test
+# default. Bypass-specific tests (tests/test_scene_construction_bypass.py)
+# monkeypatch.delenv/setenv per test, which overrides this default.
+os.environ.setdefault("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", "full")
+
 
 # ── Observability: mechanical all-contact reports as part of the test harness ──
 # When enabled, every session captures continuity contact-point records + prompt

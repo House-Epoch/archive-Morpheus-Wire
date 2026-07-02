@@ -596,6 +596,34 @@ from the 2026-07-01 changes.
   pins; zero removed-field leaks; floorplans in `room_intent.json`; no
   truncation escalations; no cleanup rejections; the only warning-level event
   during the run was G3's unrelated local-machine noise.
+- **G-FIXES (2026-07-02, same night):** G1 wired (Phase-1 room intents now
+  persist to frame_intent.json keyed by final ids, stale sidecars cleared);
+  G2 fixed (content-fingerprint graph staleness + stale-graph set-aside +
+  stale Stage-2 prose guard — mtime games can no longer resume a stale
+  graph); G4/D4 fixed (retry policy widened to 5xx/57014/429/timeouts,
+  storage-PUT 400 re-read retry, non-essential ref-pack/report uploads
+  degrade to warnings instead of failing the sync/frame, post-failure sync
+  guarded so it can't mask the real failure cause); set-designer prompt
+  rewritten schema-true (full stage vocabulary: wall kinds, zones,
+  buildings, barriers, stairs, paths, floor patches, marks, 10-shape enum,
+  real-meter dims, claimed_props) with schema-walking guard tests; the
+  retired 6-shape enum swept from all prompt copies; `.local/requeue.py`
+  normalizes workerOrigin.
+- **3D SCENE-CONSTRUCTION BYPASS (owner directive, 2026-07-02):** the
+  in-process 3D layer is being extracted into a separate microservice.
+  `MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE` = `bypass` (DEFAULT) | `full`
+  (canonical helper: `pipeline/graph/directional.py`). Bypass = no Tier-0
+  scene-construction agents, single text-only frame-authoring round (no
+  previs renders, no Chromium DirectionalProvider), engine solve gated OFF
+  (`build_engine_inputs`/`apply_frame_geometry` return None), parser
+  floorplan attach skipped, location prompts drop floorplan conditioning —
+  location images are generated purely from the per-cardinal SEMANTIC view
+  descriptions (`northfacing`/… → new `cardinal_views` panel source in the
+  grid handler, threaded through assemble → skill → route → handler), and
+  the deterministic cam_direction → cardinal view/image selection stays
+  live. Phase-1 room-intent data is still authored + persisted (the future
+  microservice's input). Tests pin `full` in conftest for the 3D-machinery
+  suites; `tests/test_scene_construction_bypass.py` covers the mode.
 - **G6. Full fresh-clone drive (project `drive_grokjson_…`): phases 1-3 clean
   end-to-end on the new stack.** Phase 1 ≈3 min; phases 2+3 ≈18 min for 113
   frames; ZERO warning/error events during the successful runs. The Phase-2

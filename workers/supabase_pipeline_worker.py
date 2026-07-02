@@ -4421,11 +4421,32 @@ async def _run_claimed_job_body(
                     target_phase=target_phase,
                     worker_name=WORKER_NAME,
                 )
-            await persistence.sync_project_tree(
-                project_dir,
-                unlink_uploaded=False,
-                heartbeat=_failure_sync_heartbeat,
-            )
+            try:
+                await persistence.sync_project_tree(
+                    project_dir,
+                    unlink_uploaded=False,
+                    heartbeat=_failure_sync_heartbeat,
+                )
+            except Exception as failure_sync_exc:
+                # The partial-output upload is diagnostic best-effort. If it
+                # raises (e.g. a flaky Storage 400 that persistence could not
+                # absorb), letting it propagate would skip the failure
+                # classification below entirely: the job would be marked
+                # "Worker error: Supabase request failed ..." by the
+                # supervisor instead of the pipeline's real failure, the
+                # circuit-breaker bookkeeping would be lost, and one flaky
+                # upload would masquerade as the job's cause of death (the
+                # G4/D4 coupling from 2026-07-01, where a ref-pack PUT 400
+                # shadowed "Phase 5 failed for 1 frame(s)").
+                log_exception(
+                    LOGGER,
+                    "worker_partial_sync_failed",
+                    failure_sync_exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    job_key=job_key,
+                    phase="post_failure_partial_sync",
+                )
             failure_payload = progress_state.snapshot_payload(target_phase=target_phase)
             # Circuit breaker bookkeeping. Compute a signature over the last
             # few stderr lines; if it matches the previous failure we keep

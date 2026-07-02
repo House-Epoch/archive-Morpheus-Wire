@@ -34,6 +34,7 @@ from typing import Any, Optional
 from pipeline.graph.api import get_frame_cast_records
 from pipeline.graph.directional import normalize_camera_facing, resolve_camera_facing
 from pipeline.graph.frame_dialogue import dialogue_records_by_id
+from pipeline.phase3_graph_staleness import STAGE2_PROSE_OVERRIDE_MARKERS
 try:
     from pipeline.graph.manifest_parser_v3 import parse_manifest_v3 as _parse_manifest_v3
 except Exception:  # pragma: no cover  # noqa: bare-except-ok
@@ -6091,7 +6092,19 @@ def _attach_location_floorplans(
     OWN geometry — and thus its own distinct directional grid). Additive +
     fail-safe: a missing/unreadable sidecar or a malformed entry leaves `floorplan`
     as None and the legacy LLM screen-space path applies unchanged.
+
+    In scene-construction BYPASS mode nothing attaches: floorplans (from a
+    stale sidecar or a Phase-1 authoring run) must not re-arm the engine solve
+    or the location-image conditioning while the 3D layer lives in the
+    external microservice.
     """
+    try:
+        from pipeline.graph.directional import scene_construction_bypassed
+
+        if scene_construction_bypassed():
+            return
+    except Exception:  # noqa: BLE001 — mode probe must never break parsing
+        pass
     try:
         from pipeline import manifest_language as _ml
 
@@ -6192,6 +6205,8 @@ def _attach_frame_scene_intents(
 def parse_cc_output(
     project_dir: Path,
     project_node: ProjectNode,
+    *,
+    use_stage2_prose: bool = True,
 ) -> NarrativeGraph:
     """Parse CC output files and build the complete NarrativeGraph.
 
@@ -6201,6 +6216,15 @@ def parse_cc_output(
 
     Returns a fully populated NarrativeGraph with all entities, frames,
     dialogue, states, and edges. Ready for Haiku enrichment.
+
+    ``use_stage2_prose`` (manifest projects only): by default a
+    creative_output.md carrying Stage-2 node-REP frame contracts overrides the
+    manifest frame projection. Callers that detect the prose is STALE relative
+    to a re-authored manifest.md (its frame census contradicts the manifest's
+    //:Frames blocks — G2 in docs/PROMPT_PIPELINE_REFINEMENT_2026-07-01.md)
+    pass False so the manifest projection stays the frame authority. Legacy
+    skeleton-only projects (no manifest.md) are unaffected: their prose is the
+    primary source, not an override.
 
     No LLM calls. Expected wall time: <5 seconds.
     """
@@ -6237,11 +6261,17 @@ def parse_cc_output(
             skeleton_text, creative_text = _manifest_legacy_from_document(manifest_text, warnings)
             if prose_path.exists():
                 node_rep_text = prose_path.read_text(encoding='utf-8')
-                if "phase2_node_rep" in node_rep_text or "///FRAME_CONTRACT:" in node_rep_text:
-                    creative_text = node_rep_text
-                    warnings.append(
-                        "INFO: using creative_output.md Stage 2 node-REP frame contracts over manifest frame projection"
-                    )
+                if any(marker in node_rep_text for marker in STAGE2_PROSE_OVERRIDE_MARKERS):
+                    if use_stage2_prose:
+                        creative_text = node_rep_text
+                        warnings.append(
+                            "INFO: using creative_output.md Stage 2 node-REP frame contracts over manifest frame projection"
+                        )
+                    else:
+                        warnings.append(
+                            "INFO: ignoring stage-2 creative_output.md flagged stale against manifest.md; "
+                            "using manifest frame projection"
+                        )
         else:
             _CURRENT_CC_SOURCE_PATH = "creative_output/outline_skeleton.md"
             if not skel_path.exists():

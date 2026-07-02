@@ -210,6 +210,11 @@ class LocationGridInput(HandlerInput):
     # nano-banana generation so each panel shows the intended cardinal geometry.
     # Absent/empty → legacy generic preset-template path is used unchanged.
     floorplan: Optional[dict[str, Any]] = None
+    # Per-cardinal SEMANTIC view text (northfacing/southfacing/eastfacing/
+    # westfacing[/exterior_view]) from the location record — the prompt-driven
+    # panel source. Used whenever floorplan-derived panels are unavailable
+    # (always, in scene-construction bypass mode).
+    cardinal_views: Optional[dict[str, str]] = None
     # SUB-LOCATION generation (sublocations are first-class). When this input is for
     # a sub-location, ``location_id`` IS the sublocation id (so the grid + variants
     # land under the sub's own canonical paths), ``root_floorplan`` carries the

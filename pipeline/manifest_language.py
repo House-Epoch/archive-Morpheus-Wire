@@ -614,6 +614,76 @@ def _persist_frame_intent_sidecar(
         return
 
 
+def manifest_frame_batch_room_intents(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Per-frame FrameSceneIntent payloads, in batch order, from a frame-batch JSON.
+
+    Extracts the Phase-1 authored room intent (`camera_intent` +
+    `cast_placements`) that the marker serializer drops (the text DSL has no
+    channel for structured coords). One entry per frame; an entry is `{}` when
+    that frame authored no usable intent. Key names match
+    `schema_support.FrameSceneIntent` (`camera` / `placements`) so the parser's
+    sidecar attach constructs the model directly.
+    """
+    intents: list[dict[str, Any]] = []
+    for frame in (data or {}).get("frames") or []:
+        payload: dict[str, Any] = {}
+        cam = frame.get("camera_intent") if isinstance(frame, dict) else None
+        if isinstance(cam, dict) and str(cam.get("mode") or "").strip():
+            camera = {
+                key: cam[key]
+                for key in ("mode", "x", "z", "facing", "on", "ots")
+                if cam.get(key) not in (None, "")
+            }
+            if camera.get("mode"):
+                payload["camera"] = camera
+        placements: list[dict[str, Any]] = []
+        for placement in (frame.get("cast_placements") or []) if isinstance(frame, dict) else []:
+            if not isinstance(placement, dict):
+                continue
+            if not str(placement.get("entity_id") or "").strip():
+                continue
+            placements.append({
+                key: placement[key]
+                for key in ("entity_id", "x", "z", "facing", "looking_at")
+                if placement.get(key) not in (None, "")
+            })
+        if placements:
+            payload["placements"] = placements
+        intents.append(payload)
+    return intents
+
+
+def manifest_frame_intent_sidecar(
+    beat_order: list[str],
+    block_counts: dict[str, int],
+    intents_by_beat: dict[str, list[dict[str, Any]] | None],
+) -> dict[str, dict[str, Any]]:
+    """Key per-beat room intents by the FINAL renumbered graph frame ids.
+
+    `_manifest_renumber_frames` renames frame blocks sequentially in document
+    order (beats in document order, frames in batch order within each beat),
+    and the parser assigns graph ids `f_{i:03d}` in that same order — so the
+    j-th frame of beat k maps to `f_{global:03d}` where global is the running
+    document index (1-based). A beat whose intents list is None or whose
+    length disagrees with its stitched block count contributes nothing (order
+    alignment would be unsafe); its frames still consume global indices.
+    """
+    sidecar: dict[str, dict[str, Any]] = {}
+    global_index = 0
+    for beat_id in beat_order:
+        count = int(block_counts.get(beat_id, 0) or 0)
+        intents = intents_by_beat.get(beat_id)
+        aligned = isinstance(intents, list) and len(intents) == count
+        for local in range(count):
+            global_index += 1
+            if not aligned:
+                continue
+            payload = intents[local]
+            if isinstance(payload, dict) and payload:
+                sidecar[f"f_{global_index:03d}"] = payload
+    return sidecar
+
+
 def load_frame_intent_sidecar(project_dir: Path) -> dict[str, dict[str, Any]]:
     """Read the per-frame scene-intent sidecar. Missing/unreadable -> {} (legacy path)."""
     try:
@@ -1203,7 +1273,10 @@ def _manifest_agent_generate(
             **request,
         )
         if isinstance(data, dict) and isinstance(data.get("frames"), list):
-            return manifest_frame_batch_json_to_marker(data), None
+            # Second element: per-frame room intents (camera_intent /
+            # cast_placements) the marker projection drops — the caller keys
+            # them by final frame id and persists to frame_intent.json.
+            return manifest_frame_batch_json_to_marker(data), manifest_frame_batch_room_intents(data)
         raise RuntimeError("manifest_frame_batch JSON construction block was empty or malformed")
 
     raise ValueError(f"unknown manifest agent construction block kind: {kind!r}")

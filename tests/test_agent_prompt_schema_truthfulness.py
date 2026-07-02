@@ -226,6 +226,38 @@ def test_field_definitions_use_bare_cast_id_convention() -> None:
     assert "use the full composite ID" not in text
 
 
+def test_set_designer_documents_every_schema_required_field() -> None:
+    """Same guard as the FCW walk: the set-designer prompt must name every
+    field its strict schema REQUIRES (zones/buildings/barriers/stairs/paths/
+    floor_patches/marks/claimed_props and the real-meter dims were all
+    schema-only until 2026-07-02)."""
+    from pipeline.graph.phase2_node_rep import _set_designer_schema
+
+    text = _read("stage2/phase2/set_designer_agent.md")
+    for field in sorted(_iter_required_field_names(_set_designer_schema())):
+        assert field in text, f"schema-required field {field!r} missing from set-designer prompt"
+
+
+def test_set_designer_shape_enum_matches_schema() -> None:
+    from pipeline.graph.phase2_node_rep import _set_designer_schema
+
+    schema = _set_designer_schema()
+    objects = schema["properties"]["floorplan"]["properties"]["objects"]["items"]
+    shape_enum = set(objects["properties"]["shape"]["enum"])
+    text = _read("stage2/phase2/set_designer_agent.md")
+    for token in sorted(shape_enum):
+        assert f"`{token}`" in text, f"shape token {token!r} missing from set-designer prompt"
+    # The old 6-value enum must not survive anywhere as the full list.
+    for rel in ("shared/output_chain_discipline.md",
+                "stage2/phase2/scene_stager.md",
+                "stage2/phase2/spatial_distance_agent.md",
+                "stage2/phase2/frame_contract_writer.md",
+                "stage2/phase2/prose_writer.md",
+                "manifest_hermetic_frame.md"):
+        body = _read(rel)
+        assert "tall_box" in body, f"{rel} still lists the retired 6-shape enum"
+
+
 def test_all_live_prompts_load_with_includes_resolved() -> None:
     from agent_prompts import load_system_prompt
 

@@ -258,6 +258,60 @@ _PANEL_LAYOUT: dict[str, tuple[str, str]] = {
 # ── Floorplan → per-cardinal panels ───────────────────────────────
 
 
+_CARDINAL_VIEW_KEYS: dict[str, str] = {
+    "NORTH": "northfacing",
+    "EAST": "eastfacing",
+    "WEST": "westfacing",
+    "SOUTH": "southfacing",
+}
+
+
+def panels_from_cardinal_views(cardinal_views: dict | None) -> list[PanelDesc] | None:
+    """Per-cardinal panels from the location's SEMANTIC view text.
+
+    ``cardinal_views`` carries the LLM-authored ``northfacing`` /
+    ``southfacing`` / ``eastfacing`` / ``westfacing`` descriptions from the
+    location record — the prompt-driven panel source ("what is visible when
+    the camera faces that way"). This is the ONLY panel source in
+    scene-construction bypass mode (no floorplan exists); in full mode it is
+    the fallback when floorplan-derived panels are unavailable.
+
+    Returns None when no cardinal carries usable text (caller falls back to
+    the generic preset). A cardinal missing its text gets a direction-generic
+    line so the 2x2 grid always renders all four views. Never raises.
+    """
+    if not isinstance(cardinal_views, dict):
+        return None
+    texts: dict[str, str] = {}
+    for direction, key in _CARDINAL_VIEW_KEYS.items():
+        value = str(cardinal_views.get(key) or "").strip()
+        if value:
+            texts[direction] = value
+    if not texts:
+        return None
+    panels: list[PanelDesc] = []
+    for direction, (position, label_corner) in _PANEL_LAYOUT.items():
+        view = texts.get(direction)
+        if view:
+            desc = (
+                f"view looking toward the {direction.lower()} — {view}. "
+                "Render exactly what this direction's description establishes"
+            )
+        else:
+            desc = (
+                f"view looking toward the {direction.lower()} — the same "
+                "location continued from the neighboring panels, consistent "
+                "in structure, materials, scale, and lighting"
+            )
+        panels.append(PanelDesc(
+            direction=direction,
+            position=position,
+            view_desc=desc,
+            label_corner=label_corner,
+        ))
+    return panels
+
+
 def panels_from_floorplan(floorplan: dict | None) -> list[PanelDesc] | None:
     """Derive per-cardinal panel descriptions from a floorplan's walls + objects.
 
@@ -512,6 +566,7 @@ def build_grid_prompt(
     media_style: str = "",
     floorplan: dict | None = None,
     rough_grid_path: Path | str | None = None,
+    cardinal_views: dict | None = None,
 ) -> str:
     """
     Assemble the full 2x2 grid prompt from a base location description
@@ -537,6 +592,8 @@ def build_grid_prompt(
             floorplan-derived panels are available.
     """
     panels = panels_from_floorplan(floorplan)
+    if panels is None:
+        panels = panels_from_cardinal_views(cardinal_views)
     if panels is None:
         panels = PRESET_TEMPLATES.get(template_type)
     if panels is None:
@@ -624,10 +681,20 @@ class LocationGridHandler(BaseHandler):
         # or a failed render leaves rough_grid_path=None and falls back to the
         # generic preset template path.
         rough_grid_path: Path | None = None
-        # The floorplan used for per-cardinal panel TEXT: a sub-location borrows the
-        # parent root's walls/openings/landmarks for its directional descriptions.
-        prompt_floorplan = inp.floorplan or inp.root_floorplan
-        if inp.root_floorplan and inp.sub_anchor is not None:
+        from pipeline.graph.directional import scene_construction_bypassed
+
+        if scene_construction_bypassed():
+            # The 3D layer is bypassed (extracted to a microservice): ignore
+            # any floorplan that reached this request — the location image is
+            # generated purely from the semantic per-cardinal descriptions
+            # (no rough-grid previs render, no img2img conditioning).
+            prompt_floorplan = None
+        else:
+            # The floorplan used for per-cardinal panel TEXT: a sub-location
+            # borrows the parent root's walls/openings/landmarks for its
+            # directional descriptions.
+            prompt_floorplan = inp.floorplan or inp.root_floorplan
+        if prompt_floorplan is not None and inp.root_floorplan and inp.sub_anchor is not None:
             # SUB-LOCATION (first-class): build the directional env from the parent
             # root floorplan and position the cardinal cameras at the sub's
             # authored {x, z} spot within that room.
@@ -646,7 +713,7 @@ class LocationGridHandler(BaseHandler):
                     None, inp.location_id, out_dir.parent,
                     anchor=inp.sub_anchor, env=sub_env,
                 )
-        elif inp.floorplan:
+        elif prompt_floorplan is not None and inp.floorplan:
             rough_grid_path = render_rough_floorplan_grid(
                 inp.floorplan, inp.location_id, out_dir.parent,
             )
@@ -659,6 +726,7 @@ class LocationGridHandler(BaseHandler):
                 media_style=inp.media_style,
                 floorplan=prompt_floorplan,
                 rough_grid_path=rough_grid_path,
+                cardinal_views=inp.cardinal_views,
             )
         except ValueError as exc:
             return LocationGridOutput(

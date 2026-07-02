@@ -453,12 +453,16 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         target_count: int,
         attempt: str,
         previous_output: str = "",
-    ) -> str:
-        """Phase 1 inner — call the manifest agent for one beat's frame layer under the active creative-freedom tier."""
+    ) -> tuple[str, list[dict[str, Any]] | None]:
+        """Phase 1 inner — call the manifest agent for one beat's frame layer under the active creative-freedom tier.
+
+        Returns (sanitized frame marker text, per-frame room intents aligned to
+        that marker's frame blocks — or None when alignment is unsafe).
+        """
         beat_id = str(beat["id"])
         log(f"Dispatching frame layer for {beat_id} (target={target_count}, {attempt})")
         if target_count <= 0:
-            return ""
+            return "", None
         correction = ""
         if previous_output:
             previous_count = _manifest_language._manifest_frame_block_count(previous_output)
@@ -523,7 +527,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
             frame_cache_parts.append(visual_reference_cache_key)
         frame_cache_key = build_prompt_cache_key("manifest-hermetic-frame", *frame_cache_parts)
 
-        def _generate(max_output_tokens: int) -> tuple[str, str | None]:
+        def _generate(max_output_tokens: int) -> tuple[str, list[dict[str, Any]] | None]:
             return _manifest_language._manifest_agent_generate(
                 prompt=prompt,
                 system_prompt=frame_system_prompt,
@@ -536,15 +540,30 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
 
         # Escalate the output cap once on truncation (finish_reason=length) so a
         # dense beat's frames aren't lost to a fixed cap and re-requested forever.
-        raw, _response_id = _manifest_generate_with_escalation(
+        raw, room_intents = _manifest_generate_with_escalation(
             _generate,
             base_max_tokens=PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS,
             ceiling=PHASE_1_MANIFEST_MAX_OUTPUT_TOKENS_CEILING,
             label=f"Frame layer {beat_id} ({attempt})",
         )
-        return _manifest_language._manifest_sanitize_frame_output(raw)
+        sanitized = _manifest_language._manifest_sanitize_frame_output(raw)
+        # Room intents ride out-of-band to frame_intent.json (G1). Alignment is
+        # order-based, so keep them only when the sanitized marker still has
+        # exactly one block per batch frame; otherwise drop them (fail-safe —
+        # the legacy screen-space path applies for this beat).
+        if isinstance(room_intents, list):
+            block_count = _manifest_language._manifest_frame_block_count(sanitized)
+            if block_count != len(room_intents):
+                log_warn(
+                    f"{beat_id}: room-intent alignment unsafe "
+                    f"({len(room_intents)} intents vs {block_count} frame blocks); dropping intents"
+                )
+                room_intents = None
+        return sanitized, room_intents
 
-    def _build_manifest_from_skeleton(skeleton_text: str, *, attempt: str) -> tuple[str, list[str]]:
+    def _build_manifest_from_skeleton(
+        skeleton_text: str, *, attempt: str
+    ) -> tuple[str, list[str], dict[str, dict[str, Any]]]:
         skeleton_text = _manifest_language._canonicalize_manifest_language(
             _manifest_language._strip_manifest_response_fences(skeleton_text)
         )
@@ -552,7 +571,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         skeleton_text = _manifest_language._manifest_sanitize_contextual_fields(skeleton_text)
         beats = _manifest_language._manifest_extract_beat_blocks(skeleton_text)
         if not beats:
-            return "", ["Hermetic skeleton JSON construction block produced no beat records"]
+            return "", ["Hermetic skeleton JSON construction block produced no beat records"], {}
 
         slices = _manifest_language._manifest_source_slices_for_beats(source_inputs, beats)
         targets = _manifest_language._manifest_allocate_frame_targets(beats, slices, frame_budget)
@@ -564,6 +583,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         )
 
         frame_outputs: dict[str, str] = {}
+        frame_room_intents: dict[str, list[dict[str, Any]] | None] = {}
         failures: list[str] = []
         positive_beats = [beat for beat in beats if targets.get(str(beat["id"]), 0) > 0]
         with ThreadPoolExecutor(max_workers=min(PHASE_1_MANIFEST_FRAME_WORKERS, max(1, len(positive_beats)))) as executor:
@@ -582,7 +602,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
                 beat = futures[future]
                 beat_id = str(beat["id"])
                 try:
-                    frame_outputs[beat_id] = future.result()
+                    frame_outputs[beat_id], frame_room_intents[beat_id] = future.result()
                 except Exception as exc:  # noqa: bare-except-ok
                     # One beat's bad/truncated JSON (DeepSeek json_object is not
                     # schema-enforced) must not sink the whole attempt. Leave the
@@ -596,6 +616,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         for beat in beats:
             beat_id = str(beat["id"])
             frame_outputs.setdefault(beat_id, "")
+            frame_room_intents.setdefault(beat_id, None)
 
         mismatches = [
             beat
@@ -626,20 +647,31 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
                     beat = futures[future]
                     beat_id = str(beat["id"])
                     try:
-                        frame_outputs[beat_id] = future.result()
+                        frame_outputs[beat_id], frame_room_intents[beat_id] = future.result()
                     except Exception as exc:  # noqa: bare-except-ok
                         failures.append(f"{beat_id}: frame repair failed ({type(exc).__name__}: {exc})")
                         continue
                     count = _manifest_language._manifest_frame_block_count(frame_outputs[beat_id])
                     log(f"Frame repair complete for {beat_id}: {count}/{targets.get(beat_id, 0)} frame(s)")
         if failures:
-            return "", failures
+            return "", failures, {}
 
         manifest_text = _manifest_language._manifest_stitch_frame_outputs(skeleton_text, beats, frame_outputs)
         manifest_text = _manifest_language._manifest_renumber_frames(manifest_text)
         manifest_text = _manifest_language._manifest_strip_source_anchor_lines(manifest_text)
         manifest_text = _manifest_language._manifest_sanitize_contextual_fields(manifest_text)
-        return manifest_text, []
+        # Key the authored room intents by the final renumbered ids (G1): beats
+        # in document order, frames in batch order — the same order the parser
+        # assigns graph frame ids in.
+        beat_order = [str(beat["id"]) for beat in beats]
+        block_counts = {
+            beat_id: _manifest_language._manifest_frame_block_count(frame_outputs.get(beat_id, ""))
+            for beat_id in beat_order
+        }
+        intent_sidecar = _manifest_language.manifest_frame_intent_sidecar(
+            beat_order, block_counts, frame_room_intents
+        )
+        return manifest_text, [], intent_sidecar
 
     manifest_text = ""
     issues: list[str] = []
@@ -650,7 +682,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
             build_failures = [f"Hermetic skeleton returned incomplete output ({len(skeleton_text.strip())} chars)"]
             issues = []
             continue
-        manifest_text, build_failures = _build_manifest_from_skeleton(skeleton_text, attempt=attempt)
+        manifest_text, build_failures, intent_sidecar = _build_manifest_from_skeleton(skeleton_text, attempt=attempt)
         if build_failures:
             issues = []
             for issue in build_failures:
@@ -662,6 +694,23 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
             continue
         manifest_path.write_text(manifest_text, encoding="utf-8")
         log_ok(f"Manifest written: {manifest_path.relative_to(base)} ({manifest_path.stat().st_size:,} bytes)")
+        # Persist the authored room intents keyed by final frame ids (G1). A
+        # re-authored manifest must never leave a stale sidecar behind, so an
+        # empty result removes the file. Fail-safe: sidecar trouble never
+        # breaks Phase 1 (the parser falls back to the legacy path).
+        try:
+            sidecar_path = base / _manifest_language.FRAME_INTENT_SIDECAR_REL
+            if intent_sidecar:
+                _manifest_language._persist_frame_intent_sidecar(base, intent_sidecar)
+                log_ok(
+                    f"Frame room-intent sidecar written: {len(intent_sidecar)} frame(s) "
+                    f"-> {sidecar_path.relative_to(base)}"
+                )
+            elif sidecar_path.exists():
+                sidecar_path.unlink()
+                log_warn("Frame room-intent sidecar cleared (no aligned intents this run)")
+        except Exception as exc:  # noqa: bare-except-ok — sidecar must never break Phase 1
+            log_warn(f"Frame room-intent sidecar persist failed ({type(exc).__name__}: {exc})")
 
         issues = _manifest_language._manifest_document_issues(base)
         if issues:

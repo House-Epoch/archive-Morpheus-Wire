@@ -783,7 +783,7 @@ def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
 
     monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
 
-    text, response_id = manifest_language._manifest_agent_generate(
+    text, room_intents = manifest_language._manifest_agent_generate(
         prompt="prompt",
         system_prompt="system",
         cache_key="cache",
@@ -796,7 +796,10 @@ def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
     assert "/:cast_active_age::cast_sarah::default" in text
     assert "/:lighting" not in text
     assert "/:emotion" not in text
-    assert response_id is None
+    # G1: the second element now carries per-frame room intents (one entry
+    # per batch frame; {} when a frame authored none).
+    assert isinstance(room_intents, list)
+    assert len(room_intents) == 1
     assert calls[0][0] == "json"
     assert calls[0][1]["schema"] == manifest_language.MANIFEST_FRAME_BATCH_SCHEMA
     assert calls[0][1]["schema_name"] == "manifest_frame_batch"

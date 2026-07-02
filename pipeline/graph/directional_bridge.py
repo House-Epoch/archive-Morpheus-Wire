@@ -562,6 +562,14 @@ def build_engine_inputs(
     Additive + fail-safe: a missing registry leaves entities un-stamped and the
     renderer's hardcoded default applies.
     """
+    from pipeline.graph.directional import scene_construction_bypassed
+
+    if scene_construction_bypassed():
+        # The 3D layer is bypassed (extracted to a microservice): even when a
+        # floorplan/scene_intent leaked in from an older run or a Phase-1
+        # sidecar, the engine must not solve — the legacy screen-space path
+        # and the cardinal location-image grid are the staging reference.
+        return None
     floorplan = getattr(location, "floorplan", None)
     intent = getattr(frame, "scene_intent", None)
     if not floorplan or not intent or not getattr(intent, "camera", None):
@@ -1336,6 +1344,10 @@ def apply_frame_geometry(
 
     Returns the engine solve dict (so callers can reuse it), or ``None``.
     """
+    from pipeline.graph.directional import scene_construction_bypassed
+
+    if scene_construction_bypassed():
+        return None
     frame = getattr(graph, "frames", {}).get(frame_id) if graph is not None else None
     # The prompt assembler builds from prompt_node.frame — a STAGE-2 SNAPSHOT
     # distinct from the graph node. Projections must land on BOTH, or the

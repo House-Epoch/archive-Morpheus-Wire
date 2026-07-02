@@ -4142,6 +4142,29 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
         "out_path": location_primary_path(location_id),
     }
 
+    # Per-cardinal SEMANTIC view text (northfacing/southfacing/eastfacing/
+    # westfacing/exterior_view) — the prompt-driven driver for the location
+    # image grid. In scene-construction BYPASS mode this is the ONLY panel
+    # source; in full mode the grid handler prefers floorplan-derived panels
+    # when a floorplan is present and falls back to these.
+    cardinal_views = {}
+    for attr in ("northfacing", "southfacing", "eastfacing", "westfacing", "exterior_view"):
+        value = str(getattr(loc, attr, "") or "").strip()
+        if value:
+            cardinal_views[attr] = value
+    if cardinal_views:
+        payload["cardinal_views"] = cardinal_views
+
+    from pipeline.graph.directional import scene_construction_bypassed
+
+    if scene_construction_bypassed():
+        # The 3D layer is bypassed: never carry floorplan geometry into the
+        # location prompt — location images are generated purely from the
+        # semantic per-cardinal descriptions above (no rough-grid render, no
+        # img2img conditioning), regardless of any floorplan that leaked in
+        # from an older run or a Phase-1 sidecar.
+        return payload
+
     # Carry the LLM-authored top-down floorplan as JSON (NOT through the text
     # manifest DSL, which drops the coords). The location-grid handler uses it
     # to derive per-cardinal panel text and render a rough directional grid PNG
