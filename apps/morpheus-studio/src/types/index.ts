@@ -145,6 +145,8 @@ export interface OutlineFrame {
   camera?: string;
   shotTypeTag?: string;
   shotDescription?: string;
+  actionSummary?: string;
+  narrativeBeat?: string;
   backgroundVisualDescription?: string;
   sfxDescription?: string;
   atmosphericSoundDescription?: string;

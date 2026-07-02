@@ -15,6 +15,7 @@ import {
 import type { TabType, Entity, StoryboardFrame } from '../types';
 import { MediaImage } from './MediaImage';
 import { IdeaContextReview } from './IdeaContextReview';
+import { OutlineReview } from './OutlineReview';
 import { ShotListView } from './ShotListView';
 import { isReferenceUploadCheckpoint, REFERENCE_UPLOAD_TAB_IDS } from '../lib/projectTabs';
 
@@ -314,6 +315,7 @@ export function MobileDetailView() {
       case 'outline': {
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <OutlineReview />
             <IdeaContextReview />
           </div>
         );

@@ -10224,6 +10224,26 @@ button.outline-section-item {
   line-height: 1.5;
 }
 
+.shot-list-direction summary {
+  color: var(--text-muted);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.shot-list-direction[open] summary {
+  color: var(--text-secondary);
+}
+
+.shot-list-direction p {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .scene-outline-card {
   display: flex;
   flex-direction: column;

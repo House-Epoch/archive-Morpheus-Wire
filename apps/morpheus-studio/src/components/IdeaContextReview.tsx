@@ -60,11 +60,28 @@ function entityMetadata(entity: Entity): Record<string, unknown> {
   return recordValue(entity.metadata);
 }
 
+// Join appearance fragments while skipping fragments whose text is already
+// present in what came before. Cast identity carries composite fields
+// (`head` = "eyes: …; hair: …; face: …; skin: …", `build` = "stature: …;
+// upperbody: …; lowerbody: …") alongside the individual parts, so a naive
+// join prints every attribute twice.
+function joinDistinctFragments(fragments: unknown[]): string {
+  const parts: string[] = [];
+  for (const fragment of fragments) {
+    const text = stringValue(fragment).trim();
+    if (!text) continue;
+    const seen = parts.join(' ').toLowerCase();
+    if (seen.includes(text.toLowerCase())) continue;
+    parts.push(text);
+  }
+  return parts.join(' ');
+}
+
 function entityAppearance(entity: Entity): string {
   const metadata = entityMetadata(entity);
   if (entity.type === 'cast') {
     const identity = recordValue(metadata.identity);
-    return [
+    return joinDistinctFragments([
       identity.head,
       identity.eyes,
       identity.hair,
@@ -74,21 +91,21 @@ function entityAppearance(entity: Entity): string {
       identity.stature,
       identity.upperbody,
       identity.lowerbody,
-    ].map(stringValue).filter(Boolean).join(' ');
+    ]);
   }
   if (entity.type === 'location') {
-    return [
+    return joinDistinctFragments([
       metadata.size,
       metadata.structures,
       metadata.appearance,
       metadata.views,
-    ].map(stringValue).filter(Boolean).join(' ');
+    ]);
   }
-  return [
+  return joinDistinctFragments([
     metadata.appearance,
     metadata.use,
     entity.description,
-  ].map(stringValue).filter(Boolean).join(' ');
+  ]);
 }
 
 function entityDescription(entity: Entity): string {
