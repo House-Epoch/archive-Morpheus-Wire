@@ -58,6 +58,7 @@ authoring path.
 from __future__ import annotations
 
 import asyncio
+import copy
 import hashlib
 import json
 import logging
@@ -4647,11 +4648,15 @@ async def _author_hybrid_chunk(
     dialogue_policy: dict[str, Any],
     next_frame_hint: str,
     telemetry: dict[str, int],
+    round_no: int = 1,
+    round_context: str = "",
 ) -> Any:
-    """ROUND-1 worker for one chunk: plain-text call → extract → lint →
+    """Per-round worker for one chunk: plain-text call → extract → lint →
     ONE retry with lint feedback → _HybridChunkError (frame-level Grok
-    fallback). Cache key rep_chunk:<frame_id>:<kind>:r1 (drift_report
-    attribution twin of frame_contract:<frame_id>:rNofM)."""
+    fallback). Cache key rep_chunk:<frame_id>:<kind>:r<N> (drift_report
+    attribution twin of frame_contract:<frame_id>:rNofM). ``round_context``
+    carries the revision-round block (θ line + this frame's sensitivity
+    inbox + the revise-only discipline) on rounds > 1."""
     from agent_prompts import load_system_prompt
     from pipeline.graph import rep_chunks
 
@@ -4661,7 +4666,7 @@ async def _author_hybrid_chunk(
     base_message = _hybrid_chunk_user_message(
         kind, scene, marker, frame_id, work_order,
         next_frame_hint=next_frame_hint, dialogue_policy=dialogue_policy,
-    )
+    ) + round_context
     lint_order: dict[str, Any] = {
         **(work_order if isinstance(work_order, dict) else {}),
         "cast_in_frame": list(marker.get("cast_in_frame") or []),
@@ -4686,7 +4691,7 @@ async def _author_hybrid_chunk(
                     task_hint=f"rep_chunk_{kind}",
                     temperature=_phase2_temperature(dialogue_policy),
                     max_tokens=PHASE2_NODE_MAX_TOKENS,
-                    cache_key=f"rep_chunk:{frame_id}:{kind}:r1",
+                    cache_key=f"rep_chunk:{frame_id}:{kind}:r{round_no}",
                 )
             chunk = rep_chunks.extract_chunk(kind, raw)
             errors = _hybrid_chunk_lint_errors(kind, chunk, lint_order, dialogue_lines, tier)
@@ -4747,19 +4752,48 @@ async def _run_frame_contract_writer_hybrid(
     telemetry = state.setdefault("telemetry", {}).setdefault(
         scene["scene_id"], dict.fromkeys(_HYBRID_TELEMETRY_KEYS, 0)
     )
-    telemetry["frames"] += 1
+    revision_round = round_idx > 0 and isinstance(previous_contract, dict) \
+        and bool(previous_contract.get("cast_bundles"))
+    if not revision_round:
+        telemetry["frames"] += 1
 
-    # ROUND 0 — the work order (structure only).
-    sp_work_order = load_system_prompt(
-        "stage2/phase2/rep_work_order.md", fallback="(rep work order prompt missing)"
-    )
-    work_order = await _run_frame_contract_writer_json(
-        llm, scene, marker, frame_id, prose_paragraphs, previous_contract,
-        world_lock, sem, sp_work_order, context_files, dialogue_policy,
-        round_idx=round_idx, round_total=round_total, round_focus=round_focus,
-        image_paths=image_paths, neighbor_sensitivities=neighbor_sensitivities,
-        schema=rep_chunks.slim_work_order_schema(_frame_contract_schema()),
-    )
+    if revision_round:
+        # Revision rounds re-read the settled FORM (the prior round's contract
+        # after the barrier), never a fresh Grok work order: the protocol
+        # coordinates via θ + inboxes, agents only think (plan §0).
+        work_order = copy.deepcopy(previous_contract)
+    else:
+        # ROUND 0 — the work order (structure only).
+        sp_work_order = load_system_prompt(
+            "stage2/phase2/rep_work_order.md", fallback="(rep work order prompt missing)"
+        )
+        work_order = await _run_frame_contract_writer_json(
+            llm, scene, marker, frame_id, prose_paragraphs, previous_contract,
+            world_lock, sem, sp_work_order, context_files, dialogue_policy,
+            round_idx=round_idx, round_total=round_total, round_focus=round_focus,
+            image_paths=image_paths, neighbor_sensitivities=neighbor_sensitivities,
+            schema=rep_chunks.slim_work_order_schema(_frame_contract_schema()),
+        )
+
+    # Revision context (rounds > 1): θ + this frame's sensitivity inbox +
+    # the revise-only discipline. Empty on round 1.
+    round_context = ""
+    if revision_round:
+        theta_line = str((state.get("theta_line") or {}).get(scene["scene_id"]) or "")
+        inbox = previous_contract.get("incoming_sensitivities") or []
+        round_context = (
+            "\n## Coordination round "
+            f"{round_idx + 1} — shared scene state moved; reconcile\n"
+            + (theta_line + "\n" if theta_line else "")
+            + (
+                "Sensitivities addressed to THIS frame (from neighbors' [sens] lines):\n"
+                + _json_excerpt(inbox, 1200) + "\n"
+                if inbox else "No sensitivities were addressed to this frame.\n"
+            )
+            + "Revise your chunk ONLY where the θ state or an addressed sensitivity "
+              "moved against it; otherwise re-state it unchanged. Re-emit [sens] "
+              "lines ONLY for conditions still unresolved.\n"
+        )
 
     # Seam hint for VIDEO-RESOLVE: the NEXT frame's image_start prose when it
     # already landed in this wave, else its Stage-1 opening hint.
@@ -4781,6 +4815,8 @@ async def _run_frame_contract_writer_hybrid(
                 work_order=work_order, sem=sem, dialogue_policy=dialogue_policy,
                 next_frame_hint=next_frame_hint if kind == rep_chunks.CHUNK_VIDEO_RESOLVE else "",
                 telemetry=telemetry,
+                round_no=round_idx + 1,
+                round_context=round_context,
             )
             for kind in rep_chunks.CHUNK_KINDS
         ),
@@ -4844,33 +4880,40 @@ def _log_hybrid_chunk_summary(
 
 def _apply_hybrid_barrier(
     frame_spawn: list[tuple[dict[str, Any], dict[str, Any], str]],
-    contract_results: list[dict[str, Any]],
     best_contract: dict[str, Any],
     t0_result: dict[str, Any],
     summary: dict[str, Any],
+    hybrid_state: dict[str, Any],
+    *,
+    round_index: int,
 ) -> None:
-    """Stage-4 deterministic REP barrier over the hybrid wave's contracts.
+    """Stage-4 deterministic REP barrier, run per chunk round (plan §1).
 
     Per scene: wall-snap + deterministic fills, engine re-solve
     (_cold_place_from_contract), scene θ, sensitivity routing into addressee
     ``incoming_sensitivities`` inboxes, and the advisory §1.2 seam check.
-    ``contract_results``/``best_contract`` entries are replaced with the
-    barrier's returned copies; findings persist as ``summary["rep_barrier"]``.
+    ``best_contract`` entries are replaced with the barrier's returned copies
+    (the next round's revision calls read the settled form + inbox from
+    them); θ lines land in ``hybrid_state["theta_line"]`` for the round-N+1
+    prompts; findings persist per round under ``summary["rep_barrier"]``.
     Additive: any per-scene failure logs and skips, never fails the wave.
     θ's TENSION_CURVE derives from the forms until the Grok scene contract
-    authors it (rep_scene_contract.md wiring lands with the round loop).
+    authors it (rep_scene_contract.md wiring is a later refinement).
     """
     from pipeline.graph import rep_barrier
 
-    by_scene: dict[str, list[int]] = {}
+    by_scene: dict[str, list[str]] = {}
     scene_order: list[str] = []
+    scene_by_id: dict[str, dict[str, Any]] = {}
     meta_by_frame: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
-    for idx, (scene, marker, frame_id) in enumerate(frame_spawn):
+    for scene, marker, frame_id in frame_spawn:
         sid = scene["scene_id"]
         if sid not in by_scene:
             by_scene[sid] = []
             scene_order.append(sid)
-        by_scene[sid].append(idx)
+            scene_by_id[sid] = scene
+        if isinstance(best_contract.get(frame_id), dict):
+            by_scene[sid].append(frame_id)
         meta_by_frame[frame_id] = (scene, marker)
 
     def _solve(contract: dict[str, Any]) -> dict[str, Any] | None:
@@ -4884,29 +4927,34 @@ def _apply_hybrid_barrier(
             return None
 
     report: dict[str, Any] = {}
+    theta_lines = hybrid_state.setdefault("theta_line", {})
     for pos, sid in enumerate(scene_order):
-        indices = by_scene[sid]
-        scene = frame_spawn[indices[0]][0]
+        frame_ids = by_scene[sid]
+        if not frame_ids:
+            continue
+        scene = scene_by_id[sid]
         scene_loc = str(
             (t0_result.get("scene_location") or {}).get(sid)
             or scene.get("location") or ""
         )
         location_by_frame = {
-            frame_spawn[i][2]: str(frame_spawn[i][1].get("location") or scene_loc)
-            for i in indices
+            fid: str(meta_by_frame[fid][1].get("location") or scene_loc)
+            for fid in frame_ids
         }
         next_scene_first = None
-        if pos + 1 < len(scene_order):
-            next_scene_first = contract_results[by_scene[scene_order[pos + 1]][0]]
+        for later_sid in scene_order[pos + 1:]:
+            if by_scene[later_sid]:
+                next_scene_first = best_contract.get(by_scene[later_sid][0])
+                break
         try:
             bounds = rep_barrier.scene_bounds_from_floorplan(
                 _frame_authoring_floorplan_for(scene, t0_result)
             )
             result = rep_barrier.run_barrier(
                 sid,
-                [contract_results[i] for i in indices],
+                [best_contract[fid] for fid in frame_ids],
                 scene_contract=None,
-                round_index=1,
+                round_index=round_index,
                 scene_bounds=bounds,
                 solve_fn=_solve,
                 next_scene_first=next_scene_first,
@@ -4915,21 +4963,33 @@ def _apply_hybrid_barrier(
         except Exception as exc:  # noqa: BLE001 - barrier is additive
             logger.warning("rep_barrier failed for scene %s: %s", sid, exc)
             continue
-        for i, contract in zip(indices, result.contracts):
-            contract_results[i] = contract
-            best_contract[frame_spawn[i][2]] = contract
+        emitted = inboxed = 0
+        for fid, contract in zip(frame_ids, result.contracts):
+            best_contract[fid] = contract
+            emitted += len(contract.get("field_sensitivities") or [])
+            inboxed += len(contract.get("incoming_sensitivities") or [])
+        theta_lines[sid] = rep_barrier.serialize_theta(result.theta)
         report[sid] = {
             "theta": result.theta,
-            "theta_line": rep_barrier.serialize_theta(result.theta),
+            "theta_line": theta_lines[sid],
             "seam_findings": [f.to_dict() for f in result.seam_findings],
             "consensus_log": result.consensus_log,
             "snaps": sum(1 for e in result.fill_log if e.get("kind") == "snap"),
             "fills": sum(1 for e in result.fill_log if e.get("kind") == "fill"),
+            "sensitivities_emitted": emitted,
             "sensitivities_routed": result.routed_count,
+            "sensitivities_inboxed": inboxed,
             "cross_scene_anchor_sensitivities": len(result.anchor_sensitivities),
         }
+        # Gate-4 evidence: sensitivities visibly resolve round-over-round.
+        logger.info(
+            "rep_barrier round=%d scene=%s frames=%d sens_emitted=%d routed=%d "
+            "inboxed=%d seam_cuts=%d",
+            round_index, sid, len(frame_ids), emitted, result.routed_count, inboxed,
+            sum(1 for f in result.seam_findings if f.verdict == "CUT" and not f.exempt),
+        )
     if report:
-        summary["rep_barrier"] = report
+        summary.setdefault("rep_barrier", {})[f"round_{round_index}"] = report
 
 
 # ─── Legacy bundle writer schemas ──────────────────────────────────────────
@@ -8040,6 +8100,17 @@ async def _run_frame_authoring_rounds(
     # the flag-off run is untouched.
     hybrid_state = _init_hybrid_wave_state(frame_spawn) if _phase2_hybrid_authoring() else None
 
+    # Hybrid REP rounds (Stage 4.3): chunk waves 1..REP_ROUNDS plus ONE
+    # confidence-gated extra round (skipped when no frame carries a
+    # high-confidence unresolved sensitivity). Coordination between rounds is
+    # the deterministic barrier (θ + inboxes), not the render re-grounding of
+    # the legacy Part-A loop — renders stay off for hybrid rounds.
+    rep_rounds_target = 0
+    if hybrid_state is not None:
+        from pipeline.graph import rep_chunks as _rep_chunks
+        rep_rounds_target = max(1, _rep_chunks.rep_rounds())
+        round_total = max(round_total, min(4, rep_rounds_target + 1))
+
     # Scene-scoped context files (audit B4) — projected ONCE per scene (not
     # per frame, not per round); every frame job in the scene, across all
     # authoring rounds, reuses the same projection.
@@ -8072,7 +8143,7 @@ async def _run_frame_authoring_rounds(
     # One directional provider for the whole loop (Chromium startup is expensive).
     provider: Any = None
     grounding_dir = project_dir / "creative_output" / "stage2_grounding"
-    if round_total > 1 and not _rep_text_only():
+    if round_total > 1 and not _rep_text_only() and hybrid_state is None:
         try:
             from pipeline.directional import DirectionalProvider
             provider = DirectionalProvider()
@@ -8085,7 +8156,7 @@ async def _run_frame_authoring_rounds(
 
     # Round-1 grounding = the FLOORPLAN only, rendered from the t0 deterministic
     # intent (no camera view exists until round 1's placement is solved).
-    if round_total > 1 and not _rep_text_only():
+    if round_total > 1 and not _rep_text_only() and hybrid_state is None:
         try:
             frame_images, _ = _render_frame_authoring_grounding(
                 frame_spawn, dict(t0_result.get("frame_intents") or {}), t0_result,
@@ -8099,14 +8170,37 @@ async def _run_frame_authoring_rounds(
             _FRAME_ROUND_FOCUS[min(round_idx, len(_FRAME_ROUND_FOCUS) - 1)]
             if round_total > 1 else ""
         )
+        # Confidence-gated extra round (hybrid, Stage 4.3): only frames whose
+        # inbox still carries a high-confidence unresolved sensitivity re-run.
+        spawn_this_round = frame_spawn
+        if hybrid_state is not None and rep_rounds_target and round_idx >= rep_rounds_target:
+            threshold = _rep_chunks.rep_conf_threshold()
+            spawn_this_round = [
+                (s, m, fid) for s, m, fid in frame_spawn
+                if any(
+                    (item.get("confidence") or 0) >= threshold
+                    for item in (best_contract.get(fid) or {}).get("incoming_sensitivities") or []
+                    if isinstance(item, dict)
+                )
+            ]
+            if not spawn_this_round:
+                logger.info(
+                    "hybrid round %d skipped: no frame carries an unresolved "
+                    "sensitivity at confidence >= %.2f", round_idx + 1, threshold,
+                )
+                break
+            logger.info(
+                "hybrid round %d gated to %d/%d frames (confidence >= %.2f)",
+                round_idx + 1, len(spawn_this_round), len(frame_spawn), threshold,
+            )
         emit_substage(
             phase=2,
             stage=f"2.node_rep.t2.r{round_idx + 1}",
             label=f"Stage 2 frame authoring round {round_idx + 1}/{round_total}",
-            total=len(frame_spawn),
+            total=len(spawn_this_round),
         )
         jobs: list[CheckpointJob] = []
-        for scene, marker, frame_id in frame_spawn:
+        for scene, marker, frame_id in spawn_this_round:
             sid = scene["scene_id"]
             prev_contract = (
                 best_contract.get(frame_id) if round_idx > 0
@@ -8165,14 +8259,25 @@ async def _run_frame_authoring_rounds(
         summary["checkpoint_waves"][tier] = checkpoint
 
         # BARRIER reached: fold this round's results with last-good retention.
-        for (scene, marker, frame_id), r in zip(frame_spawn, raw):
+        for (scene, marker, frame_id), r in zip(spawn_this_round, raw):
             if isinstance(r, dict) and r.get("frame_id") == frame_id:
                 best_contract[frame_id] = r
             # else keep the prior round's best (last-good); stubbed at the end.
 
+        # Hybrid REP barrier (Stage 4): deterministic aggregation between chunk
+        # rounds — snaps/fills, engine re-solve, θ, sensitivity routing into
+        # inboxes, advisory seam check. The next round's revision calls read
+        # the settled form from best_contract and θ from hybrid_state.
+        if hybrid_state is not None:
+            _apply_hybrid_barrier(
+                frame_spawn, best_contract, t0_result, summary, hybrid_state,
+                round_index=round_idx + 1,
+            )
+
         # Re-ground for the NEXT round (skip after the final round, and entirely
         # in text-only mode — the agent re-reads neighbor coordinates, not renders).
-        if round_idx < round_total - 1 and not _rep_text_only():
+        # Hybrid rounds coordinate via the barrier (θ + inboxes), never renders.
+        if round_idx < round_total - 1 and not _rep_text_only() and hybrid_state is None:
             intents_by_frame: dict[str, dict[str, Any]] = {}
             for scene, marker, frame_id in frame_spawn:
                 c = best_contract.get(frame_id)
@@ -8234,8 +8339,8 @@ async def _run_frame_authoring_rounds(
 
     # Hybrid chunk telemetry: one summary line per scene + counters into the
     # phase2_node_rep summary JSON (fallback_rate is the plan §6 metric).
+    # The per-round barrier already ran inside the loop.
     if hybrid_state is not None:
-        _apply_hybrid_barrier(frame_spawn, contract_results, best_contract, t0_result, summary)
         _log_hybrid_chunk_summary(hybrid_state, frames_by_scene, summary)
 
     # Persist the settled AUTHORED scene_intents over the deterministic sidecar.

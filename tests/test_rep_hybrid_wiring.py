@@ -408,3 +408,75 @@ def test_video_resolve_seam_hint_prefers_wave_image_start(
     # Once the next frame's image_start prose lands in the wave, it wins.
     state["image_start_prose"]["s1__f002"] = "Marla stands framed in the side doorway."
     assert "Marla stands framed in the side doorway." in _video_prompt()
+
+
+# ─── Stage-4.3 revision rounds ──────────────────────────────────────────────
+
+
+def test_revision_round_skips_work_order_and_carries_theta_and_inbox(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Round > 1 with a settled prior contract: no Grok work-order call, the
+    chunk prompts carry the θ line + this frame's inbox + the revise-only
+    discipline, cache keys advance to :r2, and the frame counter does not
+    double-count."""
+    monkeypatch.setenv("MORPHEUSWIRE_PHASE2_AUTHORING_FORMAT", "hybrid")
+    llm = StubLLM()
+    chunk_client = StubChunkClient(GOOD_CHUNKS)
+    monkeypatch.setattr(
+        "pipeline.llm.phase2_chunk_client.get_chunk_client", lambda: chunk_client
+    )
+    state = pnr._init_hybrid_wave_state([(SCENE, MARKER, FRAME_ID)])
+    state["theta_line"] = {"s1": "θ CUT_RHYTHM: median_run=2.0 | AXIS_SIDE: bar→north"}
+    prior = _work_order_payload()
+    prior["incoming_sensitivities"] = [{
+        "counterfactual": "if zane moves off the rail",
+        "predicted_delta": "reframe wider",
+        "confidence": 0.9,
+        "communication_target": FRAME_ID,
+        "from_frame": "s1__f000",
+    }]
+
+    async def _run() -> dict[str, Any]:
+        sem = asyncio.Semaphore(4)
+        return await pnr._run_frame_contract_writer_hybrid(
+            llm, SCENE, MARKER, FRAME_ID, [], prior,
+            {"era": "modern"}, sem, "FULL_FCW_SYSTEM_PROMPT", None,
+            {"creative_freedom": "balanced"},
+            round_idx=1, round_total=2,
+            hybrid_state=state,
+        )
+
+    contract = asyncio.run(_run())
+
+    assert llm.calls == [], "revision round must not re-author the work order"
+    story_call = chunk_client.calls_for("story")[0]
+    assert story_call["cache_key"] == f"rep_chunk:{FRAME_ID}:story:r2"
+    prompt = story_call["prompt"]
+    assert "θ CUT_RHYTHM" in prompt
+    assert "reframe wider" in prompt
+    assert "Revise your chunk ONLY" in prompt
+    # inbox is consumed by the revision, not copied onto the new contract
+    assert not contract.get("incoming_sensitivities")
+    # frames counter untouched on revision rounds (fallback_rate stays honest)
+    assert state["telemetry"]["s1"]["frames"] == 0
+    assert state["telemetry"]["s1"]["chunk_calls"] == 4
+
+
+def test_round_one_without_prior_contract_still_authors_work_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_PHASE2_AUTHORING_FORMAT", "hybrid")
+    llm = StubLLM()
+    chunk_client = StubChunkClient(GOOD_CHUNKS)
+    monkeypatch.setattr(
+        "pipeline.llm.phase2_chunk_client.get_chunk_client", lambda: chunk_client
+    )
+    state = pnr._init_hybrid_wave_state([(SCENE, MARKER, FRAME_ID)])
+    contract = _invoke_writer(llm, hybrid_state=state)
+    assert len(llm.calls) == 1, "round 1 authors the slim work order"
+    assert contract.get("frame_id") == FRAME_ID
+    story_call = chunk_client.calls_for("story")[0]
+    assert story_call["cache_key"] == f"rep_chunk:{FRAME_ID}:story:r1"
+    assert "Revise your chunk ONLY" not in story_call["prompt"]
+    assert state["telemetry"]["s1"]["frames"] == 1
