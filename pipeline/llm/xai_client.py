@@ -1146,6 +1146,77 @@ class XAIClient(_BaseXAIClient):
                 return text
             return raw_text
 
+    async def generate_plain_text(
+        self,
+        *,
+        prompt: str | None = None,
+        system_prompt: str = "",
+        messages: Optional[list[dict[str, Any]]] = None,
+        model: str = DEFAULT_MODEL,
+        task_hint: str = "",
+        temperature: float = 0.7,
+        max_tokens: int | None = 8192,
+        cache_key: str = "",
+        max_cap_escalations: int = 2,
+        **kwargs: Any,
+    ) -> str:
+        """Plain completion: no response_format of any kind.
+
+        The Phase-2 REP chunk path (MORPHEUSWIRE_PHASE2_AUTHORING_FORMAT=hybrid)
+        consumes labeled prose + terminal tag lines; wrapping it in the
+        structured-text contract would burn reasoning-token budget and invite
+        JSON drift, so the request is sent with no response_format at all.
+        Truncation (finish_reason=length) escalates the output cap and retries
+        in place: the chunk contract is "lose trailing tags only", so a
+        truncated chunk is re-requested whole, never parsed partial.
+        """
+        kwargs.pop("response_format", None)
+        kwargs.pop("schema_name", None)
+        resolved_model = self._resolve_call_model(model)
+        messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
+        usage_metadata = _request_usage_metadata(
+            messages_payload,
+            schema_name=task_hint or "phase2_chunk",
+            schema=None,
+            structured_output=False,
+            max_tokens=max_tokens,
+        )
+        cap = _provider_max_tokens(max_tokens, profile=self.profile)
+        last_truncation: LLMResponseTruncatedError | None = None
+        for attempt in range(1 + max(0, max_cap_escalations)):
+            request: dict[str, Any] = {
+                "model": resolved_model,
+                "messages": messages_payload,
+                "temperature": temperature,
+                **kwargs,
+            }
+            if cap is not None:
+                request["max_tokens"] = cap
+            if cache_key:
+                request["extra_headers"] = {"x-grok-conv-id": cache_key}
+            response = await self._chat_create(**request)
+            _track_xai_usage(
+                response,
+                model=resolved_model,
+                request_kind="chat",
+                cache_key=cache_key,
+                metadata=usage_metadata,
+            )
+            try:
+                return _extract_chat_text(response)
+            except LLMResponseTruncatedError as exc:
+                last_truncation = exc
+                if cap is None:
+                    break
+                cap *= 2
+                logger.warning(
+                    "Plain completion truncated (%s); escalating max_tokens to %d and retrying",
+                    task_hint or cache_key or resolved_model,
+                    cap,
+                )
+        assert last_truncation is not None
+        raise last_truncation
+
     async def generate_json(
         self,
         *,
@@ -1481,6 +1552,68 @@ class SyncXAIClient(_BaseXAIClient):
                 agent_run.set_parse_result(success=True, success_rate=1.0)
                 return text
             return raw_text
+
+    def generate_plain_text(
+        self,
+        *,
+        prompt: str | None = None,
+        system_prompt: str = "",
+        messages: Optional[list[dict[str, Any]]] = None,
+        model: str = DEFAULT_MODEL,
+        task_hint: str = "",
+        temperature: float = 0.7,
+        max_tokens: int | None = 8192,
+        cache_key: str = "",
+        max_cap_escalations: int = 2,
+        **kwargs: Any,
+    ) -> str:
+        """Sync twin of :meth:`XAIClient.generate_plain_text` — see its docstring."""
+        kwargs.pop("response_format", None)
+        kwargs.pop("schema_name", None)
+        resolved_model = self._resolve_call_model(model)
+        messages_payload = _build_messages(prompt=prompt, system_prompt=system_prompt, messages=messages)
+        usage_metadata = _request_usage_metadata(
+            messages_payload,
+            schema_name=task_hint or "phase2_chunk",
+            schema=None,
+            structured_output=False,
+            max_tokens=max_tokens,
+        )
+        cap = _provider_max_tokens(max_tokens, profile=self.profile)
+        last_truncation: LLMResponseTruncatedError | None = None
+        for attempt in range(1 + max(0, max_cap_escalations)):
+            request: dict[str, Any] = {
+                "model": resolved_model,
+                "messages": messages_payload,
+                "temperature": temperature,
+                **kwargs,
+            }
+            if cap is not None:
+                request["max_tokens"] = cap
+            if cache_key:
+                request["extra_headers"] = {"x-grok-conv-id": cache_key}
+            response = self._chat_create(**request)
+            _track_xai_usage(
+                response,
+                model=resolved_model,
+                request_kind="chat",
+                cache_key=cache_key,
+                metadata=usage_metadata,
+            )
+            try:
+                return _extract_chat_text(response)
+            except LLMResponseTruncatedError as exc:
+                last_truncation = exc
+                if cap is None:
+                    break
+                cap *= 2
+                logger.warning(
+                    "Plain completion truncated (%s); escalating max_tokens to %d and retrying",
+                    task_hint or cache_key or resolved_model,
+                    cap,
+                )
+        assert last_truncation is not None
+        raise last_truncation
 
     def generate_json(
         self,
