@@ -4842,6 +4842,96 @@ def _log_hybrid_chunk_summary(
     }
 
 
+def _apply_hybrid_barrier(
+    frame_spawn: list[tuple[dict[str, Any], dict[str, Any], str]],
+    contract_results: list[dict[str, Any]],
+    best_contract: dict[str, Any],
+    t0_result: dict[str, Any],
+    summary: dict[str, Any],
+) -> None:
+    """Stage-4 deterministic REP barrier over the hybrid wave's contracts.
+
+    Per scene: wall-snap + deterministic fills, engine re-solve
+    (_cold_place_from_contract), scene θ, sensitivity routing into addressee
+    ``incoming_sensitivities`` inboxes, and the advisory §1.2 seam check.
+    ``contract_results``/``best_contract`` entries are replaced with the
+    barrier's returned copies; findings persist as ``summary["rep_barrier"]``.
+    Additive: any per-scene failure logs and skips, never fails the wave.
+    θ's TENSION_CURVE derives from the forms until the Grok scene contract
+    authors it (rep_scene_contract.md wiring lands with the round loop).
+    """
+    from pipeline.graph import rep_barrier
+
+    by_scene: dict[str, list[int]] = {}
+    scene_order: list[str] = []
+    meta_by_frame: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
+    for idx, (scene, marker, frame_id) in enumerate(frame_spawn):
+        sid = scene["scene_id"]
+        if sid not in by_scene:
+            by_scene[sid] = []
+            scene_order.append(sid)
+        by_scene[sid].append(idx)
+        meta_by_frame[frame_id] = (scene, marker)
+
+    def _solve(contract: dict[str, Any]) -> dict[str, Any] | None:
+        meta = meta_by_frame.get(str(contract.get("frame_id") or ""))
+        if not meta:
+            return None
+        s, m = meta
+        try:
+            return _cold_place_from_contract(contract, m, s, t0_result)
+        except Exception:  # noqa: BLE001 - re-solve is advisory input to θ/seams
+            return None
+
+    report: dict[str, Any] = {}
+    for pos, sid in enumerate(scene_order):
+        indices = by_scene[sid]
+        scene = frame_spawn[indices[0]][0]
+        scene_loc = str(
+            (t0_result.get("scene_location") or {}).get(sid)
+            or scene.get("location") or ""
+        )
+        location_by_frame = {
+            frame_spawn[i][2]: str(frame_spawn[i][1].get("location") or scene_loc)
+            for i in indices
+        }
+        next_scene_first = None
+        if pos + 1 < len(scene_order):
+            next_scene_first = contract_results[by_scene[scene_order[pos + 1]][0]]
+        try:
+            bounds = rep_barrier.scene_bounds_from_floorplan(
+                _frame_authoring_floorplan_for(scene, t0_result)
+            )
+            result = rep_barrier.run_barrier(
+                sid,
+                [contract_results[i] for i in indices],
+                scene_contract=None,
+                round_index=1,
+                scene_bounds=bounds,
+                solve_fn=_solve,
+                next_scene_first=next_scene_first,
+                location_by_frame=location_by_frame,
+            )
+        except Exception as exc:  # noqa: BLE001 - barrier is additive
+            logger.warning("rep_barrier failed for scene %s: %s", sid, exc)
+            continue
+        for i, contract in zip(indices, result.contracts):
+            contract_results[i] = contract
+            best_contract[frame_spawn[i][2]] = contract
+        report[sid] = {
+            "theta": result.theta,
+            "theta_line": rep_barrier.serialize_theta(result.theta),
+            "seam_findings": [f.to_dict() for f in result.seam_findings],
+            "consensus_log": result.consensus_log,
+            "snaps": sum(1 for e in result.fill_log if e.get("kind") == "snap"),
+            "fills": sum(1 for e in result.fill_log if e.get("kind") == "fill"),
+            "sensitivities_routed": result.routed_count,
+            "cross_scene_anchor_sensitivities": len(result.anchor_sensitivities),
+        }
+    if report:
+        summary["rep_barrier"] = report
+
+
 # ─── Legacy bundle writer schemas ──────────────────────────────────────────
 # Retained for compatibility and focused tests, but the live coordinator now
 # extracts cast/prop bundles from FrameContractWriter JSON instead of calling
@@ -8145,6 +8235,7 @@ async def _run_frame_authoring_rounds(
     # Hybrid chunk telemetry: one summary line per scene + counters into the
     # phase2_node_rep summary JSON (fallback_rate is the plan §6 metric).
     if hybrid_state is not None:
+        _apply_hybrid_barrier(frame_spawn, contract_results, best_contract, t0_result, summary)
         _log_hybrid_chunk_summary(hybrid_state, frames_by_scene, summary)
 
     # Persist the settled AUTHORED scene_intents over the deterministic sidecar.
