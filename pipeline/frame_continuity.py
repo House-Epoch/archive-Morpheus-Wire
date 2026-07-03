@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -203,21 +204,27 @@ def apply_frame_continuity_ladder(
             refs.append(normalized)
             seen.add(normalized)
 
-    # The prior composed frame is NEVER attached as an image input: it is the
-    # second-strongest conditioning signal nano-banana-2 sees and anchors
-    # composition shot-to-shot (the test_37 audit showed every stuck
-    # consecutive pair carried it). Composition belongs to the previs
-    # (image 1), the world to the LOCATION reference, and temporal coherence
-    # to TEXT: the director's EDIT lines (grounded in the actual prior image
-    # via the vision call), CONTINUITY CONTEXT, and the pose trail.
+    # SHOT-VARIETY guard: the prior composed frame is the second-strongest
+    # conditioning signal nano-banana-2 sees — the test_37 audit showed stuck
+    # consecutive pairs carried it even appended LAST. It now ships LAST again
+    # (a soft temporal anchor for background/lighting/time-of-day), mitigated
+    # by the anti-copy CONTINUITY LADDER line and the mechanical camera EDIT
+    # suffix below. Set MORPHEUSWIRE_PRIOR_FRAME_REF=0 to detach it and re-run
+    # the NCC stuck-pair audit for comparison.
+    include_prior_image = str(
+        os.getenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1") or "1"
+    ).strip().lower() not in {"0", "false", "no", "off"}
+
     prior = prior_frames[:FRAME_CONTINUITY_LOOKBACK]
     for rel in list(updated.get("reference_images") or []):
         add_ref(str(rel))
-    # No prior-frame continuity usage: the same-view anchor image is
-    # intentionally NOT attached. Every frame composes from its own
-    # location/sublocation reference and background_visual_description only;
-    # continuity is carried by the text lines below, never by a prior-frame
-    # image input.
+    if append and include_prior_image:
+        # Appended LAST: media/paths.py buckets frames/* paths as "previous"
+        # and build_reference_pack packs that bucket after location/cast/prop,
+        # center-stamping the disposable pack copy "(prior frame)" so the
+        # model can tell the temporal anchor apart from canonical references.
+        for _frame_id, previous_rel in prior:
+            add_ref(previous_rel)
 
     updated["reference_images"] = refs
     updated["continuity_ladder_references"] = [
@@ -230,11 +237,21 @@ def apply_frame_continuity_ladder(
         # only. Positioning is owned by the directional blocking guide and
         # the frame packet — telling the model to preserve positions from
         # the prior frame is what locked blocking shot-to-shot.
-        anchor_line = (
-            f"This shot continues directly from frame(s) {frame_list} (no prior "
-            "image is attached — the LOCATION reference and the lines below are "
-            "the continuity contract)."
-        )
+        if include_prior_image and prior:
+            anchor_line = (
+                f"The last image input(s) are the prior frame(s) {frame_list}, "
+                'each center-stamped "(prior frame)": temporal continuity '
+                "locks — match their background architecture, lighting "
+                "direction, time of day, and window/exterior views. They are "
+                "NOT the shot to reproduce, and the stamp text must never "
+                "appear in the output."
+            )
+        else:
+            anchor_line = (
+                f"This shot continues directly from frame(s) {frame_list} (no prior "
+                "image is attached — the LOCATION reference and the lines below are "
+                "the continuity contract)."
+            )
         ladder_lines = [
             "",
             "CONTINUITY LADDER:",

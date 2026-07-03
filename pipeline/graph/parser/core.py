@@ -2204,7 +2204,24 @@ def _manifest_translate_beats(
                 "background_visual_description": _join_prompt_parts(
                     background_visual or shot_description,
                     atmosphere_sound,
-                    f"foreground subjects; midground {location_tag or frame_location_id}; background environment",
+                    # Three-plane depth line from REAL content (the May-era
+                    # camera-distance treatment): cast + action own the
+                    # foreground plane and the location owns the midground —
+                    # the old "foreground subjects" token line shipped raw
+                    # location ids and taught the model nothing about depth.
+                    "foreground "
+                    + (
+                        "; ".join(
+                            part
+                            for part in (
+                                f"{cid.removeprefix('cast_')} {str(actions.get(cid) or '').strip()}".strip()
+                                for cid in frame_cast_ids[:2]
+                            )
+                            if part
+                        )
+                        or "subjects"
+                    )
+                    + f"; midground {location_tag or frame_location_id}; background environment",
                 ),
                 "sfx_description": background_sound,
                 "atmospheric_sound_description": atmosphere_sound,
@@ -4862,7 +4879,7 @@ def _apply_frame_contracts(
                         state.emotion_intensity = float(value)
                     except ValueError:
                         warnings.append(f"WARN: frame {frame.frame_id}: invalid emotion_intensity '{value}'")
-                elif field in {"props_held", "props_interacted", "clothing_current"}:
+                elif field in {"props_held", "props_interacted", "clothing_current", "relational_position"}:
                     setattr(state, field, _parse_contract_value_list(value))
                 elif field == "prop_relations":
                     relations: dict[str, str] = {}
@@ -4933,6 +4950,10 @@ def _apply_frame_contracts(
                 continue
 
         if shot_variation_fields:
+            # Typed coverage capture: keep shot_type/target_focus as structure
+            # on the frame node alongside the prose flattening above.
+            frame.shot_type = (shot_variation_fields.get("shot_type") or "").strip()
+            frame.target_focus = (shot_variation_fields.get("target_focus") or "").strip()
             relation = (shot_variation_fields.get("prior_frame_relation") or "").strip()
             hint_kind_map = {
                 "angle_change": "angle_change",

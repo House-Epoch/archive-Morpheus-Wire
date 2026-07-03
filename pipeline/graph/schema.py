@@ -855,6 +855,13 @@ class FrameNode(BaseModel):
     sfx_description: str = ""
     atmospheric_sound_description: str = ""
     shot_description: str = ""
+    # Typed coverage plan (May-era schema restoration): the contract's
+    # shot_variation block is flattened into shot_description prose at
+    # parse; these two survive as structure so downstream code (coverage
+    # validation, the frame director, the FOCAL SUBJECT prompt section)
+    # can reason about shot selection without re-parsing prose.
+    shot_type: str = ""
+    target_focus: str = ""
     lighting: str = ""
     emotion: str = ""
     location_condition_modifiers: list[str] = Field(default_factory=list)

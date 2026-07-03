@@ -216,7 +216,9 @@ export function EditMediaModal({
 
   const apply = useCallback(async () => {
     const trimmed = prompt.trim();
-    if (!trimmed || busy) return;
+    // Wait for the reference load: submitting before it resolves would send
+    // an empty reference_rel_paths instead of the server's default active set.
+    if (!trimmed || busy || referencesBusy) return;
     setBusy(true);
     setError(null);
     try {
@@ -234,7 +236,7 @@ export function EditMediaModal({
     } finally {
       setBusy(false);
     }
-  }, [activeRelPaths, projectId, frameId, prompt, busy, mode, onSuccess]);
+  }, [activeRelPaths, projectId, frameId, prompt, busy, referencesBusy, mode, onSuccess]);
 
   const title = mode === 'regenerate' ? `Regenerate frame ${frameId}` : `Edit frame ${frameId}`;
   const promptPlaceholder = mode === 'regenerate'
@@ -480,7 +482,7 @@ export function EditMediaModal({
             className="edit-media-modal-apply"
             data-testid="edit-media-modal-apply"
             onClick={apply}
-            disabled={busy || !prompt.trim()}
+            disabled={busy || referencesBusy || !prompt.trim()}
           >
             {busy ? busyLabel : submitLabel}
           </button>

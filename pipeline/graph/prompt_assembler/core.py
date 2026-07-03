@@ -2427,13 +2427,39 @@ def _frame_visible_cast_lines(
                 )
             )
         if item is not None:
+            # Gaze target rides next to eye_direction: resolve cast_/prop_ ids
+            # to display names so the model reads "looking_at: Kael", not a
+            # graph id. Non-entity targets (camera, off_screen, generic nouns)
+            # pass through as authored.
+            looking_at_value = _compact_prompt_value(getattr(item, "looking_at", ""))
+            if looking_at_value:
+                target_node = graph.cast.get(looking_at_value) or getattr(
+                    graph, "props", {}
+                ).get(looking_at_value)
+                target_name = (
+                    _compact_text(getattr(target_node, "name", ""))
+                    if target_node is not None
+                    else ""
+                )
+                if target_name:
+                    looking_at_value = target_name
+            emotion_value = _compact_prompt_value(getattr(item, "emotion", ""))
+            try:
+                emotion_intensity = float(getattr(item, "emotion_intensity", 0) or 0)
+            except (TypeError, ValueError):
+                emotion_intensity = 0.0
+            if emotion_value and emotion_intensity > 0:
+                emotion_value = f"{emotion_value} (intensity {emotion_intensity:.1f})"
             for label_name, value in (
                 ("position", getattr(item, "position", "")),
                 ("depth", getattr(item, "depth", "")),
                 ("eye_direction", getattr(item, "eye_direction", "")),
+                ("looking_at", looking_at_value),
                 ("head_facing", getattr(item, "head_facing", "")),
                 ("body_facing", getattr(item, "body_facing", "")),
+                ("frame_role", getattr(item, "frame_role", "")),
                 ("posture", getattr(item, "posture", "")),
+                ("emotion", emotion_value),
                 ("state", state_tag_for_prompt),
                 ("action", getattr(item, "action", "")),
                 ("movement", getattr(item, "movement", "")),
@@ -2689,6 +2715,8 @@ def _frame_reference_legend_lines(
     construction directive: match its camera and subject placement, take nothing
     else from it.
     """
+    from media.paths import reference_category_for_path
+
     pov = set(pov_refs)
     cast = set(cast_refs)
     loc = set(location_refs)
@@ -2730,6 +2758,18 @@ def _frame_reference_legend_lines(
                 f"image {i} — prop reference: depict this object faithfully where "
                 "the blocking places it."
             )
+        elif reference_category_for_path(str(ref)) == "previous":
+            # Defensive: the live path appends the prior frame AFTER this
+            # legend renders (apply_frame_continuity_ladder), where the pack
+            # preamble + CONTINUITY LADDER anchor line name it. This branch
+            # covers any caller whose reference list already carries a
+            # frames/* path at assembly time.
+            lines.append(
+                f'image {i} — previous-frame continuity guide (center-stamped "(prior '
+                'frame)"): match its background architecture, lighting, and time of '
+                "day; do NOT copy its camera framing or subject positions, and never "
+                "render the stamp text."
+            )
         else:
             lines.append(f"image {i} — supplementary reference.")
     return lines
@@ -2753,13 +2793,26 @@ def _frame_prompt_node_sheet_text(
         resolved_state = _compact_text(str(((prompt_node.cast_state_prompts or {}) if prompt_node else {}).get(cast_id) or ""))
         if resolved_state:
             cast_lines.append(f"  state_description: {resolved_state}")
+        sheet_looking_at = _compact_prompt_value(getattr(item, "looking_at", ""))
+        if sheet_looking_at:
+            sheet_target = graph.cast.get(sheet_looking_at) or graph.props.get(sheet_looking_at)
+            sheet_target_name = (
+                _compact_text(getattr(sheet_target, "name", ""))
+                if sheet_target is not None
+                else ""
+            )
+            if sheet_target_name:
+                sheet_looking_at = sheet_target_name
         for label, value in (
             ("position", getattr(item, "position", "")),
             ("depth", getattr(item, "depth", "")),
             ("eye_direction", getattr(item, "eye_direction", "")),
+            ("looking_at", sheet_looking_at),
             ("head_facing", getattr(item, "head_facing", "")),
             ("body_facing", getattr(item, "body_facing", "")),
+            ("frame_role", getattr(item, "frame_role", "")),
             ("posture", getattr(item, "posture", "")),
+            ("emotion", getattr(item, "emotion", "")),
             ("state", getattr(item, "state", "")),
             ("action", getattr(item, "action", "")),
             ("movement", getattr(item, "movement", "")),
@@ -3221,6 +3274,70 @@ def _assemble_image_prompt_from_frame_prompt_node(
     color_key_lines = _frame_color_key_lines(
         graph, frame, visible_cast_ids, visible_prop_ids, project_dir
     )
+    # Focal hierarchy: SUBJECT COUNT counts only cast actually rendered in
+    # this shot (engine/contract can stage cast off_screen for solos, OTS,
+    # and inserts — counting them forced every frame back into a group shot),
+    # and the FOCAL SUBJECT section names who the shot is about so the model
+    # has a focal hierarchy instead of N equal subjects.
+    _cv_by_id = {
+        str(getattr(item, "cast_id", "") or ""): item
+        for item in getattr(frame, "cast_visible", []) or []
+    }
+
+    def _cv_field(cid: str, field: str) -> str:
+        rec = _cv_by_id.get(cid)
+        return str(getattr(rec, field, "") or "").strip().lower() if rec is not None else ""
+
+    on_screen_cast_ids = [
+        cid for cid in visible_cast_ids if _cv_field(cid, "position") != "off_screen"
+    ]
+    off_screen_cast_ids = [
+        cid for cid in visible_cast_ids if _cv_field(cid, "position") == "off_screen"
+    ]
+    subject_count_lines = [f"Exactly {len(on_screen_cast_ids)} visible subject(s)."]
+    if off_screen_cast_ids:
+        subject_count_lines.append(
+            "Deliberately OUT of this shot (do NOT render): "
+            + ", ".join(off_screen_cast_ids)
+        )
+
+    def _cast_display(cid: str) -> str:
+        node = graph.cast.get(cid)
+        name = _compact_text(getattr(node, "name", "")) if node is not None else ""
+        return f"{cid} ({name})" if name else cid
+
+    focal_ids = [
+        cid for cid in on_screen_cast_ids if _cv_field(cid, "frame_role") == "subject"
+    ]
+    partial_ids = [
+        cid for cid in on_screen_cast_ids if _cv_field(cid, "frame_role") == "partial"
+    ]
+    focal_lines: list[str] = []
+    if focal_ids:
+        focal_lines.append(
+            "This shot is ABOUT: "
+            + ", ".join(_cast_display(cid) for cid in focal_ids)
+            + " — compose the frame for them (framing, focus, light); other cast support."
+        )
+    if partial_ids:
+        focal_lines.append(
+            "Partial presence (edge of frame, foreground shoulder, or occluded — not a full subject): "
+            + ", ".join(_cast_display(cid) for cid in partial_ids)
+        )
+    shot_type_text = _compact_text(getattr(frame, "shot_type", ""))
+    target_focus_text = _compact_text(getattr(frame, "target_focus", ""))
+    if shot_type_text or target_focus_text:
+        focal_lines.append(
+            "Coverage: "
+            + " — ".join(
+                part
+                for part in (
+                    shot_type_text.replace("_", " "),
+                    f"focus on {target_focus_text.replace('_', ' ')}" if target_focus_text else "",
+                )
+                if part
+            )
+        )
     frame_fields = [
         _format_section("IMAGE INPUTS (your materials, in attach order)", reference_legend_lines),
         _format_section("DRIVING SHOT DESCRIPTION", [getattr(frame, "shot_description", "")]),
@@ -3232,7 +3349,8 @@ def _assemble_image_prompt_from_frame_prompt_node(
         _format_section("DIALOGUE DELIVERY (visible cue only)", delivery_lines),
         _format_section("CAMERA FACING + LOCATION VIEW (locked)", _frame_directional_view_lines(graph, frame)),
         _format_section("BLOCKING COLOR KEY", color_key_lines),
-        _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
+        _format_section("SUBJECT COUNT", subject_count_lines),
+        _format_section("FOCAL SUBJECT", focal_lines),
         _format_section(
             "SPATIAL GROUNDING",
             list(getattr(frame, "spatial_grounding", None) or []),

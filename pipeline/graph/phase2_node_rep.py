@@ -4125,15 +4125,32 @@ def _frame_contract_cast_bundle_schema() -> dict[str, Any]:
                     "active_state_tag": {"type": "string", "minLength": 1, "maxLength": 80},
                     "active_age": {"type": "string", "minLength": 1, "maxLength": 80},
                     "screen_position": {"type": "string", "enum": SCREEN_POS_VOCAB},
+                    # Camera-distance plane, first-class (May-era restoration):
+                    # screen_position carries the screen SIDE; depth carries how
+                    # far from the lens the cast reads. OPTIONAL — absent falls
+                    # back to the legacy midground default.
+                    "depth": {"type": "string", "enum": ["foreground", "midground", "background"]},
                     "facing_direction": {"type": "string", "enum": FACING_VOCAB},
                     "eye_direction": {"type": "string", "enum": EYE_DIR_VOCAB},
                     "looking_at": {"type": "string", "minLength": 1, "maxLength": 80},
                     "posture": {"type": "string", "enum": POSTURE_VOCAB},
+                    # Relational blocking tokens (ripple-corpus restoration):
+                    # 'left_of:cast_x', 'right_of:cast_x', 'anchored_to:obj_y',
+                    # 'across_from:cast_x', 'behind:cast_x'. OPTIONAL — feeds
+                    # FrameCastVisible.relational_position and the prompt's
+                    # CAST-TO-CAST RELATIONS section (empty since 6a86509e
+                    # deleted the Frame-Position-REP, its only writer).
+                    "relational_position": {
+                        "type": "array",
+                        "items": {"type": "string", "minLength": 1, "maxLength": 80},
+                        "maxItems": 4,
+                    },
                     # Part A — AUTHORED grid coordinates for this cast on the top-down
                     # floorplan: +x=east (screen right), +z=north (up/away),
-                    # (0,0)=room center, both clamped to -1..1. The directional engine
-                    # SOLVES screen geometry FROM these instead of overriding them, so
-                    # screen_position/facing_direction become derived reflections.
+                    # (0,0)=room center, both clamped to -1..1. Keep them in
+                    # AGREEMENT with the authored screen-space blocking above —
+                    # they describe one staging (screen-space is canonical; the
+                    # engine, when enabled, cross-checks from these).
                     # OPTIONAL (kept out of `required`): when absent the deterministic
                     # cold-placement fallback applies — migration-safe for pre-Part-A
                     # graphs/checkpoints that never authored coordinates.
@@ -4344,6 +4361,10 @@ async def _run_frame_contract_writer(
         f"cast_in_frame: {marker.get('cast_in_frame', [])}\n"
         f"prop_in_frame: {marker.get('prop_in_frame', [])}\n"
         f"has_dialogue: {marker.get('has_dialogue')}\n"
+        f"stager_screen_position_map: {_json_excerpt(marker.get('screen_position_map'), 600)}\n"
+        f"stager_looking_at_map: {_json_excerpt(marker.get('looking_at_map'), 600)}\n"
+        f"stager_facing_towards_map: {_json_excerpt(marker.get('facing_towards_map'), 600)}\n"
+        f"stager_eye_direction_map: {_json_excerpt(marker.get('eye_direction_map'), 600)}\n"
         f"stage1_description: {marker.get('description','')}\n"
         f"stage1_shot_type_tag: {marker.get('shot_type_tag','')}\n"
         f"stage1_location_override: {marker.get('location','')}\n"
@@ -4361,7 +4382,9 @@ async def _run_frame_contract_writer(
         f"prop_brief: {_json_excerpt(prop_brief, 1200)}\n"
         f"Treat non-empty Stage 1 marker fields as locked source data. Copy or reflect them exactly where the schema has the matching field; only synthesize values Stage 1 left blank.\n"
         f"Emit one cast_bundles item for every cast_in_frame id and one prop_bundles item for every prop_in_frame id.\n"
-        f"Author placement per the system prompt's camera system: per-cast fields.x/z on the meters-fraction grid and ALWAYS a top-level camera_intent (mode rig|focus|global; prefer rig with targets). The engine derives screen geometry and the cardinal from your coordinates.\n"
+        f"Author placement per the system prompt's camera system: per-cast fields.x/z on the meters-fraction grid and ALWAYS a top-level camera_intent (mode rig|focus|global; prefer rig with targets). Your screen-space blocking (screen_position/facing_direction/eye_direction/looking_at/posture) is canonical staging the renderer consumes — author it deliberately, never as a placeholder, and keep it in agreement with your coordinates.\n"
+        f"Eyeline discipline: inherit the stager maps above unless the beat overrides them; looking_at names a real target (never empty), a visible target sits on the OPPOSITE screen half with facing_direction pointing toward it, eye_direction=at_target requires a resolvable looking_at, and the 180-degree line holds across a dialogue exchange.\n"
+        f"Depth axis: give every visible cast a camera-distance plane (foreground/midground/background) fused with their action in composition.blocking, and fill foreground_objects/midground_detail/background_depth/depth_layers with real per-plane content — never generic tokens like 'subjects' or 'near, mid, far'.\n"
         f"Namespace field_sensitivities paths (cast.<id>.*, prop.<id>.*) and include relation_axis + rhythm_role on every item.\n"
         + frame_grounding_block
         + _creative_freedom_prompt_block(dialogue_policy)
@@ -6795,12 +6818,55 @@ def _render_frame_contract(
     # Per-cast bundles
     for cid, bundle in sorted(cast_b.items()):
         f = bundle.get("fields") or {}
-        for fk in ("active_state_tag", "active_age", "screen_position", "facing_direction", "eye_direction",
+        # Mannequin pose detail survives bypass mode as TEXT: fold the pose
+        # fields into the acting_cue line (a plain string that flows through
+        # FrameCastVisible into the image prompt) — in bypass mode no previs
+        # renders them, so this is their only route to the renderer.
+        pose_bits: list[str] = []
+        zone_value = str(f.get("zone") or "").strip()
+        if zone_value:
+            pose_bits.append(f"in zone {zone_value}")
+        for limb, resting in (("left_arm", "down"), ("right_arm", "down"),
+                              ("left_leg", "straight"), ("right_leg", "straight")):
+            value = str(f.get(limb) or "").strip()
+            if value and value != resting:
+                pose_bits.append(f"{limb.replace('_', ' ')} {value.replace('_', ' ')}")
+        weight_value = str(f.get("weight_on") or "").strip()
+        if weight_value and weight_value != "both":
+            pose_bits.append(f"weight on {weight_value} leg")
+
+        def _pose_deg(key: str) -> float:
+            try:
+                return float(f.get(key))
+            except (TypeError, ValueError):
+                return 0.0
+
+        lean = _pose_deg("torso_lean_deg")
+        if abs(lean) >= 5:
+            pose_bits.append(f"torso leaning {'forward' if lean > 0 else 'back'} {abs(lean):.0f} degrees")
+        yaw = _pose_deg("head_yaw_deg")
+        if abs(yaw) >= 10:
+            pose_bits.append(f"head turned {'right' if yaw > 0 else 'left'} {abs(yaw):.0f} degrees")
+        pitch = _pose_deg("head_pitch_deg")
+        if abs(pitch) >= 10:
+            pose_bits.append(f"head tilted {'up' if pitch > 0 else 'down'} {abs(pitch):.0f} degrees")
+        if pose_bits:
+            cue = str(f.get("acting_cue") or "").strip()
+            f = {**f, "acting_cue": (cue + "; " if cue else "") + ", ".join(pose_bits)}
+        for fk in ("active_state_tag", "active_age", "screen_position", "depth",
+                   "facing_direction", "eye_direction",
                    "looking_at", "posture", "frame_role", "emotion",
                    "emotion_intensity", "action", "movement",
                    "acting_cue", "voice_quality"):
             if fk in f:
                 lines.append(f"| cast.{cid}.{fk}: {f[fk]}")
+        rel_tokens = [
+            str(token or "").strip()
+            for token in (f.get("relational_position") or [])
+            if str(token or "").strip()
+        ]
+        if rel_tokens:
+            lines.append(f"| cast.{cid}.relational_position: {','.join(rel_tokens)}")
 
     # Per-prop bundles
     for pid, bundle in sorted(prop_b.items()):

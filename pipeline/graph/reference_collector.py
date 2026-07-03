@@ -14,6 +14,7 @@ Reference priority order within FrameReferences:
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 from dataclasses import dataclass, field
@@ -29,12 +30,25 @@ from .schema import CastFrameRole, FrameCastVisible, NarrativeGraph
 from .schema_support import CAST_DEFAULT_AGE_TAG, resolve_cast_state_tag
 from .store import GraphStore
 from core.telemetry import current_run_id
-from media.paths import cast_variant_path, location_variant_path
+from media.paths import (
+    cast_variant_path,
+    location_grid_provenance_path,
+    location_variant_path,
+)
 
 logger = logging.getLogger("graph.reference_collector")
 
 _CAST_MAX = 5
 _PROP_MAX = 3
+
+# Vertical camera facings have no cardinal location cell. Rather than always
+# jumping to the fixed north-first default order, remember the most recently
+# SERVED horizontal cardinal per (project, location) this run so an overhead/low
+# frame stays in the scene's prevailing view. Module-level because collectors
+# are constructed per call (prompt_assembler builds one per frame).
+_HORIZONTAL_CARDINALS = ("north", "east", "west", "south")
+_VERTICAL_FACINGS = {"above", "low"}
+_LAST_SERVED_CARDINAL: dict[tuple[str, str], str] = {}
 
 # Harness/strict mode: when set, the silent-degrade location-reference paths
 # (grid composite, default cardinal, bare primary) RAISE instead of returning,
@@ -1064,18 +1078,96 @@ class ReferenceImageCollector:
         legacy_facing = str(getattr(frame, "camera_facing", "") or "").strip()
         return legacy_facing, (SRC_LLM if legacy_facing else SRC_FALLBACK)
 
-    def _existing_default_cardinal(self, grid_pointer: str) -> Optional[Path]:
+    def _existing_default_cardinal(
+        self, grid_pointer: str, preferred: Optional[str] = None
+    ) -> Optional[Path]:
         """Return an already-cut single-direction view for ``grid_pointer``, or None.
 
         Deterministic order (north, then east/west/south) so the fallback view is
-        stable across frames. Existence-only — never speculatively re-cuts — so a
-        non-grid (e.g. user-locked flat) primary is never quartered into garbage.
+        stable across frames; ``preferred`` — the horizontal substitute for a
+        vertical (above/low) facing — is tried first when given. Existence-only —
+        never speculatively re-cuts — so a non-grid (e.g. user-locked flat)
+        primary is never quartered into garbage.
         """
-        for facing in ("north", "east", "west", "south"):
+        order: tuple[str, ...] = _HORIZONTAL_CARDINALS
+        if preferred in _HORIZONTAL_CARDINALS:
+            order = (preferred, *(f for f in order if f != preferred))
+        for facing in order:
             candidate = self.project_dir / location_variant_path(grid_pointer, facing)
             if candidate.exists():
                 return candidate
         return None
+
+    def _note_served_cardinal(self, variant_key: str, facing: str) -> None:
+        """Memoize the horizontal cardinal just served for this location, so a
+        later vertical (above/low) facing can stay in the scene's prevailing view."""
+        if facing in _HORIZONTAL_CARDINALS:
+            _LAST_SERVED_CARDINAL[(str(self.project_dir), variant_key)] = facing
+
+    def _vertical_facing_substitute(self, frame: Any, variant_key: str) -> tuple[str, str]:
+        """Horizontal cardinal to stand in for a vertical facing (above/low).
+
+        No cardinal cell exists for a vertical facing, so preference is
+        (1) the nearest previous frame in the SAME scene whose authored
+        camera_facing is horizontal, (2) the most recently served horizontal
+        cardinal for this location this run, (3) ``""`` — the caller keeps the
+        fixed north-first default order. Returns ``(facing, basis)``.
+        """
+        try:
+            order = list(getattr(self.graph, "frame_order", []) or [])
+            frames = getattr(self.graph, "frames", {}) or {}
+            fid = str(getattr(frame, "frame_id", "") or "")
+            scene_id = str(getattr(frame, "scene_id", "") or "")
+            if scene_id and fid in order:
+                for prev_id in reversed(order[: order.index(fid)]):
+                    prev = frames.get(prev_id)
+                    if prev is None or str(getattr(prev, "scene_id", "") or "") != scene_id:
+                        continue
+                    prev_facing = (
+                        str(getattr(prev, "camera_facing", "") or "")
+                        .strip()
+                        .lower()
+                        .replace("camera_facing_", "")
+                    )
+                    if prev_facing in _HORIZONTAL_CARDINALS:
+                        return prev_facing, "previous frame in scene"
+        except Exception:  # noqa: BLE001 - substitution is best-effort
+            pass
+        remembered = _LAST_SERVED_CARDINAL.get((str(self.project_dir), variant_key), "")
+        if remembered:
+            return remembered, "last served cardinal for location"
+        return "", ""
+
+    def _location_grid_cells_stale(self, variant_key: str, grid_primary: Path) -> bool:
+        """Content-addressed freshness check for the cardinal cells.
+
+        True when the provenance sidecar written by
+        :func:`pipeline.handlers.location_grid.extract_directional_location_variants`
+        records a grid sha256 that does NOT match the current primary: the
+        primary was replaced OUTSIDE the cutter (the known failure is an agent
+        tool overwriting it with a FLAT, non-grid image), so the on-disk cells
+        are stale and quartering the new primary would produce garbage crops.
+        No sidecar (legacy project), missing primary, or any read error →
+        False (preserve current behavior).
+        """
+        sidecar = self.project_dir / location_grid_provenance_path(variant_key)
+        if not sidecar.exists() or not grid_primary.exists():
+            return False
+        try:
+            recorded = str(
+                (json.loads(sidecar.read_text(encoding="utf-8")) or {}).get("grid_sha256") or ""
+            )
+        except Exception:  # noqa: BLE001 - unreadable sidecar -> legacy behavior
+            return False
+        if not recorded:
+            return False
+        try:
+            from pipeline.handlers.reference_pack import _sha256
+
+            current = _sha256(grid_primary)
+        except Exception:  # noqa: BLE001 - hashing failure -> legacy behavior
+            return False
+        return bool(current) and current != recorded
 
     def _resolve_location(self, frame_id: str) -> Optional[Path]:
         """Resolve the per-frame location reference via the deterministic pointer.
@@ -1154,8 +1246,62 @@ class ReferenceImageCollector:
         variant_grid_primary = sub_grid_primary if sub_has_grid else root_grid_primary
         grid_source = "sublocation" if variant_key == pointer_id and sub_has_grid else "root"
 
+        preferred_cardinal: Optional[str] = None
         if camera_facing:
             facing = camera_facing.strip().lower().replace("camera_facing_", "")
+            substituted_from = ""
+            if facing in _VERTICAL_FACINGS:
+                # No cardinal cell exists for a vertical facing. Prefer the scene's
+                # prevailing HORIZONTAL view (previous frame in scene, else the
+                # location's most recently served cardinal this run) over the fixed
+                # north-first default order, so an overhead/low shot keeps showing
+                # the same environment the scene has been showing.
+                horizontal, basis = self._vertical_facing_substitute(frame, variant_key)
+                if horizontal:
+                    logger.warning(
+                        "frame %s: vertical facing %r has no cardinal cell — "
+                        "substituting horizontal %r (%s) — location=%s",
+                        frame_id,
+                        facing,
+                        horizontal,
+                        basis,
+                        variant_key,
+                    )
+                    substituted_from = facing
+                    facing = horizontal
+                    preferred_cardinal = horizontal
+                    facing_source = SRC_FALLBACK
+            # Deterministic cell path for this facing + content-addressed freshness:
+            # when the provenance sidecar shows the on-disk cells were cut from a
+            # DIFFERENT primary (so the current primary has no grid provenance),
+            # neither serve the stale cells nor quarter the unverified primary —
+            # warn once and fall through to the degrade chain below.
+            variant = self.project_dir / location_variant_path(variant_key, facing)
+            cells_stale = self._location_grid_cells_stale(variant_key, variant_grid_primary)
+            if cells_stale:
+                logger.warning(
+                    "location_primary_not_grid_provenance: frame %s location=%s — "
+                    "primary %s does not match the grid sha256 recorded in the "
+                    "provenance sidecar; skipping stale cell serve and lazy "
+                    "quartering (degrade chain)",
+                    frame_id,
+                    variant_key,
+                    variant_grid_primary.name,
+                )
+                try:
+                    record_contact(
+                        CP_CARDINAL_LOCATION,
+                        frame_id=str(frame_id),
+                        source=SRC_FALLBACK,
+                        report_dir=self._contact_dir,
+                        location_id=variant_key,
+                        facing=facing,
+                        grid_source=grid_source,
+                        selected=False,
+                        note="location_primary_not_grid_provenance",
+                    )
+                except Exception:  # noqa: BLE001 - observability never breaks the run
+                    pass
             # (0) PERSISTED canonical tag wins. A first-class direction_variant on
             # the resolved (sub)location node is the DURABLE canonical pointer to
             # this cardinal view — written by mark_location_direction_variant_asset
@@ -1170,7 +1316,9 @@ class ReferenceImageCollector:
             _pmedia = str(getattr(_persisted, "media_path", "") or "").strip()
             if _pmedia:
                 _ppath = self._to_absolute(_pmedia)
-                if _ppath.exists():
+                # A persisted pointer at the sidecar-governed cell path is subject
+                # to the same freshness check; a custom path stays trusted as-is.
+                if _ppath.exists() and not (cells_stale and _ppath == variant):
                     try:
                         record_contact(
                             CP_CARDINAL_LOCATION,
@@ -1183,18 +1331,21 @@ class ReferenceImageCollector:
                             grid_source=grid_source,
                             selected=True,
                             note="persisted direction_variant",
+                            **({"substituted_from": substituted_from} if substituted_from else {}),
                         )
                     except Exception:  # noqa: BLE001 - observability never breaks the run
                         pass
+                    self._note_served_cardinal(variant_key, facing)
                     return _ppath
             # (a) deterministic pointer: (variant_key, facing) -> tagged cardinal.
             # variant_key is the SUB-location when it owns a grid (first-class),
             # else the floorplan-bearing root where Phase-4 wrote the 2x2 grid.
-            variant = self.project_dir / location_variant_path(variant_key, facing)
             # Only carve cardinal crops from a REAL 2x2 directional grid. Feeding the
             # quadrant splitter a single-view primary produces garbage crops, so when
-            # no grid composite exists we skip extraction and fall through below.
-            if not variant.exists() and variant_grid_primary.exists():
+            # no grid composite exists — or the provenance sidecar shows the primary
+            # changed outside the cutter (cells_stale) — we skip extraction and fall
+            # through below.
+            if not cells_stale and not variant.exists() and variant_grid_primary.exists():
                 try:
                     from pipeline.handlers.location_grid import extract_directional_location_variants
 
@@ -1205,7 +1356,7 @@ class ReferenceImageCollector:
                         variant_key,
                         variant_grid_primary,
                     )
-            if variant.exists():
+            if variant.exists() and not cells_stale:
                 # (c) record the resolved cardinal pointer; source reflects
                 # whether camera_facing was engine- or LLM-derived, grid_source
                 # whether the sub's own grid or the root grid resolved the cell.
@@ -1220,9 +1371,11 @@ class ReferenceImageCollector:
                         variant=variant.name,
                         grid_source=grid_source,
                         selected=True,
+                        **({"substituted_from": substituted_from} if substituted_from else {}),
                     )
                 except Exception:  # noqa: BLE001 - observability never breaks the run
                     pass
+                self._note_served_cardinal(variant_key, facing)
                 return variant
 
         # (b) No directional cardinal variant resolved for this facing. Rather than
@@ -1232,7 +1385,9 @@ class ReferenceImageCollector:
         # cardinal view (deterministic default order) when one exists on disk.
         # Only fall back to the composite when no single view is available at all.
         if variant_grid_primary.exists():
-            default_variant = self._existing_default_cardinal(variant_key)
+            default_variant = self._existing_default_cardinal(
+                variant_key, preferred=preferred_cardinal
+            )
             chosen = default_variant or variant_grid_primary
             degrade_note = (
                 "default cardinal view (no resolved facing)"
@@ -1273,6 +1428,8 @@ class ReferenceImageCollector:
                     f"frame {frame_id}: {degrade_note} — location={variant_key} "
                     f"facing={camera_facing!r} facing_source={facing_source}"
                 )
+            if default_variant is not None:
+                self._note_served_cardinal(variant_key, default_variant.stem.rsplit("_", 1)[-1])
             return chosen
         if prompt_node is not None:
             media_path = str((prompt_node.location_media_paths or {}).get(frame.location_id) or "").strip()

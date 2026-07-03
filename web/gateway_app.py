@@ -1056,6 +1056,13 @@ class RuntimeManager:
                 "PYTHONUNBUFFERED": "1",
                 "PROJECT_DIR": str(project_dir),
                 "SW_PORT": str(port),
+                # The sidecar IS the runtime backend: media tools resolve their
+                # target via SW_SERVER_URL first (media_tools_agent._sidecar_url)
+                # and the install_runtime_backend_resolver fallback only exists
+                # in the gateway process. Without this, every media-tools
+                # mutation inside the sidecar dies with "runtime backend
+                # resolver unavailable". Mirrors sidecar_app.py's own child_env.
+                "SW_SERVER_URL": f"http://127.0.0.1:{port}",
                 "MORPHEUSWIRE_APP_ROOT": str(APP_DIR),
                 "MORPHEUSWIRE_PROJECTS_ROOT": str(PROJECTS_ROOT),
                 "MORPHEUSWIRE_TEMPLATE_ROOT": str(TEMPLATE_ROOT),

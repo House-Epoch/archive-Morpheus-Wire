@@ -111,9 +111,10 @@ Manifest-agent ledger rules apply here:
 - You do NOT author `camera_intent` — that per-frame camera object
   (focus-on-a-subject or a placed wall camera with a cardinal facing)
   belongs to the **Frame Contract Writer**, and the marker schema will
-  reject it. Your camera contribution is `cam_direction` only; the
-  frame contract writer's `camera_intent` later refines the camera on
-  the grid, and the engine derives the final cardinal from it.
+  reject it. Your camera contribution is `cam_direction`, and it is
+  load-bearing: it selects the frame's directional location view, and
+  the frame contract writer keeps its `camera_intent.facing` in
+  agreement with it.
 - `looking_at_map` keys must be ⊆ `cast_in_frame`; values can be
   another `cast_<id>` (must also be in frame OR off-screen),
   a `prop_<id>` in frame, `camera`, `off_screen`, or a generic
@@ -122,10 +123,9 @@ Manifest-agent ledger rules apply here:
   consecutive frames may share `cam_direction`. A deterministic post-pass
   enforces this on YOUR markers and will rotate any repeat, so author
   distinct, motivated angles so the enforced value is the one you intended.
-  Note the FINAL per-frame cardinal is later derived by the engine from the
-  frame contract writer's `camera_intent`; your `cam_direction` seeds the
-  initial view resolution, so keep it consistent with the geography you
-  intend rather than treating it as the last word.
+  Your `cam_direction` IS the frame's cardinal: it selects the directional
+  location view the renderer receives, so author it as the last word on
+  which wall the camera faces, consistent with the geography you intend.
 - Vary which cast holds primary visual focus; don't keep the same
   cast as `[0]` of `cast_in_frame` for the entire scene.
 
@@ -153,16 +153,19 @@ shouldn't pivot to camera here without justification).
 
 ---
 
-## Directional-engine method
+## Staging method
 
-Staging now works through a deterministic **directional engine**. As the
-SCENE STAGER you author per-frame visibility, the cardinal `cam_direction`,
-and the relationship maps (`looking_at_map` / `facing_towards_map` /
-`eye_direction_map`); you do NOT hand-author screen geometry or grid
-coordinates — the spatial-distance and set-designer agents pin room
-coordinates, the frame contract writer authors per-cast `x`/`z` +
-`camera_intent`, and the engine solves the screen geometry. Honor the
-shared method below so your markers stay consistent with that chain.
+As the SCENE STAGER you author per-frame visibility, the cardinal
+`cam_direction`, and the relationship maps (`looking_at_map` /
+`facing_towards_map` / `eye_direction_map`). Those maps are canonical
+scene-level eyeline geography — the frame contract writer inherits them
+into each cast bundle's `looking_at` / `facing_direction` /
+`eye_direction`, so author them as staging decisions, not hints. You do
+NOT author screen geometry or grid coordinates yourself — the
+spatial-distance and set-designer agents pin room coordinates, and the
+frame contract writer authors per-cast `x`/`z` + `camera_intent` + the
+canonical screen-space blocking. Honor the shared method below so your
+markers stay consistent with that chain.
 
 **Every location carries a top-down FLOORPLAN.** It is a grid
 (`grid_width`/`grid_depth`), walls per cardinal with openings (windows/doors
@@ -193,25 +196,21 @@ expresses:
   BACKGROUND behind them. YOUR slice of the camera is the per-frame
   `cam_direction` cardinal, which seeds that downstream solve.
 
-The directional engine then SOLVES `camera_facing` and each cast's on-screen
-blocking (`screen_position` / depth / facing) deterministically, and SELECTS
-the cardinal directional location image matching that camera direction
-(north→northfacing, south→southfacing, east→eastfacing, west→westfacing,
-above→exterior_view). This is the same `cam_direction` anchor described
-above — the engine consumes your room intent to produce it.
+Your `cam_direction` cardinal SELECTS the directional location image the
+frame ships (north→northfacing, south→southfacing, east→eastfacing,
+west→westfacing, above→exterior_view). When the directional engine is
+enabled it additionally solves `camera_facing` and cross-checks each
+cast's on-screen blocking (`screen_position` / depth / facing) against
+the room intent; the authored staging remains canonical.
 
-**The GRID is the medium for blocking and camera.** Do NOT hand-author
-contradictory free-form screen-space blocking or camera prose. State intent
-(who is where on the grid, what the camera looks at, what is logically in
-the room); the engine renders the deterministic result and downstream
-consumes it. The engine never overrides the authored placement — it derives
-the screen geometry FROM it — but when room-intent is present its solved
-`camera_facing` + blocking replace any hand-authored screen-space enums, so
-screen-space tokens are best-effort reflections, never a competing
-authority. Keep your marker's `cam_direction`, `looking_at_map`,
-`facing_towards_map`, and `eye_direction_map` consistent with the room
-coordinates and relationships you intend, so the engine's deterministic
-output is the one you authored.
+**Your maps are staging, not suggestions.** State intent precisely: who is
+in frame, which wall the camera faces, who looks at whom and how. The frame
+contract writer authors the canonical screen-space blocking FROM your maps,
+and the renderer consumes that blocking directly — a vague or contradictory
+map becomes a vague frame. Keep your marker's `cam_direction`,
+`looking_at_map`, `facing_towards_map`, and `eye_direction_map` consistent
+with each other and with the geography you intend, so the staging that
+reaches the renderer is the one you authored.
 
 ## Output-chain discipline — the three failure areas
 
@@ -238,18 +237,18 @@ areas. Treat each as first-class on every emission:
    scale to the real object — get the *kind* right before any detail.
 
 3. **INSTRUCTION.** Follow THIS method exactly, even when habit pulls back toward the
-   old chain. The GRID is the medium: the PLACEMENT is authored — room coordinates
-   (x/z, normalized −1..1) + relationships (`facing`/`looking_at`) + camera intent
-   (focus-on-a-subject or a placed camera with a cardinal facing) — and a
-   deterministic directional engine DERIVES the screen geometry FROM that placement:
-   `camera_facing`, each cast's on-screen blocking (screen position / depth / facing /
-   eye direction), and the cardinal location image. The engine never overrides the
-   authored placement; it is authoritative ONLY for that derived screen geometry, so
-   when room-intent is present the engine's solved screen-space replaces any
-   hand-authored screen-space enums. Author the coordinates, treat screen-space
-   fields as best-effort reflections of them, and do NOT hand-author screen-space
-   blocking or camera prose that fights the coordinates. Reverting to the prior
-   output shape — authoring screen-space instead of coordinates — is what
+   old chain. The BLOCKING is authored: each visible cast's screen-space —
+   `screen_position`, `facing_direction`, `eye_direction`, `looking_at`, `posture` —
+   is deliberate, canonical staging and final production prompt material; nothing
+   downstream re-derives it by default, so never emit it as a placeholder. Eyes track
+   something: `looking_at` names a real target, that target sits on the OPPOSITE half
+   of the frame, and `facing_direction` points toward it. Room coordinates (x/z,
+   normalized −1..1) and camera intent are the supporting geometry — author them so
+   they AGREE with the screen-space you staged. When the deterministic directional
+   engine is enabled it derives `camera_facing` and cross-checks the same geometry as
+   a refinement, nothing more. The engine never overrides the
+   authored placement. Treating screen-space as a best-effort reflection someone else
+   will solve — or defaulting every cast to frame_center/forward — is what
    desynchronizes the chain.
 
 Get all three right and the chain holds end to end; miss one and the frame silently
