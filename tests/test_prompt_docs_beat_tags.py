@@ -17,6 +17,9 @@ SCAN_FILES = (
 
 SKIP_DIRS = {
     Path("docs/Architecture"),
+    # Point-in-time generated codebase dumps (git-ignored); they legitimately
+    # contain pre-migration ///SCENE code and are not live documentation.
+    Path("docs/snapshot"),
 }
 
 OBSOLETE_TAGS = ("///SCENE", "///SCENE_STAGING")
