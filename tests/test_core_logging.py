@@ -58,7 +58,7 @@ def test_structured_formatter_serializes_json_safe_fields() -> None:
         },
     )
     formatter = core_logging.StructuredFormatter(
-        service_name="screenwire-test",
+        service_name="morpheuswire-test",
         as_json=True,
     )
 

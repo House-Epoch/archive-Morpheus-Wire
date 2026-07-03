@@ -1,11 +1,11 @@
--- Team Console: usage tracking, tiered quotas, token / cost accounting.
+-- Admin Console: usage tracking, tiered quotas, token / cost accounting.
 --
 -- The web gateway and pipeline worker emit one row into
 -- `screenwire_usage_jobs` per billable unit of work (a pipeline phase, a
 -- Replicate generation, an xAI chat/responses call) and one row into
 -- `screenwire_token_usage` per LLM call that returns a `usage` payload.
 -- Daily aggregates are maintained by `trg_usage_daily_rollup` so the
--- Team Console dashboard can render month-to-date cards without scanning
+-- Admin Console dashboard can render month-to-date cards without scanning
 -- millions of detail rows. Model pricing is time-versioned so historical
 -- cost figures don't drift when list prices change.
 --
@@ -102,7 +102,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- Usage jobs: one row per billable unit of work. A pipeline phase, a
 -- generate_image call, a chat turn. This is the primary fact table for
--- the Team Console. It overlaps intentionally with screenwire_pipeline_jobs
+-- the Admin Console. It overlaps intentionally with screenwire_pipeline_jobs
 -- (the queue runtime table) but serves a different lifetime — pipeline_jobs
 -- is pruned with the queue, usage_jobs is retained for billing history.
 -- ---------------------------------------------------------------------------
@@ -428,7 +428,7 @@ as $$
 $$;
 
 -- Month-to-date usage snapshot for a team, honoring the team's timezone-less
--- UTC billing month. Called from the Team Console overview and the quota
+-- UTC billing month. Called from the Admin Console overview and the quota
 -- pre-flight check.
 create or replace function public.screenwire_team_usage_mtd(target_team_id uuid)
 returns table (

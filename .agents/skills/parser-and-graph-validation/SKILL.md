@@ -9,7 +9,7 @@ You need to prove that prose → graph parsing produced complete per-frame and p
 
 ## Core idea
 
-The `screenwire_project_graph_snapshots` table stores the NarrativeGraph that downstream phases (and the studio DetailPanel) read. If every frame in the snapshot has the fields the pipeline needs populated, AND `cast_frame_states[*].provenance.generated_by == 'cc_parser'`, you have end-to-end proof the parse-and-execute chain ran — no LLM credits required.
+The `morpheuswire_project_graph_snapshots` table stores the NarrativeGraph that downstream phases (and the studio DetailPanel) read. If every frame in the snapshot has the fields the pipeline needs populated, AND `cast_frame_states[*].provenance.generated_by == 'cc_parser'`, you have end-to-end proof the parse-and-execute chain ran — no LLM credits required.
 
 ## Recipe
 
@@ -20,7 +20,7 @@ import httpx, os, json
 url = os.environ['SUPABASE_URL']; key = os.environ['SUPABASE_SERVICE_ROLE_KEY']
 h = {'apikey': key, 'Authorization': f'Bearer {key}'}
 pid = '<project_id>'            # e.g. the_orchids_gambit_1777193964337
-r = httpx.get(f'{url}/rest/v1/screenwire_project_graph_snapshots',
+r = httpx.get(f'{url}/rest/v1/morpheuswire_project_graph_snapshots',
               headers=h,
               params={'project_id': f'eq.{pid}',
                       'select': 'graph',

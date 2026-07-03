@@ -46,11 +46,13 @@ specific values are the recovery mode.
 
 ## Ownership hierarchy and composite IDs (read first)
 
-Three nested ownership chains govern how the agents address everything
-the renderer draws. **Every nested entity has a canonical composite
+Three nested ownership chains govern how the graph addresses everything
+the renderer draws. Every nested entity has a canonical composite
 identifier formed by joining its owner-chain tags with single
-underscores.** Use these IDs in every cross-reference; never invent
-shorter shorthand.
+underscores — these composite IDs are **internal graph identifiers**
+(see the helpers below), NOT authoring tokens. Every live authoring
+schema expects the **bare root id** in id slots; never emit a composite
+id where a `cast_id` / `prop_id` / location id is asked for.
 
 | Owner chain | Tiers | Canonical ID format | Example |
 |---|---|---|---|
@@ -70,8 +72,12 @@ shorter shorthand.
    a base state's canonical id is `<cast_id>_default_<state_tag>`.
 
 When referring to a cast in any frame, beat, or context-pack output,
-use the full composite ID `cast_age_state`. The bare `cast_id` alone
-is ambiguous because it doesn't say which age or state is showing.
+use the **bare `cast_id`** and pin which age and state are showing
+through the bundle's dedicated fields: `active_age` (usually
+`default`) and `active_state_tag`. The composite `cast_age_state`
+form is how the graph layer indexes the variant internally — the live
+strict schemas reject it in id slots, so never write
+`cast_mei_default_base` where `cast_mei` is expected.
 
 ### Location → Sub-location → Landmark
 
@@ -174,7 +180,7 @@ belong on their dedicated nodes (`CastNode`, `CastStateVariant`,
 - **age** — concrete age or age band (`16`, `mid_30s`, `young_adult`, `elderly`). This is the **default age** the composite renders and the active age every frame inherits unless a variant overrides.
 - **age_variants** — `dict[tag → CastAgeVariant]`. The second tier of the cast→age→state ownership chain — every age period this cast steps through. The **cast owns the age**, the **age owns its states**, and every state is addressed by the composite ID `<cast_id>_<age_tag>_<state_tag>`. Declare a variant here whenever a flashback, time-skip, or parallel-lineage scene shows this cast at a non-default age; declare its `states` map so each age has its own wardrobe set. Phase 4 renders a CastIdentity image for each age first, then renders each age-owned CastStateVariant from that age identity lock.
 - **identity** — `CastIdentity` sub-node. The detailed physical fields (head, eyes, hair, face, build, etc.). `age_descriptor` here is the legacy field; the top-level `age` above wins when both are present.
-- **state_variants** — `dict[state_tag → CastStateVariant]`. The cast's default-age states (the synthetic age tag `default` in the composite id). Each entry is a **temporal slice of how the cast appears clothed** at a specific stretch of the story — wardrobe + condition + accessories at that moment. A cast at one age commonly has 1–5 states (base + work uniform + ceremony + injured + soaked, etc.). **The cast-state is the addressing primitive** — every frame's `cast_visible[*].state` references a tag here, and downstream context packs treat the composite `<cast_id>_<age_tag>_<state_tag>` as the unit, never a bare `cast_id`.
+- **state_variants** — `dict[state_tag → CastStateVariant]`. The cast's default-age states (the synthetic age tag `default` in the composite id). Each entry is a **temporal slice of how the cast appears clothed** at a specific stretch of the story — wardrobe + condition + accessories at that moment. A cast at one age carries a base (most-common appearance) plus one state per visibly distinct look (work uniform + ceremony + injured + soaked, etc.) — leads in event-driven stories commonly need 4–8; there is no upper cap, only story logic. **The cast-state is the addressing primitive** — every frame's `cast_visible[*].state` references a tag here, and downstream context packs treat the composite `<cast_id>_<age_tag>_<state_tag>` as the unit, never a bare `cast_id`.
 
 ## CastIdentity
 
@@ -203,11 +209,12 @@ The third tier in the cast→age→state ownership chain. Every state is
 addressed by the composite id `<cast_id>_<age_tag>_<state_tag>`; the
 synthetic age tag `default` holds the cast's default-age states.
 
-A cast at one age commonly has 1–5 states: a base (most-common
-appearance), plus one per visibly distinct look the cast takes through
-the story (work uniform during a shift, ceremony attire, injured,
-soaked, etc.). States are not personalities or moods — they are
-*outfit + condition + accessory at a specific time*.
+A cast at one age carries a base (most-common appearance) plus one
+state per visibly distinct look the cast takes through the story (work
+uniform during a shift, ceremony attire, injured, soaked, etc.) —
+leads in event-driven stories commonly need 4–8, and there is no
+upper cap, only story logic. States are not personalities or moods —
+they are *outfit + condition + accessory at a specific time*.
 
 - **parent_node_id** — cast_id this state belongs to.
 - **state_tag** — lower_snake tag uniquely identifying this state on the cast (`base`, `work_grill`, `injured`, `ceremony_dais`, `arrival_robe`).
@@ -395,6 +402,29 @@ variant's canonical addressable identifier is `<prop_id>_<state_tag>`.
 - **time_of_day** — enum: dawn / morning / midday / afternoon / dusk / night
 - **framing_tier** — enum: beginning / mid / end
 
+### Reciprocal Keyframe Model + video direction
+
+The frame is a held pose (state); the video clip is the reciprocal motion that
+discharges a `rise` or settles a `resolve` and lands on the next frame's pose.
+
+- **frame_state** — the held pose the still depicts; posture/weight/gaze, no
+  motion verbs. Feeds the image prompt's HELD POSE section.
+- **transition_action** — the single motion the clip carries out of this pose
+  toward the next frame's pose. Feeds `rep_video_prompt`. Must start at
+  `frame_state`, land on the next frame's `frame_state`, and carry only motion.
+- **anchor_role** — `rise` (loaded pose the clip discharges) or `resolve`
+  (settled pose whose clip is the coda).
+- **rationale** — the agent's reasoning for the role and why the transition is
+  physically reachable from this pose and lands on the next pose (cite a physics
+  axis). The rationalization step.
+- **action_summary** — back-compat alias of `transition_action` (kept in sync).
+- **video_optimized_prompt_block** — keyword-dense scene+cast+light line the
+  renderer consumes.
+- **suggested_duration** — integer seconds (1–10); times the *transition*, not
+  the held pose.
+- **emotional_arc** — enum rising/falling/static/peak/release; surfaced
+  (operational) and aligned with `anchor_role`.
+
 ### REP video prompt
 
 - **rep_video_prompt** —
@@ -427,7 +457,7 @@ authoritative source.
 
 ## Graph-level
 
-- **NarrativeGraph.cast_to_cast_relations** — `dict[beat_id → list[str]]`. Carved by the context-pack assembler from each beat's broader `spatial_relations`: any prose relation that mentions ≥2 cast tags from CAST_PRESENT gets promoted into a beat-keyed list. Frame agents read this section as an advisory constraint on which cast appears together in a frame and how they face each other.
+- **NarrativeGraph.cast_to_cast_relations** — `dict[frame_id → list[str]]`. Carved by the context-pack assembler from each frame's broader `spatial_relations`: any prose relation that mentions ≥2 cast tags from CAST_PRESENT gets promoted into a frame-keyed list (beat-keyed entries are read only as a legacy-snapshot fallback). Frame agents read this section as an advisory constraint on which cast appears together in a frame and how they face each other.
 
 ## FrameCastVisible (per cast appearance, post-deprecation)
 

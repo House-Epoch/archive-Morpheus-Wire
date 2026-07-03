@@ -15,6 +15,18 @@ from pydantic import BaseModel
 
 from core.ulid import new_ulid
 
+# Max projects hydrated concurrently by bridge_list_projects. The studio home
+# lists up to 100 projects and previously fanned out an unbounded
+# asyncio.gather over every one — each hydrate opens several Supabase Storage
+# connections, so a 76-project list demanded 300-600 connections against the
+# 100-connection HTTP pool. That exhausted the pool (httpcore.PoolTimeout) and
+# starved the *concurrent* workspace-open request sharing it, surfacing as
+# "Could not open workspace — fetch timed out after 75s". Capping the fan-out
+# keeps pool usage bounded (a few projects' worth) so healthy hydrates land,
+# slow ones degrade to row summaries, and the pool stays available for the
+# open path. Overridable for tuning without a redeploy.
+_LIST_HYDRATE_CONCURRENCY = max(1, int(os.getenv("MORPHEUSWIRE_LIST_HYDRATE_CONCURRENCY") or "4"))
+
 
 class BridgeCreateProjectRequest(BaseModel):
     name: str
@@ -142,6 +154,7 @@ def summary_from_row(
         "status": row.get("status") or "onboarding",
         "createdAt": row.get("created_at"),
         "updatedAt": row.get("updated_at"),
+        "lastOpenedAt": row.get("last_opened_at"),
         "creativityLevel": (row.get("concept") or {}).get("creativeFreedom") or "balanced",
         "generationMode": "assisted",
         "progress": int(row.get("progress") or 0),
@@ -149,6 +162,56 @@ def summary_from_row(
         "coverImageUrl": cover_image_url,
         "coverSummary": manifest_summary.get("coverSummary"),
     }
+
+
+def _nullable_text(value: Any) -> str | None:
+    text = str(value or "").strip()
+    return text or None
+
+
+def _int_value(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _summary_checkpoint_patch(row: dict[str, Any], summary: dict[str, Any]) -> dict[str, Any]:
+    """Return only checkpoint/listing fields that changed.
+
+    Project list polling is read-path behavior. The previous implementation
+    patched every visible row on every poll, and DB updated_at triggers made all
+    projects look recently touched even when only the dashboard refreshed.
+    """
+    existing_manifest = row.get("manifest_summary") if isinstance(row.get("manifest_summary"), dict) else {}
+    next_manifest = {
+        **existing_manifest,
+        "description": str(summary.get("description") or ""),
+    }
+    if summary.get("coverSummary") is not None:
+        next_manifest["coverSummary"] = summary["coverSummary"]
+
+    patch: dict[str, Any] = {}
+    next_description = str(summary.get("description") or "")
+    if str(row.get("description") or "") != next_description:
+        patch["description"] = next_description
+
+    next_status = str(summary.get("status") or "onboarding")
+    if str(row.get("status") or "") != next_status:
+        patch["status"] = next_status
+
+    next_progress = _int_value(summary.get("progress"))
+    if _int_value(row.get("progress")) != next_progress:
+        patch["progress"] = next_progress
+
+    next_gate = _nullable_text(summary.get("currentGate"))
+    if _nullable_text(row.get("current_gate")) != next_gate:
+        patch["current_gate"] = next_gate
+
+    if existing_manifest != next_manifest:
+        patch["manifest_summary"] = next_manifest
+
+    return patch
 
 
 async def bridge_create_project(
@@ -192,9 +255,9 @@ async def bridge_create_project(
         cwd=str(deps.app_dir),
         env={
             **os.environ,
-            "SCREENWIRE_APP_ROOT": str(deps.app_dir),
-            "SCREENWIRE_PROJECTS_ROOT": str(owner_root),
-            "SCREENWIRE_TEMPLATE_ROOT": str(deps.template_root),
+            "MORPHEUSWIRE_APP_ROOT": str(deps.app_dir),
+            "MORPHEUSWIRE_PROJECTS_ROOT": str(owner_root),
+            "MORPHEUSWIRE_TEMPLATE_ROOT": str(deps.template_root),
             "PYTHONPATH": os.pathsep.join(
                 value for value in [str(deps.app_dir), os.environ.get("PYTHONPATH", "")] if value
             ),
@@ -297,6 +360,8 @@ async def bridge_list_projects(
     *,
     limit: int = 20,
     offset: int = 0,
+    hydrate: bool = False,
+    sort: str = "created",
     deps: GatewayBridgeProjectDependencies,
 ) -> dict[str, Any]:
     """List only the authenticated user's projects, paginated."""
@@ -317,6 +382,24 @@ async def bridge_list_projects(
         )
         raise
 
+    if sort == "last_opened":
+        all_rows.sort(
+            key=lambda row: (
+                str(row.get("last_opened_at") or ""),
+                str(row.get("updated_at") or ""),
+                str(row.get("created_at") or ""),
+            ),
+            reverse=True,
+        )
+    else:
+        all_rows.sort(
+            key=lambda row: (
+                str(row.get("created_at") or ""),
+                str(row.get("updated_at") or ""),
+            ),
+            reverse=True,
+        )
+
     total = len(all_rows)
     page_rows = all_rows[offset : offset + limit]
 
@@ -325,19 +408,51 @@ async def bridge_list_projects(
         for row in page_rows
         if row.get("id")
     ]
-    if hydrate_targets:
-        await asyncio.gather(
-            *(
-                deps.hydrate_project_assets_for_replica(
+    if hydrate and hydrate_targets:
+        # Bounded wait -- this call was blocking on asyncio.gather() for as
+        # long as the SLOWEST project's hydrate took, even though every
+        # project already has a working fallback (summary_from_row, below)
+        # for when its local replica isn't hydrated yet. Live-measured: a
+        # list call for ~39 projects with cold/expired debounce entries
+        # (see _HYDRATE_TTL_SECONDS above) produced a 65-70s hang on this
+        # endpoint -- the single worst load time found in a full-site perf
+        # audit. Capping the wait lets healthy hydrates still land (each
+        # "costs a couple hundred ms minimum" per the debounce comment)
+        # while a slow backend degrades to row-based summaries instead of
+        # a multi-minute blank screen.
+        # Cap concurrent hydrations so the fan-out can't monopolize the shared
+        # HTTP pool (see _LIST_HYDRATE_CONCURRENCY). The overall 5s wait still
+        # bounds total latency; excess projects simply fall back to row-based
+        # summaries below.
+        hydrate_semaphore = asyncio.Semaphore(_LIST_HYDRATE_CONCURRENCY)
+
+        async def _bounded_hydrate(project_id: str, project_dir: Path) -> None:
+            async with hydrate_semaphore:
+                await deps.hydrate_project_assets_for_replica(
                     project_id,
                     owner_user_id,
                     project_dir,
                     force=False,
                 )
-                for project_id, project_dir in hydrate_targets
-            ),
-            return_exceptions=True,
-        )
+
+        try:
+            await asyncio.wait_for(
+                asyncio.gather(
+                    *(
+                        _bounded_hydrate(project_id, project_dir)
+                        for project_id, project_dir in hydrate_targets
+                    ),
+                    return_exceptions=True,
+                ),
+                timeout=5.0,
+            )
+        except TimeoutError:
+            deps.gateway_log(
+                logging.WARNING,
+                "bridge_list_projects_hydrate_timeout",
+                owner_user_id=owner_user_id,
+                project_count=len(hydrate_targets),
+            )
 
     summaries: list[dict[str, Any]] = []
     for row in page_rows:
@@ -358,19 +473,22 @@ async def bridge_list_projects(
             summary = summary_from_row(row, deps=deps)
         summaries.append(summary)
         if project_dir.exists() and project_dir.is_dir():
+            checkpoint_patch = _summary_checkpoint_patch(row, summary)
+            if not checkpoint_patch:
+                continue
             try:
+                touch_kwargs: dict[str, Any] = {
+                    "description": checkpoint_patch.get("description"),
+                    "status": checkpoint_patch.get("status"),
+                    "progress": checkpoint_patch.get("progress"),
+                    "manifest_summary": checkpoint_patch.get("manifest_summary"),
+                }
+                if "current_gate" in checkpoint_patch:
+                    touch_kwargs["current_gate"] = checkpoint_patch["current_gate"]
                 await deps.touch_user_project_row(
                     owner_user_id,
                     project_id,
-                    description=str(summary.get("description") or ""),
-                    status=str(summary.get("status") or "onboarding"),
-                    progress=int(summary.get("progress") or 0),
-                    current_gate=summary.get("currentGate"),
-                    manifest_summary={
-                        **((row.get("manifest_summary") or {}) if isinstance(row.get("manifest_summary"), dict) else {}),
-                        "description": str(summary.get("description") or ""),
-                        "coverSummary": summary.get("coverSummary"),
-                    },
+                    **touch_kwargs,
                 )
             except Exception as exc:
                 deps.gateway_log(
@@ -554,7 +672,7 @@ async def cancel_and_drain_project_jobs(
     try:
         queued_rows = await deps.supabase_rest_write(
             "PATCH",
-            "screenwire_pipeline_jobs",
+            "morpheuswire_pipeline_jobs",
             params={
                 "project_id": f"eq.{project_id}",
                 "status": "eq.queued",
@@ -577,7 +695,7 @@ async def cancel_and_drain_project_jobs(
     try:
         running_rows = await deps.supabase_rest_write(
             "PATCH",
-            "screenwire_pipeline_jobs",
+            "morpheuswire_pipeline_jobs",
             params={
                 "project_id": f"eq.{project_id}",
                 "status": "eq.running",
@@ -607,7 +725,7 @@ async def cancel_and_drain_project_jobs(
     while time.monotonic() - start < timeout_seconds:
         try:
             running = await deps.supabase_rest_select(
-                "screenwire_pipeline_jobs",
+                "morpheuswire_pipeline_jobs",
                 params={
                     "project_id": f"eq.{project_id}",
                     "status": "eq.running",
@@ -728,14 +846,14 @@ async def cascade_delete_project_state(
                 result["storage_objects_cleared"][bucket] += deleted
 
     tables_to_clear = [
-        ("screenwire_pipeline_events", "project_id"),
-        ("screenwire_pipeline_jobs", "project_id"),
-        ("screenwire_project_graph_ops", "project_id"),
-        ("screenwire_project_graph_snapshots", "project_id"),
-        ("screenwire_project_exports", "project_id"),
-        ("screenwire_project_memberships", "project_id"),
-        ("screenwire_project_assets", "project_id"),
-        ("screenwire_projects", "id"),
+        ("morpheuswire_pipeline_events", "project_id"),
+        ("morpheuswire_pipeline_jobs", "project_id"),
+        ("morpheuswire_project_graph_ops", "project_id"),
+        ("morpheuswire_project_graph_snapshots", "project_id"),
+        ("morpheuswire_project_exports", "project_id"),
+        ("morpheuswire_project_memberships", "project_id"),
+        ("morpheuswire_project_assets", "project_id"),
+        ("morpheuswire_projects", "id"),
     ]
     for table, key_col in tables_to_clear:
         try:
@@ -815,14 +933,14 @@ async def bridge_cleanup_orphan_projects(
 
     orphan_ids: set[str] = set()
     for table, key_col in [
-        ("screenwire_projects", "id"),
-        ("screenwire_project_assets", "project_id"),
-        ("screenwire_project_graph_snapshots", "project_id"),
-        ("screenwire_project_graph_ops", "project_id"),
-        ("screenwire_pipeline_jobs", "project_id"),
-        ("screenwire_pipeline_events", "project_id"),
-        ("screenwire_project_exports", "project_id"),
-        ("screenwire_project_memberships", "project_id"),
+        ("morpheuswire_projects", "id"),
+        ("morpheuswire_project_assets", "project_id"),
+        ("morpheuswire_project_graph_snapshots", "project_id"),
+        ("morpheuswire_project_graph_ops", "project_id"),
+        ("morpheuswire_pipeline_jobs", "project_id"),
+        ("morpheuswire_pipeline_events", "project_id"),
+        ("morpheuswire_project_exports", "project_id"),
+        ("morpheuswire_project_memberships", "project_id"),
     ]:
         try:
             rows = await deps.supabase_rest_select(
@@ -857,11 +975,15 @@ def register_gateway_bridge_project_routes(
         request: Request,
         limit: int = 20,
         offset: int = 0,
+        hydrate: bool = False,
+        sort: str = "created",
     ) -> dict[str, Any]:
         return await bridge_list_projects(
             request,
             limit=limit,
             offset=offset,
+            hydrate=hydrate,
+            sort=sort,
             deps=deps_factory(),
         )
 

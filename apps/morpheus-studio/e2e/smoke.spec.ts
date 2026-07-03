@@ -119,7 +119,7 @@ test.describe('@smoke Admin Console', () => {
 
   test('navigate to admin console from studio', async ({ page }) => {
     // Click the admin console link in navigation
-    const adminLink = page.locator('text=Team Console').or(page.locator('text=Admin Console'));
+    const adminLink = page.locator('text=Admin Console');
     if (await adminLink.isVisible().catch(() => false)) {
       await adminLink.click();
       await page.waitForTimeout(1000);

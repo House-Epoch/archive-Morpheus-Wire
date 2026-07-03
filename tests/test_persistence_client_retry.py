@@ -34,7 +34,7 @@ def test_wrapped_supabase_429_too_many_connections_retries(monkeypatch) -> None:
 
     monkeypatch.setattr(client, "_sleep_with_backoff", no_sleep)
 
-    response = asyncio.run(client._request("GET", "/rest/v1/screenwire_project_assets"))
+    response = asyncio.run(client._request("GET", "/rest/v1/morpheuswire_project_assets"))
     asyncio.run(client.aclose())
 
     assert response.status_code == 200

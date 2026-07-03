@@ -210,7 +210,11 @@ def test_skeleton_plan_uses_simplified_graph_when_manifest_has_no_legacy_outline
     cast = next(section for section in plan["outlineSections"] if section["kind"] == "cast")
 
     assert plan["scenes"][0]["id"] == "scene_01"
-    assert beats["items"][0]["description"] == "wide tracking shot through the mall"
+    # `description` is the human-facing card line (action/narrative/background),
+    # never the machine-facing shot_description direction prompt — that stays
+    # available under `shotDescription` for the expandable direction view.
+    assert beats["items"][0]["description"] == "Crowds move around the fountain."
+    assert beats["items"][0]["shotDescription"] == "wide tracking shot through the mall"
     assert beats["items"][0]["beatTimeOfDay"] == "evening"
     assert beats["items"][0]["beatPrimaryLocation"] == "Mall"
     assert beats["items"][0]["dialogue"] == "Sarah: I just got off work."

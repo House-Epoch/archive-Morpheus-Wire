@@ -58,7 +58,7 @@ def _breaker_state(breaker: Any) -> str:
 def _service_build_revision() -> str:
     return (
         str(
-            os.getenv("SCREENWIRE_BUILD_REVISION")
+            os.getenv("MORPHEUSWIRE_BUILD_REVISION")
             or os.getenv("RAILWAY_GIT_COMMIT_SHA")
             or os.getenv("GIT_COMMIT_SHA")
             or os.getenv("SOURCE_COMMIT")
@@ -85,7 +85,7 @@ def _worker_host_id() -> str:
 def _sensitivity_text(service_name: str, stats: dict[str, Any], breaker: Any) -> str:
     p99 = _float(stats.get("p99_latency_ms"))
     error_rate = _float(stats.get("error_rate_60s"))
-    concurrency = _int(os.getenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS"), 4)
+    concurrency = _int(os.getenv("MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS"), 4)
     if error_rate >= 0.25:
         recommendation = max(1, concurrency // 2)
     elif p99 >= 5000:
@@ -99,6 +99,17 @@ def _sensitivity_text(service_name: str, stats: dict[str, Any], breaker: Any) ->
     )
 
 
+_OPS_HEALTH_FIELDS = (
+    "slots_active",
+    "slots_free",
+    "slots_backoff",
+    "queue_depth",
+    "avg_wait_seconds",
+    "eta_seconds",
+    "heartbeat_metadata",
+)
+
+
 async def publish_health_signal(
     persistence: Any,
     worker_name: str,
@@ -110,7 +121,7 @@ async def publish_health_signal(
     if persistence is None or not getattr(persistence, "enabled", True):
         return
     stats = latency_stats or {}
-    concurrency = _int(os.getenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS"), 4)
+    concurrency = _int(os.getenv("MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS"), 4)
     payload = {
         "worker_name": worker_name,
         "service_name": service_name,
@@ -124,11 +135,25 @@ async def publish_health_signal(
         "sensitivity_text": _sensitivity_text(service_name, stats, breaker),
         "updated_at": _utc_now_iso(),
     }
-    await persistence.upsert_rows(
-        WORKER_HEALTH_TABLE,
-        payload,
-        on_conflict="worker_name,service_name",
-    )
+    for key in _OPS_HEALTH_FIELDS:
+        if key in stats:
+            payload[key] = stats[key]
+    try:
+        await persistence.upsert_rows(
+            WORKER_HEALTH_TABLE,
+            payload,
+            on_conflict="worker_name,service_name",
+        )
+    except Exception:
+        ops_keys = [key for key in _OPS_HEALTH_FIELDS if key in payload]
+        if not ops_keys:
+            raise
+        fallback = {key: value for key, value in payload.items() if key not in _OPS_HEALTH_FIELDS}
+        await persistence.upsert_rows(
+            WORKER_HEALTH_TABLE,
+            fallback,
+            on_conflict="worker_name,service_name",
+        )
 
 
 async def aggregate_health_signals(

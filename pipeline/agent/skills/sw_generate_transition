@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""sw_generate_transition - POST to /internal/generate-video-transition."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import time
+
+import httpx
+
+
+PROJECT_DIR_DEFAULT = os.getcwd()
+HTTP_TIMEOUT_S = float(os.environ.get("MORPHEUSWIRE_VIDEO_HTTP_TIMEOUT") or os.environ.get("SCREENWIRE_VIDEO_HTTP_TIMEOUT", "1800"))
+
+
+def _usage_job_headers() -> dict:
+    """Forward the worker-planted usage_job id so sidecar cost rows roll up
+    under the pipeline run (see core.usage_tracking.usage_job_forward_headers;
+    inlined here to keep this script dependency-free)."""
+    job_id = os.environ.get("MORPHEUSWIRE_CURRENT_USAGE_JOB_ID", "").strip()
+    return {"X-MorpheusWire-Usage-Job-Id": job_id} if job_id else {}
+
+
+def _emit_marker(marker_type: str, **fields: object) -> None:
+    parts = [f"[{marker_type}]"]
+    for key, value in fields.items():
+        if value is None:
+            continue
+        text = str(value)
+        if any(ch.isspace() for ch in text) or "=" in text:
+            text = '"' + text.replace('"', "'") + '"'
+        parts.append(f"{key}={text}")
+    print(" ".join(parts), flush=True)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate a transition video via the Morpheus Wire runtime API.")
+    parser.add_argument("--prev-video", required=True, help="Previous clip excerpt path")
+    parser.add_argument("--next-video", required=True, help="Next clip excerpt path")
+    parser.add_argument("--prompt", required=True, help="Transition generation prompt")
+    parser.add_argument("--out", required=True, help="Output video artifact path")
+    parser.add_argument("--transition-id", default="", help="Canonical transition ID for telemetry")
+    parser.add_argument("--duration", type=int, default=-1, help="Duration in seconds, or -1 for model-chosen")
+    parser.add_argument("--resolution", default="480p", help="Output resolution")
+    parser.add_argument("--model", default="bytedance/seedance-2.0-fast", help="Replicate model")
+    parser.add_argument("--generate-audio", action="store_true", help="Enable model-native audio generation")
+    parser.add_argument("--run-id", default=os.environ.get("MORPHEUSWIRE_RUN_ID") or os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID")
+    parser.add_argument("--phase", default=os.environ.get("MORPHEUSWIRE_PHASE") or os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label")
+    args = parser.parse_args()
+
+    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
+
+    def resolve(path: str) -> str:
+        return path if os.path.isabs(path) else os.path.join(project_dir, path)
+
+    out_abs = resolve(args.out)
+    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+    transition_id = args.transition_id or os.path.splitext(os.path.basename(out_abs))[0]
+    body = {
+        "prompt": args.prompt,
+        "previous_video_path": resolve(args.prev_video),
+        "next_video_path": resolve(args.next_video),
+        "output_path": out_abs,
+        "transition_id": transition_id,
+        "duration": args.duration,
+        "resolution": args.resolution,
+        "model": args.model,
+        "generate_audio": bool(args.generate_audio),
+        "run_id": args.run_id or None,
+        "phase": args.phase,
+    }
+
+    _emit_marker(
+        "ACTIVITY",
+        kind="video_transition",
+        id=transition_id,
+        action="generate",
+        endpoint="generate-video-transition",
+        duration=args.duration,
+        resolution=args.resolution,
+    )
+    started = time.monotonic()
+    try:
+        server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
+        resp = httpx.post(
+            f"{server_url}/internal/generate-video-transition",
+            json=body,
+            headers=_usage_job_headers(),
+            timeout=HTTP_TIMEOUT_S,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    except httpx.HTTPError as exc:
+        duration_ms = int((time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind="video_transition",
+            id=transition_id,
+            status="failed",
+            error_type="HTTPError",
+            duration_ms=duration_ms,
+        )
+        print(f"ERROR: HTTP request failed: {exc}")
+        response = getattr(exc, "response", None)
+        if response is not None:
+            try:
+                print(response.text)
+            except Exception:
+                pass
+        sys.exit(1)
+    except Exception as exc:  # noqa: BLE001
+        duration_ms = int((time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind="video_transition",
+            id=transition_id,
+            status="failed",
+            error_type=type(exc).__name__,
+            duration_ms=duration_ms,
+        )
+        print(f"ERROR: {exc}")
+        sys.exit(1)
+
+    duration_ms = int((time.monotonic() - started) * 1000)
+    model_used = str(data.get("model") or "") if isinstance(data, dict) else ""
+    _emit_marker(
+        "CHECKPOINT",
+        kind="video_transition",
+        id=transition_id,
+        status="succeeded",
+        path=(
+            os.path.relpath(out_abs, project_dir)
+            if os.path.commonpath([project_dir, out_abs]) == project_dir
+            else os.path.basename(out_abs)
+        ),
+        model=model_used,
+        duration_ms=duration_ms,
+    )
+    print(f"SUCCESS: Transition generated -> {out_abs}")
+    print(f"  duration: {args.duration}s")
+    if isinstance(data, dict):
+        for key, value in data.items():
+            if key != "output_path":
+                print(f"  {key}: {value}")
+
+
+if __name__ == "__main__":
+    main()

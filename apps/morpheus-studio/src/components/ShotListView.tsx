@@ -120,6 +120,68 @@ function sceneKey(item: Record<string, unknown>): string {
   return textValue(item.sceneId) || `scene-${textValue(item.sceneNumber) || 'unknown'}`;
 }
 
+// The graph's `shot_description` is a machine-facing direction prompt: the
+// composition values and the directing contract's `key: value` pairs joined
+// with "; " (see pipeline/graph/parser/core.py, contract_lines). Rendering it
+// raw buries the one readable action line under a wall of duplicated tokens.
+// Detect that shape and pull out the structured pieces so the card can show
+// a human shot description with the full direction behind a toggle.
+const CONTRACT_KEY_RE = /^([a-z][a-z _]{1,30}):\s*(.+)$/;
+
+function parseDirectionContract(value: string): Record<string, string> {
+  const fields: Record<string, string> = {};
+  for (const segment of value.split(';')) {
+    const match = segment.trim().match(CONTRACT_KEY_RE);
+    if (match) {
+      const key = match[1].trim().replace(/\s+/g, '_');
+      if (!(key in fields)) fields[key] = match[2].trim();
+    }
+  }
+  return fields;
+}
+
+function looksLikeDirectionContract(value: string): boolean {
+  return value.includes('; shot: ') || value.includes('shot type') || (value.length > 240 && value.split(';').length > 6);
+}
+
+interface ShotCardText {
+  action: string;
+  cameraTag: string;
+  blocking: string;
+  direction: string;
+}
+
+function shotCardText(item: Record<string, unknown>): ShotCardText {
+  const rawDescription = textValue(item.description);
+  const rawShotDescription = textValue(item.shotDescription) || rawDescription;
+  const isContract = looksLikeDirectionContract(rawShotDescription);
+  const contract = isContract ? parseDirectionContract(rawShotDescription) : {};
+  const blocking = textValue(item.blocking) || contract.blocking || '';
+
+  const action =
+    textValue(item.actionSummary) ||
+    (!looksLikeDirectionContract(rawDescription) ? rawDescription : '') ||
+    blocking ||
+    textValue(item.narrativeBeat) ||
+    contract.blocking ||
+    'Frame direction pending.';
+
+  const cameraTag = [contract.shot, contract.angle, contract.movement]
+    .filter(Boolean)
+    .join(' · ')
+    || (isContract ? rawShotDescription.split(';')[0].trim() : textValue(item.camera) !== action ? textValue(item.camera) : '');
+
+  const blockingIsEcho = !blocking
+    || action.toLowerCase().includes(blocking.toLowerCase())
+    || blocking.toLowerCase().includes(action.toLowerCase());
+  return {
+    action,
+    cameraTag: cameraTag === action ? '' : cameraTag,
+    blocking: blockingIsEcho ? '' : blocking,
+    direction: isContract ? rawShotDescription : '',
+  };
+}
+
 function sceneLabel(item: Record<string, unknown>): string {
   const number = textValue(item.sceneNumber);
   const base = number ? `Beat ${number}` : textValue(item.sceneId) || 'Beat';
@@ -174,29 +236,19 @@ export function ShotListView({
           <div className="shot-list-cards">
             {group.items.map((item, index) => {
               const localFrame = textValue(item.localFrame) || String(index + 1);
-              const shotDescription = textValue(item.shotDescription);
-              const shotTypeTag = textValue(item.shotTypeTag);
-              const shot = shotTypeTag && shotTypeTag !== shotDescription
-                ? shotTypeTag
-                : textValue(item.camera);
               const location = textValue(item.locationId);
               const cast = listValue(item.cast);
               const props = listValue(item.props);
               const dialogueTurns = dialogueTurnsForItem(item, dialogueBlocks, storyboardFrames, timelineFrames);
-              const blocking = textValue(item.blocking);
-              const description =
-                shotDescription ||
-                textValue(item.description) ||
-                textValue(item.camera) ||
-                'Frame direction pending.';
+              const { action, cameraTag, blocking, direction } = shotCardText(item);
               return (
                 <article key={`${group.key}-${localFrame}-${index}`} className="shot-list-card">
                   <div className="shot-list-card-topline">
                     <span>F{localFrame}</span>
-                    {shot ? <strong>{shot}</strong> : null}
+                    {cameraTag ? <strong>{cameraTag}</strong> : null}
                     {location ? <em>{location}</em> : null}
                   </div>
-                  <p className="shot-list-card-action">{description}</p>
+                  <p className="shot-list-card-action">{action}</p>
                   {dialogueTurns.length > 0 ? (
                     <div className="shot-list-dialogue-blocks" aria-label={`Dialogue for frame ${localFrame}`}>
                       {dialogueTurns.map((turn, turnIndex) => (
@@ -214,6 +266,12 @@ export function ShotListView({
                       {cast.slice(0, 5).map((name) => <span key={`cast-${name}`}>{name}</span>)}
                       {props.slice(0, 4).map((name) => <span key={`prop-${name}`}>{name}</span>)}
                     </div>
+                  ) : null}
+                  {direction ? (
+                    <details className="shot-list-direction">
+                      <summary>Full direction</summary>
+                      <p>{direction}</p>
+                    </details>
                   ) : null}
                 </article>
               );

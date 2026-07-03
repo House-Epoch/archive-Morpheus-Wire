@@ -16,6 +16,14 @@ import httpx
 PROJECT_DIR_DEFAULT = os.getcwd()
 
 
+def _usage_job_headers() -> dict:
+    """Forward the worker-planted usage_job id so sidecar cost rows roll up
+    under the pipeline run (see core.usage_tracking.usage_job_forward_headers;
+    inlined here to keep this script dependency-free)."""
+    job_id = os.environ.get("MORPHEUSWIRE_CURRENT_USAGE_JOB_ID", "").strip()
+    return {"X-MorpheusWire-Usage-Job-Id": job_id} if job_id else {}
+
+
 def _emit_marker(marker_type: str, **fields: object) -> None:
     # Callers pass kind="frame" / kind="cast" / ... as a payload field, which
     # collided with the old positional parameter name and blew up Phase 4
@@ -40,8 +48,8 @@ def main():
     parser.add_argument("--seed", type=int, default=None, help="Seed for reproducibility")
     parser.add_argument("--ref-images", default="", help="Comma-separated paths to reference images")
     parser.add_argument("--prompt-sheet-nodes-text", default="", help="Structured entity-state text rendered as prompt_sheet_nodes.png")
-    parser.add_argument("--run-id", default=os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
-    parser.add_argument("--phase", default=os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label for telemetry correlation")
+    parser.add_argument("--run-id", default=os.environ.get("MORPHEUSWIRE_RUN_ID") or os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
+    parser.add_argument("--phase", default=os.environ.get("MORPHEUSWIRE_PHASE") or os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label for telemetry correlation")
     parser.add_argument("--sensitive-context", action="store_true", help="Allow last-resort Seedream rescue with safety disabled")
     args = parser.parse_args()
 
@@ -91,6 +99,7 @@ def main():
         resp = httpx.post(
             f"{server_url}/internal/generate-frame",
             json=body,
+            headers=_usage_job_headers(),
             timeout=httpx.Timeout(900.0, connect=30.0),
         )
         if resp.status_code == 502:

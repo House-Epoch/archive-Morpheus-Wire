@@ -1,4 +1,4 @@
-"""Backfill missing Replicate prediction rows into screenwire_token_usage.
+"""Backfill missing Replicate prediction rows into morpheuswire_token_usage.
 
 Why this exists
 ---------------
@@ -6,13 +6,13 @@ Cost tracking is fire-and-forget at generation time (handlers/base.py:
 _track_replicate_cost). Whenever the worker crashed, the loop closed
 mid-flight, the network blipped, or Phase 0/Phase 5 partially failed
 mid-bake, a Replicate prediction succeeded on Replicate's side but
-no row landed in screenwire_token_usage. The Team Console Usage hub
+no row landed in morpheuswire_token_usage. The Admin Console Usage hub
 under-reports spend, and operators have no audit trail for
 mysteriously-completed predictions.
 
 This script paginates GET /v1/predictions, pulls every succeeded
 prediction since `--since`, looks for an existing row in
-screenwire_token_usage where metadata->>'prediction_id' matches, and
+morpheuswire_token_usage where metadata->>'prediction_id' matches, and
 upserts the missing ones with a `metadata.backfill_source =
 'replicate_history'` marker so operators can distinguish backfilled
 rows from live ones.
@@ -51,7 +51,7 @@ from core.usage_tracking import estimate_per_call_cost  # noqa: E402
 LOGGER = logging.getLogger("backfill_replicate_history")
 
 REPLICATE_BASE = "https://api.replicate.com/v1"
-USAGE_TABLE = "screenwire_token_usage"
+USAGE_TABLE = "morpheuswire_token_usage"
 
 
 def _model_key_from_prediction(pred: dict[str, Any]) -> str:
@@ -128,7 +128,7 @@ def _existing_prediction_ids(
     service_role_key: str,
     candidates: list[str],
 ) -> set[str]:
-    """Look up which prediction_ids already have a row in screenwire_
+    """Look up which prediction_ids already have a row in morpheuswire_
     token_usage. Returns the subset of `candidates` that exist. Does
     one round-trip per ~50 ids using the PostgREST `in.()` filter so
     we don't fan out to N requests for huge backfills."""
@@ -188,7 +188,7 @@ def _insert_backfill_row(
         "estimated_cost_usd": cost,
         "metadata": metadata,
         # Project / team / user are unknown without context — leave NULL.
-        # The Team Console rollups exclude unattributed rows from
+        # The Admin Console rollups exclude unattributed rows from
         # per-team totals but include them in provider-wide totals,
         # which is the right behavior for a "the spend happened, we
         # just can't attribute it" backfill.

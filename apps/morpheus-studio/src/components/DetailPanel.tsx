@@ -5,6 +5,7 @@ import API, { preloadMediaWindow } from '../services/api';
 import { MediaImage } from './MediaImage';
 import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { IdeaContextReview } from './IdeaContextReview';
+import { OutlineReview } from './OutlineReview';
 import { LoadingScreen, type HeadlineItem } from './LoadingScreen';
 import { ShotListView } from './ShotListView';
 // StagingBlockMap import removed with the deleted detail-editor-bar block.
@@ -20,12 +21,23 @@ import {
   Clock,
   AlertCircle,
   Upload,
+  X,
 } from 'lucide-react';
 import type {
   Entity,
+  Location,
+  LocationCardinalDirection,
+  LocationDirectionalCell,
   SelectedItem,
+  TabType,
 } from '../types';
-import { PROJECT_TABS, isTabPopulated, tabUnlockHint } from '../lib/projectTabs';
+import {
+  PROJECT_TABS,
+  isTabPopulated,
+  tabUnlockHint,
+  isReferenceUploadCheckpoint,
+  REFERENCE_UPLOAD_TAB_IDS,
+} from '../lib/projectTabs';
 
 const TAB_WAIT_TIPS: HeadlineItem[] = [
   { kind: 'snippet', kicker: 'Shift focus', text: 'Click a story card, then ask Morpheus for that exact change.' },
@@ -56,6 +68,71 @@ interface DragState {
 
 const CARD_PRELOAD_LIMIT = 25;
 const CARD_MEDIA_ROOT_MARGIN = '900px 0px';
+
+// Canonical spatial layout of the dissected cardinal cells. The backend
+// emits cells in {north, east, west, south} order; the 2x2 grid surfaces
+// them as north=top-left, east=top-right, west=bottom-left, south=bottom-right
+// (matching the pipeline's _DIRECTION_PANEL_ORDER {north:(0,0), east:(1,0),
+// west:(0,1), south:(1,1)} → (col,row)).
+const DIRECTIONAL_CELL_SLOT_ORDER: readonly LocationCardinalDirection[] = [
+  'north',
+  'east',
+  'west',
+  'south',
+] as const;
+
+const DIRECTIONAL_CELL_FALLBACK_LABELS: Record<LocationCardinalDirection, string> = {
+  north: 'North',
+  east: 'East',
+  west: 'West',
+  south: 'South',
+};
+
+// Order the (possibly partial / unordered) directionalCells array into the
+// canonical 2x2 spatial slots. Missing directions degrade to a synthetic
+// unavailable cell so the grid always renders four labeled slots.
+function orderDirectionalCells(
+  cells: LocationDirectionalCell[] | undefined,
+): LocationDirectionalCell[] {
+  const byDirection = new Map<LocationCardinalDirection, LocationDirectionalCell>();
+  (cells || []).forEach((cell) => {
+    if (cell && cell.direction && !byDirection.has(cell.direction)) {
+      byDirection.set(cell.direction, cell);
+    }
+  });
+  return DIRECTIONAL_CELL_SLOT_ORDER.map(
+    (direction) =>
+      byDirection.get(direction) ?? {
+        direction,
+        label: DIRECTIONAL_CELL_FALLBACK_LABELS[direction],
+        relPath: '',
+        imageUrl: null,
+        available: false,
+      },
+  );
+}
+
+function directionalCellIsAvailable(cell: LocationDirectionalCell): boolean {
+  // Render whenever we have a URL — the runtime file-proxy resolves it
+  // local-or-from-storage, so a cell is shown even after its local variant is
+  // unlinked post-sync (the backend `available` flag is only a best-effort hint:
+  // it's reliable for ROOT locations but false for SUB-locations whose graph node
+  // carries no storage pointer, even though their grid exists in storage). A
+  // genuinely-missing (pre-generation) cell 404s and MediaImage degrades to its
+  // placeholder, so gating on the URL is safe in every case.
+  return Boolean(cell.imageUrl);
+}
+
+function isSublocationEntity(entity: Entity): boolean {
+  return (
+    Boolean(entity.parentId) ||
+    Boolean(
+      entity.metadata &&
+        typeof entity.metadata === 'object' &&
+        (entity.metadata as Record<string, unknown>).is_sublocation === true,
+    )
+  );
+}
 
 function OverflowMediaImage({
   src,
@@ -144,6 +221,7 @@ export function DetailPanel() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoPreviewRefs = useRef<Array<HTMLVideoElement | null>>([null, null]);
   const [uploadTargetEntity, setUploadTargetEntity] = useState<string | null>(null);
+  const [referenceUploadNudgeDismissed, setReferenceUploadNudgeDismissed] = useState(false);
   const [isVideoPreviewPlaying, setIsVideoPreviewPlaying] = useState(false);
   const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');
   const [isDownloadingStoryboardZip, setIsDownloadingStoryboardZip] = useState(false);
@@ -156,6 +234,21 @@ export function DetailPanel() {
   const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
+  // The script/entity-review checkpoint is the window where uploading your
+  // own cast / location / prop references is the active, optional move
+  // (before the pipeline generates the missing ones). Drives the green tab
+  // highlight and the "Upload references (optional)" nudge below.
+  const referenceUploadWindow = isReferenceUploadCheckpoint(currentProject?.status);
+  const referenceUploadTargets: Array<{ tab: TabType; label: string; count: number; Icon: typeof Users }> = [
+    { tab: 'cast', label: 'Cast', count: cast.length, Icon: Users },
+    { tab: 'locations', label: 'Locations', count: locations.length, Icon: MapPin },
+    { tab: 'props', label: 'Props', count: props.length, Icon: Package },
+  ];
+  // Only surface categories that actually have cards to attach references to —
+  // an empty category has nothing to upload against, so it shouldn't be a CTA.
+  const populatedReferenceUploadTargets = referenceUploadTargets.filter((target) => target.count > 0);
+  const showReferenceUploadNudge =
+    referenceUploadWindow && !referenceUploadNudgeDismissed && populatedReferenceUploadTargets.length > 0;
   const selectedTimelineFrame = selectedFrameId
     ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
     : null;
@@ -288,6 +381,15 @@ export function DetailPanel() {
   useEffect(() => {
     setIsVideoPreviewPlaying(false);
   }, [previewVideoUrl]);
+
+  // Re-arm the reference-upload nudge for each fresh entry into the
+  // checkpoint. Keyed on project id AND the window itself: status updates
+  // mutate currentProject.status in place without remounting the panel, so a
+  // project that leaves entity_review and later returns (change request /
+  // rollback) re-shows the nudge instead of staying silenced by an old dismiss.
+  useEffect(() => {
+    setReferenceUploadNudgeDismissed(false);
+  }, [currentProject?.id, referenceUploadWindow]);
 
   useEffect(() => {
     const currentSlot: VideoPlayerSlot = previewVideoUrl
@@ -842,11 +944,70 @@ export function DetailPanel() {
     );
   };
 
+  // Render the four dissected cardinal cells for a single location or
+  // sub-location as a labeled 2x2 grid. Spatial slots are fixed
+  // (north=TL, east=TR, west=BL, south=BR). Each available cell is
+  // click-to-lightbox via the shared openLightbox; unavailable cells show a
+  // pending placeholder. Degrades to nothing when there are no cells at all.
+  const renderDirectionalGrid = (entity: Entity) => {
+    const cells = orderDirectionalCells(entity.directionalCells);
+    const hasAnyCells = (entity.directionalCells || []).length > 0;
+    if (!hasAnyCells) {
+      return null;
+    }
+    // Lightbox list = only the cells that actually resolved an image, in
+    // canonical order. Click-card opens the lightbox at that cell's index
+    // within the available set (so stepping never lands on an empty slot).
+    const availableCells = cells.filter(directionalCellIsAvailable);
+    const cellLightboxItems: LightboxItem[] = availableCells.map((cell) => ({
+      id: `${entity.id}:${cell.direction}`,
+      name: `${entity.name} — ${cell.label}`,
+      imageUrl: cell.imageUrl,
+      subtitle: `Cardinal view · ${cell.label}`,
+    }));
+    return (
+      <div className="location-cardinal-grid" data-testid={`location-cardinal-grid-${entity.id}`}>
+        {cells.map((cell) => {
+          const available = directionalCellIsAvailable(cell);
+          const lightboxIndex = available
+            ? availableCells.findIndex((c) => c.direction === cell.direction)
+            : -1;
+          return (
+            <div
+              key={cell.direction}
+              className={`location-cardinal-cell ${available ? 'is-available' : 'is-pending'}`}
+              data-direction={cell.direction}
+              data-testid={`location-cardinal-cell-${entity.id}-${cell.direction}`}
+              onClick={available ? () => openLightbox(cellLightboxItems, lightboxIndex) : undefined}
+              style={{ cursor: available ? 'pointer' : 'default' }}
+            >
+              <span className="location-cardinal-cell-label">{cell.label}</span>
+              {available ? (
+                <OverflowMediaImage
+                  src={cell.imageUrl}
+                  alt={`${entity.name} — ${cell.label} view`}
+                />
+              ) : (
+                <div className="location-cardinal-cell-pending">
+                  <MapPin size={18} />
+                  <span>Pending</span>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
   const renderContent = () => {
     switch (activeTab) {
       case 'outline':
         return (
-          <IdeaContextReview />
+          <>
+            <OutlineReview />
+            <IdeaContextReview />
+          </>
         );
 
       case 'script': {
@@ -921,19 +1082,82 @@ export function DetailPanel() {
       }
 
       case 'locations': {
-        const locLightboxItems: LightboxItem[] = locations.map((location) => ({
-          id: location.id,
-          name: location.name,
-          imageUrl: location.thumbnailUrl || location.imageUrl,
-          subtitle: 'Location',
-        }));
-        return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div className="entity-grid entity-grid-wide">
-              {locations.map((location, index) =>
-                renderEntityCard(location, 'Location', index, null, locLightboxItems, index),
-              )}
+        // Split roots from sub-locations. Sub-locations are emitted as
+        // type:'location' rows carrying parentId / metadata.is_sublocation,
+        // so they're already in `locations`. Group each root with its subs
+        // (matched by parentId) and surface both the root and every sub with
+        // their own labeled 2x2 cardinal-cell grid.
+        const rootLocations = locations.filter((loc) => !isSublocationEntity(loc));
+        const sublocationsByParent = new Map<string, Location[]>();
+        const orphanSublocations: Location[] = [];
+        locations.forEach((loc) => {
+          if (!isSublocationEntity(loc)) return;
+          const parentId = loc.parentId;
+          if (parentId && rootLocations.some((root) => root.id === parentId)) {
+            const bucket = sublocationsByParent.get(parentId) ?? [];
+            bucket.push(loc);
+            sublocationsByParent.set(parentId, bucket);
+          } else {
+            // Sub-location whose parent isn't present — render it standalone
+            // rather than dropping it.
+            orphanSublocations.push(loc);
+          }
+        });
+
+        // Render the DISSECTED cardinal cells ALONE — no composite 2x2 grid card.
+        // Each (sub)location surfaces only its four mechanically-dissected
+        // direction cells (the artifacts the frame pipeline actually consumes);
+        // the cells carry their own per-(sub)location click-to-lightbox list.
+        const groupedRoots: Location[] = [...rootLocations];
+
+        const renderSublocationBlock = (sub: Location) => (
+          <div
+            key={sub.id}
+            className="location-sublocation-block"
+            data-testid={`location-sublocation-${sub.id}`}
+          >
+            <div className="location-sublocation-header">
+              <MapPin size={13} />
+              <span className="location-sublocation-name">{sub.name}</span>
+              <span className="location-sublocation-tag">Sub-location</span>
+              {getStatusIcon(sub.status)}
             </div>
+            {renderDirectionalGrid(sub)}
+          </div>
+        );
+
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+            {groupedRoots.map((location) => {
+              const subs = sublocationsByParent.get(location.id) ?? [];
+              return (
+                <div
+                  key={location.id}
+                  className="location-group"
+                  data-testid={`location-group-${location.id}`}
+                >
+                  <div className="location-sublocation-header location-root-header">
+                    <MapPin size={14} />
+                    <span className="location-sublocation-name">{location.name}</span>
+                    <span className="location-sublocation-tag">Location</span>
+                    {getStatusIcon(location.status)}
+                  </div>
+                  {renderDirectionalGrid(location)}
+                  {subs.length > 0 ? (
+                    <div className="location-sublocation-list">
+                      {subs.map((sub) => renderSublocationBlock(sub))}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+            {orphanSublocations.length > 0 ? (
+              <div className="location-group" data-testid="location-group-orphan-sublocations">
+                <div className="location-sublocation-list">
+                  {orphanSublocations.map((sub) => renderSublocationBlock(sub))}
+                </div>
+              </div>
+            ) : null}
           </div>
         );
       }
@@ -1265,18 +1489,31 @@ export function DetailPanel() {
           });
           const isActive = activeTab === tab.id;
           const interactive = populated || isActive;
+          // During the reference-upload checkpoint, green-highlight the
+          // upload tabs (Cast / Locations / Props) so the "optional, do it
+          // now" window is unmissable — but only when the tab is actually
+          // populated/clickable, so a disabled empty tab never masquerades as
+          // a green CTA.
+          const isReferenceUploadTarget =
+            referenceUploadWindow && REFERENCE_UPLOAD_TAB_IDS.has(tab.id) && populated;
           return (
             <button
               key={tab.id}
               type="button"
-              className={`tab ${isActive ? 'active' : ''} ${interactive ? '' : 'is-muted'}`.trim()}
+              className={`tab ${isActive ? 'active' : ''} ${interactive ? '' : 'is-muted'} ${isReferenceUploadTarget ? 'reference-upload-ready' : ''}`.replace(/\s+/g, ' ').trim()}
               onClick={() => {
                 if (interactive) setActiveTab(tab.id);
               }}
               disabled={!interactive}
               aria-disabled={!interactive}
               data-populated={populated ? 'true' : 'false'}
-              title={interactive ? tab.label : tabUnlockHint(tab.id)}
+              title={
+                isReferenceUploadTarget
+                  ? `${tab.label} — upload your own references now (optional)`
+                  : interactive
+                    ? tab.label
+                    : tabUnlockHint(tab.id)
+              }
             >
               <Icon size={12} style={{ marginRight: '4px', display: 'inline' }} />
               {tab.label}
@@ -1284,6 +1521,43 @@ export function DetailPanel() {
           );
         })}
       </div>
+
+      {showReferenceUploadNudge ? (
+        <div className="reference-upload-nudge" data-testid="reference-upload-nudge" role="status">
+          <div className="reference-upload-nudge-icon" aria-hidden="true">
+            <Upload size={16} />
+          </div>
+          <div className="reference-upload-nudge-copy">
+            <span className="reference-upload-nudge-title">Upload references (optional)</span>
+            <p>
+              Now’s the moment to add your own cast, location, or prop images. Open a highlighted
+              tab and drop them in — anything you skip gets generated for you.
+            </p>
+            <div className="reference-upload-nudge-actions">
+              {populatedReferenceUploadTargets.map(({ tab, label, count, Icon }) => (
+                <button
+                  key={tab}
+                  type="button"
+                  className="reference-upload-nudge-target"
+                  onClick={() => setActiveTab(tab)}
+                >
+                  <Icon size={13} />
+                  <span>{label}</span>
+                  <strong>{count}</strong>
+                </button>
+              ))}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="reference-upload-nudge-dismiss"
+            aria-label="Dismiss reference upload notice"
+            onClick={() => setReferenceUploadNudgeDismissed(true)}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      ) : null}
 
       <div className={`detail-content ${activeTab === 'video' ? 'detail-content-video' : ''}`.trim()}>
         {renderContent()}

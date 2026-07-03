@@ -32,6 +32,15 @@ def _env(context: VideoTranscriptionContext, name: str, default: str = "") -> st
     return str(value)
 
 
+def _env_any(context: VideoTranscriptionContext, name: str, legacy_name: str, default: str = "") -> str:
+    value = context.env_get(name)
+    if value is None:
+        value = context.env_get(legacy_name)
+    if value is None:
+        return default
+    return str(value)
+
+
 def _http_client(context: VideoTranscriptionContext, *, timeout: int) -> Any:
     if context.http_client_factory is not None:
         return context.http_client_factory(timeout=timeout)
@@ -93,16 +102,21 @@ def transcribe_audio_with_replicate(
     *,
     context: VideoTranscriptionContext,
     model: str,
-) -> str:
+) -> str | None:
+    """Transcribe audio via Replicate.
+
+    Returns the transcript text ("" when the clip genuinely contains no
+    speech) or ``None`` when transcription FAILED -- callers must treat
+    ``None`` as "unknown", never as "nothing was spoken".
+    """
     token = _env(context, "REPLICATE_API_TOKEN").strip()
     if not token:
         context.log_warn(
-            f"  {frame_id}: REPLICATE_API_TOKEN not set \u2014 "
-            "dialogue extension will use authored text without transcript subtraction"
+            f"  {frame_id}: REPLICATE_API_TOKEN not set \u2014 transcription unavailable"
         )
-        return ""
+        return None
     if not audio_path.exists():
-        return ""
+        return None
 
     resolved_model = model or "vaibhavs10/incredibly-fast-whisper"
     headers = {
@@ -117,14 +131,31 @@ def transcribe_audio_with_replicate(
     try:
         pred_input["batch_size"] = max(
             1,
-            int(_env(context, "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_BATCH_SIZE", "24") or "24"),
+            int(
+                _env_any(
+                    context,
+                    "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_BATCH_SIZE",
+                    "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_BATCH_SIZE",
+                    "24",
+                )
+                or "24"
+            ),
         )
     except (TypeError, ValueError):
         pred_input["batch_size"] = 24
-    language = _env(context, "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_LANGUAGE").strip()
+    language = _env_any(
+        context,
+        "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_LANGUAGE",
+        "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_LANGUAGE",
+    ).strip()
     if language:
         pred_input["language"] = language
-    timestamp = _env(context, "SCREENWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_TIMESTAMP", "chunk").strip()
+    timestamp = _env_any(
+        context,
+        "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_TIMESTAMP",
+        "MORPHEUSWIRE_VIDEO_DIALOGUE_TRANSCRIPTION_TIMESTAMP",
+        "chunk",
+    ).strip()
     if timestamp:
         pred_input["timestamp"] = timestamp
 
@@ -157,18 +188,18 @@ def transcribe_audio_with_replicate(
             prediction_id = str(prediction.get("id") or "").strip()
             if not prediction_id:
                 context.log_warn(f"  {frame_id}: Replicate transcription returned no prediction id")
-                return ""
+                return None
             prediction = poll_replicate_prediction_sync(prediction_id, headers, context=context)
         if prediction.get("status") != "succeeded":
             context.log_warn(
                 f"  {frame_id}: Replicate transcription failed "
                 f"({prediction.get('error') or prediction.get('status')})"
             )
-            return ""
+            return None
         return whisper_check.transcript_text_from_model_output(prediction.get("output"))
     except Exception as exc:
         context.log_warn(f"  {frame_id}: Replicate transcription failed ({type(exc).__name__})")
-        return ""
+        return None
 
 
 def transcribe_audio_with_openai(
@@ -177,14 +208,14 @@ def transcribe_audio_with_openai(
     *,
     context: VideoTranscriptionContext,
     model: str,
-) -> str:
+) -> str | None:
+    """Transcribe audio via OpenAI; ``None`` means transcription FAILED."""
     api_key = _env(context, "OPENAI_API_KEY") or _env(context, "WHISPER_API_KEY")
     if not api_key:
         context.log_warn(
-            f"  {frame_id}: OPENAI_API_KEY/WHISPER_API_KEY not set \u2014 "
-            "dialogue extension will use authored text without transcript subtraction"
+            f"  {frame_id}: OPENAI_API_KEY/WHISPER_API_KEY not set \u2014 transcription unavailable"
         )
-        return ""
+        return None
     try:
         client = _openai_client(context, api_key=api_key)
         with audio_path.open("rb") as handle:
@@ -196,7 +227,7 @@ def transcribe_audio_with_openai(
         return str(response or "").strip()
     except Exception as exc:
         context.log_warn(f"  {frame_id}: OpenAI dialogue transcription failed ({type(exc).__name__})")
-        return ""
+        return None
 
 
 def _replicate_transcript(
@@ -205,7 +236,7 @@ def _replicate_transcript(
     *,
     context: VideoTranscriptionContext,
     model: str,
-) -> str:
+) -> str | None:
     if context.replicate_transcriber is not None:
         return context.replicate_transcriber(frame_id, audio_path, model=model)
     return transcribe_audio_with_replicate(frame_id, audio_path, context=context, model=model)
@@ -217,7 +248,7 @@ def _openai_transcript(
     *,
     context: VideoTranscriptionContext,
     model: str,
-) -> str:
+) -> str | None:
     if context.openai_transcriber is not None:
         return context.openai_transcriber(frame_id, audio_path, model=model)
     return transcribe_audio_with_openai(frame_id, audio_path, context=context, model=model)
@@ -232,28 +263,37 @@ def transcribe_video_audio(
     provider: str,
     model: str,
     dry_run: bool = False,
-) -> str:
+) -> str | None:
+    """Transcribe the audio of a generated clip.
+
+    Returns "" for a genuinely empty transcript (no speech in the clip) and
+    ``None`` when transcription FAILED (O17). Callers must not treat ``None``
+    as an empty transcript: re-prompting dialogue that may already be spoken
+    duplicates audio in the final cut.
+    """
     if dry_run or not enabled:
         return ""
     if not source_video_path.exists():
-        return ""
+        return None
 
     transcript_dir = source_video_path.parent / "transcripts"
     audio_path = transcript_dir / f"{source_video_path.stem}_audio.wav"
     audio_result = context.extract_video_audio(source_video_path, audio_path, dry_run=dry_run)
     if audio_result.returncode != 0 or not audio_path.exists():
-        context.log_warn(f"  {frame_id}: audio extraction failed \u2014 using full remaining dialogue")
-        return ""
+        context.log_warn(f"  {frame_id}: audio extraction failed \u2014 transcription unavailable")
+        return None
 
     resolved_provider = (provider or "").strip().lower()
     has_openai_key = bool(_env(context, "OPENAI_API_KEY") or _env(context, "WHISPER_API_KEY"))
     if resolved_provider == "replicate":
         transcript = _replicate_transcript(frame_id, audio_path, context=context, model=model)
-        if transcript or not has_openai_key:
+        if transcript is not None or not has_openai_key:
             return transcript
         return _openai_transcript(frame_id, audio_path, context=context, model=model)
     if resolved_provider == "openai":
         return _openai_transcript(frame_id, audio_path, context=context, model=model)
 
     transcript = _replicate_transcript(frame_id, audio_path, context=context, model=model)
-    return transcript or _openai_transcript(frame_id, audio_path, context=context, model=model)
+    if transcript is not None:
+        return transcript
+    return _openai_transcript(frame_id, audio_path, context=context, model=model)

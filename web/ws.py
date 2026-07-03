@@ -32,7 +32,7 @@ async def proxy_runtime_ws(
 ) -> None:
     inbound_cid = (
         websocket.headers.get("x-correlation-id")
-        or websocket.headers.get("x-screenwire-correlation-id")
+        or websocket.headers.get("x-morpheuswire-correlation-id")
         or context.new_correlation_id()
     )
     correlation_tokens = context.bind_correlation_id(inbound_cid, "gateway")

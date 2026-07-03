@@ -352,5 +352,11 @@ def list_projects(*, deps: GatewayProjectSummaryDependencies) -> list[dict[str, 
         except HTTPException:
             continue
 
-    projects.sort(key=lambda item: item.get("updatedAt") or "", reverse=True)
+    projects.sort(
+        key=lambda item: (
+            item.get("createdAt") or "",
+            item.get("updatedAt") or "",
+        ),
+        reverse=True,
+    )
     return projects

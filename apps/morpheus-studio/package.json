@@ -2,11 +2,11 @@
   "name": "morpheus-studio",
   "private": true,
   "version": "0.4.13",
-  "description": "ScreenWire Morpheus web studio",
-  "homepage": "https://github.com/houseepoch/screenwire-cleanup",
+  "description": "Morpheus Wire web studio",
+  "homepage": "https://github.com/houseepoch/Morpheus-Wire-IO",
   "repository": {
     "type": "git",
-    "url": "https://github.com/houseepoch/screenwire-cleanup.git"
+    "url": "https://github.com/houseepoch/Morpheus-Wire-IO.git"
   },
   "author": {
     "name": "houseepoch",
@@ -54,8 +54,6 @@
     "@radix-ui/react-toggle": "^1.1.10",
     "@radix-ui/react-toggle-group": "^1.1.11",
     "@radix-ui/react-tooltip": "^1.2.8",
-    "@react-three/drei": "^10.7.7",
-    "@react-three/fiber": "^9.5.0",
     "@stripe/react-stripe-js": "^3.10.0",
     "@stripe/stripe-js": "^5.10.0",
     "@supabase/supabase-js": "^2.57.4",
@@ -77,7 +75,6 @@
     "recharts": "^2.15.4",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.4.0",
-    "three": "^0.182.0",
     "vaul": "^1.1.2",
     "zod": "^4.3.5",
     "zustand": "^5.0.12"
@@ -94,7 +91,6 @@
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.4.24",
     "globals": "^16.5.0",
-    "kimi-plugin-inspect-react": "^1.0.3",
     "postcss": "^8.5.6",
     "tailwindcss": "^3.4.19",
     "tailwindcss-animate": "^1.0.7",

@@ -63,6 +63,9 @@ class GatewayAuthDependencies:
     fetch_supabase_user: Callable[[str | None], Awaitable[dict[str, Any] | None]]
     resolve_viewer_from_email: Callable[[str], Awaitable[dict[str, Any]]]
     gateway_log: Callable[..., None]
+    # Optional: when wired, /auth/bootstrap inlines the caller's user_profiles
+    # row so the SPA can render the profile page without a follow-up fetch.
+    fetch_profile: Callable[[str], Awaitable[dict[str, Any]]] | None = None
 
 
 auth_client_logger = logging.getLogger("auth.client")
@@ -252,11 +255,20 @@ async def auth_bootstrap(request: Request, *, deps: GatewayAuthDependencies) -> 
         except Exception as _econ_exc:
             deps.gateway_log(logging.WARNING, "trial_credit_grant_failed", user_id=str(user.get("id")), error=str(_econ_exc))
 
-    return {
+    response: dict[str, Any] = {
         "authenticated": True,
         "viewer": viewer,
         "supportEmail": deps.support_email,
     }
+    fetch_profile = getattr(deps, "fetch_profile", None)
+    user_id = user.get("id")
+    if fetch_profile is not None and user_id:
+        try:
+            response["profile"] = await fetch_profile(str(user_id))
+        except Exception as exc:  # noqa: bare-except-ok
+            # Profile fetch is best-effort — never block the bootstrap on it.
+            deps.gateway_log(logging.WARNING, "auth_bootstrap_profile_fetch_failed", error=str(exc))
+    return response
 
 
 def register_gateway_auth_routes(

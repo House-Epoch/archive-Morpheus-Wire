@@ -447,6 +447,34 @@ def _parse_outline_frames(markdown: str) -> dict[str, list[dict[str, Any]]]:
     return by_scene
 
 
+def _shot_direction_summary(shot_description: str) -> str:
+    """Compact camera tag ("wide · eye_level · static") from the graph's
+    machine-facing shot_description direction prompt.
+
+    The prompt carries the directing contract as `key: value` segments
+    joined with "; " (parser/core.py contract_lines). Legacy graphs used
+    "|"-separated segments with the shot type first; fall back to that,
+    then to the first ";"-segment when it reads as a bare value.
+    """
+    if not shot_description:
+        return ""
+    fields: dict[str, str] = {}
+    for segment in shot_description.split(";"):
+        key, sep, value = segment.strip().partition(":")
+        if sep and value.strip() and re.fullmatch(r"[a-z][a-z _]{1,30}", key.strip()):
+            fields.setdefault(key.strip(), value.strip())
+    summary = " · ".join(
+        part for part in (fields.get("shot"), fields.get("angle"), fields.get("movement")) if part
+    )
+    if summary:
+        return summary
+    head = shot_description.split("|", 1)[0].strip()
+    if "|" in shot_description and len(head) <= 60:
+        return head
+    head = shot_description.split(";", 1)[0].strip()
+    return head if len(head) <= 60 else ""
+
+
 def _graph_outline_frames_by_beat(graph: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     frames = graph.get("frames") if isinstance(graph.get("frames"), dict) else {}
     frame_order = graph.get("frame_order") if isinstance(graph.get("frame_order"), list) else list(frames.keys())
@@ -477,7 +505,7 @@ def _graph_outline_frames_by_beat(graph: dict[str, Any]) -> dict[str, list[dict[
         background_visual = str(frame.get("background_visual_description") or "").strip()
         action_summary = str(frame.get("action_summary") or "").strip()
         narrative_beat = str(frame.get("narrative_beat") or frame.get("source_text") or "").strip()
-        shot_summary = shot_description.split("|", 1)[0].strip() if shot_description else ""
+        shot_summary = _shot_direction_summary(shot_description)
         blocking_parts = [
             str(item.get("interaction_document") or "").strip()
             for item in cast_visible
@@ -486,10 +514,17 @@ def _graph_outline_frames_by_beat(graph: dict[str, Any]) -> dict[str, list[dict[
         out.setdefault(beat_id, []).append({
             "localFrame": local_frame,
             "frameId": str(frame.get("frame_id") or frame_id),
-            "description": shot_description or action_summary or narrative_beat or background_visual,
+            # `shot_description` on the graph node is the machine-facing
+            # direction prompt (composition values + directing `key: value`
+            # pairs joined with "; "). The card-facing `description` must be
+            # the human line; the full prompt stays in `shotDescription` for
+            # the expandable direction view.
+            "description": action_summary or narrative_beat or background_visual or shot_description,
             "camera": shot_summary,
-            "shotTypeTag": shot_description,
+            "shotTypeTag": shot_summary,
             "shotDescription": shot_description,
+            "actionSummary": action_summary,
+            "narrativeBeat": narrative_beat,
             "backgroundVisualDescription": background_visual,
             "sfxDescription": str(frame.get("sfx_description") or "").strip(),
             "atmosphericSoundDescription": str(frame.get("atmospheric_sound_description") or "").strip(),
@@ -810,6 +845,9 @@ def _build_outline_sections(
                 "description": frame.get("description") or "",
                 "camera": frame.get("camera") or "",
                 "shotTypeTag": frame.get("shotTypeTag") or "",
+                "shotDescription": frame.get("shotDescription") or "",
+                "actionSummary": frame.get("actionSummary") or "",
+                "narrativeBeat": frame.get("narrativeBeat") or "",
                 "locationId": frame.get("locationId") or "",
                 "cast": cast_ids,
                 "castVariants": frame.get("castVariants") if isinstance(frame.get("castVariants"), dict) else {},

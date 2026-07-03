@@ -20,7 +20,7 @@ def test_repair_stale_running_jobs_requeues_missing_worker_heartbeat(monkeypatch
         async def select_rows(self, table, *, filters, columns="*"):
             if table == worker.WORKER_HEALTH_TABLE:
                 return []
-            assert table == worker.SCREENWIRE_PIPELINE_JOBS_TABLE
+            assert table == worker.MORPHEUSWIRE_PIPELINE_JOBS_TABLE
             return [
                 {
                     "project_id": "project_1",

@@ -1,6 +1,6 @@
 -- News & More publishing surface.
 --
--- Team Console operators can publish rich update posts with embedded
+-- Admin Console operators can publish rich update posts with embedded
 -- HTML/CSS blocks. Public/studio readers only see published posts.
 
 create table if not exists public.news_more_posts (

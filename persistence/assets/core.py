@@ -27,14 +27,15 @@ from media.paths import (
     prop_generated_dir,
     video_clips_dir,
 )
+from persistence.client import SupabaseRequestError
 from persistence.graph_snapshots import _lift_world_lock_pre_persist
 from persistence.economy import Economy
 from core.logging import configure_logging, log_event
 
-LOGGER = configure_logging("screenwire-runtime")
+LOGGER = configure_logging("morpheuswire-runtime")
 
-SCREENWIRE_PROJECT_ASSETS_TABLE = "screenwire_project_assets"
-SCREENWIRE_PROJECT_EXPORTS_TABLE = "screenwire_project_exports"
+MORPHEUSWIRE_PROJECT_ASSETS_TABLE = "morpheuswire_project_assets"
+MORPHEUSWIRE_PROJECT_EXPORTS_TABLE = "morpheuswire_project_exports"
 
 _HYDRATE_LOCKS_MAX_SIZE = 200
 _HYDRATE_LOCKS_TTL_SECONDS = 120.0
@@ -217,6 +218,35 @@ def guess_asset_kind(rel_path: str | Path) -> str:
     return "project_file"
 
 
+# Artifact classes whose Supabase upload is best-effort during a tree sync.
+# These are derivative / observability files that every run regenerates from
+# canonical sources: reference-pack sidecar images (`build_reference_pack`
+# rebuilds them per frame from the canonical cast/location/prop composites),
+# report artifacts, and log streams. Losing one upload costs an inspection
+# artifact, not project state — so a flaky Storage 400/5xx on one of these
+# must NOT abort the whole sync pass (which, in the worker, escalates to
+# `worker_mid_phase_sync_failed` / kills the partial-output upload after a
+# pipeline failure — the D4/G4 coupling that stranded a 36-frame project on
+# one ref-pack PUT 400, 2026-07-01 20:4x UTC).
+#
+# Deliberately NOT in this list (kept fatal on upload failure) because a
+# downstream phase or the web pod hydrates them back from Supabase:
+# manifest / graph artifacts, creative_output, frames/composed media,
+# frames/prompts payloads (phase-5 input), video clips/exports, cast/
+# location/prop composites, source files, and project scaffolding.
+_NONESSENTIAL_SYNC_REL_PREFIXES = (
+    "frames/ref_packs/",
+    "video/ref_packs/",
+    "reports/",
+    "logs/",
+)
+
+
+def is_nonessential_sync_rel(rel_path: str | Path) -> bool:
+    rel = _normalize_rel_path(rel_path)
+    return rel.startswith(_NONESSENTIAL_SYNC_REL_PREFIXES)
+
+
 def should_persist_rel_path(rel_path: str | Path) -> bool:
     rel = _normalize_rel_path(rel_path)
     if not rel:
@@ -236,7 +266,7 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
 class Assets(Economy):
     async def get_asset_by_rel_path(self, project_id: str, rel_path: str) -> dict[str, Any] | None:
         rows = await self.select_rows(
-            SCREENWIRE_PROJECT_ASSETS_TABLE,
+            MORPHEUSWIRE_PROJECT_ASSETS_TABLE,
             filters={
                 "project_id": f"eq.{project_id}",
                 "logical_path": f"eq.{_normalize_rel_path(rel_path)}",
@@ -256,7 +286,7 @@ class Assets(Economy):
         normalized = _normalize_rel_path(rel_path)
         response = await self._request(
             "DELETE",
-            f"/rest/v1/{SCREENWIRE_PROJECT_ASSETS_TABLE}",
+            f"/rest/v1/{MORPHEUSWIRE_PROJECT_ASSETS_TABLE}",
             params={
                 "project_id": f"eq.{project_id}",
                 "logical_path": f"eq.{normalized}",
@@ -285,7 +315,29 @@ class Assets(Economy):
             joined = ",".join(kind.strip() for kind in asset_kinds if kind.strip())
             if joined:
                 filters["asset_kind"] = f"in.({joined})"
-        return await self.select_rows(SCREENWIRE_PROJECT_ASSETS_TABLE, filters=filters)
+        # PostgREST caps a single response at its configured max-rows (1000 by
+        # default). A project can hold far more asset rows than that once video
+        # clips, logs, prompts, and creative output accumulate (1250+ is common),
+        # and because rows are ordered by logical_path.asc the alphabetically-late
+        # paths — props/, reports/, source_files/, video/clips/, video/prompts/ —
+        # are exactly the ones truncated past the cap. That silently dropped every
+        # video clip from the featured-demo walkthrough media pool (no signed clip
+        # URLs) and from scaffold rehydration (clips never downloaded). Page through
+        # with limit/offset so the full asset set is returned for ANY project,
+        # whatever its size or which project is declared the walkthrough demo.
+        page_size = 1000
+        offset = 0
+        rows: list[dict[str, Any]] = []
+        while True:
+            page = await self.select_rows(
+                MORPHEUSWIRE_PROJECT_ASSETS_TABLE,
+                filters={**filters, "limit": str(page_size), "offset": str(offset)},
+            )
+            rows.extend(page)
+            if len(page) < page_size:
+                break
+            offset += page_size
+        return rows
 
     # Asset kinds whose bytes never change once written. Frames are keyed by
     # frame_id, video clips by frame_id, cast/prop/location composites by
@@ -524,11 +576,24 @@ class Assets(Economy):
                 if signed:
                     return self._signed_response_url(str(signed), None)
             except Exception as _exc:
-                LOGGER.debug(
-                    "Supabase image transform sign failed for %s/%s; falling back to object sign: %s",
-                    bucket,
-                    object_path,
-                    _exc,
+                # This is the code path actually used for cast/locations/props/
+                # frames/covers/clips/exports (the "DB-first" branch in
+                # gateway_bridge_media.py) -- i.e. nearly every thumbnail/
+                # preview request in the app. It was DEBUG-only, which never
+                # reaches the persistent log sink (WARNING+ only, see
+                # core/logging.py), so this fallback was invisible even
+                # though it fires for effectively every transformed-image
+                # request when Supabase's image-transform endpoint isn't
+                # available. media/mirror.py's create_signed_url has the
+                # same pattern logged at WARNING for the same reason.
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "persistence_image_transform_unavailable_fallback_to_original",
+                    bucket=bucket,
+                    object_path=object_path,
+                    transform=transform,
+                    error=str(_exc)[:300],
                 )
 
         response = await self._request(
@@ -565,9 +630,21 @@ class Assets(Economy):
         *,
         local_path: Path | None = None,
         metadata: dict[str, Any] | None = None,
+        _skip_ensure_project: bool = False,
     ) -> dict[str, Any]:
         normalized_rel = _normalize_rel_path(rel_path)
-        await self.ensure_project(project_dir)
+        if not _skip_ensure_project:
+            # ensure_project() itself calls back into ensure_asset_synced() for
+            # a project's exportPath once that file exists on disk (see
+            # persistence/projects.py:Projects.ensure_project). Without this
+            # guard, that call re-enters here, sees the same export file, and
+            # calls ensure_project() again -- infinite mutual recursion,
+            # reproduced live 2026-07-01: every project that finishes its
+            # export crashes its manifest sync with RecursionError. The
+            # caller already upserted the project row moments earlier in the
+            # same call, so re-verifying it here is redundant, not just
+            # broken.
+            await self.ensure_project(project_dir)
         # Compatibility no-op for older graph persistence hooks.
         if normalized_rel == "graph/narrative_graph.json":
             _lift_world_lock_pre_persist(project_dir)
@@ -595,13 +672,47 @@ class Assets(Economy):
             return row
 
         expected_cache_control = self._cache_control_for_kind(asset_kind)
-        await self._upload_storage_object(
-            bucket,
-            object_path,
-            content,
-            content_type=content_type,
-            cache_control=expected_cache_control,
-        )
+        try:
+            await self._upload_storage_object(
+                bucket,
+                object_path,
+                content,
+                content_type=content_type,
+                cache_control=expected_cache_control,
+            )
+        except SupabaseRequestError as exc:
+            # Storage 400s have two known causes: a half-written source file
+            # captured mid-write by a concurrent sync pass (the pipeline
+            # subprocess and the worker's mid-phase sync share the project
+            # dir), and an intermittent edge-proxy rejection (see the PUT
+            # rationale in _upload_storage_object). Both are best answered
+            # by ONE re-read of the file from disk + one more PUT; a second
+            # 400 is treated as persistent and propagates. 5xx/timeouts/
+            # connection errors are already retried inside
+            # SupabaseClient._request and arrive here exhausted — re-raise.
+            if exc.status_code != 400:
+                raise
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "storage_upload_400_reread_retry",
+                project_id=project_dir.name,
+                rel=normalized_rel,
+                bucket=bucket,
+                object_path=object_path,
+                attempt=2,
+                error=str(exc)[:300],
+            )
+            content = resolved_local.read_bytes()
+            checksum = hashlib.sha256(content).hexdigest()
+            byte_size = len(content)
+            await self._upload_storage_object(
+                bucket,
+                object_path,
+                content,
+                content_type=content_type,
+                cache_control=expected_cache_control,
+            )
         await self._verify_upload_cache_control(
             bucket,
             object_path,
@@ -621,7 +732,7 @@ class Assets(Economy):
             "metadata": metadata or {},
             "updated_at": _utc_now(),
         }
-        rows = await self.upsert_rows(SCREENWIRE_PROJECT_ASSETS_TABLE, asset_payload, on_conflict="project_id,logical_path")
+        rows = await self.upsert_rows(MORPHEUSWIRE_PROJECT_ASSETS_TABLE, asset_payload, on_conflict="project_id,logical_path")
         asset_row = rows[0] if rows else asset_payload
 
         if asset_kind == "video_export":
@@ -637,7 +748,7 @@ class Assets(Economy):
                 "metadata": metadata or {},
                 "updated_at": _utc_now(),
             }
-            await self.upsert_rows(SCREENWIRE_PROJECT_EXPORTS_TABLE, export_payload, on_conflict="project_id,logical_path")
+            await self.upsert_rows(MORPHEUSWIRE_PROJECT_EXPORTS_TABLE, export_payload, on_conflict="project_id,logical_path")
 
         return asset_row
 
@@ -1108,12 +1219,12 @@ class Assets(Economy):
         (defaults to MORPHEUSWIRE_SYNC_CONCURRENCY or 16) so the tree finishes
         in tens of seconds instead of minutes. Sequential uploads were a
         live bug on Railway: 400+ files × ~200 ms each overran the 5-minute
-        claim_screenwire_pipeline_job reclaim window, so the RPC reclaimed
+        claim_morpheuswire_pipeline_job reclaim window, so the RPC reclaimed
         the job mid-sync and a fresh subprocess ran the pipeline again.
 
         Pass `heartbeat` to receive an interim progress dict every
         `heartbeat_interval_seconds` while the walk is in flight. Workers
-        use this to bump `screenwire_pipeline_jobs.updated_at` so the
+        use this to bump `morpheuswire_pipeline_jobs.updated_at` so the
         reclaim window can't fire while the tree is draining.
         """
         await self.ensure_project(project_dir, include_graph_snapshot=True)
@@ -1122,7 +1233,7 @@ class Assets(Economy):
             # Default 8 (was 16): Supabase shared-pooler tiers (free,
             # small) hit DatabaseConnectionLimit at ~12+ parallel storage
             # PUTs because each upload chains a metadata insert into
-            # screenwire_project_assets through the pgbouncer pool.
+            # morpheuswire_project_assets through the pgbouncer pool.
             # Live evidence: InterKnotted-REP-TEST Phase 4 fan-out at
             # concurrency=16 burned through the connection slots and
             # surfaced as 400-wrapped 503s on a single variant PUT.
@@ -1131,7 +1242,13 @@ class Assets(Economy):
                 1, int(os.environ.get("MORPHEUSWIRE_SYNC_CONCURRENCY", "8"))
             )
 
-        stats = {"synced": 0, "skipped": 0, "unlinked": 0, "freed_bytes": 0}
+        stats = {
+            "synced": 0,
+            "skipped": 0,
+            "unlinked": 0,
+            "freed_bytes": 0,
+            "failed_nonessential": 0,
+        }
         stats_lock = asyncio.Lock()
         semaphore = asyncio.Semaphore(concurrency)
 
@@ -1179,6 +1296,34 @@ class Assets(Economy):
                     )
                     async with stats_lock:
                         stats["skipped"] += 1
+                    return
+                except Exception as exc:
+                    # One flaky upload of a NON-ESSENTIAL artifact (ref-pack
+                    # sidecar images, report/log artifacts) must not abort
+                    # the whole tree sync: the abort surfaced in the worker
+                    # as `worker_mid_phase_sync_failed`, blocked the
+                    # partial-output upload after a pipeline failure, and
+                    # contributed to dead-lettering an otherwise healthy
+                    # 36-frame project (G4/D4, 2026-07-01). Degrade those
+                    # classes to one WARNING and keep draining the tree.
+                    # Essential artifacts (manifest, graph, media primaries,
+                    # prompts, creative output) still raise — silently
+                    # dropping those would hand downstream phases a
+                    # incomplete cloud state.
+                    if not is_nonessential_sync_rel(rel):
+                        raise
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "sync_project_tree_nonessential_upload_failed",
+                        project_id=project_dir.name,
+                        rel=rel,
+                        asset_kind=guess_asset_kind(rel),
+                        error_type=type(exc).__name__,
+                        error=str(exc)[:300],
+                    )
+                    async with stats_lock:
+                        stats["failed_nonessential"] += 1
                     return
                 asset_kind = guess_asset_kind(rel)
                 local_unlinked = 0
@@ -1248,6 +1393,7 @@ class Assets(Economy):
                         "skipped": stats["skipped"],
                         "unlinked": stats["unlinked"],
                         "freed_bytes": stats["freed_bytes"],
+                        "failed_nonessential": stats["failed_nonessential"],
                         "total": len(paths_to_sync),
                     }
                     try:
@@ -1284,7 +1430,7 @@ class Assets(Economy):
         )
 
         # Re-upload `graph/narrative_graph.json` as a storage object so the
-        # raw file in `screenwire_project_assets` matches the snapshot table
+        # raw file in `morpheuswire_project_assets` matches the snapshot table
         # we just pushed. The fan-out above uploaded the file alongside other
         # assets — but with `concurrency=16` ordering is non-deterministic,
         # so the storage-object copy may have been uploaded BEFORE the
@@ -1327,9 +1473,10 @@ class Assets(Economy):
         projects_root: Path,
         *,
         scaffold_only: bool = False,
+        asset_kinds: tuple[str, ...] | list[str] | None = None,
         force_refresh: bool = False,
     ) -> Path:
-        """Mirror Supabase `screenwire_project_assets` rows into a local dir.
+        """Mirror Supabase `morpheuswire_project_assets` rows into a local dir.
 
         When `scaffold_only=True`, narrows the DB read (and therefore the
         download set) to small coordination files only. Bulk media —
@@ -1337,6 +1484,11 @@ class Assets(Economy):
         browser loads those via signed URLs direct from the Supabase CDN.
         This is the default for web-side callers so the Railway volume
         on `web` stays small enough to detach.
+
+        When `asset_kinds` is provided, it overrides both ``scaffold_only``
+        and the full-download default — only the listed kinds are fetched.
+        Used by cover regeneration to pull creative-output files and entity
+        reference images without downloading frames or video clips.
 
         When `force_refresh=True`, re-downloads scaffold files even when
         they already exist on disk. Used on the web read path so every
@@ -1377,7 +1529,12 @@ class Assets(Economy):
         async with lock:
             project_dir = projects_root / project_id
             project_dir.mkdir(parents=True, exist_ok=True)
-            kinds = list(self._SCAFFOLD_ASSET_KINDS) if scaffold_only else None
+            if asset_kinds is not None:
+                kinds = list(asset_kinds)
+            elif scaffold_only:
+                kinds = list(self._SCAFFOLD_ASSET_KINDS)
+            else:
+                kinds = None
             assets = await self.list_project_assets(project_id, asset_kinds=kinds)
 
             # Parallelize the downloads. Scaffold hydrate for an in-flight
@@ -1459,7 +1616,18 @@ class Assets(Economy):
                             self.download_storage_object(bucket, object_path),
                             timeout=12.0,
                         )
-                        target.write_bytes(content)
+                        # Temp-file + os.replace so a crash mid-write never
+                        # leaves a truncated file behind the final name —
+                        # a truncated project_manifest.json would pass the
+                        # exists() fast path forever. Mirrors the atomic
+                        # pattern in handlers/base.py:download_output.
+                        tmp_path = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+                        try:
+                            tmp_path.write_bytes(content)
+                            os.replace(tmp_path, target)
+                        finally:
+                            if tmp_path.exists():
+                                tmp_path.unlink()
                         # Stamp the local mtime to match the DB row so the
                         # next TTL tick can short-circuit via the mtime
                         # comparison above without re-reading the file.
@@ -1579,7 +1747,7 @@ class Assets(Economy):
         normalized = _normalize_rel_path(rel)
         try:
             rows = await self.select_rows(
-                SCREENWIRE_PROJECT_ASSETS_TABLE,
+                MORPHEUSWIRE_PROJECT_ASSETS_TABLE,
                 filters={
                     "project_id": f"eq.{project_id}",
                     "logical_path": f"eq.{normalized}",
@@ -1630,9 +1798,10 @@ __all__ = [
     "ASSET_SCAFFOLD_KINDS",
     "AssetCacheCorruption",
     "Assets",
-    "SCREENWIRE_PROJECT_ASSETS_TABLE",
-    "SCREENWIRE_PROJECT_EXPORTS_TABLE",
+    "MORPHEUSWIRE_PROJECT_ASSETS_TABLE",
+    "MORPHEUSWIRE_PROJECT_EXPORTS_TABLE",
     "guess_asset_kind",
+    "is_nonessential_sync_rel",
     "should_persist_rel_path",
     "_normalize_rel_path",
     "_parse_iso_timestamp_seconds",

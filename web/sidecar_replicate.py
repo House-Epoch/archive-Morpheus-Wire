@@ -17,6 +17,7 @@ import httpx
 from fastapi import HTTPException
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
+from core.cost_tracking import get_cost_tracker
 from core.media_safety import prediction_has_safety_flag, safety_flag_error
 
 
@@ -39,12 +40,39 @@ def retryable_status(exc: BaseException) -> bool:
     return False
 
 
+def _safe_response_json(response: httpx.Response) -> Any:
+    try:
+        return response.json()
+    except Exception:  # noqa: bare-except-ok - non-JSON body falls back to text preview
+        return {"text": response.text[:1200]}
+
+
 gateway_retry = retry(
     retry=retry_if_exception(retryable_status),
     wait=wait_exponential(min=2, max=30),
     stop=stop_after_attempt(3),
     reraise=True,
 )
+
+
+# Per-request HTTP timeouts for Replicate traffic. The shared AsyncClient
+# (web.sidecar_app lifespan) carries a safe default, but these explicit
+# overrides make the intent obvious per call class and, critically, ensure a
+# black-holed TCP connection fails the generation coroutine instead of hanging
+# it forever (the client was previously created with timeout=None).
+_REPLICATE_CONNECT_TIMEOUT_S = 10.0
+# The create POST carries `Prefer: wait`, so Replicate holds the socket open
+# up to its ~60s server-side wait window before replying inline; keep the read
+# timeout comfortably above that so a legitimate wait is never killed. `write`
+# is generous because reference images ride along as (potentially multi-MB)
+# base64 data URIs in the request body.
+_REPLICATE_CREATE_TIMEOUT = httpx.Timeout(
+    120.0, connect=_REPLICATE_CONNECT_TIMEOUT_S, write=60.0
+)
+# Poll GETs and streamed downloads return promptly (or chunk steadily); a 60s
+# read budget is generous while still bounding a stalled connection.
+_REPLICATE_POLL_TIMEOUT = httpx.Timeout(60.0, connect=_REPLICATE_CONNECT_TIMEOUT_S)
+_REPLICATE_DOWNLOAD_TIMEOUT = httpx.Timeout(60.0, connect=_REPLICATE_CONNECT_TIMEOUT_S)
 
 
 @dataclass(frozen=True)
@@ -327,6 +355,31 @@ async def generate_with_fallback(
         seed_val = pred_data.get("metrics", {}).get("seed") or pred_data.get("input", {}).get("seed")
         await deps.download_file(output_url, output)
 
+        # Admin Console cost row. The BaseHandler path records via
+        # _track_replicate_cost; this sidecar-local fallback chain (media
+        # tools: edit-image / fresh-generation) previously recorded nothing,
+        # so those generations were invisible to cost observability.
+        try:
+            from core.usage_tracking import get_current_context
+            usage_context = get_current_context()
+        except Exception:  # noqa: bare-except-ok - cost tracking is advisory
+            usage_context = None
+        get_cost_tracker().record_replicate(
+            model=model,
+            request_kind="image",
+            metadata={
+                "media_generation": True,
+                "generation_kind": "image",
+                "handler": "sidecar_generate_with_fallback",
+                "prediction_id": prediction_id or None,
+                "output_asset_path": output.name,
+                "aspect_ratio": aspect_ratio or None,
+                "reference_image_count": len(reference_images),
+                "request_prompt_chars": len(prompt or ""),
+            },
+            context=usage_context,
+        )
+
         elapsed = int((time.monotonic() - t0) * 1000)
         deps.log_composition(
             output_path=str(output),
@@ -513,11 +566,35 @@ async def replicate_predict(
         **deps.replicate_trace_fields(headers),
     )
     try:
-        resp = await client.post(
-            f"https://api.replicate.com/v1/models/{model}/predictions",
-            json={"input": pred_input},
-            headers=headers,
-        )
+        try:
+            from observability.api_call_logger import record_api_call_async
+        except Exception:  # noqa: bare-except-ok - API-call audit is optional
+            resp = await client.post(
+                f"https://api.replicate.com/v1/models/{model}/predictions",
+                json={"input": pred_input},
+                headers=headers,
+                timeout=_REPLICATE_CREATE_TIMEOUT,
+            )
+        else:
+            async with record_api_call_async(
+                provider="replicate",
+                api_name="sidecar.predictions.create",
+                method="POST",
+                endpoint=f"/v1/models/{model}/predictions",
+                request_payload={"input": pred_input},
+                metadata={
+                    "model": model,
+                    "input_keys": sorted(str(key) for key in pred_input.keys()),
+                    **deps.replicate_trace_fields(headers),
+                },
+            ) as api_call:
+                resp = await client.post(
+                    f"https://api.replicate.com/v1/models/{model}/predictions",
+                    json={"input": pred_input},
+                    headers=headers,
+                    timeout=_REPLICATE_CREATE_TIMEOUT,
+                )
+                api_call.set_response(_safe_response_json(resp), status_code=resp.status_code)
         if resp.status_code in (429, 500, 503):
             resp.raise_for_status()
         elif resp.status_code >= 400:
@@ -596,9 +673,29 @@ async def poll_replicate_prediction(
     for attempt in range(1, 121):
         await asyncio.sleep(5)
         try:
-            resp = await client.get(url, headers=headers)
-            resp.raise_for_status()
-            data = resp.json()
+            try:
+                from observability.api_call_logger import record_api_call_async
+            except Exception:  # noqa: bare-except-ok - API-call audit is optional
+                resp = await client.get(url, headers=headers, timeout=_REPLICATE_POLL_TIMEOUT)
+                resp.raise_for_status()
+                data = resp.json()
+            else:
+                async with record_api_call_async(
+                    provider="replicate",
+                    api_name="sidecar.predictions.poll",
+                    method="GET",
+                    endpoint=f"/v1/predictions/{prediction_id}",
+                    request_payload={"prediction_id": prediction_id, "attempt": attempt},
+                    metadata={
+                        "prediction_id": prediction_id,
+                        "attempt": attempt,
+                        **deps.replicate_trace_fields(headers),
+                    },
+                ) as api_call:
+                    resp = await client.get(url, headers=headers, timeout=_REPLICATE_POLL_TIMEOUT)
+                    api_call.set_response(_safe_response_json(resp), status_code=resp.status_code)
+                    resp.raise_for_status()
+                    data = resp.json()
         except Exception as exc:
             response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
             deps.log_exception(
@@ -631,7 +728,7 @@ async def download_file(url: str, output: Path, *, deps: ReplicateApiDependencie
     """Download a URL to a local path using atomic write."""
     client = _require_http_client(deps)
     tmp = output.with_suffix(output.suffix + ".tmp")
-    async with client.stream("GET", url) as resp:
+    async with client.stream("GET", url, timeout=_REPLICATE_DOWNLOAD_TIMEOUT) as resp:
         resp.raise_for_status()
         with open(tmp, "wb") as f:
             async for chunk in resp.aiter_bytes(8192):

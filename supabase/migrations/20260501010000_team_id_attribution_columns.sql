@@ -1,5 +1,5 @@
 -- Migration: add team_id attribution columns to user_projects and
--- screenwire_pipeline_jobs so the Team Console can roll up jobs and
+-- screenwire_pipeline_jobs so the Admin Console can roll up jobs and
 -- projects to the owning team in one hop instead of going through
 -- screenwire_team_members → user_projects.owner_user_id every read.
 --
@@ -8,7 +8,7 @@
 -- and existing reads continue to work even if this migration fails
 -- partway through.
 --
--- Background: cost-tracking + Team Console triage on 2026-04-30 found
+-- Background: cost-tracking + Admin Console triage on 2026-04-30 found
 -- that EVERY screenwire_token_usage / screenwire_usage_jobs row landed
 -- with team_id=NULL because the writer's lookup (`_team_for_project`)
 -- queried screenwire_projects.team_id — a column that DOES exist on
@@ -62,7 +62,7 @@ WHERE spj.team_id IS NULL
   AND stm.user_id = spj.owner_user_id;
 
 -- Composite index to accelerate Operations-hub time-window scans
--- filtered by team_id (the most common Team Console query shape).
+-- filtered by team_id (the most common Admin Console query shape).
 CREATE INDEX IF NOT EXISTS idx_screenwire_pipeline_jobs_team_updated
   ON public.screenwire_pipeline_jobs(team_id, updated_at DESC)
   WHERE team_id IS NOT NULL;

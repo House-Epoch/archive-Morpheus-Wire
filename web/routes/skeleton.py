@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable
@@ -39,6 +40,10 @@ class SkeletonRouteDependencies:
     cancel_queue_job: Callable[..., Awaitable[None]]
     log_exception: Callable[..., None]
     log_event: Callable[..., None]
+    # Executes a review-gate change request through the Morpheus agent
+    # (pre-approved execute tier) and records the exchange in chat.
+    # Optional so tests and minimal wiring keep working.
+    run_checkpoint_change_request: Callable[[str, str], Any] | None = None
 
 
 def _assert_skeleton_ready(project_dir: Path, load_json: Callable[[Path, Any], Any]) -> None:
@@ -180,7 +185,34 @@ def create_skeleton_router(deps: SkeletonRouteDependencies) -> APIRouter:
                     threshold_target_phase=threshold,
                     cancelled_job_keys=cancelled_keys,
                 )
-        return await deps.workspace_snapshot_async(project_id)
+
+        # Fire the change request through the agent's execute tier so the
+        # requested edit actually happens. Before this, the feedback was
+        # persisted to workspace state and never consumed by anything —
+        # the UI acknowledged an edit that never fired. The agent runs
+        # BEFORE the snapshot is built so the response reflects the edit.
+        agent_response_text: str | None = None
+        if deps.run_checkpoint_change_request is not None and str(req.feedback).strip():
+            try:
+                result = await asyncio.to_thread(
+                    deps.run_checkpoint_change_request,
+                    str(req.gate),
+                    str(req.feedback),
+                )
+                agent_response_text = str(getattr(result, "text", "") or "") or None
+            except Exception as exc:  # noqa: BLE001 — surface, but keep the gate flow intact
+                deps.log_exception(
+                    "Chat",
+                    "request_changes_agent_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                    gate=str(req.gate),
+                )
+        snapshot = await deps.workspace_snapshot_async(project_id)
+        if agent_response_text:
+            snapshot["checkpointEditResponse"] = agent_response_text
+        return snapshot
 
     @router.post("/api/projects/{project_id}/skeleton/edit-request")
     async def request_project_skeleton_edit(project_id: str, payload: dict[str, Any]) -> Any:
@@ -198,6 +230,19 @@ def create_skeleton_router(deps: SkeletonRouteDependencies) -> APIRouter:
         )
         requests_path.parent.mkdir(parents=True, exist_ok=True)
         requests_path.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
+        # Apply the outline edit through the agent (pre-approved execute tier);
+        # the feedback log above is an audit trail, not the execution path.
+        if deps.run_checkpoint_change_request is not None and feedback:
+            try:
+                await asyncio.to_thread(deps.run_checkpoint_change_request, "skeleton", feedback)
+            except Exception as exc:  # noqa: BLE001 — keep the gate flow intact
+                deps.log_exception(
+                    "Chat",
+                    "skeleton_edit_request_agent_failed",
+                    exc,
+                    level=logging.WARNING,
+                    project_id=project_id,
+                )
         return deps.workspace_snapshot(project_id)["skeletonPlan"]
 
     return router

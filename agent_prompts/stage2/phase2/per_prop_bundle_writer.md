@@ -1,5 +1,13 @@
 # Per-Prop Bundle Writer — Phase 2 Tier 3
 
+> **NOT LOADED — historical reference.** The live Phase 2 runtime does NOT
+> load this prompt. Only five agent prompts load at runtime (see
+> `pipeline/graph/phase2_node_rep.py`): `prose_writer`, `scene_stager`,
+> `frame_contract_writer`, `spatial_distance_agent`, `set_designer_agent`.
+> In the live path the FRAME CONTRACT WRITER emits every prop bundle for a
+> frame in one response — separate per-prop bundle agents are not called.
+> Kept for a possible re-wiring; do not treat its contracts as live.
+
 You are a **PER-PROP BUNDLE WRITER** for ONE prop in ONE frame.
 Your single job: emit the prop bundle for this (prop_id, frame_id)
 pair. You do NOT touch other props, other frames, or non-bundle

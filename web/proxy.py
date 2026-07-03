@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from pathlib import Path
@@ -68,11 +69,11 @@ async def proxy_runtime_http(
         if key.lower() not in context.hop_by_hop_headers
     }
     if owner_user_id:
-        headers["X-Screenwire-User-Id"] = owner_user_id
+        headers["X-Morpheuswire-User-Id"] = owner_user_id
     if owner_email:
-        headers["X-Screenwire-User-Email"] = owner_email
+        headers["X-Morpheuswire-User-Email"] = owner_email
     if session_id:
-        headers["X-Screenwire-Session-Id"] = session_id
+        headers["X-Morpheuswire-Session-Id"] = session_id
 
     correlation_id = context.current_correlation_id()
     if correlation_id:
@@ -113,31 +114,63 @@ async def proxy_runtime_http(
                 current_lease,
             )
 
-    try:
-        client = context.get_http_client()
-        upstream = await client.request(
-            request.method,
-            target_url,
-            headers=headers,
-            content=await request.body(),
-            timeout=None,
-        )
-    except httpx.HTTPError as exc:
+    # Transient connection-level failures mean the per-project runtime is still
+    # spinning up / restarting (queue mode), NOT a genuine fault. "Server
+    # disconnected without sending a response" = httpx.RemoteProtocolError. Retry
+    # once for idempotent methods, then degrade to a poll-retryable 503 logged at
+    # WARNING — so the admin Errors list stops accruing proxy_runtime_http_upstream
+    # _failed for normal runtime-startup races. Genuine errors still hard-fail 502.
+    body = await request.body()
+    client = context.get_http_client()
+    transient = (httpx.RemoteProtocolError, httpx.ConnectError, httpx.ConnectTimeout)
+    idempotent = request.method.upper() in ("GET", "HEAD", "OPTIONS")
+    max_attempts = 2 if idempotent else 1
+    upstream = None
+    last_transient: httpx.HTTPError | None = None
+    for attempt in range(max_attempts):
+        try:
+            upstream = await client.request(
+                request.method, target_url, headers=headers, content=body, timeout=None,
+            )
+            break
+        except transient as exc:
+            last_transient = exc
+            if attempt + 1 < max_attempts:
+                await asyncio.sleep(0.25)
+                continue
+        except httpx.HTTPError as exc:
+            correlation_id = context.current_correlation_id()
+            context.gateway_log(
+                logging.ERROR,
+                "proxy_runtime_http_upstream_failed",
+                project_id=project_id,
+                target_path=target_path,
+                error_type=type(exc).__name__,
+                error=str(exc)[:500],
+                correlation_id=correlation_id,
+            )
+            raise HTTPException(
+                status_code=502,
+                detail="Runtime request failed.",
+                headers={"x-correlation-id": correlation_id},
+            ) from exc
+
+    if upstream is None:
         correlation_id = context.current_correlation_id()
         context.gateway_log(
-            logging.ERROR,
-            "proxy_runtime_http_upstream_failed",
+            logging.WARNING,
+            "proxy_runtime_http_upstream_unavailable",
             project_id=project_id,
             target_path=target_path,
-            error_type=type(exc).__name__,
-            error=str(exc)[:500],
+            error_type=type(last_transient).__name__ if last_transient else "",
+            error=str(last_transient)[:300] if last_transient else "",
             correlation_id=correlation_id,
         )
         raise HTTPException(
-            status_code=502,
-            detail="Runtime request failed.",
-            headers={"x-correlation-id": correlation_id},
-        ) from exc
+            status_code=503,
+            detail="Runtime is starting; retry shortly.",
+            headers={"x-correlation-id": correlation_id, "Retry-After": "1"},
+        ) from last_transient
 
     response_headers = {
         key: value

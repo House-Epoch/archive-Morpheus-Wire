@@ -20,6 +20,14 @@ import httpx
 PROJECT_DIR_DEFAULT = os.getcwd()
 
 
+def _usage_job_headers() -> dict:
+    """Forward the worker-planted usage_job id so sidecar cost rows roll up
+    under the pipeline run (see core.usage_tracking.usage_job_forward_headers;
+    inlined here to keep this script dependency-free)."""
+    job_id = os.environ.get("MORPHEUSWIRE_CURRENT_USAGE_JOB_ID", "").strip()
+    return {"X-MorpheusWire-Usage-Job-Id": job_id} if job_id else {}
+
+
 def main():
     parser = argparse.ArgumentParser(description="Generate a new high-quality image via the sidecar image path.")
     parser.add_argument("--prompt", required=True, help="Image generation prompt")
@@ -30,8 +38,8 @@ def main():
     parser.add_argument("--model", default="", help="Optional exact Replicate image model to use")
     parser.add_argument("--image-search", action="store_true", default=False, help="Enable Google Image Search grounding — finds web images as visual context")
     parser.add_argument("--google-search", action="store_true", default=False, help="Enable Google Web Search grounding — uses real-time web info")
-    parser.add_argument("--run-id", default=os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
-    parser.add_argument("--phase", default=os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label for telemetry correlation")
+    parser.add_argument("--run-id", default=os.environ.get("MORPHEUSWIRE_RUN_ID") or os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
+    parser.add_argument("--phase", default=os.environ.get("MORPHEUSWIRE_PHASE") or os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label for telemetry correlation")
     args = parser.parse_args()
 
     project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
@@ -68,7 +76,7 @@ def main():
 
     try:
         server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
-        resp = httpx.post(f"{server_url}/internal/fresh-generation", json=body, timeout=900)
+        resp = httpx.post(f"{server_url}/internal/fresh-generation", json=body, headers=_usage_job_headers(), timeout=900)
         if resp.status_code == 502:
             _handle_prediction_failure(resp, args.prompt, out_abs)
             return

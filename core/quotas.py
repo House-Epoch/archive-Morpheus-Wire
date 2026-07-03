@@ -1,4 +1,4 @@
-"""Billing quota enforcement for the Team Console.
+"""Billing quota enforcement for the Admin Console.
 
 The gateway and the worker both call `check_team_quota()` before spending
 money on a pipeline run. The guard returns a structured decision that
@@ -9,7 +9,7 @@ callers can use to:
 - emit a quota warning alert when utilisation crosses the team's alert
   threshold (soft signal — lets the UI surface a banner);
 - bypass all of the above when the team is on an unlimited plan
-  (enterprise tier or a manual override in screenwire_usage_quotas).
+  (enterprise tier or a manual override in morpheuswire_usage_quotas).
 
 The guard uses the service-role Supabase client, so RLS is not in the
 way. Callers MUST have already authenticated the user via the normal
@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -41,9 +42,9 @@ from core.alerts import dispatch_alert
 logger = logging.getLogger("core.quotas")
 
 
-TEAMS_TABLE = "screenwire_teams"
-PROJECTS_TABLE = "screenwire_projects"
-TEAM_MEMBERS_TABLE = "screenwire_team_members"
+TEAMS_TABLE = "morpheuswire_teams"
+PROJECTS_TABLE = "morpheuswire_projects"
+TEAM_MEMBERS_TABLE = "morpheuswire_team_members"
 
 
 @dataclass(slots=True)
@@ -107,6 +108,55 @@ def _pct(used: float | int | None, limit: float | int | None) -> float | None:
         return None
 
 
+def _env_limit_float(name: str, default: float | None) -> float | None:
+    """Env-configurable spend/usage ceiling. Unset → `default`; an explicit
+    value <= 0 opts the dimension out (returns None = unlimited)."""
+    raw = (os.getenv(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    return value if value > 0 else None
+
+
+def _env_limit_int(name: str, default: int | None) -> int | None:
+    raw = (os.getenv(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(float(raw))
+    except ValueError:
+        return default
+    return value if value > 0 else None
+
+
+def _tighter_limit(
+    a: float | int | None, b: float | int | None
+) -> float | int | None:
+    """Return the more restrictive (smaller) of two ceilings. None on either
+    side means "unlimited from that source", so the other wins; None on both
+    means genuinely unlimited."""
+    if a is None:
+        return b
+    if b is None:
+        return a
+    return a if a <= b else b
+
+
+# Default per-project/per-user ceilings for UN-TEAMED projects. Personal and
+# trial projects have no team row, so before this guard they inherited the
+# free-tier defaults — which may be NULL (unlimited) — leaving them with no
+# hard cost cap. These env-configurable floors guarantee an un-teamed project
+# is always bounded (set a var to 0 or negative to explicitly opt that
+# dimension out). Resolved once at import; env is stable for the process
+# lifetime, matching how the rest of the billing stack reads config.
+_UNTEAMED_COST_LIMIT_USD = _env_limit_float("MORPHEUSWIRE_UNTEAMED_COST_LIMIT_USD", 25.0)
+_UNTEAMED_JOBS_LIMIT = _env_limit_int("MORPHEUSWIRE_UNTEAMED_JOBS_LIMIT", 100)
+_UNTEAMED_TOKENS_LIMIT = _env_limit_int("MORPHEUSWIRE_UNTEAMED_TOKENS_LIMIT", None)
+
+
 async def check_team_quota(
     team_id: str | None,
     *,
@@ -138,53 +188,93 @@ async def check_team_quota(
         )
 
     if not team_id:
-        # No team → look up trial tier defaults first, fall back to free.
-        # Trial users without a credit wallet or with depleted balance
-        # are blocked with reason="trial_exhausted".
+        # No team → apply the un-teamed default ceiling. Personal/trial
+        # projects still get a hard cost cap so a runaway loop can't bill
+        # unbounded. Each ceiling is the tighter of the tier defaults row
+        # (when it sets one) and the env-configurable floor above — so an
+        # un-teamed project is never unlimited unless an operator explicitly
+        # opts out. We only fail OPEN when the defaults lookup itself errors,
+        # never by design. The economy model has no permanent free tier:
+        # un-teamed users resolve to 'trial' defaults first, falling back to
+        # the legacy 'free' row when no trial row is seeded.
         _fallback_tier = "trial"
+        lookup_failed = False
         try:
             rows = await persistence.select_rows(
-                "screenwire_tier_defaults",
+                "morpheuswire_tier_defaults",
                 filters={"tier": f"eq.{_fallback_tier}"},
                 columns="jobs_limit_monthly,tokens_limit_monthly,cost_limit_monthly_usd,alert_threshold_percent,feature_flags",
             )
             if not rows:
                 rows = await persistence.select_rows(
-                    "screenwire_tier_defaults",
+                    "morpheuswire_tier_defaults",
                     filters={"tier": "eq.free"},
                     columns="jobs_limit_monthly,tokens_limit_monthly,cost_limit_monthly_usd,alert_threshold_percent,feature_flags",
                 )
                 _fallback_tier = "free"
-        except Exception as _tier_exc:
-            logger.debug("tier_defaults_lookup_failed: %s", _tier_exc)
+        except Exception:
+            lookup_failed = True
             rows = []
         defaults = rows[0] if rows else {}
+
+        jobs_limit = _tighter_limit(defaults.get("jobs_limit_monthly"), _UNTEAMED_JOBS_LIMIT)
+        tokens_limit = _tighter_limit(defaults.get("tokens_limit_monthly"), _UNTEAMED_TOKENS_LIMIT)
+        cost_limit = _tighter_limit(defaults.get("cost_limit_monthly_usd"), _UNTEAMED_COST_LIMIT_USD)
+
+        # Best-effort usage for an un-teamed entity: there is no per-owner
+        # month-to-date rollup RPC (only morpheuswire_team_usage_mtd keys on a
+        # team_id), so we can only see the operation the caller is about to
+        # start. This bounds a single oversized request; full cross-request
+        # accumulation still needs a per-owner usage source.
+        # TODO(prod-hardening): thread owner_user_id + a
+        # morpheuswire_owner_usage_mtd RPC through check_team_quota so
+        # un-teamed accumulation is enforced, not just per-request spend.
+        jobs_used = max(0, int(expected_additional_jobs or 0))
+        tokens_used = 0
+        cost_used = max(0.0, float(expected_additional_cost_usd or 0.0))
+
+        allowed = True
+        if lookup_failed:
+            # Fail-open on lookup error only.
+            reason = "unteamed_quota_lookup_failed"
+        else:
+            reason = "unteamed_within_default_ceiling"
+            if jobs_limit is not None and jobs_used > int(jobs_limit):
+                allowed = False
+                reason = "jobs_quota_exceeded"
+            elif tokens_limit is not None and tokens_used > int(tokens_limit):
+                allowed = False
+                reason = "tokens_quota_exceeded"
+            elif cost_limit is not None and cost_used > float(cost_limit):
+                allowed = False
+                reason = "cost_quota_exceeded"
+
         return QuotaDecision(
-            allowed=True,
-            reason="no_team_assigned",
+            allowed=allowed,
+            reason=reason,
             tier=_fallback_tier,
-            jobs_used=0,
-            jobs_limit=defaults.get("jobs_limit_monthly"),
-            tokens_used=0,
-            tokens_limit=defaults.get("tokens_limit_monthly"),
-            cost_used_usd=0.0,
-            cost_limit_usd=defaults.get("cost_limit_monthly_usd"),
-            utilization_percent_jobs=None,
-            utilization_percent_tokens=None,
-            utilization_percent_cost=None,
+            jobs_used=jobs_used,
+            jobs_limit=int(jobs_limit) if jobs_limit is not None else None,
+            tokens_used=tokens_used,
+            tokens_limit=int(tokens_limit) if tokens_limit is not None else None,
+            cost_used_usd=cost_used,
+            cost_limit_usd=float(cost_limit) if cost_limit is not None else None,
+            utilization_percent_jobs=_pct(jobs_used, jobs_limit),
+            utilization_percent_tokens=_pct(tokens_used, tokens_limit),
+            utilization_percent_cost=_pct(cost_used, cost_limit),
             alert_threshold_percent=int(defaults.get("alert_threshold_percent") or 80),
             feature_flags=defaults.get("feature_flags") or {},
         )
 
     try:
-        quota_rows = await persistence.rpc("resolve_screenwire_team_quota", payload={"target_team_id": team_id})
+        quota_rows = await persistence.rpc("resolve_morpheuswire_team_quota", payload={"target_team_id": team_id})
     except Exception as exc:
         logger.warning("resolve_team_quota_failed team=%s err=%s", team_id, exc)
         quota_rows = []
     quota = quota_rows[0] if isinstance(quota_rows, list) and quota_rows else (quota_rows or {})
 
     try:
-        usage_rows = await persistence.rpc("screenwire_team_usage_mtd", payload={"target_team_id": team_id})
+        usage_rows = await persistence.rpc("morpheuswire_team_usage_mtd", payload={"target_team_id": team_id})
     except Exception as exc:
         logger.warning("resolve_team_usage_mtd_failed team=%s err=%s", team_id, exc)
         usage_rows = []

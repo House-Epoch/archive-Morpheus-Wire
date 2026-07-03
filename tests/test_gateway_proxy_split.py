@@ -53,7 +53,7 @@ def test_runtime_proxy_route_forwards_auth_context_and_strips_hop_headers(tmp_pa
 
     context = RuntimeProxyContext(
         require_authenticated_user=require_authenticated_user,
-        session_id_from_request=lambda request: request.headers.get("x-screenwire-session-id", ""),
+        session_id_from_request=lambda request: request.headers.get("x-morpheuswire-session-id", ""),
         implicit_session_id=lambda user_id: f"implicit-{user_id}",
         resolve_authorized_project_dir=resolve_authorized_project_dir,
         ensure_runtime_backend=ensure_runtime_backend,
@@ -75,7 +75,8 @@ def test_runtime_proxy_route_forwards_auth_context_and_strips_hop_headers(tmp_pa
         headers={
             "connection": "close",
             "host": "client.example",
-            "x-screenwire-session-id": "session-a",
+            "accept-encoding": "gzip, deflate, br, zstd",
+            "x-morpheuswire-session-id": "session-a",
         },
     )
 
@@ -92,10 +93,10 @@ def test_runtime_proxy_route_forwards_auth_context_and_strips_hop_headers(tmp_pa
     assert call["timeout"] is None
     forwarded = call["headers"]
     # Auth context is injected and the inbound session id is forwarded upstream.
-    assert forwarded["X-Screenwire-User-Id"] == "user-a"
-    assert forwarded["X-Screenwire-User-Email"] == "user@example.com"
-    assert forwarded["X-Screenwire-Session-Id"] == "session-a"
-    assert forwarded["x-screenwire-session-id"] == "session-a"
+    assert forwarded["X-Morpheuswire-User-Id"] == "user-a"
+    assert forwarded["X-Morpheuswire-User-Email"] == "user@example.com"
+    assert forwarded["X-Morpheuswire-Session-Id"] == "session-a"
+    assert forwarded["x-morpheuswire-session-id"] == "session-a"
     assert forwarded["x-correlation-id"] == "cid-1"
     # Hop-by-hop headers are stripped. (accept-encoding is intentionally not
     # asserted: its value depends on which optional codecs — brotli/zstd — httpx

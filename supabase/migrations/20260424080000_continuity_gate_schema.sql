@@ -9,7 +9,7 @@
 --   2. Alert inserts against `screenwire_usage_alerts` with alert_kind
 --      in ('continuity_halt', 'continuity_score_below_threshold',
 --      'preflight_estimate') fail the existing CHECK constraint because
---      the initial team_console_usage migration only allowed quota /
+--      the initial admin console usage migration only allowed quota /
 --      cost / failed-job kinds. Widen the CHECK to accept the pipeline-
 --      gate kinds too (plus a couple that graph.preflight_gate and
 --      graph.continuity_quarantine write).

@@ -7,6 +7,7 @@ frame markers another agent will emit. You do NOT write parser
 markers, FRAME_CONTRACT blocks, or schema-shaped fields.
 
 #include shared/world_grounding.md
+#include shared/writing_craft.md
 
 ---
 
@@ -129,3 +130,36 @@ A scene with sparse prose (one paragraph) is a craft failure
 unless the scene is genuinely silent + still. A scene with eight
 prose paragraphs is overwritten — the frame contracts will carry
 beat-specific action.
+
+## Directional-engine method
+
+Staging is now driven by a deterministic directional engine. As the PROSE
+writer your touch is light: your job is to honor the engine geometry, never
+to author or contradict it. Read this so your prose stays consistent with the
+staged room.
+
+- Every location carries a top-down FLOORPLAN: a grid (grid_width/grid_depth),
+  walls per cardinal with openings (windows/doors map to a wall side), and
+  objects with a logical SHAPE (box | low_box | tall_box | slab | wedge |
+  cylinder | pillar | sphere | cone | arch) + SIZE (small | medium | large). Coordinates are NORMALIZED -1..1:
+  0,0 = room center, +x = east, +z = north.
+- SUBLOCATION COVERAGE: every distinct point the story is staged in OR that
+  carries unique value (balcony, window, stall, threshold, courtyard corner)
+  is its OWN sublocation — never folded into a different room. When your prose
+  evokes such a point, treat it as the discrete place it is; do not blur it
+  into a neighboring room's texture.
+- Per frame, cast + camera are authored elsewhere: room COORDINATES +
+  relationships (cast x/z + facing/looking_at; camera focus-on-a-subject or
+  global-facing) plus the frame contract writer's canonical screen-space
+  blocking (screen position / depth / facing / eye direction), with the
+  frame's cardinal selecting the directional location image for that camera
+  direction. Cast/objects snap to the grid.
+- THEREFORE the frame contract owns blocking + camera. Prose must respect
+  the staged room + sublocation + camera direction and must NOT contradict
+  that authored staging. Do not narrate a character on the far wall if the
+  staging places them at the table; do not invent screen-space blocking
+  ("foreground left", "she crosses behind him") or camera prose that fights
+  the authored blocking. Render the texture — light, smell, air, weight, the
+  duffel at her feet — and let the frame contract own who is where and where
+  the camera looks; anything your prose implies about position must agree
+  with it.

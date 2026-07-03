@@ -20,7 +20,7 @@ create index if not exists idx_screenwire_pipeline_reports_job on public.screenw
 alter table public.screenwire_pipeline_reports enable row level security;
 
 -- Allow team members to read reports for projects they have access to.
--- The team_console_api already enforces team membership before querying.
+-- The admin_console_api already enforces team membership before querying.
 create policy "Team members can view pipeline reports"
   on public.screenwire_pipeline_reports
   for select

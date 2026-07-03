@@ -17,16 +17,19 @@ helps downstream refiners/generators prioritize the right beat.
 from __future__ import annotations
 
 import json
+import logging
 import math
+import os
 import re
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 from pipeline.graph.schema import (
     NarrativeGraph, FrameNode, FrameCastVisible, CastNode,
     LocationNode, FramePropVisible,
     Posture, EmotionalArc,
     FramePromptNode,
+    resolve_cast_state_tag,
 )
 from pipeline.graph.frame_dialogue import (
     dialogue_records_by_id,
@@ -36,9 +39,12 @@ from pipeline.graph.frame_dialogue import (
 from pipeline.graph.reference_collector import (
     ReferenceImageCollector,
     cast_bible_snapshot_for_frame,
+    resolve_cast_state_reference_path,
 )
+from pipeline.graph.directional import resolve_directional_view
 
 from pipeline.graph.store import GraphStore
+from core.morpheuswire_contracts import normalize_creative_freedom_tier
 from core.telemetry import current_run_id
 from media.paths import (
     cast_age_identity_path,
@@ -48,6 +54,8 @@ from media.paths import (
     prop_image_path,
     prop_variant_path,
 )
+
+logger = logging.getLogger("graph.prompt_assembler")
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -276,6 +284,36 @@ def _resolve_style_prefix(graph: NarrativeGraph) -> str:
     # 2. Lookup from media_style slug
     media_style = graph.project.media_style or "live_clear"
     return MEDIA_STYLE_PREFIX.get(media_style, MEDIA_STYLE_PREFIX["live_clear"])
+
+
+# A photographic image model has no training data for live-action renders of
+# fantastical/non-human characters (e.g. a feline alien), so it silently falls
+# back to its anime prior — producing cel-shaded characters inside a project the
+# operator asked to be live-action. Because the cast *reference* comes out anime,
+# every composed frame inherits it. This lock forces the model to realize
+# non-human traits as practical effects on a real human performer. Validated
+# 2026-05-29: appending it flips nano-banana-2 from anime to photoreal.
+_LIVE_ACTION_GROUNDING_CLAUSE = (
+    "LIVE-ACTION RENDER LOCK: depict as a real human being photographed on a film set — "
+    "real skin, real hair, real fabric, cinematic photorealism with natural lighting and lens depth. "
+    "Realize any non-human, alien, or fantastical traits as practical prosthetics, makeup, contact "
+    "lenses, and wardrobe worn by a human performer — never as a drawing. Absolutely not anime, not "
+    "manga, not cel-shaded, not illustrated, not a cartoon, not a stylized 3D or CGI character."
+)
+
+
+def _is_live_action_style(graph: NarrativeGraph) -> bool:
+    """True when the project's resolved style prefix is a live-action aesthetic.
+
+    Reads the same resolved prefix the renderer uses, so a user-authored prefix
+    is honored; anime/3D styles return False and never get the live-action lock.
+    """
+    prefix = _resolve_style_prefix(graph).strip().lower()
+    return prefix.startswith("live action") or prefix.startswith("live-action")
+
+
+def _live_action_grounding_clause(graph: NarrativeGraph) -> str:
+    return _LIVE_ACTION_GROUNDING_CLAUSE if _is_live_action_style(graph) else ""
 
 
 def _world_grounding_prompt(graph: NarrativeGraph) -> str:
@@ -684,7 +722,7 @@ def _is_single_subject_dialogue_coverage(packet, mode: str) -> bool:
 
 
 def _is_group_cast_frame(packet, mode: str) -> bool:
-    return mode == "standard" and _effective_subject_count(packet, mode) >= 3
+    return mode == "standard" and _effective_subject_count(packet, mode) > 5
 
 
 def _cast_name_tokens(graph: NarrativeGraph) -> set[str]:
@@ -770,7 +808,7 @@ def _image_location_lines(packet, *, mode: str, single_subject_dialogue: bool) -
 
 
 def _is_large_group_cast_frame(packet, mode: str) -> bool:
-    return _is_group_cast_frame(packet, mode) and _effective_subject_count(packet, mode) >= 6
+    return _is_group_cast_frame(packet, mode)
 
 
 def _image_cast_lines(packet, *, mode: str) -> list[str]:
@@ -1127,8 +1165,6 @@ def _build_prompt_sheet_video_text(
     atmosphere_lines: list[str] = []
     if ambient_sound:
         atmosphere_lines.append(f"ambient_sound: {ambient_sound}")
-    if background_visual_description:
-        atmosphere_lines.append(f"background_visual_description: {background_visual_description}")
     if sfx_description:
         atmosphere_lines.append(f"sfx_description: {sfx_description}")
     if atmospheric_sound_description:
@@ -1139,6 +1175,10 @@ def _build_prompt_sheet_video_text(
         atmosphere_lines.append(f"lighting: {lighting}")
     if emotion:
         atmosphere_lines.append(f"emotion: {emotion}")
+    # background_visual_description ships LAST: every other atmosphere/shot
+    # line is established first, background description closes the section.
+    if background_visual_description:
+        atmosphere_lines.append(f"background_visual_description: {background_visual_description}")
     atmosphere_section = ""
     if atmosphere_lines:
         atmosphere_section = "atmosphere_direction:\n" + "\n".join(f"  - {line}" for line in atmosphere_lines)
@@ -2184,6 +2224,31 @@ def _frame_order_neighbor(graph: NarrativeGraph, frame_id: str, offset: int) -> 
     return graph.frames.get(order[target])
 
 
+def _frame_referenced_cast_ids(frame: dict | FrameNode) -> set[str]:
+    """Cast ids whose frame_role marks them off-screen (REFERENCED).
+
+    Mentioned-but-absent cast (a voice on the phone, someone named in
+    dialogue) must never be listed as VISIBLE CAST or counted in
+    "Exactly N visible subject(s)" (audit G2/G11).
+    """
+    referenced: set[str] = set()
+    raw_visible = (
+        frame.get("cast_visible", []) if isinstance(frame, dict)
+        else getattr(frame, "cast_visible", [])
+    ) or []
+    for item in raw_visible:
+        if isinstance(item, dict):
+            cast_id = str(item.get("cast_id") or "")
+            role = item.get("frame_role")
+        else:
+            cast_id = str(getattr(item, "cast_id", "") or "")
+            role = getattr(item, "frame_role", None)
+        role_value = str(getattr(role, "value", role) or "").strip().lower()
+        if cast_id and role_value == "referenced":
+            referenced.add(cast_id)
+    return referenced
+
+
 def _frame_visible_cast_ids(
     graph: NarrativeGraph,
     frame: FrameNode,
@@ -2197,7 +2262,12 @@ def _frame_visible_cast_ids(
         str(getattr(item, "cast_id", "") or "")
         for item in getattr(frame, "cast_visible", []) or []
     )
-    return [cast_id for cast_id in _dedupe_prompt_paths(ids) if cast_id in graph.cast or cast_id]
+    referenced = _frame_referenced_cast_ids(frame)
+    return [
+        cast_id
+        for cast_id in _dedupe_prompt_paths(ids)
+        if cast_id in graph.cast and cast_id not in referenced
+    ]
 
 
 def _frame_visible_prop_ids(
@@ -2213,11 +2283,26 @@ def _frame_visible_prop_ids(
         str(getattr(item, "prop_id", "") or "")
         for item in getattr(frame, "prop_visible", []) or []
     )
-    return [prop_id for prop_id in _dedupe_prompt_paths(ids) if prop_id in graph.props or prop_id]
+    return [prop_id for prop_id in _dedupe_prompt_paths(ids) if prop_id in graph.props]
 
 
 def _frame_dialogue_turns(frame: FrameNode) -> list:
     return list(getattr(frame, "dialogue", []) or [])
+
+
+def _frame_transition_hint(frame: FrameNode) -> str:
+    """Advisory inter-frame transition hint from FrameSensitivityHints, surfaced
+    to the Phase 6 REP refiner so the clip's motion respects authored continuity
+    nudges (audit A3). Not authoritative — per-cast blocking on cast_visible[*]
+    remains the only hard control surface."""
+    hints = getattr(frame, "sensitivity_hints", None)
+    if hints is None:
+        return ""
+    parts = [
+        str(getattr(hints, "delta_summary", "") or "").strip(),
+        str(getattr(hints, "suggest_to_next_frame", "") or "").strip(),
+    ]
+    return " | ".join(p for p in parts if p)
 
 
 def _frame_dialogue_present(frame: FrameNode) -> bool:
@@ -2230,6 +2315,37 @@ def _frame_dialogue_present(frame: FrameNode) -> bool:
 
 def _frame_dialogue_coordinates(frame: FrameNode) -> list[str]:
     return frame_dialogue_ids(frame)
+
+
+def _frame_dialogue_coverage_roles(
+    graph: NarrativeGraph,
+    frame_id: str,
+    dialogue_records: list[dict[str, Any]],
+) -> list[str]:
+    """Actual dialogue coverage roles for this frame (audit G4).
+
+    The RESTAGING_GUARD validator matches `dialogue_coverage_roles` against
+    role strings (speaker_sync / listener_reaction / bridge_coverage / ...),
+    so this key must carry roles — the dialogue text-coordinate ids live
+    under `dialogue_coverage_ids`. Both assemblers derive roles from the
+    same `_dialogue_records_for_prompt` source so the pair stays in parity.
+    """
+    roles: list[str] = []
+    for record in dialogue_records:
+        span_frames = _span_frame_ids(
+            graph,
+            str(record.get("start_frame") or record.get("frame_id") or ""),
+            str(
+                record.get("end_frame")
+                or record.get("start_frame")
+                or record.get("frame_id")
+                or ""
+            ),
+        ) or [frame_id]
+        role = _dialogue_role_for_frame(record, frame_id, span_frames)
+        if role and role not in roles:
+            roles.append(role)
+    return roles
 
 
 def _dialogue_record_text(record: dict[str, Any]) -> str:
@@ -2269,6 +2385,7 @@ def _frame_visible_cast_lines(
         for item in getattr(frame, "cast_visible", []) or []
         if str(getattr(item, "cast_id", "") or "")
     }
+    camera_facing = str(getattr(frame, "camera_facing", "") or "").strip()
     lines: list[str] = []
     for cast_id in visible_cast_ids:
         cast_node = graph.cast.get(cast_id)
@@ -2304,17 +2421,45 @@ def _frame_visible_cast_lines(
         state_tag_for_prompt = ""
         if item is not None:
             state_tag_for_prompt = _compact_prompt_value(
-                getattr(item, "active_state_tag", "")
-                or getattr(item, "state", "")
+                resolve_cast_state_tag(
+                    getattr(item, "active_state_tag", ""),
+                    getattr(item, "state", ""),
+                )
             )
         if item is not None:
+            # Gaze target rides next to eye_direction: resolve cast_/prop_ ids
+            # to display names so the model reads "looking_at: Kael", not a
+            # graph id. Non-entity targets (camera, off_screen, generic nouns)
+            # pass through as authored.
+            looking_at_value = _compact_prompt_value(getattr(item, "looking_at", ""))
+            if looking_at_value:
+                target_node = graph.cast.get(looking_at_value) or getattr(
+                    graph, "props", {}
+                ).get(looking_at_value)
+                target_name = (
+                    _compact_text(getattr(target_node, "name", ""))
+                    if target_node is not None
+                    else ""
+                )
+                if target_name:
+                    looking_at_value = target_name
+            emotion_value = _compact_prompt_value(getattr(item, "emotion", ""))
+            try:
+                emotion_intensity = float(getattr(item, "emotion_intensity", 0) or 0)
+            except (TypeError, ValueError):
+                emotion_intensity = 0.0
+            if emotion_value and emotion_intensity > 0:
+                emotion_value = f"{emotion_value} (intensity {emotion_intensity:.1f})"
             for label_name, value in (
                 ("position", getattr(item, "position", "")),
                 ("depth", getattr(item, "depth", "")),
                 ("eye_direction", getattr(item, "eye_direction", "")),
+                ("looking_at", looking_at_value),
                 ("head_facing", getattr(item, "head_facing", "")),
                 ("body_facing", getattr(item, "body_facing", "")),
+                ("frame_role", getattr(item, "frame_role", "")),
                 ("posture", getattr(item, "posture", "")),
+                ("emotion", emotion_value),
                 ("state", state_tag_for_prompt),
                 ("action", getattr(item, "action", "")),
                 ("movement", getattr(item, "movement", "")),
@@ -2324,6 +2469,15 @@ def _frame_visible_cast_lines(
                 cleaned = _compact_prompt_value(value)
                 if cleaned:
                     details.append(f"{label_name}: {cleaned}")
+            # Deterministic world-space anchor: combine the frame's camera
+            # facing with this subject's screen side so the renderer knows
+            # which cardinal wall/vista they stand against, keeping subjects
+            # consistent across angle changes within the same location.
+            world_position = _resolve_world_position(
+                camera_facing, getattr(item, "position", "")
+            )
+            if world_position:
+                details.append(f"world_position: {world_position} side")
             props_held = [
                 _compact_text(str(value))
                 for value in (getattr(item, "props_held", []) or [])
@@ -2373,17 +2527,54 @@ def _frame_visible_prop_lines(
     return lines
 
 
+def _frame_blocking_reference_enabled() -> bool:
+    """Whether the directional engine's camera-POV render is attached to frames.
+
+    Default OFF. The lightweight-3D camera-POV capture is bypassed in favor of
+    the restored background_visual_description text-based background. Only
+    ever attaches a TRUE 3D capture when explicitly re-enabled — the SVG
+    top-down fallback is filtered upstream in ``resolve_frame_pov_reference``
+    (the renderer contract says that schematic must never reach the image
+    model). Set ``MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE=1`` to turn the 3D
+    blocking guide back on.
+    """
+    return os.getenv(
+        "MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "0"
+    ).strip().lower() not in {"0", "false", "no", "off"}
+
+
 def _frame_reference_images(
     graph: NarrativeGraph,
     frame: FrameNode,
     prompt_node: FramePromptNode | None,
     project_dir: str | Path | None,
-) -> tuple[list[str], list[str], list[str], list[str]]:
+) -> tuple[list[str], list[str], list[str], list[str], list[str]]:
     reference_images: list[str] = []
     cast_refs: list[str] = []
     location_refs: list[str] = []
     prop_refs: list[str] = []
+    pov_refs: list[str] = []
     seen: set[str] = set()
+
+    # FIRST image input: the directional engine's camera-POV previs render
+    # (frames/blocking/{id}_cam.png). It is the storyboard for this exact shot —
+    # the strongest reference slot belongs to it so the model binds composition
+    # (camera position/angle + subject placement and scale) before identity and
+    # set dressing. Only a TRUE 3D capture is attached (the SVG fallback is
+    # filtered in resolve_frame_pov_reference).
+    frame_id = str(getattr(frame, "frame_id", "") or "")
+    if frame_id and project_dir and _frame_blocking_reference_enabled():
+        try:
+            from pipeline.graph.directional_bridge import resolve_frame_pov_reference
+
+            pov_ref = resolve_frame_pov_reference(graph, frame_id, Path(project_dir))
+        except Exception:  # noqa: BLE001 - blocking render must never break assembly
+            pov_ref = None
+        if pov_ref:
+            before = len(reference_images)
+            _direct_prompt_add_ref(reference_images, seen, project_dir, pov_ref)
+            if len(reference_images) > before:
+                pov_refs.append(reference_images[-1])
 
     for cast_id in _frame_visible_cast_ids(graph, frame, prompt_node):
         visible_item = next(
@@ -2394,9 +2585,11 @@ def _frame_reference_images(
             None,
         )
         before = len(reference_images)
-        cast_ref = (
-            ((prompt_node.cast_media_paths or {}).get(cast_id) if prompt_node else "")
-            or getattr(visible_item, "media_path", "")
+        cast_ref = resolve_cast_state_reference_path(
+            graph.cast.get(cast_id),
+            visible_item,
+            prompt_media_path=((prompt_node.cast_media_paths or {}).get(cast_id) if prompt_node else ""),
+            project_dir=project_dir,
         )
         if not _prompt_is_cast_state_reference(cast_ref, cast_id):
             continue
@@ -2413,9 +2606,32 @@ def _frame_reference_images(
         str(getattr(frame, "location_id", "") or (getattr(prompt_node, "location_id", "") if prompt_node else ""))
     )
     sublocations = getattr(graph, "sublocations", {}) or {}
-    if location_id and location_id in sublocations:
-        location = sublocations.get(location_id)
+    locations = getattr(graph, "locations", {}) or {}
+    if location_id and (location_id in sublocations or location_id in locations):
+        location = sublocations.get(location_id) or locations.get(location_id)
+        # STEP 5(a): the location reference is the deterministic cardinal POINTER
+        # (STEP 4). The ReferenceImageCollector resolves (pointer_id, camera_facing)
+        # -> the single-direction cardinal image (locations/variants/{id}_{facing}
+        # .png), recording CP_CARDINAL_LOCATION. This is consulted for EVERY frame:
+        # _resolve_location uses the engine solve when the frame carries room-intent
+        # and the frame's authored camera_facing text otherwise, and falls back to
+        # the root grid composite / primary internally — so a frame without a
+        # scene_intent still gets a direction-correct view instead of a static
+        # same-for-every-shot primary. The legacy candidate scan below only runs
+        # when no pointer resolves at all.
+        cardinal_ref = ""
+        frame_id = str(getattr(frame, "frame_id", "") or "")
+        if frame_id and project_dir:
+            try:
+                resolved = ReferenceImageCollector(
+                    graph, Path(project_dir)
+                )._resolve_location(frame_id)
+            except Exception:  # noqa: BLE001 - pointer must never break assembly
+                resolved = None
+            if resolved is not None and resolved.exists():
+                cardinal_ref = str(resolved)
         location_candidates = [
+            cardinal_ref,
             ((prompt_node.location_media_paths or {}).get(location_id) if prompt_node else ""),
             getattr(location, "media_path", ""),
             getattr(location, "primary_image_path", ""),
@@ -2425,7 +2641,8 @@ def _frame_reference_images(
             (
                 candidate
                 for candidate in location_candidates
-                if _prompt_is_sublocation_reference(candidate, location_id)
+                if (cardinal_ref and candidate == cardinal_ref)
+                or _prompt_is_sublocation_reference(candidate, location_id)
             ),
             "",
         )
@@ -2466,7 +2683,96 @@ def _frame_reference_images(
         if len(reference_images) > before:
             prop_refs.append(reference_images[-1])
 
-    return reference_images, cast_refs, location_refs, prop_refs
+    # IMAGE-INPUT ORDER: LOCATION first (image #1) so the room is the DOMINANT
+    # conditioning signal and the background reflects the canonical location;
+    # then any previs, then cast, then props. With MORPHEUSWIRE_FRAME_BLOCKING_
+    # REFERENCE=0 the previs is absent and LOCATION is literally image #1. The
+    # per-ref text legend still names each role, so binding stays reliable.
+    _ordered: list[str] = []
+    _oseen: set[str] = set()
+    for _group in (location_refs, pov_refs, cast_refs, prop_refs):
+        for _r in _group:
+            if _r not in _oseen:
+                _oseen.add(_r)
+                _ordered.append(_r)
+    reference_images = _ordered
+
+    return reference_images, cast_refs, location_refs, prop_refs, pov_refs
+
+
+def _frame_reference_legend_lines(
+    reference_images: list[str],
+    pov_refs: list[str],
+    cast_refs: list[str],
+    location_refs: list[str],
+    prop_refs: list[str],
+    cast_names: Mapping[str, str] | None = None,
+) -> list[str]:
+    """One labeled line per attached reference image, in attach order.
+
+    nano-banana-2 binds references far more reliably when each image's ROLE is
+    named in the text ("labeled refs" lab finding). The previs line carries the
+    construction directive: match its camera and subject placement, take nothing
+    else from it.
+    """
+    from media.paths import reference_category_for_path
+
+    pov = set(pov_refs)
+    cast = set(cast_refs)
+    loc = set(location_refs)
+    props = set(prop_refs)
+    lines: list[str] = []
+    for i, ref in enumerate(reference_images, start=1):
+        if ref in pov:
+            lines.append(
+                f"image {i} — CAMERA BLOCKING SCHEMATIC of THIS exact shot: a low-"
+                "fidelity 3D previs of the same location from this frame's camera. "
+                "It is the storyboard: match its camera position, camera angle, and "
+                "each subject's position and size in frame EXACTLY. The COLOR KEY "
+                "table in its top-right corner identifies each figure's body color "
+                "and the universal limb tints (cyan = the figure's LEFT side, orange "
+                "= RIGHT side) — use it to read poses, then ignore it. Geometry "
+                "guidance ONLY — take no colors, materials, lighting, or style from "
+                "it, and never depict the key or any schematic colors."
+            )
+        elif ref in cast:
+            name = ""
+            if cast_names:
+                stem = Path(ref).stem
+                for cid, cname in cast_names.items():
+                    if stem.startswith(cid) or cid in ref:
+                        name = cname
+                        break
+            label = f" ({name})" if name else ""
+            lines.append(
+                f"image {i} — cast identity reference{label}: lock this person's "
+                "likeness, face, and wardrobe exactly."
+            )
+        elif ref in loc:
+            lines.append(
+                f"image {i} — LOCATION reference: the canonical background for this "
+                "frame; reproduce this place faithfully."
+            )
+        elif ref in props:
+            lines.append(
+                f"image {i} — prop reference: depict this object faithfully where "
+                "the blocking places it."
+            )
+        elif reference_category_for_path(str(ref)) == "previous":
+            # Defensive: the live path appends the prior frame AFTER this
+            # legend renders (apply_frame_continuity_ladder), where the pack
+            # preamble + CONTINUITY LADDER anchor line name it. This branch
+            # covers any caller whose reference list already carries a
+            # frames/* path at assembly time.
+            lines.append(
+                f'image {i} — previous-frame continuity guide (center-stamped "(prior '
+                'frame)"): match its background architecture, lighting, and time of '
+                "day; do NOT copy its camera framing or subject positions, and never "
+                "render the stamp text."
+            )
+        else:
+            lines.append(f"image {i} — supplementary reference.")
+    return lines
 
 
 def _frame_prompt_node_sheet_text(
@@ -2487,13 +2793,26 @@ def _frame_prompt_node_sheet_text(
         resolved_state = _compact_text(str(((prompt_node.cast_state_prompts or {}) if prompt_node else {}).get(cast_id) or ""))
         if resolved_state:
             cast_lines.append(f"  state_description: {resolved_state}")
+        sheet_looking_at = _compact_prompt_value(getattr(item, "looking_at", ""))
+        if sheet_looking_at:
+            sheet_target = graph.cast.get(sheet_looking_at) or graph.props.get(sheet_looking_at)
+            sheet_target_name = (
+                _compact_text(getattr(sheet_target, "name", ""))
+                if sheet_target is not None
+                else ""
+            )
+            if sheet_target_name:
+                sheet_looking_at = sheet_target_name
         for label, value in (
             ("position", getattr(item, "position", "")),
             ("depth", getattr(item, "depth", "")),
             ("eye_direction", getattr(item, "eye_direction", "")),
+            ("looking_at", sheet_looking_at),
             ("head_facing", getattr(item, "head_facing", "")),
             ("body_facing", getattr(item, "body_facing", "")),
+            ("frame_role", getattr(item, "frame_role", "")),
             ("posture", getattr(item, "posture", "")),
+            ("emotion", getattr(item, "emotion", "")),
             ("state", getattr(item, "state", "")),
             ("action", getattr(item, "action", "")),
             ("movement", getattr(item, "movement", "")),
@@ -2559,6 +2878,226 @@ def _frame_prompt_node_sheet_text(
     return "\n\n".join(sections).strip()
 
 
+def _frame_directional_view_lines(graph: NarrativeGraph, frame: FrameNode) -> list[str]:
+    """Deterministic camera-facing location view for a frame.
+
+    Selects the location's authored directional description
+    (northfacing/southfacing/…) that matches the frame's ``camera_facing``
+    and emits it as a locked anchor so the renderer reproduces the
+    established view instead of inventing a fresh wall/vista per frame.
+    """
+    camera_facing = str(getattr(frame, "camera_facing", "") or "").strip()
+    location_id = str(getattr(frame, "location_id", "") or "").strip()
+    # The authored numeric camera setup (rig/focus/global + orbit/height/
+    # distance), projected to text at contract render — under bypass this is
+    # the only route the cinematographer's setup has to the model. It must
+    # ship even when the frame has no resolvable facing/location (the weak-
+    # directional case is exactly where the authored camera matters most).
+    lines: list[str] = []
+    camera_setup = str(getattr(frame, "camera_setup", "") or "").strip()
+    if camera_setup:
+        lines.append(f"Authored camera setup: {camera_setup}.")
+    if not location_id:
+        return lines
+    loc = (getattr(graph, "sublocations", {}) or {}).get(location_id) or graph.locations.get(location_id)
+    resolved = resolve_directional_view(loc, camera_facing)
+    facing = resolved["camera_facing"]
+    if not facing:
+        return lines
+    lines.insert(0, f"Camera faces {facing} relative to scene geography.")
+    view_text = resolved["view_text"]
+    if view_text:
+        lines.append(
+            f"Established {facing}-facing view in this location: {view_text}. "
+            "Reproduce this as the background; do not invent a different "
+            "wall, vista, or orientation for this location."
+        )
+    return lines
+
+
+
+def _frame_continuity_context_lines(
+    graph: NarrativeGraph,
+    frame: FrameNode,
+    frame_id: str,
+) -> list[str]:
+    """Narrative-temporal context lines (restored from the pre-engine prompt era).
+
+    Previous/current/next beat one-liners plus deterministic cast
+    entering/leaving deltas derived from consecutive frames' cast_visible —
+    graph-derived (never free prose), so it cannot drift from the contracts.
+    A scene boundary is announced instead of cross-scene continuity.
+    """
+    order = list(getattr(graph, "frame_order", []) or [])
+    try:
+        idx = order.index(frame_id)
+    except ValueError:
+        return []
+
+    def _beat(f: FrameNode | None) -> str:
+        if f is None:
+            return ""
+        for attr in ("narrative_beat", "action_summary", "source_text"):
+            value = _compact_text(str(getattr(f, attr, "") or ""))
+            if value:
+                return value[:140]
+        return ""
+
+    def _scene(f: FrameNode | None) -> str:
+        if f is None:
+            return ""
+        return str(getattr(f, "scene_id", "") or getattr(f, "beat_id", "") or "").strip()
+
+    def _cast_ids(f: FrameNode | None) -> set[str]:
+        ids: set[str] = set()
+        for item in (getattr(f, "cast_visible", []) or []):
+            cid = str(getattr(item, "cast_id", "") or "").strip()
+            if cid:
+                ids.add(cid)
+        return ids
+
+    prev_frame = graph.frames.get(order[idx - 1]) if idx > 0 else None
+    next_frame = graph.frames.get(order[idx + 1]) if idx + 1 < len(order) else None
+
+    lines: list[str] = []
+    same_scene_prev = prev_frame is not None and _scene(prev_frame) == _scene(frame)
+    if prev_frame is None:
+        lines.append("This is the FIRST frame of the film.")
+    elif not same_scene_prev:
+        lines.append("This frame OPENS a new scene — a deliberate location/time change from the previous shot.")
+    else:
+        prev_beat = _beat(prev_frame)
+        if prev_beat:
+            lines.append(f"Previous beat: {prev_beat}")
+
+    current_beat = _beat(frame)
+    if current_beat:
+        lines.append(f"Current beat: {current_beat}")
+
+    if next_frame is not None and _scene(next_frame) == _scene(frame):
+        next_beat = _beat(next_frame)
+        if next_beat:
+            lines.append(f"Next beat (do not depict yet): {next_beat}")
+
+    if same_scene_prev:
+        prev_cast = _cast_ids(prev_frame)
+        cur_cast = _cast_ids(frame)
+        entering = sorted(cur_cast - prev_cast)
+        leaving = sorted(prev_cast - cur_cast)
+        if entering:
+            lines.append(
+                "Cast ENTERING frame this shot (absent from the previous shot): "
+                + ", ".join(entering)
+            )
+        if leaving:
+            lines.append(
+                "Cast LEAVING frame (visible in the previous shot, NOT in this one — do not render): "
+                + ", ".join(leaving)
+            )
+    return lines
+
+
+def _frame_pose_trail_lines(
+    graph: NarrativeGraph,
+    frame: FrameNode,
+    frame_id: str,
+    *,
+    max_history: int = 3,
+) -> list[str]:
+    """Per-cast pose transition trail (restored May-16 POSE LOCK capability).
+
+    Walks back over up to ``max_history`` same-scene frames and emits each
+    visible cast member's recent posture/action evolution ending at this
+    frame's pose, with lock language — so the model treats the pose as a step
+    in a continuous performance rather than re-rolling posture every shot.
+    Graph-derived (cast_visible posture/action), never free prose.
+    """
+    order = list(getattr(graph, "frame_order", []) or [])
+    try:
+        idx = order.index(frame_id)
+    except ValueError:
+        return []
+    scene = str(getattr(frame, "scene_id", "") or "").strip()
+
+    def _pose_of(f: FrameNode | None, cast_id: str) -> str:
+        for item in (getattr(f, "cast_visible", []) or []):
+            if str(getattr(item, "cast_id", "") or "") != cast_id:
+                continue
+            raw_posture = getattr(item, "posture", "") or ""
+            posture = _compact_text(str(getattr(raw_posture, "value", raw_posture) or "")).lower()
+            action = _compact_text(str(getattr(item, "action", "") or ""))
+            if posture and action and posture.lower() not in action.lower():
+                return f"{posture} ({action[:60]})"
+            return action[:70] or posture
+        return ""
+
+    prior_frames: list[FrameNode] = []
+    for back in range(idx - 1, -1, -1):
+        prior = graph.frames.get(order[back])
+        if prior is None or str(getattr(prior, "scene_id", "") or "").strip() != scene:
+            break
+        prior_frames.append(prior)
+        if len(prior_frames) >= max_history:
+            break
+    prior_frames.reverse()
+    if not prior_frames:
+        return []
+
+    lines: list[str] = []
+    for item in (getattr(frame, "cast_visible", []) or []):
+        cast_id = str(getattr(item, "cast_id", "") or "").strip()
+        if not cast_id:
+            continue
+        current = _pose_of(frame, cast_id)
+        trail = [p for p in (_pose_of(f, cast_id) for f in prior_frames) if p]
+        if not trail or not current:
+            continue
+        steps = trail + [f"NOW: {current}"]
+        lines.append(
+            f"{cast_id} pose trail: " + " -> ".join(steps)
+            + ". Continue this evolution coherently; do not reset to an earlier "
+            "pose or invent an unrelated posture unless the blocking calls for it."
+        )
+    return lines
+
+
+def _frame_color_key_lines(
+    graph: NarrativeGraph,
+    frame: FrameNode,
+    visible_cast_ids: list[str],
+    visible_prop_ids: list[str],
+    project_dir: str | Path | None,
+) -> list[str]:
+    """STEP 4(c) — the blocking color-key legend for the frame prompt.
+
+    When the frame carries a ``scene_intent`` (room-intent) AND an identity
+    registry exists (``creative_output/scene_identity.json``), build the
+    ``color_index.color_key_line`` legend so the model maps each colored shape in
+    the attached calculator/blocking renders to its named subject
+    (``Mei = blue; Lin = crimson; Go Board = sage``).
+
+    Additive + fail-safe: returns ``[]`` (so the section is dropped and the legacy
+    prompt is unchanged) when the frame has no ``scene_intent``, no registry is on
+    disk, or nothing visible is registered. Never raises.
+    """
+    if getattr(frame, "scene_intent", None) is None or not project_dir:
+        return []
+    try:
+        from pipeline.graph.color_index import color_key_line
+        from pipeline.manifest_language import load_scene_identity_sidecar
+
+        registry = load_scene_identity_sidecar(Path(project_dir))
+        if not registry:
+            return []
+        # Cast first, then props/set objects — same family ordering the registry
+        # assigns colors in, so the legend reads consistently.
+        visible_ids = list(visible_cast_ids or []) + list(visible_prop_ids or [])
+        line = color_key_line(registry, visible_ids)
+    except Exception:  # noqa: BLE001 - color key never breaks prompt assembly
+        return []
+    return [line] if line else []
+
+
 def _assemble_image_prompt_from_frame_prompt_node(
     graph: NarrativeGraph,
     frame_id: str,
@@ -2570,11 +3109,35 @@ def _assemble_image_prompt_from_frame_prompt_node(
     if frame is None:
         return None
 
-    reference_images, cast_refs, location_refs, prop_refs = _frame_reference_images(
+    # STEP 5(a): when this frame carries JSON room-intent (scene_intent) and its
+    # location has a floorplan, solve the directional geometry ONCE here and
+    # project it onto the graph before the prompt + references are built:
+    #   - frame.camera_facing  <- engine solve   (CP_CAMERA_FACING / source=engine)
+    #   - each FrameCastVisible <- engine blocking (CP_BLOCKING     / source=engine)
+    # Downstream prompt assembly (_frame_visible_cast_lines,
+    # _frame_directional_view_lines) and the location pointer
+    # (ReferenceImageCollector._resolve_location, STEP 4) then consume these
+    # engine-resolved values. Additive + fail-safe: a no-op when room-intent is
+    # absent (legacy LLM screen-space path applies) and never raises.
+    try:
+        from pipeline.graph.directional_bridge import apply_frame_geometry
+
+        apply_frame_geometry(graph, frame_id, frame_override=frame)
+    except Exception:  # noqa: BLE001 - the directional solve must never break assembly
+        pass
+
+    reference_images, cast_refs, location_refs, prop_refs, pov_refs = _frame_reference_images(
         graph,
         frame,
         prompt_node,
         project_dir,
+    )
+    _cast_names = {
+        cid: str(getattr(node, "name", "") or "")
+        for cid, node in (getattr(graph, "cast", {}) or {}).items()
+    }
+    reference_legend_lines = _frame_reference_legend_lines(
+        reference_images, pov_refs, cast_refs, location_refs, prop_refs, _cast_names
     )
     reference_manifest = _direct_prompt_reference_manifest(
         project_dir,
@@ -2585,67 +3148,274 @@ def _assemble_image_prompt_from_frame_prompt_node(
     )
 
     style_prefix = _resolve_style_prefix(graph)
-    direct_frame_text = _direct_prompt_join(
-        getattr(frame, "shot_description", ""),
-        getattr(frame, "background_visual_description", ""),
-    )
+    _grounding = _live_action_grounding_clause(graph)
+    if _grounding:
+        # Reinforce the live-action lock in the frame prompt too (frames are
+        # primarily reference-conditioned, but the text prompt still nudges the
+        # model away from the anime prior for fantastical characters).
+        style_prefix = (style_prefix.rstrip() + " " + _grounding + " ").lstrip()
     visible_cast_ids = _frame_visible_cast_ids(graph, frame, prompt_node)
     visible_prop_ids = _frame_visible_prop_ids(graph, frame, prompt_node)
     visible_cast_lines = _frame_visible_cast_lines(graph, frame, visible_cast_ids)
     visible_prop_lines = _frame_visible_prop_lines(graph, frame, visible_prop_ids)
+    # FRAME EDIT MODE (env-gated MORPHEUSWIRE_FRAME_EDIT_MODE): collapse the full
+    # instruction preset to a single img2img edit directive — edit the grounding /
+    # previs image in place, keep its pose + camera, make it cinematic, no labels.
+    # The WORLD-LOCKED clause is retained (it is the only thing binding the output
+    # to the LOCATION reference — without it the model reinvents the room per frame).
     hidden_instruction = (
-        "{All text inside this bracket is hidden instructional context. Your output is "
-        "to be a newly generated image creating a new image entirely we will identify as "
-        "N1F to contextual unique token. The context provided in reference images are "
-        "purely visual context instruction for the entities and last temporal event in "
-        "story before N1F. You are to continue the story with a new image N1F, "
-        "completely new generated from your creation based on the prompted textual "
-        "context of next event provided by text existing outside this hidden message "
-        "bracket. You are to use your sensibilities in logic possible realistic physics, "
-        "optimal cinematic composition, and stylistic defining of the image to purely "
-        "display the next happening of the story N1F. You are to use your provided "
-        "reference images filename f_xxx_gen.PNG, as the sequential last points in story "
-        "before N1F, and then the cast images are textually tagged to identify cast "
-        "visually by name. You are to bring their likeness and appearance preserving "
-        "identities while freely manipulating them, . The location of the N1F is "
-        "visually provided in context by the location image, this provides full "
-        "directional context of the environment you are free to manipulate maintaining "
-        "relational awareness continuity, all textual content of relational data is to "
-        "be achieved semantically in visual output. Things that are to never be "
-        "generated are: reference image name tags, subtitles, broken physics. You are "
-        "allowed to override all context to provide better world sensitive image output "
-        "and superior visual professional appeal and contextual value in full display, "
-        "all context is guidance for last known truths.}"
+        "[edit image, maintain original pose and camera angle, render only the "
+        "figures shown (do not add, remove, or duplicate people; treat tall "
+        "screens or props as set dressing, not people). The attached LOCATION "
+        "reference image IS the canonical background: preserve its architecture, "
+        "walls, windows, doors, furniture, materials, colour palette, and lighting "
+        "EXACTLY — do not invent, add, remove, move, or redesign any part of the "
+        "environment, and never substitute a different room; the camera only views "
+        "that same established space from its stated angle. Transform into a "
+        "cinematic shot from the demonstrated composition, no labelling]"
+    ) if os.getenv("MORPHEUSWIRE_FRAME_EDIT_MODE", "").strip().lower() in ("1", "true", "yes") else (
+        "{All text inside this bracket is hidden instructional context. Obey these "
+        "numbered rules:\n"
+        + (
+            # A contract-declared match cut suspends mandatory variation: the
+            # vocabulary always had prior_frame_relation=match_cut, but this
+            # rule never honored it — deliberate locked-off/match-cut
+            # sequences were impossible.
+            "1. CAMERA — DELIBERATE MATCH CUT: this frame intentionally holds "
+            "the previous frame's camera setup. Reproduce the prior camera "
+            "position, angle, and shot size as closely as the new action "
+            "allows; change ONLY the subject action, expression, and stated "
+            "frame changes. Do not introduce a new angle or shot size.\n"
+            if str(getattr(frame, "prior_frame_relation", "") or "").strip().lower() == "match_cut"
+            else
+            "1. CAMERA — MANDATORY VARIATION: this frame MUST be shot from a clearly "
+            "different camera setup than the previous frame (the last image input, when "
+            "present): change BOTH the angle (e.g., low angle, high angle, over-the-"
+            "shoulder, profile, three-quarter, reverse) AND the shot size or focal plane "
+            "(e.g., wide establishing, medium, close-up, shallow depth of field). Never "
+            "reproduce the previous frame's composition, framing, or camera position; "
+            "when no previous frame is provided, choose the most cinematic setup for "
+            "this frame's action. "
+            "Choose the coverage that best serves this frame's action, with cinematic "
+            "depth and foreground/background layering.\n"
+        )
+        + "2. WORLD — LOCKED: the provided LOCATION reference image IS the canonical "
+        "background for this frame: it is authoritative, not a suggestion. Reproduce "
+        "that same place faithfully — preserve its room geometry, walls, windows, "
+        "doors, built structures, furniture, materials, surfaces, color palette, and "
+        "lighting. Do NOT invent, swap, or redesign the environment, and do NOT "
+        "substitute a different room. The new camera views that same established "
+        "space from its new angle.\n"
+        "3. CAST — LOCKED: Entity Context is provided with cast images textually "
+        "tagged to identify cast visually by name. Preserve each cast member's "
+        "likeness, wardrobe, and identity exactly; you may re-pose, re-angle, "
+        "translate, or omit cast members (any angle view or lack of view) to serve "
+        "the new camera, but keep them inside and consistent with the authoritative "
+        "background.\n"
+        "4. PREVIS — THE STORYBOARD: when the FIRST image input is a low-fidelity "
+        "3D blocking schematic (colored blocks, labeled walls, capsule figures), it "
+        "previsualizes THIS exact shot. Construct the image on its skeleton: same "
+        "camera position, same camera angle, and each labeled subject at the same "
+        "position and scale in frame. It is geometry-only guidance — take no "
+        "colors, materials, lighting, or rendering style from it, and never depict "
+        "the schematic itself.\n"
+        "5. The stated cast/item positions are positional/spatial guidance in world "
+        "space, not screen space: with a new camera they may land differently in "
+        "frame; adjust placement for natural, physically plausible composition "
+        "WITHOUT altering the surrounding environment.\n"
+        "6. New image output must never feature reference-image name tags, "
+        "subtitles, captions, watermarks, broken physics, unsupported weight, or "
+        "inconsistent depth. For any television, document, phone, tablet, or visual "
+        "display, ensure it faces a plausible direction; its face need not directly "
+        "face the camera and its content may be skewed or obstructed by the framing}"
     )
+    # frame.shot_description is emitted exactly ONCE, under the "DRIVING SHOT
+    # DESCRIPTION" frame_field below. It used to ALSO be appended here as a bare
+    # lead line, duplicating the entire shot directive in every frame prompt.
     lead = [
         hidden_instruction,
         _compact_text(style_prefix),
-        _compact_text(direct_frame_text),
     ]
     # Inter-cast relations carved by the context-pack assembler at FCP
-    # build time (`graph.cast_to_cast_relations[beat_id]`). When present
-    # the frame agent treats these as advisory constraints on which cast
-    # MUST appear in VISIBLE CAST and how they face each other — the
-    # authoritative per-cast blocking still comes from FrameCastVisible.
+    # build time (`graph.cast_to_cast_relations[frame_id]`, audit G7 —
+    # beat-keyed entries are read only as a legacy fallback for snapshots
+    # carved before the per-frame keying). When present the frame agent
+    # treats these as advisory constraints on which cast MUST appear in
+    # VISIBLE CAST and how they face each other — the authoritative
+    # per-cast blocking still comes from FrameCastVisible.
     beat_id_for_relations = _frame_beat_id(frame) or getattr(frame, "scene_id", "")
     cast_to_cast_lines: list[str] = []
     relations_map = getattr(graph, "cast_to_cast_relations", {}) or {}
-    if beat_id_for_relations and beat_id_for_relations in relations_map:
-        cast_to_cast_lines = [
-            str(rel).strip()
-            for rel in relations_map.get(beat_id_for_relations, [])
-            if str(rel or "").strip()
-        ]
+    if frame_id in relations_map:
+        relations_source = relations_map.get(frame_id, [])
+    elif beat_id_for_relations and beat_id_for_relations in relations_map:
+        relations_source = relations_map.get(beat_id_for_relations, [])
+    else:
+        relations_source = []
+    cast_to_cast_lines = [
+        str(rel).strip()
+        for rel in relations_source
+        if str(rel or "").strip()
+    ]
 
+    # Reciprocal Keyframe Model: the image is the held anchor pose. Render the
+    # frozen pose (frame_state), never the motion the video clip will carry.
+    held_pose = str(getattr(frame, "frame_state", "") or "").strip()
+    anchor_role = str(getattr(frame, "anchor_role", "") or "").strip()
+    held_pose_lines: list[str] = []
+    if held_pose:
+        prefix = f"({anchor_role} anchor) " if anchor_role else ""
+        held_pose_lines.append(
+            f"{prefix}Render this exact held pose as a still — frozen, no motion blur "
+            f"and no mid-action: {held_pose}"
+        )
+    # POSE LOCK trail (May-16 capability, graph-derived): each cast member's
+    # recent same-scene pose evolution ending at this frame, with lock language.
+    held_pose_lines.extend(_frame_pose_trail_lines(graph, frame, frame_id))
+    # B4: dialogue delivery shapes the visible expression/staging (not the
+    # spoken words — the still never renders text).
+    # Dialogue presence is computed from the SAME union the video assembler
+    # uses — frame-owned turns OR span/legacy-registry records (audit G5):
+    # a bridge frame inside a dialogue span needs staged dialogue, and the
+    # prompt-pair validator hard-errors on an image/video mismatch.
+    dialogue_records = _dialogue_records_for_prompt(graph, frame_id)
+    dialogue_present = _frame_dialogue_present(frame) or bool(dialogue_records)
+    delivery_lines: list[str] = []
+    if dialogue_present:
+        tone = str(getattr(frame, "tone_delivery", "") or "").strip()
+        env = getattr(frame, "dialogue_environment", None)
+        medium = str(getattr(env, "medium", "") or "").strip() if env is not None else ""
+        intensity = str(getattr(env, "intensity", "") or "").strip() if env is not None else ""
+        if tone:
+            delivery_lines.append(f"delivery/expression: {tone}")
+        if intensity:
+            delivery_lines.append(f"intensity: {intensity}")
+        if medium:
+            delivery_lines.append(f"speaking medium — stage accordingly (e.g. holding a {medium}): {medium}")
+
+    color_key_lines = _frame_color_key_lines(
+        graph, frame, visible_cast_ids, visible_prop_ids, project_dir
+    )
+    # Focal hierarchy: SUBJECT COUNT counts only cast actually rendered in
+    # this shot (engine/contract can stage cast off_screen for solos, OTS,
+    # and inserts — counting them forced every frame back into a group shot),
+    # and the FOCAL SUBJECT section names who the shot is about so the model
+    # has a focal hierarchy instead of N equal subjects.
+    _cv_by_id = {
+        str(getattr(item, "cast_id", "") or ""): item
+        for item in getattr(frame, "cast_visible", []) or []
+    }
+
+    def _cv_field(cid: str, field: str) -> str:
+        rec = _cv_by_id.get(cid)
+        if rec is None:
+            return ""
+        raw = getattr(rec, field, "")
+        # frame_role (and friends) are enums on the graph model — compare the
+        # enum VALUE, not str(Enum) ("CastFrameRole.SUBJECT" never matches).
+        raw = getattr(raw, "value", raw)
+        return str(raw or "").strip().lower()
+
+    on_screen_cast_ids = [
+        cid for cid in visible_cast_ids if _cv_field(cid, "position") != "off_screen"
+    ]
+    off_screen_cast_ids = [
+        cid for cid in visible_cast_ids if _cv_field(cid, "position") == "off_screen"
+    ]
+    subject_count_lines = [f"Exactly {len(on_screen_cast_ids)} visible subject(s)."]
+    if off_screen_cast_ids:
+        subject_count_lines.append(
+            "Deliberately OUT of this shot (do NOT render): "
+            + ", ".join(off_screen_cast_ids)
+        )
+
+    def _cast_display(cid: str) -> str:
+        node = graph.cast.get(cid)
+        name = _compact_text(getattr(node, "name", "")) if node is not None else ""
+        return f"{cid} ({name})" if name else cid
+
+    focal_ids = [
+        cid for cid in on_screen_cast_ids if _cv_field(cid, "frame_role") == "subject"
+    ]
+    partial_ids = [
+        cid for cid in on_screen_cast_ids if _cv_field(cid, "frame_role") == "partial"
+    ]
+    focal_lines: list[str] = []
+    if focal_ids:
+        focal_lines.append(
+            "This shot is ABOUT: "
+            + ", ".join(_cast_display(cid) for cid in focal_ids)
+            + " — compose the frame for them (framing, focus, light); other cast support."
+        )
+    if partial_ids:
+        focal_lines.append(
+            "Partial presence (edge of frame, foreground shoulder, or occluded — not a full subject): "
+            + ", ".join(_cast_display(cid) for cid in partial_ids)
+        )
+    shot_type_text = _compact_text(getattr(frame, "shot_type", ""))
+    target_focus_text = _compact_text(getattr(frame, "target_focus", ""))
+    if shot_type_text or target_focus_text:
+        focal_lines.append(
+            "Coverage: "
+            + " — ".join(
+                part
+                for part in (
+                    shot_type_text.replace("_", " "),
+                    f"focus on {target_focus_text.replace('_', ' ')}" if target_focus_text else "",
+                )
+                if part
+            )
+        )
     frame_fields = [
+        _format_section("IMAGE INPUTS (your materials, in attach order)", reference_legend_lines),
         _format_section("DRIVING SHOT DESCRIPTION", [getattr(frame, "shot_description", "")]),
-        _format_section("BACKGROUND", [getattr(frame, "background_visual_description", "")]),
-        _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
+        _format_section(
+            "CONTINUITY CONTEXT",
+            _frame_continuity_context_lines(graph, frame, frame_id),
+        ),
+        _format_section("HELD POSE (still anchor)", held_pose_lines),
+        _format_section("DIALOGUE DELIVERY (visible cue only)", delivery_lines),
+        _format_section("CAMERA FACING + LOCATION VIEW (locked)", _frame_directional_view_lines(graph, frame)),
+        _format_section("BLOCKING COLOR KEY", color_key_lines),
+        _format_section("SUBJECT COUNT", subject_count_lines),
+        _format_section("FOCAL SUBJECT", focal_lines),
+        _format_section(
+            "SPATIAL GROUNDING",
+            list(getattr(frame, "spatial_grounding", None) or []),
+        ),
         _format_section("VISIBLE CAST", visible_cast_lines),
         _format_section("CAST-TO-CAST RELATIONS (advisory)", cast_to_cast_lines),
         _format_section("VISIBLE PROPS", visible_prop_lines),
         _format_section("WORLD VISUAL CONTEXT", [_reference_world_prompt(graph, "frame", prompt_node)]),
+        # BACKGROUND ships LAST: every other section (cast, props, blocking,
+        # world context) is established first, then the background visual
+        # description closes out the prompt as the final word on the room.
+        _format_section("BACKGROUND", [getattr(frame, "background_visual_description", "")]),
     ]
+    # FRAME EDIT MODE: PREPEND the directional engine's solved FORM (camera + each
+    # subject's facing/gaze) with an authoritative "hold orientation, do not face
+    # camera" directive. Without this, the img2img edit collapses every shot into a
+    # lens-facing portrait because the front-facing cast reference dominates and the
+    # solved orientation sits buried mid-prompt.
+    if os.getenv("MORPHEUSWIRE_FRAME_EDIT_MODE", "").strip().lower() in ("1", "true", "yes"):
+        _df_lines = [
+            "The blocking engine SOLVED the camera and every subject's body/head facing "
+            "and gaze. Reproduce that orientation EXACTLY: each subject is engaged with "
+            "the scene and the other subjects — they do NOT face or look into the camera "
+            "unless their eye_direction is 'at_camera'. Never turn a profile or "
+            "three-quarter-away subject into a camera-facing portrait; keep each gaze on "
+            "its stated target.",
+        ]
+        _df_lines.extend(_frame_directional_view_lines(graph, frame))
+        _df_lines.append(
+            "Each subject's exact body_facing / head_facing / eye_direction / looking_at "
+            "is listed under VISIBLE CAST below and is AUTHORITATIVE for orientation."
+        )
+        frame_fields = [
+            _format_section(
+                "DIRECTIONAL FORM — ORIENTATION IS AUTHORITATIVE (prepended)", _df_lines
+            )
+        ] + frame_fields
     prompt = "\n\n".join(
         section
         for section in [
@@ -2672,8 +3442,15 @@ def _assemble_image_prompt_from_frame_prompt_node(
         "size": SIZE_PRESET_MAP.get(graph.project.aspect_ratio, "landscape_16_9"),
         "out_path": frame_image_path(frame_id),
         "style_prefix_used": style_prefix,
-        "dialogue_present": _frame_dialogue_present(frame),
-        "dialogue_coverage_roles": _frame_dialogue_coordinates(frame),
+        "dialogue_present": dialogue_present,
+        "dialogue_coverage_roles": _frame_dialogue_coverage_roles(graph, frame_id, dialogue_records),
+        "dialogue_coverage_ids": _frame_dialogue_coordinates(frame),
+        "frame_state": str(getattr(frame, "frame_state", "") or ""),
+        "anchor_role": str(getattr(frame, "anchor_role", "") or ""),
+        "creative_freedom": normalize_creative_freedom_tier(
+            getattr(graph.project, "creative_freedom", "")
+        ),
+        "dialogue_policy": str(getattr(graph.project, "dialogue_policy", "") or ""),
         "directing": {},
         "assembled_from": "frame_prompt_node",
     }
@@ -2870,7 +3647,16 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     if not _compact_text(getattr(frame, "shot_description", "")):
         raise ValueError(f"{frame_id}: missing FrameNode.shot_description for video prompt assembly")
 
-    camera_movement = "as described"
+    # Real camera motion for the video model: the composition.movement token
+    # survives typed on the frame node (was hardcoded "as described", which
+    # made push/track/pan indistinguishable to the video generator).
+    _movement_token = str(getattr(frame, "camera_movement", "") or "").strip().lower()
+    camera_movement = {
+        "static": "static locked-off camera — no camera motion",
+        "slow_push": "slow push-in toward the subject",
+        "tracking": "tracking move with the subject",
+        "pan": "pan across the scene",
+    }.get(_movement_token, "as described")
     media_style = graph.project.media_style or "live_clear"
     kinetic_hint = KINETIC_STYLE_HINT.get(media_style, "")
     compressed_lead = _direct_prompt_join(
@@ -2883,6 +3669,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     lead_lines = ["Generate a cinematic motion clip with native audio."]
 
     dialogue_turn_lines: list[str] = []
+    dialogue_turn_payloads: list[dict[str, str]] = []
     dialogue_line_all: list[str] = []
     speaker_tags: list[str] = []
     tone_delivery_values: list[str] = []
@@ -2947,6 +3734,16 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
             if delivery:
                 detail += f" | delivery {delivery}"
             dialogue_turn_lines.append(detail)
+            # Per-turn payload for VideoPromptNode (audit G6): keeps speaker
+            # attribution per turn instead of collapsing a multi-speaker
+            # exchange into one merged "Sarah, Marshall: ..." line.
+            dialogue_turn_payloads.append({
+                "text": line_text,
+                "cast_id": cast_id,
+                "speaker_tag": speaker_name,
+                "tone_delivery": delivery,
+                "text_coordinate": str(dialogue_record.get("dialogue_id") or ""),
+            })
 
     dialogue_lines: list[str] = []
     if dialogue_present:
@@ -3053,12 +3850,14 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
             _format_section("LOCATION", [frame_scalar("location_id")]),
             _format_section("FRAME VISUAL", [
                 frame_scalar("shot_description"),
-                frame_scalar("background_visual_description"),
             ]),
             _format_section("FRAME AUDIO", [
                 frame_scalar("sfx_description"),
                 frame_scalar("atmospheric_sound_description"),
             ]),
+            # BACKGROUND ships LAST, same rationale as the image prompt: every
+            # other section is established first, background description closes.
+            _format_section("BACKGROUND", [frame_scalar("background_visual_description")]),
         ]
         if section
     )
@@ -3083,10 +3882,14 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
             "Do not restage the room. Preserve cast positions, eyelines, prop geography, and blocking; use only expression, breath, posture, crop, angle, or a gentle push for dialogue motion."
         )
 
+    color_key_lines = _frame_color_key_lines(
+        graph, frame, visible_cast_ids, visible_prop_ids, project_dir
+    )
     sections = [
         "\n".join(_compact_text(line) for line in lead_lines if _compact_text(line)),
         _format_section("DIALOGUE", dialogue_lines),
         _format_section("DIALOGUE COVERAGE", dialogue_guard_lines),
+        _format_section("BLOCKING COLOR KEY", color_key_lines),
         _format_section("ACTING", acting_lines),
         _format_section("CAMERA", camera_lines),
         _format_section("MOTION", motion_lines),
@@ -3095,8 +3898,12 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     sections = [s for s in sections if s]
     full_prompt = _serialize_video_prompt_sections(sections)
     dialogue_text = " ".join(dialogue_line_all) if dialogue_line_all else ""
-    tone_delivery_text = frame_scalar("tone_delivery") or "; ".join(tone_delivery_values) or dialogue_delivery
-    speaker_tag_text = frame_scalar("speaker_tag") or ", ".join(speaker_tags)
+    # Prefer the per-turn aggregate over the frame scalar: the scalar mirrors
+    # only the first authored turn, so on a multi-speaker frame it would name
+    # just one speaker / one delivery in the packet that feeds voice/whisper
+    # attribution. Fall back to the scalar only when there are no turns.
+    tone_delivery_text = "; ".join(tone_delivery_values) or frame_scalar("tone_delivery") or dialogue_delivery
+    speaker_tag_text = ", ".join(speaker_tags) or frame_scalar("speaker_tag")
 
     beat_id = _frame_beat_id(frame)
     result = {
@@ -3118,6 +3925,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "input_image_path": (frame.get("composed_image_path") if isinstance(frame, dict) else getattr(frame, "composed_image_path", None)) or frame_image_path(frame_id),
         "dialogue": dialogue_text or None,
         "dialogue_line": dialogue_text or None,
+        "dialogue_turns": dialogue_turn_payloads,
         "speaker_tag": speaker_tag_text,
         "tone_delivery": tone_delivery_text,
         "background_visual_description": frame_scalar("background_visual_description"),
@@ -3134,12 +3942,27 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
         "dialogue_exceeds_model_max": bool(dialogue_timing["exceeds_model_max"]) if dialogue_timing else False,
         "action_summary": frame_scalar("action_summary"),
         "video_optimized_prompt_block": frame_scalar("video_optimized_prompt_block"),
+        # Reciprocal Keyframe Model — carried to the Phase 6 REP refiner so the
+        # clip starts at this pose (frame_state / transition_action) and lands
+        # on the next frame's pose.
+        "frame_state": frame_scalar("frame_state"),
+        "transition_action": frame_scalar("transition_action"),
+        "anchor_role": frame_scalar("anchor_role"),
+        # emotional_arc is a str-Enum; take .value so the REP context gets
+        # "rising" rather than "EmotionalArc.RISING".
+        "emotional_arc": str(getattr(getattr(frame, "emotional_arc", None), "value", "") or "").strip(),
+        "transition_hint": _frame_transition_hint(frame),
         "cast_bible_snapshot": cast_bible_snapshot,
         "position_block_tokens": _position_block_lines(graph, frame_id),
         "shot_type": frame_scalar("shot_description"),
         "camera_motion": camera_movement,
         "dialogue_present": dialogue_present,
-        "dialogue_coverage_roles": _frame_dialogue_coordinates(frame),
+        "dialogue_coverage_roles": _frame_dialogue_coverage_roles(graph, frame_id, dialogue_records),
+        "dialogue_coverage_ids": _frame_dialogue_coordinates(frame),
+        "creative_freedom": normalize_creative_freedom_tier(
+            getattr(graph.project, "creative_freedom", "")
+        ),
+        "dialogue_policy": str(getattr(graph.project, "dialogue_policy", "") or ""),
         "duration_allocation_details": duration_allocation_details,
         "duration_model_min_seconds": MIN_VIDEO_DURATION_SECONDS,
         "duration_model_max_seconds": MAX_VIDEO_DURATION_SECONDS,
@@ -3282,6 +4105,10 @@ def assemble_cast_identity_prompt(graph: NarrativeGraph, cast_id: str, *, age_ta
         "reflections that look like extra bodies, or multiple versions of the character."
     )
 
+    grounding = _live_action_grounding_clause(graph)
+    if grounding:
+        parts.append(grounding)
+
     return {
         "cast_id": cast_id,
         "age_tag": requested_age,
@@ -3335,7 +4162,13 @@ def _soften_unrenderable_text(wardrobe: str) -> str:
 
 def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
     """Build a single primary location reference prompt."""
-    loc = graph.locations.get(location_id) or (getattr(graph, "sublocations", {}) or {}).get(location_id)
+    # Sub-locations are FIRST-CLASS: prefer the SubLocationNode record (it carries
+    # parent_location_id, position_x/z, and landmarks) over a duplicate LocationNode
+    # copy of the same id — graphs store sub ids in BOTH registries, and the
+    # LocationNode copy DROPS those sub-only fields on load (schema has no such
+    # fields), which would mis-resolve a sub as a root. Matches the sublocations-first
+    # resolution in reference_collector._resolve_location.
+    loc = (getattr(graph, "sublocations", {}) or {}).get(location_id) or graph.locations.get(location_id)
     if not loc:
         raise KeyError(f"Location {location_id} not found")
     parent_location_id = str(getattr(loc, "parent_location_id", "") or "").strip()
@@ -3456,13 +4289,82 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
 
     template_type = _infer_location_template_type(canonical_prompt)
 
-    return {
+    payload = {
         "location_id": location_id,
         "prompt": " ".join(parts),
         "template_type": template_type,
         "size": size_map.get(ar, "landscape_16_9"),  # canonical schema key — do not use legacy 'image_size'
         "out_path": location_primary_path(location_id),
     }
+
+    # Per-cardinal SEMANTIC view text (northfacing/southfacing/eastfacing/
+    # westfacing/exterior_view) — the prompt-driven driver for the location
+    # image grid. In scene-construction BYPASS mode this is the ONLY panel
+    # source; in full mode the grid handler prefers floorplan-derived panels
+    # when a floorplan is present and falls back to these.
+    cardinal_views = {}
+    for attr in ("northfacing", "southfacing", "eastfacing", "westfacing", "exterior_view"):
+        value = str(getattr(loc, attr, "") or "").strip()
+        if value:
+            cardinal_views[attr] = value
+    if cardinal_views:
+        payload["cardinal_views"] = cardinal_views
+
+    from pipeline.graph.directional import scene_construction_bypassed
+
+    if scene_construction_bypassed():
+        # The 3D layer is bypassed: never carry floorplan geometry into the
+        # location prompt — location images are generated purely from the
+        # semantic per-cardinal descriptions above (no rough-grid render, no
+        # img2img conditioning), regardless of any floorplan that leaked in
+        # from an older run or a Phase-1 sidecar.
+        return payload
+
+    # Carry the LLM-authored top-down floorplan as JSON (NOT through the text
+    # manifest DSL, which drops the coords). The location-grid handler uses it
+    # to derive per-cardinal panel text and render a rough directional grid PNG
+    # for conditioning. Additive + fail-safe: absent floorplan → key omitted and
+    # the legacy generic preset-template path applies.
+    floorplan = getattr(loc, "floorplan", None)
+    if floorplan is not None:
+        try:
+            payload["floorplan"] = (
+                floorplan.model_dump()
+                if hasattr(floorplan, "model_dump")
+                else dict(floorplan)
+            )
+        except Exception:  # noqa: BLE001 — carry is additive; never break assembly
+            pass
+
+    # SUB-LOCATION (first-class): carry the parent ROOT floorplan + the sub's
+    # authored normalized position so the grid handler renders the sub's own
+    # directional skeleton (cardinal cameras positioned at the sub's spot within
+    # the shared root room). Only emitted for sub-locations whose parent carries a
+    # floorplan; absent → handler conditions on text alone (legacy preset path).
+    #
+    # PRECEDENCE: only when the sub has NO floorplan OF ITS OWN. A sub that authors
+    # its own floorplan (a distinct room, not a sub-region of the parent) emits it
+    # as ``floorplan`` above and is generated room-centered from that — the
+    # root+anchor path must NOT override it (the handler prefers root_floorplan +
+    # sub_anchor when both are present).
+    if parent_location_id and floorplan is None:
+        parent = graph.locations.get(parent_location_id)
+        parent_fp = getattr(parent, "floorplan", None) if parent is not None else None
+        if parent_fp is not None:
+            try:
+                payload["root_floorplan"] = (
+                    parent_fp.model_dump()
+                    if hasattr(parent_fp, "model_dump")
+                    else dict(parent_fp)
+                )
+                payload["sub_anchor"] = {
+                    "x": float(getattr(loc, "position_x", 0.0) or 0.0),
+                    "z": float(getattr(loc, "position_z", 0.0) or 0.0),
+                }
+            except Exception:  # noqa: BLE001 — carry is additive; never break assembly
+                pass
+
+    return payload
 def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str, state_tag: str = "") -> dict:
     """Build a prop reference image prompt."""
     prop = graph.props.get(prop_id)
@@ -3610,7 +4512,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             sequence_id=getattr(graph.project, "project_id", ""),
         )
     except Exception as exc:
-        print(f"WARNING: Failed to sync cast bible before prompt assembly: {exc}")
+        logger.warning("Failed to sync cast bible before prompt assembly: %s", exc)
 
     # Frame prompts — each sub-step runs in its own try-block so a failure
     # in image-prompt assembly doesn't silently skip the downstream video prompt.
@@ -3622,7 +4524,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             )
             counts["image_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble image prompt for {frame_id}: {e}")
+            logger.warning("Failed to assemble image prompt for %s: %s", frame_id, e)
 
         try:
             vid = assemble_video_prompt(graph, frame_id, project_dir=project_dir)
@@ -3631,7 +4533,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             )
             counts["video_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble video prompt for {frame_id}: {e}")
+            logger.warning("Failed to assemble video prompt for %s: %s", frame_id, e)
 
     # Cast composite prompts
     for cast_id in graph.cast:
@@ -3642,7 +4544,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             )
             counts["composite_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble composite for {cast_id}: {e}")
+            logger.warning("Failed to assemble composite for %s: %s", cast_id, e)
 
     # Location prompts — root and sublocation primary references
     location_ids = list(graph.locations.keys()) + list((getattr(graph, "sublocations", {}) or {}).keys())
@@ -3654,7 +4556,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             )
             counts["location_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble location for {loc_id}: {e}")
+            logger.warning("Failed to assemble location for %s: %s", loc_id, e)
 
     # Prop prompts
     for prop_id in graph.props:
@@ -3665,7 +4567,7 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
             )
             counts["prop_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble prop for {prop_id}: {e}")
+            logger.warning("Failed to assemble prop for %s: %s", prop_id, e)
 
     return counts
 

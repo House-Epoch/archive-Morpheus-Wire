@@ -1,0 +1,442 @@
+diff --git a/agent_prompts/manifest_agent_prompt.md b/agent_prompts/manifest_agent_prompt.md
+index 1f48698..12b47ec 100644
+--- a/agent_prompts/manifest_agent_prompt.md
++++ b/agent_prompts/manifest_agent_prompt.md
+@@ -412,7 +412,8 @@ Every frame field has downstream graph meaning. Treat each one as production dat
+ - `/:cast_visible` creates per-frame cast state. The final `=interaction description` becomes the cast action, movement, acting cue, posture inference, emotion inference, and video prompt. Write a concrete visible behavior, not a vague label. Good: `tightens his grip on the cracked morpher while turning toward Zane`. Bad: `standing`, `present`, `state=standing`, or `ranger_form`.
+ - The `head_facing` and `body_facing` slots drive eye direction and facing direction. Use physical camera-readable values such as `head_facing_left`, `head_facing_down`, `head_facing_toward_zane`, `body_facing_away_from_camera`, or `body_facing_toward_camera`.
+ - The state slot must be only the declared state id. Never combine it with action text. Good: `::ranger_red=steps forward through smoke`. Bad: `::ranger_red=state=steps forward` or `::ranger_red::steps_forward`.
+-- `/:sfx_description=value` and `/:atmospheric_sound_description=value` drive the frame's audio. `/:sfx_description` is audible event sound such as `crowd chatter and camera flashes`; `/:atmospheric_sound_description` is room tone or ambient motion such as `low electrical hum with drifting smoke`. The visible background environment itself is carried by the `/:location` reference image and the location node — do NOT author a separate per-frame background description. Fold any necessary foreground/midground/background staging directly into `/:shot_description`.
++- `/:sfx_description=value` and `/:atmospheric_sound_description=value` drive the frame's audio. `/:sfx_description` is audible event sound such as `crowd chatter and camera flashes`; `/:atmospheric_sound_description` is room tone or ambient motion such as `low electrical hum with drifting smoke`.
++- `/:background_visual_description::<sfx>::<atmosphere>=value` drives the per-frame HAPPENINGS overlay — the transient life of THIS shot ONLY: crowds and background extras, time of day / light quality, weather, season, and transient atmosphere (drifting smoke, festival banners, falling leaves). It is composed on top of the locked location view, so it must NEVER describe the room itself. The visible room — walls, windows, doors, architecture, fixtures, furniture, room scale, and which wall / vista is seen — is carried by the `/:location` reference image and the location node. Empty-room test: if it would still be true of the empty room it belongs to the location, not here; put true room geometry in `/:location` and concrete foreground staging in `/:shot_description`.
+ - `/:shot_description` is the driving visual prompt for the frame. It describes the overall composition, what is happening, where the camera is in relation to cast/props/location, what is visible, and why this shot was selected. Include camera scale plus movement when it matters: `low angle slow push on Gregory as the Command Center sparks behind him`, `locked wide shot of the team spread across the quarry`, `handheld tracking shot following Zane through smoke`.
+ - `/:dialogue::cast_id::delivery description=value` drives the dialogue node and the speaker's voice quality and emotion. The delivery description is open text: write how the line should be performed in the person and situation, such as `low and controlled, hiding fear from the team`. Always write full dialogue text. Do not shorthand dialogue for UI display.
+ - `/:props::prop_id::holder_or_none::condition_or_action` drives prop frame state. The prop id must be the declared root prop; the final tag is open text describing the visible condition/action.
+diff --git a/agent_prompts/shared/field_definitions.md b/agent_prompts/shared/field_definitions.md
+index f25f520..0adde84 100644
+--- a/agent_prompts/shared/field_definitions.md
++++ b/agent_prompts/shared/field_definitions.md
+@@ -376,6 +376,7 @@ variant's canonical addressable identifier is `<prop_id>_<state_tag>`.
+ 
+ ### Atmosphere + shot
+ 
++- **background_visual** — the transient HAPPENINGS and atmosphere inside the fixed room ONLY: crowds / background extras, time-of-day light quality, weather / season, ambient motion, and transient aesthetic (haze, dust, festival banners, steam, falling leaves). Authored via the `/:background_visual_description::<sfx>::<atmosphere>=<happenings>` manifest marker and composed on top of the locked location view at prompt-assembly time. It must NEVER name the room itself — walls, windows, doors, architecture, fixtures, furniture, room scale, and which wall/vista is seen are owned by the location reference image. Empty-room test: if it would still be true of the empty room, it does NOT belong here.
+ - **sfx_description** — what sound can be heard
+ - **atmospheric_sound_description** — ambient sound description (crowd in cafeteria, birds chirping, etc.)
+ - **shot_description** — the driving visual prompt for this frame: overall composition, visible action, camera relationship to cast/props/location, screen geography, shot size, lens feel, movement, blocking, eyeline, depth layers, and why this shot was selected.
+diff --git a/pipeline/agent/skills/graph_validate_video_direction b/pipeline/agent/skills/graph_validate_video_direction
+index 3369db9..081c14b 100644
+--- a/pipeline/agent/skills/graph_validate_video_direction
++++ b/pipeline/agent/skills/graph_validate_video_direction
+@@ -19,6 +19,7 @@ Usage:
+ import argparse
+ import json
+ import os
++import re
+ import sys
+ 
+ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+@@ -32,6 +33,35 @@ from pipeline.graph.store import GraphStore
+ 
+ 
+ REQUIRED_FRAME_DIRECTION_FIELDS = ("shot_description",)
++
++# background_visual is a constrained "happenings only" overlay (crowds, weather,
++# time-of-day light, ambient motion). It must NEVER re-describe the static room:
++# the location reference image / directional cell owns all geometry. This vocab
++# set flags location-geometry words that leaked into background_visual so the
++# original contamination cannot creep back in (location_integration_plan.md 5.4).
++_BACKGROUND_VISUAL_LOCATION_VOCAB = (
++    "wall", "walls", "window", "windows", "door", "doors", "doorway",
++    "ceiling", "floor", "floors", "room", "architecture", "architectural",
++    "pillar", "column", "staircase", "stairs", "fixture", "fixtures",
++    "furniture", "countertop", "shelving", "shelves", "corridor", "hallway",
++)
++
++
++def _background_visual_location_leaks(text: str) -> list:
++    """Whole-word, case-insensitive location-geometry words in background_visual.
++
++    Returns the offending words (order-preserving, de-duped); empty == clean.
++    """
++    if not text:
++        return []
++    lowered = text.lower()
++    seen = set()
++    hits = []
++    for word in _BACKGROUND_VISUAL_LOCATION_VOCAB:
++        if re.search(r"\b" + re.escape(word) + r"\b", lowered) and word not in seen:
++            seen.add(word)
++            hits.append(word)
++    return hits
+ OPTIONAL_SOUND_FIELDS = ("sfx_description", "atmospheric_sound_description")
+ HIGH_TENSION_MAX_POSE_RATIO = 0.40
+ _SHOT_SCALE_KEYWORDS = (
+@@ -727,6 +757,20 @@ def main():
+             if not value and frame.visual_flow_element in {"establishment", "establishing", "transition", "environment"}:
+                 warnings.append(f"{frame_id}: {field_name} is empty on environment/transition frame")
+ 
++        # Guardrail (location_integration_plan.md 5.4): background_visual is a
++        # transient happenings overlay and must never re-describe the static
++        # room. Flag location-geometry vocabulary so the original contamination
++        # cannot return. Non-blocking (warning) to keep migration fail-safe.
++        background_visual_text = (getattr(frame, "background_visual", None) or "").strip()
++        if background_visual_text:
++            leaks = _background_visual_location_leaks(background_visual_text)
++            if leaks:
++                warnings.append(
++                    f"{frame_id}: background_visual names location geometry "
++                    f"({', '.join(leaks)}) -- describe only happenings/atmosphere; "
++                    f"the location reference image owns the room"
++                )
++
+     # Scene-level monotony checks
+     for scene_id, frames in scene_sequences.items():
+         scene = graph.beats.get(scene_id)
+diff --git a/pipeline/graph/api.py b/pipeline/graph/api.py
+index 7cfab23..ae50dee 100644
+--- a/pipeline/graph/api.py
++++ b/pipeline/graph/api.py
+@@ -1627,6 +1627,10 @@ def _build_background_lines(frame: FrameNode, ctx: dict) -> list[str]:
+     if frame.time_of_day:
+         time_of_day = getattr(frame.time_of_day, "value", frame.time_of_day)
+         lines.append(f"time_of_day {time_of_day}")
++    # Transient happenings overlay (crowds, weather, ambient motion) — composes
++    # with the audio/lighting atmosphere lines; never names room geometry.
++    if getattr(frame, "background_visual", ""):
++        lines.append(f"happenings {frame.background_visual}")
+     if getattr(frame, "sfx_description", ""):
+         lines.append(f"sound cue {frame.sfx_description}")
+     if getattr(frame, "atmospheric_sound_description", ""):
+diff --git a/pipeline/graph/parser/core.py b/pipeline/graph/parser/core.py
+index b1b59b7..c80fbd8 100644
+--- a/pipeline/graph/parser/core.py
++++ b/pipeline/graph/parser/core.py
+@@ -2197,6 +2197,11 @@ def _manifest_translate_beats(
+                     lighting_contract["motivated_source"],
+                     lighting_contract["shadow_behavior"],
+                 ),
++                # Constrained re-point of the legacy Background_Visual_Description
++                # entry -> the revived background_visual field: happenings /
++                # atmosphere free text ONLY (no room geometry). See
++                # location_integration_plan.md Part B.
++                "background_visual": background_visual,
+                 "sfx_description": background_sound,
+                 "atmospheric_sound_description": atmosphere_sound,
+                 "dialogue.coverage": "primary" if dialogue_blocks else "none",
+@@ -4645,6 +4650,7 @@ def _apply_frame_contracts(
+                 "lighting",
+                 "sfx_description",
+                 "atmospheric_sound_description",
++                "background_visual",
+             }:
+                 _set_frame_text(key, value)
+                 continue
+diff --git a/pipeline/graph/prompt_assembler/core.py b/pipeline/graph/prompt_assembler/core.py
+index 52d9f66..b540f2c 100644
+--- a/pipeline/graph/prompt_assembler/core.py
++++ b/pipeline/graph/prompt_assembler/core.py
+@@ -2880,6 +2880,10 @@ def _assemble_image_prompt_from_frame_prompt_node(
+         _format_section("HELD POSE (still anchor)", held_pose_lines),
+         _format_section("DIALOGUE DELIVERY (visible cue only)", delivery_lines),
+         _format_section("CAMERA FACING + LOCATION VIEW (locked)", _frame_directional_view_lines(graph, frame)),
++        _format_section(
++            "ATMOSPHERE / HAPPENINGS OVERLAY (on top of the locked location; does not change geometry)",
++            [getattr(frame, "background_visual", "")],
++        ),
+         _format_section("BLOCKING COLOR KEY", color_key_lines),
+         _format_section("SUBJECT COUNT", [f"Exactly {len(visible_cast_ids)} visible subject(s)."]),
+         _format_section("VISIBLE CAST", visible_cast_lines),
+@@ -3304,6 +3308,9 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
+                 frame_scalar("sfx_description"),
+                 frame_scalar("atmospheric_sound_description"),
+             ]),
++            _format_section("FRAME ATMOSPHERE (happenings overlay on the locked location)", [
++                frame_scalar("background_visual"),
++            ]),
+         ]
+         if section
+     )
+@@ -3375,6 +3382,7 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
+         "tone_delivery": tone_delivery_text,
+         "sfx_description": frame_scalar("sfx_description"),
+         "atmospheric_sound_description": frame_scalar("atmospheric_sound_description"),
++        "background_visual": frame_scalar("background_visual"),
+         "shot_description": frame_scalar("shot_description"),
+         "voice_delivery": dialogue_delivery,
+         "dialogue_pacing": dialogue_pacing,
+diff --git a/pipeline/graph/schema.py b/pipeline/graph/schema.py
+index 6b8ade7..0d5754e 100644
+--- a/pipeline/graph/schema.py
++++ b/pipeline/graph/schema.py
+@@ -405,9 +405,12 @@ class LocationNode(BaseModel):
+       material_palette, architecture_keywords, flora, time_of_day_variants,
+       location_type
+     Per-frame location mutations live on FrameNode location fields and the
+-    location/sublocation reference images, not here. The frame itself no
+-    longer carries a free-text background description — the location
+-    reference image is the single source of truth for the background.
++    location/sublocation reference images, not here. The location reference
++    image is the single source of truth for the STATIC background (geometry,
++    walls, openings, fixtures, architecture, set dressing). Transient
++    happenings inside that fixed room (crowds, weather, time-of-day light,
++    atmosphere) are carried separately by FrameNode.background_visual as a
++    labeled overlay — they never redefine the location itself.
+     """
+ 
+     location_id: str
+@@ -851,6 +854,16 @@ class FrameNode(BaseModel):
+     camera_facing: str = ""
+     sfx_description: str = ""
+     atmospheric_sound_description: str = ""
++    # Per-frame "happenings" overlay — the transient life of THIS shot only:
++    # crowds/extras, time-of-day light quality, weather/season, ambient motion,
++    # and transient aesthetic/atmosphere (haze, dust, falling leaves, steam).
++    # It NEVER describes the static room. Walls, windows, doors, architecture,
++    # fixtures, furniture, room scale, and which wall/vista the camera faces are
++    # owned exclusively by the floorplan + location reference image. Empty-room
++    # test: if it would still be true of the empty room, it belongs to the
++    # location, not here. Composed onto the locked location view as a labeled
++    # overlay at prompt-assembly time, never as the background geometry itself.
++    background_visual: str = ""
+     shot_description: str = ""
+     lighting: str = ""
+     emotion: str = ""
+@@ -1034,6 +1047,9 @@ class VideoPromptNode(BaseModel):
+     rep_sensitivities: str = ""
+     sfx_description: str = ""
+     atmospheric_sound_description: str = ""
++    # Happenings/atmosphere overlay carried through to the video packet; see
++    # FrameNode.background_visual for the constrained (location-free) contract.
++    background_visual: str = ""
+     shot_description: str = ""
+     lighting: str = ""
+     emotion: str = ""
+@@ -1043,6 +1059,7 @@ class VideoPromptNode(BaseModel):
+         "speaker_id",
+         "sfx_description",
+         "atmospheric_sound_description",
++        "background_visual",
+         "shot_description",
+     ])
+     motion_prompt: str = ""
+diff --git a/pipeline/graph/video_prompt_node.py b/pipeline/graph/video_prompt_node.py
+index d89a664..b93e8a4 100644
+--- a/pipeline/graph/video_prompt_node.py
++++ b/pipeline/graph/video_prompt_node.py
+@@ -204,6 +204,7 @@ def build_video_prompt_node_from_prompt_state(prompt_state: dict[str, Any]) -> V
+         rep_sensitivities=_compact_text(prompt_state.get("rep_sensitivities")),
+         sfx_description="",
+         atmospheric_sound_description="",
++        background_visual="",
+         shot_description="",
+         lighting="",
+         emotion="",
+diff --git a/tests/test_background_visual_revival.py b/tests/test_background_visual_revival.py
+new file mode 100644
+index 0000000..05a0cc0
+--- /dev/null
++++ b/tests/test_background_visual_revival.py
+@@ -0,0 +1,202 @@
++"""Part B revival: the constrained, happenings-only ``background_visual`` field.
++
++Covers the contract from location_integration_plan.md Part B:
++  * the field exists on FrameNode / VideoPromptNode and round-trips;
++  * the legacy ``/:background_visual_description`` manifest marker populates it
++    end-to-end through the parser (the "re-point the existing plumbing" claim);
++  * it is composed as an overlay AFTER the locked location view, never before;
++  * it is NOT treated as a location invariant (transient, not static);
++  * the validator guardrail flags location-geometry vocabulary leaking in.
++"""
++
++from __future__ import annotations
++
++import importlib.util
++from importlib.machinery import SourceFileLoader
++from pathlib import Path
++from types import ModuleType
++
++import pytest
++
++from pipeline.graph.parser import parse_cc_output
++from pipeline.graph.prompt_assembler import assemble_image_prompt
++from pipeline.graph.schema import FrameNode, ProjectNode, VideoPromptNode
++from pipeline.graph.api import _build_background_lines, _build_location_invariants
++
++
++_SKILL_PATH = (
++    Path(__file__).resolve().parent.parent
++    / "pipeline" / "agent" / "skills" / "graph_validate_video_direction"
++)
++
++
++def _load_skill() -> ModuleType:
++    loader = SourceFileLoader("graph_validate_video_direction", str(_SKILL_PATH))
++    spec = importlib.util.spec_from_loader(loader.name, loader)
++    module = importlib.util.module_from_spec(spec)
++    loader.exec_module(module)
++    return module
++
++
++# --------------------------------------------------------------------------- #
++# Schema
++# --------------------------------------------------------------------------- #
++
++def test_framenode_has_background_visual_and_roundtrips() -> None:
++    frame = FrameNode(
++        frame_id="f_001", scene_id="s1", sequence_index=0,
++        background_visual="dense festival crowd, drifting smoke at dusk",
++    )
++    assert frame.background_visual == "dense festival crowd, drifting smoke at dusk"
++    again = FrameNode.model_validate(frame.model_dump())
++    assert again.background_visual == frame.background_visual
++
++
++def test_videopromptnode_carries_background_visual_in_source_order() -> None:
++    node = VideoPromptNode(video_prompt_id="v1")
++    assert hasattr(node, "background_visual")
++    assert "background_visual" in node.source_order
++
++
++# --------------------------------------------------------------------------- #
++# api atmosphere composition / one-owner separation
++# --------------------------------------------------------------------------- #
++
++def test_background_visual_joins_atmosphere_lines() -> None:
++    frame = FrameNode(
++        frame_id="f_001", scene_id="s1", sequence_index=0,
++        background_visual="market crowd thins as rain begins",
++    )
++    lines = _build_background_lines(frame, {})
++    assert any("market crowd thins as rain begins" in ln for ln in lines)
++
++
++def test_background_visual_is_not_a_location_invariant(tmp_path: Path) -> None:
++    # The static room owns geometry; background_visual is transient and must
++    # never be promoted into the location invariants.
++    graph = _parse(tmp_path)
++    fid = graph.frame_order[0]
++    frame = graph.frames[fid]
++    frame.background_visual = "a passing parade with confetti"
++    invariants = _build_location_invariants(graph, frame, {}, None)
++    assert not any("parade" in str(item) for item in invariants)
++
++
++# --------------------------------------------------------------------------- #
++# Validator guardrail
++# --------------------------------------------------------------------------- #
++
++def test_guardrail_flags_location_geometry_and_passes_happenings() -> None:
++    skill = _load_skill()
++    leaks = skill._background_visual_location_leaks(
++        "a brick wall with tall windows behind the cheering crowd"
++    )
++    assert "wall" in leaks and "windows" in leaks
++    assert skill._background_visual_location_leaks(
++        "dense festival crowd, drifting smoke, warm dusk light"
++    ) == []
++
++
++def test_guardrail_field_is_not_required_so_fix_never_crashes() -> None:
++    # Re-adding it to REQUIRED_FRAME_DIRECTION_FIELDS is what crashed phase_3
++    # historically (commit 2118aece). It must stay OUT of the required set.
++    skill = _load_skill()
++    assert "background_visual" not in skill.REQUIRED_FRAME_DIRECTION_FIELDS
++
++
++# --------------------------------------------------------------------------- #
++# End-to-end: marker -> field -> overlay AFTER the locked view
++# --------------------------------------------------------------------------- #
++
++_MANIFEST = "\n".join([
++    "///Project",
++    "/:project_id=project_bv_test",
++    "/:title=BV Revival Test",
++    "",
++    "///World",
++    "/:era=present day",
++    "/:description=realistic city mall romance with casual public movement",
++    "/:visuals=bright storefronts, reflective tile, fountain spray, afternoon skylight",
++    "/:culture=American suburban mall culture",
++    "",
++    "///VisualDirection",
++    "/:media_style=live_clear",
++    "/:style_prefix=clean live-action mall cinematography",
++    "",
++    "///Cast",
++    "/:id=cast_sarah",
++    "/:name=Sarah",
++    "/:age=early 20s",
++    "/:gender=woman",
++    "/:description=Sarah is leaving work and trying to get home.",
++    "/:head::eyes=brown eyes ::hair=black shoulder-length hair ::face=focused, tired face",
++    "/:build::stature=average height ::upperbody=slim upper body ::lowerbody=active stance",
++    "//:State",
++    "/:id=footlocker_uniform",
++    "/:name=Footlocker Uniform",
++    "/:description=Sarah's red work shirt state after a retail shift.",
++    "/:clothing::top=red Footlocker polo ::bottom=black pants ::accessory=name tag ::condition=clean after work",
++    "",
++    "///Locations",
++    "/:id=loc_mall",
++    "/:name=Mall",
++    "/:size=large two-story indoor mall",
++    "/:structures=fountain, escalators, kiosks, glass railings, open quad seating",
++    "/:appearance=polished bright commercial interior with moving crowds",
++    "/:views::north_facing=escalators and upper-level railings ::south_facing=fountain and seating ::east_facing=storefront corridor ::west_facing=kiosk lane",
++    "//:Sub_Locations",
++    "/:id=loc_mall_lower_floor",
++    "/:name=Lower Floor",
++    "/:size=open central lower floor",
++    "/:structure=fountain court below the escalators",
++    "/:appearance=busy tiled floor with benches and mall kiosks",
++    "/:views::north_facing=escalator landing ::south_facing=fountain seating ::east_facing=shoe stores ::west_facing=food court signs",
++    "",
++    "///Beats",
++    "/:id=scene_01",
++    "/:title=Mall Eye Contact",
++    "/:time_of_day=Evening",
++    "/:cast_present::cast_sarah",
++    "/:primary_location::loc_mall_lower_floor",
++    "",
++    "//:Frames",
++    "/:id=frame_001",
++    "/:cast_visible::cast_sarah::left of frame::distant::head facing right::body facing toward camera::footlocker_uniform=walking through the mall and noticing someone",
++    "/:location::loc_mall::loc_mall_lower_floor",
++    "/:background_visual_description::busy chatter::crowd atmosphere=a dense evening crowd drifts past with shopping bags as warm light fades",
++    "/:sfx_description=register beeps and overlapping mall footsteps",
++    "/:atmospheric_sound_description=warm public mall ambience",
++    "/:shot_description=distant wide angle shot of Sarah walking away from the escalator",
++    "/:emotion=hurried recognition",
++]) + "\n"
++
++
++def _parse(tmp_path: Path):
++    creative_dir = tmp_path / "creative_output"
++    creative_dir.mkdir(parents=True)
++    (creative_dir / "manifest.md").write_text(_MANIFEST, encoding="utf-8")
++    return parse_cc_output(tmp_path, ProjectNode(project_id="bv-test", title="BV Test"))
++
++
++def test_marker_populates_background_visual_end_to_end(tmp_path: Path) -> None:
++    graph = _parse(tmp_path)
++    assert graph.frame_order, "manifest produced no frames"
++    fid = graph.frame_order[0]
++    frame = graph.frames[fid]
++    assert frame.background_visual, "background_visual was not populated from the marker"
++    assert "crowd" in frame.background_visual.lower()
++
++
++def test_overlay_is_composed_after_the_locked_location_view(tmp_path: Path) -> None:
++    graph = _parse(tmp_path)
++    fid = graph.frame_order[0]
++    # Force a known happenings value so the overlay section is non-empty.
++    graph.frames[fid].background_visual = "a dense evening crowd drifts past at dusk"
++    result = assemble_image_prompt(graph, fid, tmp_path)
++    prompt = result["prompt"]
++    locked_idx = prompt.find("CAMERA FACING + LOCATION VIEW (locked)")
++    overlay_idx = prompt.find("ATMOSPHERE / HAPPENINGS OVERLAY")
++    assert locked_idx != -1, "locked location view section missing"
++    assert overlay_idx != -1, "happenings overlay section missing"
++    assert overlay_idx > locked_idx, "overlay must come AFTER the locked location view"
++    assert "a dense evening crowd drifts past at dusk" in prompt

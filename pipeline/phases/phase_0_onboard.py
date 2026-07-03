@@ -8,6 +8,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
 
+from pipeline.manifest_runtime import read_manifest as _read_manifest_active
+from pipeline.runtime.log import (
+    emit_substage,
+    fail,
+    log_header,
+    log_ok,
+    log_warn,
+)
+
 
 @dataclass(frozen=True)
 class Phase0Context:
@@ -91,4 +100,46 @@ def run_phase_0(context: Phase0Context, *, dry_run: bool = False) -> dict[str, A
     return manifest
 
 
-__all__ = ["Phase0Context", "run_phase_0"]
+_active_project_dir: Path | None = None
+_active_manifest_path: Path | None = None
+
+
+def setup_phase_0(*, project_dir: Path, manifest_path: Path) -> None:
+    """Bind the active project state for the no-arg phase_0_verify driver.
+
+    Called once by ``pipeline.legacy_runner.main()`` after ``--project``
+    resolves ``PROJECT_DIR``. Without this, ``phase_0_verify`` raises.
+    """
+    global _active_project_dir, _active_manifest_path
+    _active_project_dir = project_dir
+    _active_manifest_path = manifest_path
+
+
+def phase_0_verify(dry_run: bool) -> dict[str, Any]:
+    """Phase 0 -- Scaffold already complete. Verify structure.
+
+    Driver entrypoint dispatched by ``pipeline.orchestrator.PHASE_DISPATCH``.
+    Build the Phase0Context from the active state and delegate to
+    :func:`run_phase_0`.
+    """
+    if _active_project_dir is None or _active_manifest_path is None:
+        raise RuntimeError(
+            "phase_0_onboard is not initialized — call setup_phase_0(...) "
+            "before phase_0_verify."
+        )
+    return run_phase_0(
+        Phase0Context(
+            project_dir=_active_project_dir,
+            manifest_path=_active_manifest_path,
+            read_manifest=_read_manifest_active,
+            fail=fail,
+            log_header=log_header,
+            log_ok=log_ok,
+            log_warn=log_warn,
+            emit_substage=emit_substage,
+        ),
+        dry_run=dry_run,
+    )
+
+
+__all__ = ["Phase0Context", "phase_0_verify", "run_phase_0", "setup_phase_0"]

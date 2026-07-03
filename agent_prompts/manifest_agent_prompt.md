@@ -83,7 +83,7 @@ All cast ids must be exact and stable:
 - Use one `///Cast` block per person.
 - Use exact source spelling in `/:id` and `/:name`.
 - Use the same cast id everywhere after declaration.
-- Give every cast at least a `base` `//:State`.
+- Give every cast at least a `base` `//:State`, and every cast declares at least one non-base `//:State`. Declare one state per visibly distinct look — generosity is desired; states are the cheapest consistency instrument the pipeline has.
 - Define every non-base state before it is used in frames.
 - Treat declared cast ids as a copy-paste ledger. After you declare `/:id=cast_zoe`, every later reference must be exactly `cast_zoe`. Never type a similar-looking new id such as `cast_zoa`, `cast_zoi`, or `cast_zowie`.
 - The name ledger outranks phonetics. Zoe is always `cast_zoe`; Mei is always `cast_mei`; Zane is always `cast_zane`; Gregory is always `cast_gregory`.

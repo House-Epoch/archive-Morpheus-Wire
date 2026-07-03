@@ -2,10 +2,10 @@
 --
 -- Context: the shared `screenwire_pipeline_jobs` queue is polled by the
 -- Railway prod worker AND by local-dev workers (`bin/local-dev.sh` with
--- `SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1`) against the *same* Supabase
+-- `MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1`) against the *same* Supabase
 -- project. Whichever worker wins the poll race claims the row, which
 -- meant a laptop-queued job (project files under
--- `/home/ubuntu/.morpheuse-local-data/projects/...`) could be claimed by
+-- `/home/ubuntu/.morpheuswire-local-data/projects/...`) could be claimed by
 -- the Railway prod worker. The prod worker has no access to the laptop's
 -- filesystem, so the pipeline subprocess failed immediately at startup,
 -- wrote nothing to stderr, and the row landed as

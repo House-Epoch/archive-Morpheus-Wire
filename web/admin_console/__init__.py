@@ -1,2 +1,2 @@
-"""Admin console route package for Team Console APIs."""
+"""Admin console route package for Admin Console APIs."""
 

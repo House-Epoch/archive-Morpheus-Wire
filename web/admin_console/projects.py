@@ -1,10 +1,10 @@
-"""Team Console project directory admin routes."""
+"""Admin Console project directory admin routes."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from fastapi import HTTPException, Query, Request
+from fastapi import File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
 
 from core.ulid import new_ulid
@@ -12,6 +12,7 @@ from web.admin_console.api import router
 from web.admin_console.auth import _require_admin_viewer
 from web.admin_console.postgrest import _ensure_team_member, _pgrest_service_get, _pgrest_write
 from web.admin_console.state import _INTERNAL_GRANT_ROLES, logger
+from web.demo_manifest_service import upload_cover_override_storage
 
 
 FEATURED_DEMO_SELECT = (
@@ -73,6 +74,50 @@ def _project_summary(row: dict[str, Any]) -> str:
 def _viewer_uuid(viewer: dict[str, Any]) -> str | None:
     raw = str(viewer.get("user_id") or "").strip()
     return raw or None
+
+
+def _clean_config_id_list(value: Any, *, limit: int = 48) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    ids: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        item_id = str(item or "").strip()
+        if not item_id or item_id in seen:
+            continue
+        seen.add(item_id)
+        ids.append(item_id)
+        if len(ids) >= limit:
+            break
+    return ids
+
+
+_COVER_OVERRIDE_FILENAME_RE = __import__("re").compile(r"^[A-Za-z0-9._-]+$")
+
+
+def _clean_cover_override(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if "/" in text or "\\" in text or text.startswith(".."):
+        return None
+    if not _COVER_OVERRIDE_FILENAME_RE.match(text):
+        return None
+    return text
+
+
+def _normalize_walkthrough_config(value: Any) -> dict[str, Any]:
+    config = value if isinstance(value, dict) else {}
+    return {
+        "timelineFrameIds": _clean_config_id_list(config.get("timelineFrameIds")),
+        "clipFrameIds": _clean_config_id_list(config.get("clipFrameIds")),
+        "referenceCastIds": _clean_config_id_list(config.get("referenceCastIds")),
+        "referenceLocationIds": _clean_config_id_list(config.get("referenceLocationIds")),
+        "referencePropIds": _clean_config_id_list(config.get("referencePropIds")),
+        "coverImageOverride": _clean_cover_override(config.get("coverImageOverride")),
+    }
 
 
 async def _ensure_platform_project_identity(project: dict[str, Any]) -> dict[str, Any]:
@@ -164,6 +209,27 @@ async def get_demo_project_setting(
     return JSONResponse({"demo_project": rows[0] if rows else None})
 
 
+@router.get("/{team_id}/admin/demo-project/media")
+async def get_demo_project_media_pool(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Return the unfiltered media pool of the selected demo project.
+
+    The Walkthrough Media tab uses this so admins can pick from every frame,
+    clip, cast member, location, and prop the project contains — instead of
+    only what the current walkthrough_config would render publicly.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    from web.featured_demo_service import build_admin_demo_media_pool
+    from web.gateway_app import _gateway_public_dependencies
+
+    pool = await build_admin_demo_media_pool(deps=_gateway_public_dependencies())
+    return JSONResponse(pool)
+
+
 @router.post("/{team_id}/admin/demo-project/platform")
 async def set_platform_demo_project(
     team_id: str,
@@ -214,7 +280,7 @@ async def set_platform_demo_project(
         "set_by_user_id": _viewer_uuid(viewer),
         "set_by_email": viewer.get("email"),
         "metadata": {
-            "source": "team_console_platform_button",
+            "source": "admin_console_platform_button",
             "owner_role": owner_role,
             "status": project.get("status"),
             "cover_image_url": project.get("cover_image_url"),
@@ -228,6 +294,158 @@ async def set_platform_demo_project(
         prefer="resolution=merge-duplicates,return=representation",
     )
     setting = result[0] if isinstance(result, list) and result else payload
+    return JSONResponse({"demo_project": setting})
+
+
+@router.post("/{team_id}/admin/demo-project/cover-upload")
+async def upload_demo_project_cover_override(
+    team_id: str,
+    request: Request,
+    file: UploadFile = File(...),
+) -> JSONResponse:
+    """Accept an admin-uploaded cover image and stash it under demo_overrides/.
+
+    Returns the sanitized filename and the public serving URL. The caller
+    follows up with a PATCH to /walkthrough to set walkthrough_config
+    .coverImageOverride to this filename. The underlying project is never
+    touched. Production uploads are also persisted to the project-assets
+    storage bucket so the override survives redeploys and multi-instance
+    gateways.
+    """
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    if file.content_type and not file.content_type.startswith("image/"):
+        raise HTTPException(
+            status_code=400, detail=f"cover_must_be_image (got {file.content_type})"
+        )
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="empty_cover_upload")
+    if len(data) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="cover_upload_too_large_max_8mb")
+
+    # Derive a safe extension from the upload (default .png if unknown).
+    original_name = (file.filename or "").lower()
+    suffix = ""
+    for candidate in (".png", ".jpg", ".jpeg", ".webp", ".gif"):
+        if original_name.endswith(candidate):
+            suffix = candidate
+            break
+    if not suffix and file.content_type:
+        ct = file.content_type.lower()
+        if ct.endswith("/png"):
+            suffix = ".png"
+        elif ct.endswith("/jpeg") or ct.endswith("/jpg"):
+            suffix = ".jpg"
+        elif ct.endswith("/webp"):
+            suffix = ".webp"
+        elif ct.endswith("/gif"):
+            suffix = ".gif"
+    if not suffix:
+        suffix = ".png"
+
+    filename = f"cover_{new_ulid().lower()}{suffix}"
+    try:
+        storage = await upload_cover_override_storage(
+            filename,
+            data,
+            content_type=file.content_type,
+        )
+    except Exception as exc:
+        logger.warning(
+            "demo_cover_override_storage_upload_failed team=%s by=%s filename=%s error=%s",
+            team_id,
+            viewer.get("email"),
+            filename,
+            str(exc)[:300],
+        )
+        raise HTTPException(status_code=503, detail="cover_storage_upload_failed") from exc
+
+    from core.project_paths import demo_overrides_dir
+
+    local_persisted = True
+    try:
+        overrides_dir = demo_overrides_dir()
+        overrides_dir.mkdir(parents=True, exist_ok=True)
+        target = overrides_dir / filename
+        target.write_bytes(data)
+    except Exception as exc:  # noqa: bare-except-ok
+        local_persisted = False
+        logger.warning(
+            "demo_cover_override_local_write_failed team=%s by=%s filename=%s error=%s",
+            team_id,
+            viewer.get("email"),
+            filename,
+            str(exc)[:300],
+        )
+    if storage is None and not local_persisted:
+        raise HTTPException(status_code=500, detail="cover_upload_persistence_failed")
+
+    public_url = f"/api/demo/featured/override/cover/{filename}"
+    logger.info(
+        "demo_cover_override_uploaded team=%s by=%s bytes=%d filename=%s storage_persisted=%s local_persisted=%s",
+        team_id,
+        viewer.get("email"),
+        len(data),
+        filename,
+        bool(storage),
+        local_persisted,
+    )
+    return JSONResponse({
+        "filename": filename,
+        "url": public_url,
+        "bytes": len(data),
+        "storage_persisted": bool(storage),
+        "storage_bucket": (storage or {}).get("storage_bucket"),
+        "storage_object_path": (storage or {}).get("storage_object_path"),
+        "local_persisted": local_persisted,
+    })
+
+
+@router.patch("/{team_id}/admin/demo-project/walkthrough")
+async def update_demo_project_walkthrough_config(
+    team_id: str,
+    request: Request,
+) -> JSONResponse:
+    """Persist landing walkthrough media choices on the selected demo project."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    try:
+        body = await request.json()
+    except Exception:  # noqa: bare-except-ok
+        body = {}
+
+    rows = await _pgrest_service_get(
+        "featured_demo_project",
+        params={
+            "select": FEATURED_DEMO_SELECT,
+            "singleton_key": "eq.featured",
+            "limit": "1",
+        },
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="demo_project_not_configured")
+
+    current = rows[0]
+    metadata = current.get("metadata") if isinstance(current.get("metadata"), dict) else {}
+    metadata = dict(metadata)
+    metadata["walkthrough_config"] = _normalize_walkthrough_config(
+        (body or {}).get("walkthrough_config") or body
+    )
+    payload = {
+        "metadata": metadata,
+        "set_by_user_id": _viewer_uuid(viewer),
+        "set_by_email": viewer.get("email"),
+    }
+    result = await _pgrest_write(
+        "PATCH",
+        "featured_demo_project",
+        body=payload,
+        params={"singleton_key": "eq.featured"},
+    )
+    setting = result[0] if isinstance(result, list) and result else {**current, **payload}
     return JSONResponse({"demo_project": setting})
 
 
@@ -268,7 +486,7 @@ async def set_external_demo_project(
         "set_by_user_id": _viewer_uuid(viewer),
         "set_by_email": viewer.get("email"),
         "metadata": {
-            "source": "team_console_external_pointer",
+            "source": "admin_console_external_pointer",
             "manual": True,
         },
     }

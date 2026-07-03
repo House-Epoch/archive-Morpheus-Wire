@@ -43,15 +43,30 @@ into it.
 
 ## Dynamic angles
 
+`composition.angle` is a strict 4-token enum — these are the ONLY
+emittable values:
+
 | angle      | reads as                                          | best use                                |
 |------------|---------------------------------------------------|-----------------------------------------|
 | eye_level  | neutral, observational                            | dialogue, reportage, default            |
 | low        | power, authority, intimidation, hero entrance     | hero shot, villain reveal, monument     |
 | high       | vulnerability, surveillance, smallness            | victim POV, character isolation, reveal of constrained position |
 | dutch      | disorientation, instability, dread                | use SPARINGLY; horror, vertigo, unstable mind |
-| over_the_shoulder | intimacy, connection, presence                | dialogue exchange, witnessing            |
-| pov        | subjective experience                             | put audience inside a character's eyes   |
-| birds_eye  | god-view, fate, geographic clarity                | establish geography, mark scale          |
+
+Classic film-school angles that are NOT angle tokens map onto other
+fields instead — never emit them as `composition.angle`:
+
+- **over-the-shoulder** → `shot_variation.shot_type: over_shoulder`
+  (or `dirty_single` for a dirty foreground), usually with
+  `partial_subjects` naming the shoulder/head held partial.
+- **POV / subjective** → there is no `pov` token; approximate with a
+  tight `shot_variation.shot_type: close_single` or
+  `reaction_insert` plus an `eye_direction: at_camera` counterpart
+  on the watched subject, and say why in `variation_reason`.
+- **bird's-eye / god-view** → not an angle; it is a camera intent.
+  Use the `above` camera facing (`camera_intent.facing: above` /
+  `cam_direction: above`, which selects the location's
+  exterior/overhead view) with `composition.angle: high`.
 
 Pattern check: angle distribution should reflect the scene's
 power_dynamic and mood. A scene flagged `mood=tense, ominous` with
@@ -77,8 +92,12 @@ geometry MUST be consistent:
   (off-screen-left or off-screen-right) — a profile_left looker
   implies the target is on the left.
 - `eye_direction = at_target` requires `looking_at` to be a
-  resolvable id. `eye_direction = forward` with `looking_at` set is
-  a weak frame; either reinforce eye-line or null `looking_at`.
+  resolvable id. `eye_direction = forward` with `looking_at` set to
+  a cast/prop id is a weak frame; either reinforce the eye-line or
+  retarget `looking_at` to a generic environment noun (`scene`,
+  `horizon`, `distance`). `looking_at` is schema-required and must
+  NEVER be empty/null — when nothing specific holds the gaze, use a
+  generic environment target (see controlled_vocabularies.md).
 
 Across two adjacent frames showing the same conversation, the
 eye-line direction should *flip* between speaker shots (the 180°
@@ -108,6 +127,56 @@ randomly.
 
 ---
 
+## State vs. transition — the reciprocal pair
+
+**The frame is a noun; the video is the verb.** A frame image and the
+video clip generated from it are reciprocal halves of one beat —
+`state + transition`, with zero overlap. The still shows a *held pose*;
+the clip carries the *motion that leaves it*. The clip's end-pose **is**
+the next frame's pose — that is how an action moves temporally through
+the sequence:
+
+```
+  F0 ──V0──▶ F1 ──V1──▶ F2 ──V2──▶ F3
+(pose)     (pose)     (pose)     (pose)
+   └ rise ──┘  └ rise ─┘  └ resolve ┘
+   "stand up"  "open door" "door shuts"
+```
+
+Every frame is a held **anchor state** with a role:
+
+- **rise** — a *loaded* pose: potential energy before the motion
+  (sitting with weight shifting, a hand resting on the door). The
+  reciprocal clip **discharges** it (stands up, opens the door).
+- **resolve** — a *settled* pose: the motion has completed (now
+  standing; the room is empty). The reciprocal clip is the **coda /
+  aftermath** (the door shuts behind them).
+
+The reciprocal clip obeys three rules: it **starts** at this frame's
+pose (the rendered image is literally its first frame), it **ends** at
+the next frame's pose, and it **carries only motion** — it never
+re-describes the held pose.
+
+Map this onto the fields you already write:
+
+- the **held pose** is carried by `composition` and each
+  `cast_bundles[].fields` pose (`posture`, `screen_position`,
+  `facing_direction`, `eye_direction`) plus the prop positions — the
+  still, frozen.
+- the **transition** (the clip's motion) is carried by `action_summary`
+  and `directing.movement_path` — the single motion that discharges or
+  resolves the pose.
+- the **role** (rise vs. resolve) is reflected in the pose you choose
+  and in `emotional_arc` (a rise loads toward `rising`/`peak`; a resolve
+  settles toward `release`/`falling`).
+
+Choose a pose for the still, then name the one motion the clip will
+carry out of it, and make sure that motion lands on the next frame's
+pose. A still that already shows the motion mid-flight (a blurred verb)
+has stolen the clip's job — freeze the pose instead.
+
+---
+
 ## Reaction shots are often more powerful than action shots
 
 Show the impact, not the strike. A common pattern failure: prose
@@ -123,15 +192,27 @@ the speaker or action source `frame_role = object` when visible.
 
 ## Shot type discipline
 
-Use the schema's controlled vocabulary (see `controlled_vocabularies.md`).
-Collapse the film-school full set into these canonical values:
+`composition.shot` is a strict 8-token ladder (mirrored in code as
+`SHOT_VOCAB` in `pipeline/graph/phase2_node_rep.py`) — the full
+film-school range is first-class; use the whole ladder instead of
+collapsing to the middle:
 
 ```
-close_up        — face, detail, object insert, or extreme close-up
-medium          — waist-up / head-and-torso dialogue scale
-medium_two_shot — two cast in shared frame
-wide            — full figure, environment-with-figure, or extreme wide
+extreme_close_up — eyes, hands, object macro detail
+close_up         — face or tight detail insert
+medium_close     — chest-up, intimate dialogue scale
+medium           — waist-up / head-and-torso dialogue scale
+medium_two_shot  — two cast in shared frame
+medium_wide      — full figure with near environment (cowboy territory)
+wide             — environment-with-figure, establishing scale
+extreme_wide     — vista, figure small in landscape/architecture
 ```
+
+The finer-grained coverage labels live in
+`shot_variation.shot_type` (also strict): `wide_master`,
+`medium_single`, `medium_two_shot`, `close_single`, `dirty_single`,
+`over_shoulder`, `profile_pair`, `reaction_insert`, `prop_insert`,
+`environmental_insert`.
 
 Variation rule: don't repeat the same shot type for more than 2
 adjacent frames. The "TV coverage" trap is shooting
@@ -142,21 +223,23 @@ medium-medium-medium-medium for an entire scene.
 ## Shot-grammar coverage rules per scene
 
 A scene that has dialogue exchanges should carry at minimum:
-- 1 establishing shot (WS or EWS) at the start
-- 1 close-up (CU or MCU) at the emotional peak
-- 1 reaction shot (CU of the listener) for each major beat turn
+- 1 establishing shot (`shot: wide`, often
+  `shot_type: wide_master`) at the start
+- 1 close-up (`shot: close_up`) at the emotional peak
+- 1 reaction shot (`close_up` of the listener,
+  `shot_type: reaction_insert`) for each major beat turn
 - 1 wider shot at scene end to mark exit / transition
 
 A scene that has action should carry at minimum:
-- 1 wide that establishes geography / spatial relations
-- 1 medium that captures the action verb
-- 1 close-up that lands the impact / cost / consequence
+- 1 `wide` that establishes geography / spatial relations
+- 1 `medium` that captures the action verb
+- 1 `close_up` that lands the impact / cost / consequence
 - 1 reaction shot showing the bystander or victim's response
 
 If the scene's `mood` declaration is `tense, ominous, charged`,
 bias toward dynamic angles (low / high / dutch) and tighter shots
-(MCU / CU). If the mood is `inspirational, expansive`, bias toward
-wide shots and low/eye-level angles.
+(`medium` / `close_up`). If the mood is `inspirational, expansive`,
+bias toward `wide` shots and low/eye-level angles.
 
 ---
 
@@ -187,8 +270,8 @@ shouldn't lit like a kitchen.
 - Same screen_position for the same cast across consecutive frames
 - Eye-line breaks in 180° conversation coverage
 - Dutch angles outside of horror/disorientation contexts
-- "Establishing shots" that don't establish (WS that doesn't reveal
-  geography or set mood)
+- "Establishing shots" that don't establish (a wide that doesn't
+  reveal geography or set mood)
 - `frame_center` for casual subjects (reserved for confrontation /
   isolation / symmetry)
 - Wardrobe/prop visible in a frame but absent from

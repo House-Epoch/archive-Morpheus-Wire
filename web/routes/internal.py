@@ -14,6 +14,7 @@ class GenerateImageRequest(BaseModel):
     output_path: str
     seed: Optional[int] = None
     output_format: str = "png"
+    reference_images: list[str] = Field(default_factory=list)
     cast_id: Optional[str] = None
     media_style: Optional[str] = None
     run_id: Optional[str] = None
@@ -31,6 +32,7 @@ class EditImageRequest(BaseModel):
     google_search: bool = False
     run_id: Optional[str] = None
     phase: str = ""
+    reference_images: list[str] = Field(default_factory=list)
 
 
 class FreshGenerationRequest(BaseModel):
@@ -78,6 +80,21 @@ class GenerateVideoRequest(BaseModel):
     phase: str = ""
 
 
+class GenerateVideoTransitionRequest(BaseModel):
+    prompt: str
+    previous_video_path: str
+    next_video_path: str
+    duration: float = -1
+    resolution: str = "480p"
+    output_path: str
+    model: str = "bytedance/seedance-2.0-fast"
+    generate_audio: bool = True
+    extra_params: dict[str, Any] = Field(default_factory=dict)
+    transition_id: Optional[str] = None
+    run_id: Optional[str] = None
+    phase: str = ""
+
+
 class ExtendVideoRequest(BaseModel):
     prompt: str = ""
     video_path: str
@@ -118,6 +135,22 @@ class GenerateLocationGridRequest(BaseModel):
     run_id: Optional[str] = None
     phase: str = ""
     sensitive_context: bool = False
+    # Optional LLM-authored top-down room model (Floorplan JSON). Carried as JSON,
+    # NOT through the text manifest DSL. When present the handler derives
+    # per-cardinal panels and renders a rough directional grid PNG to condition
+    # the nano-banana generation. Absent → legacy generic preset-template path.
+    floorplan: Optional[dict] = None
+    # Per-cardinal semantic view text (prompt-driven panel source; the only
+    # source in scene-construction bypass mode).
+    cardinal_views: Optional[dict] = None
+    # SUB-LOCATION (first-class) generation: when this request is for a
+    # sub-location, ``location_id`` IS the sub id, ``root_floorplan`` carries the
+    # parent root's Floorplan JSON, and ``sub_anchor`` is the sub's authored
+    # normalized {x, z} within that root room. The handler builds the directional
+    # env from ``root_floorplan`` and positions the cardinal cameras at
+    # ``sub_anchor``. Absent → root-location path unchanged.
+    root_floorplan: Optional[dict] = None
+    sub_anchor: Optional[dict] = None
 
 
 class BatchGenerateImageRequest(BaseModel):
@@ -153,6 +186,7 @@ class InternalGenerationRouteDependencies:
     fresh_generation: Callable[[FreshGenerationRequest], Awaitable[Any]]
     generate_image_xai: Callable[[XAIImageRequest], Awaitable[Any]]
     generate_video: Callable[[GenerateVideoRequest], Awaitable[Any]]
+    generate_video_transition: Callable[[GenerateVideoTransitionRequest], Awaitable[Any]]
     extend_video: Callable[[ExtendVideoRequest], Awaitable[Any]]
     generate_location_grid: Callable[[GenerateLocationGridRequest], Awaitable[Any]]
     batch_generate_image: Callable[[BatchGenerateImageRequest], Awaitable[Any]]
@@ -189,6 +223,10 @@ def create_internal_generation_router(deps: InternalGenerationRouteDependencies)
     @router.post("/internal/generate-video")
     async def generate_video(req: GenerateVideoRequest) -> Any:
         return await deps.generate_video(req)
+
+    @router.post("/internal/generate-video-transition")
+    async def generate_video_transition(req: GenerateVideoTransitionRequest) -> Any:
+        return await deps.generate_video_transition(req)
 
     @router.post("/internal/extend-video")
     async def extend_video(req: ExtendVideoRequest) -> Any:

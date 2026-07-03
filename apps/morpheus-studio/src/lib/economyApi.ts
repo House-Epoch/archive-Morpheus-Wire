@@ -174,3 +174,49 @@ export function getCostEstimate(
   const qs = query.toString();
   return request(`/api/economy/estimate${qs ? `?${qs}` : ''}`, opts);
 }
+
+// ── Passive-caller helpers ────────────────────────────────────────────
+// The economy backend is gated behind MORPHEUSWIRE_ECONOMY_ENABLED and may
+// not be deployed in every environment. Lightweight UI (CreditsBadge) uses
+// these instead of the wrappers above: token wired once at boot, and
+// getEconomyBalance() returns null on 404 / 5xx / network errors so callers
+// can hide their UI cleanly without surfacing a noisy error.
+
+export interface EconomyBalance {
+  credits: number;
+  lifetime_purchased?: number;
+  tier?: string | null;
+}
+
+let authHeader: (() => string | null) | null = null;
+
+/** Wire an access-token provider once during app boot. Calls without a
+ *  token still succeed against any unauthenticated stub endpoint. */
+export function configureEconomyApi(getAuthHeader: () => string | null): void {
+  authHeader = getAuthHeader;
+}
+
+export async function getEconomyBalance(signal?: AbortSignal): Promise<EconomyBalance | null> {
+  try {
+    const token = authHeader?.();
+    const accessToken = token ? token.replace(/^Bearer\s+/i, '') : null;
+    const payload = (await getBalance({ accessToken, signal })) as Partial<WalletBalance> & {
+      credits?: number;
+      balance?: number;
+      tier?: string | null;
+    };
+    const credits = Number(payload.balance_credits ?? payload.credits ?? payload.balance ?? 0);
+    if (!Number.isFinite(credits)) return null;
+    return {
+      credits,
+      lifetime_purchased: Number(payload.lifetime_purchased ?? 0) || undefined,
+      tier: payload.tier_id ?? payload.tier ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function formatCredits(credits: number): string {
+  return `${credits.toLocaleString('en-US')} credits`;
+}

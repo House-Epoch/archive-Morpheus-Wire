@@ -25,17 +25,23 @@ for the canonical statement):
   • The PROP owns the STATE — each `tagged_props[*].state_id` is the
     composite `<prop_id>_<state_tag>` when the frame pins a state.
 
-`cast_to_cast_relations` is carved out of the beat's broader
+`cast_to_cast_relations` is carved out of the frame's broader
 `spatial_relations` by scanning each prose line for ≥2 cast tags from
-this beat's CAST_PRESENT — frame agents read that list as the advisory
+this frame's CAST_PRESENT — frame agents read that list as the advisory
 constraint surface on which cast appears together and how they face
-each other.
+each other. Persisted onto the graph keyed by FRAME id (beat-keyed
+entries are legacy snapshots only).
 """
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
+from core.morpheuswire_contracts import (
+    creative_freedom_contract,
+    normalize_creative_freedom_tier,
+)
 from pipeline.graph.narrative_graph import NarrativeGraph
 from pipeline.graph.schema import BeatNode, CastNode, FrameNode, LocationNode, PropNode, SubLocationNode, WorldContext
 from pipeline.graph.schema_support import (
@@ -45,6 +51,7 @@ from pipeline.graph.schema_support import (
     cast_state_composite_id,
     landmark_composite_id,
     prop_state_composite_id,
+    resolve_cast_state_tag,
     sublocation_composite_id,
 )
 
@@ -103,9 +110,9 @@ def _resolve_active_state_for_cast(
     summary = ""
 
     if frame_cv is not None:
-        state_tag = (
-            (getattr(frame_cv, "active_state_tag", None) or "").strip()
-            or (getattr(frame_cv, "state", None) or "").strip()
+        state_tag = resolve_cast_state_tag(
+            getattr(frame_cv, "active_state_tag", None) or "",
+            getattr(frame_cv, "state", None) or "",
         )
         explicit_age = (getattr(frame_cv, "active_age", None) or "").strip()
         if explicit_age:
@@ -147,8 +154,12 @@ def _carve_cast_to_cast(
 ) -> list[str]:
     """Return relations that mention ≥2 cast tags from CAST_PRESENT.
 
-    Mirrors PR-86 `context_packs.py:199-204`. Lower-cases both sides for
-    a tolerant substring match (tag names are lower_snake by convention).
+    Mirrors PR-86 `context_packs.py:199-204`. Lower-cases both sides and
+    matches each tag on token boundaries (audit G7: a bare substring match
+    let `cast_mei` count as "mentioned" inside `cast_meilin`). Relation lines
+    are often underscore-joined (`cast_a_facing_cast_b_across_table`), so the
+    boundary class is "next char is not a letter/digit" — an underscore IS a
+    valid tag boundary, but a letter continuation (`cast_meilin`) is not.
     """
     if not relations or not cast_present_tags:
         return []
@@ -156,12 +167,16 @@ def _carve_cast_to_cast(
     cast_tags_lower.discard("")
     if not cast_tags_lower:
         return []
+    tag_patterns = [
+        re.compile(r"(?<![a-z0-9])" + re.escape(tag) + r"(?![a-z0-9])")
+        for tag in sorted(cast_tags_lower)
+    ]
     out: list[str] = []
     for rel in relations:
         rel_lower = (rel or "").strip().lower()
         if not rel_lower:
             continue
-        mentions = sum(1 for tag in cast_tags_lower if tag in rel_lower)
+        mentions = sum(1 for pattern in tag_patterns if pattern.search(rel_lower))
         if mentions >= 2:
             out.append(rel)
     return out
@@ -263,6 +278,35 @@ def build_scene_context_pack(
 # ─── Frame Context Pack (§4.5.5) ─────────────────────────────────────────────
 
 
+def _creative_freedom_policy(graph: NarrativeGraph) -> dict[str, Any]:
+    """Canonical creative-freedom policy carried to every context pack.
+
+    Mirrors the legacy "Creative Freedom (Extracted)" block so frame/video
+    agents always see the tier, permission, and (critically) the failure
+    modes that tell them how to avoid drift. Blanks fall back to the tier
+    contract so the policy is never empty.
+    """
+    project = graph.project
+    tier = normalize_creative_freedom_tier(getattr(project, "creative_freedom", ""))
+    contract = creative_freedom_contract(tier)
+    return {
+        "creative_freedom": tier,
+        "permission": (
+            str(getattr(project, "creative_freedom_permission", "") or "").strip()
+            or contract["permission"]
+        ),
+        "failure_modes": (
+            str(getattr(project, "creative_freedom_failure_modes", "") or "").strip()
+            or contract["failure_modes"]
+        ),
+        "dialogue_policy": (
+            str(getattr(project, "dialogue_policy", "") or "").strip()
+            or contract["dialogue_policy"]
+        ),
+        "can_create_dialogue": tier in {"creative", "unbounded"},
+    }
+
+
 def build_frame_context_pack(
     graph: NarrativeGraph,
     frame_id: str,
@@ -289,6 +333,7 @@ def build_frame_context_pack(
             "spatial_relations": [],
             "cast_to_cast_relations": [],
             "sensitivity_hints": None,
+            "creative_freedom_policy": _creative_freedom_policy(graph),
         }
 
     beat_id = (
@@ -416,10 +461,12 @@ def build_frame_context_pack(
                 spatial_relations.append(text)
     cast_to_cast = _carve_cast_to_cast(spatial_relations, cast_present_tags)
 
-    # Persist the carved-out relations onto the graph keyed by beat — the
-    # frame prompt assembler reads them from there.
-    if beat_id and cast_to_cast:
-        graph.cast_to_cast_relations[beat_id] = list(cast_to_cast)
+    # Persist the carved-out relations onto the graph keyed by FRAME — the
+    # frame prompt assembler reads them from there. Keying per frame (audit
+    # G7) stops frame A's blocking from leaking into frame B of the same
+    # beat; writing unconditionally (including empty) clears stale entries
+    # when a frame is rebuilt with no inter-cast relations.
+    graph.cast_to_cast_relations[frame_id] = list(cast_to_cast)
 
     return {
         "kind": "frame_context_pack",
@@ -443,6 +490,7 @@ def build_frame_context_pack(
             if frame.sensitivity_hints is not None
             else None
         ),
+        "creative_freedom_policy": _creative_freedom_policy(graph),
     }
 
 

@@ -73,7 +73,7 @@ def test_bridge_regenerate_project_cover_updates_listing_metadata(tmp_path: Path
     assert calls["regenerated"][0] == "project_1"
     assert calls["touch"][0] == ("owner_1", "project_1")
     assert calls["touch"][1]["cover_image_url"] == result["coverImageUrl"]
-    assert "manifest_summary" not in calls["touch"][1]
+    assert calls["touch"][1]["manifest_summary"] == {"coverSummary": "Fresh cover."}
 
 
 def test_bridge_upload_project_cover_persists_and_updates_listing_metadata(tmp_path: Path) -> None:
@@ -111,6 +111,7 @@ def test_bridge_upload_project_cover_persists_and_updates_listing_metadata(tmp_p
     assert gateway_bridge_covers.json.loads(meta_path.read_text(encoding="utf-8"))["generationStatus"] == "uploaded"
     assert calls["touch"][0] == ("owner_1", "project_1")
     assert calls["touch"][1]["cover_image_url"] == result["coverImageUrl"]
+    assert calls["touch"][1]["manifest_summary"] == {"coverSummary": "User uploaded project cover."}
 
 
 def test_bridge_regenerate_project_cover_writes_fallback_when_generator_fails(tmp_path: Path) -> None:
@@ -145,22 +146,110 @@ def test_bridge_regenerate_project_cover_writes_fallback_when_generator_fails(tm
     assert calls["touch"][0] == ("owner_1", "project_1")
 
 
-def test_bridge_project_cover_missing_returns_not_available(tmp_path: Path) -> None:
+def test_bridge_list_projects_preserves_cover_summary_when_disk_returns_none(tmp_path: Path) -> None:
+    """When the web replica hasn't hydrated cover_meta, coverSummary from disk
+    is None.  bridge_list_projects must not overwrite the existing DB value."""
+    from web.routes import gateway_bridge_projects
+
+    touch_calls: list[tuple[Any, ...]] = []
+
+    async def require_authenticated_user(_request):
+        return {"id": "owner_1"}
+
+    async def fetch_user_projects_rows(_owner):
+        return [{
+            "id": "project_1",
+            "name": "My Project",
+            "status": "onboarding",
+            "manifest_summary": {"description": "desc", "coverSummary": "Existing summary from regen"},
+        }]
+
+    def user_project_dir(owner, pid):
+        d = tmp_path / owner / pid
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "project_manifest.json").write_text("{}", encoding="utf-8")
+        return d
+
+    def build_project_summary_scoped(_owner, _pid, user_project_row=None):
+        return {
+            "id": "project_1",
+            "name": "My Project",
+            "description": "desc from disk",
+            "status": "onboarding",
+            "progress": 0,
+            "currentGate": None,
+            "coverImageUrl": None,
+            "coverSummary": None,  # cover_meta not hydrated on replica
+        }
+
+    async def touch_user_project_row(*args, **kwargs):
+        touch_calls.append((args, kwargs))
+
+    async def noop_hydrate(*_a, **_kw):
+        pass
+
+    deps = gateway_bridge_projects.GatewayBridgeProjectDependencies(
+        require_authenticated_user=require_authenticated_user,
+        resolve_authorized_project_dir=lambda *_a: None,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        user_project_dir=user_project_dir,
+        hydrate_project_assets_for_replica=noop_hydrate,
+        build_project_summary_scoped=build_project_summary_scoped,
+        touch_user_project_row=touch_user_project_row,
+        current_gate_for_status=lambda _s: None,
+        get_projects_persistence=lambda _c: None,
+        http_client=None,
+        auth_enabled=lambda: False,
+        supabase_rest_write=lambda *_a, **_kw: None,
+        supabase_rest_select=lambda *_a, **_kw: None,
+        runtime_stop_project=lambda *_a: None,
+        media_mirror=None,
+        get_http_client=lambda: None,
+        supabase_url="",
+        supabase_service_role_key="",
+        should_force_cloud_scaffold=lambda: False,
+        ensure_runtime_backend=lambda *_a, **_kw: None,
+        current_correlation_id=lambda: None,
+        projects_root=tmp_path,
+        app_dir=tmp_path,
+        template_root=tmp_path,
+        create_project_script=tmp_path / "create.sh",
+        slugify_project_id=lambda s: s,
+        normalize_creativity=lambda _c: "balanced",
+        update_onboarding_description=lambda _p, _d: None,
+        upsert_user_project_row=lambda *_a, **_kw: None,
+        read_json_if_exists=lambda _p, fb: fb,
+        get_assets_persistence=lambda _c: None,
+        delete_user_project_row=lambda *_a: None,
+        normalize_email=lambda e: e or "",
+        super_admin_emails=set(),
+        gateway_log=lambda *_a, **_kw: None,
+    )
+
+    import asyncio
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_list_projects(object(), deps=deps)
+    )
+
+    assert len(result["items"]) == 1
+    assert len(touch_calls) == 1
+    patched_summary = touch_calls[0][1]["manifest_summary"]
+    assert patched_summary["description"] == "desc from disk"
+    assert patched_summary["coverSummary"] == "Existing summary from regen"
+
+
+def test_bridge_project_cover_missing_returns_empty_response(tmp_path: Path) -> None:
     calls: dict[str, Any] = {}
     deps = _deps(tmp_path, calls)
 
     import asyncio
 
-    try:
-        asyncio.run(
-            gateway_bridge_covers.bridge_project_cover(
-                "project_1",
-                object(),
-                deps=deps,
-            )
+    response = asyncio.run(
+        gateway_bridge_covers.bridge_project_cover(
+            "project_1",
+            object(),
+            deps=deps,
         )
-    except HTTPException as exc:
-        assert exc.status_code == 404
-        assert exc.detail == "Project cover is not available yet."
-    else:
-        raise AssertionError("missing project cover should return 404")
+    )
+
+    assert response.status_code == 204

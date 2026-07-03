@@ -28,7 +28,7 @@ def test_claim_write_lease_forces_claim_and_returns_payload() -> None:
     deps = GatewayBridgeLeaseDependencies(
         require_authenticated_user=require_authenticated_user,
         resolve_authorized_project_dir=resolve_authorized_project_dir,
-        session_id_from_request=lambda request: request.headers.get("x-screenwire-session-id", ""),
+        session_id_from_request=lambda request: request.headers.get("x-morpheuswire-session-id", ""),
         implicit_session_id=lambda user_id: f"user:{user_id}",
         upsert_write_lease=upsert_write_lease,
         write_lease_payload=lambda project_id, user_id, session_id: {
@@ -42,7 +42,7 @@ def test_claim_write_lease_forces_claim_and_returns_payload() -> None:
 
     response = TestClient(app).post(
         "/bridge/projects/project-a/lease/claim",
-        headers={"x-screenwire-session-id": "session-a"},
+        headers={"x-morpheuswire-session-id": "session-a"},
     )
 
     assert response.status_code == 200

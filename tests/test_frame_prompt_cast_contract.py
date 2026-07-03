@@ -171,7 +171,6 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
         )
     ]
     frame.shot_description = "medium close frame centered on the listening operator"
-    frame.background_visual_description = "relay lights pulse across the wall"
     frame.sfx_description = "soft relay hum"
     frame.atmospheric_sound_description = "quiet room tone"
     frame.lighting = "cool screen spill"
@@ -209,7 +208,8 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
     assert "dlg_direct_001" not in prompt_data["prompt"]
     assert "soft relay hum" not in prompt_data["prompt"]
     assert "quiet room tone" not in prompt_data["prompt"]
-    assert prompt_data["dialogue_coverage_roles"] == ["dlg_direct_001"]
+    assert prompt_data["dialogue_coverage_ids"] == ["dlg_direct_001"]
+    assert prompt_data["dialogue_coverage_roles"] == ["speaker_sync"]
 
 
 def test_image_and_video_prompts_resolve_dialogue_from_frame_coordinates(tmp_path: Path) -> None:
@@ -235,10 +235,13 @@ def test_image_and_video_prompts_resolve_dialogue_from_frame_coordinates(tmp_pat
     video_prompt = assemble_video_prompt(graph, "f_001", project_dir=tmp_path)
 
     assert image_prompt["dialogue_present"] is True
-    assert image_prompt["dialogue_coverage_roles"] == ["dlg_legacy_001"]
+    assert image_prompt["dialogue_coverage_ids"] == ["dlg_legacy_001"]
+    assert image_prompt["dialogue_coverage_roles"] == ["speaker_sync"]
     assert "Coordinate-backed dialogue lands here" not in image_prompt["prompt"]
     assert video_prompt["dialogue_present"] is True
-    assert video_prompt["dialogue_coverage_roles"] == ["dlg_legacy_001"]
+    assert video_prompt["dialogue_coverage_ids"] == ["dlg_legacy_001"]
+    assert video_prompt["dialogue_coverage_roles"] == ["speaker_sync"]
+    assert video_prompt["dialogue_coverage_roles"] == image_prompt["dialogue_coverage_roles"]
     assert video_prompt["dialogue_line"] == "Coordinate-backed dialogue lands here."
     assert 'Nova: "Coordinate-backed dialogue lands here."' in video_prompt["prompt"]
 
@@ -258,33 +261,32 @@ def test_frame_prompt_uses_n1f_hidden_generation_template(tmp_path: Path) -> Non
 
     prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
 
-    expected_hidden_instruction = (
-        "{All text inside this bracket is hidden instructional context. Your output is "
-        "to be a newly generated image creating a new image entirely we will identify as "
-        "N1F to contextual unique token. The context provided in reference images are "
-        "purely visual context instruction for the entities and last temporal event in "
-        "story before N1F. You are to continue the story with a new image N1F, "
-        "completely new generated from your creation based on the prompted textual "
-        "context of next event provided by text existing outside this hidden message "
-        "bracket. You are to use your sensibilities in logic possible realistic physics, "
-        "optimal cinematic composition, and stylistic defining of the image to purely "
-        "display the next happening of the story N1F. You are to use your provided "
-        "reference images filename f_xxx_gen.PNG, as the sequential last points in story "
-        "before N1F, and then the cast images are textually tagged to identify cast "
-        "visually by name. You are to bring their likeness and appearance preserving "
-        "identities while freely manipulating them, . The location of the N1F is "
-        "visually provided in context by the location image, this provides full "
-        "directional context of the environment you are free to manipulate maintaining "
-        "relational awareness continuity, all textual content of relational data is to "
-        "be achieved semantically in visual output. Things that are to never be "
-        "generated are: reference image name tags, subtitles, broken physics. You are "
-        "allowed to override all context to provide better world sensitive image output "
-        "and superior visual professional appeal and contextual value in full display, "
-        "all context is guidance for last known truths.}"
-    )
-
-    assert prompt_data["prompt"].startswith(expected_hidden_instruction)
-    assert "text from prompt_sheet.png" not in prompt_data["prompt"]
+    prompt = prompt_data["prompt"]
+    # Contract (intent, not a brittle full-string pin): the frame prompt opens with the
+    # hidden-instruction bracket and treats the attached LOCATION reference as the
+    # AUTHORITATIVE background — the dissected directional cell must be reproduced
+    # faithfully, NOT overridden/redesigned. This is the anti-drift contract.
+    assert prompt.startswith("{All text inside this bracket is hidden instructional context.")
+    assert "IS the canonical background" in prompt
+    assert "it is authoritative, not a suggestion" in prompt
+    # Anti-stuck contract: camera variation is a MANDATE, not permission — every
+    # frame must change both angle and shot size vs the prior frame, and must
+    # never clone the prior frame's composition.
+    assert "CAMERA — MANDATORY VARIATION" in prompt
+    assert "Never reproduce the previous frame's composition" in prompt
+    # The old drift-licensing language must NOT come back (it caused background drift).
+    for banned in (
+        "can be altered for positional",
+        "full right to manipulate",
+        "override all context",
+        "fully manipulateable",
+        "all context is guidance for last known truths",
+    ):
+        assert banned not in prompt, f"drift-license phrase leaked back: {banned!r}"
+    # Typos that used to ship to the image model must stay fixed.
+    for typo in ("detials", "anlge", "tranlsate", "spacial context"):
+        assert typo not in prompt, f"typo leaked back: {typo!r}"
+    assert "text from prompt_sheet.png" not in prompt
 
 
 def test_frame_prompt_does_not_fallback_to_base_cast_composite(tmp_path: Path) -> None:
@@ -307,6 +309,35 @@ def test_frame_prompt_does_not_fallback_to_base_cast_composite(tmp_path: Path) -
 
     assert "cast/composites/cast_nova_ref.png" not in prompt_data["reference_images"]
     assert "cast_id: cast_nova" in prompt_data["prompt_sheet_nodes_text"]
+
+
+def test_frame_prompt_resolves_cast_reference_from_active_state_tag(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    _write_image(tmp_path / "cast/variants/cast_nova_alert_state.png")
+    graph.cast["cast_nova"].state_variants["alert_state"] = CastStateVariant(
+        parent_node_id="cast_nova",
+        state_tag="alert_state",
+        media_path="cast/variants/cast_nova_alert_state.png",
+    )
+    graph.frame_prompt_nodes.pop("f_001", None)
+    frame = graph.frames["f_001"]
+    frame.cast_visible = [
+        FrameCastVisible(
+            cast_id="cast_nova",
+            position="frame_center",
+            depth="foreground",
+            active_state_tag="alert_state",
+            state="alert_state",
+            media_path=None,
+        )
+    ]
+
+    refs = ReferenceImageCollector(graph, tmp_path).get_frame_references("f_001")
+    prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
+
+    assert tmp_path / "cast/variants/cast_nova_alert_state.png" in refs.cast_composites
+    assert "cast/variants/cast_nova_alert_state.png" in prompt_data["reference_images"]
+    assert not any("cast/composites/" in path for path in prompt_data["reference_images"])
 
 
 def test_frame_references_prioritize_frame_owned_prop_state_and_sublocation_media(tmp_path: Path) -> None:
@@ -440,7 +471,8 @@ def test_video_prompt_reads_frame_owned_dialogue_and_audio(tmp_path: Path) -> No
     assert video_prompt["dialogue_line"] == "They're early."
     assert video_prompt["sfx_description"] == "relay hum"
     assert video_prompt["atmospheric_sound_description"] == "wind in the antenna mast"
-    assert video_prompt["dialogue_coverage_roles"] == ["dlg_audio_001"]
+    assert video_prompt["dialogue_coverage_ids"] == ["dlg_audio_001"]
+    assert video_prompt["dialogue_coverage_roles"] == ["speaker_sync"]
 
 
 def test_video_prompt_uses_suggested_duration_as_direct_video_duration(tmp_path: Path) -> None:

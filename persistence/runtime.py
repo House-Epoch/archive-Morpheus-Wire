@@ -14,8 +14,7 @@ import httpx
 
 from persistence.client import SupabaseSettings
 from persistence.graph_snapshots import (
-    SCREENWIRE_GRAPH_OPS_TABLE,
-    SCREENWIRE_GRAPH_SNAPSHOTS_TABLE,
+    MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE,
     _lift_world_lock_pre_persist,
     _strip_null_bytes,
 )
@@ -27,27 +26,25 @@ from persistence.grants import (
     normalize_email,
 )
 from persistence.pipeline_jobs import (
-    SCREENWIRE_CLAIM_PIPELINE_JOB_RPC,
-    SCREENWIRE_PIPELINE_JOBS_TABLE,
     _UNSET,
     _Unset,
     _current_service_build_revision,
     _pipeline_payload_revision,
     _preserve_pipeline_payload_metadata,
 )
-from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
-from persistence.pipeline_reports import PipelineReports, SCREENWIRE_PIPELINE_REPORTS_TABLE
+from persistence.pipeline_events import MORPHEUSWIRE_PIPELINE_EVENTS_TABLE
+from persistence.pipeline_reports import PipelineReports, MORPHEUSWIRE_PIPELINE_REPORTS_TABLE
 from persistence.projects import (
-    SCREENWIRE_PROJECTS_TABLE,
+    MORPHEUSWIRE_PROJECTS_TABLE,
     USER_PROJECTS_TABLE,
     USER_PROJECT_APPROVAL_COLUMNS,
-    is_screenwire_project_slug_conflict,
+    is_morpheuswire_project_slug_conflict,
     project_metadata_from_dir,
     stable_project_slug,
 )
 from persistence.teams import (
-    SCREENWIRE_TEAM_MEMBERS_TABLE,
-    SCREENWIRE_TEAMS_TABLE,
+    MORPHEUSWIRE_TEAM_MEMBERS_TABLE,
+    MORPHEUSWIRE_TEAMS_TABLE,
     TEAM_COLUMNS,
     TEAM_MEMBER_COLUMNS,
     TEAM_ROLES,
@@ -57,8 +54,8 @@ from persistence.teams import (
 )
 from persistence.assets import (
     ASSET_SCAFFOLD_KINDS,
-    SCREENWIRE_PROJECT_ASSETS_TABLE,
-    SCREENWIRE_PROJECT_EXPORTS_TABLE,
+    MORPHEUSWIRE_PROJECT_ASSETS_TABLE,
+    MORPHEUSWIRE_PROJECT_EXPORTS_TABLE,
     AssetCacheCorruption,
     Assets,
     _normalize_rel_path,
@@ -83,13 +80,13 @@ from persistence.alpha import (
 )
 from persistence.usage import (
     MODEL_PRICING_COLUMNS,
-    SCREENWIRE_MODEL_PRICING_TABLE,
-    SCREENWIRE_RESOLVE_TEAM_QUOTA_RPC,
-    SCREENWIRE_TEAM_USAGE_MTD_RPC,
-    SCREENWIRE_TOKEN_USAGE_TABLE,
-    SCREENWIRE_USAGE_ALERTS_TABLE,
-    SCREENWIRE_USAGE_JOBS_TABLE,
-    SCREENWIRE_USAGE_QUOTAS_TABLE,
+    MORPHEUSWIRE_MODEL_PRICING_TABLE,
+    MORPHEUSWIRE_RESOLVE_TEAM_QUOTA_RPC,
+    MORPHEUSWIRE_TEAM_USAGE_MTD_RPC,
+    MORPHEUSWIRE_TOKEN_USAGE_TABLE,
+    MORPHEUSWIRE_USAGE_ALERTS_TABLE,
+    MORPHEUSWIRE_USAGE_JOBS_TABLE,
+    MORPHEUSWIRE_USAGE_QUOTAS_TABLE,
     TOKEN_REQUEST_KINDS,
     TOKEN_USAGE_COLUMNS,
     USAGE_ALERT_COLUMNS,
@@ -104,14 +101,14 @@ from persistence.usage import (
 )
 from core.logging import configure_logging, log_event, log_exception
 
-LOGGER = configure_logging("screenwire-runtime")
+LOGGER = configure_logging("morpheuswire-runtime")
 
 # Sentinel project_id for system-scoped events (boot failures, auth errors,
-# gateway-wide issues) so they remain queryable in screenwire_pipeline_events
+# gateway-wide issues) so they remain queryable in morpheuswire_pipeline_events
 # instead of being silently dropped by the sink drain.
 SYSTEM_SCOPE_PROJECT_ID = "__system__"
-SCREENWIRE_PROJECT_MEMBERSHIPS_TABLE = "screenwire_project_memberships"
-DEFAULT_GRAPH_SYNC_TTL_SECONDS = max(0, int(os.getenv("SCREENWIRE_GRAPH_SYNC_TTL_SECONDS") or "5"))
+MORPHEUSWIRE_PROJECT_MEMBERSHIPS_TABLE = "morpheuswire_project_memberships"
+DEFAULT_GRAPH_SYNC_TTL_SECONDS = max(0, int(os.getenv("MORPHEUSWIRE_GRAPH_SYNC_TTL_SECONDS") or "5"))
 _GRAPH_SYNC_CACHE: dict[str, dict[str, Any]] = {}
 
 
@@ -120,7 +117,7 @@ def _utc_now() -> str:
 
 
 def prefer_remote_graph_source() -> bool:
-    mode = str(os.getenv("SCREENWIRE_GRAPH_SOURCE") or "auto").strip().lower()
+    mode = str(os.getenv("MORPHEUSWIRE_GRAPH_SOURCE") or "auto").strip().lower()
     if mode in {"local", "filesystem"}:
         return False
     if mode in {"remote", "supabase", "sql"}:
@@ -130,14 +127,14 @@ def prefer_remote_graph_source() -> bool:
     if not str(os.getenv("PROJECT_DIR") or "").strip():
         return True
     # Hosted per-user sidecar mode: PROJECT_DIR is set (per-project
-    # sidecar) AND the gateway stamped SCREENWIRE_OWNER_USER_ID on
+    # sidecar) AND the gateway stamped MORPHEUSWIRE_OWNER_USER_ID on
     # spawn. The worker writes the authoritative graph to its own
     # flat layout + pushes to Supabase Storage; the sidecar lives at
     # a per-user path and would otherwise serve a frozen local graph
     # that never reflects worker Phase N output (the UI symptom:
     # frames compose successfully in Supabase but stay "Click to
     # upload" on the timeline).
-    return bool(str(os.getenv("SCREENWIRE_OWNER_USER_ID") or "").strip())
+    return bool(str(os.getenv("MORPHEUSWIRE_OWNER_USER_ID") or "").strip())
 
 
 class SupabasePersistence(Alpha):
@@ -197,7 +194,7 @@ async def _event_sink_drain(persistence: SupabasePersistence, queue: asyncio.Que
                 # System-scoped events (boot failures, auth errors, config
                 # problems, gateway-wide issues) carry no project_id. Persist
                 # them under a sentinel so they remain queryable from the
-                # `screenwire_pipeline_events` table — operators can filter
+                # `morpheuswire_pipeline_events` table — operators can filter
                 # via `WHERE project_id = '__system__'`. The previous behavior
                 # silently dropped them, leaving Railway stdout as the only
                 # surface (no SQL search, no Worker Overlay deep-link).
@@ -354,7 +351,7 @@ def fetch_graph_snapshot_sync(
     }
     with httpx.Client(timeout=30.0) as client:
         response = client.get(
-            f"{settings.url}/rest/v1/{SCREENWIRE_GRAPH_SNAPSHOTS_TABLE}",
+            f"{settings.url}/rest/v1/{MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE}",
             params=params,
             headers=headers,
         )
@@ -439,6 +436,13 @@ _background_loop_lock = _bg_threading.Lock()
 # schedule_checkpoint_sync) are best-effort observability; the next
 # worker run's periodic sync_project_tree catches up.
 _shutting_down: bool = False
+# In-flight fire-and-forget futures scheduled onto the background loop. Tracked so
+# shutdown_persistence() can DRAIN them before the loop is torn down — otherwise a
+# snapshot still awaiting an httpx round-trip gets its loop closed mid-flight,
+# raising "RuntimeError: Event loop is closed" (the graph_snapshot_sync_failed x32
+# noise seen on direct orchestrator runs, which never called shutdown_persistence).
+_inflight_futures: "set" = set()
+_inflight_lock = _bg_threading.Lock()
 
 
 def _get_background_loop() -> "asyncio.AbstractEventLoop":
@@ -465,7 +469,7 @@ def _get_background_loop() -> "asyncio.AbstractEventLoop":
         return _background_loop
 
 
-def shutdown_persistence() -> None:
+def shutdown_persistence(*, drain_timeout: float = 20.0) -> None:
     """Mark persistence shutting down and stop the background loop.
 
     Worker finally-blocks call this right before asyncio.run() returns.
@@ -475,6 +479,16 @@ def shutdown_persistence() -> None:
     """
     global _shutting_down
     _shutting_down = True
+    # Drain in-flight fire-and-forget work (graph/manifest snapshot syncs) BEFORE
+    # stopping the loop, so an awaiting httpx call isn't cut off with "Event loop
+    # is closed". Bounded so a hung upload can never block process exit.
+    with _inflight_lock:
+        pending = [f for f in _inflight_futures if not f.done()]
+    for fut in pending:
+        try:
+            fut.result(timeout=drain_timeout)
+        except Exception:  # noqa: bare-except-ok - best-effort drain; never block exit
+            pass
     with _background_loop_lock:
         loop = _background_loop
         if loop is not None and not loop.is_closed():
@@ -503,7 +517,13 @@ def _fire_and_forget(coro_factory) -> None:
         pass
     try:
         bg_loop = _get_background_loop()
-        asyncio.run_coroutine_threadsafe(coro_factory(), bg_loop)
+        fut = asyncio.run_coroutine_threadsafe(coro_factory(), bg_loop)
+        # Track the future so shutdown can drain in-flight work; auto-remove on done.
+        with _inflight_lock:
+            _inflight_futures.add(fut)
+        fut.add_done_callback(
+            lambda f: _inflight_futures.discard(f)  # noqa: bare-except-ok - set discard never raises
+        )
     except Exception:
         logging.getLogger("SupabasePersistence").exception(
             "persistence_background_schedule_failed"

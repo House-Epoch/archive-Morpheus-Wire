@@ -1,4 +1,4 @@
-"""Authentication and authorization dependencies for Team Console routes."""
+"""Authentication and authorization dependencies for Admin Console routes."""
 
 from __future__ import annotations
 
@@ -12,10 +12,10 @@ from web.admin_console.state import (
     logger,
 )
 
-# Allow-list of roles that may access ANY Team Console endpoint.
+# Allow-list of roles that may access ANY Admin Console endpoint.
 #
 # Per the 2026-05-01 architectural clarification: there is ONE owning
-# team (the internal Morpheuse organization), and Team Console is an
+# team (the internal Morpheus Wire organization), and Admin Console is an
 # internal staff tool. External tiers (premium/basic/member/beta_user/
 # trial/locked) get news + updates + build visibility only; they MUST
 # NOT see costs, jobs, requests, infra spend, or any other internal-ops
@@ -48,7 +48,7 @@ async def _fetch_viewer(request: Request) -> dict[str, Any]:
     try:
         user = await fetch_supabase_user(token)
     except SupabaseAuthTransientError as exc:
-        logger.warning("team_console_auth_transient error=%s", exc)
+        logger.warning("admin_console_auth_transient error=%s", exc)
         raise HTTPException(
             status_code=503,
             detail="auth_backend_transient",
@@ -64,12 +64,12 @@ async def _fetch_viewer(request: Request) -> dict[str, Any]:
         try:
             grants = await fetch_access_grants(email) if email else []
         except Exception as exc:
-            logger.warning("team_console_role_lookup_failed email=%s error=%s", email or "?", exc)
+            logger.warning("admin_console_role_lookup_failed email=%s error=%s", email or "?", exc)
             grants = []
         role = (grants[0].get("role") if grants else "locked") or "locked"
     if role not in _CONSOLE_ACCESS_ROLES:
         logger.info(
-            "team_console_access_denied email=%s role=%s path=%s",
+            "admin_console_access_denied email=%s role=%s path=%s",
             email or "(unknown)",
             role,
             request.url.path,
@@ -122,7 +122,7 @@ async def _require_console_viewer(request: Request) -> dict[str, Any]:
     role = (grants[0].get("role") if grants else "locked") or "locked"
     if role not in _CONSOLE_ACCESS_ROLES:
         logger.info(
-            "team_console_access_denied email=%s role=%s",
+            "admin_console_access_denied email=%s role=%s",
             email or "(unknown)",
             role,
         )
@@ -162,4 +162,3 @@ def _assert_member_grant_write_allowed(
         elevated = sorted(set(permissions) - _MEMBER_TIER_PERMISSIONS)
         if elevated:
             raise HTTPException(status_code=403, detail="super_admin_required_for_elevated_permissions")
-

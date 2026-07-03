@@ -74,7 +74,7 @@ def _display_path(source_dir: Path, path: Path) -> str:
 def render_api_reference(source_dir: Path, sources: list[Path]) -> str:
     rel_source_dir = source_dir.as_posix()
     lines = [
-        "# ScreenWire AI - API Reference",
+        "# Morpheus Wire - API Reference",
         "",
         "> Generated file. Do not hand-edit this document.",
         f"> Rebuild with `python3 scripts/build_api_reference.py`. Source fragments are loaded only from `{rel_source_dir}/`.",

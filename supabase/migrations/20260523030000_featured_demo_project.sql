@@ -4,7 +4,7 @@
 -- migration adds a stable ULID for newly-created projects and a singleton
 -- pointer table for the public featured demo. The singleton row makes the
 -- "only one demo project" rule enforceable in the database instead of relying
--- on Team Console UI state.
+-- on Admin Console UI state.
 
 alter table public.user_projects
   add column if not exists ulid text;

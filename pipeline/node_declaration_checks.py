@@ -31,11 +31,61 @@ def sublocation_ids_by_parent(graph: Any) -> dict[str, set[str]]:
     return by_parent
 
 
+def heal_graph_node_declarations(graph: Any) -> list[str]:
+    """Surgically self-heal declaration gaps that have a deterministic repair.
+
+    The Phase-3 simplified contract used to hard-fail (crash the pipeline,
+    surface a progress-bar failure, require manual intervention) whenever a
+    declaration gap was present. Some of those gaps are mechanically repairable
+    without any authoring judgement — so we repair them in place and let the run
+    continue instead of stopping.
+
+    Currently heals:
+
+      * **cast members with only a base state** — synthesizes one neutral
+        non-base state so the documented "every cast declares >=1 non-base state"
+        minimum is met. The synthesized record mirrors the parser's own bare
+        base-derived construction (``parser/core.py``: ``CastStateVariant(
+        parent_node_id=..., state_tag=tag, derived_from="base")``), so downstream
+        reference generation treats it like any base-derived state. A character
+        legitimately appearing in one state is a valid authoring outcome; this
+        keeps the minimum satisfied without a hard stop.
+
+    Returns a list of human-readable heal actions (empty when nothing was
+    healed). Additive + idempotent: a graph already meeting the minimum is
+    untouched, and re-running heals nothing further.
+    """
+    from pipeline.graph.schema_support import CastStateVariant
+
+    actions: list[str] = []
+    for cast_id, cast_node in sorted((getattr(graph, "cast", {}) or {}).items()):
+        if non_base_cast_state_tags(cast_node):
+            continue
+        variants = getattr(cast_node, "state_variants", None)
+        if not isinstance(variants, dict):
+            continue
+        variants["neutral"] = CastStateVariant(
+            parent_node_id=str(cast_id),
+            state_tag="neutral",
+            derived_from="base",
+            summary="auto-healed default state (cast declared only base)",
+        )
+        actions.append(f"cast '{cast_id}': synthesized 'neutral' non-base state")
+    return actions
+
+
 def graph_node_declaration_gaps(graph: Any) -> list[str]:
     """Return declaration gaps that must be repaired before user approval.
 
     These are not soft quality observations. They describe schema-bearing
     nodes whose downstream reference generation cannot diversify correctly.
+
+    Gaps with a deterministic surgical repair are healed by
+    :func:`heal_graph_node_declarations` (run at the Phase-3 graph-build
+    boundary) BEFORE this check runs, so a healable gap never reaches the
+    contract. Remaining gaps here are completeness signals: the Phase-3 contract
+    treats them as advisory (warn + continue), not as a hard stop — only the
+    structural gaps in :func:`phase_3_structural_contract_gaps` halt the run.
     """
     gaps: list[str] = []
 
@@ -74,11 +124,60 @@ def graph_node_declaration_gaps(graph: Any) -> list[str]:
             f"(sample: {', '.join(frame_root_location_refs[:8])})"
         )
 
+    # Scene-to-location atomicity: a scene_id should occupy exactly ONE location.
+    # A scene whose frames scatter across multiple distinct root locations reads
+    # as incoherent setting-jumping (the miles_pilot failure: 30 frames under one
+    # scene_id spanning five locations -> scene_purity 0.30). Normalize each
+    # frame's location to its declared root (sublocation -> parent; an undeclared
+    # sub-slug like ``loc_crossroads_center`` -> ``loc_crossroads``) so legitimate
+    # sub-area variation within one place does not false-trip the check.
+    sub_to_root: dict[str, str] = {}
+    for parent_id, sub_ids in sublocations_by_parent.items():
+        for sub_id in sub_ids:
+            sub_to_root[str(sub_id)] = str(parent_id)
+
+    def _root_of(loc_id: str) -> str:
+        if not loc_id:
+            return ""
+        if loc_id in root_location_ids:
+            return loc_id
+        if loc_id in sub_to_root:
+            return sub_to_root[loc_id]
+        for root_id in root_location_ids:
+            if loc_id == root_id or loc_id.startswith(f"{root_id}_"):
+                return root_id
+        return loc_id
+
+    scene_roots: dict[str, set[str]] = {}
+    for frame_id, frame in (getattr(graph, "frames", {}) or {}).items():
+        scene_id = str(getattr(frame, "scene_id", "") or "").strip()
+        if not scene_id:
+            continue
+        root = _root_of(str(getattr(frame, "location_id", "") or "").strip())
+        if root:
+            scene_roots.setdefault(scene_id, set()).add(root)
+    multi_loc_scenes = {sid: roots for sid, roots in scene_roots.items() if len(roots) > 1}
+    if multi_loc_scenes:
+        sample = "; ".join(
+            f"{sid}:{','.join(sorted(roots))}" for sid, roots in list(multi_loc_scenes.items())[:5]
+        )
+        gaps.append(
+            f"{len(multi_loc_scenes)} scene(s) span multiple locations — a scene must occupy "
+            f"exactly one location; split the scene or relabel the frames "
+            f"(sample: {sample})"
+        )
+
+    # NOTE: the prop over-binding / "prop localization" check was REMOVED. A prop
+    # appearing in a large share of frames is a legitimate authoring outcome (a
+    # prop genuinely can recur across many shots), not a contract error — so it must
+    # not hard-fail the Phase-3 simplified-graph contract. Scene-atomicity (above)
+    # still applies.
     return gaps
 
 
 __all__ = [
     "graph_node_declaration_gaps",
+    "heal_graph_node_declarations",
     "non_base_cast_state_tags",
     "sublocation_ids_by_parent",
 ]

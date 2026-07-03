@@ -361,9 +361,12 @@ def _build_dialogue_blocks(project_dir: Path, timeline_frames: list[dict[str, An
         duration = round(sum(_safe_float(frame_duration.get(fid), 0.0) for fid in linked_frame_ids), 1) or float(max(2, len(linked_frame_ids) * 2))
         override = dialogue_overrides.get(dialogue_id) or {}
 
-        # frame_segments: prefer authored segments (from the parser's
-        # line-splitter), fall back to a single full-line segment on the
-        # primary frame so the UI always has a segment to render.
+        # frame_segments: emit only the parser's authored per-frame chunks
+        # (long lines the line-splitter spread across a span). A short line
+        # carries no segments — we intentionally leave the list empty rather
+        # than synthesize one, and the UI captions the whole line once on its
+        # anchor frame (primaryVisualFrameId, falling back to the first
+        # linkedFrameId). See dialogueDisplay.ts:dialogueCaptionForFrame.
         raw_segments = list(item.get("frameSegments") or [])
         frame_segments: list[dict[str, Any]] = []
         if raw_segments:

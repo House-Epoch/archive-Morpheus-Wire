@@ -5,6 +5,7 @@ import json
 import shutil
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,12 @@ from pipeline.video_api_audit import (
     request_model_to_dict,
     write_video_api_input_audit,
 )
+
+
+NANO_BANANA_MEDIA_TOOL_MODEL_CHAIN = [
+    "google/nano-banana-2",
+    "google/nano-banana-pro",
+]
 
 
 @dataclass(frozen=True)
@@ -81,10 +88,126 @@ ASPECT_RATIO_BY_SIZE = {
 }
 
 VIDEO_EXTENSION_MODEL = "xai/grok-imagine-video-extension"
+VIDEO_TRANSITION_MODEL = "bytedance/seedance-2.0-fast"
 
 
 def _aspect_ratio_for_size(size: str) -> str:
     return ASPECT_RATIO_BY_SIZE.get(size, "16:9")
+
+
+def _project_id_for_output(project_dir: Path, output: Path | None) -> str:
+    """Project id owning a generation, derived from its resolved output path.
+
+    Project directories are named by project id (``PROJECTS_ROOT/<project_id>``,
+    see web/sidecar_app.py ``_ensure_project_dir_async``). When the request's
+    output path points into a sibling project (hosted sidecars serve multiple
+    projects while ``deps.project_dir()`` only tracks the default), the path
+    component wins; otherwise fall back to the resolved project dir's name.
+    """
+    if output is not None:
+        try:
+            return Path(output).resolve().relative_to(project_dir.resolve().parent).parts[0]
+        except (ValueError, IndexError, OSError):
+            pass
+    return project_dir.name
+
+
+@contextmanager
+def _media_cost_attribution(project_dir: Path, output: Path | None = None):
+    """Bind project attribution for cost rows written during one generation.
+
+    Media generation executes in the sidecar process, where the pipeline
+    worker's MORPHEUSWIRE_CURRENT_* env attribution (planted only on the
+    orchestrator subprocess) is invisible. Without this binding, every
+    Replicate/xAI media cost row lands in morpheuswire_token_usage with NULL
+    project/team/user and never surfaces in team-scoped Admin Console queries
+    or the live pipeline probe (`cost_observability_media_assets_without_cost_rows`).
+
+    Team and owner are resolved from the project id at write time by
+    UsageTracker._attribution_for_project, so only the project needs binding
+    here. Requests that already carry a usage context (gateway UI routes via
+    set_project_context) are left untouched.
+    """
+    try:
+        from core.usage_tracking import activate_usage_context, get_current_context
+    except Exception:  # pragma: no cover - tracking is advisory  # noqa: bare-except-ok
+        yield
+        return
+    if str(get_current_context().project_id or "").strip():
+        yield
+        return
+    project_id = _project_id_for_output(project_dir, output)
+    if not project_id:
+        yield
+        return
+    with activate_usage_context(project_id=project_id):
+        yield
+
+
+# Keep in sync with core.usage_tracking.USAGE_JOB_ID_HEADER (not imported at
+# module scope so this module stays importable when tracking deps are absent;
+# tests assert the two constants match).
+USAGE_JOB_ID_HEADER = "X-MorpheusWire-Usage-Job-Id"
+
+
+async def usage_job_binding_middleware(request: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
+    """Bind the pipeline run's usage_job id for the duration of one request.
+
+    The worker opens a `pipeline_run` usage_job and plants its id on the
+    orchestrator subprocess env (MORPHEUSWIRE_CURRENT_USAGE_JOB_ID); internal-
+    API clients forward it via `core.usage_tracking.usage_job_forward_headers`.
+    Binding it into the sidecar's UsageContext lets UsageTracker stamp
+    morpheuswire_token_usage.usage_job_id on the media cost rows written here,
+    so the Admin Console per-job cost overlay (join token_usage → usage_jobs
+    on usage_job_id) can attach media spend to the run. Project attribution
+    alone (`_media_cost_attribution`) cannot provide this — usage_jobs.run_id
+    holds the worker job_key, not a joinable run UUID.
+    """
+    usage_job_id = str(request.headers.get(USAGE_JOB_ID_HEADER) or "").strip()
+    if not usage_job_id:
+        return await call_next(request)
+    try:
+        from core.usage_tracking import activate_usage_context
+    except Exception:  # pragma: no cover - tracking is advisory  # noqa: bare-except-ok
+        return await call_next(request)
+    with activate_usage_context(usage_job_id=usage_job_id):
+        return await call_next(request)
+
+
+def _record_media_generation_cost(
+    *,
+    model: str,
+    handler: str,
+    duration_seconds: float,
+    prediction_id: str,
+    output: Path,
+) -> None:
+    """Cost row for sidecar-local video predictions (transition / extension).
+
+    These run through ``deps.replicate_predict`` directly rather than a
+    BaseHandler model chain, so the ``_track_replicate_cost`` path never
+    fires for them — without this they record no cost row at all.
+    """
+    try:
+        from core.cost_tracking import get_cost_tracker
+        from core.usage_tracking import get_current_context
+    except Exception:  # pragma: no cover - tracking is advisory  # noqa: bare-except-ok
+        return
+    billable_seconds = duration_seconds if duration_seconds > 0 else 5.0
+    get_cost_tracker().record_replicate(
+        model=model,
+        request_kind="video",
+        per_call_multiplier=billable_seconds,
+        metadata={
+            "media_generation": True,
+            "generation_kind": "video",
+            "handler": handler,
+            "prediction_id": prediction_id or None,
+            "output_asset_path": output.name,
+            "duration_seconds": billable_seconds,
+        },
+        context=get_current_context(),
+    )
 
 
 async def upload_to_replicate(req: Any, *, deps: InternalGenerationUtilityDependencies) -> dict[str, str]:
@@ -97,50 +220,51 @@ async def upload_to_replicate(req: Any, *, deps: InternalGenerationUtilityDepend
 
 async def refine_video_prompts(req: Any, *, deps: InternalGenerationUtilityDependencies) -> dict[str, int] | Any:
     project_dir = deps.project_dir()
-    frame_ids = list(req.frame_ids or [])
-    if not frame_ids:
-        refine_all_video_prompts_fn = deps.refine_all_video_prompts
-        if refine_all_video_prompts_fn is None:
-            from pipeline.graph.prompt_assembler.refiner import refine_all_video_prompts
+    with _media_cost_attribution(project_dir):
+        frame_ids = list(req.frame_ids or [])
+        if not frame_ids:
+            refine_all_video_prompts_fn = deps.refine_all_video_prompts
+            if refine_all_video_prompts_fn is None:
+                from pipeline.graph.prompt_assembler.refiner import refine_all_video_prompts
 
-            refine_all_video_prompts_fn = refine_all_video_prompts
-        return await refine_all_video_prompts_fn(
-            project_dir,
-            concurrency=req.concurrency,
-        )
+                refine_all_video_prompts_fn = refine_all_video_prompts
+            return await refine_all_video_prompts_fn(
+                project_dir,
+                concurrency=req.concurrency,
+            )
 
-    refine_video_prompt_fn = deps.refine_video_prompt
-    if refine_video_prompt_fn is None:
-        from pipeline.graph.prompt_assembler.refiner import refine_video_prompt
+        refine_video_prompt_fn = deps.refine_video_prompt
+        if refine_video_prompt_fn is None:
+            from pipeline.graph.prompt_assembler.refiner import refine_video_prompt
 
-        refine_video_prompt_fn = refine_video_prompt
+            refine_video_prompt_fn = refine_video_prompt
 
-    prompt_dir = project_dir / "video" / "prompts"
-    results = {"refined": 0, "skipped": 0, "failed": 0}
-    for frame_id in frame_ids:
-        prompt_path = prompt_dir / f"{frame_id}_video.json"
-        if not prompt_path.exists():
-            results["skipped"] += 1
-            continue
+        prompt_dir = project_dir / "video" / "prompts"
+        results = {"refined": 0, "skipped": 0, "failed": 0}
+        for frame_id in frame_ids:
+            prompt_path = prompt_dir / f"{frame_id}_video.json"
+            if not prompt_path.exists():
+                results["skipped"] += 1
+                continue
 
-        data = json.loads(prompt_path.read_text(encoding="utf-8"))
-        if data.get("refined_by") == "grok-vision":
-            results["skipped"] += 1
-            continue
+            data = json.loads(prompt_path.read_text(encoding="utf-8"))
+            if data.get("refined_by") == "grok-vision":
+                results["skipped"] += 1
+                continue
 
-        refined = await refine_video_prompt_fn(data, project_dir)
-        prompt_path.write_text(
-            json.dumps(refined, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        refined_by = str(refined.get("refined_by") or "")
-        if refined_by == "grok-vision":
-            results["refined"] += 1
-        elif "failed" in refined_by:
-            results["failed"] += 1
-        else:
-            results["skipped"] += 1
-    return results
+            refined = await refine_video_prompt_fn(data, project_dir)
+            prompt_path.write_text(
+                json.dumps(refined, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            refined_by = str(refined.get("refined_by") or "")
+            if refined_by == "grok-vision":
+                results["refined"] += 1
+            elif "failed" in refined_by:
+                results["failed"] += 1
+            else:
+                results["skipped"] += 1
+        return results
 
 
 async def generate_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
@@ -174,7 +298,8 @@ async def generate_image(req: Any, *, deps: InternalGenerationHandlerDependencie
     )
     temp_output_dir = deps.temp_handler_output_dir(project_dir, entity_type, entity_id)
     try:
-        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase), \
+                _media_cost_attribution(project_dir, output):
             result = await handler.generate(CastImageInput(
                 cast_id=cast_id,
                 prompt=req.prompt,
@@ -262,7 +387,8 @@ async def generate_frame(req: Any, *, deps: InternalGenerationHandlerDependencie
         http_client=deps.get_http_client(),
     )
     try:
-        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase), \
+                _media_cost_attribution(project_dir, output):
             result = await handler.generate(FrameInput(
                 frame_id=frame_id,
                 prompt=req.prompt,
@@ -330,10 +456,25 @@ async def edit_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -
         raise HTTPException(status_code=400, detail=f"Source image not found: {input_path}")
 
     source_uri = await deps.upload_to_replicate(input_path)
+
+    # Reference images (slice E-8). Optional alignment inputs that ride
+    # in the same image_input list. Some upstream image-edit models
+    # (e.g. nano-banana-2) accept multi-input for compositional context;
+    # if the model rejects, the user sees a clear Replicate error on
+    # first call rather than a silent drop.
+    reference_uris: list[str] = []
+    for raw in getattr(req, "reference_images", None) or []:
+        ref_path = Path(raw)
+        if not ref_path.is_absolute():
+            ref_path = project_dir / ref_path
+        if not ref_path.exists():
+            raise HTTPException(status_code=400, detail=f"reference image not found: {ref_path}")
+        reference_uris.append(await deps.upload_to_replicate(ref_path))
+
     aspect_ratio = _aspect_ratio_for_size(req.size)
     pred_input: dict[str, Any] = {
         "prompt": req.prompt,
-        "image_input": [source_uri],
+        "image_input": [source_uri, *reference_uris],
         "aspect_ratio": aspect_ratio,
         "resolution": "1K",
         "output_format": req.output_format if req.output_format in ("jpg", "png") else "png",
@@ -351,7 +492,8 @@ async def edit_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -
         "Prefer": "wait",
     }
 
-    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+    with activate_run_context(run_id=req.run_id or "", phase=req.phase), \
+            _media_cost_attribution(project_dir, output):
         result = await deps.generate_with_fallback(
             pred_input,
             headers,
@@ -360,6 +502,7 @@ async def edit_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -
             [],
             aspect_ratio,
             t0,
+            model_chain=NANO_BANANA_MEDIA_TOOL_MODEL_CHAIN,
         )
 
     grounding = []
@@ -414,7 +557,7 @@ async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependenc
             pred_input["image_input"] = image_input
 
     requested_model = str(getattr(req, "model", "") or "").strip()
-    model_chain = [requested_model] if requested_model else None
+    model_chain = [requested_model] if requested_model else NANO_BANANA_MEDIA_TOOL_MODEL_CHAIN
 
     headers = {
         "Authorization": f"Bearer {deps.replicate_api_token()}",
@@ -456,11 +599,8 @@ async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependenc
         if audit_path:
             deps.log("VideoApiInputAudit", f"replicate_fresh_generation_prediction_input -> {audit_path}")
 
-    fallback_kwargs: dict[str, Any] = {}
-    if model_chain:
-        fallback_kwargs["model_chain"] = model_chain
-
-    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+    with activate_run_context(run_id=req.run_id or "", phase=req.phase), \
+            _media_cost_attribution(project_dir, output):
         result = await deps.generate_with_fallback(
             pred_input,
             headers,
@@ -469,7 +609,7 @@ async def fresh_generation(req: Any, *, deps: InternalGenerationHandlerDependenc
             reference_images,
             aspect_ratio,
             t0,
-            **fallback_kwargs,
+            model_chain=model_chain,
         )
 
     grounding = []
@@ -514,7 +654,8 @@ async def generate_image_xai(req: Any, *, deps: InternalGenerationHandlerDepende
         http_client=deps.get_http_client(),
     )
     try:
-        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase), \
+                _media_cost_attribution(project_dir, output):
             result = await handler.generate(XAIImageInput(
                 prompt=req.prompt,
                 output_path=output,
@@ -635,7 +776,8 @@ async def generate_video(req: Any, *, deps: InternalGenerationHandlerDependencie
         http_client=deps.get_http_client(),
     )
     try:
-        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase), \
+                _media_cost_attribution(project_dir, output):
             result = await handler.generate(VideoClipInput(
                 frame_id=frame_id,
                 dialogue_text=req.dialogue_text or "",
@@ -688,6 +830,190 @@ async def generate_video(req: Any, *, deps: InternalGenerationHandlerDependencie
         "prediction_id": "",
         "model": result.model_used,
         "duration": result.duration or duration,
+    }
+
+
+def _normalize_transition_duration(value: float | int | None) -> int:
+    try:
+        duration = int(value) if value is not None else -1
+    except (TypeError, ValueError):
+        return -1
+    if duration == -1:
+        return -1
+    return max(1, min(15, duration))
+
+
+async def generate_video_transition(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
+    project_dir = deps.project_dir()
+    output = deps.resolve_output(req.output_path)
+    transition_id = str(getattr(req, "transition_id", "") or "").strip() or output.stem
+
+    previous_video = Path(req.previous_video_path)
+    if not previous_video.is_absolute():
+        previous_video = project_dir / previous_video
+    next_video = Path(req.next_video_path)
+    if not next_video.is_absolute():
+        next_video = project_dir / next_video
+
+    duration = _normalize_transition_duration(req.duration)
+    resolution = str(getattr(req, "resolution", "") or "480p").strip() or "480p"
+    if resolution not in {"480p", "720p"}:
+        resolution = "480p"
+    model = str(getattr(req, "model", "") or VIDEO_TRANSITION_MODEL).strip() or VIDEO_TRANSITION_MODEL
+    generate_audio = bool(getattr(req, "generate_audio", True))
+
+    audit_path = write_video_api_input_audit(
+        project_dir,
+        event="sidecar_generate_video_transition_request",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=transition_id,
+        model=model,
+        payload={
+            "api": "sidecar./internal/generate-video-transition",
+            "request_body": request_model_to_dict(req),
+            "resolved": {
+                "project_dir": str(project_dir),
+                "output_path": str(output),
+                "transition_id": transition_id,
+                "previous_video": file_metadata(previous_video),
+                "next_video": file_metadata(next_video),
+                "duration_requested": req.duration,
+                "duration_normalized": duration,
+                "resolution": resolution,
+                "generate_audio": generate_audio,
+            },
+        },
+    )
+    if audit_path:
+        deps.log("VideoApiInputAudit", f"sidecar_generate_video_transition_request -> {audit_path}")
+
+    if not previous_video.exists() or not next_video.exists():
+        raise HTTPException(
+            status_code=400,
+            detail="previous_video_path and next_video_path are required and must exist for transition generation",
+        )
+
+    try:
+        previous_uri = await deps.upload_to_replicate(previous_video)
+        next_uri = await deps.upload_to_replicate(next_video)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to upload transition videos: {exc}") from exc
+
+    pred_input: dict[str, Any] = {
+        "prompt": str(req.prompt or "").strip(),
+        "reference_videos": [previous_uri, next_uri],
+        "duration": duration,
+        "resolution": resolution,
+        "aspect_ratio": "16:9",
+        "generate_audio": generate_audio,
+    }
+    extra_params = getattr(req, "extra_params", {})
+    if isinstance(extra_params, dict):
+        pred_input.update(extra_params)
+        pred_input["duration"] = duration
+        pred_input["resolution"] = resolution
+        pred_input["generate_audio"] = generate_audio
+        pred_input["reference_videos"] = [previous_uri, next_uri]
+
+    headers = {
+        "Authorization": f"Bearer {deps.replicate_api_token()}",
+        "Content-Type": "application/json",
+        "Prefer": "wait",
+    }
+
+    audit_path = write_video_api_input_audit(
+        project_dir,
+        event="replicate_video_transition_prediction_input",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        frame_id=transition_id,
+        model=model,
+        payload={
+            "api": "replicate.predictions.create",
+            "endpoint": f"https://api.replicate.com/v1/models/{model}/predictions",
+            "model": model,
+            "headers": headers,
+            "json_body": {"input": pred_input},
+            "input": pred_input,
+            "request_components": {
+                "prompt": req.prompt or "",
+                "duration_requested": req.duration,
+                "duration_normalized": duration,
+                "resolution": resolution,
+                "generate_audio": generate_audio,
+                "transition_id": transition_id,
+                "previous_video_path": str(previous_video),
+                "next_video_path": str(next_video),
+                "output_path": str(output),
+            },
+            "files": {
+                "previous_video": file_metadata(previous_video),
+                "next_video": file_metadata(next_video),
+            },
+        },
+    )
+    if audit_path:
+        deps.log("VideoApiInputAudit", f"replicate_video_transition_prediction_input -> {audit_path}")
+
+    with activate_run_context(run_id=req.run_id or "", phase=req.phase), \
+            _media_cost_attribution(project_dir, output):
+        try:
+            pred_data = await deps.replicate_predict(model, pred_input, headers)
+            prediction_id = pred_data.get("id")
+            if pred_data.get("status") not in ("succeeded", "failed", "canceled"):
+                pred_data = await deps.poll_replicate_prediction(prediction_id, headers)
+        except httpx.HTTPError as exc:
+            detail = exc.response.text if getattr(exc, "response", None) is not None else str(exc)
+            raise HTTPException(status_code=502, detail=detail) from exc
+
+    if pred_data.get("status") != "succeeded":
+        detail = pred_data.get("error") or pred_data
+        raise HTTPException(status_code=502, detail=detail)
+
+    out = pred_data.get("output")
+    if isinstance(out, list):
+        output_url = next((item for item in out if isinstance(item, str)), "")
+    else:
+        output_url = out if isinstance(out, str) else ""
+    if not output_url:
+        raise HTTPException(status_code=502, detail="Transition generation returned no output URL")
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    await deps.download_file(output_url, output)
+
+    with activate_run_context(run_id=req.run_id or "", phase=req.phase), \
+            _media_cost_attribution(project_dir, output):
+        _record_media_generation_cost(
+            model=model,
+            handler="video_transition",
+            duration_seconds=float(duration),
+            prediction_id=str(pred_data.get("id") or ""),
+            output=output,
+        )
+
+    deps.emit_event(
+        project_dir,
+        event="video_transition_generated",
+        run_id=req.run_id or "",
+        phase=req.phase,
+        handler="video_transition",
+        details={
+            "path": str(output),
+            "model": model,
+            "duration": duration,
+            "resolution": resolution,
+            "source_count": 2,
+        },
+    )
+    return {
+        "success": True,
+        "path": str(output),
+        "prediction_id": pred_data.get("id", ""),
+        "model": model,
+        "duration": duration,
+        "resolution": resolution,
+        "generate_audio": generate_audio,
     }
 
 
@@ -777,7 +1103,8 @@ async def extend_video(req: Any, *, deps: InternalGenerationHandlerDependencies)
     if audit_path:
         deps.log("VideoApiInputAudit", f"replicate_video_extension_prediction_input -> {audit_path}")
 
-    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+    with activate_run_context(run_id=req.run_id or "", phase=req.phase), \
+            _media_cost_attribution(project_dir, output):
         try:
             pred_data = await deps.replicate_predict(
                 VIDEO_EXTENSION_MODEL,
@@ -805,6 +1132,16 @@ async def extend_video(req: Any, *, deps: InternalGenerationHandlerDependencies)
 
     output.parent.mkdir(parents=True, exist_ok=True)
     await deps.download_file(output_url, output)
+
+    with activate_run_context(run_id=req.run_id or "", phase=req.phase), \
+            _media_cost_attribution(project_dir, output):
+        _record_media_generation_cost(
+            model=VIDEO_EXTENSION_MODEL,
+            handler="video_extension",
+            duration_seconds=float(duration),
+            prediction_id=str(pred_data.get("id") or ""),
+            output=output,
+        )
 
     deps.emit_event(
         project_dir,
@@ -850,7 +1187,8 @@ async def generate_location_grid(req: Any, *, deps: InternalGenerationHandlerDep
     )
     temp_output_dir = deps.temp_handler_output_dir(project_dir, "location", req.location_id)
     try:
-        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase), \
+                _media_cost_attribution(project_dir, output):
             result = await handler.generate(LocationGridInput(
                 location_id=req.location_id,
                 prompt=req.prompt,
@@ -862,6 +1200,10 @@ async def generate_location_grid(req: Any, *, deps: InternalGenerationHandlerDep
                 run_id=req.run_id,
                 phase=req.phase,
                 sensitive_context=req.sensitive_context,
+                floorplan=getattr(req, "floorplan", None),
+                root_floorplan=getattr(req, "root_floorplan", None),
+                sub_anchor=getattr(req, "sub_anchor", None),
+                cardinal_views=getattr(req, "cardinal_views", None),
             ))
     finally:
         await handler.close()
@@ -943,8 +1285,14 @@ async def batch_generate_location_grid(
                 output_format=item.output_format,
                 run_id=item.run_id,
                 phase=item.phase,
+                floorplan=getattr(item, "floorplan", None),
+                root_floorplan=getattr(item, "root_floorplan", None),
+                sub_anchor=getattr(item, "sub_anchor", None),
+                cardinal_views=getattr(item, "cardinal_views", None),
             ))
-        batch = await handler.generate_batch(inputs, req.max_concurrent)
+        first_output = deps.resolve_output(req.items[0].output_path) if req.items else None
+        with _media_cost_attribution(deps.current_project_dir(), first_output):
+            batch = await handler.generate_batch(inputs, req.max_concurrent)
     finally:
         await handler.close()
 
@@ -992,7 +1340,9 @@ async def batch_generate_image(
                 output_dir=deps.current_project_dir(),
                 seed=item.seed,
             ))
-        batch = await handler.generate_batch(inputs, req.max_concurrent)
+        first_output = deps.resolve_output(req.items[0].output_path) if req.items else None
+        with _media_cost_attribution(deps.current_project_dir(), first_output):
+            batch = await handler.generate_batch(inputs, req.max_concurrent)
     finally:
         await handler.close()
 
@@ -1056,7 +1406,9 @@ async def batch_generate_frame(
                 run_id=item.run_id,
                 phase=item.phase,
             ))
-        batch = await handler.generate_batch(inputs, req.max_concurrent)
+        first_output = deps.resolve_output(req.items[0].output_path) if req.items else None
+        with _media_cost_attribution(project_dir, first_output):
+            batch = await handler.generate_batch(inputs, req.max_concurrent)
     finally:
         await handler.close()
 
@@ -1123,7 +1475,9 @@ async def batch_generate_video(
                 run_id=item.run_id,
                 phase=item.phase,
             ))
-        batch = await handler.generate_batch(inputs, req.max_concurrent)
+        first_output = deps.resolve_output(req.items[0].output_path) if req.items else None
+        with _media_cost_attribution(project_dir, first_output):
+            batch = await handler.generate_batch(inputs, req.max_concurrent)
     finally:
         await handler.close()
 
