@@ -179,9 +179,49 @@ function toProject(summary: BridgeProjectSummary): Project {
   };
 }
 
+export interface ProjectShareLink {
+  id: string;
+  projectId: string;
+  status: 'active' | 'revoked' | 'expired';
+  viewCount: number;
+  lastViewedAt: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+// Returned only from create — the visible token/URL is never retrievable
+// again (the backend stores just its hash).
+export interface ProjectShareLinkCreated extends ProjectShareLink {
+  token: string;
+  url: string;
+}
+
 export const bridgeService = {
   isAvailable(): boolean {
     return typeof window !== 'undefined';
+  },
+
+  // Observer view links. Anyone with the URL can open the project read-only;
+  // links are revocable from the same modal that creates them.
+  async createShareLink(projectId: string): Promise<ProjectShareLinkCreated> {
+    return bridgeFetch<ProjectShareLinkCreated>(
+      `/bridge/projects/${encodeURIComponent(projectId)}/share-links`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+  },
+
+  async listShareLinks(projectId: string): Promise<{ items: ProjectShareLink[] }> {
+    return bridgeFetch<{ items: ProjectShareLink[] }>(
+      `/bridge/projects/${encodeURIComponent(projectId)}/share-links`,
+    );
+  },
+
+  async revokeShareLink(projectId: string, linkId: string): Promise<ProjectShareLink> {
+    return bridgeFetch<ProjectShareLink>(
+      `/bridge/projects/${encodeURIComponent(projectId)}/share-links/${encodeURIComponent(linkId)}`,
+      { method: 'DELETE' },
+    );
   },
 
   async listProjects(options: { limit?: number; offset?: number; sort?: 'created' | 'last_opened' } = {}): Promise<{

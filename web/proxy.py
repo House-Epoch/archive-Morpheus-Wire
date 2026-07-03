@@ -10,6 +10,8 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response
 
+from web.project_share_links import observer_method_allowed
+
 
 @dataclass(frozen=True)
 class RuntimeProxyContext:
@@ -27,6 +29,10 @@ class RuntimeProxyContext:
     write_lease_headers: Callable[[str, str, str], dict[str, str]]
     gateway_log: Callable[..., None]
     hop_by_hop_headers: set[str]
+    # Optional observer credential resolver (share-token → ShareAccess). When a
+    # valid share token rides on the request, the proxy grants read-only access
+    # to the owner's project without bearer auth. None disables observer access.
+    resolve_share_access: Callable[[Request, str], Awaitable[Any | None]] | None = None
 
 
 async def proxy_bare_project_api(
@@ -51,10 +57,24 @@ async def proxy_runtime_http(
     *,
     context: RuntimeProxyContext,
 ) -> Response:
-    user = await context.require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    owner_email = str(user.get("email") or "")
-    session_id = context.session_id_from_request(request) or context.implicit_session_id(owner_user_id)
+    share_access = (
+        await context.resolve_share_access(request, project_id)
+        if context.resolve_share_access is not None
+        else None
+    )
+    if share_access is not None:
+        # Observer path: the share token is the credential. Strictly read-only —
+        # every mutating verb is rejected before it can reach the runtime.
+        if not observer_method_allowed(request.method):
+            raise HTTPException(status_code=403, detail="This shared view link is read-only.")
+        owner_user_id = str(share_access.owner_user_id)
+        owner_email = ""
+        session_id = ""
+    else:
+        user = await context.require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        owner_email = str(user.get("email") or "")
+        session_id = context.session_id_from_request(request) or context.implicit_session_id(owner_user_id)
     project_dir = await context.resolve_authorized_project_dir(owner_user_id, project_id)
 
     port = await context.ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
@@ -68,18 +88,27 @@ async def proxy_runtime_http(
         for key, value in request.headers.items()
         if key.lower() not in context.hop_by_hop_headers
     }
+    # Never trust an inbound observer marker — only the gateway sets it.
+    headers.pop("x-morpheuswire-observer", None)
+    headers.pop("X-Morpheuswire-Observer", None)
     if owner_user_id:
         headers["X-Morpheuswire-User-Id"] = owner_user_id
     if owner_email:
         headers["X-Morpheuswire-User-Email"] = owner_email
     if session_id:
         headers["X-Morpheuswire-Session-Id"] = session_id
+    if share_access is not None:
+        headers["X-Morpheuswire-Observer"] = "1"
 
     correlation_id = context.current_correlation_id()
     if correlation_id:
         headers["x-correlation-id"] = correlation_id
 
-    if context.runtime_workspace_request(project_id, target_path, request.method):
+    if share_access is not None:
+        # Observers never claim or renew write leases — a read-only viewer
+        # must not steal the editing session from the owner.
+        pass
+    elif context.runtime_workspace_request(project_id, target_path, request.method):
         context.upsert_write_lease(
             project_id,
             owner_user_id,
@@ -177,7 +206,8 @@ async def proxy_runtime_http(
         for key, value in upstream.headers.items()
         if key.lower() not in context.hop_by_hop_headers
     }
-    response_headers.update(context.write_lease_headers(project_id, owner_user_id, session_id))
+    if share_access is None:
+        response_headers.update(context.write_lease_headers(project_id, owner_user_id, session_id))
     return Response(
         content=upstream.content,
         status_code=upstream.status_code,

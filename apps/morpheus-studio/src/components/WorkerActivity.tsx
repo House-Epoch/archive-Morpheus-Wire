@@ -60,7 +60,7 @@ function getWorkerIcon(worker: WorkerStatus, size = 14) {
 }
 
 export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
-  const { currentProject, workers, hydrateWorkspace, setWorkers } = useMorpheusStore();
+  const { currentProject, workers, hydrateWorkspace, setWorkers, isObserver } = useMorpheusStore();
   const [isStopping, setIsStopping] = useState(false);
 
   const canStop =
@@ -68,7 +68,7 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
     (workers.some((worker) => worker.status === 'running' && worker.cancellable) ||
       GENERATING_PROJECT_STATUSES.includes(currentProject?.status ?? 'draft'));
 
-  if (!currentProject || !canStop) {
+  if (!currentProject || !canStop || isObserver) {
     return null;
   }
 

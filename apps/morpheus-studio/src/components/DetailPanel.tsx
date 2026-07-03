@@ -215,6 +215,7 @@ export function DetailPanel() {
     uploadEntityImage,
     injectFocusToChat,
     reports,
+    isObserver,
   } = useMorpheusStore();
 
   const [dragState, setDragState] = useState<DragState>({ isDragging: false, entityId: null });
@@ -238,7 +239,7 @@ export function DetailPanel() {
   // own cast / location / prop references is the active, optional move
   // (before the pipeline generates the missing ones). Drives the green tab
   // highlight and the "Upload references (optional)" nudge below.
-  const referenceUploadWindow = isReferenceUploadCheckpoint(currentProject?.status);
+  const referenceUploadWindow = !isObserver && isReferenceUploadCheckpoint(currentProject?.status);
   const referenceUploadTargets: Array<{ tab: TabType; label: string; count: number; Icon: typeof Users }> = [
     { tab: 'cast', label: 'Cast', count: cast.length, Icon: Users },
     { tab: 'locations', label: 'Locations', count: locations.length, Icon: MapPin },
@@ -635,6 +636,8 @@ export function DetailPanel() {
     e.stopPropagation();
     setDragState({ isDragging: false, entityId: null });
 
+    if (isObserver) return; // read-only shared view — no reference uploads
+
     const files = e.dataTransfer.files;
     if (files.length > 0 && files[0].type.startsWith('image/')) {
       void handleImageUpload(entityId, files[0]);
@@ -816,18 +819,20 @@ export function DetailPanel() {
         onDrop={(e) => handleDrop(e, entity.id)}
       >
         <div className={`entity-card-image ${isCastEntity ? 'cast' : ''} ${isWideEntity ? 'wide' : ''}`}>
-          <button
-            type="button"
-            className="entity-card-upload-btn"
-            data-testid={`entity-dropzone-${entity.id}`}
-            aria-label={`Upload reference image for ${entity.name}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              handleFileSelect(entity.id);
-            }}
-          >
-            <Upload size={15} />
-          </button>
+          {!isObserver && (
+            <button
+              type="button"
+              className="entity-card-upload-btn"
+              data-testid={`entity-dropzone-${entity.id}`}
+              aria-label={`Upload reference image for ${entity.name}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleFileSelect(entity.id);
+              }}
+            >
+              <Upload size={15} />
+            </button>
+          )}
           {entityImageUrl ? (
             <OverflowMediaImage
               src={entityImageUrl}
@@ -836,12 +841,12 @@ export function DetailPanel() {
               eager={index < CARD_PRELOAD_LIMIT}
             />
           ) : (
-            <div 
+            <div
               className={`entity-card-empty-state ${isDragOver ? 'is-active' : ''}`}
-              style={{ 
-                display: 'flex', 
+              style={{
+                display: 'flex',
                 flexDirection: 'column',
-                alignItems: 'center', 
+                alignItems: 'center',
                 justifyContent: 'center',
                 height: '100%',
                 background: isDragOver ? 'var(--accent-dim)' : 'var(--bg-tertiary)',
@@ -849,6 +854,7 @@ export function DetailPanel() {
               }}
               onClick={(e) => {
                 e.stopPropagation();
+                if (isObserver) return;
                 handleFileSelect(entity.id);
               }}
             >
@@ -1416,14 +1422,16 @@ export function DetailPanel() {
                         </span>
                       </span>
                     </button>
-                    <button
-                      type="button"
-                      className="video-panel-action is-secondary"
-                      onClick={() => setIsExportWizardOpen(true)}
-                    >
-                      <Download size={15} />
-                      Export
-                    </button>
+                    {!isObserver && (
+                      <button
+                        type="button"
+                        className="video-panel-action is-secondary"
+                        onClick={() => setIsExportWizardOpen(true)}
+                      >
+                        <Download size={15} />
+                        Export
+                      </button>
+                    )}
                     </div>
                   </div>
                   {!isVideoPreviewPlaying ? (
