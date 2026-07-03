@@ -32,8 +32,9 @@ from pathlib import Path
 from typing import Any, Optional
 
 from pipeline.graph.api import get_frame_cast_records
-from pipeline.graph.directional import normalize_camera_facing
+from pipeline.graph.directional import normalize_camera_facing, resolve_camera_facing
 from pipeline.graph.frame_dialogue import dialogue_records_by_id
+from pipeline.phase3_graph_staleness import STAGE2_PROSE_OVERRIDE_MARKERS
 try:
     from pipeline.graph.manifest_parser_v3 import parse_manifest_v3 as _parse_manifest_v3
 except Exception:  # pragma: no cover  # noqa: bare-except-ok
@@ -2315,23 +2316,53 @@ def _resolve_cast_id(name: str, name_map: dict[str, str], warnings: list[str]) -
         if token and token in cast_name_map:
             return cast_name_map[token]
 
-    for key, val in cast_name_map.items():
-        if _compact_token(key) == compact:
-            return val
+    exact_compact_ids = sorted({
+        val for key, val in cast_name_map.items() if _compact_token(key) == compact
+    })
+    if exact_compact_ids:
+        if len(exact_compact_ids) > 1:
+            warnings.append(
+                f"WARN: name '{name}' matches multiple cast ids "
+                f"{exact_compact_ids} — resolved to '{exact_compact_ids[0]}'"
+            )
+        return exact_compact_ids[0]
 
+    # Fuzzy resolution (audit G3): collect ALL prefix/substring candidates and
+    # rank prefix > substring, then closest-length (most specific) key. Ties
+    # between distinct cast ids resolve deterministically (sorted) with a WARN
+    # instead of silently taking dict order ("Sarah" → "Sarah's Mother").
     if compact:
+        # cast_id -> best (rank, length_distance); rank 0 = prefix, 1 = substring
+        candidate_scores: dict[str, tuple[int, int]] = {}
         for key, val in cast_name_map.items():
             key_compact = _compact_token(key)
             if not key_compact:
                 continue
+            score: tuple[int, int] | None = None
             if len(compact) >= 3 and (
                 key_compact.startswith(compact) or compact.startswith(key_compact)
             ):
-                return val
-            if min(len(compact), len(key_compact)) >= 5 and (
+                score = (0, abs(len(key_compact) - len(compact)))
+            elif min(len(compact), len(key_compact)) >= 5 and (
                 compact in key_compact or key_compact in compact
             ):
-                return val
+                score = (1, abs(len(key_compact) - len(compact)))
+            if score is None:
+                continue
+            best = candidate_scores.get(val)
+            if best is None or score < best:
+                candidate_scores[val] = score
+        if candidate_scores:
+            best_score = min(candidate_scores.values())
+            best_ids = sorted(
+                cid for cid, score in candidate_scores.items() if score == best_score
+            )
+            if len(best_ids) > 1:
+                warnings.append(
+                    f"WARN: name '{name}' ties between cast ids {best_ids} — "
+                    f"resolved deterministically to '{best_ids[0]}'"
+                )
+            return best_ids[0]
 
     if normalized in name_map and str(name_map[normalized]).startswith("cast_"):
         return name_map[normalized]
@@ -2456,6 +2487,51 @@ def _extract_inline_dialogue_blocks(
     return blocks
 
 
+# Tokens that must never become standalone remote-reference name candidates
+# (audit G15: "The Stranger" used to contribute the candidate "the").
+_REFERENCE_NAME_STOPWORDS = frozenset({
+    "the", "a", "an", "and", "of", "old", "young", "big", "little",
+    "mr", "mrs", "ms", "miss", "dr", "sir", "lady", "lord", "aunt", "uncle",
+})
+
+
+def _remote_reference_candidates(raw_name: str) -> set[str]:
+    """Name tokens eligible for the phone/voice remote-reference heuristic.
+
+    The full cleaned name and its compact form always qualify; the bare first
+    word only qualifies when it is a real name token — at least 4 chars and
+    not a stopword/article/honorific (audit G15).
+    """
+    cleaned = re.sub(r'\s+', ' ', (raw_name or "").strip()).lower()
+    if not cleaned:
+        return set()
+    candidates = {cleaned}
+    compact = _compact_token(raw_name)
+    if compact:
+        candidates.add(compact)
+    first = cleaned.split()[0]
+    if len(first) >= 4 and first not in _REFERENCE_NAME_STOPWORDS:
+        candidates.add(first)
+    return candidates
+
+
+def _is_remote_referenced(lower_text: str, token: str) -> bool:
+    """True when `token` appears in an actual remote-audio construction.
+
+    Requires the name token at a word boundary AND the call cue in the same
+    clause ("a call from Sarah", "Sarah on speaker") rather than matching
+    "from <token>" anywhere in a paragraph that mentions a call elsewhere.
+    """
+    if not token:
+        return False
+    escaped = re.escape(token)
+    return bool(
+        re.search(rf"\bcall from {escaped}\b", lower_text)
+        or re.search(rf"\b(?:call|calls|calling|voicemail)\b[^.!?\n]{{0,60}}\bfrom {escaped}\b", lower_text)
+        or re.search(rf"\b{escaped} on speaker\b", lower_text)
+    )
+
+
 def _infer_referenced_cast_ids(
     source_text: str,
     cast_name_pairs: list[tuple[str, str]],
@@ -2468,23 +2544,11 @@ def _infer_referenced_cast_ids(
 
     referenced: set[str] = set()
     for raw_name, cast_id in cast_name_pairs:
-        cleaned = re.sub(r'\s+', ' ', raw_name.strip()).lower()
-        if not cleaned:
-            continue
-        candidates = {cleaned}
-        compact = _compact_token(raw_name)
-        if compact:
-            candidates.add(compact)
-        first = cleaned.split()[0]
-        candidates.add(first)
-        for token in candidates:
-            if (
-                f"call from {token}" in lower
-                or f"from {token}" in lower and "call" in lower
-                or f"{token} on speaker" in lower
-            ):
-                referenced.add(cast_id)
-                break
+        if any(
+            _is_remote_referenced(lower, token)
+            for token in _remote_reference_candidates(raw_name)
+        ):
+            referenced.add(cast_id)
     return referenced
 
 
@@ -3048,21 +3112,36 @@ def build_name_to_id_map(
     cast_nodes: list[CastNode],
     location_nodes: list[LocationNode | SubLocationNode],
     prop_nodes: list[PropNode],
+    warnings: list[str] | None = None,
 ) -> dict[str, str]:
-    """Build display-name → entity-id lookup for name resolution."""
+    """Build display-name → entity-id lookup for name resolution.
+
+    First-writer-wins with cast registered first (audit G3): a prop or
+    location sharing a display name with a cast member must not clobber the
+    cast keys — dialogue speakers and staging resolve through this map.
+    Collisions are surfaced as warnings when a ``warnings`` list is given.
+    """
     name_map: dict[str, str] = {}
+
+    def _register(keys: list[str], entity_id: str) -> None:
+        for key in keys:
+            if not key:
+                continue
+            existing = name_map.get(key)
+            if existing is None:
+                name_map[key] = entity_id
+            elif existing != entity_id and warnings is not None:
+                warnings.append(
+                    f"WARN: display-name key '{key}' already maps to '{existing}' — "
+                    f"not overwriting with '{entity_id}'"
+                )
+
     for n in cast_nodes:
-        name_map[n.name.lower().strip()] = n.cast_id
-        name_map[_slugify(n.name)] = n.cast_id
-        name_map[_compact_token(n.name)] = n.cast_id
+        _register([n.name.lower().strip(), _slugify(n.name), _compact_token(n.name)], n.cast_id)
     for n in location_nodes:
-        name_map[n.name.lower().strip()] = n.location_id
-        name_map[_slugify(n.name)] = n.location_id
-        name_map[_compact_token(n.name)] = n.location_id
+        _register([n.name.lower().strip(), _slugify(n.name), _compact_token(n.name)], n.location_id)
     for n in prop_nodes:
-        name_map[n.name.lower().strip()] = n.prop_id
-        name_map[_slugify(n.name)] = n.prop_id
-        name_map[_compact_token(n.name)] = n.prop_id
+        _register([n.name.lower().strip(), _slugify(n.name), _compact_token(n.name)], n.prop_id)
     return name_map
 
 
@@ -3075,7 +3154,7 @@ def parse_skeleton(skeleton_text: str, warnings: list[str]) -> dict:
     location_nodes, sublocation_nodes = extract_location_tags(skeleton_text, warnings)
     prop_nodes     = extract_prop_tags(skeleton_text, warnings)
     world          = extract_setting_tag(skeleton_text, warnings)
-    name_map       = build_name_to_id_map(cast_nodes, [*location_nodes, *sublocation_nodes], prop_nodes)
+    name_map       = build_name_to_id_map(cast_nodes, [*location_nodes, *sublocation_nodes], prop_nodes, warnings)
 
     return {
         'cast':         cast_nodes,
@@ -3093,10 +3172,30 @@ def parse_skeleton(skeleton_text: str, warnings: list[str]) -> dict:
 
 # ── Scene extraction ─────────────────────────────────────────────────────────
 
-def _extract_scene_map(text: str, warnings: list[str]) -> tuple[dict[str, BeatNode], list[str]]:
-    """Extract the compatibility scene map from ///BEAT or ///SCENE tags."""
+def _extract_scene_map(
+    text: str,
+    warnings: list[str],
+    name_map: dict[str, str] | None = None,
+) -> tuple[dict[str, BeatNode], list[str]]:
+    """Extract the compatibility scene map from ///BEAT or ///SCENE tags.
+
+    When ``name_map`` is provided, scene-level ``cast=`` tokens are resolved
+    through the same display-name map the frame markers use (audit G10) —
+    otherwise display names like "Sarah" stay raw and every downstream
+    cast_present lookup misses.
+    """
     scenes: dict[str, BeatNode] = {}
     scene_order: list[str] = []
+
+    def _resolve_scene_cast(tokens: list[str]) -> list[str]:
+        if name_map is None:
+            return tokens
+        resolved: list[str] = []
+        for token in tokens:
+            cast_id = _resolve_cast_id(token, name_map, warnings)
+            if cast_id not in resolved:
+                resolved.append(cast_id)
+        return resolved
 
     for m in RE_SCENE_TAG.finditer(text):
         raw = m.group(1)
@@ -3119,7 +3218,7 @@ def _extract_scene_map(text: str, warnings: list[str]) -> tuple[dict[str, BeatNo
             beat_id=scene_id,
             time_of_day=tod_str.lower(),
             primary_location=location_id,
-            cast_present=_parse_csv(fields.get('cast', '')),
+            cast_present=_resolve_scene_cast(_parse_csv(fields.get('cast', ''))),
             props_present=_parse_csv(fields.get('props', '')),
             provenance=_make_provenance(raw),
         )
@@ -3352,14 +3451,20 @@ def extract_frame_markers(
                 for cid in scenes[current_scene_id].cast_present:
                     scene_cast_defaults[cid] = 'base'
 
-            # Apply cast_states overrides from this scene header
+            # Apply cast_states overrides from this scene header. Scene
+            # grammar uses `Name:state` (vs `Name=state` on frame markers) —
+            # keep the `:` syntax but resolve the name through the same map
+            # the frame-level tokens use (audit G10), so display names like
+            # "Sarah:wet" land on the resolved cast_id instead of silently
+            # reverting the whole scene to `base`.
             cast_states_raw = fields.get('cast_states', '')
             if cast_states_raw:
                 for pair in cast_states_raw.split(','):
                     pair = pair.strip()
                     if ':' in pair:
                         c_id, _, s_tag = pair.partition(':')
-                        scene_cast_defaults[c_id.strip()] = s_tag.strip()
+                        resolved_c_id = _resolve_cast_id(c_id.strip(), name_map, warnings)
+                        scene_cast_defaults[resolved_c_id] = s_tag.strip()
 
             i += 1
             continue
@@ -3546,7 +3651,11 @@ def extract_frame_markers(
                     voice_quality=frame_voice_quality.get(c_id) or "",
                     posture=posture_value,
                     position=frame_screen_position.get(c_id) or "",
-                    depth=frame_screen_position.get(c_id) or "",
+                    # depth carries the foreground/midground/background
+                    # vocabulary; the CC marker has no depth source, so leave
+                    # it empty rather than stuffing the horizontal screen
+                    # position into it (audit G9).
+                    depth="",
                     screen_position=frame_screen_position.get(c_id) or "",
                     looking_at=frame_looking_at.get(c_id) or "",
                     body_facing=frame_facing.get(c_id) or "",
@@ -3572,13 +3681,31 @@ def extract_frame_markers(
                 time_of_day=current_time_of_day,
                 cast_visible=frame_cast_states,
                 cast_ids=list(cast_ids),
-                camera_facing=normalize_camera_facing(cam),
+                # Deterministic floor: never leave camera_facing empty (an empty
+                # facing drops the frame to the root grid composite instead of a
+                # targeted direction cell). resolve_camera_facing falls back to a
+                # stable cardinal by sequence index when nothing is authored; the
+                # directional engine still overrides this when scene_intent solves.
+                camera_facing=resolve_camera_facing(cam, frame_counter - 1),
                 background_visual_description=marker_fields.get('background_action', '').strip(),
                 sfx_description=marker_fields.get('background_sound', '').strip(),
                 provenance=_make_provenance(
                     source_text[:200] if source_text else marker_content or "(cc_parser)"
                 ),
             )
+            try:
+                from observability.continuity_report import record_contact
+                # source="llm" when the marker authored a recognizable facing;
+                # "deterministic_fallback" when resolve_camera_facing supplied the
+                # cardinal floor — so backfilled (would-have-dropped) frames stay
+                # visible in the contact ledger instead of looking authored.
+                _authored = bool(normalize_camera_facing(cam))
+                record_contact("camera_facing", frame_id=str(frame_id),
+                               source=("llm" if _authored else "deterministic_fallback"),
+                               cam_direction_hint=str(cam or ""),
+                               resolved=str(frame_node.camera_facing or ""))
+            except Exception:  # noqa: BLE001 - observability never breaks the run
+                pass
             if suggested_duration_marker:
                 try:
                     frame_node.suggested_duration = int(float(suggested_duration_marker))
@@ -4554,12 +4681,49 @@ def _apply_frame_contracts(
 
         def _set_frame_text(attr: str, value: str) -> None:
             cleaned = value.strip()
-            if cleaned:
-                setattr(frame, attr, cleaned)
+            if not cleaned:
+                return
+            # Audit A1: the FRAME_CONTRACT apply path previously wrote frame
+            # fields with a bare setattr and no provenance (the only frame node
+            # type that _stamp_initial_fields never covered). Stamp the authored
+            # field so a forensic reader can attribute it to the frame contract
+            # writer. record_field_write sets the value and stamps; fall back to
+            # setattr if the node lacks a field_provenance slot.
+            try:
+                from pipeline.graph.field_provenance import record_field_write
+                ok = record_field_write(
+                    frame, attr, cleaned,
+                    writer="phase2_node_rep:frame_contract_writer",
+                    source_chunk=f"{attr}: {cleaned}",
+                    source_path=f"{_CURRENT_CC_SOURCE_PATH}:///FRAME_CONTRACT frame_id={frame.frame_id}",
+                )
+            except Exception:  # noqa: bare-except-ok
+                ok = False
+            if not ok:
+                if hasattr(frame, attr):
+                    setattr(frame, attr, cleaned)
+                else:
+                    # LOUD-NOT-SILENT: the model authored content for a field
+                    # that no longer exists on the node — surface the loss as a
+                    # measurable desync warning instead of dropping it silently.
+                    warnings.append(
+                        f"WARN: frame {frame.frame_id}: dropped authored value for "
+                        f"unknown/removed field '{attr}' (FRAME_CONTRACT, {len(cleaned)} chars)"
+                    )
 
         def _append_frame_text(attr: str, label: str, value: str) -> None:
             cleaned = value.strip()
             if not cleaned:
+                return
+            # Skip fields the model no longer declares (e.g. a removed field
+            # name arriving from stale data) instead of raising on setattr.
+            if not hasattr(frame, attr):
+                # LOUD-NOT-SILENT: surface the dropped authored content so the
+                # prompt<->schema desync is visible and driveable to zero.
+                warnings.append(
+                    f"WARN: frame {frame.frame_id}: dropped authored '{label or attr}' — "
+                    f"target field '{attr}' removed/unknown ({len(cleaned)} chars)"
+                )
                 return
             line = f"{label}: {cleaned}" if label else cleaned
             existing = getattr(frame, attr, "")
@@ -4596,6 +4760,10 @@ def _apply_frame_contracts(
                 "action_summary",
                 "video_optimized_prompt_block",
                 "visual_flow_element",
+                "frame_state",
+                "transition_action",
+                "anchor_role",
+                "rationale",
                 "emotion",
                 "shot_description",
                 "lighting",
@@ -5542,10 +5710,10 @@ def parse_creative_output(
     extraction (scene headers there are for context tracking only).
     """
     # Scene definitions: skeleton is authoritative
-    scenes, scene_order = _extract_scene_map(skeleton_text, warnings)
+    scenes, scene_order = _extract_scene_map(skeleton_text, warnings, name_map)
 
     # Merge any scene headers present only in creative output (edge case)
-    co_scenes, co_order = _extract_scene_map(creative_text, warnings)
+    co_scenes, co_order = _extract_scene_map(creative_text, warnings, name_map)
     for sid, snode in co_scenes.items():
         if sid not in scenes:
             scenes[sid] = snode
@@ -5650,17 +5818,9 @@ def _reconcile_cast_entities_and_scene_presence(
                         if state.cast_id in speaker_ids or state.frame_role == CastFrameRole.REFERENCED:
                             continue
                         raw_name = cast_name_by_id.get(state.cast_id, _display_name_from_cast_id(state.cast_id))
-                        candidates = {
-                            raw_name.lower(),
-                            _compact_token(raw_name),
-                            raw_name.lower().split()[0],
-                        }
                         if any(
-                            f"call from {token}" in call_context
-                            or f"from {token}" in call_context and "call" in call_context
-                            or f"{token} on speaker" in call_context
-                            for token in candidates
-                            if token
+                            _is_remote_referenced(call_context, token)
+                            for token in _remote_reference_candidates(raw_name)
                         ):
                             state.frame_role = CastFrameRole.REFERENCED
 
@@ -5917,6 +6077,127 @@ def validate(graph: NarrativeGraph, warnings: list[str]) -> list[str]:
     return issues
 
 
+def _attach_location_floorplans(
+    project_dir: Path,
+    location_nodes: "list[LocationNode | SubLocationNode]",
+    warnings: list[str],
+) -> None:
+    """Attach the room-intent floorplan sidecar onto (sub)location.floorplan.
+
+    The structured floorplan (top-down walls/openings/objects) is carried out of
+    the text manifest DSL as a JSON sidecar (creative_output/room_intent.json,
+    keyed by location_id). Here it is hydrated into Floorplan and stamped onto the
+    matching ROOT location AND SUB-location node (the Phase-2 set-designer authors
+    a floorplan per scene-(sub)location, so a sub that is a distinct room gets its
+    OWN geometry — and thus its own distinct directional grid). Additive +
+    fail-safe: a missing/unreadable sidecar or a malformed entry leaves `floorplan`
+    as None and the legacy LLM screen-space path applies unchanged.
+
+    In scene-construction BYPASS mode nothing attaches: floorplans (from a
+    stale sidecar or a Phase-1 authoring run) must not re-arm the engine solve
+    or the location-image conditioning while the 3D layer lives in the
+    external microservice.
+    """
+    try:
+        from pipeline.graph.directional import scene_construction_bypassed
+
+        if scene_construction_bypassed():
+            return
+    except Exception:  # noqa: BLE001 — mode probe must never break parsing
+        pass
+    try:
+        from pipeline import manifest_language as _ml
+
+        sidecar = _ml.load_floorplan_sidecar(project_dir)
+    except Exception as exc:  # noqa: bare-except-ok — sidecar read must never break parsing
+        warnings.append(
+            f"WARN: room-intent floorplan sidecar unreadable: {type(exc).__name__}: {exc}"
+        )
+        return
+    if not sidecar:
+        return
+
+    from pipeline.graph.schema_support import Floorplan
+
+    for node in location_nodes:
+        payload = sidecar.get(getattr(node, "location_id", None))
+        if not isinstance(payload, dict) or not payload:
+            continue
+        try:
+            node.floorplan = Floorplan(**payload)
+        except Exception as exc:  # noqa: bare-except-ok — one bad floorplan must not block others
+            warnings.append(
+                f"WARN: room-intent floorplan for '{node.location_id}' skipped: "
+                f"{type(exc).__name__}: {exc}"
+            )
+
+
+def _attach_frame_scene_intents(
+    project_dir: Path,
+    frames: list[FrameNode],
+    warnings: list[str],
+) -> None:
+    """Attach the frame-intent sidecar onto FrameNode.scene_intent.
+
+    The per-frame cast/camera placement (the room-intent the LLM authors as
+    structured coords) is carried out of the text manifest DSL as a JSON sidecar
+    (creative_output/frame_intent.json, keyed by frame_id). Here it is hydrated
+    into FrameSceneIntent and stamped onto the matching FrameNode. The directional
+    engine then solves camera_facing + per-cast blocking from this + the location
+    floorplan. Additive + fail-safe: a missing/unreadable sidecar or a malformed
+    entry leaves `scene_intent` as None and the legacy LLM screen-space path
+    applies unchanged. Mirrors _attach_location_floorplans.
+    """
+    try:
+        from pipeline import manifest_language as _ml
+
+        sidecar = _ml.load_frame_intent_sidecar(project_dir)
+    except Exception as exc:  # noqa: bare-except-ok — sidecar read must never break parsing
+        warnings.append(
+            f"WARN: frame-intent sidecar unreadable: {type(exc).__name__}: {exc}"
+        )
+        return
+    if not sidecar:
+        return
+
+    from pipeline.graph.schema_support import FrameSceneIntent
+
+    def _set(node, payload):
+        if not isinstance(payload, dict) or not payload:
+            return
+        try:
+            node.scene_intent = FrameSceneIntent(**payload)
+        except Exception as exc:  # noqa: bare-except-ok — one bad intent must not block others
+            warnings.append(
+                f"WARN: frame-intent for '{getattr(node, 'frame_id', '?')}' skipped: "
+                f"{type(exc).__name__}: {exc}"
+            )
+
+    # Path 1 — direct frame_id match (when the producer keys by the final id).
+    direct = [n for n in frames if isinstance(sidecar.get(getattr(n, "frame_id", None)), dict)]
+    if direct:
+        for node in direct:
+            _set(node, sidecar.get(getattr(node, "frame_id", None)))
+        return
+
+    # Path 2 — ORDER-BASED alignment. Phase-2 TIER-0 keys the sidecar by
+    # scene-local ids (scene_NN__fNNN) while FrameNodes carry global ids (f_NNN);
+    # both are emitted in scene-then-frame order, so the i-th sidecar entry
+    # (sorted by its zero-padded key) maps to the i-th frame (by sequence_index).
+    # Only align when the counts match — otherwise alignment is unsafe and we
+    # leave scene_intent None (legacy path), loudly.
+    ordered_keys = sorted(sidecar.keys())
+    ordered_frames = sorted(frames, key=lambda n: (int(getattr(n, "sequence_index", 0) or 0)))
+    if len(ordered_keys) != len(ordered_frames):
+        warnings.append(
+            f"WARN: frame-intent count {len(ordered_keys)} != {len(ordered_frames)} frames; "
+            "scene_intent not attached (order-align unsafe, legacy path applies)"
+        )
+        return
+    for key, node in zip(ordered_keys, ordered_frames):
+        _set(node, sidecar.get(key))
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # PUBLIC INTERFACE
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -5924,6 +6205,8 @@ def validate(graph: NarrativeGraph, warnings: list[str]) -> list[str]:
 def parse_cc_output(
     project_dir: Path,
     project_node: ProjectNode,
+    *,
+    use_stage2_prose: bool = True,
 ) -> NarrativeGraph:
     """Parse CC output files and build the complete NarrativeGraph.
 
@@ -5933,6 +6216,15 @@ def parse_cc_output(
 
     Returns a fully populated NarrativeGraph with all entities, frames,
     dialogue, states, and edges. Ready for Haiku enrichment.
+
+    ``use_stage2_prose`` (manifest projects only): by default a
+    creative_output.md carrying Stage-2 node-REP frame contracts overrides the
+    manifest frame projection. Callers that detect the prose is STALE relative
+    to a re-authored manifest.md (its frame census contradicts the manifest's
+    //:Frames blocks — G2 in docs/PROMPT_PIPELINE_REFINEMENT_2026-07-01.md)
+    pass False so the manifest projection stays the frame authority. Legacy
+    skeleton-only projects (no manifest.md) are unaffected: their prose is the
+    primary source, not an override.
 
     No LLM calls. Expected wall time: <5 seconds.
     """
@@ -5969,11 +6261,17 @@ def parse_cc_output(
             skeleton_text, creative_text = _manifest_legacy_from_document(manifest_text, warnings)
             if prose_path.exists():
                 node_rep_text = prose_path.read_text(encoding='utf-8')
-                if "phase2_node_rep" in node_rep_text or "///FRAME_CONTRACT:" in node_rep_text:
-                    creative_text = node_rep_text
-                    warnings.append(
-                        "INFO: using creative_output.md Stage 2 node-REP frame contracts over manifest frame projection"
-                    )
+                if any(marker in node_rep_text for marker in STAGE2_PROSE_OVERRIDE_MARKERS):
+                    if use_stage2_prose:
+                        creative_text = node_rep_text
+                        warnings.append(
+                            "INFO: using creative_output.md Stage 2 node-REP frame contracts over manifest frame projection"
+                        )
+                    else:
+                        warnings.append(
+                            "INFO: ignoring stage-2 creative_output.md flagged stale against manifest.md; "
+                            "using manifest frame projection"
+                        )
         else:
             _CURRENT_CC_SOURCE_PATH = "creative_output/outline_skeleton.md"
             if not skel_path.exists():
@@ -5995,6 +6293,14 @@ def parse_cc_output(
     world:          WorldContext       = skel_data.get('world') or WorldContext()
     name_map:       dict[str, str]     = skel_data['name_map']
 
+    # Attach the room-intent floorplan sidecar onto root LocationNodes AND
+    # SUB-location nodes (a sub that is a distinct room authors its own floorplan,
+    # keyed by its own id in the sidecar — hydrating it here gives the sub its own
+    # directional grid). The structured top-down geometry is carried as JSON (not
+    # the text DSL) — see _attach_location_floorplans. Fail-safe: no sidecar ->
+    # floorplan stays None.
+    _attach_location_floorplans(project_dir, [*location_nodes, *sublocation_nodes], warnings)
+
     # ── Step 2: Parse creative output ────────────────────────────────────────
     co_data = parse_creative_output(creative_text, skeleton_text, name_map, warnings)
     scenes:         dict[str, BeatNode]      = co_data['scenes']
@@ -6004,6 +6310,13 @@ def parse_cc_output(
     prop_states:    list[FramePropVisible]     = co_data.get('prop_states', [])
     location_states: list[dict[str, Any]]      = co_data.get('location_states', [])
     dialogue_records: list[dict[str, Any]] = co_data['dialogue']
+
+    # Attach the per-frame scene-intent sidecar onto FrameNodes. The structured
+    # cast/camera placement is carried as JSON (not the text DSL) — see
+    # _attach_frame_scene_intents. Fail-safe: no sidecar -> scene_intent stays None
+    # and the legacy LLM screen-space path applies unchanged. Mirrors the
+    # _attach_location_floorplans call above.
+    _attach_frame_scene_intents(project_dir, frames, warnings)
 
     _reconcile_cast_entities_and_scene_presence(
         cast_nodes=cast_nodes,

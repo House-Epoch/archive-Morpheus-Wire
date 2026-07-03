@@ -287,10 +287,10 @@ export function WalkthroughMediaTab({
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <span className="admin-console-badge" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
+            <span className="admin-console-badge" style={{ background: 'rgba(14,165,233,0.12)', color: '#38bdf8' }}>
               {pool?.timeline.length ?? 0} frames
             </span>
-            <span className="admin-console-badge" style={{ background: 'rgba(168,85,247,0.12)', color: '#7c3aed' }}>
+            <span className="admin-console-badge" style={{ background: 'rgba(168,85,247,0.12)', color: '#a78bfa' }}>
               {pool?.entities.cast.length ?? 0} cast
             </span>
           </div>
@@ -448,7 +448,7 @@ function BlockEditor({
           <h3>{title}</h3>
           <p style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>{description}</p>
         </div>
-        <span className="admin-console-badge" style={{ background: 'rgba(34,197,94,0.12)', color: '#15803d' }}>
+        <span className="admin-console-badge" style={{ background: 'rgba(34,197,94,0.12)', color: '#4ade80' }}>
           {selectedIds.length} selected
         </span>
       </div>
@@ -719,7 +719,7 @@ function CoverImageEditor({
           className="admin-console-badge"
           style={{
             background: isOverrideActive ? 'rgba(168,85,247,0.12)' : 'rgba(34,197,94,0.12)',
-            color: isOverrideActive ? '#7c3aed' : '#15803d',
+            color: isOverrideActive ? '#a78bfa' : '#4ade80',
           }}
         >
           {isOverrideActive ? 'override active' : 'project cover'}

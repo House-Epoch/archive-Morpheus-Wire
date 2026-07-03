@@ -60,20 +60,39 @@ def test_retired_ripple_overlay_surface_is_removed() -> None:
 def test_phase5_frame_path_uses_single_sequential_prior_frame_route() -> None:
     phase5_driver = _read("pipeline/phases/phase_5_frames.py")
     runner = _read("pipeline/orchestrator.py")
-    # _generate_final_frames moved out of legacy_runner per B.2 slice 17
-    # the body now lives in pipeline/phases/phase_5_frames.py.
+    # _generate_final_frames moved out of legacy_runner per B.2 slice 17;
+    # the body lives in pipeline/phases/phase_5_frames.py, which is the file
+    # that drives Phase 5 frame generation (the orchestrator only dispatches).
     phase5_body = phase5_driver.split("def _generate_final_frames", 1)[1].split(
         "def phase_5_frame_generation", 1
     )[0]
 
-    assert "frame_continuity_lookback" in phase5_driver
+    # Single sequential route: one in-order loop over graph.frame_order,
+    # no concurrent fan-out, no alternate ladder-selection route.
     assert "strict sequence" in phase5_driver
-    assert "FRAME_CONTINUITY_LOOKBACK" in phase5_driver
-    assert "prior_frame_ladder_references as _prior_frame_ladder_references" in phase5_driver
-    assert "apply_frame_continuity_ladder as _apply_frame_continuity_ladder" in phase5_driver
-    assert "_prior_frame_ladder_references(" in phase5_body
-    assert "_apply_frame_continuity_ladder(" in phase5_body
+    assert "for i, frame_id in enumerate(graph.frame_order, 1)" in phase5_body
     assert "ThreadPoolExecutor" not in phase5_body
     assert "as_completed" not in phase5_body
     assert "FRAME_GEN_CONCURRENCY" not in phase5_driver
     assert "select_frame_ladder_reference" not in phase5_driver
+
+    # The prior composed frame is a soft continuity anchor, APPENDED as the
+    # LAST reference (scene-scoped, immediate prior only). The reference pack
+    # ships the directional camera-view guide first so positioning stays owned
+    # by the canonical refs + frame packet; the prior frame holds background/
+    # lighting/time-of-day continuity. (Prepending prior frames as the primary
+    # input locked blocking shot-to-shot — that route stays retired, and the
+    # orchestrator never touches the ladder.)
+    assert "prior_frame_ladder_references(" in phase5_body
+    assert "apply_frame_continuity_ladder(" in phase5_body
+    assert "append=True" in phase5_body
+    assert "same_scene_only=True" in phase5_body
+    assert "lookback=1" in phase5_body
+    assert "continuity anchor" in phase5_driver
+    assert "prior_frame_ladder_references" not in runner
+    assert "apply_frame_continuity_ladder" not in runner
+
+    # The QC evaluator keeps its own bounded prior-frame continuity lookback.
+    assert "frame_continuity_lookback" in phase5_driver
+    assert "FRAME_CONTINUITY_LOOKBACK" in phase5_driver
+    assert "_frame_qc_continuity(" in phase5_driver

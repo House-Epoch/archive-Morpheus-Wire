@@ -15,6 +15,17 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png" />
     <meta name="theme-color" content="#0B0E14" />
+    <!-- Fonts: preconnect warms the TLS handshake to Google's font hosts
+         during HTML parse, and the stylesheet <link> (moved out of a CSS
+         @import) lets the browser fetch fonts in parallel with the app CSS
+         instead of after it downloads and parses. `display=swap` renders
+         text immediately with a fallback face while the webfonts load. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;700&display=swap"
+    />
     <title>Morpheus Creative Studio</title>
   </head>
   <body>
@@ -40,12 +51,48 @@
           window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
         }
 
-        function showBootFallback() {
+        // Boot watchdog. A cold load can legitimately take a while (the
+        // landing intro renders a mostly-canvas, text-light window for
+        // 6-9s), so one failed check is not evidence of a dead boot:
+        // - starting at BOOT_CHECK_DELAY_MS, re-check once per second and
+        //   only show the fallback after BOOT_CHECK_FAILURES consecutive
+        //   failures;
+        // - after showing it, KEEP checking for up to BOOT_SELF_HEAL_MS
+        //   and remove the fallback as soon as the app has rendered, so a
+        //   slow-but-successful boot never strands an error screen on top
+        //   of a working page.
+        // Must stay dependency-free: its whole purpose is to catch the
+        // case where the module bundle failed to load or execute.
+        var BOOT_CHECK_DELAY_MS = 4500;
+        var BOOT_CHECK_INTERVAL_MS = 1000;
+        var BOOT_CHECK_FAILURES = 3;
+        var BOOT_SELF_HEAL_MS = 60000;
+
+        function appHasRendered() {
           var root = document.getElementById('root');
-          if (!root) return;
-          var hasRenderedNode = root.children.length > 0;
-          var hasVisibleText = (document.body.innerText || '').trim().length > 0;
-          if (hasRenderedNode && hasVisibleText) return;
+          if (!root || root.children.length === 0) return false;
+          // Scope the text probe to #root so the fallback's own copy (a
+          // direct child of <body>) can never satisfy the check.
+          if ((root.innerText || '').trim().length > 0) return true;
+          // Text-light boots (e.g. the canvas intro) still count as
+          // rendered when #root has laid-out, visible content.
+          for (var i = 0; i < root.children.length; i++) {
+            var rect = root.children[i].getBoundingClientRect
+              ? root.children[i].getBoundingClientRect()
+              : null;
+            if (rect && rect.width > 0 && rect.height > 0) return true;
+          }
+          return false;
+        }
+
+        function removeBootFallback() {
+          var panel = document.getElementById('morpheus-boot-fallback');
+          if (panel && panel.parentNode) {
+            panel.parentNode.removeChild(panel);
+          }
+        }
+
+        function showBootFallback() {
           if (document.getElementById('morpheus-boot-fallback')) return;
 
           var panel = document.createElement('div');
@@ -85,7 +132,29 @@
           };
         }
 
-        window.setTimeout(showBootFallback, 4500);
+        window.setTimeout(function () {
+          var failures = 0;
+          var shownAt = 0;
+          var timer = window.setInterval(check, BOOT_CHECK_INTERVAL_MS);
+          function check() {
+            if (appHasRendered()) {
+              removeBootFallback();
+              window.clearInterval(timer);
+              return;
+            }
+            if (!shownAt) {
+              failures += 1;
+              if (failures >= BOOT_CHECK_FAILURES) {
+                showBootFallback();
+                shownAt = Date.now();
+              }
+            } else if (Date.now() - shownAt >= BOOT_SELF_HEAL_MS) {
+              // Boot is genuinely dead: keep the fallback, stop polling.
+              window.clearInterval(timer);
+            }
+          }
+          check();
+        }, BOOT_CHECK_DELAY_MS);
       })();
     </script>
     <!--

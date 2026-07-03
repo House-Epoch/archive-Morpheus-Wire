@@ -66,21 +66,21 @@ const TABS: { id: ObsTabId; label: string; icon: typeof Eye }[] = [
 
 function gradeColor(grade: string): string {
   switch (grade) {
-    case 'A': return '#15803d';
+    case 'A': return '#4ade80';
     case 'B': return '#22c55e';
-    case 'C': return '#d97706';
+    case 'C': return '#fbbf24';
     case 'D': return '#f97316';
-    case 'F': return '#dc2626';
-    default: return '#64748b';
+    case 'F': return '#f87171';
+    default: return 'var(--text-secondary, #a4b5c8)';
   }
 }
 
 function severityColor(severity: string): string {
   switch (severity) {
-    case 'critical': return '#dc2626';
-    case 'warning': return '#d97706';
+    case 'critical': return '#f87171';
+    case 'warning': return '#fbbf24';
     case 'info': return '#3b82f6';
-    default: return '#64748b';
+    default: return 'var(--text-secondary, #a4b5c8)';
   }
 }
 
@@ -98,21 +98,21 @@ function stationStatusLabel(status: StationStatus): string {
 function stationStatusColor(status: StationStatus): string {
   switch (status) {
     case 'live':
-      return '#15803d';
+      return '#4ade80';
     case 'partial':
-      return '#b45309';
+      return '#fbbf24';
     case 'planned':
-      return '#475569';
+      return 'var(--text-secondary, #a4b5c8)';
   }
 }
 
 function levelColor(level: string): string {
   switch (level) {
-    case 'critical': return '#dc2626';
+    case 'critical': return '#f87171';
     case 'error': return '#ef4444';
-    case 'warning': return '#d97706';
+    case 'warning': return '#fbbf24';
     case 'info': return '#3b82f6';
-    default: return '#64748b';
+    default: return 'var(--text-secondary, #a4b5c8)';
   }
 }
 
@@ -339,7 +339,7 @@ export function ObservabilityHub({ accessToken, onNavigate }: ObservabilityHubPr
       </div>
 
       {error && (
-        <div style={{ padding: '8px 12px', background: 'rgba(220,38,38,0.08)', borderRadius: 6, color: '#dc2626', fontSize: 13, margin: '8px 0' }}>
+        <div style={{ padding: '8px 12px', background: 'rgba(248,113,113,0.08)', borderRadius: 6, color: '#f87171', fontSize: 13, margin: '8px 0' }}>
           {error}
         </div>
       )}
@@ -358,7 +358,7 @@ export function ObservabilityHub({ accessToken, onNavigate }: ObservabilityHubPr
                 borderRadius: 6, border: '1px solid', fontSize: 13, cursor: 'pointer',
                 borderColor: activeTab === tab.id ? '#6366f1' : 'rgba(255,255,255,0.12)',
                 background: activeTab === tab.id ? 'rgba(99,102,241,0.12)' : 'transparent',
-                color: activeTab === tab.id ? '#a5b4fc' : '#94a3b8',
+                color: activeTab === tab.id ? '#a5b4fc' : 'var(--text-secondary, #a4b5c8)',
               }}
             >
               <Icon size={14} />
@@ -468,7 +468,7 @@ function CommandCenterView({
   onSelectTab: (tabId: ObsTabId) => void;
 }) {
   if (loading && !healthScore) {
-    return <div style={{ padding: 24, color: '#64748b' }}>Loading control tower...</div>;
+    return <div style={{ padding: 24, color: 'var(--text-secondary, #a4b5c8)' }}>Loading control tower...</div>;
   }
 
   const score = healthScore?.health?.score ?? 0;
@@ -589,12 +589,12 @@ function CommandCenterView({
         }}>
           <div style={{ textAlign: 'center' }}>
             <div style={{ fontSize: 28, fontWeight: 700, color: gradeColor(grade), lineHeight: 1 }}>{score}</div>
-            <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>Grade {grade}</div>
+            <div style={{ fontSize: 11, color: 'var(--text-secondary, #a4b5c8)', marginTop: 2 }}>Grade {grade}</div>
           </div>
         </div>
         <div style={{ flex: 1 }}>
-          <h4 style={{ margin: 0, color: '#0f172a', fontSize: 15 }}>System Health Score</h4>
-          <p style={{ margin: '4px 0 0', color: '#475569', fontSize: 13 }}>
+          <h4 style={{ margin: 0, color: 'var(--text-primary, #eff6ff)', fontSize: 15 }}>System Health Score</h4>
+          <p style={{ margin: '4px 0 0', color: 'var(--text-secondary, #a4b5c8)', fontSize: 13 }}>
             Weighted composite of latency, error rate, database, workers, alerts, and circuit breakers.
           </p>
         </div>
@@ -604,13 +604,13 @@ function CommandCenterView({
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 10 }}>
         {Object.entries(breakdown).map(([key, val]) => (
           <div key={key} className="admin-console-control-breakdown">
-            <div style={{ fontSize: 11, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+            <div style={{ fontSize: 11, color: 'var(--text-secondary, #a4b5c8)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
               {key.replace(/_/g, ' ')}
             </div>
-            <div style={{ fontSize: 20, fontWeight: 600, color: val.score >= 80 ? '#22c55e' : val.score >= 50 ? '#d97706' : '#dc2626' }}>
+            <div style={{ fontSize: 20, fontWeight: 600, color: val.score >= 80 ? '#22c55e' : val.score >= 50 ? '#fbbf24' : '#f87171' }}>
               {val.score}
             </div>
-            <div style={{ fontSize: 11, color: '#64748b' }}>
+            <div style={{ fontSize: 11, color: 'var(--text-secondary, #a4b5c8)' }}>
               weight {(val.weight * 100).toFixed(0)}% &middot; contrib {val.weighted.toFixed(1)}
             </div>
           </div>
@@ -620,21 +620,21 @@ function CommandCenterView({
       {/* Diagnostics Summary */}
       {diagnostics && (
         <div className="admin-console-control-diagnostic">
-          <h4 style={{ margin: '0 0 12px', color: '#0f172a', fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <h4 style={{ margin: '0 0 12px', color: 'var(--text-primary, #eff6ff)', fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
             <Activity size={14} /> Diagnostic Snapshot
           </h4>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 10 }}>
-            <StatCard label="Errors (1h)" value={String(diagnostics.error_count_1h ?? 0)} color={diagnostics.error_count_1h > 0 ? '#dc2626' : '#22c55e'} />
-            <StatCard label="Active Alerts" value={String(diagnostics.active_alerts?.length ?? 0)} color={diagnostics.active_alerts?.length > 0 ? '#d97706' : '#22c55e'} />
+            <StatCard label="Errors (1h)" value={String(diagnostics.error_count_1h ?? 0)} color={diagnostics.error_count_1h > 0 ? '#f87171' : '#22c55e'} />
+            <StatCard label="Active Alerts" value={String(diagnostics.active_alerts?.length ?? 0)} color={diagnostics.active_alerts?.length > 0 ? '#fbbf24' : '#22c55e'} />
             <StatCard label="Workers" value={String(diagnostics.workers?.length ?? 0)} color="#3b82f6" />
           </div>
 
           {diagnostics.recent_errors?.length > 0 && (
             <div style={{ marginTop: 12 }}>
-              <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 6 }}>Recent errors (1h)</div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary, #a4b5c8)', marginBottom: 6 }}>Recent errors (1h)</div>
               {diagnostics.recent_errors.slice(0, 5).map((e: Record<string, unknown>, i: number) => (
                 <div key={i} style={{
-                  padding: '6px 10px', fontSize: 12, color: '#f87171', background: 'rgba(220,38,38,0.06)',
+                  padding: '6px 10px', fontSize: 12, color: '#f87171', background: 'rgba(248,113,113,0.06)',
                   borderRadius: 4, marginBottom: 4, fontFamily: 'monospace',
                 }}>
                   [{String(e.level)}] {String(e.event)} — {String(e.message || e.error_type || '')}
@@ -699,8 +699,8 @@ function StationCard({
 
 function StatCard({ label, value, color }: { label: string; value: string; color: string }) {
   return (
-    <div style={{ padding: '8px 12px', background: 'rgba(15,23,42,0.03)', borderRadius: 6 }}>
-      <div style={{ fontSize: 11, color: '#64748b' }}>{label}</div>
+    <div style={{ padding: '8px 12px', background: 'rgba(255,255,255,0.05)', borderRadius: 6 }}>
+      <div style={{ fontSize: 11, color: 'var(--text-secondary, #a4b5c8)' }}>{label}</div>
       <div style={{ fontSize: 18, fontWeight: 600, color }}>{value}</div>
     </div>
   );
@@ -708,10 +708,10 @@ function StatCard({ label, value, color }: { label: string; value: string; color
 
 function DisconnectedState({ label, error }: { label: string; error: string }) {
   return (
-    <div style={{ padding: 32, textAlign: 'center', color: '#b91c1c' }}>
+    <div style={{ padding: 32, textAlign: 'center', color: '#f87171' }}>
       <AlertTriangle size={24} style={{ marginBottom: 8 }} />
       <p style={{ margin: 0, fontWeight: 700 }}>{label} is disconnected.</p>
-      <p style={{ margin: '6px auto 0', maxWidth: 680, color: '#7f1d1d', fontSize: 13 }}>
+      <p style={{ margin: '6px auto 0', maxWidth: 680, color: '#fca5a5', fontSize: 13 }}>
         {error}
       </p>
     </div>
@@ -752,7 +752,7 @@ function LogExplorerView({
           background: 'rgba(255,255,255,0.05)', borderRadius: 6, padding: '6px 10px',
           border: '1px solid rgba(255,255,255,0.1)',
         }}>
-          <Search size={14} style={{ color: '#64748b' }} />
+          <Search size={14} style={{ color: 'var(--text-secondary, #a4b5c8)' }} />
           <input
             type="text"
             value={logSearch}
@@ -808,11 +808,11 @@ function LogExplorerView({
 
       {/* Results */}
       {loading && !logs ? (
-        <div style={{ padding: 24, color: '#94a3b8' }}>Searching...</div>
+        <div style={{ padding: 24, color: 'var(--text-secondary, #a4b5c8)' }}>Searching...</div>
       ) : (
         <div style={{ maxHeight: 600, overflowY: 'auto' }}>
           {(logs?.logs ?? []).length === 0 ? (
-            <div style={{ padding: 24, color: '#64748b', textAlign: 'center' }}>
+            <div style={{ padding: 24, color: 'var(--text-secondary, #a4b5c8)', textAlign: 'center' }}>
               No logs found for the selected filters.
             </div>
           ) : (
@@ -829,11 +829,11 @@ function LogExplorerView({
                   }}>
                     {log.level}
                   </span>
-                  <span style={{ color: '#64748b' }}>{formatTime(log.created_at)}</span>
+                  <span style={{ color: 'var(--text-secondary, #a4b5c8)' }}>{formatTime(log.created_at)}</span>
                   <span style={{ color: '#a5b4fc' }}>{log.event}</span>
-                  {log.phase && <span style={{ color: '#64748b' }}>phase:{log.phase}</span>}
+                  {log.phase && <span style={{ color: 'var(--text-secondary, #a4b5c8)' }}>phase:{log.phase}</span>}
                   {log.repeat_count > 1 && (
-                    <span style={{ color: '#d97706', fontSize: 10 }}>x{log.repeat_count}</span>
+                    <span style={{ color: '#fbbf24', fontSize: 10 }}>x{log.repeat_count}</span>
                   )}
                   {log.resolved_at && (
                     <span style={{ color: '#22c55e', fontSize: 10 }}>resolved</span>
@@ -865,7 +865,7 @@ function AgentRunsView({
   endpointError: string | null;
 }) {
   if (loading && !agentRuns) {
-    return <div style={{ padding: 24, color: '#94a3b8' }}>Loading agent runs...</div>;
+    return <div style={{ padding: 24, color: 'var(--text-secondary, #a4b5c8)' }}>Loading agent runs...</div>;
   }
   if (endpointError && !agentRuns) {
     return <DisconnectedState label="Agent Runs" error={endpointError} />;
@@ -876,11 +876,11 @@ function AgentRunsView({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}>
         <StatCard label="Runs" value={String(summary?.total ?? 0)} color="#3b82f6" />
-        <StatCard label="Failures" value={String(summary?.failed ?? 0)} color={(summary?.failed ?? 0) > 0 ? '#dc2626' : '#22c55e'} />
+        <StatCard label="Failures" value={String(summary?.failed ?? 0)} color={(summary?.failed ?? 0) > 0 ? '#f87171' : '#22c55e'} />
         <StatCard label="Parsed" value={String(summary?.parse_success ?? 0)} color="#22c55e" />
       </div>
       {rows.length === 0 ? (
-        <div style={{ padding: 32, textAlign: 'center', color: '#64748b' }}>
+        <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-secondary, #a4b5c8)' }}>
           <Inbox size={24} style={{ marginBottom: 8 }} />
           <p>No agent runs captured in the current window.</p>
         </div>
@@ -890,12 +890,12 @@ function AgentRunsView({
             <div key={row.id} style={{ padding: '10px 12px', borderBottom: '1px solid rgba(255,255,255,0.04)', fontSize: 12 }}>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 4 }}>
                 <span style={{ color: '#e2e8f0', fontWeight: 600 }}>{row.agent_name}</span>
-                <span style={{ color: row.status === 'failed' ? '#dc2626' : '#22c55e' }}>{row.status}</span>
-                {row.phase && <span style={{ color: '#64748b' }}>{row.phase}</span>}
-                {row.model && <span style={{ color: '#94a3b8' }}>{row.model}</span>}
-                <span style={{ color: '#64748b' }}>{formatTime(row.created_at)}</span>
+                <span style={{ color: row.status === 'failed' ? '#f87171' : '#22c55e' }}>{row.status}</span>
+                {row.phase && <span style={{ color: 'var(--text-secondary, #a4b5c8)' }}>{row.phase}</span>}
+                {row.model && <span style={{ color: 'var(--text-secondary, #a4b5c8)' }}>{row.model}</span>}
+                <span style={{ color: 'var(--text-secondary, #a4b5c8)' }}>{formatTime(row.created_at)}</span>
               </div>
-              <div style={{ color: '#94a3b8' }}>
+              <div style={{ color: 'var(--text-secondary, #a4b5c8)' }}>
                 prompt {row.prompt_chars ?? 0} chars &middot; response {row.response_chars ?? 0} chars
                 {row.latency_ms != null ? ` · ${row.latency_ms}ms` : ''}
                 {row.prompt_version_hash ? ` · ${row.prompt_version_hash}` : ''}
@@ -923,7 +923,7 @@ function ApiCallsView({
   endpointError: string | null;
 }) {
   if (loading && !apiCallLogs) {
-    return <div style={{ padding: 24, color: '#94a3b8' }}>Loading API calls...</div>;
+    return <div style={{ padding: 24, color: 'var(--text-secondary, #a4b5c8)' }}>Loading API calls...</div>;
   }
   if (endpointError && !apiCallLogs) {
     return <DisconnectedState label="API Calls" error={endpointError} />;
@@ -934,11 +934,11 @@ function ApiCallsView({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}>
         <StatCard label="Calls" value={String(summary?.total ?? 0)} color="#3b82f6" />
-        <StatCard label="Failures" value={String(summary?.failed ?? 0)} color={(summary?.failed ?? 0) > 0 ? '#dc2626' : '#22c55e'} />
+        <StatCard label="Failures" value={String(summary?.failed ?? 0)} color={(summary?.failed ?? 0) > 0 ? '#f87171' : '#22c55e'} />
         <StatCard label="Raw captures" value={String(summary?.raw_payloads ?? 0)} color="#a855f7" />
       </div>
       {rows.length === 0 ? (
-        <div style={{ padding: 32, textAlign: 'center', color: '#64748b' }}>
+        <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-secondary, #a4b5c8)' }}>
           <Inbox size={24} style={{ marginBottom: 8 }} />
           <p>No API calls captured in the current window.</p>
         </div>
@@ -949,10 +949,10 @@ function ApiCallsView({
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 4 }}>
                 <span style={{ color: '#e2e8f0', fontWeight: 600 }}>{row.provider}</span>
                 <span style={{ color: '#a5b4fc' }}>{row.api_name || row.endpoint || 'api call'}</span>
-                <span style={{ color: row.success ? '#22c55e' : '#dc2626' }}>{row.status_code ?? 'n/a'}</span>
-                <span style={{ color: '#64748b' }}>{formatTime(row.created_at)}</span>
+                <span style={{ color: row.success ? '#22c55e' : '#f87171' }}>{row.status_code ?? 'n/a'}</span>
+                <span style={{ color: 'var(--text-secondary, #a4b5c8)' }}>{formatTime(row.created_at)}</span>
               </div>
-              <div style={{ color: '#94a3b8' }}>
+              <div style={{ color: 'var(--text-secondary, #a4b5c8)' }}>
                 {row.method} {row.endpoint} {row.latency_ms != null ? ` · ${row.latency_ms}ms` : ''}
                 {row.raw_payload_captured ? ' · raw captured' : ''}
               </div>
@@ -984,7 +984,7 @@ function BetaObservabilityView({
 }) {
   const [busyProject, setBusyProject] = useState<string | null>(null);
   if (loading && !betaProjects) {
-    return <div style={{ padding: 24, color: '#94a3b8' }}>Loading beta projects...</div>;
+    return <div style={{ padding: 24, color: 'var(--text-secondary, #a4b5c8)' }}>Loading beta projects...</div>;
   }
   if (endpointError && !betaProjects) {
     return <DisconnectedState label="Beta Observability" error={endpointError} />;
@@ -997,7 +997,7 @@ function BetaObservabilityView({
         <StatCard label="Active grants" value={String(betaProjects?.enabled_count ?? 0)} color="#22c55e" />
       </div>
       {rows.length === 0 ? (
-        <div style={{ padding: 32, textAlign: 'center', color: '#64748b' }}>
+        <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-secondary, #a4b5c8)' }}>
           <Inbox size={24} style={{ marginBottom: 8 }} />
           <p>No projects found for beta observability management.</p>
         </div>
@@ -1007,7 +1007,7 @@ function BetaObservabilityView({
             <div key={project.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '10px 12px', borderBottom: '1px solid rgba(255,255,255,0.04)', fontSize: 12 }}>
               <div>
                 <div style={{ color: '#e2e8f0', fontWeight: 600 }}>{project.name || project.id}</div>
-                <div style={{ color: '#94a3b8', marginTop: 3 }}>
+                <div style={{ color: 'var(--text-secondary, #a4b5c8)', marginTop: 3 }}>
                   {project.owner_email || project.owner_user_id || 'unassigned'} &middot; expires {project.beta_observability_expires_at ? formatTime(project.beta_observability_expires_at) : 'not set'}
                 </div>
               </div>
@@ -1050,14 +1050,14 @@ function AnomaliesView({
   loading: boolean;
 }) {
   if (loading && !anomalies) {
-    return <div style={{ padding: 24, color: '#94a3b8' }}>Scanning for anomalies...</div>;
+    return <div style={{ padding: 24, color: 'var(--text-secondary, #a4b5c8)' }}>Scanning for anomalies...</div>;
   }
 
   const items = anomalies?.anomalies ?? [];
 
   if (items.length === 0) {
     return (
-      <div style={{ padding: 32, textAlign: 'center', color: '#64748b' }}>
+      <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-secondary, #a4b5c8)' }}>
         <CheckCircle size={24} style={{ marginBottom: 8, color: '#22c55e' }} />
         <p>No anomalies detected. All metrics within normal ranges.</p>
       </div>
@@ -1083,8 +1083,8 @@ function AnomaliesView({
             </span>
             <span style={{ color: '#e2e8f0', fontWeight: 500, fontSize: 13 }}>{a.title}</span>
           </div>
-          <div style={{ color: '#94a3b8', fontSize: 13 }}>{a.description}</div>
-          <div style={{ fontSize: 11, color: '#64748b', marginTop: 6 }}>
+          <div style={{ color: 'var(--text-secondary, #a4b5c8)', fontSize: 13 }}>{a.description}</div>
+          <div style={{ fontSize: 11, color: 'var(--text-secondary, #a4b5c8)', marginTop: 6 }}>
             {a.deviation_sigma.toFixed(1)} sigma deviation &middot; {a.anomaly_type} &middot; {formatTime(a.detected_at)}
           </div>
         </div>
@@ -1105,14 +1105,14 @@ function CostInsightsView({
   loading: boolean;
 }) {
   if (loading && !costRecs) {
-    return <div style={{ padding: 24, color: '#94a3b8' }}>Analysing cost patterns...</div>;
+    return <div style={{ padding: 24, color: 'var(--text-secondary, #a4b5c8)' }}>Analysing cost patterns...</div>;
   }
 
   const items = costRecs?.recommendations ?? [];
 
   if (items.length === 0) {
     return (
-      <div style={{ padding: 32, textAlign: 'center', color: '#64748b' }}>
+      <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-secondary, #a4b5c8)' }}>
         <CheckCircle size={24} style={{ marginBottom: 8, color: '#22c55e' }} />
         <p>No cost optimisation opportunities found at this time.</p>
       </div>
@@ -1139,7 +1139,7 @@ function CostInsightsView({
               </span>
             )}
           </div>
-          <div style={{ color: '#94a3b8', fontSize: 13 }}>{rec.description}</div>
+          <div style={{ color: 'var(--text-secondary, #a4b5c8)', fontSize: 13 }}>{rec.description}</div>
           <div style={{ fontSize: 12, color: '#a5b4fc', marginTop: 6 }}>
             Action: {rec.action}
           </div>
@@ -1161,7 +1161,7 @@ function ClientErrorsView({
   loading: boolean;
 }) {
   if (loading && !clientErrors) {
-    return <div style={{ padding: 24, color: '#94a3b8' }}>Loading client errors...</div>;
+    return <div style={{ padding: 24, color: 'var(--text-secondary, #a4b5c8)' }}>Loading client errors...</div>;
   }
 
   const items = clientErrors?.errors ?? [];
@@ -1175,7 +1175,7 @@ function ClientErrorsView({
           padding: 14, background: 'rgba(255,255,255,0.03)', borderRadius: 8,
           border: '1px solid rgba(255,255,255,0.06)',
         }}>
-          <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 8, fontWeight: 500 }}>
+          <div style={{ fontSize: 12, color: 'var(--text-secondary, #a4b5c8)', marginBottom: 8, fontWeight: 500 }}>
             Top error messages (24h)
           </div>
           {topMessages.map((m, i) => (
@@ -1184,7 +1184,7 @@ function ClientErrorsView({
               borderBottom: '1px solid rgba(255,255,255,0.04)', fontSize: 12,
             }}>
               <span style={{ color: '#e2e8f0', fontFamily: 'monospace' }}>{m.message}</span>
-              <span style={{ color: '#dc2626', fontWeight: 600 }}>{m.count}</span>
+              <span style={{ color: '#f87171', fontWeight: 600 }}>{m.count}</span>
             </div>
           ))}
         </div>
@@ -1192,7 +1192,7 @@ function ClientErrorsView({
 
       {/* Error list */}
       {items.length === 0 ? (
-        <div style={{ padding: 32, textAlign: 'center', color: '#64748b' }}>
+        <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-secondary, #a4b5c8)' }}>
           <CheckCircle size={24} style={{ marginBottom: 8, color: '#22c55e' }} />
           <p>No client errors captured in the last 24 hours.</p>
         </div>
@@ -1204,16 +1204,16 @@ function ClientErrorsView({
               fontSize: 12,
             }}>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 3 }}>
-                <XCircle size={12} style={{ color: '#dc2626' }} />
-                <span style={{ color: '#64748b' }}>{formatTime(e.created_at)}</span>
-                {e.url && <span style={{ color: '#64748b', fontSize: 11 }}>{e.url}</span>}
+                <XCircle size={12} style={{ color: '#f87171' }} />
+                <span style={{ color: 'var(--text-secondary, #a4b5c8)' }}>{formatTime(e.created_at)}</span>
+                {e.url && <span style={{ color: 'var(--text-secondary, #a4b5c8)', fontSize: 11 }}>{e.url}</span>}
               </div>
               <div style={{ color: '#f87171', fontFamily: 'monospace' }}>{e.error_message}</div>
               {e.error_stack && (
                 <details style={{ marginTop: 4 }}>
-                  <summary style={{ color: '#64748b', cursor: 'pointer', fontSize: 11 }}>Stack trace</summary>
+                  <summary style={{ color: 'var(--text-secondary, #a4b5c8)', cursor: 'pointer', fontSize: 11 }}>Stack trace</summary>
                   <pre style={{
-                    color: '#94a3b8', fontSize: 10, whiteSpace: 'pre-wrap', marginTop: 4,
+                    color: 'var(--text-secondary, #a4b5c8)', fontSize: 10, whiteSpace: 'pre-wrap', marginTop: 4,
                     padding: 8, background: 'rgba(0,0,0,0.3)', borderRadius: 4,
                   }}>
                     {e.error_stack}

@@ -44,3 +44,19 @@ production_audit_report.md
 
 # Supabase local dev
 supabase/.temp
+
+# Python virtualenvs (rebuilt in container)
+venv/
+.venv/
+
+# Local logs and debug-run artifacts (not needed at runtime)
+*.log
+.test38-*
+.local/
+.test-artifacts/
+
+# Agent / editor tooling state
+.claude/
+
+# Windows drive-letter path accident (scripts writing to a literal "C:/" dir)
+C:/

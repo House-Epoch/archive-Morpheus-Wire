@@ -13,6 +13,34 @@ class GatewayStaticDependencies:
     frontend_dist: Path
 
 
+# The SPA shell must always revalidate so a Railway rolling deploy's new
+# bundle hashes are picked up on the next load. It already carries an etag,
+# so `no-cache` costs a tiny conditional round-trip (304), not a full
+# refetch.
+_INDEX_CACHE_CONTROL = "no-cache"
+# Vite emits content-hashed files under /assets/ (index-<hash>.js,
+# vendor-<hash>.js, ...). The hash changes whenever the content changes, so
+# a given URL's bytes never change — cache them for a year and skip the
+# revalidation round-trip entirely. This is the single biggest win for
+# back-and-forth navigation: without it the browser reconditionally fetched
+# every chunk against a variable-latency backend on each reload.
+_ASSET_CACHE_CONTROL = "public, max-age=31536000, immutable"
+# Hashless static files (favicons, PWA icons, manifest, bundled demo media).
+# Safe to cache briefly with revalidation.
+_STATIC_CACHE_CONTROL = "public, max-age=3600, stale-while-revalidate=86400"
+
+
+def _cache_control_for(url_path: str) -> str:
+    if url_path == "index.html":
+        return _INDEX_CACHE_CONTROL
+    # Vite's hashed build output. `startswith` (not a substring match) so a
+    # user route like "/assets-overview" can't accidentally get immutable
+    # caching.
+    if url_path.startswith("assets/"):
+        return _ASSET_CACHE_CONTROL
+    return _STATIC_CACHE_CONTROL
+
+
 async def frontend(
     full_path: str,
     *,
@@ -34,11 +62,19 @@ async def frontend(
     else:
         target_is_safe = True
     if target_is_safe and target.exists() and target.is_file():
-        return FileResponse(target)
+        return FileResponse(
+            target,
+            headers={"Cache-Control": _cache_control_for(relative_path)},
+        )
 
+    # SPA fallback: any unknown path renders the client shell, which then
+    # client-routes. This is index.html, so it must revalidate.
     index_path = deps.frontend_dist / "index.html"
     if index_path.exists():
-        return FileResponse(index_path)
+        return FileResponse(
+            index_path,
+            headers={"Cache-Control": _INDEX_CACHE_CONTROL},
+        )
 
     raise HTTPException(status_code=404, detail="Frontend entrypoint not found.")
 

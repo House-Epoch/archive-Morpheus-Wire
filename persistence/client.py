@@ -13,6 +13,39 @@ from core.logging import configure_logging, log_event, log_exception
 LOGGER = configure_logging("morpheuswire-runtime")
 
 
+def _pos_int_env(name: str, default: int) -> int:
+    raw = str(os.getenv(name) or "").strip()
+    if raw:
+        try:
+            value = int(raw)
+            if value > 0:
+                return value
+        except ValueError:
+            pass
+    return default
+
+
+def _pos_float_env(name: str, default: float) -> float:
+    raw = str(os.getenv(name) or "").strip()
+    if raw:
+        try:
+            value = float(raw)
+            if value > 0:
+                return value
+        except ValueError:
+            pass
+    return default
+
+
+# HTTP connection-pool sizing for the owned Supabase client. Defaults mirror
+# httpx's own (100 / 20) but are env-tunable. The pool-acquire timeout is the
+# important one: kept short so a saturated pool fails fast into the retry/
+# fallback path instead of hanging up to the 120s request timeout.
+_MAX_CONNECTIONS = _pos_int_env("SUPABASE_HTTP_MAX_CONNECTIONS", 100)
+_MAX_KEEPALIVE_CONNECTIONS = _pos_int_env("SUPABASE_HTTP_MAX_KEEPALIVE", 20)
+_POOL_ACQUIRE_TIMEOUT_SECONDS = _pos_float_env("SUPABASE_HTTP_POOL_TIMEOUT", 15.0)
+
+
 @dataclass(slots=True)
 class SupabaseSettings:
     url: str
@@ -38,6 +71,21 @@ class SupabaseSettings:
                 60, int(os.getenv("SUPABASE_SIGNED_URL_TTL_SECONDS") or "3600")
             ),
         )
+
+
+class SupabaseRequestError(RuntimeError):
+    """Supabase request failed with an HTTP status after retries.
+
+    Subclasses RuntimeError so every existing ``except RuntimeError`` /
+    ``except Exception`` caller keeps working; carries the final
+    ``status_code`` so upload paths can make status-specific decisions
+    (e.g. the storage-400 re-read-and-retry in persistence/assets/core.py)
+    without parsing the message string.
+    """
+
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
 def _preview_text(value: Any, *, limit: int = 800) -> str:
@@ -78,6 +126,9 @@ class SupabaseClient:
         self.settings = settings
         self._http_client = http_client
         self._owns_client = http_client is None
+        # The event loop the OWNED client was created on (None until first use).
+        # httpx pools connections on that loop; see the `client` property.
+        self._client_loop: asyncio.AbstractEventLoop | None = None
 
     @property
     def enabled(self) -> bool:
@@ -94,20 +145,65 @@ class SupabaseClient:
 
     @property
     def client(self) -> httpx.AsyncClient:
-        if self._http_client is None:
-            self._http_client = httpx.AsyncClient(timeout=120.0)
+        # Injected clients are caller-managed: never swap them out.
+        if not self._owns_client and self._http_client is not None:
+            return self._http_client
+        # OWNED clients are bound to the event loop that first used them —
+        # httpx pools connections on that loop. CLI pipeline phases each run in
+        # their own asyncio.run() loop, so a client reused across phases later
+        # touches connections bound to a CLOSED loop and every sync dies with
+        # "RuntimeError: Event loop is closed" (graph_snapshot_sync_failed /
+        # manifest_sync_failed spam). Keep one owned client PER LIVE LOOP:
+        # when the running loop differs from (or outlives) the client's loop,
+        # drop the stale client and start fresh — its dead-loop connections
+        # cannot be closed cleanly anyway and are reclaimed by GC.
+        try:
+            loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        stale = (
+            self._http_client is not None
+            and self._client_loop is not None
+            and (self._client_loop.is_closed() or (loop is not None and loop is not self._client_loop))
+        )
+        if self._http_client is None or stale:
+            # Explicit pool config. Previously this was `AsyncClient(timeout=
+            # 120.0)`, which sets the *pool-acquire* timeout to 120s too — so
+            # when the connection pool was exhausted (e.g. a project-list
+            # hydration storm), even unrelated calls hung up to 120s waiting
+            # for a free connection instead of failing fast. A short pool
+            # timeout lets a starved request surface quickly and hit the retry/
+            # fallback path rather than stalling the whole request (which the
+            # UI saw as the 75s "could not open workspace" timeout). Request
+            # duration (connect/read/write) stays at 120s.
+            self._http_client = httpx.AsyncClient(
+                timeout=httpx.Timeout(120.0, pool=_POOL_ACQUIRE_TIMEOUT_SECONDS),
+                limits=httpx.Limits(
+                    max_connections=_MAX_CONNECTIONS,
+                    max_keepalive_connections=_MAX_KEEPALIVE_CONNECTIONS,
+                ),
+            )
             self._owns_client = True
+            self._client_loop = loop
+        elif self._client_loop is None and loop is not None:
+            self._client_loop = loop
         return self._http_client
 
     async def aclose(self) -> None:
         if self._owns_client and self._http_client is not None:
             await self._http_client.aclose()
             self._http_client = None
+            self._client_loop = None
 
     # Retry config for transient Supabase failures. PostgREST and Storage can
-    # surface brief edge/pooler failures as 502/503/504 or wrapped 400/429
-    # responses with a transient signature in the body.
-    _RETRY_STATUS = (502, 503, 504)
+    # surface brief edge/pooler failures as any 5xx (500 included — Postgres
+    # statement timeouts arrive as HTTP 500 with SQLSTATE 57014 in the body,
+    # observed live 2026-07-02 on the graph-snapshot upsert, which previously
+    # failed on attempt 1 because only 502/503/504 were retryable) or as
+    # wrapped 400/429 responses with a transient signature in the body.
+    # 408 (request timeout) and 429 (rate limit) are the only retryable 4xx;
+    # every other 4xx is a caller bug and is never retried.
+    _RETRY_STATUS = (408, 429)
     _RETRY_MAX_ATTEMPTS = 5
     _RETRY_BASE_DELAY_SECONDS = 0.5
     _BODY_RETRY_MARKERS = (
@@ -118,8 +214,18 @@ class SupabaseClient:
         "too many connections",
         "too_many_connections",
         "remaining connection slots are reserved",
+        # Postgres statement timeout (SQLSTATE 57014). Covers 400-wrapped
+        # bodies here; plain HTTP 500 carriers are already retried by the
+        # 5xx status rule in _is_retryable_status.
+        '"57014"',
+        "statement timeout",
+        "canceling statement",
     )
     _BODY_RETRY_STATUS = (400, 429)
+
+    @classmethod
+    def _is_retryable_status(cls, status_code: int) -> bool:
+        return status_code in cls._RETRY_STATUS or 500 <= status_code <= 599
 
     async def _request(
         self,
@@ -202,7 +308,7 @@ class SupabaseClient:
                         **debug_fields,
                     )
             if (
-                response.status_code in self._RETRY_STATUS
+                self._is_retryable_status(response.status_code)
                 and attempt < self._RETRY_MAX_ATTEMPTS
             ) or wrapped_transient:
                 if not wrapped_transient:
@@ -238,8 +344,9 @@ class SupabaseClient:
                         response_preview=_preview_text(details),
                         **debug_fields,
                     )
-                raise RuntimeError(
-                    f"Supabase request failed: {method} {path} -> {response.status_code} {details}"
+                raise SupabaseRequestError(
+                    f"Supabase request failed: {method} {path} -> {response.status_code} {details}",
+                    status_code=response.status_code,
                 ) from exc
             return response
 
@@ -256,9 +363,10 @@ class SupabaseClient:
                 response_preview=_preview_text(details),
                 **debug_fields,
             )
-            raise RuntimeError(
+            raise SupabaseRequestError(
                 f"Supabase request failed after {self._RETRY_MAX_ATTEMPTS} attempts: "
-                f"{method} {path} -> {last_response.status_code} {details}"
+                f"{method} {path} -> {last_response.status_code} {details}",
+                status_code=last_response.status_code,
             )
         if last_transport_exc is not None:
             raise RuntimeError(
@@ -280,12 +388,53 @@ class SupabaseClient:
         payload: dict[str, Any] | list[dict[str, Any]],
         *,
         on_conflict: str,
+        return_representation: bool = True,
     ) -> list[dict[str, Any]]:
-        headers = self._headers({"Prefer": "resolution=merge-duplicates,return=representation"})
+        # `return=representation` makes PostgREST SELECT the upserted row(s)
+        # back and serialize them into the same response. For small rows
+        # that's free; for the graph-snapshot row (a multi-MB `graph` JSONB)
+        # it doubles the work and holds the row lock for the extra
+        # serialization, which is what tips the write past Postgres'
+        # `statement_timeout` (error 57014). Callers that don't consume the
+        # returned row pass `return_representation=False` to skip the
+        # read-back and return an empty list.
+        prefer = "resolution=merge-duplicates," + (
+            "return=representation" if return_representation else "return=minimal"
+        )
+        headers = self._headers({"Prefer": prefer})
         response = await self._request(
             "POST",
             f"/rest/v1/{table}",
             params={"on_conflict": on_conflict},
+            headers=headers,
+            json=payload,
+        )
+        if not return_representation:
+            # `return=minimal` responds with an empty body (HTTP 201/204);
+            # the row(s) were still upserted, there's just nothing to parse.
+            return []
+        data = response.json()
+        return data if isinstance(data, list) else [data]
+
+    async def update_rows(
+        self,
+        table: str,
+        payload: dict[str, Any],
+        *,
+        filters: dict[str, str],
+    ) -> list[dict[str, Any]]:
+        """Filtered PATCH. Returns the updated rows (empty when no row matched).
+
+        Unlike ``upsert_rows`` this never inserts: the PostgREST filters act as
+        an optimistic-concurrency condition, so callers can detect "0 rows
+        matched" (e.g. a job row no longer owned by this worker) from the
+        empty representation.
+        """
+        headers = self._headers({"Prefer": "return=representation"})
+        response = await self._request(
+            "PATCH",
+            f"/rest/v1/{table}",
+            params=filters,
             headers=headers,
             json=payload,
         )
@@ -320,4 +469,4 @@ class SupabaseClient:
         return response.json()
 
 
-__all__ = ["SupabaseClient", "SupabaseSettings"]
+__all__ = ["SupabaseClient", "SupabaseRequestError", "SupabaseSettings"]

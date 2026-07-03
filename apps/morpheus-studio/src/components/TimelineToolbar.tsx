@@ -39,6 +39,7 @@ export function TimelineToolbar() {
     clearSelection,
     timelineToolMode,
     setTimelineToolMode,
+    isObserver,
   } = useMorpheusStore();
   const [job, setJob] = useState<JobState | null>(null);
   const pollTimer = useRef<number | null>(null);
@@ -147,6 +148,9 @@ export function TimelineToolbar() {
   }, []);
 
   if (!currentProject) return null;
+  // Observers can't run mass edits or place gap insertions — hide the whole
+  // editing toolbar (the gateway rejects the writes anyway).
+  if (isObserver) return null;
 
   const toolPills: Array<{ mode: 'select' | 'gap'; title: string; aria: string; Icon: typeof MousePointer2 }> = [
     { mode: 'select', title: 'Select tool',                 aria: 'Select tool',                 Icon: MousePointer2 },
@@ -171,6 +175,9 @@ export function TimelineToolbar() {
           key={mode}
           type="button"
           data-testid={`timeline-toolbar-tool-${mode}`}
+          // Anchors for the timeline tour's dedicated Select-tool and
+          // Gap-tool steps (each walks through that tool's context menu).
+          data-tour={`timeline-tool-${mode}`}
           onClick={() => setTimelineToolMode(mode)}
           className={`timeline-media-pill timeline-tool-mode-pill timeline-tool-mode-pill-icon ${
             timelineToolMode === mode ? 'active' : ''

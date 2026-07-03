@@ -98,10 +98,10 @@ export function OperationsLogTab({ teamId, accessToken }: { teamId: string; acce
 
   const levelColor = (level: string) => {
     switch (level) {
-      case 'error': return '#dc2626';
-      case 'critical': return '#991b1b';
-      case 'warning': return '#d97706';
-      default: return '#059669';
+      case 'error': return '#f87171';
+      case 'critical': return '#f87171';
+      case 'warning': return '#fbbf24';
+      default: return '#34d399';
     }
   };
 
@@ -134,7 +134,7 @@ export function OperationsLogTab({ teamId, accessToken }: { teamId: string; acce
             <option value="7d">Last 7d</option>
           </select>
           <div style={{ position: 'relative', flex: '1 1 200px' }}>
-            <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+            <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary, #a4b5c8)' }} />
             <input
               type="text"
               placeholder="Search messages…"
@@ -158,14 +158,14 @@ export function OperationsLogTab({ teamId, accessToken }: { teamId: string; acce
         </div>
       </div>
 
-      {error && <div className="admin-console-card" style={{ color: '#b91c1c', fontSize: 13 }}>{error}</div>}
+      {error && <div className="admin-console-card" style={{ color: '#f87171', fontSize: 13 }}>{error}</div>}
 
       {/* Log table */}
       <div className="admin-console-card" style={{ padding: 0, overflow: 'hidden' }}>
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
             <thead>
-              <tr style={{ color: '#5f6b7a', textAlign: 'left', borderBottom: '1px solid rgba(15,23,42,0.08)', background: '#f7f9fc' }}>
+              <tr style={{ color: 'var(--text-secondary, #a4b5c8)', textAlign: 'left', borderBottom: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))', background: 'var(--bg-elevated, rgba(15, 23, 35, 0.82))' }}>
                 <th style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>Time</th>
                 <th style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>Project</th>
                 <th style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>Type</th>
@@ -176,15 +176,15 @@ export function OperationsLogTab({ teamId, accessToken }: { teamId: string; acce
             </thead>
             <tbody>
               {entries.map((entry) => (
-                <tr key={entry.id} style={{ borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
-                  <td style={{ padding: '8px 14px', whiteSpace: 'nowrap', color: '#5f6b7a', fontFamily: 'monospace', fontSize: 11 }}>
+                <tr key={entry.id} style={{ borderBottom: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))' }}>
+                  <td style={{ padding: '8px 14px', whiteSpace: 'nowrap', color: 'var(--text-secondary, #a4b5c8)', fontFamily: 'monospace', fontSize: 11 }}>
                     {new Date(entry.timestamp).toLocaleTimeString()}
                   </td>
-                  <td style={{ padding: '8px 14px', whiteSpace: 'nowrap', color: '#5f6b7a', fontSize: 12 }}>
+                  <td style={{ padding: '8px 14px', whiteSpace: 'nowrap', color: 'var(--text-secondary, #a4b5c8)', fontSize: 12 }}>
                     {entry.project_id ? entry.project_id.slice(0, 12) + '…' : '—'}
                   </td>
                   <td style={{ padding: '8px 14px', whiteSpace: 'nowrap' }}>
-                    <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#64748b' }}>
+                    <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-secondary, #a4b5c8)' }}>
                       {entry.type}
                     </span>
                   </td>
@@ -193,17 +193,17 @@ export function OperationsLogTab({ teamId, accessToken }: { teamId: string; acce
                       {entry.level}
                     </span>
                   </td>
-                  <td style={{ padding: '8px 14px', whiteSpace: 'nowrap', color: '#5f6b7a', fontSize: 12, fontFamily: 'monospace' }}>
+                  <td style={{ padding: '8px 14px', whiteSpace: 'nowrap', color: 'var(--text-secondary, #a4b5c8)', fontSize: 12, fontFamily: 'monospace' }}>
                     {entry.worker ? entry.worker.slice(0, 20) : '—'}
                   </td>
-                  <td style={{ padding: '8px 14px', color: '#1f2937', fontSize: 13, maxWidth: 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <td style={{ padding: '8px 14px', color: 'var(--text-primary, #eff6ff)', fontSize: 13, maxWidth: 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {entry.message}
                   </td>
                 </tr>
               ))}
               {entries.length === 0 && !loading && (
                 <tr>
-                  <td colSpan={6} style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>
+                  <td colSpan={6} style={{ padding: 24, textAlign: 'center', color: 'var(--text-secondary, #a4b5c8)' }}>
                     No entries match the current filters.
                   </td>
                 </tr>
@@ -213,8 +213,8 @@ export function OperationsLogTab({ teamId, accessToken }: { teamId: string; acce
         </div>
 
         {/* Pagination */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', borderTop: '1px solid rgba(15,23,42,0.08)' }}>
-          <span style={{ fontSize: 12, color: '#5f6b7a' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', borderTop: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))' }}>
+          <span style={{ fontSize: 12, color: 'var(--text-secondary, #a4b5c8)' }}>
             Showing {entries.length} of {total} entries
           </span>
           <div style={{ display: 'flex', gap: 8 }}>
@@ -234,9 +234,9 @@ export function OperationsLogTab({ teamId, accessToken }: { teamId: string; acce
 const selectStyle: React.CSSProperties = {
   padding: '8px 12px',
   borderRadius: 10,
-  border: '1px solid rgba(15, 23, 42, 0.1)',
-  background: '#fff',
+  border: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))',
+  background: 'var(--bg-elevated, rgba(15, 23, 35, 0.82))',
   fontSize: 13,
-  color: '#1f2937',
+  color: 'var(--text-primary, #eff6ff)',
   outline: 'none',
 };

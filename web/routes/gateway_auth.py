@@ -64,6 +64,9 @@ class GatewayAuthDependencies:
     resolve_viewer_from_email: Callable[[str], Awaitable[dict[str, Any]]]
     fetch_consent_status: Callable[[str, str], Awaitable[dict[str, Any]]]
     gateway_log: Callable[..., None]
+    # Optional: when wired, /auth/bootstrap inlines the caller's user_profiles
+    # row so the SPA can render the profile page without a follow-up fetch.
+    fetch_profile: Callable[[str], Awaitable[dict[str, Any]]] | None = None
 
 
 auth_client_logger = logging.getLogger("auth.client")
@@ -244,12 +247,21 @@ async def auth_bootstrap(request: Request, *, deps: GatewayAuthDependencies) -> 
     consent = await deps.fetch_consent_status(
         str(user.get("id") or ""), deps.normalize_email(str(user.get("email") or ""))
     )
-    return {
+    response: dict[str, Any] = {
         "authenticated": True,
         "viewer": viewer,
         "consent": consent,
         "supportEmail": deps.support_email,
     }
+    fetch_profile = getattr(deps, "fetch_profile", None)
+    user_id = user.get("id")
+    if fetch_profile is not None and user_id:
+        try:
+            response["profile"] = await fetch_profile(str(user_id))
+        except Exception as exc:  # noqa: bare-except-ok
+            # Profile fetch is best-effort — never block the bootstrap on it.
+            deps.gateway_log(logging.WARNING, "auth_bootstrap_profile_fetch_failed", error=str(exc))
+    return response
 
 
 def register_gateway_auth_routes(

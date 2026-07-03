@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from PIL import Image, ImageDraw, ImageFont
 
 from web.sidecar_upload_helpers import record_cover_upload_meta, save_cover_upload_as_png
@@ -350,6 +350,23 @@ async def ensure_bridge_project_cover(
 
     persistence = deps.get_assets_persistence(None)
     if persistence is not None:
+        # ensure_asset_synced() defaults to re-verifying the project row on
+        # every call (see persistence/assets/core.py). Looping it over 4
+        # files without _skip_ensure_project meant every /cover request
+        # re-ran ensure_project() -- 2 Supabase round trips -- four times in
+        # a row, observed live adding up to a ~20s hang on every cover load
+        # (all cards falling back to the placeholder). Verify the project
+        # row once up front instead, same pattern as the fix in
+        # persistence/projects.py:ensure_project's own export-sync call.
+        try:
+            await persistence.ensure_project(project_dir)
+        except Exception as exc:
+            deps.gateway_log(
+                logging.WARNING,
+                "bridge_cover_heal_ensure_project_failed",
+                project_id=project_id,
+                error=str(exc)[:300],
+            )
         for rel in (
             "reports/project_cover.png",
             "reports/project_cover_summary.md",
@@ -365,6 +382,7 @@ async def ensure_bridge_project_cover(
                     rel,
                     local_path=path,
                     metadata={"source": "bridge_cover_heal", "status": sync_status},
+                    _skip_ensure_project=True,
                 )
             except Exception as exc:
                 deps.gateway_log(
@@ -538,7 +556,7 @@ async def bridge_project_cover(
         "bridge_cover_missing",
         project_id=project_id,
     )
-    raise HTTPException(status_code=404, detail="Project cover is not available yet.")
+    return Response(status_code=204, headers={"Cache-Control": COVER_PLACEHOLDER_CACHE_CONTROL})
 
 
 async def bridge_upload_project_cover(

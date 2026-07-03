@@ -1,8 +1,8 @@
 """
 Location Grid Handler — Generate 2x2 directional location reference images.
 
-Model: google/nano-banana-pro (direct, NO fallback chain per spec).
-Aspect: 16:9 | Resolution: 2K (2048x1152 equivalent).
+Model: openai/gpt-image-2 (direct, NO fallback chain per spec).
+Aspect: 3:2 | Quality: high.
 Grid: 2x2 — NORTH (front), EAST (right), WEST (left), SOUTH (back).
 Input: Location definition + preset template.
 Output: Single composite grid image.
@@ -11,8 +11,8 @@ Output: Single composite grid image.
 @AI_DEPENDS: handlers/base.py:BaseHandler,adapt_input_for_model
 @AI_DEPENDS: handlers/models.py:LocationGridInput,LocationGridOutput
 @AI_WARN: Cell extraction assumes the generated image is a uniform grid.
-@AI_REASONING: No fallback chain — user spec says "direct to pro".
-    We call nano-banana-pro directly via _replicate_predict instead
+@AI_REASONING: No fallback chain — user spec says "direct to gpt-image-2".
+    We call openai/gpt-image-2 directly via _replicate_predict instead
     of _run_model_chain. Tenacity retry still handles transient HTTP
     errors (429/500/503) at the call level.
     Template system injects directional panel descriptions into the
@@ -27,6 +27,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image
+
+from media.paths import location_variant_path
 
 from .base import BaseHandler, _replicate_cost_shape, adapt_input_for_model, classify_replicate_error
 from .models import (
@@ -45,41 +47,121 @@ _DIRECTION_PANEL_ORDER: dict[str, tuple[int, int]] = {
     "south": (1, 1),
 }
 
+# ── Canonical stitched-grid geometry ──────────────────────────────
+# Single source of truth shared by the WRITER (render_rough_floorplan_grid, which
+# stitches the engine's four cardinal renders into the skeleton fed to nano-banana)
+# and the READER (extract_directional_location_variants, which cuts the returned
+# grid back into four cells). Because we control the input layout AND instruct the
+# model to preserve it, dissection is deterministic: cells are computed from these
+# constants and ratio-scaled to the returned image's actual size.
+#
+# Cells are sized so the overall canvas is ~16:9 (matching nano-banana's output
+# aspect), with a bold separator band between/around cells that gives the model a
+# visual cue to preserve and gives the cutter clean, known boundaries.
+_GRID_SEP_PX = 16            # bold separator / outer border bar width
+_GRID_CELL_W = 744           # per-cell width
+_GRID_CELL_H = 408           # per-cell height
+_GRID_LABEL_BAND_PX = 44     # corner label-chip band, inset out during dissection
+_GRID_SEP_COLOR = (8, 10, 14)
+_GRID_LABEL_BG = (0, 0, 0)
+_GRID_LABEL_FG = (255, 255, 255)
+# Canvas = border + cell + sep + cell + border on each axis → 1536 x 864 (16:9).
+_GRID_CANVAS_W = _GRID_SEP_PX * 3 + _GRID_CELL_W * 2
+_GRID_CANVAS_H = _GRID_SEP_PX * 3 + _GRID_CELL_H * 2
 
-def extract_directional_location_variants(grid_path: Path, location_id: str) -> dict[str, Path]:
-    """Extract north/east/west/south crops from a generated 2x2 location grid.
+
+def _cell_box(col: int, row: int) -> tuple[int, int, int, int]:
+    """Return the (left, top, right, bottom) of cell (col, row) at full canvas
+    resolution, per the canonical stitched-grid geometry. Shared by the stitcher
+    and the dissector so writer and reader can never desync."""
+    left = _GRID_SEP_PX + col * (_GRID_CELL_W + _GRID_SEP_PX)
+    top = _GRID_SEP_PX + row * (_GRID_CELL_H + _GRID_SEP_PX)
+    return left, top, left + _GRID_CELL_W, top + _GRID_CELL_H
+
+
+def extract_directional_location_variants(
+    grid_path: Path, location_id: str
+) -> dict[str, dict[str, str]]:
+    """TAGGER — split + label a generated 2x2 directional location grid.
+
+    This is the deterministic tagger for the directional integration:
+
+    (a) split the generated 2x2 grid PNG into the four cardinal panels per
+        :data:`_DIRECTION_PANEL_ORDER` (north=TL, east=TR, west=BL, south=BR),
+        cropping inward to drop the title banner and the small directional labels;
+    (b) save each crop as the canonical tagged artifact
+        ``locations/variants/{location_id}_{north|east|west|south}.png``;
+    (c) TAG each split with one deterministic mechanical record via
+        :func:`observability.continuity_report.record_contact`
+        (``CP_LOCATION_GRID_CUT`` / ``SRC_MECHANICAL``, carrying
+        ``location_id``/``direction``/``variant``);
+    (d) return a mapping ``{direction: {"path": <abs path str>, "tag": <variant filename>}}``
+        so a downstream pass can resolve a split by ``(location_id, direction)``.
 
     The location grid includes labels and a title banner near the panel edges.
     We crop inward on all sides so the downstream frame pipeline gets clean
     direction-specific environmental refs instead of the full labeled grid.
+
+    Fail-safe: the observability tag never raises into the run, but a record is
+    still surfaced in the returned ``tag`` regardless of whether the report dir
+    is configured (the tag is the canonical variant filename).
     """
     variants_dir = grid_path.parent.parent / "variants"
     variants_dir.mkdir(parents=True, exist_ok=True)
+    # Project logs dir for default-on contact logging: the grid lives at
+    # <project>/locations/primary/<id>.png, so logs is two levels up + /logs.
+    contact_dir = grid_path.parent.parent.parent / "logs"
 
-    out: dict[str, Path] = {}
+    out: dict[str, dict[str, str]] = {}
     with Image.open(grid_path) as grid:
         width, height = grid.size
-        half_w = width // 2
-        half_h = height // 2
-        pad_x = max(40, int(half_w * 0.16))
-        pad_y = max(40, int(half_h * 0.18))
-        top_row_extra = max(pad_y, int(half_h * 0.24))
+        # DETERMINISTIC cut on the canonical stitched geometry. We control the
+        # input skeleton's layout (bold separators + canonical cell positions) and
+        # instruct nano-banana to PRESERVE it, so each cell box is computed from
+        # _cell_box() and then RATIO-SCALED by the returned image's actual size
+        # (nano-banana may return a different absolute resolution but the same
+        # proportional 2x2). A small inner inset drops the baked cardinal label
+        # chip + tolerates minor model drift at the separator seams.
+        sx = width / _GRID_CANVAS_W
+        sy = height / _GRID_CANVAS_H
+        inset_x = round(_GRID_LABEL_BAND_PX * sx)
+        inset_y = round(_GRID_LABEL_BAND_PX * sy)
 
         for direction, (col, row) in _DIRECTION_PANEL_ORDER.items():
-            left = col * half_w
-            top = row * half_h
-            right = left + half_w
-            bottom = top + half_h
+            l, t, r, b = _cell_box(col, row)
+            left = round(l * sx) + inset_x
+            top = round(t * sy) + inset_y
+            right = round(r * sx) - inset_x
+            bottom = round(b * sy) - inset_y
+            # Guard against a degenerate inset on a tiny image.
+            if right <= left or bottom <= top:
+                left, top, right, bottom = round(l * sx), round(t * sy), round(r * sx), round(b * sy)
 
-            inner_left = left + pad_x
-            inner_right = right - pad_x
-            inner_top = top + (top_row_extra if row == 0 else pad_y)
-            inner_bottom = bottom - pad_y
-
-            crop = grid.crop((inner_left, inner_top, inner_right, inner_bottom))
-            out_path = variants_dir / f"{location_id}_{direction}.png"
+            crop = grid.crop((left, top, right, bottom))
+            # Canonical cardinal-variant filename (shared writer/reader contract).
+            out_path = variants_dir / Path(location_variant_path(location_id, direction)).name
             crop.save(out_path)
-            out[direction] = out_path
+
+            tag = out_path.name
+            try:
+                from observability.continuity_report import (
+                    CP_LOCATION_GRID_CUT,
+                    SRC_MECHANICAL,
+                    record_contact,
+                )
+
+                record_contact(
+                    CP_LOCATION_GRID_CUT,
+                    source=SRC_MECHANICAL,
+                    report_dir=contact_dir,
+                    location_id=str(location_id),
+                    direction=direction,
+                    variant=tag,
+                )
+            except Exception:  # noqa: BLE001 - observability never breaks the run
+                pass
+
+            out[direction] = {"path": str(out_path), "tag": tag}
 
     return out
 
@@ -162,6 +244,318 @@ _DIRECTIONAL_CONTINUITY_RULE = (
     "Keep environment, structure, materials, scale, lighting, and major landmarks consistent."
 )
 
+# Fixed panel layout shared by the preset templates and the floorplan-derived
+# panels: which cardinal sits where in the 2x2 grid and where its label goes.
+_PANEL_LAYOUT: dict[str, tuple[str, str]] = {
+    # direction -> (position, label_corner)
+    "NORTH": ("Top-left", "bottom-right inner corner"),
+    "EAST": ("Top-right", "bottom-left inner corner"),
+    "WEST": ("Bottom-left", "top-right inner corner"),
+    "SOUTH": ("Bottom-right", "top-left inner corner"),
+}
+
+
+# ── Floorplan → per-cardinal panels ───────────────────────────────
+
+
+_CARDINAL_VIEW_KEYS: dict[str, str] = {
+    "NORTH": "northfacing",
+    "EAST": "eastfacing",
+    "WEST": "westfacing",
+    "SOUTH": "southfacing",
+}
+
+
+def panels_from_cardinal_views(cardinal_views: dict | None) -> list[PanelDesc] | None:
+    """Per-cardinal panels from the location's SEMANTIC view text.
+
+    ``cardinal_views`` carries the LLM-authored ``northfacing`` /
+    ``southfacing`` / ``eastfacing`` / ``westfacing`` descriptions from the
+    location record — the prompt-driven panel source ("what is visible when
+    the camera faces that way"). This is the ONLY panel source in
+    scene-construction bypass mode (no floorplan exists); in full mode it is
+    the fallback when floorplan-derived panels are unavailable.
+
+    Returns None when no cardinal carries usable text (caller falls back to
+    the generic preset). A cardinal missing its text gets a direction-generic
+    line so the 2x2 grid always renders all four views. Never raises.
+    """
+    if not isinstance(cardinal_views, dict):
+        return None
+    texts: dict[str, str] = {}
+    for direction, key in _CARDINAL_VIEW_KEYS.items():
+        value = str(cardinal_views.get(key) or "").strip()
+        if value:
+            texts[direction] = value
+    if not texts:
+        return None
+    panels: list[PanelDesc] = []
+    for direction, (position, label_corner) in _PANEL_LAYOUT.items():
+        view = texts.get(direction)
+        if view:
+            desc = (
+                f"view looking toward the {direction.lower()} — {view}. "
+                "Render exactly what this direction's description establishes"
+            )
+        else:
+            desc = (
+                f"view looking toward the {direction.lower()} — the same "
+                "location continued from the neighboring panels, consistent "
+                "in structure, materials, scale, and lighting"
+            )
+        panels.append(PanelDesc(
+            direction=direction,
+            position=position,
+            view_desc=desc,
+            label_corner=label_corner,
+        ))
+    return panels
+
+
+def panels_from_floorplan(floorplan: dict | None) -> list[PanelDesc] | None:
+    """Derive per-cardinal panel descriptions from a floorplan's walls + objects.
+
+    Each panel's ``view_desc`` is the camera looking toward that wall, composed
+    from the matching `FloorplanWall.desc`, its `openings`, and any landmark
+    objects — so a generated panel shows the *intended* cardinal geometry rather
+    than only generic preset text. Returns None when the floorplan carries no
+    usable wall/object data, so the caller falls back to the preset template.
+
+    ``floorplan`` is the JSON form (``Floorplan.model_dump()``): keys
+    ``grid_width``/``grid_depth``/``walls``/``objects``.
+    """
+    if not isinstance(floorplan, dict):
+        return None
+    walls = floorplan.get("walls") or []
+    objects = floorplan.get("objects") or []
+    if not walls and not objects:
+        return None
+
+    by_side: dict[str, dict] = {}
+    for w in walls:
+        side = str((w or {}).get("side", "")).strip().lower()
+        if side:
+            by_side[side] = w
+
+    landmark_objs = [
+        o for o in objects
+        if isinstance(o, dict) and o.get("landmark") and str(o.get("desc", "")).strip()
+    ]
+    landmark_phrase = ""
+    if landmark_objs:
+        names = "; ".join(str(o.get("desc", "")).strip() for o in landmark_objs[:4])
+        landmark_phrase = f" Key landmarks in the room: {names}."
+
+    panels: list[PanelDesc] = []
+    for direction, (position, label_corner) in _PANEL_LAYOUT.items():
+        side = direction.lower()
+        wall = by_side.get(side)
+        wall_desc = str((wall or {}).get("desc", "")).strip()
+        # Openings are now typed dicts ({type,desc,offset,...}) post FloorplanOpening;
+        # legacy paths may still feed bare strings. Read the prose from either shape.
+        openings = [
+            txt
+            for o in ((wall or {}).get("openings") or [])
+            for txt in [str((o.get("desc") or o.get("type")) if isinstance(o, dict) else o).strip()]
+            if txt
+        ]
+
+        view = (
+            f"interior view looking toward the {side} wall"
+        )
+        if wall_desc:
+            view += f" — {wall_desc}"
+        else:
+            view += " — full wall visible with consistent furnishings and lighting"
+        if openings:
+            view += f". Openings on this wall: {', '.join(openings)}"
+        view += f".{landmark_phrase}"
+
+        panels.append(
+            PanelDesc(
+                direction=direction,
+                position=position,
+                view_desc=view,
+                label_corner=label_corner,
+            )
+        )
+    return panels
+
+
+def _burn_cardinal_labels(grid: "Image.Image") -> None:
+    """Burn a small N/E/W/S label chip into each cell's top-left corner.
+
+    Gives nano-banana a structural cue to preserve (alongside the bold separator
+    bands) and makes the stitched skeleton human-verifiable. The labels sit inside
+    the ``_GRID_LABEL_BAND_PX`` band that deterministic dissection insets out, so
+    they never leak into the final cardinal cells. Fail-safe: any draw/font error
+    leaves the grid unlabeled.
+    """
+    try:
+        from PIL import ImageDraw, ImageFont
+
+        draw = ImageDraw.Draw(grid)
+        try:
+            font = ImageFont.load_default()
+        except Exception:  # noqa: BLE001
+            font = None
+        chip_w, chip_h = 96, _GRID_LABEL_BAND_PX - 12
+        for facing, (col, row) in _DIRECTION_PANEL_ORDER.items():
+            l, t, _r, _b = _cell_box(col, row)
+            cx, cy = l + 8, t + 8
+            draw.rectangle((cx, cy, cx + chip_w, cy + chip_h), fill=_GRID_LABEL_BG)
+            draw.text((cx + 8, cy + 4), facing.upper(), fill=_GRID_LABEL_FG, font=font)
+    except Exception:  # noqa: BLE001 — labels are additive; never break the render
+        pass
+
+
+def render_rough_floorplan_grid(
+    floorplan: dict | None,
+    location_id: str,
+    output_dir: Path,
+    provider: object | None = None,
+    *,
+    anchor: dict | None = None,
+    env: dict | None = None,
+) -> Path | None:
+    """Stitch the engine's four cardinal renders into the 2x2 skeleton for nano-banana.
+
+    Builds the deterministic directional ``env`` from the floorplan (shared with
+    :func:`pipeline.graph.directional_bridge.build_env_from_floorplan`), solves the
+    wall-elevation camera for each cardinal wall, and renders each view. It prefers
+    the engine's 3D capture (puppeteer + three), falling back to the pure SVG
+    schematic rasterized via cairosvg, and finally a flat placeholder panel. The
+    four views are stitched onto the canonical high-res canvas (``_GRID_CANVAS_W`` x
+    ``_GRID_CANVAS_H``) in canonical panel order (NORTH=TL, EAST=TR, WEST=BL,
+    SOUTH=BR) with BOLD separator bands + N/E/W/S labels, then written to
+    ``{output_dir}/locations/rough_location_{location_id}_grid.png``. This labeled
+    skeleton is the conditioning image_input for the strict cell-preserving prompt,
+    and its known geometry is what makes downstream dissection deterministic.
+
+    ``env`` lets a caller pass a prebuilt directional env (e.g. a SUB-location reusing
+    its root's floorplan); ``anchor`` positions the cardinal cameras at the
+    sub-location's spot within that env. Absent → room-centered root grid from
+    ``floorplan``.
+
+    Returns the PNG path, or None when no geometry is available or rendering fails —
+    the caller then conditions on text alone (legacy behaviour). Fully fail-safe.
+    """
+    try:
+        from pipeline.graph.directional_bridge import build_env_from_floorplan
+        from pipeline.graph.schema_support import Floorplan
+
+        if env is None:
+            if not isinstance(floorplan, dict) or not (
+                floorplan.get("walls") or floorplan.get("objects")
+            ):
+                return None
+            env = build_env_from_floorplan(Floorplan(**floorplan), location_id)
+        if not env:
+            return None
+
+        locations_dir = Path(output_dir) / "locations"
+        locations_dir.mkdir(parents=True, exist_ok=True)
+        out_path = locations_dir / f"rough_location_{location_id}_grid.png"
+
+        panels = _render_cardinal_panels(env, _GRID_CELL_W, _GRID_CELL_H, provider, anchor)
+        if not panels:
+            return None
+
+        # Separator-colored canvas: the unpainted gaps between/around the four
+        # cells form the bold separator bars automatically.
+        grid = Image.new("RGB", (_GRID_CANVAS_W, _GRID_CANVAS_H), _GRID_SEP_COLOR)
+        for facing, (col, row) in _DIRECTION_PANEL_ORDER.items():
+            img = panels.get(facing)
+            if img is None:
+                continue
+            l, t, _r, _b = _cell_box(col, row)
+            grid.paste(img, (l, t))
+        _burn_cardinal_labels(grid)
+        grid.save(out_path)
+
+        try:
+            from observability.continuity_report import record_contact
+            record_contact(
+                "location_grid_cut", source="engine",
+                location_id=str(location_id), rough_grid=out_path.name,
+                panels=sorted(panels.keys()),
+            )
+        except Exception:  # noqa: BLE001 — observability never breaks the run
+            pass
+        return out_path
+    except Exception as exc:  # noqa: BLE001 — additive + fail-safe; never break generation
+        logger.warning("rough floorplan grid render skipped for %s: %s", location_id, exc)
+        return None
+
+
+def _render_cardinal_panels(
+    env: dict,
+    width: int,
+    height: int,
+    provider: object | None,
+    anchor: dict | None = None,
+) -> dict[str, "Image.Image"]:
+    """Render the four cardinal views into PIL images. Best-effort per panel.
+
+    ``anchor`` (normalized ``{x, z}`` in -1..1, parent-room coords) positions the
+    cardinal cameras at a SUB-location's authored spot within the root env — the
+    camera keeps the wall-elevation retreat but is laterally anchored to the sub,
+    so a sublocation's grid is its own directional view of the shared room. Absent
+    → behaves as the room-centered root grid.
+    """
+    import io
+
+    from pipeline.graph.directional_bridge import cardinal_camera
+
+    if provider is None:
+        from pipeline.directional import DirectionalProvider
+        provider = DirectionalProvider()
+
+    out: dict[str, Image.Image] = {}
+    for facing in ("north", "east", "west", "south"):
+        camera = cardinal_camera(env, facing, anchor)
+        img: Image.Image | None = None
+        # 1) Preferred: engine 3D capture (puppeteer + three) straight to PNG.
+        try:
+            import tempfile
+
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+                cap_path = tf.name
+            provider.render_capture(  # type: ignore[attr-defined]
+                env, [], camera, cap_path,
+                opts={"width": width, "height": height},
+            )
+            with Image.open(cap_path) as cap:
+                img = cap.convert("RGB").resize((width, height))
+            try:
+                Path(cap_path).unlink(missing_ok=True)
+            except Exception:  # noqa: BLE001
+                pass
+        except Exception as exc:  # noqa: BLE001 — fall through to SVG raster
+            logger.debug("render_capture unavailable for %s/%s: %s", env.get("id"), facing, exc)
+            img = None
+        # 2) Fallback: pure SVG schematic rasterized via cairosvg.
+        if img is None:
+            try:
+                import cairosvg
+
+                res = provider.render_svg(env, [], camera)  # type: ignore[attr-defined]
+                svg = res.get("svg") if isinstance(res, dict) else None
+                if svg:
+                    png_bytes = cairosvg.svg2png(
+                        bytestring=svg.encode("utf-8"),
+                        output_width=width, output_height=height,
+                    )
+                    img = Image.open(io.BytesIO(png_bytes)).convert("RGB")
+            except Exception as exc:  # noqa: BLE001 — fall through to placeholder
+                logger.debug("render_svg raster unavailable for %s/%s: %s", env.get("id"), facing, exc)
+                img = None
+        # 3) Last resort: flat labeled placeholder so the panel still exists.
+        if img is None:
+            img = Image.new("RGB", (width, height), (27, 34, 48))
+        out[facing] = img
+    return out
+
 
 # ── Prompt Builder ────────────────────────────────────────────────
 
@@ -170,6 +564,9 @@ def build_grid_prompt(
     base_prompt: str,
     template_type: str = "exterior",
     media_style: str = "",
+    floorplan: dict | None = None,
+    rough_grid_path: Path | str | None = None,
+    cardinal_views: dict | None = None,
 ) -> str:
     """
     Assemble the full 2x2 grid prompt from a base location description
@@ -183,10 +580,22 @@ def build_grid_prompt(
         │  WEST    │  SOUTH   │
         └──────────┴──────────┘
 
+    When ``floorplan`` (JSON ``Floorplan.model_dump()``) is supplied and yields
+    usable per-cardinal panels, those derived panels are used instead of the
+    generic preset template, so each panel renders the intended cardinal wall
+    (desc + openings + landmarks). When ``rough_grid_path`` is given a line is
+    added telling the model the attached reference image is a rough top-down/
+    directional layout to match. Both are additive: absent → legacy behaviour.
+
     Raises:
-        ValueError: If *template_type* is not a registered preset.
+        ValueError: If *template_type* is not a registered preset AND no
+            floorplan-derived panels are available.
     """
-    panels = PRESET_TEMPLATES.get(template_type)
+    panels = panels_from_floorplan(floorplan)
+    if panels is None:
+        panels = panels_from_cardinal_views(cardinal_views)
+    if panels is None:
+        panels = PRESET_TEMPLATES.get(template_type)
     if panels is None:
         available = ", ".join(sorted(PRESET_TEMPLATES))
         raise ValueError(
@@ -225,6 +634,23 @@ def build_grid_prompt(
         "All four panels show the same location with consistent lighting, "
         "time of day, and architectural details."
     )
+    if rough_grid_path:
+        parts.append(
+            "A directional 2x2 grid SKELETON is attached as the reference image. "
+            "It is a blocked-out 3D schematic of this exact room: four cells laid "
+            "out NORTH=top-left, EAST=top-right, WEST=bottom-left, SOUTH=bottom-right, "
+            "separated by BOLD dark separator bars, each cell carrying a small "
+            "N/E/W/S corner label. Match the spatial layout, wall-to-wall "
+            "relationships, and landmark positions of each cell (the skeleton "
+            "defines the geometry, not the final art style). "
+            "CRITICAL — you MUST RETURN a 2x2 grid that PRESERVES the skeleton's "
+            "exact structure: the same four cells in the same positions, the same "
+            "BOLD separator bars between and around the cells at the same locations, "
+            "and the same N/E/W/S corner labels. Re-render only the photographic "
+            "content INSIDE each cell. Do not merge, reflow, rotate, or resize the "
+            "cells, and do not remove or move the separators or labels — the four "
+            "panels are mechanically cut back out along those separator boundaries."
+        )
 
     return "\n".join(parts)
 
@@ -233,7 +659,7 @@ def build_grid_prompt(
 
 
 class LocationGridHandler(BaseHandler):
-    """Generate 2x2 directional grid via nano-banana-pro (16:9, 2K)."""
+    """Generate 2x2 directional grid via openai/gpt-image-2 (3:2, high)."""
 
     handler_name = "location_grid"
 
@@ -241,19 +667,66 @@ class LocationGridHandler(BaseHandler):
         t0 = time.monotonic()
         route = MODEL_ROUTES[self.handler_name]
         spec = RESOLUTION_SPECS[self.handler_name]
-        model = route.primary  # google/nano-banana-pro
+        model = route.primary  # openai/gpt-image-2
 
         # ── Output path ───────────────────────────────────────
         out_dir = inp.output_dir / "locations"
         out_dir.mkdir(parents=True, exist_ok=True)
         output_path = out_dir / f"{inp.location_id}_grid.{inp.output_format}"
 
-        # ── Assemble grid prompt from template ────────────────
+        # ── Floorplan conditioning (STEP 2) ───────────────────
+        # When the location authored a top-down floorplan (carried as JSON), render
+        # a rough directional grid from the engine and derive per-cardinal panel
+        # text from the matching walls. Additive + fail-safe: a missing floorplan
+        # or a failed render leaves rough_grid_path=None and falls back to the
+        # generic preset template path.
+        rough_grid_path: Path | None = None
+        from pipeline.graph.directional import scene_construction_bypassed
+
+        if scene_construction_bypassed():
+            # The 3D layer is bypassed (extracted to a microservice): ignore
+            # any floorplan that reached this request — the location image is
+            # generated purely from the semantic per-cardinal descriptions
+            # (no rough-grid previs render, no img2img conditioning).
+            prompt_floorplan = None
+        else:
+            # The floorplan used for per-cardinal panel TEXT: a sub-location
+            # borrows the parent root's walls/openings/landmarks for its
+            # directional descriptions.
+            prompt_floorplan = inp.floorplan or inp.root_floorplan
+        if prompt_floorplan is not None and inp.root_floorplan and inp.sub_anchor is not None:
+            # SUB-LOCATION (first-class): build the directional env from the parent
+            # root floorplan and position the cardinal cameras at the sub's
+            # authored {x, z} spot within that room.
+            try:
+                from pipeline.graph.directional_bridge import build_env_from_floorplan
+                from pipeline.graph.schema_support import Floorplan
+
+                sub_env = build_env_from_floorplan(
+                    Floorplan(**inp.root_floorplan), inp.location_id
+                )
+            except Exception as exc:  # noqa: BLE001 — fall back to text-only conditioning
+                logger.warning("sub-env build skipped for %s: %s", inp.location_id, exc)
+                sub_env = None
+            if sub_env:
+                rough_grid_path = render_rough_floorplan_grid(
+                    None, inp.location_id, out_dir.parent,
+                    anchor=inp.sub_anchor, env=sub_env,
+                )
+        elif prompt_floorplan is not None and inp.floorplan:
+            rough_grid_path = render_rough_floorplan_grid(
+                inp.floorplan, inp.location_id, out_dir.parent,
+            )
+
+        # ── Assemble grid prompt from template / floorplan ────
         try:
             grid_prompt = build_grid_prompt(
                 base_prompt=inp.prompt,
                 template_type=inp.template_type,
                 media_style=inp.media_style,
+                floorplan=prompt_floorplan,
+                rough_grid_path=rough_grid_path,
+                cardinal_views=inp.cardinal_views,
             )
         except ValueError as exc:
             return LocationGridOutput(
@@ -270,16 +743,41 @@ class LocationGridHandler(BaseHandler):
             grid_prompt,
         )
 
-        # ── Build prediction input — direct to Pro, no chain ──
+        # ── Build prediction input — direct to gpt-image-2, no chain ──
+        # gpt-image-2 takes a quality tier (not a 1K/2K resolution) and a
+        # `moderation` knob instead of safety_filter_level; "low" mirrors the
+        # permissive "block_only_high" posture the grid used before.
+        # adapt_input_for_model drops anything gpt-image-2 won't accept (seed)
+        # and renames image_input -> input_images.
         pred_input: dict = {
             "prompt": grid_prompt,
-            "aspect_ratio": spec.aspect_ratio,      # "16:9"
-            "resolution": spec.resolution,           # "2K"
+            "aspect_ratio": spec.aspect_ratio,      # "3:2"
+            "quality": spec.quality,                 # "high"
             "output_format": inp.output_format,
-            "safety_filter_level": "block_only_high",
+            "moderation": "low",
         }
         if inp.seed is not None:
             pred_input["seed"] = inp.seed
+
+        # Pass the rough directional grid as a CONDITIONING reference image so the
+        # model anchors each cardinal panel to the intended geometry. We stage it
+        # under `image_input`; adapt_input_for_model renames it to gpt-image-2's
+        # `input_images` (a list of image URIs). Best effort: an upload failure
+        # degrades gracefully to text-only conditioning.
+        if rough_grid_path is not None and rough_grid_path.exists():
+            try:
+                image_uris = await self.upload_many([rough_grid_path])
+                if image_uris:
+                    pred_input["image_input"] = image_uris
+                    logger.info(
+                        "Location grid %s conditioned on rough floorplan grid %s",
+                        inp.location_id, rough_grid_path.name,
+                    )
+            except Exception as exc:  # noqa: BLE001 — conditioning is additive
+                logger.warning(
+                    "rough grid conditioning upload skipped for %s: %s",
+                    inp.location_id, exc,
+                )
 
         adapted = adapt_input_for_model(model, pred_input)
         request_headers = self._build_request_headers(
@@ -309,9 +807,18 @@ class LocationGridHandler(BaseHandler):
             detail = prediction.get("error_detail")
             if not isinstance(detail, dict):
                 detail = classify_replicate_error(error_msg, logs)
+            # Carry the directional skeleton into the rescue so the xAI fallback
+            # still anchors each cardinal panel to the intended geometry (the
+            # nominal path conditions on this same rough grid). Without it the
+            # rescue degrades to text-only and loses cardinal alignment.
+            rescue_refs = (
+                [rough_grid_path]
+                if rough_grid_path is not None and rough_grid_path.exists()
+                else []
+            )
             xai_rescue = await self._try_xai_image_rescue(
                 pred_input,
-                reference_paths=[],
+                reference_paths=rescue_refs,
                 output_path=output_path,
                 error_detail=detail,
                 sensitive_context=inp.sensitive_context,
@@ -366,11 +873,11 @@ class LocationGridHandler(BaseHandler):
             await self.download_output(output_url, output_path)
         extract_directional_location_variants(output_path, inp.location_id)
         logger.info(
-            "Location grid generated for %s [%s] at %s %s",
+            "Location grid generated for %s [%s] at %s quality=%s",
             inp.location_id,
             inp.template_type,
             spec.aspect_ratio,
-            spec.resolution,
+            spec.quality,
         )
 
         return LocationGridOutput(

@@ -80,10 +80,10 @@ function levelColor(level: string): string {
     case 'warning':
       return '#f59e0b';
     case 'critical':
-      return '#dc2626';
+      return '#f87171';
     case 'info':
     default:
-      return '#64748b';
+      return 'var(--text-secondary, #a4b5c8)';
   }
 }
 
@@ -113,16 +113,16 @@ function formatTimeAgo(iso: string | null): string {
 function opsStatusColor(status: OpsHealthStatus): string {
   switch (status) {
     case 'healthy':
-      return '#15803d';
+      return '#4ade80';
     case 'warning':
-      return '#b45309';
+      return '#fbbf24';
     case 'degraded':
     case 'critical':
-      return '#b91c1c';
+      return '#f87171';
     case 'stale':
-      return '#7c3aed';
+      return '#a78bfa';
     default:
-      return '#475569';
+      return 'var(--text-secondary, #a4b5c8)';
   }
 }
 
@@ -138,7 +138,7 @@ function opsStatusBg(status: OpsHealthStatus): string {
     case 'stale':
       return 'rgba(124,58,237,0.12)';
     default:
-      return 'rgba(100,116,139,0.12)';
+      return 'rgba(255,255,255,0.05)';
   }
 }
 
@@ -389,13 +389,13 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             {summary && (
               <>
-                <span className="admin-console-pill" style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}>
+                <span className="admin-console-pill" style={{ background: 'rgba(14,165,233,0.12)', color: '#38bdf8' }}>
                   <Activity size={12} /> Active: {summary.active_jobs}
                 </span>
-                <span className="admin-console-pill" style={{ background: 'rgba(100,116,139,0.12)', color: '#334155' }}>
+                <span className="admin-console-pill" style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--text-secondary, #a4b5c8)' }}>
                   <Clock size={12} /> Queued: {summary.queued_jobs}
                 </span>
-                <span className="admin-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#b91c1c' }}>
+                <span className="admin-console-pill" style={{ background: 'rgba(239,68,68,0.12)', color: '#f87171' }}>
                   <XCircle size={12} /> Errors: {summary.error_jobs}
                 </span>
                 <span className="admin-console-pill">
@@ -413,7 +413,7 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
             </button>
           </div>
           {lastFetchedAt && (
-            <span style={{ fontSize: 11, color: '#64748b' }}>
+            <span style={{ fontSize: 11, color: 'var(--text-secondary, #a4b5c8)' }}>
               Updated {formatTimeAgo(lastFetchedAt)}
             </span>
           )}
@@ -427,7 +427,7 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
           flexWrap: 'wrap',
           gap: 4,
           marginBottom: 16,
-          borderBottom: '1px solid rgba(15,23,42,0.08)',
+          borderBottom: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))',
           paddingBottom: 4,
         }}
       >
@@ -444,8 +444,8 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
               fontSize: 13,
               fontWeight: 600,
               border: 'none',
-              background: activeTab === tab.id ? 'rgba(15,98,254,0.10)' : 'transparent',
-              color: activeTab === tab.id ? '#0f62fe' : '#475569',
+              background: activeTab === tab.id ? 'var(--accent-dim, rgba(101, 211, 255, 0.14))' : 'transparent',
+              color: activeTab === tab.id ? 'var(--accent, #65d3ff)' : 'var(--text-secondary, #a4b5c8)',
               cursor: 'pointer',
             }}
           >
@@ -474,7 +474,7 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
               </div>
               <span
                 className="admin-console-pill"
-                style={{ background: 'rgba(14,165,233,0.12)', color: '#0369a1' }}
+                style={{ background: 'rgba(14,165,233,0.12)', color: '#38bdf8' }}
               >
                 <Link2 size={12} />
                 /diagnostics/errors/:token
@@ -682,17 +682,17 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
                   <span className="block text-sm text-gray-500">
                     {project.status} · Updated {formatTimeAgo(project.updated_at)}
                     {project.last_error_at && (
-                      <span style={{ color: '#b91c1c', marginLeft: 8 }}>
+                      <span style={{ color: '#f87171', marginLeft: 8 }}>
                         <AlertTriangle size={10} style={{ display: 'inline', verticalAlign: 'middle' }} /> Last error {formatTimeAgo(project.last_error_at)}
                       </span>
                     )}
                   </span>
                   <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
                     <StatPill label="Total" value={project.job_stats.total} />
-                    <StatPill label="Running" value={project.job_stats.running} color="#0369a1" />
-                    <StatPill label="Queued" value={project.job_stats.queued} color="#334155" />
-                    <StatPill label="Done" value={project.job_stats.complete} color="#15803d" />
-                    <StatPill label="Error" value={project.job_stats.error} color="#b91c1c" />
+                    <StatPill label="Running" value={project.job_stats.running} color="#38bdf8" />
+                    <StatPill label="Queued" value={project.job_stats.queued} color="#a4b5c8" />
+                    <StatPill label="Done" value={project.job_stats.complete} color="#4ade80" />
+                    <StatPill label="Error" value={project.job_stats.error} color="#f87171" />
                   </div>
                 </div>
                 <button
@@ -767,7 +767,7 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
               <h3>{filteredEvents.length} events</h3>
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#475569', cursor: 'pointer' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-secondary, #a4b5c8)', cursor: 'pointer' }}>
                 <input
                   type="checkbox"
                   checked={errorsOnly}
@@ -813,7 +813,7 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
               </h3>
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#475569', cursor: 'pointer' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-secondary, #a4b5c8)', cursor: 'pointer' }}>
                 <input
                   type="checkbox"
                   checked={unresolvedOnly}
@@ -869,8 +869,8 @@ function StatPill({ label, value, color }: { label: string; value: number; color
         fontWeight: 600,
         padding: '2px 8px',
         borderRadius: 999,
-        background: color ? `${color}14` : 'rgba(100,116,139,0.12)',
-        color: color ?? '#475569',
+        background: color ? `${color}14` : 'rgba(255,255,255,0.05)',
+        color: color ?? 'var(--text-secondary, #a4b5c8)',
       }}
     >
       {label}: {value}
@@ -915,10 +915,10 @@ function CopyButton({ getText, label = 'Copy' }: { getText: () => string; label?
         padding: '3px 8px',
         fontSize: 11,
         fontWeight: 600,
-        border: '1px solid rgba(15,23,42,0.12)',
+        border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))',
         borderRadius: 6,
-        background: copied ? 'rgba(16,185,129,0.12)' : 'rgba(255,255,255,0.6)',
-        color: copied ? '#047857' : '#475569',
+        background: copied ? 'rgba(16,185,129,0.12)' : 'var(--bg-elevated, rgba(15, 23, 35, 0.82))',
+        color: copied ? '#34d399' : 'var(--text-secondary, #a4b5c8)',
         cursor: 'pointer',
       }}
     >
@@ -982,7 +982,7 @@ function EventRow({
               className="admin-console-pill"
               style={{
                 background: 'rgba(239,68,68,0.12)',
-                color: '#b91c1c',
+                color: '#f87171',
                 fontSize: 10,
                 padding: '2px 8px',
               }}
@@ -995,7 +995,7 @@ function EventRow({
               className="admin-console-pill"
               style={{
                 background: 'rgba(245,158,11,0.14)',
-                color: '#92400e',
+                color: '#fbbf24',
                 fontSize: 10,
                 padding: '2px 8px',
               }}
@@ -1009,7 +1009,7 @@ function EventRow({
               className="admin-console-pill"
               style={{
                 background: 'rgba(34,197,94,0.14)',
-                color: '#15803d',
+                color: '#4ade80',
                 fontSize: 10,
                 padding: '2px 8px',
               }}
@@ -1049,10 +1049,10 @@ function EventRow({
                         : 'rgba(14,165,233,0.08)',
                   color:
                     diagnoseState === 'copied'
-                      ? '#047857'
+                      ? '#34d399'
                       : diagnoseState === 'error'
-                        ? '#b91c1c'
-                        : '#0369a1',
+                        ? '#f87171'
+                        : '#38bdf8',
                   cursor: diagnoseState === 'copying' ? 'wait' : 'pointer',
                 }}
               >
@@ -1082,7 +1082,7 @@ function EventRow({
                   border: '1px solid rgba(34,197,94,0.4)',
                   borderRadius: 6,
                   background: 'rgba(34,197,94,0.08)',
-                  color: '#15803d',
+                  color: '#4ade80',
                   cursor: pending !== null ? 'not-allowed' : 'pointer',
                 }}
               >
@@ -1110,10 +1110,10 @@ function EventRow({
                   padding: '3px 8px',
                   fontSize: 11,
                   fontWeight: 600,
-                  border: '1px solid rgba(15,23,42,0.12)',
+                  border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))',
                   borderRadius: 6,
-                  background: 'rgba(255,255,255,0.6)',
-                  color: '#475569',
+                  background: 'var(--bg-elevated, rgba(15, 23, 35, 0.82))',
+                  color: 'var(--text-secondary, #a4b5c8)',
                   cursor: pending !== null ? 'not-allowed' : 'pointer',
                 }}
               >
@@ -1132,10 +1132,10 @@ function EventRow({
                   padding: '3px 8px',
                   fontSize: 11,
                   fontWeight: 600,
-                  border: '1px solid rgba(15,23,42,0.12)',
+                  border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))',
                   borderRadius: 6,
-                  background: 'rgba(255,255,255,0.6)',
-                  color: '#475569',
+                  background: 'var(--bg-elevated, rgba(15, 23, 35, 0.82))',
+                  color: 'var(--text-secondary, #a4b5c8)',
                   cursor: 'pointer',
                 }}
               >
@@ -1167,10 +1167,10 @@ function EventRow({
               marginTop: 6,
               padding: '6px 8px',
               background: 'rgba(34,197,94,0.08)',
-              borderLeft: '2px solid #15803d',
+              borderLeft: '2px solid #4ade80',
               borderRadius: 4,
               fontSize: 12,
-              color: '#166534',
+              color: '#4ade80',
             }}
           >
             <strong style={{ marginRight: 6 }}>Note:</strong>
@@ -1198,7 +1198,7 @@ function EventRow({
                 minWidth: 220,
                 padding: '5px 8px',
                 fontSize: 12,
-                border: '1px solid rgba(15,23,42,0.16)',
+                border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))',
                 borderRadius: 6,
               }}
             />
@@ -1222,7 +1222,7 @@ function EventRow({
                 fontWeight: 600,
                 border: '1px solid rgba(34,197,94,0.4)',
                 borderRadius: 6,
-                background: '#15803d',
+                background: '#4ade80',
                 color: 'white',
                 cursor: pending !== null ? 'not-allowed' : 'pointer',
               }}
@@ -1240,10 +1240,10 @@ function EventRow({
                 padding: '5px 10px',
                 fontSize: 11,
                 fontWeight: 600,
-                border: '1px solid rgba(15,23,42,0.12)',
+                border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))',
                 borderRadius: 6,
                 background: 'transparent',
-                color: '#475569',
+                color: 'var(--text-secondary, #a4b5c8)',
                 cursor: pending !== null ? 'not-allowed' : 'pointer',
               }}
             >
@@ -1254,8 +1254,8 @@ function EventRow({
         {expanded && (
           <div style={{ marginTop: 6 }}>
             {evt.phase && (
-              <div style={{ fontSize: 12, color: '#64748b', marginBottom: 4 }}>
-                Phase: <strong style={{ color: '#334155' }}>{evt.phase}</strong>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary, #a4b5c8)', marginBottom: 4 }}>
+                Phase: <strong style={{ color: 'var(--text-secondary, #a4b5c8)' }}>{evt.phase}</strong>
               </div>
             )}
             {message && (
@@ -1263,13 +1263,13 @@ function EventRow({
                 style={{
                   margin: 0,
                   padding: 8,
-                  background: 'rgba(15,23,42,0.04)',
+                  background: 'rgba(255,255,255,0.05)',
                   borderRadius: 6,
                   fontSize: 12,
                   lineHeight: 1.45,
                   whiteSpace: 'pre-wrap',
                   wordBreak: 'break-word',
-                  color: '#1e293b',
+                  color: 'var(--text-primary, #eff6ff)',
                 }}
               >
                 {message}
@@ -1280,13 +1280,13 @@ function EventRow({
                 style={{
                   marginTop: 6,
                   padding: 8,
-                  background: 'rgba(15,23,42,0.04)',
+                  background: 'rgba(255,255,255,0.05)',
                   borderRadius: 6,
                   fontSize: 11,
                   lineHeight: 1.45,
                   whiteSpace: 'pre-wrap',
                   wordBreak: 'break-word',
-                  color: '#1e293b',
+                  color: 'var(--text-primary, #eff6ff)',
                   maxHeight: 360,
                   overflow: 'auto',
                 }}
@@ -1314,7 +1314,7 @@ function ProgressBar({ progress }: { progress: number }) {
         style={{
           flex: 1,
           height: 6,
-          background: 'rgba(100,116,139,0.12)',
+          background: 'rgba(255,255,255,0.05)',
           borderRadius: 999,
           overflow: 'hidden',
         }}
@@ -1323,13 +1323,13 @@ function ProgressBar({ progress }: { progress: number }) {
           style={{
             width: `${pct}%`,
             height: '100%',
-            background: '#0f62fe',
+            background: 'var(--accent, #65d3ff)',
             borderRadius: 999,
             transition: 'width 0.3s ease',
           }}
         />
       </div>
-      <span style={{ fontSize: 11, fontWeight: 600, color: '#475569', minWidth: 32, textAlign: 'right' }}>
+      <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary, #a4b5c8)', minWidth: 32, textAlign: 'right' }}>
         {pct}%
       </span>
     </div>

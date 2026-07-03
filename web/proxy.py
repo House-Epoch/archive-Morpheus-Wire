@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,6 +9,8 @@ from typing import Any, Awaitable, Callable
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response
+
+from web.project_share_links import observer_method_allowed
 
 
 @dataclass(frozen=True)
@@ -26,6 +29,10 @@ class RuntimeProxyContext:
     write_lease_headers: Callable[[str, str, str], dict[str, str]]
     gateway_log: Callable[..., None]
     hop_by_hop_headers: set[str]
+    # Optional observer credential resolver (share-token → ShareAccess). When a
+    # valid share token rides on the request, the proxy grants read-only access
+    # to the owner's project without bearer auth. None disables observer access.
+    resolve_share_access: Callable[[Request, str], Awaitable[Any | None]] | None = None
 
 
 async def proxy_bare_project_api(
@@ -50,10 +57,24 @@ async def proxy_runtime_http(
     *,
     context: RuntimeProxyContext,
 ) -> Response:
-    user = await context.require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    owner_email = str(user.get("email") or "")
-    session_id = context.session_id_from_request(request) or context.implicit_session_id(owner_user_id)
+    share_access = (
+        await context.resolve_share_access(request, project_id)
+        if context.resolve_share_access is not None
+        else None
+    )
+    if share_access is not None:
+        # Observer path: the share token is the credential. Strictly read-only —
+        # every mutating verb is rejected before it can reach the runtime.
+        if not observer_method_allowed(request.method):
+            raise HTTPException(status_code=403, detail="This shared view link is read-only.")
+        owner_user_id = str(share_access.owner_user_id)
+        owner_email = ""
+        session_id = ""
+    else:
+        user = await context.require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        owner_email = str(user.get("email") or "")
+        session_id = context.session_id_from_request(request) or context.implicit_session_id(owner_user_id)
     project_dir = await context.resolve_authorized_project_dir(owner_user_id, project_id)
 
     port = await context.ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
@@ -67,18 +88,27 @@ async def proxy_runtime_http(
         for key, value in request.headers.items()
         if key.lower() not in context.hop_by_hop_headers
     }
+    # Never trust an inbound observer marker — only the gateway sets it.
+    headers.pop("x-morpheuswire-observer", None)
+    headers.pop("X-Morpheuswire-Observer", None)
     if owner_user_id:
         headers["X-Morpheuswire-User-Id"] = owner_user_id
     if owner_email:
         headers["X-Morpheuswire-User-Email"] = owner_email
     if session_id:
         headers["X-Morpheuswire-Session-Id"] = session_id
+    if share_access is not None:
+        headers["X-Morpheuswire-Observer"] = "1"
 
     correlation_id = context.current_correlation_id()
     if correlation_id:
         headers["x-correlation-id"] = correlation_id
 
-    if context.runtime_workspace_request(project_id, target_path, request.method):
+    if share_access is not None:
+        # Observers never claim or renew write leases — a read-only viewer
+        # must not steal the editing session from the owner.
+        pass
+    elif context.runtime_workspace_request(project_id, target_path, request.method):
         context.upsert_write_lease(
             project_id,
             owner_user_id,
@@ -113,38 +143,71 @@ async def proxy_runtime_http(
                 current_lease,
             )
 
-    try:
-        client = context.get_http_client()
-        upstream = await client.request(
-            request.method,
-            target_url,
-            headers=headers,
-            content=await request.body(),
-            timeout=None,
-        )
-    except httpx.HTTPError as exc:
+    # Transient connection-level failures mean the per-project runtime is still
+    # spinning up / restarting (queue mode), NOT a genuine fault. "Server
+    # disconnected without sending a response" = httpx.RemoteProtocolError. Retry
+    # once for idempotent methods, then degrade to a poll-retryable 503 logged at
+    # WARNING — so the admin Errors list stops accruing proxy_runtime_http_upstream
+    # _failed for normal runtime-startup races. Genuine errors still hard-fail 502.
+    body = await request.body()
+    client = context.get_http_client()
+    transient = (httpx.RemoteProtocolError, httpx.ConnectError, httpx.ConnectTimeout)
+    idempotent = request.method.upper() in ("GET", "HEAD", "OPTIONS")
+    max_attempts = 2 if idempotent else 1
+    upstream = None
+    last_transient: httpx.HTTPError | None = None
+    for attempt in range(max_attempts):
+        try:
+            upstream = await client.request(
+                request.method, target_url, headers=headers, content=body, timeout=None,
+            )
+            break
+        except transient as exc:
+            last_transient = exc
+            if attempt + 1 < max_attempts:
+                await asyncio.sleep(0.25)
+                continue
+        except httpx.HTTPError as exc:
+            correlation_id = context.current_correlation_id()
+            context.gateway_log(
+                logging.ERROR,
+                "proxy_runtime_http_upstream_failed",
+                project_id=project_id,
+                target_path=target_path,
+                error_type=type(exc).__name__,
+                error=str(exc)[:500],
+                correlation_id=correlation_id,
+            )
+            raise HTTPException(
+                status_code=502,
+                detail="Runtime request failed.",
+                headers={"x-correlation-id": correlation_id},
+            ) from exc
+
+    if upstream is None:
         correlation_id = context.current_correlation_id()
         context.gateway_log(
-            logging.ERROR,
-            "proxy_runtime_http_upstream_failed",
+            logging.WARNING,
+            "proxy_runtime_http_upstream_unavailable",
             project_id=project_id,
             target_path=target_path,
-            error_type=type(exc).__name__,
-            error=str(exc)[:500],
+            error_type=type(last_transient).__name__ if last_transient else "",
+            error=str(last_transient)[:300] if last_transient else "",
             correlation_id=correlation_id,
         )
         raise HTTPException(
-            status_code=502,
-            detail="Runtime request failed.",
-            headers={"x-correlation-id": correlation_id},
-        ) from exc
+            status_code=503,
+            detail="Runtime is starting; retry shortly.",
+            headers={"x-correlation-id": correlation_id, "Retry-After": "1"},
+        ) from last_transient
 
     response_headers = {
         key: value
         for key, value in upstream.headers.items()
         if key.lower() not in context.hop_by_hop_headers
     }
-    response_headers.update(context.write_lease_headers(project_id, owner_user_id, session_id))
+    if share_access is None:
+        response_headers.update(context.write_lease_headers(project_id, owner_user_id, session_id))
     return Response(
         content=upstream.content,
         status_code=upstream.status_code,

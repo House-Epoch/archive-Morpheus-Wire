@@ -54,6 +54,7 @@ export interface Project {
   status: ProjectStatus;
   createdAt: Date;
   updatedAt: Date;
+  lastOpenedAt?: Date | null;
   creativityLevel: CreativityLevel;
   generationMode: GenerationMode;
   progress: number;
@@ -144,6 +145,8 @@ export interface OutlineFrame {
   camera?: string;
   shotTypeTag?: string;
   shotDescription?: string;
+  actionSummary?: string;
+  narrativeBeat?: string;
   backgroundVisualDescription?: string;
   sfxDescription?: string;
   atmosphericSoundDescription?: string;
@@ -212,6 +215,26 @@ export interface CastStateVariant {
   triggerFrame?: string | null;
 }
 
+export type LocationCardinalDirection = 'north' | 'east' | 'west' | 'south';
+
+export interface LocationDirectionalCell {
+  /** Cardinal facing of this dissected grid cell. Canonical emission
+   * order from the backend is north, east, west, south. */
+  direction: LocationCardinalDirection;
+  /** Human-facing label burned into the panel (e.g. "North"). */
+  label: string;
+  /** Project-relative path to the dissected cell on disk
+   * (locations/variants/{entityId}_{facing}.png). */
+  relPath: string;
+  /** Resolved (cloud-first) URL to the cell image, or null when the cell
+   * has not been dissected yet. May point at a not-yet-existing file when
+   * `available === false`. */
+  imageUrl?: string | null;
+  /** False when the canonical cell file does not yet exist on disk — the
+   * UI renders a pending placeholder instead of a broken image. */
+  available?: boolean;
+}
+
 export interface Entity {
   id: string;
   type: EntityType;
@@ -229,6 +252,10 @@ export interface Entity {
   /** Cast/prop declared state variants surfaced so the UI can show
    * placeholder cards before generation and resolved cards afterward. */
   stateVariants?: CastStateVariant[];
+  /** Location-only: the four dissected cardinal cells (north, east, west,
+   * south) surfaced per location AND per sub-location. Always 4 entries in
+   * canonical order when present. */
+  directionalCells?: LocationDirectionalCell[];
   metadata?: Record<string, unknown>;
 }
 
@@ -243,6 +270,9 @@ export interface Location extends Entity {
   type: 'location';
   setting?: string;
   timeOfDay?: string;
+  /** The four dissected cardinal cells (north, east, west, south) for this
+   * location or sub-location. Inherited shape from Entity. */
+  directionalCells?: LocationDirectionalCell[];
 }
 
 export interface Prop extends Entity {
@@ -285,6 +315,8 @@ export interface TimelineFrame {
   videoPushDuration?: number;
   prompt: string;
   status: 'pending' | 'generating' | 'complete' | 'approved';
+  // Live per-frame QC state from /api/projects/:id/events?event=frame_qc_status
+  qcStatus?: 'running' | 'pass' | 'corrected' | 'flagged' | 'skipped';
   duration: number; // 2-15 seconds
   dialogueId?: string; // Primary dialogue block (back-compat; first entry of dialogueIds)
   dialogueIds?: string[]; // Every DialogueBlock linked to this frame — used by the timeline overlay so multi-line frames render all their dialogues, not just the first

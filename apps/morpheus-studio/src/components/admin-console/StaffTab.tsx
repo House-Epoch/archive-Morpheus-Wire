@@ -104,7 +104,7 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
           <h3>Staff roster</h3>
         </div>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-          <span className="admin-console-badge" style={{ background: 'rgba(15,98,254,0.1)', color: '#0f62fe' }}>
+          <span className="admin-console-badge" style={{ background: 'var(--accent-dim, rgba(101, 211, 255, 0.14))', color: 'var(--accent, #65d3ff)' }}>
             <ShieldCheck size={12} />
             {staff.length} staff
           </span>
@@ -113,7 +113,7 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
             style={{
               display: 'flex', alignItems: 'center', gap: 6,
               padding: '8px 14px', borderRadius: 8, border: 'none',
-              background: '#0f62fe', color: '#fff', fontSize: 13,
+              background: 'var(--accent-dim, rgba(101, 211, 255, 0.14))', color: '#fff', fontSize: 13,
               fontWeight: 600, cursor: 'pointer',
             }}
           >
@@ -133,7 +133,7 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 480 }}>
             {addError && (
-              <div style={{ color: '#b91c1c', fontSize: 13, lineHeight: 1.4 }}>
+              <div style={{ color: '#f87171', fontSize: 13, lineHeight: 1.4 }}>
                 {addError}
               </div>
             )}
@@ -142,12 +142,12 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
               placeholder="user@example.com"
               value={addEmail}
               onChange={(e) => setAddEmail(e.target.value)}
-              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
+              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13 }}
             />
             <select
               value={addRole}
               onChange={(e) => setAddRole(e.target.value)}
-              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
+              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13 }}
             >
               {roleOptions.map((r) => (
                 <option key={r.value} value={r.value}>{r.label}</option>
@@ -170,7 +170,7 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
               placeholder="Note (optional)"
               value={addNote}
               onChange={(e) => setAddNote(e.target.value)}
-              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
+              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13 }}
             />
             <div style={{ display: 'flex', gap: 8 }}>
               <button
@@ -179,7 +179,7 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
                 style={{
                   display: 'flex', alignItems: 'center', gap: 6,
                   padding: '8px 16px', borderRadius: 8, border: 'none',
-                  background: '#0f62fe', color: '#fff', fontSize: 13,
+                  background: 'var(--accent-dim, rgba(101, 211, 255, 0.14))', color: '#fff', fontSize: 13,
                   fontWeight: 600, cursor: 'pointer', opacity: adding ? 0.6 : 1,
                 }}
               >
@@ -189,7 +189,7 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
               <button
                 onClick={() => setShowAddForm(false)}
                 style={{
-                  padding: '8px 16px', borderRadius: 8, border: '1px solid rgba(15,23,42,0.12)',
+                  padding: '8px 16px', borderRadius: 8, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))',
                   background: 'transparent', fontSize: 13, cursor: 'pointer',
                 }}
               >
@@ -204,7 +204,7 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
             <thead>
-              <tr style={{ color: '#5f6b7a', textAlign: 'left', borderBottom: '1px solid rgba(15,23,42,0.08)', background: '#f7f9fc' }}>
+              <tr style={{ color: 'var(--text-secondary, #a4b5c8)', textAlign: 'left', borderBottom: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))', background: 'var(--bg-elevated, rgba(15, 23, 35, 0.82))' }}>
                 <th style={{ padding: '10px 14px' }}>Email</th>
                 <th style={{ padding: '10px 14px' }}>Role</th>
                 <th style={{ padding: '10px 14px' }}>Permissions</th>
@@ -214,22 +214,22 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
             </thead>
             <tbody>
               {staff.map((s) => (
-                <tr key={s.id} style={{ borderBottom: '1px solid rgba(15,23,42,0.04)' }}>
+                <tr key={s.id} style={{ borderBottom: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))' }}>
                   <td style={{ padding: '8px 14px', fontWeight: 600 }}>{s.email}</td>
                   <td style={{ padding: '8px 14px' }}>
                     <RoleBadge role={s.role} />
                   </td>
-                  <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>
+                  <td style={{ padding: '8px 14px', color: 'var(--text-secondary, #a4b5c8)', fontSize: 12 }}>
                     {(s.permissions || []).join(', ') || '\u2014'}
                   </td>
-                  <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12, whiteSpace: 'nowrap' }}>
+                  <td style={{ padding: '8px 14px', color: 'var(--text-secondary, #a4b5c8)', fontSize: 12, whiteSpace: 'nowrap' }}>
                     {s.expires_at ? new Date(s.expires_at).toLocaleDateString() : 'Never'}
                   </td>
-                  <td style={{ padding: '8px 14px', color: '#5f6b7a', fontSize: 12 }}>{s.granted_by_email}</td>
+                  <td style={{ padding: '8px 14px', color: 'var(--text-secondary, #a4b5c8)', fontSize: 12 }}>{s.granted_by_email}</td>
                 </tr>
               ))}
               {staff.length === 0 && !loading && (
-                <tr><td colSpan={5} style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>No staff found.</td></tr>
+                <tr><td colSpan={5} style={{ padding: 24, textAlign: 'center', color: 'var(--text-secondary, #a4b5c8)' }}>No staff found.</td></tr>
               )}
             </tbody>
           </table>
@@ -247,17 +247,17 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
         {audit.length > 0 ? (
           <div style={{ display: 'grid', gap: 8 }}>
             {audit.slice(0, 20).map((a) => (
-              <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid rgba(15,23,42,0.04)', fontSize: 12 }}>
+              <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid var(--border-subtle, rgba(215, 234, 255, 0.08))', fontSize: 12 }}>
                 <div style={{ display: 'grid', gap: 2 }}>
-                  <span style={{ fontWeight: 500 }}>{a.actor_email} <span style={{ color: '#94a3b8' }}>{'\u2192'}</span> {a.action}</span>
-                  <span style={{ color: '#94a3b8' }}>{a.resource_type} {a.resource_id ? a.resource_id.slice(0, 16) + '\u2026' : ''}</span>
+                  <span style={{ fontWeight: 500 }}>{a.actor_email} <span style={{ color: 'var(--text-secondary, #a4b5c8)' }}>{'\u2192'}</span> {a.action}</span>
+                  <span style={{ color: 'var(--text-secondary, #a4b5c8)' }}>{a.resource_type} {a.resource_id ? a.resource_id.slice(0, 16) + '\u2026' : ''}</span>
                 </div>
-                <span style={{ color: '#94a3b8', whiteSpace: 'nowrap' }}>{new Date(a.created_at).toLocaleString()}</span>
+                <span style={{ color: 'var(--text-secondary, #a4b5c8)', whiteSpace: 'nowrap' }}>{new Date(a.created_at).toLocaleString()}</span>
               </div>
             ))}
           </div>
         ) : (
-          <p style={{ color: '#94a3b8', fontSize: 13 }}>No audit entries.</p>
+          <p style={{ color: 'var(--text-secondary, #a4b5c8)', fontSize: 13 }}>No audit entries.</p>
         )}
       </div>
     </div>
@@ -265,7 +265,7 @@ export function StaffTab({ teamId, accessToken, isSuperAdmin }: { teamId: string
 }
 
 function RoleBadge({ role }: { role: string }) {
-  const color = role === 'super_admin' ? '#7c3aed' : role === 'admin' ? '#0f62fe' : '#059669';
+  const color = role === 'super_admin' ? '#a78bfa' : role === 'admin' ? '#65d3ff' : '#34d399';
   const bg = color + '14';
   return (
     <span style={{ fontSize: 11, fontWeight: 800, color, background: bg, padding: '2px 10px', borderRadius: 999, textTransform: 'capitalize' }}>

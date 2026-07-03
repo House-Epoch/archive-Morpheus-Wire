@@ -1,5 +1,5 @@
 import type { Project } from '../types';
-import { configureBackendBase, refreshApiAccessToken } from './api';
+import { configureBackendBase, markProjectRuntimeSelectStarted, refreshApiAccessToken } from './api';
 import type {
   BridgeBackendState,
   BridgeCreateProjectRequest,
@@ -36,6 +36,9 @@ let bridgeAccessToken: string | null = null;
 export function setBridgeAccessToken(token: string | null): void {
   bridgeAccessToken = token && token.trim() ? token : null;
 }
+
+// See selectProject() below for why calls are coalesced by project id.
+const selectProjectInFlight = new Map<string, Promise<{ projectId: string; apiBaseUrl: string } | null>>();
 
 function bridgeUrlBase(): string {
   if (bridgeBaseUrl && /^https?:\/\//i.test(bridgeBaseUrl)) {
@@ -159,6 +162,7 @@ export async function bridgeFetch<T>(path: string, options: RequestInit = {}, al
 }
 
 function toProject(summary: BridgeProjectSummary): Project {
+  const lastOpenedAt = summary.lastOpenedAt ? new Date(summary.lastOpenedAt) : null;
   return {
     id: summary.id,
     name: summary.name,
@@ -166,6 +170,7 @@ function toProject(summary: BridgeProjectSummary): Project {
     status: (summary.status as Project['status']) || 'draft',
     createdAt: new Date(summary.createdAt),
     updatedAt: new Date(summary.updatedAt),
+    lastOpenedAt,
     creativityLevel: summary.creativityLevel,
     generationMode: summary.generationMode,
     progress: summary.progress,
@@ -174,12 +179,52 @@ function toProject(summary: BridgeProjectSummary): Project {
   };
 }
 
+export interface ProjectShareLink {
+  id: string;
+  projectId: string;
+  status: 'active' | 'revoked' | 'expired';
+  viewCount: number;
+  lastViewedAt: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+// Returned only from create — the visible token/URL is never retrievable
+// again (the backend stores just its hash).
+export interface ProjectShareLinkCreated extends ProjectShareLink {
+  token: string;
+  url: string;
+}
+
 export const bridgeService = {
   isAvailable(): boolean {
     return typeof window !== 'undefined';
   },
 
-  async listProjects(options: { limit?: number; offset?: number } = {}): Promise<{
+  // Observer view links. Anyone with the URL can open the project read-only;
+  // links are revocable from the same modal that creates them.
+  async createShareLink(projectId: string): Promise<ProjectShareLinkCreated> {
+    return bridgeFetch<ProjectShareLinkCreated>(
+      `/bridge/projects/${encodeURIComponent(projectId)}/share-links`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+  },
+
+  async listShareLinks(projectId: string): Promise<{ items: ProjectShareLink[] }> {
+    return bridgeFetch<{ items: ProjectShareLink[] }>(
+      `/bridge/projects/${encodeURIComponent(projectId)}/share-links`,
+    );
+  },
+
+  async revokeShareLink(projectId: string, linkId: string): Promise<ProjectShareLink> {
+    return bridgeFetch<ProjectShareLink>(
+      `/bridge/projects/${encodeURIComponent(projectId)}/share-links/${encodeURIComponent(linkId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  async listProjects(options: { limit?: number; offset?: number; sort?: 'created' | 'last_opened' } = {}): Promise<{
     items: Project[];
     total: number;
     limit: number;
@@ -188,7 +233,11 @@ export const bridgeService = {
   }> {
     const limit = Math.max(1, Math.min(options.limit ?? 20, 100));
     const offset = Math.max(0, options.offset ?? 0);
-    const qs = new URLSearchParams({ limit: String(limit), offset: String(offset) }).toString();
+    const qs = new URLSearchParams({
+      limit: String(limit),
+      offset: String(offset),
+      sort: options.sort ?? 'created',
+    }).toString();
     const payload = await bridgeFetch<{
       items: BridgeProjectSummary[];
       total: number;
@@ -290,15 +339,38 @@ export const bridgeService = {
   },
 
   async selectProject(projectId: string): Promise<{ projectId: string; apiBaseUrl: string } | null> {
-    const result = await bridgeFetch<{ projectId: string; apiBaseUrl: string }>(
-      `/bridge/projects/${encodeURIComponent(projectId)}/select`,
-      { method: 'POST' },
-    );
-    if (!result) {
-      return null;
+    // Coalesce concurrent calls for the same project id. HomeScreen's click
+    // handler and App.tsx's bridge-reconciliation effect can both fire
+    // selectProject for the same project within one render cycle (the
+    // reconciliation effect depends on state it itself sets via
+    // selectProject/setCurrentView, so it can re-run while an earlier call
+    // is still in flight) -- observed live as 3 concurrent POST /select
+    // requests for a single project-open, each kicking off its own backend
+    // spawn/hydrate attempt and compounding the slowness they're racing
+    // against. Sharing the in-flight promise makes every caller in that
+    // window await the same backend round trip instead of starting a new one.
+    const existing = selectProjectInFlight.get(projectId);
+    if (existing) {
+      return existing;
     }
-    configureBackendBase(result.apiBaseUrl);
-    return { projectId: result.projectId, apiBaseUrl: result.apiBaseUrl };
+    const request = (async () => {
+      markProjectRuntimeSelectStarted(projectId);
+      const result = await bridgeFetch<{ projectId: string; apiBaseUrl: string }>(
+        `/bridge/projects/${encodeURIComponent(projectId)}/select`,
+        { method: 'POST' },
+      );
+      if (!result) {
+        return null;
+      }
+      configureBackendBase(result.apiBaseUrl);
+      return { projectId: result.projectId, apiBaseUrl: result.apiBaseUrl };
+    })();
+    selectProjectInFlight.set(projectId, request);
+    try {
+      return await request;
+    } finally {
+      selectProjectInFlight.delete(projectId);
+    }
   },
 
   async getBackendState(): Promise<BridgeBackendState | null> {

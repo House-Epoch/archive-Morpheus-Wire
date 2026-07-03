@@ -35,6 +35,8 @@ from typing import Any, Callable, Iterable
 
 import httpx
 
+from core.usage_tracking import usage_job_forward_headers
+
 
 # Reference paths beginning with these prefixes carry character identity
 # and must be present at generation time. A missing cast reference is a
@@ -44,7 +46,12 @@ _CRITICAL_REF_PREFIXES: tuple[str, ...] = ("cast/",)
 # Reference paths beginning with these prefixes degrade gracefully: the
 # frame can still compose meaningfully without them, but we record the
 # miss so operators can spot a pattern.
-_SOFT_REF_PREFIXES: tuple[str, ...] = ("props/", "locations/", "frames/composed/")
+_SOFT_REF_PREFIXES: tuple[str, ...] = (
+    "props/",
+    "locations/",
+    "frames/composed/",
+    "frames/blocking/",
+)
 
 
 SENSITIVE_FRAME_TOKENS: frozenset[str] = frozenset({
@@ -342,7 +349,7 @@ def compose_frame(
     url = f"{context.sidecar_url.rstrip('/')}/internal/generate-frame"
 
     try:
-        resp = httpx.post(url, json=body, timeout=timeout)
+        resp = httpx.post(url, json=body, headers=usage_job_forward_headers(), timeout=timeout)
     except httpx.HTTPError as exc:
         duration_ms = int((time.monotonic() - started) * 1000)
         if context.emit_event:

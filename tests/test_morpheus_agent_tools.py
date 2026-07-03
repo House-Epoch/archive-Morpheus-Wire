@@ -65,9 +65,354 @@ def test_read_only_tool_list_excludes_mutations() -> None:
     assert "get_graph_node" in names
     assert "read_project_file" in names
     assert "audit_storyboard_continuity" in names
+    assert "find_frames_with_cast" in names
     assert "update_manifest_frame_blocks" not in names
     assert "update_graph_node" not in names
     assert "regenerate_frame_image" not in names
+
+
+def test_find_frames_with_cast_resolves_ordered_presence(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    result = json.loads(executor("find_frames_with_cast", json.dumps({"cast_id": "cast_nova"})))
+
+    assert result["cast_id"] == "cast_nova"
+    assert result["frame_count"] == 2
+    assert result["frame_ids"] == ["f_001", "f_002"]
+    sequence = [frame["sequence_index"] for frame in result["frames"]]
+    assert sequence == sorted(sequence)
+    assert all("image_exists" in frame and "video_exists" in frame for frame in result["frames"])
+
+    empty = json.loads(executor("find_frames_with_cast", json.dumps({"cast_id": "cast_absent"})))
+    assert empty["frame_count"] == 0
+    assert empty["frame_ids"] == []
+
+
+def test_audit_project_reports_whole_project_rollup(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    report = json.loads(executor("audit_project", json.dumps({})))
+
+    # Whole timeline scanned (f_001, f_002), not a window.
+    assert report["checked_frames"] == 2
+    # Rollups are internally consistent with the issue list.
+    assert sum(report["by_type"].values()) == report["issue_count"]
+    assert sum(report["by_severity"].values()) == report["issue_count"]
+    assert len(report["issues"]) == report["issue_count"]
+    assert set(report["affected_frame_ids"]).issubset({"f_001", "f_002"})
+    assert isinstance(report["summary"], str) and report["summary"]
+    # No rendered clips exist, so the scan must not invent video-missing noise.
+    assert "frame_video_missing" not in report["by_type"]
+    # Issues are severity-ranked (hard before warn before info).
+    rank = {"hard": 0, "warn": 1, "info": 2}
+    severities = [rank.get(str(issue.get("severity")), 3) for issue in report["issues"]]
+    assert severities == sorted(severities)
+
+    # Read-only: available even when mutations are disabled.
+    read_only = {tool["name"] for tool in build_project_tools(allow_mutations=False)}
+    assert "audit_project" in read_only
+
+
+def test_find_frames_with_entity_kinds_and_alias(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    cast = json.loads(executor("find_frames_with_entity", json.dumps({"kind": "cast", "id": "cast_nova"})))
+    assert cast["kind"] == "cast"
+    assert cast["frame_ids"] == ["f_001", "f_002"]
+    assert all("image_exists" in f and "video_exists" in f and "detail" in f for f in cast["frames"])
+
+    speaker = json.loads(
+        executor("find_frames_with_entity", json.dumps({"kind": "dialogue_speaker", "id": "cast_nova"}))
+    )
+    assert "f_002" in speaker["frame_ids"]  # dlg_001 is Nova in f_002
+
+    # Backward-compatible alias keeps cast_id / cast_state field names.
+    alias = json.loads(executor("find_frames_with_cast", json.dumps({"cast_id": "cast_nova"})))
+    assert alias["cast_id"] == "cast_nova"
+    assert all("cast_state" in f for f in alias["frames"])
+
+    # Unknown kind is a clear error, available read-only.
+    read_only = {tool["name"] for tool in build_project_tools(allow_mutations=False)}
+    assert {"find_frames_with_entity", "resolve_reference", "get_project_index"} <= read_only
+
+
+def test_resolve_reference_scene_alias_and_range(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    # Scene<->beat aliasing: "scene 1" resolves to the beat id scene_01.
+    scene = json.loads(executor("resolve_reference", json.dumps({"text": "scene 1"})))
+    assert "scene_01" in [m["id"] for m in scene["matches"]]
+
+    # Frame-range expansion uses frame_order.
+    rng = json.loads(executor("resolve_reference", json.dumps({"text": "#1-#2"})))
+    assert rng["kind"] == "frame"
+    assert rng["expanded_frame_ids"] == ["f_001", "f_002"]
+
+    # Out-of-range frames are reported missing, not invented.
+    missing = json.loads(executor("resolve_reference", json.dumps({"text": "f_001-f_005"})))
+    assert missing["expanded_frame_ids"] == ["f_001", "f_002"]
+    assert "f_005" in missing["missing_frame_ids"]
+
+
+def test_get_project_index_rollup(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+    index = json.loads(executor("get_project_index", json.dumps({})))
+    assert index["counts"]["frames"] == 2
+    assert index["frame_order"] == ["f_001", "f_002"]
+    assert "scene_01" in index["scenes"]
+    assert index["cast_frame_counts"].get("cast_nova") == 2
+    assert index["scene_frame_ranges"]["scene_01"]["frame_count"] == 2
+
+
+def test_search_frames_index_rebuilds_after_edit(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    # First search builds and persists the corpus index.
+    first = json.loads(executor("search_frames", json.dumps({"query": "pager warning"})))
+    assert "f_002" in first["frame_ids"]
+    index_path = tmp_path / "logs" / "search_index.json"
+    assert index_path.exists()
+
+    # A unique token is not present yet.
+    none_yet = json.loads(executor("search_frames", json.dumps({"query": "zephyrquux"})))
+    assert none_yet["frame_ids"] == []
+
+    # Edit a frame to add the token (changes graph + manifest mtime), then the
+    # index must rebuild and the new search must find it.
+    executor("update_graph_node", json.dumps({
+        "node_type": "frame", "node_id": "f_001",
+        "updates": {"shot_description": "a lone zephyrquux on the ledge"},
+    }))
+    after = json.loads(executor("search_frames", json.dumps({"query": "zephyrquux"})))
+    assert after["frame_ids"] == ["f_001"]
+
+
+def test_plan_edit_resolves_targets_and_flags_misses(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+    plan = json.loads(executor("plan_edit", json.dumps({
+        "request": "give Nova a coat",
+        "target_refs": ["cast:cast_nova", "scene 1", "#1-#2", "Definitely Not A Thing"],
+    })))
+    assert plan["resolved_frame_ids"] == ["f_001", "f_002"]
+    assert "Definitely Not A Thing" in plan["missing_refs"]
+    assert plan["summary"]
+
+    # read-only availability
+    read_only = {tool["name"] for tool in build_project_tools(allow_mutations=False)}
+    assert {"plan_edit", "verify_edit", "read_edit_ledger"} <= read_only
+
+
+def test_verify_edit_flags_missing_frames_and_media(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+    report = json.loads(executor("verify_edit", json.dumps({"frame_ids": ["f_001", "f_999"]})))
+    assert report["all_ok"] is False
+    failed_ids = {f["frame_id"] for f in report["failed"]}
+    assert "f_999" in failed_ids  # not in graph
+    assert "f_001" in failed_ids  # image not rendered in the smoke graph
+
+
+def test_media_tool_idempotency_replay_and_ledger_recording(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    from pipeline.agent.operations.edit_ledger import append_ledger_entry
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    # A keyed retry short-circuits to the prior result WITHOUT running the work
+    # (no sidecar/network call) when a ledger entry with that key exists.
+    append_ledger_entry(
+        tmp_path, tool="edit_frame", target_ids=["f_001"],
+        result={"committed": True, "frame_id": "f_001"}, idempotency_key="rerun-1",
+    )
+    replayed = json.loads(executor("edit_frame", json.dumps({
+        "frame_id": "f_001", "user_prompt": "anything", "idempotency_key": "rerun-1",
+    })))
+    assert replayed.get("idempotent_replay") is True
+    assert replayed.get("committed") is True
+
+    # A filesystem-only mutating tool (revert_frame) records a ledger entry.
+    executor("revert_frame", json.dumps({"frame_id": "f_001"}))
+    ledger = json.loads(executor("read_edit_ledger", json.dumps({"frame_id": "f_001"})))
+    assert "revert_frame" in [entry["tool"] for entry in ledger["entries"]]
+
+
+def test_add_frame_idempotency_replays_prior_result(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    from pipeline.agent.operations.edit_ledger import append_ledger_entry
+    # A prior add_frame ledger entry with this key must make a retry replay it
+    # (no second frame generated) rather than re-run.
+    append_ledger_entry(
+        tmp_path, tool="add_frame", target_ids=["f_050"],
+        result={"frame_id": "f_050", "inserted_in_manifest": True},
+        idempotency_key="addkey-1",
+    )
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+    out = json.loads(executor("add_frame", json.dumps({
+        "prompt": "a new beat", "idempotency_key": "addkey-1",
+    })))
+    assert out.get("idempotent_replay") is True
+    assert out.get("frame_id") == "f_050"
+
+
+def test_read_edit_ledger_tool_returns_entries(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    from pipeline.agent.operations.edit_ledger import append_ledger_entry
+    append_ledger_entry(tmp_path, tool="edit_frame", target_ids=["f_001"], result={"committed": True})
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+    ledger = json.loads(executor("read_edit_ledger", json.dumps({"frame_id": "f_001"})))
+    assert ledger["count"] == 1
+    assert ledger["entries"][-1]["tool"] == "edit_frame"
+
+
+def test_get_operation_status_reads_job_store(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    import pipeline.agent.operations.mass_edit.runner as runner
+
+    async def _fake_get(project_id, job_key):
+        assert job_key == "op:mass_edit:abc"
+        return {"status": "running", "progress": 42, "message": "chunk 2/5", "result": {}}
+
+    monkeypatch.setattr(runner, "get_mass_edit_job", _fake_get)
+    found = json.loads(executor("get_operation_status", json.dumps({"job_id": "op:mass_edit:abc"})))
+    assert found["found"] is True
+    assert found["status"] == "running"
+    assert found["progress"] == 42
+
+    # Unknown job / no persistence degrades gracefully (no raise).
+    async def _none(project_id, job_key):
+        return None
+
+    monkeypatch.setattr(runner, "get_mass_edit_job", _none)
+    missing = json.loads(executor("get_operation_status", json.dumps({"job_id": "op:mass_edit:nope"})))
+    assert missing["found"] is False
+
+    read_only = {tool["name"] for tool in build_project_tools(allow_mutations=False)}
+    assert "get_operation_status" in read_only
+
+
+def test_question_phrasing_defers_action_verb_heuristic() -> None:
+    # Benign questions that merely contain an action verb / correction word
+    # must read as questions so the deterministic execute heuristic does not
+    # force them into the approval flow.
+    questions = [
+        "What does the set look like in scene 2?",
+        "Where do the characters move during the chase?",
+        "Are the lights off in the final frame?",
+        "Can you tell me what changes between f_002 and f_003?",
+        "How is Nova lit on the rooftop?",
+    ]
+    for prompt in questions:
+        assert MorpheusAgent._looks_like_question(prompt), prompt
+
+    # Genuine imperatives are not questions and still hit the verb heuristic.
+    imperatives = [
+        "switch Lyra to base for scene_03",
+        "regenerate f_002 with the pager in her hand",
+        "the coat color is wrong, fix it",
+    ]
+    for prompt in imperatives:
+        assert not MorpheusAgent._looks_like_question(prompt), prompt
+        assert (
+            MorpheusAgent._ACTION_VERB_PATTERN.search(prompt)
+            or MorpheusAgent._IMPLIED_CORRECTION_PATTERN.search(prompt)
+        ), prompt
+
+
+def test_search_frames_locates_action_by_keyword(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    # Unfocused natural-language question; stopwords are dropped to terms.
+    pager = json.loads(executor("search_frames", json.dumps({"query": "where does the pager warning happen"})))
+    assert set(pager["terms"]) == {"pager", "warning"}
+    # f_002 mentions both pager and warning (score 2) so it ranks first; f_001
+    # only mentions "warning" (score 1) and trails it.
+    assert pager["frame_ids"][0] == "f_002"
+    assert pager["frames"][0]["score"] == 2
+    assert "pager" in pager["frames"][0]["matched_terms"]
+    assert pager["frames"][0]["matched_fields"]
+
+    # A term unique to the opening frame resolves to it alone.
+    rooftop = json.loads(executor("search_frames", json.dumps({"query": "rooftop"})))
+    assert rooftop["frame_ids"] == ["f_001"]
+
+    # No textual match returns a well-formed empty payload.
+    miss = json.loads(executor("search_frames", json.dumps({"query": "spaceship"})))
+    assert miss["frame_count"] == 0
+    assert miss["frame_ids"] == []
 
 
 def test_morpheus_agent_uses_grok_latest_for_both_modes() -> None:
@@ -125,7 +470,12 @@ def test_morpheus_approval_resolves_previous_permission_request(tmp_path: Path) 
         {"role": "user", "content": "yes do it"},
     ]
 
-    assert agent._approved_pending_task("yes do it", history) == "Change frame f_008 so Lin is downstairs on the street."
+    # The approved plan is returned in FULL (task + steps), so the execute tier can
+    # replay the SHOWN plan instead of re-deriving "underspecified" and no-opping.
+    plan = agent._approved_pending_task("yes do it", history)
+    assert isinstance(plan, dict)
+    assert plan["task"] == "Change frame f_008 so Lin is downstairs on the street."
+    assert plan["steps"] == ["Patch the frame location.", "Regenerate the affected image."]
 
 
 def test_morpheus_approval_plan_researches_before_permission(tmp_path: Path) -> None:

@@ -18,12 +18,11 @@ const APP_COMMIT = (
 // dev server is on :5173 while the gateway is on :3000 (per .env.local
 // PORT=3000, which web_gateway.py reads via os.getenv("PORT", "8000")),
 // so any relative API path needs to be proxied through — otherwise the
-// frontend gets the index.html for its API calls. Honor process.env.PORT
-// when present so a developer who overrides PORT for the gateway also
-// gets the matching proxy target with no extra setup.
-const GATEWAY_URL =
-  process.env.VITE_API_URL ||
-  (process.env.PORT ? `http://localhost:${process.env.PORT}` : 'http://localhost:3000');
+// frontend gets the index.html for its API calls. Override the target by
+// exporting VITE_API_URL before launching `npm run dev:web`.
+// IPv4 literal so the Node proxy doesn't follow Windows' IPv6 (::1)
+// resolution while the FastAPI gateway only binds 0.0.0.0.
+const GATEWAY_URL = process.env.VITE_API_URL || 'http://127.0.0.1:3000';
 const GATEWAY_WS_URL = GATEWAY_URL.replace(/^http/i, 'ws');
 const PROXY_PATHS = [
   '/auth',

@@ -14,6 +14,7 @@ from media.paths import (
     frame_video_path_for_storage,
 )
 from web.workspace_assets import project_file_url as _project_file_url
+from web.workspace_assets import project_thumbnail_url as _project_thumbnail_url
 from web.workspace_utils import _safe_float, _safe_int
 
 
@@ -237,6 +238,7 @@ def _build_expanded_frame(project_dir: Path, source_frame: dict[str, Any], overr
         "storyboardId": override.get("storyboardId") or source_frame.get("storyboardId") or source_frame.get("id"),
         "sequence": 0,
         "imageUrl": _project_file_url(project_dir, rel_image),
+        "thumbnailUrl": _project_thumbnail_url(project_dir, rel_image),
         "videoUrl": _project_file_url(project_dir, rel_video),
         "imagePath": rel_image,
         "videoPath": rel_video,

@@ -102,6 +102,26 @@ export function dialoguesForFrame(
   });
 }
 
+// The single frame a line should caption when it isn't split into
+// per-frame segments. Prefer the parser's primaryVisualFrameId, but only
+// trust it when it actually points at a frame the line is linked to;
+// otherwise fall back to the first linked frame. linkedFrameIds is the
+// same authoritative linkage dialoguesForFrame matches on, so anchoring
+// here keeps the "what text" stage consistent with the "which frames"
+// stage: a line that makes it onto a frame can no longer anchor to a
+// frame that isn't shown and silently drop. The brittle
+// `sequence === startFrame` match only remains as a last resort for
+// blocks that carry neither linkage nor a primary frame.
+function anchorFrameId(dialogue: DialogueBlock): string | null {
+  const linked = dialogue.linkedFrameIds ?? [];
+  const primary = textValue(dialogue.primaryVisualFrameId);
+  if (primary && (linked.length === 0 || linked.includes(primary))) {
+    return primary;
+  }
+  if (linked.length > 0) return linked[0];
+  return primary || null;
+}
+
 export function dialogueCaptionForFrame(
   frame: DialogueFrame,
   dialogue: DialogueBlock,
@@ -109,11 +129,26 @@ export function dialogueCaptionForFrame(
   const segments = dialogue.frameSegments;
   if (segments && segments.length) {
     const match = segments.find((segment) => segment.frameId === frame.id);
-    return match ? textValue(match.text) : null;
+    if (match) return textValue(match.text);
+    // A linked frame with no segment of its own is a reaction/listener
+    // frame and stays visually silent. We only caption the full line on
+    // the anchor here when NONE of the authored segments land on a linked
+    // frame (all stale ids) — otherwise the line would vanish entirely.
+    // When some segments do render, those chunks already cover the line,
+    // so the anchor must stay silent or we'd show a full duplicate
+    // alongside the chunks.
+    const linked = dialogue.linkedFrameIds ?? [];
+    const segmentsRenderOnLinkedFrame = segments.some((segment) => linked.includes(segment.frameId));
+    const anchor = anchorFrameId(dialogue);
+    if (anchor !== null && frame.id === anchor && !segmentsRenderOnLinkedFrame) {
+      return textValue(dialogue.text);
+    }
+    return null;
   }
 
-  if (dialogue.primaryVisualFrameId) {
-    return dialogue.primaryVisualFrameId === frame.id ? textValue(dialogue.text) : null;
+  const anchor = anchorFrameId(dialogue);
+  if (anchor !== null) {
+    return frame.id === anchor ? textValue(dialogue.text) : null;
   }
 
   return frame.sequence === dialogue.startFrame ? textValue(dialogue.text) : null;

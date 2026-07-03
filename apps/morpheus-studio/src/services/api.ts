@@ -68,6 +68,11 @@ function urlBase(): string {
   return 'http://localhost';
 }
 let apiAccessToken: string | null = null;
+// Observer share token (set when the studio was opened via a /?share=<token>
+// view-only link). Rides on runtime requests as an X-Share-Token header (or a
+// share_token query param for media/WS URLs) instead of a bearer; the gateway
+// grants strictly read-only access to the shared project.
+let apiShareToken: string | null = null;
 const bridgeBaseUrl = (() => {
   const explicit = import.meta.env.VITE_BRIDGE_URL as string | undefined;
   if (explicit) {
@@ -108,6 +113,62 @@ function projectIdFromRuntimeBase(baseUrl: string): string | null {
   }
 }
 
+function runtimeApiBaseForProject(projectId: string): string {
+  const runtimePath = `/runtime/${encodeURIComponent(projectId)}`;
+  if (apiBaseUrl && /^https?:\/\//i.test(apiBaseUrl)) {
+    try {
+      return `${new URL(apiBaseUrl, urlBase()).origin}${runtimePath}`;
+    } catch {
+      // Fall through to the bridge/same-origin base below.
+    }
+  }
+  if (bridgeBaseUrl) {
+    return `${bridgeBaseUrl}${runtimePath}`;
+  }
+  return runtimePath;
+}
+
+function runtimeWsBaseForProject(projectId: string): string {
+  const runtimePath = `/runtime/${encodeURIComponent(projectId)}/ws`;
+  if (wsBaseUrl && /^wss?:\/\//i.test(wsBaseUrl)) {
+    try {
+      const parsed = new URL(wsBaseUrl);
+      return `${parsed.protocol}//${parsed.host}${runtimePath}`;
+    } catch {
+      // Fall through to the HTTP/bridge base below.
+    }
+  }
+  if (apiBaseUrl && /^https?:\/\//i.test(apiBaseUrl)) {
+    try {
+      const origin = new URL(apiBaseUrl, urlBase()).origin.replace(/^http/i, 'ws');
+      return `${origin}${runtimePath}`;
+    } catch {
+      // Fall through to the bridge/same-origin base below.
+    }
+  }
+  if (bridgeBaseUrl) {
+    return `${bridgeBaseUrl.replace(/^http/i, 'ws')}${runtimePath}`;
+  }
+  return runtimePath;
+}
+
+function requestBaseForEndpoint(endpoint: string): string {
+  const endpointProjectId = projectIdFromEndpoint(endpoint);
+  const baseProjectId = projectIdFromRuntimeBase(apiBaseUrl);
+  if (endpointProjectId && baseProjectId && baseProjectId !== endpointProjectId) {
+    return runtimeApiBaseForProject(endpointProjectId);
+  }
+  return apiBaseUrl;
+}
+
+function webSocketBaseForProject(projectId: string): string {
+  const baseProjectId = projectIdFromRuntimeBase(wsBaseUrl);
+  if (baseProjectId && baseProjectId !== projectId) {
+    return runtimeWsBaseForProject(projectId);
+  }
+  return wsBaseUrl;
+}
+
 function shouldAttachAccessToken(parsed: URL): boolean {
   const path = parsed.pathname;
   return (
@@ -120,15 +181,19 @@ function shouldAttachAccessToken(parsed: URL): boolean {
 }
 
 function withAccessTokenQuery(url: string): string {
-  if (!apiAccessToken) {
+  if (!apiAccessToken && !apiShareToken) {
     return url;
   }
   try {
     const parsed = new URL(url, urlBase());
-    if (!shouldAttachAccessToken(parsed) || parsed.searchParams.has('access_token')) {
+    if (!shouldAttachAccessToken(parsed)) {
       return parsed.toString();
     }
-    parsed.searchParams.set('access_token', apiAccessToken);
+    if (apiAccessToken && !parsed.searchParams.has('access_token')) {
+      parsed.searchParams.set('access_token', apiAccessToken);
+    } else if (apiShareToken && !parsed.searchParams.has('share_token')) {
+      parsed.searchParams.set('share_token', apiShareToken);
+    }
     return parsed.toString();
   } catch {
     return url;
@@ -140,13 +205,27 @@ function withAccessTokenQuery(url: string): string {
 const rebindInFlight = new Map<string, Promise<boolean>>();
 const rebindCooldownUntil = new Map<string, number>();
 const REBIND_FAILURE_COOLDOWN_MS = 5000;
+const selectRecentlyStartedUntil = new Map<string, number>();
+const SELECT_REBIND_SUPPRESSION_MS = 30_000;
+
+export function markProjectRuntimeSelectStarted(projectId: string): void {
+  if (!projectId) return;
+  selectRecentlyStartedUntil.set(projectId, Date.now() + SELECT_REBIND_SUPPRESSION_MS);
+}
 
 async function rebindProjectRuntime(projectId: string): Promise<boolean> {
-  if (!projectId || !apiAccessToken) {
+  if (!projectId || (!apiAccessToken && !apiShareToken)) {
     return false;
   }
 
   const now = Date.now();
+  const selectSuppressedUntil = selectRecentlyStartedUntil.get(projectId) ?? 0;
+  if (selectSuppressedUntil > now) {
+    return false;
+  }
+  if (selectSuppressedUntil) {
+    selectRecentlyStartedUntil.delete(projectId);
+  }
   const cooldownUntil = rebindCooldownUntil.get(projectId) ?? 0;
   if (cooldownUntil > now) {
     return false;
@@ -159,12 +238,18 @@ async function rebindProjectRuntime(projectId: string): Promise<boolean> {
 
   const attempt = (async (): Promise<boolean> => {
     try {
-      const response = await fetch(`${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(projectId)}/select`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiAccessToken}`,
-        },
-      });
+      // Observer sessions rebind through the public share select endpoint —
+      // the share token is the credential; there is no bearer to send.
+      const response = apiShareToken
+        ? await fetch(`${bridgeBaseUrl}/share/projects/${encodeURIComponent(apiShareToken)}/select`, {
+            method: 'POST',
+          })
+        : await fetch(`${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(projectId)}/select`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${apiAccessToken}`,
+            },
+          });
       if (!response.ok) {
         rebindCooldownUntil.set(projectId, Date.now() + REBIND_FAILURE_COOLDOWN_MS);
         return false;
@@ -226,6 +311,51 @@ export function configureBackendBase(apiUrl: string): void {
 
 export function setApiAccessToken(token: string | null): void {
   apiAccessToken = token && token.trim() ? token.trim() : null;
+}
+
+export function setApiShareToken(token: string | null): void {
+  apiShareToken = token && token.trim() ? token.trim() : null;
+}
+
+export interface SharedProjectPayload {
+  projectId: string;
+  apiBaseUrl: string;
+  project: {
+    id: string;
+    name: string | null;
+    description: string | null;
+    status: string | null;
+    progress: number | null;
+    createdAt: string | null;
+    updatedAt: string | null;
+    creativityLevel: string | null;
+    generationMode: string | null;
+    coverSummary: string | null;
+  };
+}
+
+// Open a project through a public observer share link. Mirrors
+// bridgeService.selectProject but authenticates with the share token alone —
+// no Supabase session required. Configures the runtime base on success so
+// subsequent API/WS calls target the shared project's runtime.
+export async function openSharedProject(token: string): Promise<SharedProjectPayload> {
+  const response = await fetch(`${bridgeBaseUrl}/share/projects/${encodeURIComponent(token)}/select`, {
+    method: 'POST',
+  });
+  if (!response.ok) {
+    let detail = `HTTP ${response.status}`;
+    try {
+      const payload = await response.json();
+      detail = payload?.detail || payload?.message || detail;
+    } catch {
+      // Keep the status fallback.
+    }
+    throw new Error(detail);
+  }
+  const payload = (await response.json()) as SharedProjectPayload;
+  markProjectRuntimeSelectStarted(payload.projectId);
+  configureBackendBase(payload.apiBaseUrl);
+  return payload;
 }
 
 // Token-refresh bridge. App.tsx installs a handler that calls
@@ -357,6 +487,128 @@ function transformCacheSuffix(transform?: MediaTransformOptions): string {
   return parts.length ? `::${parts.join('-')}` : '';
 }
 
+interface MediaBatchEntry {
+  cacheKey: string;
+  fallback: string;
+  parsed: { projectId: string; kind: ResolvableMediaKind; filename: string; cacheKey: string };
+  transform?: MediaTransformOptions;
+  resolve: (url: string | undefined) => void;
+}
+
+const mediaBatchQueues = new Map<string, MediaBatchEntry[]>();
+const mediaBatchTimers = new Map<string, number>();
+const MEDIA_BATCH_DELAY_MS = 16;
+const MEDIA_BATCH_MAX_ITEMS = 80;
+
+function mediaTransformPayload(transform?: MediaTransformOptions): Record<string, unknown> {
+  const payload: Record<string, unknown> = {};
+  if (transform?.width) payload.width = Math.round(transform.width);
+  if (transform?.height) payload.height = Math.round(transform.height);
+  if (transform?.resize) payload.resize = transform.resize;
+  if (transform?.quality) payload.quality = Math.round(transform.quality);
+  if (transform?.format) payload.format = transform.format;
+  return payload;
+}
+
+function enqueueMediaSignedUrl(entry: MediaBatchEntry): void {
+  const projectId = entry.parsed.projectId;
+  const queue = mediaBatchQueues.get(projectId) ?? [];
+  queue.push(entry);
+  mediaBatchQueues.set(projectId, queue);
+
+  const existingTimer = mediaBatchTimers.get(projectId);
+  if (existingTimer === undefined) {
+    const timer = window.setTimeout(() => {
+      mediaBatchTimers.delete(projectId);
+      void flushMediaSignedUrlBatch(projectId);
+    }, MEDIA_BATCH_DELAY_MS);
+    mediaBatchTimers.set(projectId, timer);
+  }
+
+  if (queue.length >= MEDIA_BATCH_MAX_ITEMS) {
+    const timer = mediaBatchTimers.get(projectId);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      mediaBatchTimers.delete(projectId);
+    }
+    void flushMediaSignedUrlBatch(projectId);
+  }
+}
+
+async function flushMediaSignedUrlBatch(projectId: string): Promise<void> {
+  const entries = mediaBatchQueues.get(projectId)?.splice(0, MEDIA_BATCH_MAX_ITEMS) ?? [];
+  if (!entries.length) {
+    mediaBatchQueues.delete(projectId);
+    return;
+  }
+  if ((mediaBatchQueues.get(projectId)?.length ?? 0) === 0) {
+    mediaBatchQueues.delete(projectId);
+  } else if (!mediaBatchTimers.has(projectId)) {
+    const timer = window.setTimeout(() => {
+      mediaBatchTimers.delete(projectId);
+      void flushMediaSignedUrlBatch(projectId);
+    }, MEDIA_BATCH_DELAY_MS);
+    mediaBatchTimers.set(projectId, timer);
+  }
+
+  try {
+    const signedUrlHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (apiAccessToken) {
+      signedUrlHeaders.Authorization = `Bearer ${apiAccessToken}`;
+    } else if (apiShareToken) {
+      signedUrlHeaders['X-Share-Token'] = apiShareToken;
+    }
+    const response = await fetch(`${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(projectId)}/media/signed-urls`, {
+      method: 'POST',
+      headers: signedUrlHeaders,
+      body: JSON.stringify({
+        items: entries.map((entry) => ({
+          kind: entry.parsed.kind,
+          filename: entry.parsed.filename,
+          ...mediaTransformPayload(entry.transform),
+        })),
+      }),
+    });
+    if (!response.ok) {
+      entries.forEach((entry) => entry.resolve(entry.fallback));
+      return;
+    }
+    const payload = (await response.json()) as {
+      items?: Array<{ index?: number; signedUrl?: string | null; url?: string | null; ttlSeconds?: number; ok?: boolean }>;
+    };
+    const byIndex = new Map<number, NonNullable<typeof payload.items>[number]>();
+    for (const item of payload.items ?? []) {
+      if (typeof item.index === 'number') byIndex.set(item.index, item);
+    }
+    entries.forEach((entry, index) => {
+      const item = byIndex.get(index);
+      const signedUrl =
+        typeof item?.signedUrl === 'string' && item.signedUrl
+          ? item.signedUrl
+          : typeof item?.url === 'string' && item.url
+            ? item.url
+            : undefined;
+      if (!signedUrl) {
+        entry.resolve(entry.fallback);
+        return;
+      }
+      const ttlSeconds =
+        typeof item?.ttlSeconds === 'number' && item.ttlSeconds > 60
+          ? item.ttlSeconds
+          : Math.floor(MEDIA_URL_CACHE_TTL_MS / 1000);
+      mediaUrlCache.set(entry.cacheKey, {
+        url: signedUrl,
+        expiresAt: Date.now() + ttlSeconds * 1000,
+      });
+      entry.resolve(signedUrl);
+    });
+  } catch {
+    entries.forEach((entry) => entry.resolve(entry.fallback));
+  } finally {
+    entries.forEach((entry) => mediaUrlInFlight.delete(entry.cacheKey));
+  }
+}
+
 async function resolveProjectMediaUrl(
   url: string | null | undefined,
   transform?: MediaTransformOptions,
@@ -370,7 +622,7 @@ async function resolveProjectMediaUrl(
     return normalized;
   }
   const parsed = parseProjectMediaSource(normalized);
-  if (!parsed || !apiAccessToken || !parsed.filename) {
+  if (!parsed || (!apiAccessToken && !apiShareToken) || !parsed.filename) {
     return fallback;
   }
 
@@ -389,55 +641,9 @@ async function resolveProjectMediaUrl(
     return existing;
   }
 
-  const params = new URLSearchParams({
-    kind: parsed.kind,
-    filename: parsed.filename,
+  const attempt = new Promise<string | undefined>((resolve) => {
+    enqueueMediaSignedUrl({ cacheKey, fallback, parsed, transform, resolve });
   });
-  if (transform?.width) params.set('width', String(Math.round(transform.width)));
-  if (transform?.height) params.set('height', String(Math.round(transform.height)));
-  if (transform?.resize) params.set('resize', transform.resize);
-  if (transform?.quality) params.set('quality', String(Math.round(transform.quality)));
-  if (transform?.format) params.set('format', transform.format);
-
-  const attempt = (async (): Promise<string | undefined> => {
-    try {
-      const response = await fetch(
-        `${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(parsed.projectId)}/media/signed-url?${params.toString()}`,
-        {
-          headers: {
-            Authorization: `Bearer ${apiAccessToken}`,
-          },
-        },
-      );
-      if (!response.ok) {
-        return fallback;
-      }
-
-      const payload = (await response.json()) as { signedUrl?: string; url?: string; ttlSeconds?: number };
-      const signedUrl =
-        typeof payload.signedUrl === 'string' && payload.signedUrl
-          ? payload.signedUrl
-          : typeof payload.url === 'string' && payload.url
-            ? payload.url
-            : undefined;
-      if (!signedUrl) {
-        return fallback;
-      }
-      const ttlSeconds =
-        typeof payload.ttlSeconds === 'number' && payload.ttlSeconds > 60
-          ? payload.ttlSeconds
-          : Math.floor(MEDIA_URL_CACHE_TTL_MS / 1000);
-      mediaUrlCache.set(cacheKey, {
-        url: signedUrl,
-        expiresAt: Date.now() + ttlSeconds * 1000,
-      });
-      return signedUrl;
-    } catch {
-      return fallback;
-    } finally {
-      mediaUrlInFlight.delete(cacheKey);
-    }
-  })();
 
   mediaUrlInFlight.set(cacheKey, attempt);
   return attempt;
@@ -544,7 +750,8 @@ async function fetchApi<T>(
     options.headers = merged;
   }
 
-  const url = `${apiBaseUrl}${endpoint}`;
+  const requestBaseUrl = requestBaseForEndpoint(endpoint);
+  const url = `${requestBaseUrl}${endpoint}`;
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers = new Headers(options.headers || {});
   if (!isFormData && !headers.has('Content-Type')) {
@@ -552,6 +759,8 @@ async function fetchApi<T>(
   }
   if (apiAccessToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${apiAccessToken}`);
+  } else if (apiShareToken && !headers.has('X-Share-Token')) {
+    headers.set('X-Share-Token', apiShareToken);
   }
 
   const response = await fetch(url, {
@@ -683,9 +892,12 @@ async function fetchApiBlob(
   const headers = new Headers(options.headers || {});
   if (apiAccessToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${apiAccessToken}`);
+  } else if (apiShareToken && !headers.has('X-Share-Token')) {
+    headers.set('X-Share-Token', apiShareToken);
   }
 
-  const response = await fetch(`${apiBaseUrl}${endpoint}`, {
+  const requestBaseUrl = requestBaseForEndpoint(endpoint);
+  const response = await fetch(`${requestBaseUrl}${endpoint}`, {
     ...options,
     headers,
   });
@@ -941,7 +1153,7 @@ async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
   // Cast / location / prop cards are square — use the entity-specific
   // transforms so the CDN serves a 640x640 (preview) and 320x320
   // (thumbnail) variant instead of letterboxing a 16:9 derivation.
-  const [imageUrl, thumbnailUrl, stateVariants] = await Promise.all([
+  const [imageUrl, thumbnailUrl, stateVariants, directionalCells] = await Promise.all([
     resolveProjectMediaUrl(normalized.imageUrl, MEDIA_ENTITY_PREVIEW_TRANSFORM),
     resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl, MEDIA_ENTITY_THUMBNAIL_TRANSFORM),
     Promise.all(
@@ -950,12 +1162,24 @@ async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
         imageUrl: await resolveProjectMediaUrl(variant.imageUrl, MEDIA_ENTITY_PREVIEW_TRANSFORM),
       })),
     ),
+    // Location (and sub-location) cardinal cells resolve through the same
+    // media-URL resolver as stateVariants so each dissected cell gets a
+    // signed/transformed preview URL. The backend always emits 4 cells in
+    // canonical order; unavailable cells carry an imageUrl that may point at
+    // a not-yet-existing file, so the UI gates on `available`.
+    Promise.all(
+      (normalized.directionalCells || []).map(async (cell) => ({
+        ...cell,
+        imageUrl: await resolveProjectMediaUrl(cell.imageUrl, MEDIA_ENTITY_PREVIEW_TRANSFORM),
+      })),
+    ),
   ]);
   return {
     ...normalized,
     imageUrl,
     thumbnailUrl,
     stateVariants,
+    directionalCells,
   };
 }
 
@@ -1665,10 +1889,11 @@ export const WorkersAPI = {
   // the migration is pending; callers should hide the panel in that case.
   getEvents: (
     projectId: string,
-    params: { level?: 'warning' | 'error' | 'critical'; limit?: number; since?: string } = {},
+    params: { level?: 'warning' | 'error' | 'critical'; event?: string; limit?: number; since?: string } = {},
   ): Promise<PipelineEventsResponse> => {
     const query = new URLSearchParams();
     if (params.level) query.set('level', params.level);
+    if (params.event) query.set('event', params.event);
     if (params.limit) query.set('limit', String(params.limit));
     if (params.since) query.set('since', params.since);
     const suffix = query.toString() ? `?${query.toString()}` : '';
@@ -1764,10 +1989,10 @@ export class WebSocketService {
     // `connect()` / project. The current generation wins.
     if (generation !== this.connectionGeneration) return;
 
-    if (apiAccessToken) {
+    if (apiAccessToken || apiShareToken) {
       try {
         const currentPath = new URL(wsBaseUrl, window.location.origin).pathname;
-        if (!currentPath.startsWith(`/runtime/${this.projectId}/ws`)) {
+        if (!currentPath.startsWith(`/runtime/${encodeURIComponent(this.projectId)}/ws`)) {
           await rebindProjectRuntime(this.projectId);
         }
       } catch {
@@ -1793,14 +2018,17 @@ export class WebSocketService {
     // throws "Failed to construct 'URL': Invalid URL" without an explicit
     // base, so resolve against window.location.origin first, then swap
     // the http(s) scheme to ws(s) for the WebSocket constructor.
+    const effectiveWsBaseUrl = webSocketBaseForProject(this.projectId);
     const resolvedHttp = new URL(
-      `${wsBaseUrl}/projects/${this.projectId}`,
+      `${effectiveWsBaseUrl}/projects/${encodeURIComponent(this.projectId)}`,
       window.location.origin,
     );
     const wsUrl = new URL(resolvedHttp.toString());
     wsUrl.protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     if (apiAccessToken) {
       wsUrl.searchParams.set('access_token', apiAccessToken);
+    } else if (apiShareToken) {
+      wsUrl.searchParams.set('share_token', apiShareToken);
     }
     const socket = new WebSocket(wsUrl.toString());
     this.ws = socket;

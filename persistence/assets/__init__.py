@@ -7,6 +7,7 @@ from persistence.assets.core import (
     _normalize_rel_path,
     _parse_iso_timestamp_seconds,
     guess_asset_kind,
+    is_nonessential_sync_rel,
     should_persist_rel_path,
 )
 
@@ -19,5 +20,6 @@ __all__ = [
     "_normalize_rel_path",
     "_parse_iso_timestamp_seconds",
     "guess_asset_kind",
+    "is_nonessential_sync_rel",
     "should_persist_rel_path",
 ]

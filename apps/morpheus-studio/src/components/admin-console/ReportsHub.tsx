@@ -61,13 +61,13 @@ function certificateStatus(report: PipelineReport): string {
 function certificateStatusStyle(status: string): CSSProperties {
   switch (status) {
     case 'pass':
-      return { background: 'rgba(21,128,61,0.12)', color: '#15803d' };
+      return { background: 'rgba(74,222,128,0.12)', color: '#4ade80' };
     case 'warning':
-      return { background: 'rgba(245,158,11,0.14)', color: '#92400e' };
+      return { background: 'rgba(245,158,11,0.14)', color: '#fbbf24' };
     case 'fail':
-      return { background: 'rgba(239,68,68,0.12)', color: '#b91c1c' };
+      return { background: 'rgba(239,68,68,0.12)', color: '#f87171' };
     default:
-      return { background: 'rgba(100,116,139,0.12)', color: '#475569' };
+      return { background: 'rgba(255,255,255,0.05)', color: 'var(--text-secondary, #a4b5c8)' };
   }
 }
 

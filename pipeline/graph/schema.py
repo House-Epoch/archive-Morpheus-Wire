@@ -58,13 +58,16 @@ from pipeline.graph.schema_support import (
     CastAgeVariant,
     CastStateVariant,
     CastVoice,
+    Floorplan,
     FrameCastVisible,
     FrameDialogueEnvironment,
     FrameDialogueTurn,
     FramePropVisible,
+    FrameSceneIntent,
     FrameSensitivityHints,
     GraphEdge,
     LandmarkRecord,
+    LocationDirectionVariant,
     PropStateVariant,
     Provenance,
     SpeciesRecord,
@@ -401,8 +404,11 @@ class LocationNode(BaseModel):
       atmosphere, narrative_purpose, story_summary, mood_per_scene,
       material_palette, architecture_keywords, flora, time_of_day_variants,
       location_type
-    Per-frame location mutations live on FrameNode background/location
-    fields, not here.
+    Per-frame location mutations live on FrameNode location fields and the
+    location/sublocation reference images, not here. The location reference
+    image is the static background; FrameNode.background_visual_description
+    carries the full background visual description text used in prompt
+    assembly.
     """
 
     location_id: str
@@ -420,6 +426,11 @@ class LocationNode(BaseModel):
     eastfacing: str = ""
     westfacing: str = ""
     exterior_view: str = ""
+    # Room-intent (REQUIRED, authoritative): the LLM-authored top-down floorplan
+    # (Phase 1) IS the location geometry — the engine renders the rough directional
+    # grid and solves all screen geometry from it. Replaces the legacy screen-space
+    # directional path. Defaulted only so pre-refactor snapshots still load.
+    floorplan: Optional[Floorplan] = None
     # DEPRECATED
     atmosphere: str = Field(default="", exclude=True)
     narrative_purpose: str = Field(default="", exclude=True)
@@ -458,6 +469,13 @@ class LocationNode(BaseModel):
     storage_object_path: Optional[str] = None  # e.g. "proj-abc/locations/primary/loc_id.png"
     storage_bucket: Optional[str] = None        # e.g. "project-assets"
 
+    # Persisted CANONICAL directional views (cardinal facing → cell), first-class
+    # node state mirroring cast/prop state_variants. Populated by
+    # mark_location_direction_variant_asset after the directional grid is cut;
+    # ReferenceImageCollector._resolve_location prefers these over the ephemeral
+    # grid-cut crops. See LocationDirectionVariant. Absent → grid-cut fallback.
+    direction_variants: dict[str, LocationDirectionVariant] = Field(default_factory=dict)
+
     provenance: Provenance = Field(default_factory=Provenance)
 
     # Per-field provenance — sidecar map keyed by dotted field path
@@ -495,6 +513,31 @@ class SubLocationNode(BaseModel):
     media_path: Optional[str] = None
     storage_object_path: Optional[str] = None
     storage_bucket: Optional[str] = None
+
+    # LLM-authored normalized position of this sub-location WITHIN its parent root
+    # floorplan (-1..1, room-center origin; matches the floorplan coordinate space
+    # the cold item-placer uses). Sub-locations are FIRST-CLASS: this anchor
+    # positions the directional cardinal cameras for the sub's own 2x2 grid so each
+    # sub is its own directional view of the shared room. Default (0,0)=room center
+    # keeps legacy / un-authored sub-locations rendering from the room center.
+    position_x: float = 0.0
+    position_z: float = 0.0
+
+    # Room-intent floorplan for THIS sub-location when it is a distinct room (not a
+    # sub-region of the parent). The Phase-2 set-designer authors a floorplan per
+    # scene keyed to the scene's (sub)location id; Phase-3 hydrates it here via
+    # _attach_location_floorplans. When present, the directional engine solves the
+    # sub's OWN room (resolve_floorplan_location returns the sub) and its grid is
+    # generated room-centered from it — giving each sub-location a DISTINCT grid.
+    # Absent → the sub borrows the parent root's floorplan + its position anchor.
+    floorplan: Optional[Floorplan] = None
+
+    # Persisted CANONICAL directional views (cardinal facing → cell), first-class
+    # node state mirroring cast/prop state_variants. Populated by
+    # mark_location_direction_variant_asset after this sub's directional grid is
+    # cut; _resolve_location prefers these over the ephemeral grid-cut crops. See
+    # LocationDirectionVariant. Absent → grid-cut fallback (backward compatible).
+    direction_variants: dict[str, LocationDirectionVariant] = Field(default_factory=dict)
 
     # Architectural / scenic features pinned to this sub-location. Adopted
     # from PR-86 `LandmarkRecord` (§3.3) so cinematographers reference
@@ -692,6 +735,49 @@ class BeatNode(BaseModel):
         return None
 
 
+# ─── Frame QC (Phase 5 per-frame correctness gate) ──────────────────────────
+
+# The only defect classes the automated Phase 5 QC pass is allowed to judge.
+# Everything else is intentionally left to the user to define and fix.
+FRAME_QC_PRIORITY0_KINDS: tuple[str, ...] = (
+    "wrong_cast",
+    "wrong_location",
+    "wrong_outfit",
+    "broken_physics",
+    "broken_continuity",
+)
+
+
+class FrameQCIssue(BaseModel):
+    """One priority-0 defect the QC evaluator flagged on a composed frame."""
+
+    kind: str = ""              # one of FRAME_QC_PRIORITY0_KINDS
+    description: str = ""
+
+
+class FrameQCReport(BaseModel):
+    """Outcome of the Phase 5 per-frame QC + single corrective edit pass.
+
+    Recorded on the FrameNode so the workspace can surface frames that were
+    auto-corrected or are still flagged for the user. The QC pass never
+    fails or blocks a frame — `status` is advisory.
+    """
+
+    # pass | corrected | flagged | skipped
+    #   pass      — no priority-0 issues found
+    #   corrected — issues found, one corrective edit applied
+    #   flagged   — issues found but no edit could be applied
+    #   skipped   — QC did not run (disabled, no key, or an error)
+    status: str = "pass"
+    issues: list[FrameQCIssue] = Field(default_factory=list)
+    fix_tasks: list[str] = Field(default_factory=list)
+    edited: bool = False
+    model: str = ""            # vision evaluator model
+    edit_model: str = ""       # corrective-edit model (when edited)
+    evaluated_at: str = ""     # ISO-8601 UTC
+    detail: str = ""           # freeform note (e.g. skip reason)
+
+
 # ─── Frame (Beat) ───────────────────────────────────────────────────────────
 
 class FrameNode(BaseModel):
@@ -725,6 +811,17 @@ class FrameNode(BaseModel):
             self.parent_beat_id = self.scene_id
         if not self.scene_id:
             self.scene_id = self.parent_beat_id
+        return self
+
+    @model_validator(mode="after")
+    def _sync_reciprocal_action(self) -> "FrameNode":
+        # action_summary is the back-compat alias of transition_action (the
+        # clip's motion). Keep them in sync so older readers/writers that only
+        # know action_summary keep working after the reciprocal split.
+        if self.transition_action and not self.action_summary:
+            self.action_summary = self.transition_action
+        elif self.action_summary and not self.transition_action:
+            self.transition_action = self.action_summary
         return self
 
     @property
@@ -782,10 +879,21 @@ class FrameNode(BaseModel):
     is_dialogue: bool = False
     dialogue_ids: list[str] = Field(default_factory=list)
 
-    # DEPRECATED — Narrative flow (excluded from operational schema)
-    emotional_arc: Optional[EmotionalArc] = Field(default=None, exclude=True)
+    # Narrative flow. emotional_arc is surfaced (operational): it drives the
+    # rise/resolve cadence and per-frame emotional shaping. tension_delta stays
+    # deprecated/excluded.
+    emotional_arc: Optional[EmotionalArc] = None
     tension_delta: Optional[float] = Field(default=None, exclude=True)
     visual_flow_element: Optional[str] = None
+
+    # Reciprocal Keyframe Model — the frame is a held pose (state); the video
+    # clip is the reciprocal motion that discharges a `rise` or settles a
+    # `resolve` and lands on the next frame's pose. `action_summary` is kept as
+    # a back-compat alias of `transition_action` (synced below).
+    frame_state: str = ""              # the held pose the still depicts (no motion verbs)
+    transition_action: str = ""        # the motion the clip carries to the next pose
+    anchor_role: str = ""              # "rise" | "resolve"
+    rationale: str = ""                # agent's reasoning for the reciprocal/physics choices
 
     # Video direction — Morpheus sets these for downstream video generation.
     # Several legacy timing/duration fields below are DEPRECATED.
@@ -812,6 +920,11 @@ class FrameNode(BaseModel):
     status: str = "pending"
     refs_used: Optional[list[str]] = None  # Ref paths sent during frame generation
 
+    # Phase 5 per-frame QC + single corrective-edit pass (priority-0 only).
+    # None until the frame is composed and QC has run. Advisory: a flagged
+    # frame still proceeds; the residual fixes are left to the user.
+    frame_qc: Optional[FrameQCReport] = None
+
     # Supabase Storage pointers — written by sync_project_tree after the local
     # file is unlinked. The web pod (scaffold_only hydration) uses these to
     # build signed-URL redirects when the local file no longer exists.
@@ -826,6 +939,21 @@ class FrameNode(BaseModel):
     # authoritative. See FrameSensitivityHints in `schema_support.py`.
     # None = no hint authored this pass.
     sensitivity_hints: Optional[FrameSensitivityHints] = None
+
+    # Room-intent (REQUIRED, authoritative): the LLM-authored per-frame staging
+    # (cast/prop room XY + facing + camera placement, Phase 2). The directional
+    # engine solves camera_facing, per-cast blocking, and the 2D composition from
+    # this + the location floorplan — these are the source of truth. Replaces the
+    # legacy LLM screen-space authoring (screen_position/facing enums +
+    # cam_direction). Defaulted only so pre-refactor snapshots still load.
+    scene_intent: Optional[FrameSceneIntent] = None
+
+    # Solver-derived spatial grounding for the frame prompt: imperative lines
+    # stating per-cast distance-to-camera / elevation / apparent size and
+    # pairwise separations ("Lin is 7m BELOW Mei and 14m away"). Written by
+    # directional_bridge.apply_frame_geometry from the SAME solve that drives
+    # blocking + the previs, so the text can never contradict the geometry.
+    spatial_grounding: list[str] = Field(default_factory=list)
 
     provenance: Provenance = Field(default_factory=Provenance)
 

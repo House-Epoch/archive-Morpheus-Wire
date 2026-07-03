@@ -520,11 +520,23 @@ def _graph_index_signature(graph: NarrativeGraph) -> str:
     from pipeline.graph.store import _raw_model_data
     import hashlib
 
-    raw = _raw_model_data(graph)
-    # Only hash the mutable registries that affect indexes; this keeps the
-    # hash cheap while still catching in-place mutations.
+    # Only hash the mutable registries that affect indexes; this keeps the hash
+    # cheap while still catching in-place mutations. Serialize each registry
+    # individually (not the whole graph) so unrelated subtrees never enter the
+    # hash. Guard the run: a cyclic/pathologically deep graph could blow the C
+    # stack during serialization, but this is only a cache-invalidation key — on
+    # failure fall back to a shallow frame-order key rather than crash frame gen.
     keys = ["frames", "frame_order", "dialogue", "edges"]
-    payload = json.dumps({k: raw.get(k) for k in keys}, sort_keys=True, default=str)
+    try:
+        payload = json.dumps(
+            {k: _raw_model_data(getattr(graph, k, None)) for k in keys},
+            sort_keys=True,
+            default=str,
+        )
+    except (SystemError, RecursionError):
+        return "fo:" + hashlib.sha1(
+            ("|".join(graph.frame_order or [])).encode("utf-8")
+        ).hexdigest()
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()
 
 
@@ -957,14 +969,18 @@ def _build_prompt_location_invariants(graph: NarrativeGraph, location_id: str) -
         location = (getattr(graph, "sublocations", {}) or {}).get(location_id)
     if location is None:
         return []
+    # Post-outline, the directional VIEW image (resolved per camera_facing) is the
+    # single source of truth for what is visible. The LLM-authored free-prose
+    # `description`/`appearance` ("what is visible" prose) is intentionally DROPPED
+    # here so it cannot conflict with the locked directional view; only the location
+    # identity (name), factual geometry (size/structures), and the engine's
+    # directional-view fields feed the frame prompt.
     text = " | ".join(
         str(part).strip()
         for part in [
             getattr(location, "name", ""),
-            getattr(location, "description", ""),
             getattr(location, "size", ""),
             getattr(location, "structures", ""),
-            getattr(location, "appearance", ""),
             getattr(location, "northfacing", ""),
             getattr(location, "southfacing", ""),
             getattr(location, "eastfacing", ""),
@@ -1401,8 +1417,6 @@ def _build_location_invariants(
         time_of_day = getattr(frame.time_of_day, "value", frame.time_of_day)
         invariants.append(f"time_of_day {time_of_day}")
 
-    if frame.background_visual_description:
-        invariants.append(frame.background_visual_description)
     if frame.lighting:
         invariants.append("lighting " + frame.lighting)
     if frame.atmospheric_sound_description:
@@ -1418,6 +1432,12 @@ def _build_location_invariants(
             invariants.append("location atmosphere " + atmosphere_override)
         if lighting_override:
             invariants.append("location lighting " + lighting_override)
+
+    # background_visual_description ships LAST: every other location invariant
+    # (geometry, time of day, lighting, atmosphere, state overrides) is
+    # established first, then the background description closes the list.
+    if frame.background_visual_description:
+        invariants.append(frame.background_visual_description)
 
     return invariants
 
@@ -1625,14 +1645,15 @@ def _build_background_lines(frame: FrameNode, ctx: dict) -> list[str]:
     if frame.time_of_day:
         time_of_day = getattr(frame.time_of_day, "value", frame.time_of_day)
         lines.append(f"time_of_day {time_of_day}")
-    if getattr(frame, "background_visual_description", ""):
-        lines.append(frame.background_visual_description)
     if getattr(frame, "sfx_description", ""):
         lines.append(f"sound cue {frame.sfx_description}")
     if getattr(frame, "atmospheric_sound_description", ""):
         lines.append(f"atmosphere {frame.atmospheric_sound_description}")
     if getattr(frame, "lighting", ""):
         lines.append(f"lighting {frame.lighting}")
+    # background_visual_description ships LAST in this line set too.
+    if getattr(frame, "background_visual_description", ""):
+        lines.append(frame.background_visual_description)
     return _dedupe_preserve_order(lines)
 
 
@@ -1806,7 +1827,10 @@ def _record_frame_field_write(
         )
     except Exception:
         stamped = False
-    if not stamped:
+    if not stamped and hasattr(frame, field_path):
+        # Guard against field paths that no longer exist on the model (e.g. a
+        # removed field carried by stale persisted data). record_field_write
+        # already logged the miss; skip rather than raising on setattr.
         setattr(frame, field_path, value)
 
 

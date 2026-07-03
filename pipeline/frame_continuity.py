@@ -55,6 +55,13 @@ def field_text(obj: Any, field: str) -> str:
     return str(getattr(obj, field, "") or "").strip()
 
 
+def _frame_scene_id(graph: Any, frame_id: str) -> str:
+    frame = getattr(graph, "frames", {}).get(frame_id)
+    if frame is None:
+        return ""
+    return str(getattr(frame, "scene_id", "") or getattr(frame, "beat_id", "") or "").strip()
+
+
 def prior_frame_ladder_references(
     graph: Any,
     frame_id: str,
@@ -62,13 +69,19 @@ def prior_frame_ladder_references(
     project_dir: Path,
     lookback: int = FRAME_CONTINUITY_LOOKBACK,
     frame_image_path_fn: Callable[[str], str] | None = None,
+    same_scene_only: bool = False,
 ) -> list[tuple[str, str]]:
-    """Return up to four immediately prior composed frame refs.
+    """Return up to ``lookback`` immediately prior composed frame refs.
 
-    Phase 5 uses this as the single continuity route. The returned order is
-    most-recent first: previous frame, two-back, three-back, four-back. The
-    current frame's cast-visible state and state-level entity references remain
-    authoritative; these prior frames are visual continuity locks.
+    Phase 5 uses this as the continuity route. The returned order is most-recent
+    first: previous frame, two-back, three-back, four-back. The current frame's
+    cast-visible state and state-level entity references remain authoritative;
+    these prior frames are visual continuity locks.
+
+    ``same_scene_only`` stops the walk at a scene boundary so a scene's opening
+    frame never anchors to the PREVIOUS scene's look — a new scene legitimately
+    changes location, time-of-day, and camera, so the continuity lock applies
+    only within a continuous run of shots in the same scene.
     """
     order = list(getattr(graph, "frame_order", []) or [])
     try:
@@ -79,8 +92,11 @@ def prior_frame_ladder_references(
         from media.paths import frame_image_path as _frame_image_path
 
         frame_image_path_fn = _frame_image_path
+    current_scene = _frame_scene_id(graph, frame_id) if same_scene_only else ""
     refs: list[tuple[str, str]] = []
     for candidate_id in reversed(order[max(0, current_idx - max(0, lookback)):current_idx]):
+        if same_scene_only and _frame_scene_id(graph, candidate_id) != current_scene:
+            break  # crossed a scene boundary — stop the continuity walk
         candidate = getattr(graph, "frames", {}).get(candidate_id)
         candidate_rel = str(getattr(candidate, "composed_image_path", "") or "").strip()
         if not candidate_rel:
@@ -89,16 +105,94 @@ def prior_frame_ladder_references(
         candidate_path = project_dir / candidate_rel
         if candidate_path.exists() and candidate_path.stat().st_size > 1000:
             refs.append((candidate_id, candidate_rel))
-        if len(refs) >= FRAME_CONTINUITY_LOOKBACK:
+        if len(refs) >= max(1, lookback):
             break
     return refs
+
+
+def same_view_prior_reference(
+    graph: Any,
+    frame_id: str,
+    *,
+    project_dir: Path,
+    frame_image_path_fn: Callable[[str], str] | None = None,
+) -> tuple[str, str] | None:
+    """The nearest PRIOR composed frame sharing this frame's exact VIEW —
+    same scene, same (sub)location, same solved camera_facing.
+
+    Frames of the same directional view are the ones whose BACKGROUNDS must
+    be identical; anchoring each to the last composed shot of its own view
+    pins the background without constraining any other view's composition.
+    Returns ``(frame_id, rel_path)`` or ``None`` (first shot of a view
+    establishes it from the location reference alone).
+    """
+    order = list(getattr(graph, "frame_order", []) or [])
+    try:
+        current_idx = order.index(frame_id)
+    except ValueError:
+        return None
+    frame = getattr(graph, "frames", {}).get(frame_id)
+    if frame is None:
+        return None
+    scene = _frame_scene_id(graph, frame_id)
+    loc = str(getattr(frame, "location_id", "") or "").strip()
+    facing = str(getattr(frame, "camera_facing", "") or "").strip().lower()
+    if not facing:
+        return None
+    if frame_image_path_fn is None:
+        from media.paths import frame_image_path as _frame_image_path
+
+        frame_image_path_fn = _frame_image_path
+    for idx in range(current_idx - 1, -1, -1):
+        cand_id = order[idx]
+        if _frame_scene_id(graph, cand_id) != scene:
+            break  # scene boundary: views do not anchor across scenes
+        cand = getattr(graph, "frames", {}).get(cand_id)
+        if cand is None:
+            continue
+        if str(getattr(cand, "location_id", "") or "").strip() != loc:
+            continue
+        if str(getattr(cand, "camera_facing", "") or "").strip().lower() != facing:
+            continue
+        rel = str(getattr(cand, "composed_image_path", "") or "").strip() or frame_image_path_fn(cand_id)
+        rel = Path(rel).as_posix().lstrip("./")
+        path = project_dir / rel
+        if path.exists() and path.stat().st_size > 1000:
+            return (cand_id, rel)
+    return None
+
+
+def location_reference_path(reference_images: list[str]) -> str:
+    """Return the location-bucket reference path from a frame's ref list."""
+    from media.paths import reference_category_for_path
+
+    for rel in reference_images or []:
+        normalized = str(rel or "").strip()
+        if normalized and reference_category_for_path(normalized) == "location":
+            return Path(normalized).as_posix().removeprefix("./")
+    return ""
 
 
 def apply_frame_continuity_ladder(
     prompt_data: dict,
     *,
     prior_frames: list[tuple[str, str]],
+    append: bool = False,
+    location_changed: bool = False,
+    camera_text: str = "",
+    change_lines: list[str] | None = None,
+    keep_lines: list[str] | None = None,
+    view_anchor: tuple[str, str] | None = None,
 ) -> dict:
+    """Add prior generated frame(s) to ``reference_images`` as continuity locks.
+
+    ``append=False`` (legacy): prior frames are PREPENDED as the primary image
+    inputs. ``append=True``: prior frames are added LAST, after the canonical
+    cast/location/directional references — so those stay authoritative and the
+    prior frame acts as a soft temporal anchor (the recommended placement: it
+    holds background/time-of-day/window continuity from the previous shot
+    without dominating identity/location).
+    """
     updated = dict(prompt_data)
     refs: list[str] = []
     seen: set[str] = set()
@@ -109,25 +203,87 @@ def apply_frame_continuity_ladder(
             refs.append(normalized)
             seen.add(normalized)
 
-    for _frame_id, previous_rel in prior_frames[:FRAME_CONTINUITY_LOOKBACK]:
-        add_ref(previous_rel)
+    # The prior composed frame is NEVER attached as an image input: it is the
+    # second-strongest conditioning signal nano-banana-2 sees and anchors
+    # composition shot-to-shot (the test_37 audit showed every stuck
+    # consecutive pair carried it). Composition belongs to the previs
+    # (image 1), the world to the LOCATION reference, and temporal coherence
+    # to TEXT: the director's EDIT lines (grounded in the actual prior image
+    # via the vision call), CONTINUITY CONTEXT, and the pose trail.
+    prior = prior_frames[:FRAME_CONTINUITY_LOOKBACK]
     for rel in list(updated.get("reference_images") or []):
         add_ref(str(rel))
+    # No prior-frame continuity usage: the same-view anchor image is
+    # intentionally NOT attached. Every frame composes from its own
+    # location/sublocation reference and background_visual_description only;
+    # continuity is carried by the text lines below, never by a prior-frame
+    # image input.
 
     updated["reference_images"] = refs
     updated["continuity_ladder_references"] = [
         {"frame_id": previous_frame_id, "path": previous_rel}
-        for previous_frame_id, previous_rel in prior_frames[:FRAME_CONTINUITY_LOOKBACK]
+        for previous_frame_id, previous_rel in prior
     ]
-    frame_list = ", ".join(previous_frame_id for previous_frame_id, _rel in prior_frames[:FRAME_CONTINUITY_LOOKBACK])
-    ladder_lines = [
-        "",
-        "CONTINUITY LADDER:",
-        f"Use the first image inputs from prior frames {frame_list} as temporal continuity locks, ordered most recent to older.",
-        "Preserve established architecture, lighting direction, background geography, character identities, wardrobe continuity, positions, scale, and relative blocking unless this current frame explicitly changes them.",
-        "The current frame's cast_visible state, active state ids, location/sub-location, prop state ids, shot description, and state-level reference images remain authoritative.",
-        "Change only the action, expression, camera move, or framing required by the current frame packet.",
-    ]
+    frame_list = ", ".join(previous_frame_id for previous_frame_id, _rel in prior)
+    if append:
+        # Appended anchor: the prior frame holds world/lighting continuity
+        # only. Positioning is owned by the directional blocking guide and
+        # the frame packet — telling the model to preserve positions from
+        # the prior frame is what locked blocking shot-to-shot.
+        anchor_line = (
+            f"This shot continues directly from frame(s) {frame_list} (no prior "
+            "image is attached — the LOCATION reference and the lines below are "
+            "the continuity contract)."
+        )
+        ladder_lines = [
+            "",
+            "CONTINUITY LADDER:",
+            anchor_line,
+            "Preserve established architecture, lighting direction, background geography, time of day, window/exterior views, character identities, and wardrobe continuity unless this current frame explicitly changes them.",
+            "Do NOT copy camera framing, subject screen positions, or blocking from the prior frame(s); the directional blocking guide and the current frame packet are authoritative for positioning.",
+            "The current frame's cast_visible state, active state ids, location/sub-location, prop state ids, shot description, and state-level reference images remain authoritative.",
+            "Change only the action, expression, camera move, or framing required by the current frame packet.",
+        ]
+        # Mechanical EDIT suffix: trailing imperative edit lines read like
+        # edit-mode instructions to the generator and outrank the prior-frame
+        # anchor. The camera line always ships (suffix-strength shot
+        # difference); the background line ships only when this frame's
+        # location reference image differs from the prior frame's, which is
+        # exactly the case where the model otherwise keeps the old set.
+        camera_line = "- change camera angle and shot size to a clearly different setup than the previous frame"
+        # Collapse internal whitespace/newlines so a multi-line shot
+        # description cannot fracture the EDIT block into stray lines.
+        clean_camera = " ".join(str(camera_text or "").split()).lstrip("- ").strip()
+        if clean_camera:
+            camera_line = f"- change camera angle to: {clean_camera}"
+        edit_lines = ["", "EDIT (apply to this frame):", camera_line]
+        # Adaptive director lines: grounded in the ACTUAL prior composed image
+        # (pipeline/frame_director.py). When present they spell out exactly
+        # what visible elements to change; the mechanical lines stay as the
+        # frame around them.
+        for raw_change in change_lines or []:
+            change = " ".join(str(raw_change or "").split()).strip()
+            if change:
+                edit_lines.append(change if change.startswith("-") else f"- {change}")
+        if location_changed:
+            edit_lines.append(
+                "- change background to match the new LOCATION reference image exactly; "
+                "the previous frame's background is obsolete for this shot — do not keep it"
+            )
+        kept = [" ".join(str(k or "").split()).strip() for k in keep_lines or []]
+        kept = [k for k in kept if k]
+        if kept:
+            edit_lines.append("KEEP: " + "; ".join(kept))
+        ladder_lines.extend(edit_lines)
+    else:
+        ladder_lines = [
+            "",
+            "CONTINUITY LADDER:",
+            f"This shot continues directly from frame(s) {frame_list} (no prior image is attached).",
+            "Preserve established architecture, lighting direction, background geography, time of day, window/exterior views, character identities, wardrobe continuity, positions, scale, and relative blocking unless this current frame explicitly changes them.",
+            "The current frame's cast_visible state, active state ids, location/sub-location, prop state ids, shot description, and state-level reference images remain authoritative.",
+            "Change only the action, expression, camera move, or framing required by the current frame packet.",
+        ]
     updated["prompt"] = str(updated.get("prompt") or "").rstrip() + "\n".join(ladder_lines)
     return updated
 

@@ -104,8 +104,17 @@ def _run_phase_2_node_rep(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         client = XAIClient(api_key=enrich_key)
 
         class _NodeRepAdapter:
+            # BOTH methods must be exposed: _phase2_generate_json routes the
+            # synchronous frame-authoring rounds to the VISION endpoint via
+            # hasattr(llm, "generate_json_with_images"). A text-only adapter
+            # silently degraded EVERY round to text — the grounding renders
+            # (floorplan + camera-view + 3x3 storyboard) were produced and then
+            # dropped at this hop, so the authoring agents planned blind.
             async def generate_json(self, **kwargs: Any) -> dict[str, Any]:
                 return await client.generate_json(**kwargs)
+
+            async def generate_json_with_images(self, **kwargs: Any) -> dict[str, Any]:
+                return await client.generate_json_with_images(**kwargs)
 
         adapter = _NodeRepAdapter()
         node_rep_summary = asyncio.run(run_phase2_node_rep(base, llm=adapter))

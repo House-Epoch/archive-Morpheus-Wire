@@ -4,6 +4,7 @@ from pathlib import Path
 
 from pipeline.graph.directional import (
     normalize_camera_facing,
+    resolve_camera_facing,
     resolve_directional_view,
 )
 from pipeline.graph.parser.core import extract_frame_markers
@@ -148,6 +149,43 @@ def test_parser_threads_cam_direction_into_structured_camera_facing() -> None:
     # The free-text "camera facing X" prefix is gone; structured field owns it.
     assert "camera facing" not in frame.background_visual_description.lower()
     assert "gulls wheel overhead" in frame.background_visual_description
+
+
+def test_resolve_camera_facing_never_empty_falls_back_by_index() -> None:
+    # Authored facings pass through normalize_camera_facing unchanged.
+    assert resolve_camera_facing("North", 0) == "north"
+    assert resolve_camera_facing("camera_facing_west", 3) == "west"
+    # Missing/unknown facing NEVER returns "" — it walks the cardinal floor by
+    # index so unauthored frames still resolve a real direction cell.
+    assert resolve_camera_facing("", 0) == "north"
+    assert resolve_camera_facing(None, 1) == "east"
+    assert resolve_camera_facing("sideways", 2) == "south"
+    assert resolve_camera_facing("", 3) == "west"
+    assert resolve_camera_facing("", 4) == "north"  # wraps
+    # Every result is a real horizontal cardinal (has a 2x2 grid cell).
+    for i in range(8):
+        assert resolve_camera_facing("", i) in {"north", "east", "south", "west"}
+
+
+def test_parser_backfills_camera_facing_when_marker_omits_cam() -> None:
+    # A frame marker with NO cam: field previously parsed to camera_facing=""
+    # (the drop). The deterministic floor now stamps a real cardinal so the
+    # frame resolves a direction cell instead of the root grid composite.
+    creative_text = "\n".join(
+        [
+            "///BEAT: id=scene_01 | location=loc_rooftop",
+            "/// cast:cast_nova | background_action:gulls wheel overhead",
+            "Nova scans the skyline.",
+        ]
+    )
+    scenes = {"scene_01": BeatNode(beat_id="scene_01", cast_present=["cast_nova"])}
+    warnings: list[str] = []
+    frames, _cast_states = extract_frame_markers(creative_text, scenes, {}, warnings)
+
+    assert len(frames) == 1
+    # sequence_index 0 -> first cardinal in the fallback walk.
+    assert frames[0].camera_facing == "north"
+    assert frames[0].camera_facing != ""
 
 
 def test_legacy_nested_background_promotes_structured_camera_facing() -> None:

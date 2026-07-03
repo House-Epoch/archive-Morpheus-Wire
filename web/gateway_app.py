@@ -75,6 +75,7 @@ from web.workspace_api import (
 )
 from web import auth_middleware as _auth_middleware
 from web import gateway_project_summary as _gateway_project_summary
+from web import project_share_links as _project_share_links
 from web import proxy as _gateway_proxy
 from web import ws as _gateway_ws
 from web.gateway_write_leases import (
@@ -99,7 +100,9 @@ from web.routes import gateway_bridge_projects as _gateway_bridge_projects
 from web.routes import gateway_bridge_state as _gateway_bridge_state
 from web.routes import gateway_diagnostics as _gateway_diagnostics
 from web.routes import gateway_health as _gateway_health
+from web.routes import gateway_profile as _gateway_profile
 from web.routes import gateway_public as _gateway_public
+from web.routes import gateway_share_links as _gateway_share_links
 from web.routes import gateway_static as _gateway_static
 
 # Pillar 2.2B — application-level webhook alert dispatcher. All imports
@@ -822,7 +825,7 @@ async def fetch_user_projects_rows(owner_user_id: str) -> list[dict[str, Any]]:
         {
             "select": USER_PROJECT_SELECT_COLUMNS,
             "owner_user_id": f"eq.{owner_user_id}",
-            "order": "updated_at.desc",
+            "order": "created_at.desc",
         },
     )
 
@@ -1330,6 +1333,23 @@ class RuntimeManager:
 _HYDRATE_TTL_SECONDS = 30.0
 _HYDRATE_LAST_RUN_MAX_SIZE = 200
 _hydrate_last_run: dict[str, float] = {}
+# Web replicas render from the manifest, graph, creative-output and source
+# files; they never read a project's local log files (log viewing hits
+# Storage/DB directly). The generic scaffold set (ASSET_SCAFFOLD_KINDS in
+# persistence/assets/core.py) also includes "log_artifact", which for a
+# mature project is the overwhelming majority of files — e.g. 396 of ~500 for
+# the featured project. Pulling them made open-project (force_hydrate) and
+# back-to-studio (bridge_list_projects) spend their whole 10s/5s hydrate
+# budget downloading logs the UI never shows, so both routinely hit the cap
+# and degraded. Hydrate the scaffold minus logs: same coordination files,
+# ~5x fewer downloads. Kept in sync with ASSET_SCAFFOLD_KINDS by hand (the
+# only intentional difference is the dropped "log_artifact").
+_WEB_SCAFFOLD_ASSET_KINDS = (
+    "source_file",
+    "creative_output",
+    "graph_artifact",
+    "project_file",
+)
 _RUNTIME_IDLE_TTL_SECONDS = max(
     60.0,
     float(os.getenv("MORPHEUSWIRE_RUNTIME_IDLE_TTL_SECONDS", "900") or 900.0),
@@ -1346,6 +1366,7 @@ async def _hydrate_project_assets_for_replica(
     project_dir: Path,
     *,
     force: bool = False,
+    asset_kinds: tuple[str, ...] | None = None,
 ) -> None:
     """Pull any `morpheuswire_project_assets` rows whose local file is missing.
 
@@ -1365,7 +1386,13 @@ async def _hydrate_project_assets_for_replica(
     if persistence is None:
         return
     now = time.monotonic()
-    if not force:
+    # Targeted mode: caller wants only a specific set of asset kinds (e.g. the
+    # featured-demo public read, which needs just the manifest + graph, not
+    # the full ~500-file scaffold). Always run it — it's cheap — and never
+    # touch the scaffold TTL cache, so a narrow pull can't mask a later
+    # full-scaffold hydrate that another code path needs.
+    targeted = asset_kinds is not None
+    if not force and not targeted:
         last = _hydrate_last_run.get(project_id)
         # Use explicit None check — monotonic() after a fresh process
         # start can be smaller than _HYDRATE_TTL_SECONDS, which would
@@ -1381,18 +1408,47 @@ async def _hydrate_project_assets_for_replica(
         # URLs direct from the CDN. The per-project sidecar + runtime
         # backend do their own full hydration via server.py when they
         # actually need the bytes on local disk.
-        await persistence.hydrate_project_tree(project_id, owner_root, scaffold_only=True)
-        _hydrate_last_run[project_id] = now
-        if len(_hydrate_last_run) > _HYDRATE_LAST_RUN_MAX_SIZE:
-            oldest = sorted(_hydrate_last_run, key=lambda k: _hydrate_last_run[k])
-            for k in oldest[: len(_hydrate_last_run) - _HYDRATE_LAST_RUN_MAX_SIZE]:
-                _hydrate_last_run.pop(k, None)
+        #
+        # Bounded wait -- this call has no internal timeout, and a stalled
+        # Supabase REST/transport connection was observed live hanging it
+        # for ~10 minutes (assets_hydrate_on_spawn_failed eventually fired,
+        # but only after the caller had long since given up). force=True
+        # callers (bridge_select_project on first project open) block on
+        # this directly, so an unbounded hang here is exactly the "could
+        # not start project" / upstream-timeout symptom on brand-new
+        # projects. Same fallback shape as bridge_list_projects's hydrate
+        # cap: on timeout we skip straight to the except block below (log
+        # + return) instead of blocking the caller indefinitely.
+        if targeted:
+            hydrate_coro = persistence.hydrate_project_tree(
+                project_id, owner_root, asset_kinds=asset_kinds
+            )
+        else:
+            # Web scaffold pull, minus log_artifact (see
+            # _WEB_SCAFFOLD_ASSET_KINDS). project_manifest.json /
+            # onboarding_config.json are still guaranteed by
+            # hydrate_project_tree's required-scaffolds re-download pass.
+            hydrate_coro = persistence.hydrate_project_tree(
+                project_id, owner_root, asset_kinds=_WEB_SCAFFOLD_ASSET_KINDS
+            )
+        await asyncio.wait_for(hydrate_coro, timeout=10.0)
+        if not targeted:
+            _hydrate_last_run[project_id] = now
+            if len(_hydrate_last_run) > _HYDRATE_LAST_RUN_MAX_SIZE:
+                oldest = sorted(_hydrate_last_run, key=lambda k: _hydrate_last_run[k])
+                for k in oldest[: len(_hydrate_last_run) - _HYDRATE_LAST_RUN_MAX_SIZE]:
+                    _hydrate_last_run.pop(k, None)
     except Exception as exc:  # noqa: BLE001
+        # asyncio.TimeoutError (the expected case once the wait_for bound
+        # above trips) stringifies to "" -- error_type is what actually
+        # distinguishes a hydrate timeout from a genuine transport/auth
+        # failure in the logs.
         gateway_log(
             logging.WARNING,
             "assets_hydrate_on_spawn_failed",
             project_id=project_id,
             project_dir=str(project_dir),
+            error_type=type(exc).__name__,
             error=str(exc),
         )
 
@@ -2022,6 +2078,15 @@ def _gateway_auth_dependencies() -> _gateway_auth.GatewayAuthDependencies:
             user_id, email, supabase_rest_select=supabase_rest_select
         ),
         gateway_log=gateway_log,
+        fetch_profile=_gateway_profile.fetch_profile_for_bootstrap,
+    )
+
+
+def _gateway_profile_dependencies() -> _gateway_profile.GatewayProfileDependencies:
+    return _gateway_profile.GatewayProfileDependencies(
+        fetch_supabase_user=fetch_supabase_user,
+        bearer_token_from_request=bearer_token_from_request,
+        gateway_log=gateway_log,
     )
 
 
@@ -2218,6 +2283,45 @@ def _gateway_bridge_media_dependencies() -> _gateway_bridge_media.GatewayBridgeM
         media_mirror=media_mirror,
         current_correlation_id=current_correlation_id,
         gateway_log=gateway_log,
+        resolve_share_access=_resolve_share_access,
+    )
+
+
+async def _ensure_project_workspace_ready(
+    project_id: str,
+    project_dir: Path,
+    owner_user_id: str,
+) -> None:
+    await _gateway_bridge_projects.ensure_project_workspace_ready(
+        project_id,
+        project_dir,
+        owner_user_id,
+        deps=_gateway_bridge_project_dependencies(),
+    )
+
+
+def _gateway_share_link_dependencies() -> _gateway_share_links.GatewayShareLinkDependencies:
+    return _gateway_share_links.GatewayShareLinkDependencies(
+        require_authenticated_user=require_authenticated_user,
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        fetch_user_project_row=fetch_user_project_row,
+        project_summary_from_row=_summary_from_row,
+        ensure_project_workspace_ready=_ensure_project_workspace_ready,
+        supabase_rest_select=supabase_rest_select,
+        supabase_rest_write=supabase_rest_write,
+        now_utc=now_utc,
+        gateway_log=gateway_log,
+    )
+
+
+async def _resolve_share_access(
+    request: Request | WebSocket,
+    project_id: str,
+) -> _project_share_links.ShareAccess | None:
+    return await _gateway_share_links.resolve_share_access(
+        request,
+        project_id,
+        deps=_gateway_share_link_dependencies(),
     )
 
 
@@ -2254,6 +2358,7 @@ def _alpha_feedback_dependencies() -> _alpha_feedback_routes.AlphaFeedbackRouteD
 _alpha_feedback_routes.register_alpha_feedback_routes(app, _alpha_feedback_dependencies)
 _alpha_access_routes.register_alpha_access_routes(app, _alpha_access_dependencies)
 _gateway_auth.register_gateway_auth_routes(app, _gateway_auth_dependencies)
+_gateway_profile.register_gateway_profile_routes(app, _gateway_profile_dependencies)
 _gateway_diagnostics.register_diagnostics_routes(app)
 _gateway_public.register_gateway_public_routes(app, _gateway_public_dependencies)
 _gateway_bridge_state.register_gateway_bridge_state_routes(app, _gateway_bridge_state_dependencies)
@@ -2263,6 +2368,7 @@ _gateway_bridge_covers.register_gateway_bridge_cover_routes(app, _gateway_bridge
 _gateway_bridge_media.register_gateway_bridge_media_routes(app, _gateway_bridge_media_dependencies)
 _gateway_bridge_projects.register_gateway_bridge_project_routes(app, _gateway_bridge_project_dependencies)
 _gateway_privacy.register_privacy_routes(app, _gateway_privacy_dependencies)
+_gateway_share_links.register_gateway_share_link_routes(app, _gateway_share_link_dependencies)
 from web.routes.media_tools import register_media_tools_routes as _register_media_tools_routes
 from pipeline.agent.operations.media_tools.sidecar import install_runtime_backend_resolver as _install_media_tools_runtime_backend_resolver
 _install_media_tools_runtime_backend_resolver(ensure_runtime_backend)
@@ -2275,10 +2381,6 @@ async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[
 
 async def auth_config() -> dict[str, Any]:
     return await _gateway_auth.auth_config(deps=_gateway_auth_dependencies())
-
-
-def _serialize_public_news_more_post(row: dict[str, Any]) -> dict[str, Any]:
-    return _gateway_public.serialize_public_news_more_post(row)
 
 
 async def public_news_more_posts(limit: int = 20) -> dict[str, Any]:
@@ -2370,11 +2472,13 @@ async def bridge_list_projects(
     request: Request,
     limit: int = 20,
     offset: int = 0,
+    hydrate: bool = False,
 ) -> dict[str, Any]:
     return await _gateway_bridge_projects.bridge_list_projects(
         request,
         limit=limit,
         offset=offset,
+        hydrate=hydrate,
         deps=_gateway_bridge_project_dependencies(),
     )
 
@@ -2549,6 +2653,7 @@ def _runtime_proxy_context() -> _gateway_proxy.RuntimeProxyContext:
         write_lease_headers=_write_lease_headers,
         gateway_log=gateway_log,
         hop_by_hop_headers=HOP_BY_HOP_HEADERS,
+        resolve_share_access=_resolve_share_access,
     )
 
 
@@ -2563,6 +2668,7 @@ def _runtime_ws_context() -> _gateway_ws.RuntimeWebSocketContext:
         reset_correlation_id=reset_correlation_id,
         gateway_log=gateway_log,
         runtime_ws_max_size_bytes=RUNTIME_WS_MAX_SIZE_BYTES,
+        resolve_share_access=_resolve_share_access,
     )
 
 

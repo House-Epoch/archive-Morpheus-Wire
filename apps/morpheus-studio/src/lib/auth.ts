@@ -4,13 +4,50 @@ import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, ConsentS
 let cachedConfigKey = '';
 let cachedClient: SupabaseClient | null = null;
 
-async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init);
-  const payload = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new Error(payload?.detail || payload?.error || `Request failed with status ${response.status}`);
+// Auth-gate requests block the full-screen loader (App.tsx flips
+// loadingConfig / loadingBootstrap around them). A bare fetch() has no
+// timeout, so a stalled connection — a Railway cold start, a dropped
+// socket — left the loader spinning forever with no way out. Cap each
+// attempt with an AbortController and retry once on a transient failure
+// (network error or timeout, NOT an HTTP error, which is a real answer).
+// After the retry the promise rejects, which flows to the caller's catch
+// and clears the gate, so a hang becomes recoverable instead of terminal.
+const AUTH_FETCH_TIMEOUT_MS = 12000;
+const AUTH_FETCH_RETRIES = 1;
+
+async function fetchWithTimeout(path: string, init: RequestInit | undefined, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(path, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
   }
-  return payload as T;
+}
+
+async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt <= AUTH_FETCH_RETRIES; attempt += 1) {
+    try {
+      const response = await fetchWithTimeout(path, init, AUTH_FETCH_TIMEOUT_MS);
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        // An HTTP error is a definitive answer, not a transient stall —
+        // surface it immediately rather than burning the retry on it.
+        throw new Error(payload?.detail || payload?.error || `Request failed with status ${response.status}`);
+      }
+      return payload as T;
+    } catch (error) {
+      lastError = error;
+      const isAbort = error instanceof DOMException && error.name === 'AbortError';
+      const isNetwork = error instanceof TypeError; // fetch() network failure
+      if ((isAbort || isNetwork) && attempt < AUTH_FETCH_RETRIES) {
+        continue;
+      }
+      throw error instanceof Error ? error : new Error(String(error));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Request failed');
 }
 
 export async function fetchAuthConfig(): Promise<AuthRuntimeConfig> {

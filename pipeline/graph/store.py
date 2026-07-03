@@ -79,17 +79,40 @@ def _cast_bible_matches(candidate: dict[str, Any], *, run_id: str = "", sequence
     return True
 
 
-def _raw_model_data(value):
-    """Recursively unwrap Pydantic models without invoking serializers."""
-    if isinstance(value, BaseModel):
-        return {
-            field_name: _raw_model_data(getattr(value, field_name))
-            for field_name in value.__class__.model_fields
-        }
-    if isinstance(value, dict):
-        return {key: _raw_model_data(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple, set)):
-        return [_raw_model_data(item) for item in value]
+def _raw_model_data(value, _seen=None, _depth=0):
+    """Recursively unwrap Pydantic models without invoking serializers.
+
+    Cycle- and depth-guarded. Once continuity/anchor refs are attached, the
+    graph holds a back-reference that makes a container reappear within its own
+    ancestry — and it runs through a dict/list, not a model, so model-only
+    tracking missed it and the recursion blew the C stack (CPython surfaces that
+    on Windows as a baffling ``SystemError: unknown opcode 255``, before any high
+    depth limit is reached). We track EVERY container (model, dict, list, tuple,
+    set) by object id along the current descent path, backtracked on exit, and
+    break on the first repeat. The 40-level backstop is far above legitimate
+    graph nesting yet well below the stack-overflow threshold, covering any
+    pathological non-cyclic depth too.
+    """
+    if _seen is None:
+        _seen = set()
+    if _depth > 40:
+        return None
+    if isinstance(value, (BaseModel, dict, list, tuple, set)):
+        vid = id(value)
+        if vid in _seen:
+            return None
+        _seen.add(vid)
+        try:
+            if isinstance(value, BaseModel):
+                return {
+                    field_name: _raw_model_data(getattr(value, field_name), _seen, _depth + 1)
+                    for field_name in value.__class__.model_fields
+                }
+            if isinstance(value, dict):
+                return {key: _raw_model_data(item, _seen, _depth + 1) for key, item in value.items()}
+            return [_raw_model_data(item, _seen, _depth + 1) for item in value]
+        finally:
+            _seen.discard(vid)
     return value
 
 
@@ -223,6 +246,16 @@ class GraphStore:
         self.cast_bible_versions_dir = self.cast_bible_dir / "versions"
         self.cast_bible_latest_path = self.cast_bible_dir / "latest.json"
         self._graph: Optional[NarrativeGraph] = None
+        # Default-on continuity observability: every phase reaches its project
+        # through a GraphStore, so this is the one choke point that knows the
+        # project dir before any contact point fires. The env override
+        # (MORPHEUSWIRE_CONTINUITY_REPORT_DIR) still wins inside the recorder.
+        try:
+            from observability.continuity_report import set_default_report_dir
+
+            set_default_report_dir(self.project_dir / "logs")
+        except Exception:  # noqa: BLE001 - observability never breaks the run
+            pass
         # Fingerprint of the last successfully-saved graph JSON. Used by
         # checkpoint() to cheaply skip redundant writes when the graph is
         # unchanged since the last save — lets mutation sites call
@@ -641,59 +674,72 @@ class GraphStore:
         """Merge overlay nodes/states/edges into the base graph additively.
 
         Dict registries: overlay entries are added if their key is absent in
-        the base.  If the key already exists, overlay fields that are non-empty
-        overwrite the base value (richer data wins).
+        the base.  If the key already exists, only EMPTY base fields are filled
+        from non-empty overlay fields — populated base data is never
+        overwritten or removed (audit G14: this honors the documented
+        "additive only" contract; the previous behavior let an overlay replace
+        populated base fields).
 
         Edge list: overlay edges whose canonical key is absent are appended.
         """
 
+        def _is_empty(value) -> bool:
+            if value is None:
+                return True
+            if isinstance(value, str):
+                return not value.strip()
+            if isinstance(value, (list, dict, set, tuple)):
+                return not value
+            # Provenance-like payloads count as empty when they carry no
+            # source_prose_chunk (default-factory instances).
+            if hasattr(value, "source_prose_chunk"):
+                return not str(getattr(value, "source_prose_chunk", "") or "").strip()
+            return False
+
         def _merge_dict(base_dict: dict, overlay_dict: dict) -> None:
-            """Merge overlay dict into base dict. New keys are added;
-            existing keys get non-default overlay fields merged in."""
+            """Merge overlay dict into base dict. New keys are added; existing
+            keys only have their empty/default fields filled in (non-destructive)."""
             for key, overlay_node in overlay_dict.items():
                 if key not in base_dict:
                     base_dict[key] = overlay_node
-                else:
-                    # Overlay wins for fields that are populated and differ
-                    base_node = base_dict[key]
-                    for field_name in overlay_node.model_fields:
-                        overlay_val = getattr(overlay_node, field_name)
-                        # Skip empty/default overlay values
-                        if overlay_val is None:
-                            continue
-                        if isinstance(overlay_val, str) and not overlay_val.strip():
-                            continue
-                        if isinstance(overlay_val, (list, dict)) and not overlay_val:
-                            continue
-                        # Defensive: never overwrite a non-empty provenance with an
-                        # empty one.  Overlay agents (frame enricher, etc.) may
-                        # instantiate nodes via Provenance() default factory,
-                        # producing source_prose_chunk="".  If the base node already
-                        # carries a real provenance, preserve it.
-                        # (graph_state_persistence 2026-04-23 M3 follow-up)
-                        if field_name == "provenance":
-                            base_prov = getattr(base_node, "provenance", None)
-                            if base_prov is not None:
-                                base_chunk = str(
-                                    getattr(base_prov, "source_prose_chunk", "") or ""
-                                ).strip()
-                                if base_chunk:
-                                    overlay_chunk = ""
-                                    if overlay_val is not None:
-                                        overlay_chunk = str(
-                                            getattr(overlay_val, "source_prose_chunk", "") or ""
-                                        ).strip()
-                                    if not overlay_chunk:
-                                        continue
-                        setattr(base_node, field_name, overlay_val)
+                    continue
+                base_node = base_dict[key]
+                overlay_fields = getattr(type(overlay_node), "model_fields", None)
+                if not isinstance(overlay_fields, dict) or not hasattr(type(base_node), "model_fields"):
+                    # Plain payloads (legacy dialogue dicts, relation lists):
+                    # keep the base value unless it is empty.
+                    if _is_empty(base_node) and not _is_empty(overlay_node):
+                        base_dict[key] = overlay_node
+                    continue
+                for field_name in overlay_fields:
+                    overlay_val = getattr(overlay_node, field_name)
+                    # Skip empty/default overlay values
+                    if _is_empty(overlay_val):
+                        continue
+                    # Never overwrite populated base data — fill gaps only.
+                    if not _is_empty(getattr(base_node, field_name, None)):
+                        continue
+                    setattr(base_node, field_name, overlay_val)
 
         # Node registries (all dict[str, Node])
         _merge_dict(base.cast, overlay.cast)
         _merge_dict(base.locations, overlay.locations)
+        _merge_dict(base.sublocations, overlay.sublocations)
         _merge_dict(base.props, overlay.props)
         _merge_dict(base.beats, overlay.beats)
         _merge_dict(base.frames, overlay.frames)
         _merge_dict(base.dialogue, overlay.dialogue)
+
+        # Prompt-node registries — previously dropped entirely (G14).
+        _merge_dict(base.cast_prompt_nodes, overlay.cast_prompt_nodes)
+        _merge_dict(base.location_prompt_nodes, overlay.location_prompt_nodes)
+        _merge_dict(base.prop_prompt_nodes, overlay.prop_prompt_nodes)
+        _merge_dict(base.beat_prompt_nodes, overlay.beat_prompt_nodes)
+        _merge_dict(base.frame_prompt_nodes, overlay.frame_prompt_nodes)
+        _merge_dict(base.video_prompt_nodes, overlay.video_prompt_nodes)
+
+        # Carved inter-cast relations — plain list values, fill-missing only.
+        _merge_dict(base.cast_to_cast_relations, overlay.cast_to_cast_relations)
 
         # Edges — list, keyed by canonical (source, target, edge_type)
         existing_edge_keys = {

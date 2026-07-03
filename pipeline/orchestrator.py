@@ -116,12 +116,6 @@ from pipeline import phase_reuse as _phase_reuse
 from pipeline.cast_identity_quality import (
     is_aggregate_cast_identifier as _cast_is_aggregate_cast_identifier,
 )
-from pipeline.frame_continuity import (
-    FRAME_CONTINUITY_LOOKBACK,
-    apply_frame_continuity_ladder as _apply_frame_continuity_ladder,
-    existing_frame_image_reuse_reason as _existing_frame_image_reuse_reason,
-    prior_frame_ladder_references as _prior_frame_ladder_references,
-)
 from core.morpheuswire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
@@ -226,10 +220,13 @@ PHASE_1_MANIFEST_MODEL = resolve_model_alias(
 )
 PHASE_1_MANIFEST_TEMPERATURE = float(os.getenv("MORPHEUSWIRE_MANIFEST_TEMPERATURE", "0.6"))
 PHASE_1_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS = int(
-    os.getenv("MORPHEUSWIRE_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS", "24000")
+    # See phase_1_outline.py: DeepSeek reasoning model needs a high cap or the
+    # large skeleton manifest JSON truncates mid-string. v4-flash allows 65536.
+    os.getenv("MORPHEUSWIRE_MANIFEST_SKELETON_MAX_OUTPUT_TOKENS", "49152")
 )
 PHASE_1_MANIFEST_FRAME_MAX_OUTPUT_TOKENS = int(
-    os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_MAX_OUTPUT_TOKENS", "8000")
+    # See phase_1_outline.py: DeepSeek frame JSON truncated at 8000; raise headroom.
+    os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_MAX_OUTPUT_TOKENS", "16000")
 )
 PHASE_1_MANIFEST_FRAME_WORKERS = max(
     1, int(os.getenv("MORPHEUSWIRE_MANIFEST_FRAME_WORKERS", "6"))
@@ -932,7 +929,7 @@ def main() -> None:
             phase=os.environ.get("MORPHEUSWIRE_CURRENT_PHASE") or "pipeline_boot",
         )
     except Exception as _exc:
-        _PIPELINE_LOGGER.debug("Usage tracking context setup failed: %s", _exc, exc_info=True)
+        _PIPELINE_LOGGER.warning("Usage tracking context setup failed: %s", _exc, exc_info=True)
     if LIVE_MODE:
         log("Live mode enabled — long-running batch phases will stream progress", CYAN)
 
@@ -961,7 +958,6 @@ def main() -> None:
     wait_for_server(dry_run)
 
     export_path: str | None = None
-    pipeline_failed = False
 
     # Determine starting/ending phases
     start_phase = 0
@@ -995,7 +991,7 @@ def main() -> None:
             details={"phase_number": n, "phase_name": PHASE_NAMES.get(n, str(n))},
         )
         try:
-            if only_phase is None and n in (1, 3, 4, 5, 6):
+            if only_phase is None and n in (1, 2, 3, 4, 5, 6):
                 reusable, issues = _phase_reuse_status(n, PROJECT_DIR)
                 if reusable:
                     log_ok(f"Skipping phase {n} — existing outputs are intact and reusable")
@@ -1086,7 +1082,7 @@ def main() -> None:
 
                         schedule_manifest_sync(project_dir, reason=reason)
                     except Exception as exc:
-                        _PIPELINE_LOGGER.debug(
+                        _PIPELINE_LOGGER.warning(
                             "Manifest sync on prerequisite heal failed: %s",
                             exc,
                             exc_info=True,
@@ -1108,7 +1104,6 @@ def main() -> None:
             for phase_num in range(start_phase, end_phase + 1):
                 export_path = _run_phase(phase_num)
     except Exception as exc:
-        pipeline_failed = True
         # Emit a structured pipeline_failed event with the exception class +
         # message so Railway log aggregation can classify failures without
         # parsing free-text stack traces. The traceback still goes to stderr
@@ -1132,13 +1127,25 @@ def main() -> None:
     finally:
         stop_server()
 
+    # Only reachable on success — the failure path emits `pipeline_failed`
+    # above and re-raises, so this event is always INFO.
     emit_event(
         PROJECT_DIR,
         event="pipeline_completed",
-        level="ERROR" if pipeline_failed else "INFO",
         run_id=PIPELINE_RUN_ID,
         phase="pipeline_complete",
-        details={"export_path": export_path},
+        details={
+            "export_path": export_path,
+            # Phase-by-phase wall-clock breakdown, persisted so it lands in
+            # Supabase pipeline_events (and local project logs) instead of
+            # only ever being visible in the console print_summary() below.
+            # Timer itself is unchanged (pipeline/runtime/timer.py) -- this
+            # just captures the same numbers this call already had on hand.
+            "total_duration_seconds": round(pipeline_timer.elapsed(), 2),
+            "phase_durations_seconds": {
+                phase: round(t.elapsed(), 2) for phase, t in phase_timers.items()
+            },
+        },
     )
     print_summary(pipeline_timer, phase_timers, export_path)
 
@@ -1174,6 +1181,20 @@ def dispatch_phase(
     return phase_fn(dry_run, phase_timers)
 
 
+def _drain_persistence_on_exit() -> None:
+    """Drain the persistence background loop so in-flight graph/manifest snapshot
+    syncs finish before the interpreter tears the loop down. Without this, a
+    direct orchestrator run (which, unlike the worker, never called
+    shutdown_persistence) closed the bg loop mid-await, raising
+    'RuntimeError: Event loop is closed' once per pending sync. Fail-safe."""
+    try:
+        from persistence.runtime import shutdown_persistence
+
+        shutdown_persistence()
+    except Exception as _exc:  # noqa: bare-except-ok - teardown must never raise
+        _PIPELINE_LOGGER.warning("persistence drain on exit failed: %s", _exc, exc_info=True)
+
+
 if __name__ == "__main__":
     try:
         main()
@@ -1190,7 +1211,7 @@ if __name__ == "__main__":
                 phase=os.environ.get(PHASE_ENV, "pipeline_boot"),
             )
         except Exception as _exc:
-            _PIPELINE_LOGGER.debug("Emit pipeline_interrupted event failed: %s", _exc, exc_info=True)
+            _PIPELINE_LOGGER.warning("Emit pipeline_interrupted event failed: %s", _exc, exc_info=True)
         sys.exit(130)
     except Exception as exc:
         # Last-resort guard: any exception escaping main() (init failure,
@@ -1212,5 +1233,9 @@ if __name__ == "__main__":
                 },
             )
         except Exception as _exc:
-            _PIPELINE_LOGGER.debug("Emit pipeline_crashed event failed: %s", _exc, exc_info=True)
+            _PIPELINE_LOGGER.warning("Emit pipeline_crashed event failed: %s", _exc, exc_info=True)
         raise
+    finally:
+        # Always drain the persistence background loop so in-flight cloud snapshot
+        # syncs complete before exit (prevents "Event loop is closed" spam).
+        _drain_persistence_on_exit()

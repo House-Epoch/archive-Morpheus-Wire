@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from pipeline.graph.schema_migrations import (
     _coerce_beat_registry,
+    backfill_frame_cast_roles,
     migrate_dialogue_registry_to_frames,
     migrate_legacy_frame_sidecars,
     migrate_legacy_scenes_to_beats,
@@ -101,10 +102,11 @@ class NarrativeGraph(BaseModel):
         "edges_continuity": False,
     })
 
-    # Inter-cast spatial relations carved per beat by the context-pack
+    # Inter-cast spatial relations carved per frame by the context-pack
     # assembler — see `pipeline.graph.context_packs.build_frame_context_pack`.
-    # Keyed by beat_id; each entry is the list of `spatial_relations` prose
-    # lines for that beat that mention ≥2 cast tags from CAST_PRESENT.
+    # Keyed by frame_id (legacy snapshots may still carry beat_id keys); each
+    # entry is the list of `spatial_relations` prose lines for that frame
+    # that mention ≥2 cast tags from CAST_PRESENT.
     # Frame agents read this as a first-class advisory constraint surface;
     # the legacy `relational_position` / `position_sensitivities` on
     # `FrameCastVisible` remain the authoritative per-cast blocking.
@@ -144,7 +146,9 @@ class NarrativeGraph(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _migrate_legacy_frame_sidecars(cls, data: Any) -> Any:
-        return migrate_legacy_frame_sidecars(data)
+        # Compose the G1 presence backfill after the sidecar fold-in so it sees
+        # the final cast_visible payloads regardless of validator ordering.
+        return backfill_frame_cast_roles(migrate_legacy_frame_sidecars(data))
 
     @model_validator(mode="after")
     def _validate_contracts(self) -> "NarrativeGraph":

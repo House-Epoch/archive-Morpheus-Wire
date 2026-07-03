@@ -59,13 +59,23 @@ from pipeline.graph.schema import (
 
 # ─── Issue builder ─────────────────────────────────────────────────────────────
 
-def _issue(severity: str, frame_id: str, check_name: str, message: str) -> dict:
-    return {
+def _issue(severity: str, frame_id: str, check_name: str, message: str, **structured) -> dict:
+    """Build an issue dict.
+
+    ``structured`` carries machine-readable fields (cast_id, dialogue_id,
+    frame_ids, ...) so `_apply_fixes` reads ids directly instead of
+    regex-extracting them back out of the human-readable message (audit G16).
+    """
+    issue = {
         "severity": severity,
         "frame_id": frame_id,
         "check_name": check_name,
         "message": message,
     }
+    for key, value in structured.items():
+        if value not in (None, ""):
+            issue[key] = value
+    return issue
 
 
 # ─── Edge index ────────────────────────────────────────────────────────────────
@@ -356,6 +366,8 @@ def _check_dialogue_coverage(graph: NarrativeGraph, idx: dict) -> list[dict]:
                 anchor,
                 "MISSING_SPOKEN_BY_EDGE",
                 f"Dialogue {dlg_id} has no SPOKEN_BY edge (cast_id={cast_id})",
+                dialogue_id=dlg_id,
+                cast_id=cast_id,
             ))
 
         # c4. Legacy DIALOGUE_SPANS edges must cover start_frame..end_frame range
@@ -375,6 +387,8 @@ def _check_dialogue_coverage(graph: NarrativeGraph, idx: dict) -> list[dict]:
                 start,
                 "MISSING_DIALOGUE_SPANS_EDGE",
                 f"Dialogue {dlg_id} missing DIALOGUE_SPANS for: {sorted(missing_spans)}",
+                dialogue_id=dlg_id,
+                missing_frame_ids=sorted(missing_spans),
             ))
 
     return issues
@@ -435,6 +449,7 @@ def _check_edge_completeness(graph: NarrativeGraph, idx: dict) -> list[dict]:
                     "MISSING_APPEARS_IN",
                     f"{label} ({cs.cast_id}) visible in {frame_id} "
                     f"but has no APPEARS_IN edge to this frame",
+                    cast_id=cs.cast_id,
                 ))
 
     return issues
@@ -990,13 +1005,14 @@ def _apply_fixes(graph: NarrativeGraph, issues: list[dict]) -> None:
                 issue["needs_re_enrichment"] = True
 
         elif check == "MISSING_APPEARS_IN":
-            # Extract cast_id from message: "{label} ({cast_id}) visible in ..."
-            cast_id = None
-            msg = issue.get("message", "")
-            import re as _re
-            m = _re.search(r"\((\S+)\) visible in", msg)
-            if m:
-                cast_id = m.group(1)
+            # Structured field attached at creation (audit G16); the regex on
+            # the human message is a fallback for legacy serialized issues only.
+            cast_id = str(issue.get("cast_id") or "") or None
+            if not cast_id:
+                import re as _re
+                m = _re.search(r"\((\S+)\) visible in", issue.get("message", ""))
+                if m:
+                    cast_id = m.group(1)
             if cast_id:
                 if not _existing_edge(graph, cast_id, EdgeType.APPEARS_IN, frame_id):
                     graph.edges.append(_make_edge(cast_id, EdgeType.APPEARS_IN, frame_id))
@@ -1005,14 +1021,20 @@ def _apply_fixes(graph: NarrativeGraph, issues: list[dict]) -> None:
                 issue["needs_re_enrichment"] = True
 
         elif check == "MISSING_SPOKEN_BY_EDGE":
-            # Extract dialogue_id from message: "Dialogue {dlg_id} has no SPOKEN_BY"
-            msg = issue.get("message", "")
-            import re as _re
-            m = _re.search(r"Dialogue(?:Node)? (\S+) has no SPOKEN_BY.*cast_id=(\S+)\)", msg)
-            if m:
-                dlg_id, cast_id = m.group(1), m.group(2)
+            dlg_id = str(issue.get("dialogue_id") or "") or None
+            cast_id = str(issue.get("cast_id") or "") or None
+            if not (dlg_id and cast_id):
+                # Legacy fallback: extract from the human-readable message.
+                import re as _re
+                m = _re.search(
+                    r"Dialogue(?:Node)? (\S+) has no SPOKEN_BY.*cast_id=(\S+)\)",
+                    issue.get("message", ""),
+                )
+                if m:
+                    dlg_id, cast_id = m.group(1), m.group(2)
+            if dlg_id and cast_id:
                 dlg = dialogue_records_by_id(graph).get(dlg_id)
-                if dlg and cast_id:
+                if dlg:
                     if not _existing_edge(graph, dlg_id, EdgeType.SPOKEN_BY, cast_id):
                         graph.edges.append(_make_edge(dlg_id, EdgeType.SPOKEN_BY, cast_id))
                     issue["auto_fixed"] = True
@@ -1020,15 +1042,23 @@ def _apply_fixes(graph: NarrativeGraph, issues: list[dict]) -> None:
             issue["needs_re_enrichment"] = True
 
         elif check == "MISSING_DIALOGUE_SPANS_EDGE":
-            # Extract dlg_id and missing frame list from message
-            msg = issue.get("message", "")
-            import re as _re
-            m_dlg = _re.search(r"Dialogue(?:Node)? (\S+) missing", msg)
-            m_frames = _re.search(r"missing DIALOGUE_SPANS for: \[(.+)\]", msg)
-            if m_dlg and m_frames:
-                dlg_id = m_dlg.group(1)
-                raw_ids = m_frames.group(1).replace("'", "").replace('"', "")
-                missing_fids = [fid.strip() for fid in raw_ids.split(",")]
+            dlg_id = str(issue.get("dialogue_id") or "") or None
+            missing_fids = [
+                str(fid).strip()
+                for fid in (issue.get("missing_frame_ids") or [])
+                if str(fid).strip()
+            ]
+            if not (dlg_id and missing_fids):
+                # Legacy fallback: extract from the human-readable message.
+                import re as _re
+                msg = issue.get("message", "")
+                m_dlg = _re.search(r"Dialogue(?:Node)? (\S+) missing", msg)
+                m_frames = _re.search(r"missing DIALOGUE_SPANS for: \[(.+)\]", msg)
+                if m_dlg and m_frames:
+                    dlg_id = m_dlg.group(1)
+                    raw_ids = m_frames.group(1).replace("'", "").replace('"', "")
+                    missing_fids = [fid.strip() for fid in raw_ids.split(",")]
+            if dlg_id and missing_fids:
                 for fid in missing_fids:
                     if fid and not _existing_edge(graph, dlg_id, EdgeType.DIALOGUE_SPANS, fid):
                         graph.edges.append(_make_edge(dlg_id, EdgeType.DIALOGUE_SPANS, fid))
@@ -1054,7 +1084,102 @@ def _apply_fixes(graph: NarrativeGraph, issues: list[dict]) -> None:
             issue["what"] = issue.get("message", check)
 
 
+# ─── Check g: Reciprocal Keyframe Model ───────────────────────────────────────
+
+_MOTION_VERBS_IN_POSE = (
+    "stands up", "stand up", "sits down", "rises", "walks", "walking",
+    "runs", "running", "opens", "opening", "shuts", "closes", "turns", "reaches",
+    "steps", "lunges", "grabs", "pushes", "pulls", "raises", "lowers", "throws",
+    "swings", "leaps", "spins", "lifts",
+)
+
+
+def _check_reciprocity(graph: NarrativeGraph) -> list[dict]:
+    """g. Reciprocal Keyframe Model (advisory / WARN).
+
+    Frame = a held pose (state); the clip carries the transition that lands on
+    the next frame's pose. These are deterministic, non-blocking signals — a
+    Phase 6 gate can escalate them to blocking. Skipped entirely on
+    pre-migration graphs that don't author the model, so legacy projects are
+    not flooded with warnings.
+    """
+    issues: list[dict] = []
+    ordered = _ordered_frames(graph)
+    # Gate on genuinely-authored reciprocal fields only. transition_action is
+    # backfilled from legacy action_summary by FrameNode._sync_reciprocal_action,
+    # so keying on it would opt pre-migration graphs into the model and emit
+    # noisy RECIPROCITY_MISSING_FRAME_STATE warnings. frame_state / anchor_role
+    # have no legacy alias.
+    uses_model = any(
+        (getattr(f, "anchor_role", "") or getattr(f, "frame_state", ""))
+        for f in ordered
+    )
+    if not uses_model:
+        return issues
+
+    n = len(ordered)
+    for i, frame in enumerate(ordered):
+        fid = frame.frame_id
+        role = str(getattr(frame, "anchor_role", "") or "").strip().lower()
+        frame_state = str(getattr(frame, "frame_state", "") or "").strip()
+        transition = str(
+            getattr(frame, "transition_action", "")
+            or getattr(frame, "action_summary", "")
+            or ""
+        ).strip()
+
+        if role and role not in ("rise", "resolve"):
+            issues.append(_issue(
+                "WARN", fid, "RECIPROCITY_INVALID_ANCHOR_ROLE",
+                f"Frame {fid} anchor_role '{role}' is not 'rise' or 'resolve'.",
+            ))
+
+        if not frame_state:
+            issues.append(_issue(
+                "WARN", fid, "RECIPROCITY_MISSING_FRAME_STATE",
+                f"Frame {fid} has no frame_state — the still has no authored held pose.",
+            ))
+        else:
+            low = frame_state.lower()
+            hit = next((v for v in _MOTION_VERBS_IN_POSE if v in low), None)
+            if hit:
+                issues.append(_issue(
+                    "WARN", fid, "RECIPROCITY_STILL_HAS_MOTION",
+                    f"Frame {fid} frame_state reads as motion ('{hit}'); the still should hold a "
+                    f"pose — the motion belongs to transition_action.",
+                ))
+
+        # Every frame except the last carries a clip that must land on the next
+        # pose; a missing transition means the clip has no authored motion.
+        if i < n - 1 and not transition:
+            issues.append(_issue(
+                "WARN", fid, "RECIPROCITY_MISSING_TRANSITION",
+                f"Frame {fid} has no transition_action — the clip has no authored motion to "
+                f"carry toward the next frame's pose.",
+            ))
+
+    return issues
+
+
 # ─── Public API ───────────────────────────────────────────────────────────────
+
+def validate_reciprocity(graph: NarrativeGraph, *, gate: bool = False) -> list[dict]:
+    """Public entry for the Reciprocal Keyframe Model checks.
+
+    Advisory (WARN) by default — the warn-early half. With ``gate=True`` the
+    structural failures (missing transition on a non-terminal frame, invalid
+    anchor_role) are escalated to ERROR for the Phase 6 gate-at-video half.
+    """
+    issues = _check_reciprocity(graph)
+    if gate:
+        for issue in issues:
+            if issue.get("check_name") in (
+                "RECIPROCITY_MISSING_TRANSITION",
+                "RECIPROCITY_INVALID_ANCHOR_ROLE",
+            ):
+                issue["severity"] = "ERROR"
+    return issues
+
 
 def validate_continuity(
     graph: NarrativeGraph,
@@ -1113,6 +1238,7 @@ def validate_continuity(
         ("edge_completeness", lambda: _check_edge_completeness(graph, idx)),
         ("data_completeness", lambda: _check_data_completeness(graph)),
         ("staging_compliance", lambda: _check_staging_compliance(graph)),
+        ("reciprocity", lambda: _check_reciprocity(graph)),
     ]
     if project_dir is not None:
         checks.append(

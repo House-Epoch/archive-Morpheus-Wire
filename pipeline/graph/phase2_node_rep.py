@@ -70,6 +70,7 @@ from typing import Any, Awaitable, Callable, Optional, Protocol
 
 from core.morpheuswire_contracts import (
     creative_freedom_contract,
+    creative_freedom_temperature,
     normalize_creative_freedom_tier,
     normalize_frame_budget,
 )
@@ -79,6 +80,7 @@ from pipeline.graph.progress_markers import (
     emit_checkpoint,
     emit_substage,
 )
+from pipeline.llm.xai_client import LLMResponseTruncatedError
 
 
 logger = logging.getLogger("graph.phase2_node_rep")
@@ -139,6 +141,22 @@ POSTURE_VOCAB = [
     "walking", "running", "leaning", "hunched",
     "falling", "striking", "lunging",
 ]
+# Mannequin arm vocabulary (textual 3D interface) — must mirror the renderer's
+# ARM_POSES table in pipeline/directional/js/directional-renderer.js.
+_ARM_POSE_VOCAB = [
+    "down", "raised", "extended_forward", "bent_holding", "on_hip",
+    "crossed", "swing_back", "pointing", "reaching_up", "reaching_down",
+    "out_to_side", "behind_back", "hand_on_chest", "hand_to_face",
+    "covering_face", "waving", "carrying_low", "offering", "clasped_front",
+    "saluting", "shielding",
+]
+# Mannequin leg vocabulary — mirrors the renderer's LEG_POSES table.
+_LEG_POSE_VOCAB = [
+    "straight", "forward_step", "back_step", "wide", "raised_knee",
+    "kick_forward", "kneel_down", "crossed", "heel_raised", "bent_relaxed",
+]
+# Weight distribution for the contrapposto stance solve.
+_WEIGHT_VOCAB = ["left", "right", "both"]
 FACING_VOCAB = [
     "forward", "backward",
     "profile_left", "profile_right",
@@ -217,6 +235,9 @@ LIGHTING_QUAL_VOCAB = ["harsh", "soft", "diffused", "dappled", "volumetric", "fl
 EMOTIONAL_ARC_VOCAB = ["rising", "falling", "static", "peak", "release"]
 DIALOGUE_COVERAGE_VOCAB = ["none", "primary", "reaction", "listener", "under_dialogue"]
 VISUAL_FLOW_VOCAB = ["establishment", "motion", "dialogue", "reaction", "action", "weight"]
+# Reciprocal Keyframe Model: a frame is a held pose that either loads a motion
+# (rise) or settles one (resolve). See agent_prompts/shared/cinematic_grammar.md.
+ANCHOR_ROLE_VOCAB = ["rise", "resolve"]
 CAM_DIRECTION_VOCAB = ["north", "south", "east", "west", "above", "low"]
 
 CAST_FRAME_STATE_MAP_FIELDS = (
@@ -390,6 +411,38 @@ def _fill_stage1_cast_frame_state_maps(
 # is the source of truth, and structural fields are derived in Python.
 
 
+def _normalize_frame_contract(contract: dict[str, Any]) -> dict[str, Any]:
+    """Backfill any required FRAME_CONTRACT field a model dropped.
+
+    The Phase 2 quality gate requires every contract to carry a fixed set of
+    fields with the right container types. Strict-`json_schema` providers always
+    emit them; `json_object` providers (e.g. DeepSeek) occasionally drop one,
+    which fails the gate and discards an otherwise usable run. This fills ONLY
+    missing/mistyped fields with safe, graphable defaults — a no-op when every
+    field is already present and well-typed (so production behaviour is
+    unchanged). Note: a dropped ``prop_bundles`` defaults to empty, so a prop the
+    model omitted is not recovered here — only made gate-valid.
+    """
+    if not isinstance(contract, dict):
+        return contract
+    for field in ("composition", "directing", "shot_variation"):
+        if not isinstance(contract.get(field), dict):
+            contract[field] = {}
+    for field in ("field_sensitivities", "shot_type_sensitivities", "cast_bundles", "prop_bundles"):
+        if not isinstance(contract.get(field), list):
+            contract[field] = []
+    if not isinstance(contract.get("action_summary"), str):
+        contract["action_summary"] = str(contract.get("action_summary") or "")
+    dur = contract.get("suggested_duration")
+    if isinstance(dur, bool) or not isinstance(dur, int) or not (1 <= dur <= 10):
+        try:
+            dur = int(dur)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            dur = 4
+        contract["suggested_duration"] = max(1, min(10, dur))
+    return contract
+
+
 def _stub_frame_contract(
     scene: dict[str, Any],
     marker: dict[str, Any],
@@ -461,6 +514,10 @@ def _stub_frame_contract(
         "suggested_duration": suggested_duration,
         "visual_flow_element": visual_flow,
         "emotional_arc": "static",
+        "frame_state": (stage1_description[:200] or f"Frame {lf} of {sid}: held pose in {scene.get('location') or 'scene'}"),
+        "transition_action": (stage1_description[:200] or f"Frame {lf}: {pacing} motion carrying into the next frame"),
+        "anchor_role": "rise",
+        "rationale": "Deterministic stub (Tier-2 unavailable): held pose plus a single forward transition; reciprocity unverified.",
         "shot_description": (
             f"{shot} {angle} {movement} shot frames {', '.join(cast_in_frame) or 'the scene'}; "
             f"camera-direction {cam}; {stage1_description or f'frame {lf} beat'}"
@@ -673,6 +730,91 @@ def _stub_prose(scene: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# ─── Tier 0 deterministic stubs (scene construction) ───────────────────────
+# When the Tier-0 spatial-distance / set-designer LLM calls fail, we synthesize
+# schema-valid JSON so the cold item-placement step still has inputs and the
+# run stays alive. Stubs degrade to the deterministic spread (empty spatial
+# sensitivities) and a minimal logical floorplan.
+
+
+def _stub_spatial_distance(scene: dict[str, Any]) -> dict[str, Any]:
+    """Deterministic spatial-distance output if the Tier-0 LLM fails.
+
+    Pins the first two cast members to a close conversational distance on the
+    grid (so a two-shot reads), leaves everyone else to the deterministic
+    ring spread. Schema-valid + fail-safe.
+    """
+    sid = scene.get("scene_id") or ""
+    cast_in_scene = [c for c in (scene.get("cast_in_scene") or []) if isinstance(c, str)]
+    sensitivities: list[dict[str, Any]] = []
+    # Anchor a simple two-shot when ≥2 cast: one west-of-center, one east-of-center.
+    seeds = [(-0.35, 0.0), (0.35, 0.0)]
+    for idx, cast_id in enumerate(cast_in_scene[:2]):
+        x, z = seeds[idx]
+        other = cast_in_scene[1 - idx] if len(cast_in_scene) > 1 else ""
+        sensitivities.append({
+            "node_id": cast_id,
+            "kind": "spatial_distance",
+            "field": "spatial_position",
+            "x": x,
+            "z": z,
+            "relationship": (f"conversational distance from {other}" if other else "centered in the room"),
+            "reason": "fallback two-shot blocking",
+            "confidence": 0.4,
+        })
+    return {"scene_id": sid, "spatial_sensitivities": sensitivities, "_stub": True}
+
+
+def _stub_set_designer(scene: dict[str, Any]) -> dict[str, Any]:
+    """Deterministic set-designer floorplan if the Tier-0 LLM fails.
+
+    Emits a four-wall room with one central landmark plus a named surface for
+    every authored prop (object logic: each prop gets a supporting object).
+    Schema-valid + fail-safe.
+    """
+    sid = scene.get("scene_id") or ""
+    location_id = str(scene.get("location") or "loc_scene").strip() or "loc_scene"
+    prop_in_scene = [p for p in (scene.get("prop_in_scene") or []) if isinstance(p, str)]
+    objects: list[dict[str, Any]] = [
+        {
+            "object_id": "obj_center_surface",
+            "name": "central surface",
+            "desc": "a low table at the room center",
+            "x": 0.0,
+            "z": 0.0,
+            "landmark": True,
+            "rationale": "anchors the scene's blocking and seats the cast",
+        }
+    ]
+    for idx, prop_id in enumerate(prop_in_scene[:4]):
+        angle = (idx + 1) * 1.3
+        objects.append({
+            "object_id": f"obj_support_{prop_id}",
+            "name": f"support for {prop_id}",
+            "desc": f"a fixture that makes {prop_id} physically plausible",
+            "x": round(0.5 * math.cos(angle), 3),
+            "z": round(0.5 * math.sin(angle), 3),
+            "landmark": False,
+            "rationale": f"supports the authored {prop_id}",
+        })
+    return {
+        "scene_id": sid,
+        "location_id": location_id,
+        "floorplan": {
+            "grid_width": 8.0,
+            "grid_depth": 8.0,
+            "walls": [
+                {"side": "north", "desc": "the far wall", "openings": []},
+                {"side": "south", "desc": "the near wall", "openings": []},
+                {"side": "east", "desc": "the right-hand wall", "openings": []},
+                {"side": "west", "desc": "the left-hand wall", "openings": ["a doorway"]},
+            ],
+            "objects": objects,
+        },
+        "_stub": True,
+    }
+
+
 def _stub_prop_bundle(
     prop_id: str,
     frame_id: str,
@@ -721,6 +863,107 @@ class Phase2RepLLM(Protocol):
     ) -> dict[str, Any]: ...
 
 
+def _phase2_node_max_tokens_ceiling() -> int:
+    """Output-token ceiling for the one-shot truncation escalation (audit A8)."""
+    raw = (os.getenv("MORPHEUSWIRE_PHASE2_NODE_MAX_TOKENS_CEILING") or "").strip()
+    try:
+        value = int(raw) if raw else 8192
+    except ValueError:
+        value = 8192
+    return max(1, value)
+
+
+async def _phase2_generate_json(
+    llm: Phase2RepLLM,
+    *,
+    image_paths: list[str] | None = None,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """Route a Phase-2 worker call to the VISION endpoint when images are present.
+
+    Part A grounds frame authoring on rendered images (own floorplan + camera-view
+    + 3x3 storyboard). The live xAI client exposes ``generate_json_with_images``
+    and grok-latest is multimodal, so when ``image_paths`` is non-empty and the
+    client supports it we attach the images. Otherwise (no images, a text-only
+    test double, or a client without the vision method) fall back to the text-only
+    ``generate_json`` — never drop the call. Fail-safe: a vision-call TypeError /
+    unexpected error degrades to the text path rather than failing the frame.
+
+    Truncation escalation (audit A8, mirrors Phase 1's
+    ``_manifest_generate_with_escalation``): a finish_reason=length response
+    raises :class:`LLMResponseTruncatedError`; left uncaught, the checkpoint
+    wave re-runs the node at the SAME output cap forever. Retry ONCE with
+    ``max_tokens`` doubled, clamped to ``MORPHEUSWIRE_PHASE2_NODE_MAX_TOKENS_CEILING``
+    (default 8192); at/above the ceiling the truncation surfaces to the
+    existing stub/retry machinery unchanged.
+    """
+    paths = [str(p) for p in (image_paths or []) if p]
+
+    def _record_vision_contact(source: str, note: str) -> None:
+        # Mechanical disclosure: whether this authoring turn actually received
+        # its visual grounding. A silent text degrade here is exactly how the
+        # planning loop went blind once before (text-only adapter) — never
+        # silent again.
+        try:
+            from observability.continuity_report import record_contact
+
+            record_contact(
+                "phase2_vision_grounding",
+                source=source,
+                cache_key=str(kwargs.get("cache_key") or ""),
+                image_count=len(paths),
+                images=[Path(p).name for p in paths],
+                note=note,
+            )
+        except Exception:  # noqa: BLE001 - observability never breaks the run
+            pass
+
+    async def _invoke(call_kwargs: dict[str, Any]) -> dict[str, Any]:
+        if paths and hasattr(llm, "generate_json_with_images"):
+            try:
+                result = await llm.generate_json_with_images(image_paths=paths, **call_kwargs)
+                _record_vision_contact("engine", "images attached to authoring turn")
+                return result
+            except TypeError:
+                # Client signature mismatch -> degrade to text-only rather than fail.
+                logger.warning("phase2 vision call signature mismatch; falling back to text")
+                _record_vision_contact("fallback", "vision signature mismatch — degraded to text")
+        elif paths:
+            logger.warning(
+                "phase2 authoring turn has %d grounding image(s) but the LLM adapter "
+                "exposes no generate_json_with_images — agents are planning BLIND",
+                len(paths),
+            )
+            _record_vision_contact("fallback", "adapter lacks vision method — degraded to text")
+        return await llm.generate_json(**call_kwargs)
+
+    try:
+        return await _invoke(kwargs)
+    except LLMResponseTruncatedError as exc:
+        label = str(kwargs.get("cache_key") or "phase2_node")
+        try:
+            base_tokens = int(kwargs.get("max_tokens") or PHASE2_NODE_MAX_TOKENS)
+        except (TypeError, ValueError):
+            base_tokens = PHASE2_NODE_MAX_TOKENS
+        ceiling = _phase2_node_max_tokens_ceiling()
+        escalated = min(base_tokens * 2, ceiling)
+        if escalated <= base_tokens:
+            logger.warning(
+                "phase2 %s: response truncated at output cap %d (already at "
+                "ceiling %d); surfacing truncation",
+                label, base_tokens, ceiling,
+            )
+            raise
+        logger.warning(
+            "phase2 %s: response truncated at output cap %d; retrying once at "
+            "%d tokens (%s)",
+            label, base_tokens, escalated, exc,
+        )
+        retry_kwargs = dict(kwargs)
+        retry_kwargs["max_tokens"] = escalated
+        return await _invoke(retry_kwargs)
+
+
 CheckpointValidator = Callable[[Any], bool]
 CheckpointJob = tuple[
     str,
@@ -736,14 +979,42 @@ def _checkpoint_safe_key(value: str) -> str:
 
 
 def _spawn_checkpoint_namespace(spawn: dict[str, Any]) -> str:
+    """Deterministic namespace under which Phase 2 worker outputs are cached; invalidates when any prompt-driving input changes."""
+    from agent_prompts import creative_freedom_charter_text
     payload = {
-        "version": 5,
+        # v7: Part A — authored camera_intent/cast (x,z) coordinates + the
+        # synchronous multi-round frame-authoring loop change worker outputs;
+        # bump invalidates pre-Part-A cached contracts so the new behavior runs.
+        # v8: spatial-distance agent now REQUIRES signed elevation_m per
+        # record and the extraction carries it to cold placement; cached v7
+        # payloads lack it.
+        # v9: set-designer floorplan scale is mandated in REAL-WORLD METERS
+        # (schema floor 3.0) — cached v8 floorplans may carry token-grid scale.
+        # v10: textual 3D interface — wall_height + zones on the floorplan,
+        # mannequin pose fields on cast bundles, camera look_at/height_m/
+        # orbit_deg; cached v9 payloads lack all of these.
+        # v11: expressive set design — per-object real-meter dims (w_m/d_m/h_m),
+        # zone dressing, wedge/slab/tall_box/arch shapes, coordinate clamp;
+        # cached v10 floorplans lack the expressive fields.
+        # v12: boundary semantics (wall|open|barrier + per-wall height), barriers
+        # (railings/fences/blockades/beams, 4 height tiers), paths (roads/
+        # streets/trails), floor patches; object yaw + mount height.
+        # v13: scene-scoped context files (audit B4) — per-scene prompts now
+        # embed a scene projection of the context files. Fingerprints stay
+        # GLOBAL (the scoped text is a pure function of the full files + the
+        # scene + the mode), and the scope mode participates in identity so
+        # switching scene<->full never resumes cross-mode cached payloads.
+        "version": 13,
         "scenes": spawn.get("scenes") or [],
         "cast_roster": spawn.get("cast_roster") or [],
         "prop_roster": spawn.get("prop_roster") or [],
         "world_lock": spawn.get("world_lock") or {},
         "dialogue_policy": spawn.get("dialogue_policy") or {},
         "context_files": _context_file_fingerprints(spawn.get("context_files") or []),
+        "context_scope": _stage2_context_scope_mode(),
+        "charter": hashlib.sha256(
+            creative_freedom_charter_text().encode("utf-8")
+        ).hexdigest()[:16],
     }
     encoded = json.dumps(payload, sort_keys=True, default=str, ensure_ascii=False)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:16]
@@ -991,7 +1262,29 @@ def _node_rep_frame_budget_total(onboarding: dict[str, Any], scene_count: int) -
     return max(1, scene_count) * 5
 
 
+def _creative_freedom_prompt_block(dialogue_policy: dict[str, Any]) -> str:
+    """Charter + resolved-tier values, injected verbatim into agent prompts.
+
+    Restores the per-tier behavioral mandate that lived in the deleted
+    creative_coordinator.md. All four tier rows are kept visible so the
+    LLM can see what its tier is and what it is NOT allowed to do.
+    """
+    from agent_prompts import creative_freedom_charter_text
+    return (
+        "\n"
+        + creative_freedom_charter_text(dialogue_policy.get("creative_freedom", "balanced"))
+        + "\n\n## Dialogue Policy (active tier values)\n"
+        + f"creativeFreedom: {dialogue_policy.get('creative_freedom','balanced')}\n"
+        + f"can_create_dialogue: {bool(dialogue_policy.get('can_create_dialogue'))}\n"
+        + f"dialoguePolicy: {dialogue_policy.get('dialogue_policy','')}\n"
+        + f"creativeFreedomPermission: {dialogue_policy.get('creative_freedom_permission','')}\n"
+        + f"creativeFreedomFailureModes: {dialogue_policy.get('creative_freedom_failure_modes','')}\n"
+        + f"rule: {dialogue_policy.get('rule','')}\n"
+    )
+
+
 def _dialogue_policy_from_onboarding(onboarding: dict[str, Any]) -> dict[str, Any]:
+    """Resolve the onboarding `creativeFreedom` selection into the policy dict every Phase 2 agent reads."""
     tier = normalize_creative_freedom_tier(
         onboarding.get("creativeFreedom") or onboarding.get("creative_freedom")
     )
@@ -1021,6 +1314,34 @@ def _dialogue_policy_from_onboarding(onboarding: dict[str, Any]) -> dict[str, An
             else "Strict/balanced tier: do not create new dialogue. Use only exact source-provided dialogue; if no exact source line exists, leave the frame silent."
         ),
     }
+
+
+def _phase2_temperature(
+    dialogue_policy: dict[str, Any] | None,
+    *,
+    ceiling: float | None = None,
+) -> float:
+    """Sampling warmth for a Phase 2 authoring call, derived from the active
+    creative-freedom tier.
+
+    Higher tiers sample hotter so ``creative``/``unbounded`` actually explore
+    instead of staying as cold as ``strict``. Falls back to the legacy fixed
+    ``PHASE2_NODE_TEMPERATURE`` when no tier/policy is in scope so callers that
+    do not carry a dialogue policy are unaffected.
+
+    ``ceiling`` caps the resolved warmth — "warmth split by job": free ideation
+    prose (scene staging, prose writing) runs at the full tier warmth, while the
+    rigid, schema-heavy frame-contract emission is held at the empirical richness
+    peak (~0.7), where the offline warmth harness showed authoring quality peaks
+    and above which it regresses.
+    """
+    if dialogue_policy:
+        tier = dialogue_policy.get("creative_freedom")
+        if tier:
+            temp = creative_freedom_temperature(tier)
+            return min(temp, ceiling) if ceiling is not None else temp
+    base = PHASE2_NODE_TEMPERATURE
+    return min(base, ceiling) if ceiling is not None else base
 
 
 def _is_aggregate_cast_id(cast_id: str) -> bool:
@@ -1460,6 +1781,341 @@ def _stage2_context_file_block(
         lines.append("```")
         remaining -= len(clipped)
     return "\n".join(lines).strip()
+
+
+# ─── Scene-scoped context files (audit B4 — the big Stage-2 token cut) ──────
+# The spawn reads each Stage-1 context file ONCE per run, then every per-scene
+# agent call re-sent the FULL text on every prompt. Under
+# ``MORPHEUSWIRE_STAGE2_CONTEXT_SCOPE=scene`` (default) each file is projected
+# down to the target scene before the prompt is built; ``full`` preserves the
+# legacy full-text behavior. Scoping is strictly conservative: any file whose
+# format cannot be confidently scoped passes through unchanged (correctness
+# over savings), and a scoping error never breaks the authoring call.
+
+
+def _stage2_context_scope_mode() -> str:
+    mode = (os.getenv("MORPHEUSWIRE_STAGE2_CONTEXT_SCOPE") or "scene").strip().lower()
+    return mode if mode in {"scene", "full"} else "scene"
+
+
+def _context_scope_norm_id(value: Any) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", str(value or "").strip().lower()).strip("_")
+
+
+def _scene_beat_id_candidates(scene_id: str) -> set[str]:
+    """Ids under which this scene's ///Beats block may be declared.
+
+    ``parser.core._manifest_translate_beats`` derives Stage-2 scene ids as
+    ``_ensure_prefix_id(beat_id, "scene", ...)`` — beat ``beat_01`` becomes
+    scene ``scene_beat_01`` — so both the scene id itself and its de-prefixed
+    form count as the owning beat id.
+    """
+    sid = _context_scope_norm_id(scene_id)
+    candidates = {sid}
+    if sid.startswith("scene_"):
+        candidates.add(sid[len("scene_"):])
+    return {candidate for candidate in candidates if candidate}
+
+
+def _scoped_manifest_marker_text(text: str, scene: dict[str, Any]) -> str:
+    """Project manifest.md marker text down to one scene's entity ledger.
+
+    Reuses Phase 1's :func:`manifest_skeleton_beat_ledger` (the beat-scoped
+    projection already trusted by the per-beat frame waves): ///Project,
+    ///World, ///VisualDirection stay full; the ///Cast + ///Props blocks for
+    the scene's declared entities and the ///Locations block owning the
+    scene's location (root or sub-location id) stay full; every other entity
+    block reduces to id/name/summary plus id-resolvable child stubs. On top
+    of that, ///Beats blocks keep only this scene's own beat when the scene
+    id maps to a declared beat id (else all beats stay — small, and not
+    confidently derivable).
+    """
+    from pipeline.manifest_language import manifest_skeleton_beat_ledger
+
+    beat_shaped = {
+        "cast_present": [str(cid) for cid in (scene.get("cast_in_scene") or [])],
+        "props_present": [str(pid) for pid in (scene.get("prop_in_scene") or [])],
+        "primary_location": str(scene.get("location") or ""),
+    }
+    ledger = manifest_skeleton_beat_ledger(text, beat_shaped)
+    if not (ledger or "").strip():
+        return text
+    return _scoped_manifest_beats_filter(ledger, str(scene.get("scene_id") or ""))
+
+
+def _scoped_manifest_beats_filter(ledger_text: str, scene_id: str) -> str:
+    """Keep only this scene's ///Beats block(s) when the mapping is derivable.
+
+    When no declared beat id maps to the scene id (synthesized scene ids,
+    hand-written manifests), ALL beats stay — the ledger already keeps them
+    small and story ordering is preserved.
+    """
+    from pipeline.manifest_language import (
+        _manifest_gate_field,
+        _manifest_ledger_section_kind,
+    )
+
+    candidates = _scene_beat_id_candidates(scene_id)
+    if not candidates:
+        return ledger_text
+
+    blocks: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    for raw_line in (ledger_text or "").splitlines():
+        if raw_line.strip().startswith("///"):
+            current = {"section": _manifest_ledger_section_kind(raw_line), "lines": [raw_line]}
+            blocks.append(current)
+            continue
+        if current is None:
+            current = {"section": None, "lines": []}
+            blocks.append(current)
+        current["lines"].append(raw_line)
+
+    def _beat_block_id(block_lines: list[str]) -> str:
+        for raw_line in block_lines[1:]:
+            line = raw_line.strip()
+            if line.startswith("//:"):
+                break  # beat ids live at the top level, before child records
+            if not line.startswith("/:"):
+                continue
+            key, _tags, value = _manifest_gate_field(line)
+            if key == "id" and value:
+                return _context_scope_norm_id(value)
+        return ""
+
+    matched: set[int] = set()
+    for index, block in enumerate(blocks):
+        if block["section"] != "Beats":
+            continue
+        beat_id = _beat_block_id(block["lines"])
+        if beat_id and beat_id in candidates:
+            matched.add(index)
+    if not matched:
+        return ledger_text
+    out_lines: list[str] = []
+    for index, block in enumerate(blocks):
+        if block["section"] == "Beats" and index not in matched:
+            continue
+        out_lines.extend(block["lines"])
+    output = "\n".join(out_lines).strip()
+    return output + ("\n" if output else "")
+
+
+_STAGE2_SCENE_HEADER_RE = re.compile(r"^///(?:SCENE|BEAT):\s*(.*)$")
+
+
+def _scoped_projection_text(text: str, scene_id: str) -> str:
+    """Scope manifest_frame_projection.md creative text to one scene.
+
+    The projection is block-structured: one ``///BEAT:``/``///SCENE:`` header
+    line per scene — its ``id=`` field is the exact string Stage-2 scene ids
+    were parsed from — followed by that scene's frame markers, prose, and
+    frame contracts. The target scene's block stays full; every other scene
+    reduces to its header line (story ordering stays readable). When no
+    header matches the scene id the file passes through unchanged.
+    """
+    target = str(scene_id or "").strip()
+    if not target or not (text or "").strip():
+        return text
+    lines = text.splitlines()
+    headers: list[tuple[int, str]] = []
+    for index, line in enumerate(lines):
+        match = _STAGE2_SCENE_HEADER_RE.match(line.strip())
+        if match:
+            header_id = str(_parse_tag_fields(match.group(1)).get("id") or "").strip()
+            headers.append((index, header_id))
+    if not headers or all(header_id != target for _, header_id in headers):
+        return text
+    out: list[str] = list(lines[: headers[0][0]])
+    for pos, (start, header_id) in enumerate(headers):
+        end = headers[pos + 1][0] if pos + 1 < len(headers) else len(lines)
+        if header_id == target:
+            out.extend(lines[start:end])
+        else:
+            out.append(lines[start])
+    return "\n".join(out).rstrip() + "\n"
+
+
+_STAGE2_OUTLINE_TAG_RE = re.compile(r"^///([A-Za-z_]+):")
+_STAGE2_OUTLINE_KNOWN_TAGS = frozenset({"SETTING", "CAST", "LOCATION", "PROP", "BEAT", "SCENE"})
+_STAGE2_OUTLINE_REDUCED_HEADER_KEYS = frozenset({"id", "name", "summary"})
+
+
+def _outline_header_field(block_lines: list[str], key: str) -> str:
+    if not block_lines:
+        return ""
+    header = block_lines[0].strip()
+    _tag, _sep, body = header.partition(":")
+    return str(_parse_tag_fields(body).get(key) or "").strip()
+
+
+def _outline_nested_ids(block_lines: list[str]) -> set[str]:
+    """Normalized `/:id=` values declared inside a block's child records."""
+    nested: set[str] = set()
+    for raw_line in block_lines[1:]:
+        line = raw_line.strip()
+        if line.startswith("/:id="):
+            nested.add(_context_scope_norm_id(line[len("/:id="):]))
+    return {value for value in nested if value}
+
+
+def _outline_child_stub_line(line: str) -> bool:
+    stripped = line.strip()
+    if stripped.startswith("[//:") or stripped == "]":
+        return True
+    return bool(re.match(r"^/:(?:id|tag|parent_[\w\-]+)=", stripped))
+
+
+def _outline_reduced_block(block_lines: list[str]) -> list[str]:
+    """Reduce an off-scene entity block to resolvable stubs.
+
+    The header line keeps only its id/name/summary segments; bracketed
+    ``[//:child ... ]`` records keep their opener, id-bearing lines
+    (``/:id=``, ``/:tag=``, ``/:parent_*=``), and closer, so every declared
+    id stays referenceable while descriptions and wardrobe detail drop.
+    """
+    if not block_lines:
+        return []
+    header = block_lines[0].strip()
+    tag, _sep, body = header.partition(":")
+    segments = [segment.strip() for segment in body.split(" | ") if segment.strip()]
+    kept_segments = [
+        segment for segment in segments
+        if segment.split("=", 1)[0].strip().lower() in _STAGE2_OUTLINE_REDUCED_HEADER_KEYS
+    ]
+    reduced = [f"{tag}: " + " | ".join(kept_segments)] if kept_segments else [block_lines[0]]
+    for raw_line in block_lines[1:]:
+        if _outline_child_stub_line(raw_line):
+            reduced.append(raw_line)
+    return reduced
+
+
+def _scoped_outline_text(text: str, scene: dict[str, Any]) -> str:
+    """Scope legacy outline-skeleton text to one scene.
+
+    Handles the dialect emitted by ``parser.core._manifest_translate_entities``
+    / ``_manifest_translate_beats`` (also the on-disk ``outline_skeleton.md``):
+    single ``///TAG: k=v | k=v`` header lines with bracketed ``[//:child ...]``
+    records, plus one ``///BEAT:`` line per scene. ///SETTING: stays full;
+    ///CAST + ///LOCATION + ///PROP blocks for the scene's declared entities
+    (locations match root or nested sub-location ids, including per-frame
+    blueprint overrides) stay full; other entity blocks reduce to their
+    id/name/summary header segments plus id-resolvable child stub lines;
+    ///BEAT lines keep only this scene's when its id resolves. ANY unknown
+    ///TAG: means an unrecognized dialect — the whole file passes through
+    unchanged (correctness over savings).
+    """
+    if not (text or "").strip():
+        return text
+    scene_id = str(scene.get("scene_id") or "").strip()
+    cast_ids = {_context_scope_norm_id(cid) for cid in (scene.get("cast_in_scene") or [])}
+    prop_ids = {_context_scope_norm_id(pid) for pid in (scene.get("prop_in_scene") or [])}
+    loc_ids = {_context_scope_norm_id(scene.get("location"))}
+    for blueprint in scene.get("frame_blueprints") or []:
+        if isinstance(blueprint, dict):
+            loc_ids.add(_context_scope_norm_id(blueprint.get("location")))
+    cast_ids.discard("")
+    prop_ids.discard("")
+    loc_ids.discard("")
+
+    blocks: list[tuple[str | None, list[str]]] = []
+    tag: str | None = None
+    acc: list[str] = []
+    saw_tag = False
+    for line in text.splitlines():
+        match = _STAGE2_OUTLINE_TAG_RE.match(line.strip())
+        if match:
+            blocks.append((tag, acc))
+            tag, acc = match.group(1).upper(), [line]
+            saw_tag = True
+            if tag not in _STAGE2_OUTLINE_KNOWN_TAGS:
+                return text  # unrecognized dialect — pass through unchanged
+        else:
+            acc.append(line)
+    blocks.append((tag, acc))
+    if not saw_tag:
+        return text
+
+    matched_beat = bool(scene_id) and any(
+        block_tag in {"BEAT", "SCENE"} and _outline_header_field(block_lines, "id") == scene_id
+        for block_tag, block_lines in blocks
+    )
+
+    out: list[str] = []
+    for block_tag, block_lines in blocks:
+        if block_tag is None or block_tag == "SETTING":
+            out.extend(block_lines)  # preamble + world grounding stay full
+            continue
+        if block_tag in {"BEAT", "SCENE"}:
+            # Keep only this scene's beat line when its id resolves; when it
+            # never matches, keep all beat lines (not confidently scoped).
+            if not matched_beat or _outline_header_field(block_lines, "id") == scene_id:
+                out.extend(block_lines)
+            continue
+        block_id = _context_scope_norm_id(_outline_header_field(block_lines, "id"))
+        keep_ids = cast_ids if block_tag == "CAST" else prop_ids if block_tag == "PROP" else loc_ids
+        keep_full = bool(block_id) and block_id in keep_ids
+        if block_tag == "LOCATION" and not keep_full:
+            # The scene may sit in a sub-location declared inside this block.
+            keep_full = bool(loc_ids & _outline_nested_ids(block_lines))
+        if keep_full:
+            out.extend(block_lines)
+        else:
+            out.extend(_outline_reduced_block(block_lines))
+    return "\n".join(out).rstrip() + "\n"
+
+
+def _scene_scoped_context_files(
+    context_files: list[dict[str, str]] | None,
+    scene: dict[str, Any],
+) -> list[dict[str, str]]:
+    """Project the run-level context files down to one scene (audit B4).
+
+    Dispatches on the known Stage-1 artifact names; every unknown path,
+    unconfident parse, or scoping error passes the file through unchanged.
+    Scoped records are rebuilt via :func:`_context_file_record` so their
+    sha256/chars fingerprints describe what is actually SENT.
+    ``MORPHEUSWIRE_STAGE2_CONTEXT_SCOPE=full`` returns the records untouched.
+    """
+    records = [item for item in (context_files or []) if isinstance(item, dict)]
+    if _stage2_context_scope_mode() != "scene":
+        return records
+    scene_id = str(scene.get("scene_id") or "").strip()
+    scoped: list[dict[str, str]] = []
+    stats: list[str] = []
+    for item in records:
+        path = str(item.get("path") or "")
+        text = str(item.get("text") or "")
+        name = path.replace("\\", "/").rsplit("/", 1)[-1].strip().lower()
+        try:
+            if name == "manifest.md":
+                label, new_text = "manifest", _scoped_manifest_marker_text(text, scene)
+            elif name == "manifest_frame_projection.md":
+                label, new_text = "projection", _scoped_projection_text(text, scene_id)
+            elif name in {"derived_outline_from_manifest.md", "outline_skeleton.md"}:
+                label, new_text = "outline", _scoped_outline_text(text, scene)
+            else:
+                scoped.append(item)
+                continue
+        except Exception:  # noqa: BLE001 — scoping must never break authoring
+            logger.warning(
+                "stage2 context scope: scoping %s failed for scene %s; passing file through unscoped",
+                name or path, scene_id,
+            )
+            scoped.append(item)
+            continue
+        if not (new_text or "").strip() or new_text == text:
+            scoped.append(item)
+            continue
+        scoped.append(_context_file_record(path, new_text, source=str(item.get("source") or "")))
+        stats.append(f"{label} {len(text)}->{len(new_text)}")
+    if stats:
+        logger.info(
+            "stage2 context scope scene=%s: %s",
+            scene_id,
+            ", ".join([stats[0] + " chars", *stats[1:]]),
+        )
+    return scoped
 
 
 _KV_RE = re.compile(r"([\w\-]+)\s*=\s*([^|]*)")
@@ -2307,6 +2963,628 @@ def _parse_scene_blocks(
     return scenes
 
 
+# ─── Tier 0: Scene Construction (spatial-distance + set-designer) ──────────
+# These two scene-level agents author cast/object blocking on the TOP-DOWN
+# GRID (x/z, +x=east/+z=north, 0,0=center), NOT screen-space prose. Their
+# outputs become sensitivities; the deterministic COLD item-placement step
+# (pipeline.graph.scene_construction.cold_place_items) collapses them into
+# exact x/z + camera per frame. Additive + fail-safe: if either LLM call
+# fails, the stub keeps the run alive and the legacy screen-space path still
+# applies downstream.
+
+
+def _spatial_distance_schema(
+    cast_roster: list[str],
+    prop_roster: list[str],
+) -> dict[str, Any]:
+    """Schema for the spatial-distance agent's grid-blocking sensitivities."""
+    node_enum = sorted(set(cast_roster) | set(prop_roster))
+    node_schema = {"type": "string", "enum": node_enum} if node_enum else {"type": "string"}
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["scene_id", "spatial_sensitivities"],
+        "properties": {
+            "scene_id": {"type": "string"},
+            "spatial_sensitivities": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["node_id", "kind", "field", "x", "z",
+                                 "elevation_m", "relationship", "reason",
+                                 "confidence"],
+                    "properties": {
+                        "node_id": node_schema,
+                        # kind/field must carry "spatial" so the cold
+                        # item-placement spatial index picks the record up.
+                        "kind": {"type": "string", "enum": ["spatial_distance"]},
+                        "field": {"type": "string", "enum": ["spatial_position"]},
+                        "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                        "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                        # Story elevation in METERS relative to THIS location's
+                        # reference floor. NEGATIVE for entities visible on a
+                        # lower level (a street below a balcony). 0 = this floor.
+                        "elevation_m": {"type": "number", "minimum": -30.0, "maximum": 30.0},
+                        "relationship": {"type": "string"},
+                        "reason": {"type": "string"},
+                        "confidence": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+                    },
+                },
+            },
+        },
+    }
+
+
+def _set_designer_schema() -> dict[str, Any]:
+    """Schema for the set-designer agent's top-down floorplan + named objects."""
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["scene_id", "location_id", "floorplan"],
+        "properties": {
+            "scene_id": {"type": "string"},
+            "location_id": {"type": "string"},
+            "floorplan": {
+                "type": "object",
+                "additionalProperties": False,
+                # every property required for strict mode; wall_height 0 = the
+                # renderer default, an empty zones list = no adjacent areas.
+                "required": ["grid_width", "grid_depth", "wall_height", "walls",
+                             "objects", "marks", "zones", "barriers", "paths",
+                             "floor_patches", "buildings", "stairs"],
+                "properties": {
+                    # REAL-WORLD METERS of the playable stage. Floor 3m so a
+                    # solve camera always has room to retreat to its framing-
+                    # tier minimum distance inside the wall shell.
+                    "grid_width": {"type": "number", "minimum": 3.0, "maximum": 80.0},
+                    "grid_depth": {"type": "number", "minimum": 3.0, "maximum": 80.0},
+                    # Wall height in METERS (optional; 0/absent -> default 2.4).
+                    # Author the location's true verticality: a grand hall 4-6m,
+                    # an open-air courtyard 0 walls would instead omit sides.
+                    "wall_height": {"type": "number", "minimum": 0.0, "maximum": 12.0},
+                    # ZONES (optional): adjacent visible areas BEYOND the wall
+                    # shell at signed elevations — the lane 7m below a balcony,
+                    # a courtyard outside the door. METERS, center offsets from
+                    # stage center. Author one whenever the scene LOOKS at
+                    # something outside/below/above the primary stage.
+                    "zones": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["zone_id", "x_m", "z_m", "width_m",
+                                         "depth_m", "elevation_m", "desc"],
+                            "properties": {
+                                "zone_id": {"type": "string", "minLength": 1},
+                                "x_m": {"type": "number", "minimum": -60.0, "maximum": 60.0},
+                                "z_m": {"type": "number", "minimum": -60.0, "maximum": 60.0},
+                                "width_m": {"type": "number", "minimum": 1.0, "maximum": 80.0},
+                                "depth_m": {"type": "number", "minimum": 1.0, "maximum": 80.0},
+                                "elevation_m": {"type": "number", "minimum": -30.0, "maximum": 30.0},
+                                "desc": {"type": "string"},
+                            },
+                        },
+                    },
+                    # BARRIERS: line elements — railings, fences, blockades,
+                    # parapets, hedges, overhead beams. Height tiers:
+                    # 1=0.35m curb/step, 2=0.75m low fence, 3=1.1m railing,
+                    # 4=1.8m blockade/tall fence. Beams ride mount_y_m overhead.
+                    "barriers": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["barrier_id", "kind", "x1", "z1", "x2", "z2",
+                                         "height_tier", "mount_y_m", "zone", "desc"],
+                            "properties": {
+                                "barrier_id": {"type": "string", "minLength": 1},
+                                "kind": {"type": "string",
+                                         "enum": ["railing", "fence", "blockade",
+                                                  "parapet", "hedge", "beam"]},
+                                "x1": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z1": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "x2": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z2": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "height_tier": {"type": "integer", "minimum": 1, "maximum": 4},
+                                "mount_y_m": {"type": "number", "minimum": 0.0, "maximum": 6.0},
+                                "zone": {"type": "string", "maxLength": 60},
+                                "desc": {"type": "string"},
+                            },
+                        },
+                    },
+                    # BUILDINGS: every building mass in scope — exterior scenes
+                    # model EACH visible building as its own volume (the brothel,
+                    # the flower shop, the neighbors), never a single room shell.
+                    "buildings": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["building_id", "name", "desc", "x", "z",
+                                         "w_m", "d_m", "h_m", "yaw_deg", "facade",
+                                         "openings", "zone"],
+                            "properties": {
+                                "building_id": {"type": "string", "minLength": 1},
+                                "name": {"type": "string"},
+                                "desc": {"type": "string"},
+                                "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "w_m": {"type": "number", "minimum": 2.0, "maximum": 60.0},
+                                "d_m": {"type": "number", "minimum": 2.0, "maximum": 60.0},
+                                # eave height: ~3.2m per storey
+                                "h_m": {"type": "number", "minimum": 2.5, "maximum": 30.0},
+                                "yaw_deg": {"type": "number", "minimum": -180.0, "maximum": 180.0},
+                                # the side facing the action (door/window insets render there)
+                                "facade": {"type": "string", "enum": ["north", "south", "east", "west"]},
+                                "openings": {
+                                    "type": "array", "maxItems": 6,
+                                    "items": {
+                                        "type": "object",
+                                        "additionalProperties": False,
+                                        "required": ["type", "offset", "desc"],
+                                        "properties": {
+                                            "type": {"type": "string", "enum": ["door", "window", "arch", "passage"]},
+                                            "offset": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                            "desc": {"type": "string"},
+                                        },
+                                    },
+                                },
+                                "zone": {"type": "string", "maxLength": 60},
+                            },
+                        },
+                    },
+                    # STAIRS: level connectors — straight or curved, width and
+                    # signed rise; SHOT INFRASTRUCTURE for high/low staging.
+                    "stairs": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["stair_id", "kind", "x1", "z1", "x2", "z2",
+                                         "width_m", "rise_m", "curve_deg", "zone", "desc"],
+                            "properties": {
+                                "stair_id": {"type": "string", "minLength": 1},
+                                "kind": {"type": "string", "enum": ["straight", "curved"]},
+                                "x1": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z1": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "x2": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z2": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "width_m": {"type": "number", "minimum": 0.6, "maximum": 8.0},
+                                "rise_m": {"type": "number", "minimum": -12.0, "maximum": 12.0},
+                                "curve_deg": {"type": "number", "minimum": -120.0, "maximum": 120.0},
+                                "zone": {"type": "string", "maxLength": 60},
+                                "desc": {"type": "string"},
+                            },
+                        },
+                    },
+                    # PATHS: ground strips — roads, streets, trails, corridors,
+                    # bridges. Ordered polyline points (x,z fractions of the
+                    # stage, or of the named zone).
+                    "paths": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["path_id", "kind", "points", "width_m", "zone", "desc"],
+                            "properties": {
+                                "path_id": {"type": "string", "minLength": 1},
+                                "kind": {"type": "string",
+                                         "enum": ["road", "street", "trail", "corridor", "bridge"]},
+                                "points": {
+                                    "type": "array", "minItems": 2, "maxItems": 8,
+                                    "items": {
+                                        "type": "object",
+                                        "additionalProperties": False,
+                                        "required": ["mark_id", "x", "z", "desc"],
+                                        "properties": {
+                                            "mark_id": {"type": "string"},
+                                            "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                            "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                            "desc": {"type": "string"},
+                                        },
+                                    },
+                                },
+                                "width_m": {"type": "number", "minimum": 0.5, "maximum": 12.0},
+                                "zone": {"type": "string", "maxLength": 60},
+                                "desc": {"type": "string"},
+                            },
+                        },
+                    },
+                    # FLOOR PATCHES: distinct ground regions — a raised tatami
+                    # platform, a stone apron, a rug (height_m 0 = flush tint).
+                    "floor_patches": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["patch_id", "x", "z", "w_m", "d_m",
+                                         "height_m", "zone", "desc"],
+                            "properties": {
+                                "patch_id": {"type": "string", "minLength": 1},
+                                "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "w_m": {"type": "number", "minimum": 0.3, "maximum": 60.0},
+                                "d_m": {"type": "number", "minimum": 0.3, "maximum": 60.0},
+                                "height_m": {"type": "number", "minimum": 0.0, "maximum": 3.0},
+                                "zone": {"type": "string", "maxLength": 60},
+                                "desc": {"type": "string"},
+                            },
+                        },
+                    },
+                    # Named positioned points on the STABLE LAYER (Phase B). Authored
+                    # once the room is blocked out (round 3); empty until then. A mark is
+                    # a blocking/anchor point independent of any object; claimed props and
+                    # the directional engine's anchor grammar resolve a mark_id to (x,z).
+                    "marks": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["mark_id", "x", "z", "desc"],
+                            "properties": {
+                                "mark_id": {"type": "string", "minLength": 1},
+                                "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "desc": {"type": "string"},
+                            },
+                        },
+                    },
+                    "walls": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["side", "desc", "kind", "height_m", "openings"],
+                            "properties": {
+                                "side": {"type": "string",
+                                         "enum": ["north", "south", "east", "west"]},
+                                "desc": {"type": "string"},
+                                # BOUNDARY SEMANTICS — the wall is the OUTERMOST
+                                # scope of the stage: "wall" = a real interior
+                                # wall; "open" = nothing built (OUTDOOR scenes:
+                                # author a LARGE stage and open edges); "barrier"
+                                # = a low perimeter (fence/parapet) at height_m.
+                                "kind": {"type": "string", "enum": ["wall", "open", "barrier"]},
+                                # Per-wall height in meters (0 = the floorplan default).
+                                "height_m": {"type": "number", "minimum": 0.0, "maximum": 12.0},
+                                # Typed openings carry a SHAPE (door|window|arch|passage)
+                                # plus a position (offset -1..1 along the wall) so a door
+                                # sits where a door belongs and a window is an elevated
+                                # square, instead of every opening stacking at wall-center.
+                                # Legacy room_intent.json authored openings as bare STRINGS;
+                                # FloorplanWall._coerce_openings infers the type from keywords
+                                # (window->window, door->door, arch->arch, else passage), so
+                                # old graphs keep loading. New set-designer output is typed.
+                                "openings": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "additionalProperties": False,
+                                        "required": ["type", "desc", "offset"],
+                                        "properties": {
+                                            "type": {"type": "string",
+                                                     "enum": ["door", "window",
+                                                              "arch", "passage"]},
+                                            "desc": {"type": "string"},
+                                            "offset": {"type": "number",
+                                                       "minimum": -1.0, "maximum": 1.0},
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    "objects": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            # xAI strict mode requires EVERY property to appear in
+                            # `required` (xai_client.py:314-316); "absent" is expressed
+                            # by an empty array / empty string, not an omitted key.
+                            "required": ["object_id", "name", "desc", "x", "z",
+                                         "landmark", "rationale", "shape", "size",
+                                         "w_m", "d_m", "h_m", "zone",
+                                         "yaw_deg", "mount_y_m",
+                                         "claimed_props"],
+                            "properties": {
+                                "object_id": {"type": "string", "minLength": 1},
+                                "name": {"type": "string", "minLength": 1},
+                                "desc": {"type": "string"},
+                                "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                                "landmark": {"type": "boolean"},
+                                "rationale": {"type": "string"},
+                                "shape": {"type": "string",
+                                          "enum": ["box", "low_box", "tall_box",
+                                                   "slab", "wedge", "cylinder",
+                                                   "pillar", "sphere", "cone",
+                                                   "arch"]},
+                                "size": {"type": "string",
+                                         "enum": ["small", "medium", "large"]},
+                                # REAL-METER dimensions (0 = unset -> size
+                                # keyword). Author them for every functional
+                                # object: a counter 2.0 x 0.6 x 0.9, a folding
+                                # screen 1.8 x 0.1 x 1.7, a kang bed 2 x 1.4
+                                # x 0.5 — verticality makes the room READ.
+                                "w_m": {"type": "number", "minimum": 0.0, "maximum": 15.0},
+                                "d_m": {"type": "number", "minimum": 0.0, "maximum": 15.0},
+                                "h_m": {"type": "number", "minimum": 0.0, "maximum": 8.0},
+                                # Place IN an adjacent zone (zone_id) so the
+                                # area a scene OVERLOOKS is dressed too — a
+                                # shop front, stalls, orchid racks in the lane.
+                                # "" = on the main stage.
+                                "zone": {"type": "string", "maxLength": 60},
+                                # Floor orientation in degrees (diagonal/angled
+                                # furniture) and mount height in meters (a
+                                # hanging lantern 2.0, a wall scroll 1.2,
+                                # a shelf 1.5; 0 = on the floor).
+                                "yaw_deg": {"type": "number", "minimum": -180.0, "maximum": 180.0},
+                                "mount_y_m": {"type": "number", "minimum": 0.0, "maximum": 6.0},
+                                # STABLE LAYER (Phase B): props CLAIMED on this object,
+                                # pinned for the whole scene so they land at the same
+                                # coords in every shot. Empty list = no claims here.
+                                # (Explicit literal home_x/home_z + object `height` are
+                                # deferred to PR 2, where the bridge consumes them — they
+                                # would force a nullable type the strict schema avoids.)
+                                "claimed_props": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "additionalProperties": False,
+                                        "required": ["prop_id", "home", "shape", "size"],
+                                        "properties": {
+                                            "prop_id": {"type": "string", "minLength": 1,
+                                                        "description": "the prop_* id this claim pins"},
+                                            # Description is read by the model: the home is an
+                                            # ANCHOR EXPRESSION, never a descriptive word.
+                                            "home": {
+                                                "type": "string",
+                                                "description": (
+                                                    "Where the prop sits, as an ANCHOR EXPRESSION — "
+                                                    "exactly one of: an EMPTY string \"\" = ON this "
+                                                    "object's surface (the common case); a mark_id you "
+                                                    "authored in marks[]; or \"<object_id>:<n|s|e|w>\" to "
+                                                    "step off another structure. Do NOT put a descriptive "
+                                                    "word here (not \"surface\", \"table\", \"on\", etc.) — "
+                                                    "use \"\" for the on-the-object case."
+                                                ),
+                                            },
+                                            "shape": {"type": "string",
+                                                      "enum": ["box", "low_box", "cylinder",
+                                                               "pillar", "sphere", "cone"]},
+                                            "size": {"type": "string",
+                                                     "enum": ["small", "medium", "large"]},
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    }
+
+
+async def _run_spatial_distance_agent(
+    llm: Phase2RepLLM,
+    scene: dict[str, Any],
+    cast_roster: list[str],
+    prop_roster: list[str],
+    world_lock: dict[str, str],
+    sem: asyncio.Semaphore,
+    system_prompt: str,
+    dialogue_policy: dict[str, Any] | None = None,
+    context_files: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    """Phase 2 Tier 0 worker — reason cast/object distances on the grid for one scene."""
+    dialogue_policy = dialogue_policy or {}
+    sid = scene["scene_id"]
+    schema = _spatial_distance_schema(cast_roster, prop_roster)
+    scene_pack = scene.get("scene_pack") or {}
+    frame_blueprints = scene.get("frame_blueprints") or []
+    context_block = _stage2_context_file_block(context_files)
+    prompt = (
+        (context_block + "\n\n" if context_block else "")
+        +
+        f"## Scene\n"
+        f"scene_id: {sid}\n"
+        f"title: {scene.get('title','')}\n"
+        f"location: {scene.get('location','')}\n"
+        f"mood: {', '.join(scene.get('mood', []))}\n"
+        f"pacing: {scene.get('pacing','')}\n"
+        f"frame_count: {scene.get('frame_count', 1)}\n"
+        f"cast_in_scene: {scene.get('cast_in_scene', [])}\n"
+        f"prop_in_scene: {scene.get('prop_in_scene', [])}\n"
+        f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:1600]}\n"
+        f"\n## Per-frame targeted tasks (Stage 1 Frame Blueprints)\n{_json_excerpt(frame_blueprints, 1800)}\n"
+        f"\n## World Lock\nera: {world_lock.get('era','')}\n"
+        + "\nAuthor on the GRID: +x=east, +z=north, (0,0)=center, all coords in -1..1. "
+        "Record cast/object DISTANCES + relationships as spatial_sensitivities. "
+        "Do NOT use screen-space terms (frame_left, background, over-the-shoulder); a "
+        "deterministic step derives those from the grid. Be sparse and motivated. "
+        "When two or more cast SHARE a surface or landmark in a beat (kneel/sit at the "
+        "same table, stand at the same counter), pin them ADJACENT to that surface on "
+        "OPPOSITE sides within a tight radius (about 0.2-0.35 from the surface center), "
+        "NOT in opposite room corners. Their x/z must straddle the surface center "
+        "(surface at (0,0) -> one at (-0.3,0), the other at (0.3,0)). Keep co-present "
+        "cast within ~0.6 of each other so a single shot frames both. "
+        "ELEVATION: elevation_m is METERS relative to THIS location's own reference "
+        "floor (one storey is about 3.5m). Entities standing on this location's floor "
+        "use 0. When a shot at this location shows an entity on a DIFFERENT level — "
+        "a person in the street seen from a third-floor balcony location, someone at "
+        "an upper window seen from the street, a stage or a pit — give THAT entity "
+        "the signed offset: the street below a third-floor balcony is about -7.0; an "
+        "upper window seen from the street is about +7.0. NEVER place two entities "
+        "the story separates by floors at the same elevation_m: a watcher on a "
+        "balcony and the person below them MUST differ by the storey height.\n"
+    )
+    async with sem:
+        return await _phase2_generate_json(
+            llm,
+            schema=schema, prompt=prompt, system_prompt=system_prompt,
+            model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
+            max_tokens=PHASE2_NODE_MAX_TOKENS,
+            cache_key=f"spatial_distance:{sid}",
+        )
+
+
+async def _run_set_designer_agent(
+    llm: Phase2RepLLM,
+    scene: dict[str, Any],
+    cast_roster: list[str],
+    prop_roster: list[str],
+    world_lock: dict[str, str],
+    sem: asyncio.Semaphore,
+    system_prompt: str,
+    dialogue_policy: dict[str, Any] | None = None,
+    context_files: list[dict[str, str]] | None = None,
+    *,
+    prior_floorplan: dict[str, Any] | None = None,
+    round_idx: int = 0,
+    round_total: int = 1,
+    round_focus: str = "",
+) -> dict[str, Any]:
+    """Phase 2 Tier 0 worker — design/refine one scene's top-down floorplan + set dressing.
+
+    When ``prior_floorplan`` is supplied this is an ADDITIVE refinement round: the
+    prior round's floorplan is injected verbatim and the model is asked to ADD a
+    layer (per ``round_focus``) without removing anything. ``round_idx`` /
+    ``round_total`` only shape the cache key + framing; the schema is unchanged.
+    """
+    dialogue_policy = dialogue_policy or {}
+    sid = scene["scene_id"]
+    schema = _set_designer_schema()
+    location_seeds = scene.get("location_seeds") or {}
+    location_id = str(scene.get("location") or "").strip()
+    loc_seed = location_seeds.get(location_id) or {}
+    scene_pack = scene.get("scene_pack") or {}
+    context_block = _stage2_context_file_block(context_files)
+    prior_block = ""
+    if isinstance(prior_floorplan, dict) and prior_floorplan:
+        prior_block = (
+            "\n## PRIOR FLOORPLAN (refine + add, do not remove):\n"
+            # Budget raised 4000 -> 8000 so the STABLE LAYER (marks + claimed_props,
+            # Phase B) is not clipped mid-JSON between refine rounds — a later round
+            # cannot "keep verbatim" what truncation hid from it.
+            f"{_json_excerpt(prior_floorplan, 8000)}\n"
+        )
+    focus_block = f"\n## {round_focus}\n" if round_focus else ""
+    prompt = (
+        (context_block + "\n\n" if context_block else "")
+        +
+        f"## Scene\n"
+        f"scene_id: {sid}\n"
+        f"title: {scene.get('title','')}\n"
+        f"location_id: {location_id}\n"
+        f"time_of_day: {scene.get('time_of_day','')}\n"
+        f"mood: {', '.join(scene.get('mood', []))}\n"
+        f"cast_in_scene: {scene.get('cast_in_scene', [])}\n"
+        f"prop_in_scene: {scene.get('prop_in_scene', [])}\n"
+        f"\n## Stage 1 Location Seed\n{_json_excerpt(loc_seed, 1200)}\n"
+        f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:1200]}\n"
+        f"\n## World Lock\nera: {world_lock.get('era','')}\n"
+        + prior_block
+        + focus_block
+        + "\nAuthor the floorplan on the GRID: +x=east, +z=north, (0,0)=center, all "
+        "coords in -1..1. Author all four cardinal walls. Enforce object/prop LOGIC: "
+        "for every prop in prop_in_scene that needs a surface, seat, or fixture to be "
+        "physically possible, add the supporting object. Give every object a NAME and a "
+        "rationale (why it exists). Do not invent cast. "
+        "When you add a seat/cushion/chair a specific cast uses at a surface (e.g. a "
+        "kneeling cushion at a table), author its x/z ADJACENT to that surface (within "
+        "~0.2-0.4 of the surface center), on the side that cast occupies — never in a "
+        "far room corner. The seat must be physically AT the surface it serves.\n"
+    )
+    # Distinct cache key per round so a caching LLM doesn't serve round-N-1's
+    # answer back for round N. Round 0 of a single-pass run keeps the legacy key.
+    cache_key = (
+        f"set_designer:{sid}"
+        if round_total <= 1
+        else f"set_designer:{sid}:r{round_idx + 1}of{round_total}"
+    )
+    async with sem:
+        return await _phase2_generate_json(
+            llm,
+            schema=schema, prompt=prompt, system_prompt=system_prompt,
+            model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
+            max_tokens=PHASE2_NODE_MAX_TOKENS,
+            cache_key=cache_key,
+        )
+
+
+def _floorplan_round_valid(payload: Any, sid: str) -> bool:
+    """A round's output is usable iff it's the right scene + carries a floorplan dict."""
+    return (
+        isinstance(payload, dict)
+        and payload.get("scene_id") == sid
+        and isinstance(payload.get("floorplan"), dict)
+    )
+
+
+async def _settle_set_designer_floorplan(
+    llm: Phase2RepLLM,
+    scene: dict[str, Any],
+    cast_roster: list[str],
+    prop_roster: list[str],
+    world_lock: dict[str, str],
+    sem: asyncio.Semaphore,
+    system_prompt: str,
+    dialogue_policy: dict[str, Any] | None = None,
+    context_files: list[dict[str, str]] | None = None,
+    *,
+    rounds: int | None = None,
+) -> dict[str, Any]:
+    """SETTLE one scene's floorplan over a small number of ADDITIVE rounds.
+
+    Each round receives the PRIOR round's floorplan JSON and is asked to ADD/refine
+    one layer (scale+walls -> typed openings+landmark -> objects+dressing+LOGIC).
+    The FINAL round's floorplan is returned. Fail-safe: a failed/invalid round
+    keeps the last good result and continues. ``rounds <= 1`` is exactly the legacy
+    single-pass behavior (no prior injected, legacy cache key).
+    """
+    sid = scene["scene_id"]
+    round_total = rounds if rounds is not None else _set_design_rounds()
+    round_total = max(1, min(4, int(round_total)))
+
+    last_good: dict[str, Any] | None = None
+    for round_idx in range(round_total):
+        if round_idx < len(_SET_DESIGN_ROUND_FOCUS):
+            focus = _SET_DESIGN_ROUND_FOCUS[round_idx]
+        else:
+            focus = _SET_DESIGN_ROUND_FOCUS[-1]
+        prior_floorplan = (
+            (last_good or {}).get("floorplan") if isinstance(last_good, dict) else None
+        )
+        try:
+            result = await _run_set_designer_agent(
+                llm, scene, cast_roster, prop_roster, world_lock, sem,
+                system_prompt, dialogue_policy, context_files,
+                prior_floorplan=prior_floorplan if round_total > 1 else None,
+                round_idx=round_idx,
+                round_total=round_total,
+                round_focus=focus if round_total > 1 else "",
+            )
+        except Exception:  # noqa: BLE001 - a failed round keeps the last good floorplan
+            logger.warning(
+                "set_designer round %d/%d failed for %s; keeping last good floorplan",
+                round_idx + 1, round_total, sid,
+            )
+            continue
+        if _floorplan_round_valid(result, sid):
+            last_good = result
+        else:
+            logger.warning(
+                "set_designer round %d/%d for %s returned an invalid floorplan; "
+                "keeping last good floorplan", round_idx + 1, round_total, sid,
+            )
+    # If every round failed, return the last (invalid) result so the caller's
+    # existing stub fallback kicks in; otherwise hand back the settled floorplan.
+    return last_good if last_good is not None else {"scene_id": sid}
+
+
 # ─── Tier 1: Scene Stager + Prose Writer ───────────────────────────────────
 
 
@@ -2374,8 +3652,11 @@ async def _run_scene_stager(
     world_lock: dict[str, str],
     sem: asyncio.Semaphore,
     system_prompt: str,
+    dialogue_policy: dict[str, Any] | None = None,
     context_files: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
+    """Phase 2 Tier 1 worker — stage one scene's frame markers under the active creative-freedom tier."""
+    dialogue_policy = dialogue_policy or {}
     sid = scene["scene_id"]
     blueprint_markers = _markers_from_stage1_frame_blueprints(scene)
     if blueprint_markers:
@@ -2406,13 +3687,15 @@ async def _run_scene_stager(
         f"\n## Stage 1 Staging Beats\n{_json_excerpt(scene_pack.get('staging_beats'), 1200)}\n"
         f"\n## Stage 1 Frame Blueprints\n{_json_excerpt(frame_blueprints, 1800)}\n"
         f"\n## World Lock\nera: {world_lock.get('era','')}\n"
-        f"\nReturn EXACTLY {scene['frame_count']} markers. If Stage 1 Frame Blueprints are present, "
+        + _creative_freedom_prompt_block(dialogue_policy)
+        + f"\nReturn EXACTLY {scene['frame_count']} markers. If Stage 1 Frame Blueprints are present, "
         f"preserve their local_frame order, cast, props, camera direction, dialogue intent, and action description; enrich only missing eyeline/facing details."
     )
     async with sem:
-        return await llm.generate_json(
+        return await _phase2_generate_json(
+            llm,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
-            model=PHASE2_NODE_MODEL, temperature=PHASE2_NODE_TEMPERATURE,
+            model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
             cache_key=f"scene_stager:{sid}",
         )
@@ -2466,6 +3749,7 @@ async def _run_prose_writer(
     dialogue_policy: dict[str, Any] | None = None,
     context_files: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
+    """Phase 2 Tier 1 worker — write per-frame prose for one scene under the active creative-freedom tier."""
     sid = scene["scene_id"]
     cast_brief = "\n".join(
         f"  - {cid}: {(cast_seeds.get(cid) or {}).get('name','?')} — {(cast_seeds.get(cid) or {}).get('role','')}"
@@ -2493,14 +3777,8 @@ async def _run_prose_writer(
         f"\n## Stage 1 Frame Blueprints\n{_json_excerpt(frame_blueprints, 2200)}\n"
         f"\n## World Lock\nera: {world_lock.get('era','')}\n"
         f"cultural_envelope: {(world_lock.get('cultural_envelope') or '')[:400]}\n"
-        f"\n## Dialogue Policy\n"
-        f"creative_freedom: {dialogue_policy.get('creative_freedom','balanced')}\n"
-        f"can_create_dialogue: {bool(dialogue_policy.get('can_create_dialogue'))}\n"
-        f"policy: {dialogue_policy.get('dialogue_policy','')}\n"
-        f"permission: {dialogue_policy.get('creative_freedom_permission','')}\n"
-        f"failure_modes: {dialogue_policy.get('creative_freedom_failure_modes','')}\n"
-        f"rule: {dialogue_policy.get('rule','')}\n"
-        f"\nDialogue discipline: assign each spoken turn to exactly one local_frame "
+        + _creative_freedom_prompt_block(dialogue_policy)
+        + f"\nDialogue discipline: assign each spoken turn to exactly one local_frame "
         f"from 1..{frame_count}. Do not assign two speakers to the same local_frame; "
         f"use an empty dialogue_lines array when the scene is silent. When Stage 1 Frame Blueprints "
         f"include a dialogue_lines item, copy its full line to the matching local_frame. "
@@ -2509,9 +3787,10 @@ async def _run_prose_writer(
         f"Do not wait for src_lines/text-coordinate handoff and do not treat a short dialogue intent label as the finished spoken line.\n"
     )
     async with sem:
-        return await llm.generate_json(
+        return await _phase2_generate_json(
+            llm,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
-            model=PHASE2_NODE_MODEL, temperature=PHASE2_NODE_TEMPERATURE,
+            model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
             cache_key=f"prose_writer:{sid}",
         )
@@ -2530,6 +3809,8 @@ def _frame_contract_schema() -> dict[str, Any]:
                      "action_summary", "video_optimized_prompt_block",
                      "suggested_duration", "visual_flow_element",
                      "emotional_arc",
+                     "frame_state", "transition_action", "anchor_role",
+                     "rationale",
                      "composition", "environment", "background", "directing",
                      "dialogue", "shot_variation", "shot_type_sensitivities",
                      "cast_bundles", "prop_bundles", "field_sensitivities"],
@@ -2537,11 +3818,77 @@ def _frame_contract_schema() -> dict[str, Any]:
             "frame_id": {"type": "string"},
             "scene_id": {"type": "string"},
             "local_frame": {"type": "integer", "minimum": 1},
-            "action_summary": {"type": "string", "minLength": 8, "maxLength": 240},
-            "video_optimized_prompt_block": {"type": "string", "minLength": 20, "maxLength": 800},
+            "action_summary": {"type": "string", "minLength": 8, "maxLength": 600},
+            "video_optimized_prompt_block": {"type": "string", "minLength": 20, "maxLength": 2000},
             "suggested_duration": {"type": "integer", "minimum": 1, "maximum": 10},
             "visual_flow_element": {"type": "string", "enum": VISUAL_FLOW_VOCAB},
             "emotional_arc": {"type": "string", "enum": EMOTIONAL_ARC_VOCAB},
+            # Part A — AUTHORED camera placement on the top-down floorplan grid.
+            # The frame agent authors the camera as intent and the directional
+            # engine SOLVES screen geometry + the cardinal cell from it (it no
+            # longer overrides the placement). `focus` orbits/looks-at the named
+            # cast; `global` is a placed wall camera at (x,z). Grid convention:
+            # +x=east, +z=north, (0,0)=center, x/z clamped -1..1. OPTIONAL (kept
+            # out of `required`): absent -> deterministic camera fallback applies
+            # (migration-safe). cam_direction stays a DERIVED output of this.
+            "camera_intent": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "mode": {"type": "string", "enum": ["focus", "global", "rig"]},
+                    # ── RIG mode: position + targets + AUTO-AIM (preferred) ──
+                    # Stand the camera somewhere and it aims itself at the 3D
+                    # centroid of `targets` (1 = single-subject lock, 2+ =
+                    # group framing — including cross-level pairs).
+                    "targets": {"type": "array", "maxItems": 4,
+                                "items": {"type": "string", "maxLength": 80}},
+                    # Where the rig stands: a mark/structure/entity id,
+                    # "<base>:n|s|e|w" (a step off it), or
+                    # "<entity>:behind|front|left|right[:gap_m]" relative to
+                    # the entity->targets[0] axis (generalized over-shoulder).
+                    # Empty -> the literal x,z below.
+                    "position": {"type": "string", "maxLength": 100},
+                    "pos_dist": {"type": "number", "minimum": 0.3, "maximum": 6.0},
+                    # Stand the camera IN a floorplan zone (x,z normalize
+                    # within the zone; elevation inherited): a lane-level rig.
+                    "camera_zone": {"type": "string", "maxLength": 60},
+                    "on": {"type": "string", "maxLength": 80},
+                    "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                    "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                    # Cardinal the camera LOOKS TOWARD (matches
+                    # scene_construction._VALID_FACINGS), NOT the screen-relative
+                    # FACING_VOCAB used for cast bodies. Honored in BOTH modes:
+                    # global = the wall camera's facing; focus = the background
+                    # contract (the engine orbits the camera so this wall reads
+                    # BEHIND the `on` subject and keys the cardinal location cell).
+                    "facing": {"type": "string",
+                               "enum": ["north", "south", "east", "west", "above", "low"]},
+                    # Focus orbit fallback used only when `facing` is empty.
+                    "angle": {"type": "string", "maxLength": 40},
+                    "dist": {"type": "number", "minimum": 0.0, "maximum": 10.0},
+                    # ── Camera control (textual 3D interface; all optional) ──
+                    # TARGET LOCK (global mode): entity/mark id the camera aims
+                    # at EXACTLY — true vector + vertical tilt, not a cardinal
+                    # snap. Prefer this whenever the shot watches a subject.
+                    "look_at": {"type": "string", "maxLength": 80},
+                    # Lens height in meters above the camera's floor (default
+                    # human eye 1.6): 3.0-4.0 = crane look-down, 0.3-0.6 = low rig.
+                    "height_m": {"type": "number", "minimum": 0.2, "maximum": 12.0},
+                    # Free orbit for focus mode, degrees: 0 = subject's front
+                    # (camera south of subject), 90 = camera east. Overrides
+                    # facing/angle for in-between angles like 35° or 140°.
+                    "orbit_deg": {"type": "number", "minimum": 0.0, "maximum": 360.0},
+                    # SINGLE-SUBJECT shot: frame ONLY `on`; other cast
+                    # may legitimately be out of frame. Use for inserts,
+                    # close-ups, reactions, and POV-adjacent coverage.
+                    "solo": {"type": "boolean"},
+                },
+            },
+            # Reciprocal Keyframe Model — frame state ⇄ video action.
+            "frame_state": {"type": "string", "minLength": 8, "maxLength": 600},
+            "transition_action": {"type": "string", "minLength": 8, "maxLength": 600},
+            "anchor_role": {"type": "string", "enum": ANCHOR_ROLE_VOCAB},
+            "rationale": {"type": "string", "minLength": 12, "maxLength": 800},
             "composition": {
                 "type": "object",
                 "additionalProperties": False,
@@ -2782,6 +4129,16 @@ def _frame_contract_cast_bundle_schema() -> dict[str, Any]:
                     "eye_direction": {"type": "string", "enum": EYE_DIR_VOCAB},
                     "looking_at": {"type": "string", "minLength": 1, "maxLength": 80},
                     "posture": {"type": "string", "enum": POSTURE_VOCAB},
+                    # Part A — AUTHORED grid coordinates for this cast on the top-down
+                    # floorplan: +x=east (screen right), +z=north (up/away),
+                    # (0,0)=room center, both clamped to -1..1. The directional engine
+                    # SOLVES screen geometry FROM these instead of overriding them, so
+                    # screen_position/facing_direction become derived reflections.
+                    # OPTIONAL (kept out of `required`): when absent the deterministic
+                    # cold-placement fallback applies — migration-safe for pre-Part-A
+                    # graphs/checkpoints that never authored coordinates.
+                    "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                    "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
                     "frame_role": {"type": "string", "enum": CAST_FRAME_ROLE_VOCAB},
                     "emotion": {"type": "string", "minLength": 1, "maxLength": 40},
                     "emotion_intensity": {"type": "number", "minimum": 0.0, "maximum": 1.0},
@@ -2789,6 +4146,26 @@ def _frame_contract_cast_bundle_schema() -> dict[str, Any]:
                     "movement": {"type": "string", "minLength": 1, "maxLength": 160},
                     "acting_cue": {"type": "string", "minLength": 1, "maxLength": 200},
                     "voice_quality": {"type": "string", "minLength": 1, "maxLength": 120},
+                    # ── Mannequin pose detail (textual 3D interface; OPTIONAL,
+                    # kept out of `required`). Refines the posture preset on the
+                    # previs block figure so the pose READS in the storyboard:
+                    # arms by name, torso lean and head turn in degrees.
+                    # Zone placement: set to a floorplan zone_id to place this
+                    # cast IN that adjacent area (x,z normalize within the zone;
+                    # elevation inherited) — e.g. down in the lane below.
+                    "zone": {"type": "string", "maxLength": 60},
+                    "left_arm": {"type": "string", "enum": _ARM_POSE_VOCAB},
+                    "right_arm": {"type": "string", "enum": _ARM_POSE_VOCAB},
+                    "left_leg": {"type": "string", "enum": _LEG_POSE_VOCAB},
+                    "right_leg": {"type": "string", "enum": _LEG_POSE_VOCAB},
+                    # Weight distribution drives the contrapposto solve: hips
+                    # shift over the supporting leg, pelvis tilts, shoulders
+                    # counter — the figure reads as carrying body weight.
+                    "weight_on": {"type": "string", "enum": _WEIGHT_VOCAB},
+                    "torso_lean_deg": {"type": "number", "minimum": -20.0, "maximum": 60.0},
+                    "head_yaw_deg": {"type": "number", "minimum": -90.0, "maximum": 90.0},
+                    # + = looking UP (cross-level gaze: balcony watcher ≈ -25, looking up ≈ +35).
+                    "head_pitch_deg": {"type": "number", "minimum": -60.0, "maximum": 60.0},
                 },
             },
         },
@@ -2848,7 +4225,23 @@ async def _run_frame_contract_writer(
     system_prompt: str,
     context_files: list[dict[str, str]] | None = None,
     dialogue_policy: dict[str, Any] | None = None,
+    *,
+    round_idx: int = 0,
+    round_total: int = 1,
+    round_focus: str = "",
+    image_paths: list[str] | None = None,
+    neighbor_sensitivities: str = "",
 ) -> dict[str, Any]:
+    """Phase 2 Tier 2 worker — emit one frame's cast/prop/dialogue contract under the active creative-freedom tier.
+
+    Part A: when ``round_total > 1`` this is one turn of the SYNCHRONOUS per-scene
+    frame-authoring loop. ``round_focus`` frames the turn; ``image_paths`` carries
+    the visual grounding (own top-down floorplan + own solved camera-view render +
+    the labeled 3x3 storyboard board) for the vision model; ``neighbor_sensitivities``
+    is the refreshed cross-frame REP text. ``previous_contract`` carries this frame's
+    OWN prior-round contract so it self-corrects. ``round_total <= 1`` is the legacy
+    single-pass text-only behavior.
+    """
     schema = _frame_contract_schema()
     dialogue_policy = dialogue_policy or {}
     prev_block = ""
@@ -2895,6 +4288,44 @@ async def _run_frame_contract_writer(
             "When the view text is blank, stay consistent with the location's geography "
             "and keep the background continuous with adjacent camera angles.\n"
         )
+    # Part A — per-round visual grounding + round framing. Empty on single-pass
+    # (legacy text-only) runs; populated each turn of the synchronous loop.
+    frame_grounding_block = ""
+    if round_total > 1:
+        grounding_parts = [f"\n## Authoring round {round_idx + 1} of {round_total} (synchronous — all frames in the scene advance together)\n"]
+        if round_focus:
+            grounding_parts.append(round_focus + "\n")
+        if image_paths:
+            if len(image_paths) > 1:
+                grounding_parts.append(
+                    "Attached images (in order): [1] your frame's TOP-DOWN FLOORPLAN with current "
+                    "cast + camera markers; [2] your frame's solved CAMERA VIEW; [3] the scene's "
+                    "labeled 3x3 STORYBOARD board (your frame is labeled; read it left-to-right as "
+                    "the camera path). Adjust your (x,z) + camera_intent so the camera MOVES "
+                    "coherently across the scene.\n"
+                )
+            else:
+                grounding_parts.append(
+                    "Attached image: your frame's TOP-DOWN FLOORPLAN with current cast + camera "
+                    "markers. Place cast (x,z) + camera_intent onto this known room.\n"
+                )
+        else:
+            grounding_parts.append(
+                "No images this round — work TEXT-ONLY from the POSITION FORM: the neighbor "
+                "camera/cast coordinates above and your own prior contract below. Author cast "
+                "(x,z) + camera_intent from those numbers so the camera MOVES coherently across "
+                "the scene.\n"
+            )
+        if neighbor_sensitivities:
+            grounding_parts.append(
+                "\n## Neighbor-frame sensitivities (REP — what changed around you this round)\n"
+                + neighbor_sensitivities[:1200] + "\n"
+            )
+        # After the first wave, in text-only mode, attach the movement-reasoning
+        # rubric so the agent justifies displacement vs a camera-only re-frame.
+        if not image_paths and round_idx > 0:
+            grounding_parts.append(_FRAME_MOVEMENT_REASONING_BLOCK)
+        frame_grounding_block = "".join(grounding_parts)
     prompt = (
         (context_block + "\n\n" if context_block else "")
         +
@@ -2928,22 +4359,13 @@ async def _run_frame_contract_writer(
         f"stage1_location_frame_state: {_json_excerpt(marker.get('location_frame_state'), 800)}\n"
         f"cast_brief: {_json_excerpt(cast_brief, 1200)}\n"
         f"prop_brief: {_json_excerpt(prop_brief, 1200)}\n"
-        f"Treat non-empty Stage 1 marker fields as locked source data. Copy or reflect them exactly where the schema has the matching field; only synthesize details for fields Stage 1 left blank.\n"
-        f"Emit one cast_bundles item for every cast_in_frame id and one prop_bundles item for every prop_in_frame id. "
-        f"These replace separate per-cast/per-prop agents, so every same-frame field sensitivity must be emitted in field_sensitivities for downstream REP coordination.\n"
-        f"Frame-to-frame action rhythm is the core philosophy: beat 1 sets up a subject/event/cast/prop/action pressure, "
-        f"and beat 2 pays it off, redirects it, or cuts to a readable reaction. Use field_sensitivities to move events forward across any concrete frame shell, composition, shot_variation, dialogue, directing, environment, background, cast.<id>.*, or prop.<id>.* field. "
-        f"Every field_sensitivities item must include relation_axis and rhythm_role; use namespaced field paths such as cast.cast_nova.screen_position, never bare cast_nova.screen_position.\n"
-        f"suggested_duration is the direct video generation duration for this frame's authored rise/resolve motion, clamped 1-10 seconds. "
-        f"Choose it from physical timing: a small turn or door close can be 1-2s, standing or crossing a short room 2-4s, dialogue/reaction holds as long as the spoken or visible action needs.\n"
-        f"\n## Dialogue Policy\n"
-        f"creative_freedom: {dialogue_policy.get('creative_freedom','balanced')}\n"
-        f"can_create_dialogue: {bool(dialogue_policy.get('can_create_dialogue'))}\n"
-        f"policy: {dialogue_policy.get('dialogue_policy','')}\n"
-        f"permission: {dialogue_policy.get('creative_freedom_permission','')}\n"
-        f"failure_modes: {dialogue_policy.get('creative_freedom_failure_modes','')}\n"
-        f"rule: {dialogue_policy.get('rule','')}\n"
-        f"Honor this tier when setting the dialogue.coverage field: at strict/balanced never invent spoken lines, "
+        f"Treat non-empty Stage 1 marker fields as locked source data. Copy or reflect them exactly where the schema has the matching field; only synthesize values Stage 1 left blank.\n"
+        f"Emit one cast_bundles item for every cast_in_frame id and one prop_bundles item for every prop_in_frame id.\n"
+        f"Author placement per the system prompt's camera system: per-cast fields.x/z on the meters-fraction grid and ALWAYS a top-level camera_intent (mode rig|focus|global; prefer rig with targets). The engine derives screen geometry and the cardinal from your coordinates.\n"
+        f"Namespace field_sensitivities paths (cast.<id>.*, prop.<id>.*) and include relation_axis + rhythm_role on every item.\n"
+        + frame_grounding_block
+        + _creative_freedom_prompt_block(dialogue_policy)
+        + f"Honor this tier when setting the dialogue.coverage field: at strict/balanced never invent spoken lines, "
         f"only reflect Stage 1 dialogue the marker already carries; at creative/unbounded you may mark coverage for "
         f"newly warranted lines that respect the permission and avoid the listed failure_modes.\n"
         f"\n## Prose context (atmosphere only — do not narrate)\n"
@@ -2952,12 +4374,22 @@ async def _run_frame_contract_writer(
         f"\n## World Lock\nera: {world_lock.get('era','')}\n"
         + prev_block
     )
+    # Distinct cache key per round so a caching/checkpointing layer doesn't serve
+    # round-N-1's contract for round N. Single-pass keeps the legacy key.
+    cache_key = (
+        f"frame_contract:{frame_id}"
+        if round_total <= 1
+        else f"frame_contract:{frame_id}:r{round_idx + 1}of{round_total}"
+    )
     async with sem:
-        return await llm.generate_json(
+        return await _phase2_generate_json(
+            llm,
+            image_paths=image_paths,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
-            model=PHASE2_NODE_MODEL, temperature=PHASE2_NODE_TEMPERATURE,
+            model=PHASE2_NODE_MODEL,
+            temperature=_phase2_temperature(dialogue_policy, ceiling=0.7),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
-            cache_key=f"frame_contract:{frame_id}",
+            cache_key=cache_key,
         )
 
 
@@ -3559,6 +4991,196 @@ def _rep_overwrites_occupied_fields() -> bool:
     return os.getenv(
         "MORPHEUSWIRE_PHASE2_REP_OVERWRITE_OCCUPIED_FIELDS", "0"
     ).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _set_design_rounds() -> int:
+    """Number of ADDITIVE set-designer refinement rounds (clamped 1..4).
+
+    Read from MORPHEUSWIRE_SETDESIGN_ROUNDS (default 3). ``rounds <= 1`` is the
+    legacy single-pass behavior; higher values let the set designer SETTLE the
+    floorplan by feeding each round's output back in as the next round's prior.
+    """
+    raw = os.getenv("MORPHEUSWIRE_SETDESIGN_ROUNDS", "3")
+    try:
+        rounds = int(str(raw).strip())
+    except (TypeError, ValueError):
+        rounds = 3
+    return max(1, min(4, rounds))
+
+
+# What each additive round is asked to ADD/refine on top of the prior floorplan.
+# Round indices beyond this list reuse the final ("settle") focus.
+_SET_DESIGN_ROUND_FOCUS: tuple[str, ...] = (
+    # Round 1 — scale + the four cardinal walls.
+    "YOU DESIGN THE ENVIRONMENT ONLY — never place, stage, or position PEOPLE; "
+    "cast staging belongs to the spatial and frame agents. Objects may exist FOR "
+    "someone (a cushion at the table) but no cast ids appear in your output. "
+    "ROUND FOCUS (1/scale+shell): Establish the SCALE (grid_width, grid_depth) "
+    "and author ALL FOUR cardinal boundaries with descriptions. THE WALL IS THE "
+    "OUTERMOST SCOPE of the stage: an interior room uses kind=wall at its true "
+    "height; an OUTDOOR scene uses a LARGE stage with kind=open edges (nothing "
+    "built — the boundary is just where coverage ends) or kind=barrier for a "
+    "perimeter fence/parapet. Use BARRIERS for line elements anywhere on the "
+    "stage — railings, fences, blockades, parapets, hedges, and overhead beams "
+    "(height tiers: 1=0.35m curb, 2=0.75m low fence, 3=1.1m railing, 4=1.8m "
+    "blockade; beams set mount_y_m ~2.2). Use PATHS for roads/streets/trails/"
+    "corridors (polyline + width_m) and FLOOR_PATCHES for distinct ground — a "
+    "raised platform, a stone apron, a rug. Exterior scopes model EVERY "
+    "visible BUILDING as its own mass (buildings[]: footprint + eave height "
+    "~3.2m/storey + facade openings) — multiple buildings when the scene has "
+    "them. STAIRS connect levels (straight or curved, width_m + signed "
+    "rise_m) — author one wherever the story moves between heights; stairs "
+    "create the high/low shot staging. "
+    "SCALE IS REAL-WORLD METERS of the playable stage — author the location's TRUE "
+    "size, not a token grid: a small private room 3-6m, a shop interior 5-10m, a "
+    "hall or large interior 12-25m, an exterior lane/courtyard/street 15-40m. The "
+    "stage must be big enough that every camera setup the scene needs (wide "
+    "establishing shots included) fits INSIDE the walls with realistic subject "
+    "distances. Also author wall_height in meters (ordinary room ~2.4-3, grand "
+    "hall 4-6, open air = omit that wall instead), and a ZONE for every adjacent "
+    "visible area the scene looks at beyond the shell — a street below a balcony "
+    "(elevation_m -7), a courtyard outside the door (elevation_m 0) — so "
+    "cross-level and through-opening shots have real geometry. Do not worry yet "
+    "about typed openings or filling the room with objects.",
+    # Round 2 — typed openings + the landmark object.
+    "ROUND FOCUS (2/openings+landmark): Keep the prior scale + walls. ADD the typed "
+    "openings to each wall (door/window/arch/passage with an offset -1..1 along the "
+    "wall) and place the single LANDMARK object that anchors the room. Refine wall "
+    "descriptions only if needed; do not remove walls.",
+    # Round 3 — remaining objects + set dressing + LOGIC check.
+    "ROUND FOCUS (3/objects+logic): Keep the prior scale, walls, openings, and "
+    "landmark. ADD the remaining objects and set dressing — a lived-in room has "
+    "6-12 named objects (every functional surface the scene needs PLUS wall "
+    "furniture and dressing: screens, shelves, lanterns, racks, bedding). "
+    "UNITS: object x,z are FRACTIONS of the stage (-1..1, 0=center) — NEVER "
+    "meters; sizes ARE meters via w_m/d_m/h_m (author all three for every "
+    "functional object; verticality makes the room read — but dims must be REAL "
+    "furniture sizes: a go table 0.6-0.9m, a desk 1.2m, a counter 2.0m, a "
+    "cushion 0.5m; furniture never exceeds a third of the stage's short side, "
+    "only a landmark platform/stage may). Use the full shape "
+    "vocabulary (tall_box for screens/cabinets, slab for counters/platforms, "
+    "wedge for steps/roofs, arch for doorframes). DRESS THE ZONES: any zone "
+    "the scene overlooks (the lane below a balcony) needs its own objects — "
+    "set zone=<zone_id> on them (their x,z are fractions of THAT zone). "
+    "Then run a LOGIC CHECK: "
+    "for every authored prop in prop_in_scene and every implied action, ensure its "
+    "supporting furniture/surface/seat/fixture exists — add any missing supporter. "
+    "Every object must keep a NAME and a rationale. "
+    "STABLE LAYER: for every prop in prop_in_scene, CLAIM it on the object it "
+    "physically rests on via that object's `claimed_props`. Set `home` to an EMPTY "
+    "STRING \"\" for the common case (the prop sits ON its claiming object); only use a "
+    "mark_id or \"<object_id>:<n|s|e|w>\" when it sits somewhere else. `home` is an "
+    "anchor expression — NEVER a descriptive word (not \"surface\", \"table\", \"on\"). "
+    "Author named `marks` for any focal blocking point not tied to a single object. "
+    "These positions are PINNED for the WHOLE scene — author them ONCE and keep all "
+    "prior marks/claimed_props VERBATIM; never rename, renumber, or move them.",
+)
+
+
+def _frame_authoring_rounds() -> int:
+    """Number of SYNCHRONOUS per-scene frame-authoring rounds (clamped 1..4).
+
+    Read from MORPHEUSWIRE_FRAME_AUTHORING_ROUNDS (default 3). ``rounds <= 1`` is
+    the legacy single-pass frame-contract behavior. Higher values run the
+    Ripple-Effect synchronous loop: ALL frames in a scene finish round N before
+    any starts N+1, each round re-grounded on the prior round's solved camera /
+    storyboard so the scene settles a coherent MOVING camera (plan Part A §4.3).
+
+    When the scene-construction layer is bypassed
+    (`_scene_construction_mode()` == "bypass") the loop has no renders to
+    re-ground on, so this always returns 1 (single pass) regardless of the
+    env value.
+    """
+    if _scene_construction_bypassed():
+        raw = (os.getenv("MORPHEUSWIRE_FRAME_AUTHORING_ROUNDS") or "").strip()
+        if raw and raw != "1":
+            logger.info(
+                "frame authoring rounds forced to 1: scene-construction bypass "
+                "(MORPHEUSWIRE_FRAME_AUTHORING_ROUNDS=%s ignored)", raw,
+            )
+        return 1
+    raw = os.getenv("MORPHEUSWIRE_FRAME_AUTHORING_ROUNDS", "3")
+    try:
+        rounds = int(str(raw).strip())
+    except (TypeError, ValueError):
+        rounds = 3
+    return max(1, min(4, rounds))
+
+
+# What each synchronous frame-authoring round asks the agent to do, mirroring the
+# set-designer additive focus. Round indices beyond this list reuse the final
+# ("commit") focus. Round 1 has only the floorplan to ground on; rounds 2+ also
+# see their own solved camera-view render + the refreshed 3x3 storyboard board.
+_FRAME_ROUND_FOCUS: tuple[str, ...] = (
+    # Round 1 — place cast + camera onto the known floorplan.
+    "ROUND FOCUS (1/place): You see your frame's top-down FLOORPLAN. Place every "
+    "cast member at grid (x,z) with facing + posture, and author the camera_intent "
+    "(focus-on-subject, or a global wall camera at x,z + cardinal facing). Think "
+    "about WHERE in the room this shot is taken from. No camera view exists yet.",
+    # Round 2 — adjust for cross-frame coherence (the moving camera).
+    "ROUND FOCUS (2/coherence): You now also see your OWN solved camera-view render "
+    "and the labeled 3x3 STORYBOARD board of the scene. Adjust camera_intent so the "
+    "camera MOVES intentionally across the scene relative to your neighbors (no two "
+    "adjacent frames share a camera). Keep cast placement unless the beat demands a "
+    "change. The one mandatory inter-frame change is the camera.",
+    # Round 3 — commit the settled, moving-camera path.
+    "ROUND FOCUS (3/commit): Final pass. The storyboard should read as a continuous "
+    "left-to-right camera path. Lock camera_intent + cast (x,z); change only what the "
+    "beat requires. Resolve any remaining same-camera collisions with neighbors.",
+)
+
+
+def _contract_to_skeleton(contract: dict[str, Any], marker: dict[str, Any]) -> dict[str, Any]:
+    """Build a cold_place_items skeleton_frame from an AUTHORED frame contract.
+
+    Surfaces the agent-authored ``camera_intent`` + per-cast ``(x,z)`` / facing /
+    posture / looking_at as the TOP-PRIORITY inputs
+    :func:`pipeline.graph.scene_construction.cold_place_items` reads (it indexes
+    ``cast_placements`` by ``entity_id`` and reads ``camera_intent`` directly).
+    Cast/props with no authored coordinates are still listed under ``cast_ids`` /
+    ``prop_ids`` so they fall through to the deterministic spread (migration-safe).
+    Fail-safe: a malformed contract degrades to the marker's visibility only.
+    """
+    frame_id = str(contract.get("frame_id") or marker.get("frame_id") or "frame")
+    cast_ids = list(marker.get("cast_in_frame") or [])
+    prop_ids = list(marker.get("prop_in_frame") or [])
+    cast_placements: list[dict[str, Any]] = []
+    for bundle in (contract.get("cast_bundles") or []):
+        if not isinstance(bundle, dict):
+            continue
+        cid = str(bundle.get("cast_id") or "").strip()
+        if not cid:
+            continue
+        fields = bundle.get("fields") if isinstance(bundle.get("fields"), dict) else {}
+        rec: dict[str, Any] = {"entity_id": cid}
+        if isinstance(fields.get("x"), (int, float)):
+            rec["x"] = float(fields["x"])
+        if isinstance(fields.get("z"), (int, float)):
+            rec["z"] = float(fields["z"])
+        # facing_direction / looking_at / posture already exist on the bundle and
+        # carry straight through to the cold placer (which fills any blanks).
+        if fields.get("facing_direction"):
+            rec["facing"] = str(fields["facing_direction"])
+        if fields.get("looking_at"):
+            rec["looking_at"] = str(fields["looking_at"])
+        if fields.get("posture"):
+            rec["posture"] = str(fields["posture"])
+        # Mannequin pose detail — optional, carried verbatim to cold placement.
+        for pose_key in ("left_arm", "right_arm", "left_leg", "right_leg",
+                         "weight_on", "zone"):
+            if fields.get(pose_key):
+                rec[pose_key] = str(fields[pose_key])
+        for pose_key in ("torso_lean_deg", "head_yaw_deg", "head_pitch_deg"):
+            if isinstance(fields.get(pose_key), (int, float)):
+                rec[pose_key] = float(fields[pose_key])
+        cast_placements.append(rec)
+    skeleton: dict[str, Any] = {"id": frame_id, "cast_ids": cast_ids, "prop_ids": prop_ids}
+    if cast_placements:
+        skeleton["cast_placements"] = cast_placements
+    cam = contract.get("camera_intent")
+    if isinstance(cam, dict) and cam:
+        skeleton["camera_intent"] = cam
+    return skeleton
 
 
 def _record_sensitivity(
@@ -5123,6 +6745,10 @@ def _render_frame_contract(
     lines.append(f"| suggested_duration: {contract.get('suggested_duration','')}")
     lines.append(f"| visual_flow_element: {contract.get('visual_flow_element','')}")
     lines.append(f"| emotional_arc: {contract.get('emotional_arc','')}")
+    lines.append(f"| frame_state: {contract.get('frame_state','')}")
+    lines.append(f"| transition_action: {contract.get('transition_action','')}")
+    lines.append(f"| anchor_role: {contract.get('anchor_role','')}")
+    lines.append(f"| rationale: {contract.get('rationale','')}")
     for field_name in (
         "shot_description",
         "lighting",
@@ -5224,6 +6850,853 @@ def _write_scene_drafts(project_dir: Path, assembled: str) -> int:
     return written
 
 
+# ─── Tier 0 orchestration helper (extracted for testing) ───────────────────
+
+
+def _scene_skeleton_frames(scene: dict[str, Any]) -> list[dict[str, Any]]:
+    """Per-frame loose skeletons for cold placement, from Stage 1 markers/roster.
+
+    Prefers Stage 1 frame blueprints (real per-frame visibility); falls back to
+    a deterministic stub stager so every scene yields ``frame_count`` skeletons.
+    Each skeleton carries an ``id`` (=frame_id) + ``cast_ids``/``prop_ids`` that
+    :func:`pipeline.graph.scene_construction.cold_place_items` reads.
+    """
+    sid = str(scene.get("scene_id") or "")
+    markers = _markers_from_stage1_frame_blueprints(scene) or _stub_stager(scene).get("markers") or []
+    skeletons: list[dict[str, Any]] = []
+    for marker in markers:
+        local_frame = int(marker.get("local_frame") or (len(skeletons) + 1))
+        skeletons.append({
+            "id": _frame_id_for(sid, local_frame),
+            "cast_ids": list(marker.get("cast_in_frame") or []),
+            "prop_ids": list(marker.get("prop_in_frame") or []),
+        })
+    return skeletons
+
+
+async def run_tier0_scene_construction(
+    project_dir: Path,
+    spawn: dict[str, Any],
+    *,
+    llm: Phase2RepLLM,
+    sem: asyncio.Semaphore,
+    checkpoint_namespace: str,
+    sp_spatial: str,
+    sp_setdesign: str,
+    context_files: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    """Run TIER 0 scene construction and persist the frame-intent + identity sidecars.
+
+    Steps (all additive + fail-safe):
+
+      1. Spawn one spatial-distance agent + one set-designer agent per scene
+         (checkpointed REP waves); failures fall back to schema-valid stubs.
+      2. Record each agent's grid-blocking output as sensitivities.
+      3. Run the deterministic COLD item-placement
+         (:func:`pipeline.graph.scene_construction.cold_place_items`) over every
+         frame to produce ``{frame_id: FrameSceneIntent-json}``.
+      4. Build the identity registry from cast/props + the set designer's named
+         set objects + rationales (operator overrides honored).
+      5. Persist BOTH sidecars into ``creative_output/``.
+
+    Returns a summary dict (sensitivities/intents/registry sizes + the recorded
+    sensitivity ledger) for telemetry and testing.
+    """
+    from pipeline.graph.color_index import build_identity_registry
+    from pipeline.graph.scene_construction import cold_place_items
+    from pipeline.graph.schema_support import Floorplan
+    from pipeline.manifest_language import (
+        _persist_frame_intent_sidecar,
+        _persist_scene_identity_sidecar,
+        write_floorplan_sidecar_map,
+        load_floorplan_sidecar,
+    )
+
+    scenes = spawn.get("scenes") or []
+    context_files = context_files if isinstance(context_files, list) else []
+
+    emit_substage(
+        phase=2,
+        stage="2.node_rep.t0",
+        label="Stage 2 node-REP scene construction",
+        total=max(1, len(scenes) * 2),
+    )
+
+    # ── (1) Build + run Tier-0 jobs ──────────────────────────────────
+    t0_jobs: list[CheckpointJob] = []
+    for scene in scenes:
+        sid = scene["scene_id"]
+        # Scene-scoped context files (audit B4) — projected ONCE per scene;
+        # both Tier-0 agents for the scene share the same projection.
+        scene_context = _scene_scoped_context_files(context_files, scene)
+        t0_jobs.append((
+            f"{sid}__spatial",
+            f"spatial_distance:{sid}",
+            lambda scene=scene, ctx=scene_context: _run_spatial_distance_agent(
+                llm, scene, spawn["cast_roster"], spawn["prop_roster"],
+                spawn["world_lock"], sem, sp_spatial,
+                spawn.get("dialogue_policy") or {}, ctx,
+            ),
+            lambda payload, sid=sid: (
+                isinstance(payload, dict)
+                and payload.get("scene_id") == sid
+                and isinstance(payload.get("spatial_sensitivities"), list)
+            ),
+        ))
+        t0_jobs.append((
+            f"{sid}__setdesign",
+            f"set_designer:{sid}",
+            lambda scene=scene, ctx=scene_context: _settle_set_designer_floorplan(
+                llm, scene, spawn["cast_roster"], spawn["prop_roster"],
+                spawn["world_lock"], sem, sp_setdesign,
+                spawn.get("dialogue_policy") or {}, ctx,
+            ),
+            lambda payload, sid=sid: (
+                isinstance(payload, dict)
+                and payload.get("scene_id") == sid
+                and isinstance(payload.get("floorplan"), dict)
+            ),
+        ))
+
+    t0_raw, t0_checkpoint = await _run_checkpointed_jobs(
+        project_dir,
+        namespace=checkpoint_namespace,
+        tier="t0_scene_construction",
+        jobs=t0_jobs,
+        progress_kind="stage2_node",
+        progress_action="scene_construction",
+    )
+
+    # ── Split into per-scene spatial + set-design with stub fallback ──
+    spatial_by_scene: dict[str, list[dict[str, Any]]] = {}
+    setdesign_by_scene: dict[str, dict[str, Any]] = {}
+    floorplan_by_scene: dict[str, Any] = {}
+    # The set-designer payload carries the AUTHORITATIVE (sub)location id it designed
+    # for (e.g. loc_main_hall), which is the correct key for the floorplan sidecar —
+    # the `scenes` list's `location` field is often empty for sub-location scenes, so
+    # keying floorplan_by_location off it silently drops per-sublocation floorplans.
+    setdesign_location_by_scene: dict[str, str] = {}
+    t0_spatial_stubs = 0
+    t0_setdesign_stubs = 0
+    sensitivities: list[dict[str, Any]] = []
+
+    for i, r in enumerate(t0_raw):
+        scene_idx = i // 2
+        is_spatial = (i % 2 == 0)
+        scene = scenes[scene_idx]
+        sid = scene["scene_id"]
+        if is_spatial:
+            valid = (isinstance(r, dict) and r.get("scene_id") == sid
+                     and isinstance(r.get("spatial_sensitivities"), list))
+            payload = r if valid else _stub_spatial_distance(scene)
+            if not valid:
+                t0_spatial_stubs += 1
+            records: list[dict[str, Any]] = []
+            for item in payload.get("spatial_sensitivities") or []:
+                if not isinstance(item, dict):
+                    continue
+                node_id = str(item.get("node_id") or "").strip()
+                if not node_id:
+                    continue
+                # proposed_value carries the {x,z} pin the cold placer reads.
+                proposed = {"x": item.get("x"), "z": item.get("z")}
+                try:
+                    elevation_m = float(item.get("elevation_m") or 0.0)
+                except (TypeError, ValueError):
+                    elevation_m = 0.0
+                _record_sensitivity(
+                    sensitivities,
+                    agent_id="spatial_distance_agent",
+                    node_id=node_id,
+                    kind=str(item.get("kind") or "spatial_distance"),
+                    severity=_sensitivity_severity(item.get("confidence")),
+                    field=str(item.get("field") or "spatial_position"),
+                    current_value="",
+                    proposed_value=proposed,
+                    reason=str(item.get("reason") or item.get("relationship") or ""),
+                )
+                records.append({
+                    "node_id": node_id,
+                    "kind": str(item.get("kind") or "spatial_distance"),
+                    "field": str(item.get("field") or "spatial_position"),
+                    "proposed_value": proposed,
+                    # Signed story elevation (meters vs the location floor) —
+                    # read by cold_place_items via _spatial_index.
+                    "elevation_m": elevation_m,
+                })
+            spatial_by_scene[sid] = records
+        else:
+            valid = (isinstance(r, dict) and r.get("scene_id") == sid
+                     and isinstance(r.get("floorplan"), dict))
+            payload = r if valid else _stub_set_designer(scene)
+            if not valid:
+                t0_setdesign_stubs += 1
+            setdesign_location_by_scene[sid] = str(payload.get("location_id") or "").strip()
+            fp_dict = payload.get("floorplan") or {}
+            objects = fp_dict.get("objects") if isinstance(fp_dict, dict) else []
+            placements: list[dict[str, Any]] = []
+            for obj in objects or []:
+                if not isinstance(obj, dict):
+                    continue
+                oid = str(obj.get("object_id") or "").strip()
+                if not oid:
+                    continue
+                placements.append({
+                    "object_id": oid,
+                    "name": str(obj.get("name") or oid),
+                    "x": obj.get("x", 0.0),
+                    "z": obj.get("z", 0.0),
+                    "rationale": str(obj.get("rationale") or ""),
+                    "shape": str(obj.get("shape") or "box"),
+                    "size": str(obj.get("size") or "medium"),
+                })
+                _record_sensitivity(
+                    sensitivities,
+                    agent_id="set_designer_agent",
+                    node_id=oid,
+                    kind="set_design",
+                    severity="low",
+                    field="set_object",
+                    current_value="",
+                    proposed_value={"x": obj.get("x"), "z": obj.get("z"),
+                                    "name": str(obj.get("name") or oid)},
+                    reason=str(obj.get("rationale") or ""),
+                )
+            setdesign_by_scene[sid] = {"placements": placements}
+            # Build a Floorplan model for the cold placer's env scaling.
+            try:
+                _fp = Floorplan.model_validate(fp_dict)
+                # D3: the stable layer (marks + claimed_props) is authored ONCE in the
+                # set-designer settle and is read-only thereafter. Hand downstream a
+                # deep copy so no later stage mutates the settled positions. (A defensive
+                # snapshot, not frozen=True — the bridge mutates entity dicts in place.)
+                floorplan_by_scene[sid] = _fp.model_copy(deep=True)
+            except Exception:  # noqa: BLE001 - malformed floorplan -> no env (legacy)
+                floorplan_by_scene[sid] = None
+
+    # ── (2) Build the identity registry ──────────────────────────────
+    set_names: dict[str, str] = {}
+    set_rationales: dict[str, str] = {}
+    set_object_ids: list[str] = []
+    for sid, design in setdesign_by_scene.items():
+        for obj in design.get("placements") or []:
+            oid = str(obj.get("object_id") or "")
+            if oid and oid not in set_names:
+                set_object_ids.append(oid)
+                set_names[oid] = str(obj.get("name") or oid)
+                set_rationales[oid] = str(obj.get("rationale") or "")
+
+    names: dict[str, str] = dict(set_names)
+    for cid, seed in (spawn.get("cast_seeds") or {}).items():
+        if isinstance(seed, dict) and seed.get("name"):
+            names[cid] = str(seed["name"])
+    for pid, seed in (spawn.get("prop_seeds") or {}).items():
+        if isinstance(seed, dict) and seed.get("name"):
+            names[pid] = str(seed["name"])
+
+    color_overrides = _tier0_color_overrides(spawn)
+    registry = build_identity_registry(
+        spawn.get("cast_roster") or [],
+        spawn.get("prop_roster") or [],
+        set_object_ids,
+        overrides=color_overrides,
+        names=names,
+        rationales=set_rationales,
+    )
+
+    # ── (3) Reconcile to ONE floorplan per location ──────────────────
+    # The set-designer authors a floorplan per scene; collapse to one per
+    # location (first scene with a floorplan wins) so the geometry the cold
+    # placer uses is IDENTICAL to the floorplan the Phase-3 parser later
+    # hydrates onto LocationNode.floorplan. Closes the dual-floorplan seam:
+    # apply_frame_geometry + the Phase-4 cardinal grid then solve against the
+    # SAME room the cast were placed in.
+    floorplan_by_location: dict[str, Any] = {}
+    scene_location: dict[str, str] = {}
+    for scene in scenes:
+        sid = scene["scene_id"]
+        # Prefer the set-designer payload's authoritative (sub)location id: the
+        # scenes list's `location` is frequently empty for sub-location scenes,
+        # which silently dropped per-sublocation floorplans from the sidecar.
+        loc = setdesign_location_by_scene.get(sid) or str(scene.get("location") or "").strip()
+        scene_location[sid] = loc
+        fp = floorplan_by_scene.get(sid)
+        if loc and fp is not None and loc not in floorplan_by_location:
+            floorplan_by_location[loc] = fp
+
+    # ── (4) COLD item-placement over every frame ─────────────────────
+    frame_intents: dict[str, dict[str, Any]] = {}
+    for scene in scenes:
+        sid = scene["scene_id"]
+        loc = scene_location.get(sid) or ""
+        floorplan = floorplan_by_location.get(loc) or floorplan_by_scene.get(sid)
+        spatial = spatial_by_scene.get(sid) or []
+        set_design = setdesign_by_scene.get(sid) or {}
+        for skeleton in _scene_skeleton_frames(scene):
+            try:
+                intent = cold_place_items(
+                    skeleton, floorplan, spatial, set_design, registry=registry,
+                )
+            except Exception:  # noqa: BLE001 - one bad frame must not break the tier
+                continue
+            if intent.get("placements"):
+                frame_intents[str(skeleton["id"])] = intent
+
+    # ── (5) Persist sidecars + reconcile the location floorplan sidecar ─
+    _persist_frame_intent_sidecar(project_dir, frame_intents)
+    _persist_scene_identity_sidecar(project_dir, registry)
+
+    # Merge the set-designer floorplans into room_intent.json (over any Phase-1
+    # authored entries) so _attach_location_floorplans hydrates LocationNode with
+    # the SAME geometry used above. The merged map is ALREADY keyed by location_id,
+    # so it must go through write_floorplan_sidecar_map — NOT _persist_floorplan_sidecar,
+    # which extracts from a `{"locations": [...]}` skeleton and would silently write
+    # nothing for this shape. Fail-safe; never raises.
+    if floorplan_by_location:
+        try:
+            merged = dict(load_floorplan_sidecar(project_dir) or {})
+            for loc, fp in floorplan_by_location.items():
+                if not loc or fp is None:
+                    continue
+                try:
+                    merged[loc] = fp.model_dump()
+                except Exception:  # noqa: BLE001 - skip one bad floorplan, keep the rest
+                    continue
+            write_floorplan_sidecar_map(merged, project_dir)
+        except Exception:  # noqa: BLE001 - reconciliation must never break the tier
+            pass
+
+    emit_checkpoint(
+        kind="stage2_node",
+        id="scene_construction",
+        status="succeeded",
+        action="scene_construction",
+        frame_intents=len(frame_intents),
+        registry=len(registry),
+        sensitivities=len(sensitivities),
+        total=max(1, len(scenes) * 2),
+    )
+
+    return {
+        "tier": "t0_scene_construction",
+        "checkpoint": t0_checkpoint,
+        "jobs": len(t0_jobs),
+        "spatial_stubs": t0_spatial_stubs,
+        "setdesign_stubs": t0_setdesign_stubs,
+        "sensitivities_recorded": len(sensitivities),
+        "sensitivities": sensitivities,
+        "frame_intents": frame_intents,
+        "frame_intents_written": len(frame_intents),
+        "registry": registry,
+        "set_object_ids": set_object_ids,
+        # Part A — the placement context the t2 synchronous round loop reuses to
+        # re-cold-place authored coordinates, solve geometry, and render the
+        # per-frame floorplan/camera-view grounding each round.
+        "floorplan_by_location": floorplan_by_location,
+        "floorplan_by_scene": floorplan_by_scene,
+        "scene_location": scene_location,
+        "spatial_by_scene": spatial_by_scene,
+        "setdesign_by_scene": setdesign_by_scene,
+    }
+
+
+def _tier0_color_overrides(spawn: dict[str, Any]) -> dict[str, str]:
+    """Operator-pinned ``node_id -> color-name`` overrides for the registry.
+
+    Reads ``spawn['color_overrides']`` (a loose ``{node_id: color_name}`` map),
+    if present. Fail-safe: missing/malformed -> {} so auto-assignment applies.
+    """
+    raw = spawn.get("color_overrides")
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k): str(v) for k, v in raw.items() if str(k) and str(v)}
+
+
+# ─── Part A: synchronous per-scene frame-authoring round loop ──────────────
+
+
+def _frame_authoring_floorplan_for(scene: dict[str, Any], t0_result: dict[str, Any]) -> Any:
+    """Resolve the Floorplan model the cold placer + renders use for a scene."""
+    sid = scene["scene_id"]
+    loc = (t0_result.get("scene_location") or {}).get(sid) or str(scene.get("location") or "").strip()
+    floorplan_by_location = t0_result.get("floorplan_by_location") or {}
+    floorplan_by_scene = t0_result.get("floorplan_by_scene") or {}
+    return floorplan_by_location.get(loc) or floorplan_by_scene.get(sid)
+
+
+def _cold_place_from_contract(
+    contract: dict[str, Any],
+    marker: dict[str, Any],
+    scene: dict[str, Any],
+    t0_result: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Cold-place ONE frame's AUTHORED contract into a FrameSceneIntent.
+
+    Builds the skeleton from the contract's authored camera_intent + per-cast
+    (x,z) and runs the SAME deterministic placer the t0 sidecar uses, so authored
+    coordinates win at top priority and any blanks fall through to the spread.
+    Returns the ``{"placements":..., "camera":...}`` intent, or None on failure.
+    """
+    from pipeline.graph.scene_construction import cold_place_items
+
+    sid = scene["scene_id"]
+    floorplan = _frame_authoring_floorplan_for(scene, t0_result)
+    spatial = (t0_result.get("spatial_by_scene") or {}).get(sid) or []
+    set_design = (t0_result.get("setdesign_by_scene") or {}).get(sid) or {}
+    registry = t0_result.get("registry") or {}
+    try:
+        skeleton = _contract_to_skeleton(contract, marker)
+        return cold_place_items(skeleton, floorplan, spatial, set_design, registry=registry)
+    except Exception:  # noqa: BLE001 - a bad frame must not break the round
+        return None
+
+
+def _scene_construction_mode() -> str:
+    """See :func:`pipeline.graph.directional.scene_construction_mode` (canonical)."""
+    from pipeline.graph.directional import scene_construction_mode
+
+    return scene_construction_mode()
+
+
+def _scene_construction_bypassed() -> bool:
+    return _scene_construction_mode() == "bypass"
+
+
+def _rep_text_only() -> bool:
+    """REP frame-authoring runs TEXT-ONLY (no grounding images) when set.
+
+    True when MORPHEUSWIRE_REP_TEXT_ONLY is set (test mode: the agent works
+    purely from the position-engine FORM — its own prior contract plus the
+    neighbor camera/cast (x,z) coordinates and durations as text) OR when the
+    scene-construction layer is bypassed (`_scene_construction_mode()` ==
+    "bypass": there is no 3D layer to render grounding images from). Renders
+    and the storyboard board are skipped in both cases.
+    """
+    if _scene_construction_bypassed():
+        return True
+    return (os.getenv("MORPHEUSWIRE_REP_TEXT_ONLY") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+# Injected (round 2+) into the text-only frame-authoring prompt. Makes the agent
+# reason about cross-frame movement from coordinates alone before re-authoring.
+_FRAME_MOVEMENT_REASONING_BLOCK = (
+    "\n## Movement reasoning (text-only REP — reason from the POSITION FORM, no images)\n"
+    "You are correcting positions from the directional/position engine's solved FORM for THIS "
+    "frame plus its neighbors (above) and your own prior contract (below). No images are given "
+    "— reason spatially from the (x,z) coordinates, camera_intent, and durations.\n"
+    "Before you re-author cast (x,z) + camera_intent, reason explicitly:\n"
+    "1. CAUSE: why did the previous frame leave the camera/subject where it did, and where must "
+    "they be for the next frame? Any movement needs a readable cause (a look, a step toward a "
+    "goal, a reaction) — not drift.\n"
+    "2. REASONABLENESS vs TIME & DENSITY: suggested_duration is the interval to the next beat; a "
+    "subject can only travel a plausible distance in that time. Given how densely frames cover "
+    "this stretch, do the start/end positions interpolate smoothly, or do they imply teleporting "
+    "between adjacent frames? Keep displacement within what the duration physically allows.\n"
+    "3. MOVE THE SUBJECT, OR JUST THE CAMERA? Decide whether the beat truly needs the SUBJECT to "
+    "relocate, or whether it reads better as a CAMERA change only — hold the subject ~in place "
+    "and re-frame (new camera position / facing / height, or a different focus target). PREFER a "
+    "camera-only change unless the story genuinely requires the subject to move; over-moving "
+    "subjects between dense frames reads as jitter.\n"
+    "Author (x,z) so motion across this frame and its neighbors BEGINS and ENDS where it is "
+    "physically sensible for the time and frame density; otherwise hold position and move the "
+    "camera. Note the decision briefly in directing / field_sensitivities.\n"
+)
+
+
+def _frame_authoring_neighbor_text(
+    scene_frame_ids: list[str], frame_id: str, best_contract: dict[str, dict[str, Any]]
+) -> str:
+    """Compact REP text describing the adjacent frames' AUTHORED camera + cast.
+
+    Surfaces the immediate previous/next frame's camera_intent + cast (x,z) so the
+    agent can MOVE the camera intentionally (no two adjacent frames share a camera)
+    and stay spatially coherent. Empty when no neighbor has authored yet.
+    """
+    try:
+        i = scene_frame_ids.index(frame_id)
+    except ValueError:
+        return ""
+    lines: list[str] = []
+    for j, rel in ((i - 1, "previous"), (i + 1, "next")):
+        if not (0 <= j < len(scene_frame_ids)):
+            continue
+        c = best_contract.get(scene_frame_ids[j])
+        if not isinstance(c, dict):
+            continue
+        cam = c.get("camera_intent") if isinstance(c.get("camera_intent"), dict) else {}
+        if cam:
+            cam_desc = (
+                f"mode={cam.get('mode', '')} on={cam.get('on', '')} "
+                f"facing={cam.get('facing', '')} (x={cam.get('x', '')},z={cam.get('z', '')})"
+            )
+        else:
+            cam_desc = "no camera authored yet"
+        cast_bits: list[str] = []
+        for b in (c.get("cast_bundles") or [])[:4]:
+            if not isinstance(b, dict):
+                continue
+            f = b.get("fields") if isinstance(b.get("fields"), dict) else {}
+            if "x" in f or "z" in f:
+                cast_bits.append(f"{b.get('cast_id', '')}@(x={f.get('x', '')},z={f.get('z', '')})")
+        cast_desc = ("cast " + ", ".join(cast_bits)) if cast_bits else ""
+        dur = c.get("suggested_duration", "")
+        dur_bit = f" (dur≈{dur}s to next beat)" if dur not in ("", None) else ""
+        lines.append(f"{rel} frame {scene_frame_ids[j]}{dur_bit}: camera {cam_desc}. {cast_desc}".strip())
+    return "\n".join(lines)
+
+
+def _render_frame_authoring_grounding(
+    frame_spawn: list[tuple[dict[str, Any], dict[str, Any], str]],
+    intents_by_frame: dict[str, dict[str, Any]],
+    t0_result: dict[str, Any],
+    *,
+    out_dir: Path,
+    provider: Any,
+    with_camera_view: bool,
+) -> tuple[dict[str, list[str]], dict[str, str]]:
+    """Render each frame's grounding + the per-scene 3x3 storyboard board.
+
+    Returns ``(frame_images, frame_board)``:
+      * ``frame_images[frame_id]`` = ``[floorplan]`` (round-1 grounding) or
+        ``[floorplan, camera_view]`` (``with_camera_view``).
+      * ``frame_board[frame_id]`` = the storyboard PNG for that frame's 3x3 window
+        (shared across a <=9-frame scene; per-frame sliding window when >9).
+    Fully fail-safe: any render failure leaves that artifact out rather than raising.
+    """
+    from pipeline.graph import frame_storyboard
+
+    frame_images: dict[str, list[str]] = {}
+    frame_board: dict[str, str] = {}
+    camview_by_frame: dict[str, str] = {}
+    scene_of: dict[str, dict[str, Any]] = {}
+    frames_by_scene: dict[str, list[str]] = {}
+    for scene, marker, frame_id in frame_spawn:
+        sid = scene["scene_id"]
+        scene_of[frame_id] = scene
+        frames_by_scene.setdefault(sid, []).append(frame_id)
+
+    # (1) Per-frame floorplan (+ camera-view) renders.
+    for scene, marker, frame_id in frame_spawn:
+        intent = intents_by_frame.get(frame_id)
+        if not isinstance(intent, dict):
+            continue
+        floorplan = _frame_authoring_floorplan_for(scene, t0_result)
+        try:
+            renders = frame_storyboard.render_frame_grounding(
+                floorplan, intent, out_dir=out_dir, frame_id=frame_id, provider=provider,
+            )
+        except Exception:  # noqa: BLE001 - rendering must never break the round
+            continue
+        imgs: list[str] = []
+        fp = renders.get("floorplan")
+        if fp:
+            imgs.append(str(fp))
+        if with_camera_view:
+            cv = renders.get("camera_view")
+            if cv:
+                camview_by_frame[frame_id] = str(cv)
+                imgs.append(str(cv))
+        if imgs:
+            frame_images[frame_id] = imgs
+
+    # (2) Per-scene 3x3 storyboard from the camera-views (only once they exist).
+    if with_camera_view:
+        board_cache: dict[tuple, str] = {}
+        for sid, fids in frames_by_scene.items():
+            for frame_id in fids:
+                window = frame_storyboard.select_storyboard_window(fids, frame_id)
+                key = tuple(window)
+                if key in board_cache:
+                    frame_board[frame_id] = board_cache[key]
+                    continue
+                cells = [
+                    (w, camview_by_frame.get(w)) if w else (None, None)
+                    for w in window
+                ]
+                board_name = f"{sid}__board__{frame_id}.png"
+                try:
+                    board = frame_storyboard.build_scene_storyboard(
+                        cells, out_path=out_dir / "frames" / "grounding" / board_name,
+                    )
+                except Exception:  # noqa: BLE001 - board is additive
+                    board = None
+                if board:
+                    board_cache[key] = str(board)
+                    frame_board[frame_id] = str(board)
+    return frame_images, frame_board
+
+
+def _persist_authored_frame_intents(
+    project_dir: Path,
+    frame_spawn: list[tuple[dict[str, Any], dict[str, Any], str]],
+    best_contract: dict[str, dict[str, Any]],
+    t0_result: dict[str, Any],
+) -> int:
+    """Re-cold-place the FINAL authored contracts and MERGE over the t0 sidecar.
+
+    The t0 frame-intent sidecar was built from the (empty-coordinate) skeleton, so
+    it holds the deterministic spread. After the synchronous loop settles authored
+    coordinates, re-place them and overwrite those frames in the sidecar so the
+    Phase-3 parser hydrates ``FrameNode.scene_intent`` with the AUTHORED geometry.
+    Additive + fail-safe: frames that authored nothing keep their deterministic
+    intent; any failure leaves the sidecar untouched.
+    """
+    from pipeline.manifest_language import _persist_frame_intent_sidecar
+
+    merged: dict[str, dict[str, Any]] = dict(t0_result.get("frame_intents") or {})
+    updated = 0
+    for scene, marker, frame_id in frame_spawn:
+        contract = best_contract.get(frame_id)
+        if not isinstance(contract, dict):
+            continue
+        skeleton = _contract_to_skeleton(contract, marker)
+        # Only override when the agent actually authored coordinates.
+        if not (skeleton.get("cast_placements") or skeleton.get("camera_intent")):
+            continue
+        intent = _cold_place_from_contract(contract, marker, scene, t0_result)
+        if isinstance(intent, dict) and intent.get("placements"):
+            merged[str(frame_id)] = intent
+            updated += 1
+    if updated:
+        try:
+            _persist_frame_intent_sidecar(project_dir, merged)
+        except Exception:  # noqa: BLE001 - persistence must never break the run
+            return 0
+    return updated
+
+
+async def _run_frame_authoring_rounds(
+    project_dir: Path,
+    spawn: dict[str, Any],
+    llm: Phase2RepLLM,
+    sem: asyncio.Semaphore,
+    sp_contract: str,
+    context_files: list[dict[str, str]] | None,
+    *,
+    frame_spawn: list[tuple[dict[str, Any], dict[str, Any], str]],
+    prose_by_scene: dict[str, list[str]],
+    checkpoint_namespace: str,
+    round_total: int,
+    t0_result: dict[str, Any],
+    summary: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """SYNCHRONOUS per-scene frame-authoring loop (plan Part A §4.3).
+
+    All frames finish round N before any starts N+1 (the Ripple-Effect barrier =
+    awaiting the per-round checkpoint wave). Each round re-grounds on the prior
+    round's solved camera-view + the refreshed 3x3 storyboard so the scene settles
+    a coherent MOVING camera. ``round_total <= 1`` is the legacy single parallel,
+    text-only pass. Per-frame last-good retention: a failed/stub frame keeps its
+    best prior-round contract. Returns contract_results in ``frame_spawn`` order.
+    """
+    round_total = max(1, min(4, int(round_total)))
+
+    # Scene grouping (frame ids in scene order) for boards + neighbor REP.
+    frames_by_scene: dict[str, list[str]] = {}
+    for scene, marker, frame_id in frame_spawn:
+        frames_by_scene.setdefault(scene["scene_id"], []).append(frame_id)
+
+    # Scene-scoped context files (audit B4) — projected ONCE per scene (not
+    # per frame, not per round); every frame job in the scene, across all
+    # authoring rounds, reuses the same projection.
+    context_by_scene: dict[str, list[dict[str, str]]] = {}
+    for scene, _marker, _frame_id in frame_spawn:
+        sid = scene["scene_id"]
+        if sid not in context_by_scene:
+            context_by_scene[sid] = _scene_scoped_context_files(context_files, scene)
+
+    # Legacy prior-FRAME continuity hint (used only on round 1, as before).
+    prior_frame_hint: dict[str, dict[str, Any] | None] = {}
+    prev_by_scene: dict[str, tuple[str, dict[str, Any]]] = {}
+    for scene, marker, frame_id in frame_spawn:
+        sid = scene["scene_id"]
+        hint: dict[str, Any] | None = None
+        if sid in prev_by_scene:
+            pfid, pmk = prev_by_scene[sid]
+            hint = {
+                "frame_id": pfid,
+                "local_frame": pmk.get("local_frame"),
+                "stage1_shot_type_tag": pmk.get("shot_type_tag"),
+                "stage1_description": pmk.get("description"),
+                "cast_in_frame": pmk.get("cast_in_frame") or [],
+                "prop_in_frame": pmk.get("prop_in_frame") or [],
+                "has_dialogue": bool(pmk.get("has_dialogue")),
+            }
+        prior_frame_hint[frame_id] = hint
+        prev_by_scene[sid] = (frame_id, marker)
+
+    # One directional provider for the whole loop (Chromium startup is expensive).
+    provider: Any = None
+    grounding_dir = project_dir / "creative_output" / "stage2_grounding"
+    if round_total > 1 and not _rep_text_only():
+        try:
+            from pipeline.directional import DirectionalProvider
+            provider = DirectionalProvider()
+        except Exception:  # noqa: BLE001 - engine unavailable -> placeholder renders
+            provider = None
+
+    best_contract: dict[str, dict[str, Any]] = {}
+    frame_images: dict[str, list[str]] = {}
+    frame_board: dict[str, str] = {}
+
+    # Round-1 grounding = the FLOORPLAN only, rendered from the t0 deterministic
+    # intent (no camera view exists until round 1's placement is solved).
+    if round_total > 1 and not _rep_text_only():
+        try:
+            frame_images, _ = _render_frame_authoring_grounding(
+                frame_spawn, dict(t0_result.get("frame_intents") or {}), t0_result,
+                out_dir=grounding_dir, provider=provider, with_camera_view=False,
+            )
+        except Exception:  # noqa: BLE001 - grounding is additive
+            frame_images = {}
+
+    for round_idx in range(round_total):
+        focus = (
+            _FRAME_ROUND_FOCUS[min(round_idx, len(_FRAME_ROUND_FOCUS) - 1)]
+            if round_total > 1 else ""
+        )
+        emit_substage(
+            phase=2,
+            stage=f"2.node_rep.t2.r{round_idx + 1}",
+            label=f"Stage 2 frame authoring round {round_idx + 1}/{round_total}",
+            total=len(frame_spawn),
+        )
+        jobs: list[CheckpointJob] = []
+        for scene, marker, frame_id in frame_spawn:
+            sid = scene["scene_id"]
+            prev_contract = (
+                best_contract.get(frame_id) if round_idx > 0
+                else prior_frame_hint.get(frame_id)
+            )
+            neighbor = (
+                _frame_authoring_neighbor_text(frames_by_scene.get(sid, []), frame_id, best_contract)
+                if round_idx > 0 else ""
+            )
+            if _rep_text_only():
+                img_paths = []  # text-only: the position FORM lives in prev_contract + neighbor text
+            else:
+                img_paths = list(frame_images.get(frame_id, []))
+                board = frame_board.get(frame_id)
+                if board:
+                    img_paths.append(board)
+            tier_key = (
+                frame_id if round_total <= 1
+                else f"{frame_id}:r{round_idx + 1}of{round_total}"
+            )
+            jobs.append((
+                tier_key,
+                f"frame_contract:{frame_id}",
+                lambda scene=scene, marker=marker, frame_id=frame_id,
+                       prev_contract=prev_contract, neighbor=neighbor,
+                       img_paths=img_paths, round_idx=round_idx, focus=focus,
+                       ctx=context_by_scene.get(sid):
+                    _run_frame_contract_writer(
+                        llm, scene, marker, frame_id,
+                        prose_by_scene.get(scene["scene_id"], []),
+                        prev_contract,
+                        spawn["world_lock"], sem, sp_contract, ctx,
+                        dialogue_policy=spawn.get("dialogue_policy"),
+                        round_idx=round_idx, round_total=round_total, round_focus=focus,
+                        image_paths=img_paths or None,
+                        neighbor_sensitivities=neighbor,
+                    ),
+                lambda payload, frame_id=frame_id: (
+                    isinstance(payload, dict) and payload.get("frame_id") == frame_id
+                ),
+            ))
+
+        tier = (
+            "t2_frame_contract" if round_total <= 1
+            else f"t2_frame_contract_r{round_idx + 1}"
+        )
+        raw, checkpoint = await _run_checkpointed_jobs(
+            project_dir,
+            namespace=checkpoint_namespace,
+            tier=tier,
+            jobs=jobs,
+            progress_kind="stage2_frame_contract",
+            progress_action="frame_contract_writer",
+        )
+        summary["checkpoint_waves"][tier] = checkpoint
+
+        # BARRIER reached: fold this round's results with last-good retention.
+        for (scene, marker, frame_id), r in zip(frame_spawn, raw):
+            if isinstance(r, dict) and r.get("frame_id") == frame_id:
+                best_contract[frame_id] = r
+            # else keep the prior round's best (last-good); stubbed at the end.
+
+        # Re-ground for the NEXT round (skip after the final round, and entirely
+        # in text-only mode — the agent re-reads neighbor coordinates, not renders).
+        if round_idx < round_total - 1 and not _rep_text_only():
+            intents_by_frame: dict[str, dict[str, Any]] = {}
+            for scene, marker, frame_id in frame_spawn:
+                c = best_contract.get(frame_id)
+                if isinstance(c, dict):
+                    intent = _cold_place_from_contract(c, marker, scene, t0_result)
+                    if isinstance(intent, dict):
+                        intents_by_frame[frame_id] = intent
+            try:
+                frame_images, frame_board = _render_frame_authoring_grounding(
+                    frame_spawn, intents_by_frame, t0_result,
+                    out_dir=grounding_dir, provider=provider, with_camera_view=True,
+                )
+            except Exception:  # noqa: BLE001 - grounding is additive
+                pass
+
+    # Text-only authored BLIND (no images fed to any agent), but render the
+    # SETTLED positions ONCE through the directional engine so its output is
+    # viewable for QC/report. These renders are never returned to an agent.
+    if _rep_text_only():
+        try:
+            from pipeline.directional import DirectionalProvider
+            render_provider: Any = DirectionalProvider()
+        except Exception:  # noqa: BLE001 - engine unavailable -> placeholder renders
+            render_provider = None
+        settled_intents: dict[str, dict[str, Any]] = {}
+        for scene, marker, frame_id in frame_spawn:
+            c = best_contract.get(frame_id)
+            if isinstance(c, dict):
+                intent = _cold_place_from_contract(c, marker, scene, t0_result)
+                if isinstance(intent, dict):
+                    settled_intents[frame_id] = intent
+        try:
+            _render_frame_authoring_grounding(
+                frame_spawn, settled_intents, t0_result,
+                out_dir=grounding_dir, provider=render_provider, with_camera_view=True,
+            )
+            summary["tier_calls"]["t2_text_only_settled_renders"] = len(settled_intents)
+        except Exception:  # noqa: BLE001 - render is additive, never fatal
+            pass
+
+    # Assemble contract_results in spawn order; stub frames that never authored.
+    contract_results: list[dict[str, Any]] = []
+    t2_stubs = 0
+    for scene, marker, frame_id in frame_spawn:
+        c = best_contract.get(frame_id)
+        if not (isinstance(c, dict) and "frame_id" in c):
+            summary["errors"].append({
+                "tier": "2", "frame_id": frame_id,
+                "error": "BadShape: no valid contract after all rounds",
+                "remediation": "stub",
+            })
+            contract_results.append(_stub_frame_contract(scene, marker, frame_id))
+            t2_stubs += 1
+            continue
+        contract_results.append(c)
+    summary["tier_calls"]["t2"] = len(frame_spawn)
+    summary["tier_calls"]["t2_stubs"] = t2_stubs
+    summary["tier_calls"]["t2_rounds"] = round_total
+
+    # Persist the settled AUTHORED scene_intents over the deterministic sidecar.
+    try:
+        authored = _persist_authored_frame_intents(project_dir, frame_spawn, best_contract, t0_result)
+        summary["tier_calls"]["t2_authored_intents_persisted"] = authored
+    except Exception:  # noqa: BLE001 - persistence must never break the run
+        summary["tier_calls"]["t2_authored_intents_persisted"] = 0
+
+    return contract_results
+
+
 # ─── Top-level coordinator ─────────────────────────────────────────────────
 
 
@@ -5235,6 +7708,16 @@ async def run_phase2_node_rep(
 ) -> dict[str, Any]:
     """Run all 5 tiers, deterministically assemble creative_output.md,
     and write it to disk. Returns a summary dict for telemetry."""
+    # Phase 2 runs BEFORE the graph exists, so no GraphStore has set the
+    # default contact-log dir yet — set it here so the phase2_vision_grounding
+    # (and any other Stage-2) contacts land in <project>/logs like every later
+    # phase's contacts do.
+    try:
+        from observability.continuity_report import set_default_report_dir
+
+        set_default_report_dir(Path(project_dir) / "logs")
+    except Exception:  # noqa: BLE001 - observability never breaks the run
+        pass
     spawn = derive_spawn_manifest(project_dir)
     checkpoint_namespace = _spawn_checkpoint_namespace(spawn)
     sem = asyncio.Semaphore(max(1, max_concurrent))
@@ -5244,6 +7727,8 @@ async def run_phase2_node_rep(
     sp_prose = load_system_prompt("stage2/phase2/prose_writer.md", fallback="(prose writer prompt missing)")
     sp_stager = load_system_prompt("stage2/phase2/scene_stager.md", fallback="(scene stager prompt missing)")
     sp_contract = load_system_prompt("stage2/phase2/frame_contract_writer.md", fallback="(frame contract writer prompt missing)")
+    sp_spatial = load_system_prompt("stage2/phase2/spatial_distance_agent.md", fallback="(spatial distance agent prompt missing)")
+    sp_setdesign = load_system_prompt("stage2/phase2/set_designer_agent.md", fallback="(set designer agent prompt missing)")
     context_files = spawn.get("context_files") if isinstance(spawn.get("context_files"), list) else []
 
     summary: dict[str, Any] = {
@@ -5253,9 +7738,58 @@ async def run_phase2_node_rep(
         "started_at": datetime.now(timezone.utc).isoformat(),
         "cast_roster_repairs": spawn.get("cast_roster_repairs") or {},
         "context_files": _context_file_fingerprints(context_files),
+        "context_scope": _stage2_context_scope_mode(),
         "checkpoint_namespace": checkpoint_namespace,
         "checkpoint_waves": {},
     }
+
+    # ── TIER 0: Scene construction (spatial-distance + set-designer) ─
+    # Author cast/object blocking on the GRID, collapse it cold into
+    # per-frame FrameSceneIntents, and persist the frame-intent + identity
+    # sidecars. Additive + fail-safe: any failure falls back to stubs and the
+    # downstream legacy screen-space path still applies.
+    t0_result: dict[str, Any] = {}
+    if _scene_construction_bypassed():
+        # The 3D scene-construction layer is being extracted into a separate
+        # microservice. In bypass mode nothing here runs: no Tier-0 agents, no
+        # floorplans, no previs renders, no engine solve — locations serve the
+        # prompt-driven cardinal view images and the frame writers author the
+        # legacy screen-space fields directly (any authored room intent is
+        # retained as data for the future service, unsolved). Execution falls
+        # through to Tier 1 with an empty t0_result.
+        logger.info(
+            "phase2_node_rep tier 0 BYPASSED (MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE=bypass): "
+            "no scene-construction agents, no previs renders, no engine solve"
+        )
+        summary["tier_calls"]["t0"] = "bypassed"
+        summary["scene_construction"] = {"mode": "bypass"}
+    else:
+        logger.info("phase2_node_rep tier 0: %d spatial_distance + %d set_designer agents", len(spawn["scenes"]), len(spawn["scenes"]))
+        try:
+            t0_result = await run_tier0_scene_construction(
+                project_dir,
+                spawn,
+                llm=llm,
+                sem=sem,
+                checkpoint_namespace=checkpoint_namespace,
+                sp_spatial=sp_spatial,
+                sp_setdesign=sp_setdesign,
+                context_files=context_files,
+            )
+            summary["checkpoint_waves"]["t0_scene_construction"] = t0_result.get("checkpoint")
+            summary["tier_calls"]["t0"] = t0_result.get("jobs", 0)
+            summary["tier_calls"]["t0_spatial_stubs"] = t0_result.get("spatial_stubs", 0)
+            summary["tier_calls"]["t0_setdesign_stubs"] = t0_result.get("setdesign_stubs", 0)
+            summary["tier_calls"]["t0_sensitivities"] = t0_result.get("sensitivities_recorded", 0)
+            summary["scene_construction"] = {
+                "frame_intents_written": t0_result.get("frame_intents_written", 0),
+                "registry_size": len(t0_result.get("registry") or {}),
+                "set_object_ids": t0_result.get("set_object_ids") or [],
+            }
+        except Exception as exc:  # noqa: BLE001 - scene construction must never break a run
+            logger.warning("phase2_node_rep tier 0 scene construction skipped: %s", exc)
+            summary["errors"].append({"tier": "0", "error": f"{type(exc).__name__}: {exc}",
+                                      "remediation": "legacy_screen_space_path"})
 
     # ── TIER 1: Scene-level (parallel) ──────────────────────────────
     logger.info("phase2_node_rep tier 1: %d scene_stagers + %d prose_writers", len(spawn["scenes"]), len(spawn["scenes"]))
@@ -5268,13 +7802,18 @@ async def run_phase2_node_rep(
     t1_jobs: list[CheckpointJob] = []
     for scene in spawn["scenes"]:
         sid = scene["scene_id"]
+        # Scene-scoped context files (audit B4) — projected ONCE per scene;
+        # the stager + prose writer for the scene share the same projection.
+        scene_context = _scene_scoped_context_files(context_files, scene)
         t1_jobs.append(
             (
                 f"{sid}__stager",
                 f"scene_stager:{sid}",
-                lambda scene=scene: _run_scene_stager(
+                lambda scene=scene, ctx=scene_context: _run_scene_stager(
                     llm, scene, spawn["cast_roster"], spawn["prop_roster"],
-                    spawn["world_lock"], sem, sp_stager, context_files,
+                    spawn["world_lock"], sem, sp_stager,
+                    spawn.get("dialogue_policy") or {},
+                    ctx,
                 ),
                 lambda payload, sid=sid: (
                     isinstance(payload, dict)
@@ -5287,10 +7826,10 @@ async def run_phase2_node_rep(
             (
                 f"{sid}__prose",
                 f"prose_writer:{sid}",
-                lambda scene=scene: _run_prose_writer(
+                lambda scene=scene, ctx=scene_context: _run_prose_writer(
                     llm, scene, spawn["cast_seeds"], spawn["world_lock"], sem, sp_prose,
                     spawn.get("dialogue_policy") or {},
-                    context_files,
+                    ctx,
                 ),
                 lambda payload, sid=sid: (
                     isinstance(payload, dict)
@@ -5379,66 +7918,19 @@ async def run_phase2_node_rep(
     )
     # Get prose paragraphs per scene for context
     prose_by_scene: dict[str, list[str]] = {p["scene_id"]: p.get("prose_paragraphs") or [] for p in prose_results}
-    t2_jobs: list[CheckpointJob] = []
-    # Walk in order so a prior-frame context hint is available even though
-    # the frame-contract calls still dispatch in parallel.
-    previous_by_scene: dict[str, tuple[str, dict[str, Any]]] = {}
-    for scene, marker, frame_id in frame_spawn:
-        sid = scene["scene_id"]
-        previous_contract_hint: dict[str, Any] | None = None
-        if sid in previous_by_scene:
-            prev_frame_id, prev_marker = previous_by_scene[sid]
-            previous_contract_hint = {
-                "frame_id": prev_frame_id,
-                "local_frame": prev_marker.get("local_frame"),
-                "stage1_shot_type_tag": prev_marker.get("shot_type_tag"),
-                "stage1_description": prev_marker.get("description"),
-                "cast_in_frame": prev_marker.get("cast_in_frame") or [],
-                "prop_in_frame": prev_marker.get("prop_in_frame") or [],
-                "has_dialogue": bool(prev_marker.get("has_dialogue")),
-            }
-        t2_jobs.append(
-            (
-                frame_id,
-                f"frame_contract:{frame_id}",
-                lambda scene=scene, marker=marker, frame_id=frame_id, previous_contract_hint=previous_contract_hint: _run_frame_contract_writer(
-                    llm, scene, marker, frame_id,
-                    prose_by_scene.get(scene["scene_id"], []),
-                    previous_contract_hint,
-                    spawn["world_lock"], sem, sp_contract, context_files,
-                    dialogue_policy=spawn.get("dialogue_policy"),
-                ),
-                lambda payload, frame_id=frame_id: (
-                    isinstance(payload, dict)
-                    and payload.get("frame_id") == frame_id
-                ),
-            )
-        )
-        previous_by_scene[sid] = (frame_id, marker)
-    t2_raw, t2_checkpoint = await _run_checkpointed_jobs(
-        project_dir,
-        namespace=checkpoint_namespace,
-        tier="t2_frame_contract",
-        jobs=t2_jobs,
-        progress_kind="stage2_frame_contract",
-        progress_action="frame_contract_writer",
+    # Part A — SYNCHRONOUS per-scene frame-authoring loop: all frames advance
+    # round N together (barrier), each round re-grounded on the prior round's
+    # solved camera-view + 3x3 storyboard so the scene settles a coherent MOVING
+    # camera. MORPHEUSWIRE_FRAME_AUTHORING_ROUNDS<=1 = legacy single text-only pass.
+    contract_results = await _run_frame_authoring_rounds(
+        project_dir, spawn, llm, sem, sp_contract, context_files,
+        frame_spawn=frame_spawn,
+        prose_by_scene=prose_by_scene,
+        checkpoint_namespace=checkpoint_namespace,
+        round_total=_frame_authoring_rounds(),
+        t0_result=t0_result,
+        summary=summary,
     )
-    summary["checkpoint_waves"]["t2_frame_contract"] = t2_checkpoint
-    summary["tier_calls"]["t2"] = len(t2_jobs)
-    contract_results: list[dict[str, Any]] = []
-    t2_stubs = 0
-    for (scene, marker, frame_id), r in zip(frame_spawn, t2_raw):
-        if isinstance(r, Exception) or not isinstance(r, dict) or "frame_id" not in r:
-            err_kind = type(r).__name__ if isinstance(r, Exception) else "BadShape"
-            err_msg = str(r) if isinstance(r, Exception) else "missing frame_id"
-            summary["errors"].append({"tier": "2", "frame_id": frame_id,
-                                       "error": f"{err_kind}: {err_msg}",
-                                       "remediation": "stub"})
-            contract_results.append(_stub_frame_contract(scene, marker, frame_id))
-            t2_stubs += 1
-            continue
-        contract_results.append(r)
-    summary["tier_calls"]["t2_stubs"] = t2_stubs
 
     contract_by_frame: dict[str, dict[str, Any]] = {c["frame_id"]: c for c in contract_results}
 
@@ -5579,6 +8071,9 @@ async def run_phase2_node_rep(
         + tc.get("t3_cast_stubs", 0) + tc.get("t3_prop_stubs", 0)
     )
     summary["total_stubs"] = total_stubs
+    # Guarantee every persisted contract is gate-valid (fills only fields a
+    # json_object provider dropped; no-op for strict-schema providers).
+    contract_results = [_normalize_frame_contract(c) for c in contract_results]
     contracts_path = co_dir / "phase2_node_rep_frame_contracts.json"
     contracts_doc = {
         "schema": "phase2_node_rep_frame_contracts.v1",
@@ -5620,6 +8115,7 @@ async def run_phase2_node_rep(
 
 __all__ = [
     "run_phase2_node_rep",
+    "run_tier0_scene_construction",
     "derive_spawn_manifest",
     "assemble_creative_output",
     "Phase2RepLLM",

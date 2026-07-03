@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { EmailOtpType, Session, SupabaseClient } from '@supabase/supabase-js';
 import { useMorpheusStore } from './store';
+// Type-only import (erased at build) — keeps react-joyride in its lazy chunk.
+import type { TutorialSurface } from './components/TutorialOverlay';
 import { Navigation } from './components/Navigation';
 import { HomeScreen } from './components/HomeScreen';
 import { GrainOverlay } from './components/GrainOverlay';
@@ -41,7 +43,15 @@ const LegalPage = lazy(() =>
 const ConsentGate = lazy(() =>
   import('./components/ConsentGate').then((m) => ({ default: m.ConsentGate })),
 );
+const ProfilePage = lazy(() =>
+  import('./components/ProfilePage').then((m) => ({ default: m.ProfilePage })),
+);
+const ObserverView = lazy(() =>
+  import('./components/ObserverView').then((m) => ({ default: m.ObserverView })),
+);
 import { bridgeService, setApiAccessToken, setAuthRefreshHandler, setBridgeAccessToken } from './services';
+import { configureProfileApi } from './lib/profileApi';
+import { configureEconomyApi } from './lib/economyApi';
 import {
   AUTH_ACTION_PATH,
   AUTH_CONFIRM_PATH,
@@ -70,14 +80,14 @@ import {
   registerAuthFailure,
 } from './lib/authSecurity';
 import { emitTabEvent, onTabEvent } from './lib/tabSync';
-import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthViewerState } from './types/auth';
+import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthViewerState, UserProfile } from './types/auth';
 import './App.css';
 import './components/Compliance.css';
 
 type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
-type AppSurface = 'studio' | 'admin_console' | 'landing' | 'news_more';
+type AppSurface = 'studio' | 'admin_console' | 'landing' | 'news_more' | 'profile';
 const STUDIO_PROJECT_HISTORY_VIEW = 'project';
-const STUDIO_PROJECT_PAGE_LIMIT = 100;
+const STUDIO_PROJECT_PAGE_LIMIT = 16;
 
 function formatAuthRedirectError() {
   const location = readAuthLocationState();
@@ -177,6 +187,9 @@ function readSurfaceFromLocation(): AppSurface {
   if (surface === 'news-more') {
     return 'news_more';
   }
+  if (surface === 'profile') {
+    return 'profile';
+  }
   if (surface === 'studio') {
     return 'studio';
   }
@@ -196,6 +209,8 @@ function writeSurfaceToLocation(surface: AppSurface, replace = false) {
     url.searchParams.set('surface', 'admin-console');
   } else if (surface === 'news_more') {
     url.searchParams.set('surface', 'news-more');
+  } else if (surface === 'profile') {
+    url.searchParams.set('surface', 'profile');
   } else if (surface === 'studio') {
     url.searchParams.set('surface', 'studio');
   } else {
@@ -243,6 +258,15 @@ function pushStudioProjectHistoryEntry(projectId: string) {
   );
 }
 
+function readShareTokenFromLocation(): string | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  const url = new URL(window.location.href);
+  const token = url.searchParams.get('share')?.trim();
+  return token || null;
+}
+
 function readTrialInviteFromLocation(): { email: string; token: string } | null {
   if (typeof window === 'undefined') {
     return null;
@@ -266,25 +290,50 @@ function clearTrialInviteFromLocation() {
   window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
 }
 
-function AccessLoadingScreen({ message }: { message: string }) {
+function AccessLoadingScreen({
+  message,
+  progress,
+  showSlowNotice,
+  onRetry,
+}: {
+  message: string;
+  progress?: number;
+  showSlowNotice?: boolean;
+  onRetry?: () => void;
+}) {
   // The boot splash is the LoadingScreen from ./components/LoadingScreen —
   // a full-bleed toroidal-ribbon canvas with a rotating headline. We pass
   // the auth state text in as the first headline so the user sees what's
   // being verified before the default "Warming the wire…" cycle takes over.
-  return <LoadingScreen message={message} />;
+  // `progress` reflects the real boot milestone (config → session →
+  // bootstrap) rather than a time-based fill, and the slow-notice gives the
+  // user a way out if a step stalls.
+  return (
+    <LoadingScreen
+      message={message}
+      progress={progress}
+      showSlowNotice={showSlowNotice}
+      onRetry={onRetry}
+      slowNoticeText="This is taking longer than expected. Check your connection or retry."
+    />
+  );
 }
 
 function StudioRuntime({
   viewer,
+  profile,
   onOpenAdminConsole,
   onOpenLanding,
   onOpenNewsMore,
+  onOpenProfile,
   onSignOut,
 }: {
   viewer: AuthViewerState;
+  profile: UserProfile | null;
   onOpenAdminConsole(): void;
   onOpenLanding(): void;
   onOpenNewsMore(): void;
+  onOpenProfile(): void;
   onSignOut(): void;
 }) {
   const {
@@ -306,6 +355,12 @@ function StudioRuntime({
   const showNavigation = true;
 
   useEffect(() => {
+    const handler = () => onOpenNewsMore();
+    window.addEventListener('morpheus:open-news-more', handler);
+    return () => window.removeEventListener('morpheus:open-news-more', handler);
+  }, [onOpenNewsMore]);
+
+  useEffect(() => {
     if (!bridgeService.isAvailable()) {
       return;
     }
@@ -317,9 +372,14 @@ function StudioRuntime({
           bridgeService.getBackendState().catch(() => null),
           bridgeService
             .listProjects({ limit: STUDIO_PROJECT_PAGE_LIMIT })
-            .catch(() => ({ items: [], total: 0, limit: STUDIO_PROJECT_PAGE_LIMIT, offset: 0, nextOffset: null })),
+            .catch(() => null),
         ]);
         if (cancelled) {
+          return;
+        }
+        if (!projectPage) {
+          // Leave current UI state alone if the list fetch fails — deselecting
+          // here would kick the user out of a live project on a network blip.
           return;
         }
 
@@ -327,10 +387,16 @@ function StudioRuntime({
         const isTransientOnboardingProject =
           Boolean(currentProjectId && currentProject && currentView === 'onboarding') &&
           ['onboarding', 'draft'].includes(String(currentProjectStatus || '').toLowerCase());
+        // This fetch only covers the first page of a paginated list, so a
+        // project opened from pagination page 2+ is legitimately absent here.
+        // Absence proves deletion only when the page holds the complete list.
+        const pageHasAllProjects = projectPage.total <= bridgeProjects.length;
+        const shouldCarryCurrentProject =
+          Boolean(currentProject) &&
+          !bridgeProjects.some((project) => project.id === currentProjectId) &&
+          (!pageHasAllProjects || isTransientOnboardingProject);
         const reconciledProjects =
-          isTransientOnboardingProject &&
-          currentProject &&
-          !bridgeProjects.some((project) => project.id === currentProjectId)
+          shouldCarryCurrentProject && currentProject
             ? [currentProject, ...bridgeProjects]
             : bridgeProjects;
         setProjects(reconciledProjects);
@@ -479,9 +545,27 @@ function StudioRuntime({
   // Help / Admin Console / project cards (live audit reproduced it
   // every time), giving operators what looked like a hung studio.
   // Tour now opens only via explicit Help → Tour the studio click.
-  const [tourRunning, setTourRunning] = useState(false);
-  const handleStartTour = () => setTourRunning(true);
-  const handleTourFinish = () => setTourRunning(false);
+  // A single nullable surface drives the tour: null = closed, otherwise the
+  // step set to run. The Help menu's "Tour the studio" picks home/project
+  // from the current view; the timeline media-tools tour is launched from a
+  // custom event so the contextual button on the timeline bar (and the Help
+  // menu) can both boot it without prop-drilling through the workspace.
+  const [tourSurface, setTourSurface] = useState<TutorialSurface | null>(null);
+  const handleStartTour = () =>
+    setTourSurface(currentView === 'project' ? 'project' : 'home');
+  const handleTourFinish = () => setTourSurface(null);
+
+  useEffect(() => {
+    // Only boot the timeline tour when the workspace (and its timeline
+    // anchors) is actually mounted — otherwise Joyride can't find its
+    // [data-tour="timeline-*"] targets and the overlay can stick.
+    const onStartTimelineTour = () => {
+      if (currentView === 'project') setTourSurface('timeline');
+    };
+    window.addEventListener('morpheus:start-timeline-tour', onStartTimelineTour);
+    return () =>
+      window.removeEventListener('morpheus:start-timeline-tour', onStartTimelineTour);
+  }, [currentView]);
 
   return (
     <div className="app">
@@ -489,17 +573,19 @@ function StudioRuntime({
       {showNavigation ? (
         <Navigation
           viewer={viewer}
+          profile={profile}
           onOpenAdminConsole={onOpenAdminConsole}
           onOpenLanding={onOpenLanding}
           onOpenNewsMore={onOpenNewsMore}
+          onOpenProfile={onOpenProfile}
           onStartTour={handleStartTour}
           onSignOut={onSignOut}
         />
       ) : null}
       <Suspense fallback={null}>
         <TutorialOverlay
-          surface={currentView === 'project' ? 'project' : 'home'}
-          run={tourRunning}
+          surface={tourSurface ?? 'home'}
+          run={tourSurface !== null}
           onFinish={handleTourFinish}
         />
       </Suspense>
@@ -548,6 +634,10 @@ function StudioRuntime({
 }
 
 function App() {
+  // Observer share link (/?share=<token>): a whole separate, auth-free
+  // surface. Captured once on boot — an observer session stays an observer
+  // session for the lifetime of the tab.
+  const [observerShareToken] = useState<string | null>(() => readShareTokenFromLocation());
   const [surface, setSurface] = useState<AppSurface>(() => readSurfaceFromLocation());
   const [authConfig, setAuthConfig] = useState<AuthRuntimeConfig | null>(null);
   const [supabaseClient, setSupabaseClient] = useState<SupabaseClient | null>(null);
@@ -563,6 +653,28 @@ function App() {
     setBridgeAccessToken(accessToken);
     setApiAccessToken(accessToken);
   }, [session?.access_token]);
+
+  // Wire profile + economy API clients to the live session token so
+  // bearer-authenticated /api/profile and /api/economy/* requests work
+  // outside the bridge transport.
+  useEffect(() => {
+    configureProfileApi(() => session?.access_token ?? null);
+    configureEconomyApi(() => session?.access_token ?? null);
+  }, [session?.access_token]);
+
+  // Profile updates broadcast a morpheus:profile-updated event so any
+  // surface that renders the avatar (navigation, profile page) picks
+  // up the new value without prop drilling or refetching.
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<UserProfile>).detail;
+      if (detail && typeof detail === 'object') {
+        setProfileOverride(detail);
+      }
+    };
+    window.addEventListener('morpheus:profile-updated', handler);
+    return () => window.removeEventListener('morpheus:profile-updated', handler);
+  }, []);
 
   // Install a token-refresh bridge for the HTTP clients. When fetchApi /
   // bridgeFetch see a 401 they invoke this to pull a fresh session from
@@ -592,6 +704,22 @@ function App() {
     };
   }, [supabaseClient]);
   const [bootstrap, setBootstrap] = useState<AuthBootstrapPayload | null>(null);
+  const [profileOverride, setProfileOverride] = useState<UserProfile | null>(null);
+
+  // Drop any stale override the moment the bootstrap viewer changes
+  // identity. Without this, in a shared-browser flow user A's
+  // most-recent override would survive sign-out and leak into the next
+  // bootstrap until user B saves their own profile.
+  useEffect(() => {
+    setProfileOverride((current) => {
+      if (!current) return current;
+      if (!bootstrap?.authenticated) return null;
+      const viewerUserId = bootstrap.profile?.user_id ?? null;
+      if (viewerUserId && current.user_id !== viewerUserId) return null;
+      return current;
+    });
+  }, [bootstrap?.authenticated, bootstrap?.profile?.user_id, bootstrap?.viewer?.email]);
+
   const [email, setEmail] = useState('');
   const [lookup, setLookup] = useState<AuthEmailLookup | null>(null);
   const [accessMode, setAccessMode] = useState<AccessMode>('lookup');
@@ -599,6 +727,11 @@ function App() {
   const [loadingBootstrap, setLoadingBootstrap] = useState(false);
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  // Boot recovery: `bootAttempt` re-runs the two boot effects when the user
+  // hits Retry on a stalled loader; `bootSlow` surfaces that retry after the
+  // boot has been running longer than expected.
+  const [bootAttempt, setBootAttempt] = useState(0);
+  const [bootSlow, setBootSlow] = useState(false);
 
   useEffect(() => {
     const handleSurfaceChange = () => {
@@ -638,6 +771,9 @@ function App() {
   useEffect(() => {
     let cancelled = false;
     let subscription: { unsubscribe(): void } | null = null;
+    // A retry (bootAttempt bump) re-enters this effect after the previous
+    // run cleared the gate — flip it back on so the loader shows again.
+    setLoadingConfig(true);
 
     async function initializeAuth() {
       try {
@@ -794,7 +930,7 @@ function App() {
       cancelled = true;
       subscription?.unsubscribe();
     };
-  }, []);
+  }, [bootAttempt]);
 
   // Track which user we've already hydrated the bootstrap payload for.
   // Supabase emits a fresh Session object on TOKEN_REFRESHED and (in newer
@@ -863,7 +999,41 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [authConfig?.authEnabled, session?.user?.id, session?.access_token]);
+  }, [authConfig?.authEnabled, session?.user?.id, session?.access_token, bootAttempt]);
+
+  // Boot-stall recovery. While a boot gate is up, arm an 8s timer; if the
+  // boot hasn't cleared by then, reveal a Retry affordance so a slow or
+  // hung step is recoverable instead of a dead end.
+  const bootActive = loadingConfig || (Boolean(session?.access_token) && loadingBootstrap);
+
+  useEffect(() => {
+    if (!bootActive) {
+      setBootSlow(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setBootSlow(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, [bootActive, bootAttempt]);
+
+  const retryBoot = () => {
+    setBootSlow(false);
+    setStatusMessage(null);
+    // Clear the identity guard so the bootstrap effect actually re-fetches
+    // for the current user instead of short-circuiting on "same user".
+    bootstrappedUserIdRef.current = null;
+    setBootAttempt((n) => n + 1);
+  };
+
+  // Real boot progress — advances only at genuine milestones (config →
+  // session → bootstrap) so the bar never implies motion that isn't
+  // happening.
+  const bootProgress = !authConfig
+    ? 0.2
+    : loadingConfig
+      ? 0.55
+      : loadingBootstrap
+        ? 0.85
+        : 1;
 
   const supportEmail = bootstrap?.supportEmail || authConfig?.supportEmail || 'info@morpheuswire.io';
   const authLocation = readAuthLocationState();
@@ -890,6 +1060,7 @@ function App() {
     }
     setSession(null);
     setBootstrap(null);
+    setProfileOverride(null);
     setLookup(null);
     setEmail('');
     setStatusMessage(null);
@@ -1212,12 +1383,37 @@ function App() {
     );
   }
 
+  if (observerShareToken) {
+    // View-only share link — no session, whitelist, or bootstrap required.
+    // The token itself is the credential; the gateway scopes it to a single
+    // project and rejects every mutating request.
+    return (
+      <Suspense fallback={<LoadingScreen message="Opening shared project…" />}>
+        <ObserverView shareToken={observerShareToken} />
+      </Suspense>
+    );
+  }
+
   if (loadingConfig) {
-    return <AccessLoadingScreen message="Checking authentication settings and whitelist configuration." />;
+    return (
+      <AccessLoadingScreen
+        message="Checking authentication settings and whitelist configuration."
+        progress={bootProgress}
+        showSlowNotice={bootSlow}
+        onRetry={retryBoot}
+      />
+    );
   }
 
   if (session?.access_token && loadingBootstrap) {
-    return <AccessLoadingScreen message="Verifying whitelist access and restoring your studio session." />;
+    return (
+      <AccessLoadingScreen
+        message="Verifying whitelist access and restoring your studio session."
+        progress={bootProgress}
+        showSlowNotice={bootSlow}
+        onRetry={retryBoot}
+      />
+    );
   }
 
   const authActionContinueUrl = authLocation.isActionPath
@@ -1303,6 +1499,19 @@ function App() {
       );
     }
 
+    if (surface === 'profile') {
+      return (
+        <Suspense fallback={<LoadingScreen message="Loading profile…" />}>
+          <ProfilePage
+            viewer={bootstrap.viewer}
+            supportEmail={supportEmail}
+            initialProfile={profileOverride ?? bootstrap.profile ?? null}
+            onBack={() => moveToSurface('studio')}
+          />
+        </Suspense>
+      );
+    }
+
     if (surface === 'admin_console' && bootstrap.viewer.canSeeAdminPanel) {
       return (
         <Suspense fallback={<LoadingScreen message="Loading Admin Console…" />}>
@@ -1323,9 +1532,11 @@ function App() {
     return (
       <StudioRuntime
         viewer={bootstrap.viewer}
+        profile={profileOverride ?? bootstrap.profile ?? null}
         onOpenAdminConsole={() => moveToSurface('admin_console')}
         onOpenLanding={() => moveToSurface('landing')}
         onOpenNewsMore={() => moveToSurface('news_more')}
+        onOpenProfile={() => moveToSurface('profile')}
         onSignOut={() => {
           void resetAccessFlow();
         }}

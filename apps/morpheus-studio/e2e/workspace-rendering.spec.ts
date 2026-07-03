@@ -224,6 +224,20 @@ async function mountNewProjectWorkspace(page: Page) {
             state_tag: 'travel_cloak',
           },
         },
+        {
+          id: 'loc_platform',
+          type: 'location',
+          name: 'Transit Platform',
+          description: 'Rain-slicked elevated platform at dusk.',
+          status: 'ready',
+        },
+        {
+          id: 'prop_signal_relay',
+          type: 'prop',
+          name: 'Signal Relay',
+          description: 'Hand-held relay the lead inspects.',
+          status: 'ready',
+        },
       ],
     };
     useMorpheusStore.setState(workspaceState);
@@ -489,6 +503,70 @@ test.describe('@smoke new project workspace rendering', () => {
     await expect(page.getByTestId('video-export-wizard')).toBeVisible();
     await expect(page.getByText('Final video', { exact: true })).toBeVisible();
     await expect(page.getByText('Individual clips ZIP', { exact: true })).toBeVisible();
+  });
+
+  test('script keeps a linked line when its primaryVisualFrameId drifts off the shown frames', async ({ page }) => {
+    // Regression for dropped dialogue. The block below is correctly linked to
+    // its frames (linkedFrameIds) but its primaryVisualFrameId and startFrame
+    // point at frames that aren't shown. dialogueCaptionForFrame used to key
+    // the caption text off primaryVisualFrameId/startFrame, so it returned
+    // null on every shown frame — the line silently dropped from the script,
+    // and the hasDialogueLink guard suppressed the raw fallback too. The
+    // caption stage now anchors on linkedFrameIds (the same linkage the
+    // "which frames" stage uses), so the line still renders exactly once:
+    // never zero, never duplicated onto the reaction beat (f_002).
+    await mountNewProjectWorkspace(page);
+
+    await page.evaluate(async () => {
+      const store = (window as Window & {
+        __morpheusStore?: { setState: (state: { activeTab: string; dialogueBlocks: unknown[] }) => void };
+      }).__morpheusStore;
+      store?.setState({
+        activeTab: 'script',
+        dialogueBlocks: [
+          {
+            id: 'dlg_f_001_01',
+            text: "They're early.",
+            character: 'Nova',
+            startFrame: 7,
+            endFrame: 9,
+            duration: 4,
+            linkedFrameIds: ['f_001', 'f_002'],
+            primaryVisualFrameId: 'f_999',
+            reactionFrameIds: ['f_002'],
+            frameSegments: [],
+          },
+        ],
+      });
+    });
+
+    await expect(page.locator('.shot-list-card')).toHaveCount(2);
+    await expect(page.getByText("They're early.", { exact: true })).toHaveCount(1);
+    await expect(page.locator('.shot-list-raw')).toHaveCount(0);
+  });
+
+  test('reference-upload checkpoint green-highlights cast/locations/props and shows the optional nudge', async ({ page }) => {
+    // The mounted workspace is at status 'entity_review' — the window where
+    // uploading your own references is the active, optional move.
+    await mountNewProjectWorkspace(page);
+
+    const nudge = page.getByTestId('reference-upload-nudge');
+    await expect(nudge).toBeVisible();
+    await expect(nudge).toContainText('Upload references (optional)');
+    // One quick-link per populated upload category (cast + location + prop).
+    await expect(nudge.locator('.reference-upload-nudge-target')).toHaveCount(3);
+
+    // Exactly the Cast / Locations / Props tabs glow green in the DetailPanel
+    // strip (LeftPanel uses .tabs-container, so this stays scoped to one strip).
+    // Green only lands on populated, clickable tabs — never a disabled one.
+    await expect(page.locator('.detail-tabs .tab.reference-upload-ready')).toHaveCount(3);
+    await expect(page.locator('.detail-tabs .tab.reference-upload-ready:disabled')).toHaveCount(0);
+
+    // Dismiss clears the nudge for the session; the green tabs remain as the
+    // persistent phase indicator.
+    await nudge.getByRole('button', { name: 'Dismiss reference upload notice' }).click();
+    await expect(page.getByTestId('reference-upload-nudge')).toHaveCount(0);
+    await expect(page.locator('.detail-tabs .tab.reference-upload-ready')).toHaveCount(3);
   });
 });
 
@@ -791,6 +869,63 @@ test.describe('@smoke timeline media-tools context menus', () => {
         'props/generated/signal_relay.png',
       ],
     });
+  });
+
+  test('timeline tour launch walks the Select and Gap tools and switches the live cursor', async ({ page }) => {
+    await mountTimelineBar(page);
+
+    // Mount the tutorial overlay in a sibling root the way App does, wired to
+    // the same launch event, so the contextual button boots the timeline tour
+    // against the live TimelineBar anchors and the shared store.
+    await page.evaluate(async () => {
+      const ReactModule = await import('/node_modules/.vite/deps/react.js');
+      const React = ReactModule.default || ReactModule;
+      const ReactDOMClient = await import('/node_modules/.vite/deps/react-dom_client.js');
+      const createRoot = ReactDOMClient.createRoot || ReactDOMClient.default?.createRoot;
+      const { TutorialOverlay } = await import('/src/components/TutorialOverlay.tsx');
+      const container = document.createElement('div');
+      container.id = 'e2e-tour-root';
+      document.body.appendChild(container);
+      function TourBridge() {
+        const [surface, setSurface] = React.useState<string | null>(null);
+        React.useEffect(() => {
+          const onStart = () => setSurface('timeline');
+          window.addEventListener('morpheus:start-timeline-tour', onStart);
+          return () => window.removeEventListener('morpheus:start-timeline-tour', onStart);
+        }, []);
+        return React.createElement(TutorialOverlay, {
+          surface: surface ?? 'home',
+          run: surface !== null,
+          onFinish: () => setSurface(null),
+        });
+      }
+      createRoot(container).render(React.createElement(TourBridge));
+      await new Promise((resolve) => window.setTimeout(resolve, 0));
+    });
+
+    const toolMode = () =>
+      page.evaluate(() => {
+        const store = (window as Window & {
+          __morpheusStore?: { getState: () => { timelineToolMode: string } };
+        }).__morpheusStore;
+        return store?.getState().timelineToolMode ?? null;
+      });
+
+    await page.getByTestId('timeline-tour-launch').click();
+
+    // Overview → media views → Select tool → Gap tool. showProgress appends
+    // "(n/total)" to the primary button, so match its label loosely.
+    const next = page.getByRole('button', { name: /Next/i });
+    await expect(page.getByText(/every frame and rendered video clip/i)).toBeVisible();
+    await next.click();
+    await expect(page.getByText(/Switch the strip between/i)).toBeVisible();
+    await next.click();
+    await expect(page.getByText(/^Select tool/)).toBeVisible();
+    await expect.poll(toolMode).toBe('select');
+    await next.click();
+    await expect(page.getByText(/^Gap tool/)).toBeVisible();
+    // The Gap step flips the live cursor so the snap line actually appears.
+    await expect.poll(toolMode).toBe('gap');
   });
 });
 

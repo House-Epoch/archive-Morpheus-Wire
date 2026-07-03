@@ -42,13 +42,23 @@ from typing import Any, Callable
 
 import httpx
 
+from pipeline.agent.operations.edit_ledger import append_ledger_entry, find_entry_by_key
+
 
 logger = logging.getLogger("pipeline.llm.media_tools_agent")
 
 
+# Mutating media tools that accept an optional idempotency_key: passing the same
+# key on a retry returns the prior recorded result instead of re-running the work.
+_IDEMPOTENT_MEDIA_TOOLS = frozenset({
+    "edit_frame", "regenerate_frame", "extend_clip", "transition_clips",
+    "add_frame", "run_mass_edit", "transform_media",
+})
+
+
 def build_media_tools_agent_tools() -> list[dict[str, Any]]:
     """OpenAI-style tool specs for the chat agent's function-calling surface."""
-    return [
+    tools: list[dict[str, Any]] = [
         {
             "type": "function",
             "name": "read_timeline_state",
@@ -84,12 +94,17 @@ def build_media_tools_agent_tools() -> list[dict[str, Any]]:
         {
             "type": "function",
             "name": "edit_frame",
-            "description": "Apply a user-style edit prompt to a frame's head image. The prior bytes are archived to the 3-deep revision stack and the new render becomes the new head. Returns the new artifact + commit_id.",
+            "description": "Apply a user-style edit prompt to a frame's head image. The prior bytes are archived to the 3-deep revision stack and the new render becomes the new head. Returns the new artifact + commit_id. Pass reference_paths (project-relative image paths, e.g. a cast composite or location reference) when the edit must match an updated asset reference — the edit model receives them as additional image inputs.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "frame_id": {"type": "string"},
                     "user_prompt": {"type": "string", "minLength": 1},
+                    "reference_paths": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Project-relative reference image paths appended to the edit model's image inputs.",
+                    },
                 },
                 "required": ["frame_id", "user_prompt"],
             },
@@ -244,6 +259,15 @@ def build_media_tools_agent_tools() -> list[dict[str, Any]]:
             },
         },
     ]
+    # Expose the optional idempotency_key on every mutating media tool so a
+    # retried call can be made safe without re-running the work.
+    for tool in tools:
+        if tool.get("name") in _IDEMPOTENT_MEDIA_TOOLS:
+            tool["parameters"]["properties"]["idempotency_key"] = {
+                "type": "string",
+                "description": "Optional. Reuse the same key on a retry to return the prior result.",
+            }
+    return tools
 
 
 def _owner_user_id_from(project_root: Path) -> str:
@@ -358,8 +382,20 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
 
     # ---- Mutating skills (async-wrapped) ----
 
-    def _edit_frame(*, frame_id: str, user_prompt: str) -> dict[str, Any]:
+    def _edit_frame(
+        *, frame_id: str, user_prompt: str, reference_paths: list[str] | None = None,
+    ) -> dict[str, Any]:
         head_rel = frame_image_path(frame_id)
+        reference_refs = [
+            MediaRef(
+                project_id=project_id,
+                media_id=f"ref:{Path(str(rel)).stem}",
+                kind="image",
+                rel_path=str(rel),
+            )
+            for rel in (reference_paths or [])
+            if str(rel or "").strip()
+        ]
         async def go() -> dict[str, Any]:
             env_url = os.environ.get("SW_SERVER_URL")
             sidecar_url = env_url.rstrip("/") if env_url else await resolve_sidecar_url(project_id, project_dir)
@@ -368,6 +404,7 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
                     inp=EditMediaInput(
                         media_ref=_media_ref_for_frame(frame_id),
                         user_prompt=user_prompt,
+                        reference_media_refs=reference_refs,
                     ),
                     project_dir=project_dir,
                     sidecar_url=sidecar_url,
@@ -515,7 +552,20 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
     def _add_frame(
         *, prompt: str, after_frame_id: str | None = None,
         before_frame_id: str | None = None, size: str = "landscape_16_9",
+        idempotency_key: str | None = None,
     ) -> dict[str, Any]:
+        # add_frame self-logs to the ledger (run_add_frame), so honor idempotency
+        # here rather than via _ledgered: a repeated key replays the prior result
+        # instead of generating and splicing a second frame.
+        key = str(idempotency_key or "").strip() or None
+        if key:
+            prior = find_entry_by_key(project_dir, key)
+            if prior is not None:
+                replay = dict(prior.get("result") or {})
+                replay["idempotent_replay"] = True
+                replay["idempotency_key"] = key
+                return replay
+
         async def go() -> dict[str, Any]:
             env_url = os.environ.get("SW_SERVER_URL")
             sidecar_url = env_url.rstrip("/") if env_url else await resolve_sidecar_url(project_id, project_dir)
@@ -527,6 +577,7 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
                         after_frame_id=after_frame_id,
                         before_frame_id=before_frame_id,
                         size=size,
+                        idempotency_key=idempotency_key,
                     ),
                     project_dir=project_dir,
                     sidecar_url=sidecar_url,
@@ -537,6 +588,9 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
                 "output_rel_path": result.output_rel_path,
                 "sequence_index": result.sequence_index,
                 "inserted_in_manifest": result.inserted_in_manifest,
+                "inserted_in_graph": result.inserted_in_graph,
+                "rolled_back": result.rolled_back,
+                "error": result.error,
                 "prediction_id": result.prediction_id,
                 "model": result.model,
             }
@@ -580,6 +634,49 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
         inp = MassEditInput(
             project_id=project_id, scope=scope, chunk_size=int(chunk_size),
         )
+
+        def _summarize(result: Any) -> dict[str, Any]:
+            # Make a halted sweep explicit and re-runnable: report which frames
+            # were handled (committed or evaluated-clean) and which remain so the
+            # agent can resume by re-running on the remaining frame_ids instead of
+            # silently leaving a half-swept project.
+            payload = result.model_dump(mode="json")
+            handled: list[str] = []
+            committed_chunks = 0
+            for chunk in result.chunks:
+                chunk_frame_ids = list(chunk.evaluation.frame_ids)
+                if chunk.status in ("committed", "skipped_no_edits"):
+                    handled.extend(chunk_frame_ids)
+                    if chunk.status == "committed":
+                        committed_chunks += 1
+            if frame_ids:
+                target_ids = [str(fid) for fid in frame_ids]
+            else:
+                snap = read_timeline_state(project_id, project_dir).body
+                target_ids = [
+                    str(frame.get("id") or frame.get("frameId") or frame.get("frame_id") or "")
+                    for frame in (snap.get("frames") or [])
+                ]
+                target_ids = [fid for fid in target_ids if fid]
+            handled_set = set(handled)
+            remaining = [fid for fid in target_ids if fid not in handled_set]
+            halted = result.halted_at_chunk_index is not None
+            summary = (
+                f"Mass edit committed {result.total_frames_edited} frame edit(s) "
+                f"across {committed_chunks} chunk(s)."
+            )
+            if halted:
+                summary += (
+                    f" Halted at chunk {result.halted_at_chunk_index}; {len(remaining)} frame(s) "
+                    "not yet swept. Re-run mass_edit scoped to remaining_frame_ids to resume."
+                )
+            else:
+                summary += " Completed the full scope."
+            payload["completed"] = not halted
+            payload["remaining_frame_ids"] = remaining
+            payload["summary"] = summary
+            return payload
+
         async def go() -> dict[str, Any]:
             env_url = os.environ.get("SW_SERVER_URL")
             sidecar_url = env_url.rstrip("/") if env_url else await resolve_sidecar_url(project_id, project_dir)
@@ -589,62 +686,121 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
                     inp=inp, project_dir=project_dir, sidecar_url=sidecar_url,
                     xai_client=xai, http_client=http,
                 )
-            return result.model_dump(mode="json")
+            return _summarize(result)
         return asyncio.run(go())
+
+    def _ledgered(
+        tool_name: str,
+        target_ids: list[str],
+        fn: Callable[[], Any],
+        *,
+        idempotency_key: str | None = None,
+    ) -> Any:
+        """Record every mutating call to the edit ledger; with an idempotency_key,
+        a repeat call returns the prior result instead of re-running."""
+        key = str(idempotency_key or "").strip() or None
+        if key:
+            prior = find_entry_by_key(project_dir, key)
+            if prior is not None:
+                replay = dict(prior.get("result") or {})
+                replay["idempotent_replay"] = True
+                replay["idempotency_key"] = key
+                return replay
+        result = fn()
+        commit_id = result.get("manifest_commit_id") if isinstance(result, dict) else None
+        append_ledger_entry(
+            project_dir,
+            tool=tool_name,
+            target_ids=target_ids,
+            result=result if isinstance(result, dict) else {},
+            idempotency_key=key,
+            commit_id=commit_id,
+        )
+        return result
 
     return {
         "read_timeline_state": lambda **_: _read_timeline(),
         "read_creative_brief": lambda **_: _read_brief(),
         "read_frame_media": lambda **kw: _read_frame_media(frame_id=str(kw["frame_id"])),
         "list_frame_revisions": lambda **kw: _list_frame_revisions(frame_id=str(kw["frame_id"])),
-        "edit_frame": lambda **kw: _edit_frame(
-            frame_id=str(kw["frame_id"]), user_prompt=str(kw["user_prompt"]),
+        "edit_frame": lambda **kw: _ledgered(
+            "edit_frame", [str(kw["frame_id"])],
+            lambda: _edit_frame(
+                frame_id=str(kw["frame_id"]),
+                user_prompt=str(kw["user_prompt"]),
+                reference_paths=[str(p) for p in (kw.get("reference_paths") or [])],
+            ),
+            idempotency_key=kw.get("idempotency_key"),
         ),
-        "regenerate_frame": lambda **kw: _regenerate_frame(
-            frame_id=str(kw["frame_id"]),
-            prompt=kw.get("prompt"),
-            reuse_seed=bool(kw.get("reuse_seed", False)),
-            seed=kw.get("seed"),
+        "regenerate_frame": lambda **kw: _ledgered(
+            "regenerate_frame", [str(kw["frame_id"])],
+            lambda: _regenerate_frame(
+                frame_id=str(kw["frame_id"]),
+                prompt=kw.get("prompt"),
+                reuse_seed=bool(kw.get("reuse_seed", False)),
+                seed=kw.get("seed"),
+            ),
+            idempotency_key=kw.get("idempotency_key"),
         ),
-        "extend_clip": lambda **kw: _extend_clip(
-            frame_id=str(kw["frame_id"]),
-            extend_seconds=float(kw["extend_seconds"]),
-            prompt=str(kw.get("prompt") or ""),
+        "extend_clip": lambda **kw: _ledgered(
+            "extend_clip", [str(kw["frame_id"])],
+            lambda: _extend_clip(
+                frame_id=str(kw["frame_id"]),
+                extend_seconds=float(kw["extend_seconds"]),
+                prompt=str(kw.get("prompt") or ""),
+            ),
+            idempotency_key=kw.get("idempotency_key"),
         ),
-        "revert_frame": lambda **kw: _revert_frame(frame_id=str(kw["frame_id"])),
-        "restore_frame_revision": lambda **kw: _restore_frame_revision(
-            frame_id=str(kw["frame_id"]),
-            index=int(kw["index"]),
+        "revert_frame": lambda **kw: _ledgered(
+            "revert_frame", [str(kw["frame_id"])],
+            lambda: _revert_frame(frame_id=str(kw["frame_id"])),
         ),
-        "transition_clips": lambda **kw: _transition_clips(
-            left_frame_id=str(kw["left_frame_id"]),
-            right_frame_id=str(kw["right_frame_id"]),
-            duration_seconds=float(kw.get("duration_seconds", -1.0)),
-            user_prompt=str(kw.get("user_prompt") or ""),
+        "restore_frame_revision": lambda **kw: _ledgered(
+            "restore_frame_revision", [str(kw["frame_id"])],
+            lambda: _restore_frame_revision(frame_id=str(kw["frame_id"]), index=int(kw["index"])),
+        ),
+        "transition_clips": lambda **kw: _ledgered(
+            "transition_clips", [str(kw["left_frame_id"]), str(kw["right_frame_id"])],
+            lambda: _transition_clips(
+                left_frame_id=str(kw["left_frame_id"]),
+                right_frame_id=str(kw["right_frame_id"]),
+                duration_seconds=float(kw.get("duration_seconds", -1.0)),
+                user_prompt=str(kw.get("user_prompt") or ""),
+            ),
+            idempotency_key=kw.get("idempotency_key"),
         ),
         "add_frame": lambda **kw: _add_frame(
             prompt=str(kw["prompt"]),
             after_frame_id=kw.get("after_frame_id"),
             before_frame_id=kw.get("before_frame_id"),
             size=str(kw.get("size") or "landscape_16_9"),
+            idempotency_key=kw.get("idempotency_key"),
         ),
-        "run_mass_edit": lambda **kw: _run_mass_edit(
-            frame_ids=kw.get("frame_ids"),
-            chunk_size=int(kw.get("chunk_size", 8)),
+        "run_mass_edit": lambda **kw: _ledgered(
+            "run_mass_edit", [str(f) for f in (kw.get("frame_ids") or [])],
+            lambda: _run_mass_edit(
+                frame_ids=kw.get("frame_ids"),
+                chunk_size=int(kw.get("chunk_size", 8)),
+            ),
+            idempotency_key=kw.get("idempotency_key"),
         ),
-        "transform_media": lambda **kw: _transform_media(
-            frame_id=str(kw["frame_id"]),
-            kind=str(kw["kind"]),
-            media_kind=str(kw.get("media_kind") or "image"),
-            target_aspect=kw.get("target_aspect"),
-            aspect_mode=kw.get("aspect_mode"),
-            pad_color=kw.get("pad_color"),
-            target_video_codec=kw.get("target_video_codec"),
-            keep_audio=kw.get("keep_audio"),
-            target_audio_codec=kw.get("target_audio_codec"),
-            target_image_format=kw.get("target_image_format"),
-            image_quality=kw.get("image_quality"),
-            thumbnail_at_seconds=kw.get("thumbnail_at_seconds"),
-            thumbnail_width=kw.get("thumbnail_width"),
+        "transform_media": lambda **kw: _ledgered(
+            "transform_media", [str(kw["frame_id"])],
+            lambda: _transform_media(
+                frame_id=str(kw["frame_id"]),
+                kind=str(kw["kind"]),
+                media_kind=str(kw.get("media_kind") or "image"),
+                target_aspect=kw.get("target_aspect"),
+                aspect_mode=kw.get("aspect_mode"),
+                pad_color=kw.get("pad_color"),
+                target_video_codec=kw.get("target_video_codec"),
+                keep_audio=kw.get("keep_audio"),
+                target_audio_codec=kw.get("target_audio_codec"),
+                target_image_format=kw.get("target_image_format"),
+                image_quality=kw.get("image_quality"),
+                thumbnail_at_seconds=kw.get("thumbnail_at_seconds"),
+                thumbnail_width=kw.get("thumbnail_width"),
+            ),
+            idempotency_key=kw.get("idempotency_key"),
         ),
     }

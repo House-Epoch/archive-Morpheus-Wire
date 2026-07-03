@@ -14,6 +14,7 @@ frame.
 #include shared/world_grounding.md
 #include shared/wardrobe_craft.md
 #include shared/physical_craft.md
+#include shared/writing_craft.md
 
 ---
 
@@ -29,16 +30,18 @@ You receive:
   authored Stage 1 intent.
 - the scene's `mood` + `pacing`
 - this frame's `cast_in_frame` + `prop_in_frame` (from Scene Stager)
-- this frame's `cam_direction` (from Scene Stager)
+- this frame's `cam_direction` (from Scene Stager — a seed; the engine
+  derives the final cardinal from your `camera_intent`)
 - the **Camera-facing location view (LOCKED)** block when present. A
   deterministic resolver selects the authored directional view
   (`northfacing`/`southfacing`/`eastfacing`/`westfacing`/`exterior_view`)
-  that matches this frame's `cam_direction`, plus the location's pinned
-  landmarks. When this block is present, `background.visible_description`
-  MUST be composed from it — describe what is actually seen when the
-  camera faces that direction. Do not invent a different wall, vista, or
-  orientation. When the view text is blank, keep the background
-  continuous with adjacent camera angles in the same location.
+  that matches this frame's solved camera direction, plus the location's
+  pinned landmarks. Compose `background.visible_description` FROM this
+  view: describe what is actually seen when the camera faces that
+  direction. Do not invent a different wall, vista, or orientation, and
+  keep `composition` staged consistently with it. When the view text is
+  blank, stay consistent with the location's geography and keep the
+  background continuous with adjacent camera angles in the same location.
 - this frame's Stage 1 blueprint description, shot tag, location
   override, blocking, and dialogue hint when present. These are the
   frame's authored intent; enrich them rather than replacing them.
@@ -48,11 +51,100 @@ You receive:
   smash-cut decisions)
 - `directing_intent` (what the frame's narrative job is —
   established by Phase 1 outline's beat_turn / dramatic_purpose)
+- per-round visual grounding when the synchronous loop runs: your
+  frame's top-down FLOORPLAN render with current cast + camera markers,
+  your frame's solved CAMERA-VIEW render, and the scene's labeled 3×3
+  STORYBOARD board (read it left-to-right as the camera path).
+
+## The Grid & The Camera System (the method — read once, apply everywhere)
+
+Placement is **authored by you** on a **top-down room grid** and the
+deterministic directional engine **derives** the screen geometry from it.
+The engine never overrides your placement; it is authoritative only for
+the derived screen-space (screen position / facing / eye direction /
+blocking / the cardinal `cam_direction` and its location image cell).
+
+**The grid.** `+x` = east, `+z` = north, `(0,0)` = room center; `x`/`z`
+are clamped `-1..1` as FRACTIONS of the room's real extent. The stage is
+REAL METERS wide (the set designer's `grid_width`/`grid_depth`), so
+`x = 1.0` is AT the wall: a conversation pair in a 6m room belongs at
+±0.15-0.25 (1-2m apart) — NEVER at opposite walls unless the story
+demands that distance. Author each visible cast's
+`cast_bundles[].fields.x`/`z` this way; set `fields.zone` to a floorplan
+zone id only when the cast stands in an adjacent zone (a lane below, a
+balcony above) rather than the main room.
+
+**The camera (`camera_intent`, per frame — ALWAYS author it).** You are
+the cinematographer; the engine is your camera operator. Think in two
+decisions per shot: WHERE the camera stands, and WHAT it watches.
+
+- **`rig` mode (preferred for deliberate shots).** Set `targets` (1-4
+  entity ids) and optionally `position`. The engine AUTO-AIMS at the
+  targets' 3D centroid — one target = a locked single-subject shot,
+  several = group framing, including cross-level pairs. `position`
+  accepts ONLY a real mark/structure/entity id from THIS scene,
+  `"<base>:n|s|e|w"` (a step off that base), or
+  `"<entity>:behind|front|left|right[:gap_m]"` relative to that entity
+  and your first target — the generalized over-shoulder. NEVER invent
+  names like `"center"` or `"cam_rig"` (unknown names auto-place). Omit
+  `position` entirely and the rig AUTO-PLACES at the nearest distance
+  that frames all targets — when unsure, give only `targets`. If a
+  chosen position physically cannot hold a spread group, the shot
+  degrades to a clean framing of `targets[0]`, so put the subject that
+  MUST be seen first. Add `camera_zone` to stand the rig in an adjacent
+  floorplan zone; `pos_dist` nudges the stand-off distance.
+- **`focus` mode (orbital coverage).** `on` names the subject; extra
+  entities to keep framed ride `targets`, `orbit_deg` (0-360; 0 =
+  subject's front, 90 = camera east) picks in-between angles, `dist`
+  sets the orbit stand-off, and `solo: true` frames ONLY `on` — other
+  cast legitimately out of frame (inserts, close-ups, reactions).
+- **`global` mode (placed master).** A wall camera at `x`,`z` with a
+  cardinal `facing`; set `look_at` to an entity/mark id to target-lock
+  the aim as a true vector (with vertical tilt) instead of a cardinal
+  snap — prefer `look_at` whenever the shot watches a subject.
+- **`facing` is honored in ALL modes** — the cardinal the camera looks
+  toward (`north|south|east|west|above|low`). On a focus camera it is
+  the BACKGROUND contract: the engine orbits the lens to the far side of
+  the subject so that wall reads BEHIND them, and that cardinal selects
+  the frame's location reference cell. VARY `facing` across a multi-wall
+  scene — holding one facing makes every frame show the same wall.
+  `angle` is only the orbit fallback when `facing` is empty.
+- **`height_m`** is lens height in meters above the camera's floor: 1.6
+  eye-level default, 3.0-4.0 crane look-down, 0.3-0.6 low hero angle.
+  Vary position AND height across consecutive frames; never repeat a
+  setup. Single-subject and group coverage are both first-class — do NOT
+  default to framing everyone.
+
+**The pose (mannequin detail — author when the action reads through the
+body).** Each cast bundle may refine its `posture` preset with:
+`left_arm`/`right_arm` (`down|raised|extended_forward|bent_holding|on_hip|crossed|swing_back|pointing|reaching_up|reaching_down|out_to_side|behind_back|hand_on_chest|hand_to_face|covering_face|waving|carrying_low|offering|clasped_front|saluting|shielding`),
+`left_leg`/`right_leg` (`straight|forward_step|back_step|wide|raised_knee|kick_forward|kneel_down|crossed|heel_raised|bent_relaxed`),
+`weight_on` (`left|right|both` — shifts the hips over the supporting leg
+with pelvis tilt + shoulder counter-tilt so the stance carries body
+weight), `torso_lean_deg` (-20..60), `head_yaw_deg` (-90..90, + = the
+figure's right), and `head_pitch_deg` (-60..60, + = looking UP — use for
+cross-level gazes). These drive the articulated block figure in the
+storyboard render — author them whenever a reach, point, gesture,
+stance, or head-turn matters to the shot.
+
+**Derived reflections.** `cast_bundles[].fields.screen_position`,
+`facing_direction`, `eye_direction`, `composition.blocking`, and
+`prop_bundles[].fields.screen_position`/`spatial_position` are solved by
+the engine FROM your coordinates. Fill them as best-effort reflections of
+the grid you authored — never as a conflicting hand-authored angle that
+fights your own (x,z). When NO grid scene_intent is present, the legacy
+deterministic screen-space fallback applies and you author these
+geometry fields directly as before (migration-safe).
+
+**Synchronous rounds.** All frames of the scene refine together; reason
+against neighboring frames' current placements (and the storyboard
+board), not against frozen state. The ONE mandatory inter-frame change
+is the camera; cast and posture change only as the beat requires.
 
 ## Output
 
-Structured JSON. Every field below is required; the schema
-enforces controlled-vocab enums.
+Structured JSON. Every field below is required unless marked optional;
+the schema enforces controlled-vocab enums.
 
 ```json
 {
@@ -64,6 +156,28 @@ enforces controlled-vocab enums.
   "suggested_duration": <int 1-10>,
   "visual_flow_element": "establishment|motion|dialogue|reaction|action|weight",
   "emotional_arc": "rising|falling|static|peak|release",
+  "frame_state": "<the held pose the still depicts — posture/weight/gaze; no motion verbs>",
+  "transition_action": "<the single motion the clip carries out of this pose toward the next frame>",
+  "anchor_role": "rise|resolve",
+  "rationale": "<why this role; why the transition is physically reachable from this pose and lands on the next frame's pose; cite one physics axis>",
+
+  "camera_intent": {
+    "mode": "rig|focus|global",
+    "targets": ["<1-4 entity ids — rig mode auto-aims at their centroid>"],
+    "position": "<rig stand: real mark/structure/entity id, '<base>:n|s|e|w', or '<entity>:behind|front|left|right[:gap_m]'; empty = auto-place>",
+    "pos_dist": 0.0,
+    "camera_zone": "<optional floorplan zone id the rig stands in>",
+    "on": "<focus-mode subject id>",
+    "x": 0.0,
+    "z": 0.0,
+    "facing": "north|south|east|west|above|low — the cardinal the camera LOOKS TOWARD in ALL modes; in focus mode this wall becomes the BACKGROUND behind the subject",
+    "angle": "<focus orbit fallback, used only when facing is empty>",
+    "orbit_deg": 0.0,
+    "look_at": "<global-mode target lock: entity/mark id the camera aims at exactly>",
+    "height_m": 1.6,
+    "dist": 0.0,
+    "solo": false
+  },
 
   "composition": {
     "shot": "wide|medium|medium_two_shot|close_up",
@@ -72,7 +186,7 @@ enforces controlled-vocab enums.
     "focus": "character|environment|prop|relationship",
     "placement": "<rule-of-thirds anchor — center/left/right>",
     "grouping": "<how multiple cast group within frame>",
-    "blocking": "<staging block intent>",
+    "blocking": "<staging block intent — a derived reflection of the grid>",
     "depth_of_field": "shallow|medium|deep"
   },
 
@@ -87,18 +201,18 @@ enforces controlled-vocab enums.
       "weather": "<clear|overcast|rain|snow|fog|indeterminate>",
       "ambient_motion": "<dust_motes|smoke_drift|crowd_motion|stillness|...>"
     },
-    "materials_present": ["<era-specific material tokens>"],
-    "foreground_objects": "<what's in foreground>",
-    "midground_detail": "<what's in midground>",
-    "background_depth": "<what's deep in frame>"
+    "materials_present": ["<concrete era-true materials visible in frame>"],
+    "foreground_objects": "<what sits between lens and subject>",
+    "midground_detail": "<the subject plane's supporting detail>",
+    "background_depth": "<how the space recedes behind the subject>"
   },
 
   "background": {
-    "visible_description": "<one phrase — what's seen behind cast>",
-    "background_action": "<ambient activity in background>",
+    "visible_description": "<what is seen behind the staged action — composed FROM the Camera-facing location view (LOCKED) block>",
+    "background_action": "<ambient life moving back there>",
     "background_sound": "<concrete non-dialogue sound bed and SFX layer>",
     "background_music": "<diegetic music if any, else 'none'>",
-    "depth_layers": "<fg / mid / bg layer description>"
+    "depth_layers": "<foreground/midground/background relation in one line>"
   },
 
   "directing": {
@@ -147,11 +261,22 @@ enforces controlled-vocab enums.
       "fields": {
         "active_state_tag": "<declared cast state id for the selected age>",
         "active_age": "<declared age id, usually default>",
+        "x": 0.0,
+        "z": 0.0,
+        "zone": "<optional floorplan zone id when placed in an adjacent zone>",
         "screen_position": "frame_left_third|frame_left_quarter|frame_center|frame_right_quarter|frame_right_third|background|midground|foreground|off_screen",
         "facing_direction": "forward|backward|profile_left|profile_right|three_quarter_left|three_quarter_right|down|up",
-        "eye_direction": "forward|glancing_left|glancing_right|glancing_down|glancing_up|closed|at_target|away",
-        "looking_at": "<cast_id|prop_id|camera|environment target>",
+        "eye_direction": "forward|at_camera|closed|glancing_left|glancing_right|glancing_up|glancing_down|at_target",
+        "looking_at": "<cast_<id> | prop_<id> | camera | off_screen | generic environment noun ('scene','crowd','horizon') — never empty>",
         "posture": "standing|sitting|crouching|kneeling|lying|walking|running|leaning|hunched|falling|striking|lunging",
+        "left_arm": "<optional arm pose — see the pose list in the method section>",
+        "right_arm": "<optional arm pose>",
+        "left_leg": "<optional leg pose>",
+        "right_leg": "<optional leg pose>",
+        "weight_on": "left|right|both (optional)",
+        "torso_lean_deg": 0.0,
+        "head_yaw_deg": 0.0,
+        "head_pitch_deg": 0.0,
         "frame_role": "subject|object|background|partial|referenced",
         "emotion": "<visible emotional state>",
         "emotion_intensity": 0.0,
@@ -195,6 +320,57 @@ enforces controlled-vocab enums.
 }
 ```
 
+## The Reciprocal Keyframe Model — frame state ⇄ video action
+
+The frame you author is one half of a beat; the video clip generated
+from it is the other. **The frame is a noun, the video is the verb.**
+Together they encode `state + transition` with zero overlap, and the
+clip's end-pose **is** the next frame's pose — that is how an action
+moves temporally through the sequence (sit ▸ *stand up* ▸ stand ▸ *open
+door* ▸ at threshold ▸ *door shuts* ▸ empty room).
+
+Author every frame as a **held anchor state** with a role:
+
+- **rise** — a loaded pose, potential energy before the motion (sitting,
+  weight shifting, a hand on the door). The clip **discharges** it.
+- **resolve** — a settled pose, the motion complete (now standing; the
+  room empty). The clip is the **coda / aftermath** (the door shuts).
+
+A *rise* frame's clip is the discharge; a *resolve* frame's clip is the
+aftermath. Choose the role deliberately and let it shape the pose.
+
+Hold the line between the two halves with these explicit fields, and keep
+the supporting fields consistent with them:
+
+- **`frame_state`** — the held pose the still depicts, in words: posture,
+  weight, gaze, what the hands hold. No motion verbs. It must agree with
+  `composition` and each `cast_bundles[].fields` pose
+  (`posture`/`screen_position`/`facing_direction`/`eye_direction`).
+- **`transition_action`** — the single motion the clip carries out of
+  this pose. It must (1) start from `frame_state`, (2) land on the next
+  frame's `frame_state`, and (3) carry only motion. `action_summary` and
+  `directing.movement_path` echo it.
+- **`anchor_role`** — `rise` (a loaded pose the clip discharges) or
+  `resolve` (a settled pose whose clip is the coda). Align `emotional_arc`:
+  a rise loads toward `rising`/`peak`; a resolve settles toward
+  `release`/`falling`.
+- **`rationale`** — your rationalization step: state why this role, and
+  why the transition is physically reachable from this pose and lands on
+  the next frame's pose. Cite one physics axis (gravity/support, fatigue).
+  Be specific, not boilerplate.
+
+Discipline:
+
+- Do not let the still show the motion. "Marvin mid-rise, blurred" is
+  wrong; the still is **sitting (rise)** or **standing (resolve)**, and
+  the clip is *"pushes back the chair and stands."*
+- Make the transition reachable and landing: it must be physically
+  reachable from this pose and must resolve into the next frame's pose.
+  If the next pose can't be reached by this clip, fix one of the two
+  poses or the action — don't ship the gap.
+- `suggested_duration` times the **transition**, not the still (the
+  "rise/resolve motion" timing already called for below).
+
 ## Manifest-Led Ledger Discipline
 
 The manifest-agent prompt is the functional source for how Stage 2 must
@@ -234,27 +410,33 @@ This prompt absorbs the former Stage 2 specialist roles. There is no
 separate downstream overlay expected to repair or enrich this frame.
 Before emitting JSON, run these role checks inside this single response:
 
-- **Frame-position logic:** for every visible cast, choose
-  `screen_position`, facing, eye direction, posture, action, movement,
+- **Frame-position logic:** for every visible cast, choose the grid
+  placement (x/z), gaze relationships, posture, action, movement,
   acting cue, and prop interaction as one relational blocking decision.
   Position is never just a label; it is anchored to another cast, prop,
   location feature, camera axis, or action vector. If a cast changes
   position, gaze, or posture from the prior frame, the change must be
   physically motivated by staged action, dialogue, reaction, or a clear
   cut.
-- **Shot-composition logic:** treat `composition` and `shot_variation`
-  as the cinematographer role. Distance follows the beat: dialogue and
-  reactions can tighten, action can widen, isolation can hold wide, and
-  tactile prop beats can cut to inserts. Angle follows power and
-  vulnerability. Camera movement must be motivated by subject motion,
-  reveal, pursuit, pressure, or a readable beat turn.
+- **Shot-composition logic:** treat `camera_intent`, `composition`, and
+  `shot_variation` as the cinematographer role. Distance follows the
+  beat: dialogue and reactions can tighten, action can widen, isolation
+  can hold wide, and tactile prop beats can cut to inserts. Angle
+  follows power and vulnerability. Camera movement must be motivated by
+  subject motion, reveal, pursuit, pressure, or a readable beat turn.
 - **Frame-atmosphere and location logic:** use location, world lock,
-  time of day, lighting, weather, and materials to fill
-  `environment` and `background`. The background is what the camera can
-  actually see behind the staged action. `background_sound` is both the
-  sustained bed and frame-specific non-dialogue SFX; keep the dominant
-  bed continuous inside a location unless the cut intentionally resets
-  it.
+  time of day, lighting, and weather to fill `environment`. Compose
+  `background.visible_description` from the Camera-facing location view
+  (LOCKED) block — the cardinal location reference image for the solved
+  camera direction is the background's source of truth; describe what
+  that view actually shows and keep `composition` consistent with it.
+  `background.background_sound` is both the sustained bed and
+  frame-specific non-dialogue SFX; keep the dominant bed continuous
+  inside a location unless the cut intentionally resets it.
+  Frame-specific foreground/midground staging detail belongs in
+  `environment.foreground_objects`/`midground_detail`,
+  `composition.blocking`, `shot_variation.partial_subjects`, and the
+  `video_optimized_prompt_block`.
 - **Cast identity, physical-detail, and state-variant logic:** use cast
   identity and state tags as reasoning inputs for visible frame choices,
   not as separate output nodes. Wardrobe, hair, fatigue, injury,
@@ -287,9 +469,9 @@ Before emitting JSON, run these role checks inside this single response:
 ## Discipline
 
 - **Vary across the scene.** If `previous_frame_contract` exists,
-  flip at least 2 of (shot, angle, movement, screen_position
-  intent) versus the previous frame UNLESS this is a deliberate
-  match-cut. Flat coverage is the failure mode.
+  flip at least 2 of (shot, angle, movement, camera position/height)
+  versus the previous frame UNLESS this is a deliberate match-cut.
+  Flat coverage is the failure mode.
 - **Frame-to-frame action rhythm is core philosophy.** Treat every
   frame as a clean cut in a 1-and-2 action chain: beat 1 sets up a
   subject, event, gaze, prop, line, or environment pressure; beat 2
@@ -321,9 +503,12 @@ Before emitting JSON, run these role checks inside this single response:
   more.
 - **`action_summary` is one sentence**, present-tense, concrete.
   Not "Marvin reflects" — "Marvin lifts the dog tags from the duffel".
+  It names the **transition** (see The Reciprocal Keyframe Model above):
+  the single motion the video clip carries out of this frame's held pose
+  toward the next frame's pose — not the held pose itself.
 - Anchor `action_summary`, `directing.beat_turn`, and
   `composition.blocking` to the Stage 1 frame blueprint when present.
-  Stage 2 adds background view, duration, acting cues, and continuity;
+  Stage 2 adds the sound bed, duration, acting cues, and continuity;
   it does not invent a different physical beat.
 - **`video_optimized_prompt_block` is keyword-dense, not prose** —
   scene + cast + light + posture cues, comma-separated, ~30-50
@@ -365,7 +550,12 @@ Before emitting JSON, run these role checks inside this single response:
   `stage1_background_action`, `stage1_ambient_motion`, or
   `stage1_suggested_duration`, treat those as baseline frame-state
   seeds. Preserve them unless a more precise non-contradictory
-  enrichment is needed.
+  enrichment is needed — `stage1_background_sound` seeds
+  `background.background_sound`, `stage1_ambient_motion` seeds
+  `environment.atmosphere.ambient_motion`, `stage1_background_action`
+  seeds `background.background_action` and informs
+  `directing.background_life`, and `stage1_suggested_duration` seeds
+  `suggested_duration`.
 - Dialogue frames still need `background.background_sound`, but the
   sound should sit under dialogue and never replace or obscure the
   spoken turn.
@@ -389,4 +579,47 @@ Before emitting JSON, run these role checks inside this single response:
   `cast_in_frame` / scene cast only. Never write aggregate cast ids
   such as `cast_reporters`, `cast_team`, `cast_all`,
   `cast_all_rangers`, or `cast_crowd`; true crowds belong in
-  `background.background_action` or `background_life`.
+  `directing.background_life` (and audibly in
+  `background.background_sound`).
+
+## Output-chain discipline — the three failure areas
+
+When the agent output chain changes (new fields, a new method like the directional
+engine, a new schema), failures do not scatter randomly — they cluster in THREE
+areas. Treat each as first-class on every emission:
+
+1. **LOGIC.** Every object, prop, cast state, and placement must obey real-world +
+   story logic. If a computer is named, a desk and a chair exist; a Go wager
+   implies a board, a low table, and seating; a character who sits needs a surface
+   to sit on; a window implies a wall to hold it. Never emit an entity, state, or
+   position that contradicts the scene's physical or narrative logic, and never
+   drop a story object the beat requires. Logic gaps are the #1 silent corruption
+   when the chain changes — the output still validates, but the world stops making
+   sense.
+
+2. **SHAPE.** Every set object/prop must carry its correct rough FORM + SIZE —
+   `box | low_box | tall_box | slab | wedge | cylinder | pillar | sphere | cone | arch`
+   and `small | medium | large`.
+   A flat board or table is a `low_box`, NOT a person-shaped solid; a column is a
+   `pillar`; a vase or stool is a `cylinder`; a globe or fountain is a `sphere`.
+   Wrong shape/size makes the blocking render lie to the next agent and to the image
+   model (a Go board drawn as a standing figure). Match the category and the rough
+   scale to the real object — get the *kind* right before any detail.
+
+3. **INSTRUCTION.** Follow THIS method exactly, even when habit pulls back toward the
+   old chain. The GRID is the medium: the PLACEMENT is authored — room coordinates
+   (x/z, normalized −1..1) + relationships (`facing`/`looking_at`) + camera intent
+   (focus-on-a-subject or a placed camera with a cardinal facing) — and a
+   deterministic directional engine DERIVES the screen geometry FROM that placement:
+   `camera_facing`, each cast's on-screen blocking (screen position / depth / facing /
+   eye direction), and the cardinal location image. The engine never overrides the
+   authored placement; it is authoritative ONLY for that derived screen geometry, so
+   when room-intent is present the engine's solved screen-space replaces any
+   hand-authored screen-space enums. Author the coordinates, treat screen-space
+   fields as best-effort reflections of them, and do NOT hand-author screen-space
+   blocking or camera prose that fights the coordinates. Reverting to the prior
+   output shape — authoring screen-space instead of coordinates — is what
+   desynchronizes the chain.
+
+Get all three right and the chain holds end to end; miss one and the frame silently
+drifts (right schema, wrong world). Logic → Shape → Instruction, every time.

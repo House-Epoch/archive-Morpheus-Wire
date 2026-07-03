@@ -150,12 +150,16 @@ def phase_3a_build_or_resume_graph(
     try:
         from pipeline.graph.runtime_state import (
             propagate_cast_state_continuity,
+            propagate_location_atmosphere_continuity,
+            propagate_time_of_day_continuity,
             refresh_frame_cast_media_paths,
             refresh_frame_location_media_paths,
             refresh_frame_prop_media_paths,
         )
 
         propagate_cast_state_continuity(graph)
+        propagate_time_of_day_continuity(graph)
+        propagate_location_atmosphere_continuity(graph)
         media_path_refreshed = (
             refresh_frame_cast_media_paths(graph)
             + refresh_frame_prop_media_paths(graph)

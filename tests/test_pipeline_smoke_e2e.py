@@ -93,10 +93,37 @@ STYLE_PREFIX = (
 )
 LIVE_SMOKE_FLAG = "MORPHEUSWIRE_RUN_LIVE_PIPELINE_SMOKE"
 TRUE_VALUES = {"1", "true", "yes", "on"}
+FALSE_VALUES = {"0", "false", "no", "off"}
+
+# Base story + frame budget of record for the smoke. Defaults: the Orchid story
+# at 30 frames. Override with MORPHEUSWIRE_SMOKE_BASE_STORY (a .md path) and
+# MORPHEUSWIRE_SMOKE_FRAME_BUDGET. The hand-built graph below is the minimal
+# render-fidelity subset; scripts/live_pipeline_probe.py is the full
+# story->N-frame live path.
+SMOKE_BASE_STORY_PATH = Path(
+    os.getenv("MORPHEUSWIRE_SMOKE_BASE_STORY")
+    or "/home/nikoles16/Documents/scripts/the_orchid_and_the_florist.md"
+)
+SMOKE_FRAME_BUDGET = int(os.getenv("MORPHEUSWIRE_SMOKE_FRAME_BUDGET") or "30")
+
+_FALLBACK_PITCH = (
+    "Nova holds the roofline, the pager vibrates early, and the warning pushes "
+    "her into motion before the watchers can close the gap."
+)
+
+
+def _load_smoke_base_story() -> str:
+    try:
+        text = SMOKE_BASE_STORY_PATH.read_text(encoding="utf-8", errors="replace").strip()
+    except Exception:  # noqa: bare-except-ok - fall back to the built-in pitch
+        text = ""
+    return text or _FALLBACK_PITCH
 
 
 def _live_smoke_requested() -> bool:
-    return str(os.getenv(LIVE_SMOKE_FLAG) or "").strip().lower() in TRUE_VALUES
+    # Smoke defaults to LIVE (real API + LLM usage). Opt OUT by setting the flag
+    # to 0/false/no/off. (Previously this was opt-IN.)
+    return str(os.getenv(LIVE_SMOKE_FLAG) or "").strip().lower() not in FALSE_VALUES
 
 
 def _prov(chunk: str, generated_by: str = "pipeline_smoke_live") -> Provenance:
@@ -228,18 +255,14 @@ def _ensure_seed_files(project_dir: Path) -> None:
                 "mediaStyle": "live_clear",
                 "mediaStylePrefix": STYLE_PREFIX,
                 "aspectRatio": "16:9",
+                "frameBudget": str(SMOKE_FRAME_BUDGET),
             },
             indent=2,
         ),
     )
-    _write_text(
-        project_dir,
-        "source_files/pitch.md",
-        (
-            "Nova holds the roofline, the pager vibrates early, and the warning pushes "
-            "her into motion before the watchers can close the gap."
-        ),
-    )
+    # Base story of record for the smoke: the configured story file (default the
+    # Orchid story), written as the project's source pitch.
+    _write_text(project_dir, "source_files/pitch.md", _load_smoke_base_story())
 
 
 def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
@@ -326,13 +349,6 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
         source_text="Nova holds the roofline and watches the district for movement.",
         location_id=location.location_id,
         time_of_day=TimeOfDay.NIGHT,
-        background_visual_description=(
-            "camera facing east | the surveillance district skyline blinking beyond the ledge | "
-            "distant tower beacons pulsing through haze | vent housing, low concrete ledge | "
-            "Nova posted near the ledge with the city behind her | "
-            "the district skyline dropping away into surveillance towers | "
-            "tower beacons pulse across the skyline"
-        ),
         sfx_description="distant traffic wash",
         atmospheric_sound_description="distant tower beacons pulsing through haze",
         shot_description=(
@@ -362,12 +378,6 @@ def build_live_smoke_graph(project_dir: Path) -> NarrativeGraph:
         time_of_day=TimeOfDay.NIGHT,
         is_dialogue=True,
         dialogue_ids=["dlg_001"],
-        background_visual_description=(
-            "camera facing east | the surveillance district skyline blinking beyond the ledge | "
-            "the pager's alert light strobing against damp concrete | signal pager | "
-            "Nova under the parapet lip with the pager close to camera | the skyline blown into muted bokeh | "
-            "the skyline keeps flashing behind the message"
-        ),
         sfx_description="distant traffic wash",
         atmospheric_sound_description="the pager's alert light strobing against damp concrete",
         shot_description=(
@@ -525,13 +535,23 @@ def _write_summary(
 class PipelineSmokeE2ETest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        # Smoke now runs LIVE by default (real API + LLM usage). Opt out with
+        # MORPHEUSWIRE_RUN_LIVE_PIPELINE_SMOKE=0. Per the "no rail" directive
+        # there is no dry-run/cost prompt — but env or stack ABSENCE is a clean
+        # SKIP (not an error) so a plain `pytest tests/` on a machine without the
+        # gateway/sidecar/keys up doesn't turn red. Bring the stack up (and set
+        # the keys) and it runs live automatically.
         if not _live_smoke_requested():
             raise unittest.SkipTest(
-                f"Live pipeline smoke requires {LIVE_SMOKE_FLAG}=1 plus gateway {GATEWAY_URL} "
-                f"and sidecar {SERVER_URL}."
+                f"Live pipeline smoke opted OUT via {LIVE_SMOKE_FLAG}=0."
             )
-        _require_env()
-        _require_live_stack()
+        try:
+            _require_env()
+            _require_live_stack()
+        except RuntimeError as exc:
+            raise unittest.SkipTest(
+                f"Live pipeline smoke stack/env not available (defaults to live when present): {exc}"
+            )
 
         PROJECT_DIR.mkdir(parents=True, exist_ok=True)
 

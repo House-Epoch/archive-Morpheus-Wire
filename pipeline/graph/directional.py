@@ -16,8 +16,35 @@ view for a given camera facing instead of each guessing independently.
 
 from __future__ import annotations
 
+import os
 import re
 from typing import Any
+
+
+def scene_construction_mode() -> str:
+    """Operating mode of the 3D scene-construction / previs layer.
+
+    ``bypass`` (DEFAULT) — the in-process 3D layer is OFF while it is
+    extracted into a separate microservice: no Tier-0 scene-construction
+    agents, single text-only frame-authoring round, no previs renders, no
+    engine geometry solve, no floorplan conditioning of location images.
+    Locations are served by the prompt-driven per-cardinal semantic view
+    descriptions, and the deterministic ``cam_direction`` -> cardinal view /
+    image selection in THIS module still applies (it is a pure text/dict
+    lookup with no 3D dependency).
+
+    ``full`` — the pre-microservice in-process 3D path.
+
+    Canonical helper — phase2_node_rep, directional_bridge, the prompt
+    assembler, and the parser all read the mode from here.
+    """
+    raw = (os.getenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE") or "bypass").strip().lower()
+    return raw if raw in ("bypass", "full") else "bypass"
+
+
+def scene_construction_bypassed() -> bool:
+    return scene_construction_mode() == "bypass"
+
 
 # Horizontal cam_direction tokens map to an authored directional view
 # field. "above" (overhead establishing) borrows the exterior vista; "low"
@@ -68,6 +95,37 @@ def normalize_camera_facing(value: Any) -> str:
         if token in CAMERA_FACING_TOKENS:
             return token
     return ""
+
+
+# Horizontal cardinals that always map to a real directional location cell —
+# north/east/south/west are the four cells of the 2x2 directional grid. (above/
+# low have no cell of their own and resolve via the horizontal look-cardinal.)
+# Ordered so a per-scene index fallback walks the compass instead of pinning
+# every unauthored frame to one wall.
+_FALLBACK_CARDINALS: tuple[str, ...] = ("north", "east", "south", "west")
+
+
+def resolve_camera_facing(value: Any, fallback_index: int = 0) -> str:
+    """Normalize an authored camera facing, NEVER returning empty.
+
+    :func:`normalize_camera_facing` returns ``""`` for missing/unknown input —
+    and an empty ``camera_facing`` is exactly what makes a frame *drop*: with no
+    facing, :meth:`ReferenceImageCollector._resolve_location` has no cardinal to
+    select and falls back to the root grid composite instead of the targeted
+    sub-location direction cell. This wrapper closes that gap: when nothing is
+    authored it returns a stable horizontal cardinal chosen by ``fallback_index``
+    (the frame's sequence index), guaranteeing every frame resolves to a real
+    direction cell. Mirrors ``phase2_node_rep._normalize_cam_direction``'s index
+    fallback so the parse-time guarantee matches the Scene Stager's.
+
+    The directional engine still wins when the frame carries a ``scene_intent``:
+    the bridge overwrites this value with its deterministic solve (engine is the
+    source of truth). This is purely the floor for frames the engine can't solve.
+    """
+    token = normalize_camera_facing(value)
+    if token:
+        return token
+    return _FALLBACK_CARDINALS[fallback_index % len(_FALLBACK_CARDINALS)]
 
 
 def _view_field(location_like: Any, attr: str) -> str:

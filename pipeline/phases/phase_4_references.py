@@ -54,6 +54,107 @@ class Phase4ReferencesContext:
     reference_block_exit_code: int = 42
 
 
+def _build_directional_location_variants(project_dir: Path) -> dict[str, list[str]]:
+    """STEP 4(a) — cut the four cardinal variants from each PHOTOGRAPHIC grid primary.
+
+    Phase 4a generates every location via ``/internal/generate-location-grid``
+    (``LocationGridHandler``, nano-banana-pro), so ``locations/primary/{id}.png``
+    is already the photographic **2x2 directional grid composite** (NORTH/EAST over
+    WEST/SOUTH), floorplan-conditioned. This step splits that real grid into the
+    four single-direction views
+    (``locations/variants/{loc}_{north|east|west|south}.png``) — exactly the path
+    :meth:`ReferenceImageCollector._resolve_location` resolves against per frame.
+
+    Why this changed: the previous implementation re-rendered a *rough engine
+    schematic* grid (384x256 SVG/placeholder panels) and cut the cardinal variants
+    from THAT, so floorplan-bearing locations — the ones with the most directional
+    intent — ended up with crude top-down schematic crops as their per-frame
+    location reference, shadowing the photographic crops the lazy re-cut would
+    otherwise produce. We now always carve from the photographic grid composite so
+    the reference a frame receives looks like the generated location. The rough
+    engine grid still earns its keep as *conditioning* for the photographic grid
+    inside ``LocationGridHandler``; it is no longer a variant source.
+
+    Additive + fail-safe by contract: a location whose primary is missing is
+    skipped (the lazy per-frame re-cut still covers it); any cut error leaves the
+    location untouched and never breaks the run.
+
+    Returns ``{location_id: [variant_filenames...]}`` for the locations that
+    produced cardinal variants (empty when none did).
+    """
+    produced: dict[str, list[str]] = {}
+    try:
+        from pipeline.handlers.location_grid import extract_directional_location_variants
+    except Exception:  # noqa: BLE001
+        return produced
+
+    primary_dir = Path(project_dir) / "locations" / "primary"
+    if not primary_dir.is_dir():
+        return produced
+
+    # Prefer the graph's known location ids — the skill now generates a grid per
+    # ROOT location AND per SUB-location (sub-locations are first-class: each owns
+    # its own 2x2 directional grid + 4 cardinal cells). Fall back to whatever grid
+    # primaries are on disk when the graph cannot be loaded.
+    location_ids: list[str] = []
+    graph = None
+    store = None
+    try:
+        from pipeline.graph.store import GraphStore
+
+        store = GraphStore(str(project_dir))
+        if store.exists():
+            graph = store.load()
+            location_ids = sorted((getattr(graph, "locations", {}) or {}).keys())
+            location_ids += sorted((getattr(graph, "sublocations", {}) or {}).keys())
+    except Exception:  # noqa: BLE001 - no graph -> fall back to disk
+        graph = None
+        store = None
+        location_ids = []
+    if not location_ids:
+        location_ids = sorted(p.stem for p in primary_dir.glob("*.png"))
+
+    # PERSIST the cut cells onto each (sub)location node as first-class
+    # direction_variants (canonical, durable across unlink-after-sync) so that
+    # _resolve_location and the Locations tab PREFER them over the ephemeral
+    # on-disk crops. Additive + fail-safe; a missing graph simply skips this.
+    try:
+        from pipeline.graph.runtime_state import mark_location_direction_variant_asset
+    except Exception:  # noqa: BLE001
+        mark_location_direction_variant_asset = None
+    stamped = False
+
+    for loc_id in location_ids:
+        grid_primary = primary_dir / f"{loc_id}.png"
+        if not grid_primary.exists():
+            continue
+        try:
+            variants = extract_directional_location_variants(grid_primary, str(loc_id))
+        except Exception:  # noqa: BLE001 - cut is best-effort
+            continue
+        names = [
+            Path(info.get("path", "")).name
+            for info in variants.values()
+            if isinstance(info, dict) and info.get("path")
+        ]
+        if names:
+            produced[str(loc_id)] = names
+        if graph is not None and mark_location_direction_variant_asset is not None:
+            for direction in variants.keys():
+                try:
+                    if mark_location_direction_variant_asset(graph, str(loc_id), str(direction)):
+                        stamped = True
+                except Exception:  # noqa: BLE001 - one bad variant must not break the rest
+                    continue
+
+    if stamped and graph is not None and store is not None:
+        try:
+            store.save(graph)
+        except Exception:  # noqa: BLE001 - persistence is additive; never break Phase 4
+            pass
+    return produced
+
+
 def _reference_ready_counts(manifest: dict[str, Any]) -> tuple[int, int, dict[str, int]]:
     cast_items = manifest.get("cast") or []
     loc_items = manifest.get("locations") or []
@@ -139,6 +240,24 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
                 context.log_ok(f"Tagged {tag_count} reference image(s)")
         except Exception as exc:
             context.log_warn(f"Image tagger batch failed: {exc}")
+
+    if not dry_run:
+        # STEP 4(a): split each PHOTOGRAPHIC 2x2 grid primary (locations/primary/
+        # {id}.png, generated by the location-grid handler in 4a) into the four
+        # single-direction views locations/variants/{loc}_{facing}.png so the
+        # per-frame location pointer resolves a real cardinal view of the place —
+        # not a schematic. Additive + fail-safe: a missing primary is skipped and
+        # the per-frame lazy re-cut still covers it.
+        try:
+            produced = _build_directional_location_variants(context.project_dir)
+            if produced:
+                total_variants = sum(len(v) for v in produced.values())
+                context.log_ok(
+                    f"Directional cardinal variants built for {len(produced)} "
+                    f"location(s) ({total_variants} variant image(s))"
+                )
+        except Exception as exc:  # noqa: BLE001 - never break Phase 4 on the grid step
+            context.log_warn(f"Directional location variant step skipped: {exc}")
 
     context.log("--- Phase 4b: Project prompt audit logs from graph ---")
     if not dry_run:

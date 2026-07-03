@@ -34,11 +34,11 @@ interface IssuedInvitePreview {
 }
 
 function trialStatus(trial: TrialGrant): { label: string; bg: string; fg: string } {
-  if (trial.revoked_at) return { label: 'Revoked', bg: 'rgba(239,68,68,0.12)', fg: '#b91c1c' };
+  if (trial.revoked_at) return { label: 'Revoked', bg: 'rgba(239,68,68,0.12)', fg: '#f87171' };
   if (trial.expires_at && new Date(trial.expires_at) < new Date()) {
-    return { label: 'Expired', bg: 'rgba(100,116,139,0.12)', fg: '#475569' };
+    return { label: 'Expired', bg: 'rgba(255,255,255,0.05)', fg: 'var(--text-secondary, #a4b5c8)' };
   }
-  return { label: 'Active', bg: 'rgba(34,197,94,0.12)', fg: '#15803d' };
+  return { label: 'Active', bg: 'rgba(34,197,94,0.12)', fg: '#4ade80' };
 }
 
 function timeRemaining(expiresAt: string | null): string {
@@ -198,7 +198,7 @@ export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
             style={{
               display: 'flex', alignItems: 'center', gap: 6,
               padding: '8px 14px', borderRadius: 8, border: 'none',
-              background: '#0f62fe', color: '#fff', fontSize: 13,
+              background: 'var(--accent-dim, rgba(101, 211, 255, 0.14))', color: '#fff', fontSize: 13,
               fontWeight: 600, cursor: 'pointer',
             }}
           >
@@ -268,7 +268,7 @@ export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
               placeholder="user@example.com"
               value={grantEmail}
               onChange={(e) => setGrantEmail(e.target.value)}
-              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
+              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13 }}
             />
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <label style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -276,7 +276,7 @@ export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
                 <select
                   value={grantHours}
                   onChange={(e) => setGrantHours(Number(e.target.value))}
-                  style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
+                  style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13 }}
                 >
                   <option value={1}>1 hour</option>
                   <option value={4}>4 hours</option>
@@ -294,7 +294,7 @@ export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
               placeholder="Note (optional — e.g. 'Demo for client X')"
               value={grantNote}
               onChange={(e) => setGrantNote(e.target.value)}
-              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid rgba(15,23,42,0.15)', fontSize: 13 }}
+              style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))', fontSize: 13 }}
             />
             <div style={{ display: 'flex', gap: 8 }}>
               <button
@@ -303,7 +303,7 @@ export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
                 style={{
                   display: 'flex', alignItems: 'center', gap: 6,
                   padding: '8px 16px', borderRadius: 8, border: 'none',
-                  background: '#0f62fe', color: '#fff', fontSize: 13,
+                  background: 'var(--accent-dim, rgba(101, 211, 255, 0.14))', color: '#fff', fontSize: 13,
                   fontWeight: 600, cursor: 'pointer', opacity: granting ? 0.6 : 1,
                 }}
               >
@@ -313,7 +313,7 @@ export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
               <button
                 onClick={() => setShowGrantForm(false)}
                 style={{
-                  padding: '8px 16px', borderRadius: 8, border: '1px solid rgba(15,23,42,0.12)',
+                  padding: '8px 16px', borderRadius: 8, border: '1px solid var(--border-hover, rgba(215, 234, 255, 0.18))',
                   background: 'transparent', fontSize: 13, cursor: 'pointer',
                 }}
               >
@@ -365,7 +365,7 @@ export function TrialsHub({ accessToken, canReviewTrials }: TrialsHubProps) {
                         title="Revoke trial"
                         style={{
                           padding: '4px', borderRadius: 4, border: 'none',
-                          background: 'rgba(239,68,68,0.1)', color: '#dc2626', cursor: 'pointer',
+                          background: 'rgba(239,68,68,0.1)', color: '#f87171', cursor: 'pointer',
                         }}
                       >
                         <Trash2 size={14} />

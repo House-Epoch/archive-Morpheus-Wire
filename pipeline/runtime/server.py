@@ -25,6 +25,7 @@ way ``legacy_runner.py`` resolved it before the move.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import subprocess
@@ -62,13 +63,113 @@ _server_proc: subprocess.Popen | None = None
 _server_log_fh = None  # file handle kept open for server lifetime
 
 
-def _server_already_running() -> bool:
+def _local_project_identity(project_dir: Path | None) -> tuple[str, str]:
+    """Return (projectId, projectName) from the local project manifest."""
+    if project_dir is None:
+        return "", ""
+    manifest_path = Path(project_dir) / "project_manifest.json"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: bare-except-ok
+        return "", ""
+    if not isinstance(manifest, dict):
+        return "", ""
+    return str(manifest.get("projectId") or ""), str(manifest.get("projectName") or "")
+
+
+def _running_server_project_identity() -> tuple[str, str] | None:
+    """Probe the running sidecar's project identity.
+
+    Returns ``(projectId, projectName)`` when the sidecar exposes its current
+    project manifest, or ``None`` when identity cannot be determined (older
+    sidecar, endpoint failure) — callers treat ``None`` as "unknown".
+    """
+    try:
+        import urllib.request
+        with urllib.request.urlopen(f"{SERVER_URL}/api/project/current", timeout=2) as response:
+            manifest = json.loads(response.read().decode("utf-8", errors="replace"))
+    except Exception:  # noqa: bare-except-ok
+        return None
+    if not isinstance(manifest, dict):
+        return None
+    return str(manifest.get("projectId") or ""), str(manifest.get("projectName") or "")
+
+
+def _server_health_responds() -> bool:
     try:
         import urllib.request
         urllib.request.urlopen(f"{SERVER_URL}/health", timeout=2)
         return True
     except Exception:  # noqa: bare-except-ok
         return False
+
+
+def _server_already_running(project_dir: Path | None = None) -> bool:
+    """True when a sidecar answers /health AND serves this project.
+
+    A bare /health probe could adopt an orphaned sidecar that was booted for a
+    DIFFERENT project (its PROJECT_DIR env is baked in at spawn time), so when
+    the local project identity is known we also verify the running sidecar's
+    current-project manifest matches before reusing it.
+    """
+    if not _server_health_responds():
+        return False
+
+    local_id, local_name = _local_project_identity(project_dir)
+    if not local_id and not local_name:
+        # No local identity to compare against — preserve the legacy probe.
+        return True
+
+    remote = _running_server_project_identity()
+    if remote is None:
+        _PIPELINE_LOGGER.warning(
+            "server_identity_unverified url=%s", SERVER_URL,
+            extra={
+                "event": "server_identity_unverified",
+                "fields": {"server_url": SERVER_URL},
+            },
+        )
+        return True
+
+    remote_id, remote_name = remote
+    if local_id and remote_id:
+        return local_id == remote_id
+    if local_name and remote_name:
+        return local_name == remote_name
+    # The running sidecar reports no usable identity (e.g. fresh project dir
+    # with an empty manifest) — treat as not ours rather than silently adopting
+    # a sidecar bound to an unknown project.
+    return False
+
+
+def _claim_default_project_slot(project_dir: Path | None) -> None:
+    """Mark this run's project as the container's most-recently-active one.
+
+    A shared per-container sidecar resolves its default project as the
+    newest-mtime directory under the projects root, so a finished or
+    cancelled run for another project can leave its directory "newest" and
+    permanently poison every later boot on the container. The run that is
+    about to execute is by definition the most recently active project, so
+    bump the directory mtime before probing sidecar identity.
+    """
+    if project_dir is None:
+        return
+    try:
+        os.utime(project_dir, None)
+    except OSError as exc:
+        _PIPELINE_LOGGER.warning(
+            "project_dir_mtime_claim_failed dir=%s err=%s", project_dir, exc,
+            extra={
+                "event": "project_dir_mtime_claim_failed",
+                "fields": {"project_dir": str(project_dir), "error": str(exc)},
+            },
+        )
+
+
+# How long to keep re-probing a shared sidecar whose default project has not
+# yet flipped to this run's project after the mtime claim above.
+SIDECAR_IDENTITY_RETRIES = 5
+SIDECAR_IDENTITY_RETRY_INTERVAL = 2  # seconds
 
 
 def start_server(
@@ -85,9 +186,34 @@ def start_server(
         log(f"Managed backend mode detected for {SERVER_URL} -- skipping server start")
         return
 
-    if _server_already_running():
+    _claim_default_project_slot(project_dir)
+    if _server_already_running(project_dir):
         log_ok(f"Server already running at {SERVER_URL} -- skipping start")
         return
+
+    if _server_health_responds():
+        # A sidecar answers on this port but currently reports a DIFFERENT
+        # project. Its default-project resolution follows the newest-mtime
+        # project dir, so after the mtime claim above it should flip to this
+        # run's project — give it a few probes before declaring a genuine
+        # conflict (another project actively running on this container).
+        for _ in range(SIDECAR_IDENTITY_RETRIES):
+            time.sleep(SIDECAR_IDENTITY_RETRY_INTERVAL)
+            _claim_default_project_slot(project_dir)
+            if _server_already_running(project_dir):
+                log_ok(
+                    f"Server already running at {SERVER_URL} -- adopted after "
+                    "default-project flip"
+                )
+                return
+        # Reusing a sidecar bound to another project would route phase HTTP
+        # calls to the wrong project, and spawning a second server would lose
+        # the port-bind race against it. Halt explicitly instead.
+        fail(
+            f"A sidecar at {SERVER_URL} is already running for a different "
+            f"project (this run: {project_dir}). Stop the orphaned sidecar "
+            "or point SW_SERVER_URL at a free port."
+        )
 
     if dry_run:
         log(f"[DRY-RUN] Would start server: python3 {SERVER_SCRIPT}", YELLOW)
@@ -153,7 +279,7 @@ def wait_for_server(dry_run: bool, *, logs_dir: Path) -> None:
 
 def stop_server() -> None:
     """Terminate the server subprocess if we started it."""
-    global _server_log_fh
+    global _server_proc, _server_log_fh
     if _server_proc:
         log("Stopping server ...")
         _server_proc.terminate()
@@ -162,6 +288,7 @@ def stop_server() -> None:
         except subprocess.TimeoutExpired:
             _server_proc.kill()
         _unregister_proc(_server_proc)
+        _server_proc = None
     if _server_log_fh:
         _server_log_fh.close()
         _server_log_fh = None

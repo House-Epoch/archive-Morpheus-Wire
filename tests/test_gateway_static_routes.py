@@ -33,3 +33,46 @@ def test_frontend_serves_file_inside_dist(tmp_path: Path) -> None:
     )
 
     assert Path(response.path) == target
+
+
+def test_hashed_assets_get_immutable_cache_control(tmp_path: Path) -> None:
+    dist = tmp_path / "dist"
+    assets = dist / "assets"
+    assets.mkdir(parents=True)
+    (assets / "index-abc123.js").write_text("x", encoding="utf-8")
+
+    response = asyncio.run(
+        frontend("assets/index-abc123.js", deps=GatewayStaticDependencies(frontend_dist=dist))
+    )
+
+    assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
+
+
+def test_index_html_is_no_cache(tmp_path: Path) -> None:
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("index", encoding="utf-8")
+
+    # Direct hit on index.html and the SPA fallback both revalidate so a
+    # rolling deploy's new bundle hashes are picked up.
+    direct = asyncio.run(
+        frontend("index.html", deps=GatewayStaticDependencies(frontend_dist=dist))
+    )
+    fallback = asyncio.run(
+        frontend("some/client/route", deps=GatewayStaticDependencies(frontend_dist=dist))
+    )
+
+    assert direct.headers["cache-control"] == "no-cache"
+    assert fallback.headers["cache-control"] == "no-cache"
+
+
+def test_non_hashed_static_file_gets_short_cache(tmp_path: Path) -> None:
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "favicon.svg").write_text("<svg/>", encoding="utf-8")
+
+    response = asyncio.run(
+        frontend("favicon.svg", deps=GatewayStaticDependencies(frontend_dist=dist))
+    )
+
+    assert "max-age=3600" in response.headers["cache-control"]

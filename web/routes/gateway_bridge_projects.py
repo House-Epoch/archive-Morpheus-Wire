@@ -15,6 +15,18 @@ from pydantic import BaseModel
 
 from core.ulid import new_ulid
 
+# Max projects hydrated concurrently by bridge_list_projects. The studio home
+# lists up to 100 projects and previously fanned out an unbounded
+# asyncio.gather over every one — each hydrate opens several Supabase Storage
+# connections, so a 76-project list demanded 300-600 connections against the
+# 100-connection HTTP pool. That exhausted the pool (httpcore.PoolTimeout) and
+# starved the *concurrent* workspace-open request sharing it, surfacing as
+# "Could not open workspace — fetch timed out after 75s". Capping the fan-out
+# keeps pool usage bounded (a few projects' worth) so healthy hydrates land,
+# slow ones degrade to row summaries, and the pool stays available for the
+# open path. Overridable for tuning without a redeploy.
+_LIST_HYDRATE_CONCURRENCY = max(1, int(os.getenv("MORPHEUSWIRE_LIST_HYDRATE_CONCURRENCY") or "4"))
+
 
 class BridgeCreateProjectRequest(BaseModel):
     name: str
@@ -142,6 +154,7 @@ def summary_from_row(
         "status": row.get("status") or "onboarding",
         "createdAt": row.get("created_at"),
         "updatedAt": row.get("updated_at"),
+        "lastOpenedAt": row.get("last_opened_at"),
         "creativityLevel": (row.get("concept") or {}).get("creativeFreedom") or "balanced",
         "generationMode": "assisted",
         "progress": int(row.get("progress") or 0),
@@ -347,6 +360,8 @@ async def bridge_list_projects(
     *,
     limit: int = 20,
     offset: int = 0,
+    hydrate: bool = False,
+    sort: str = "created",
     deps: GatewayBridgeProjectDependencies,
 ) -> dict[str, Any]:
     """List only the authenticated user's projects, paginated."""
@@ -367,6 +382,24 @@ async def bridge_list_projects(
         )
         raise
 
+    if sort == "last_opened":
+        all_rows.sort(
+            key=lambda row: (
+                str(row.get("last_opened_at") or ""),
+                str(row.get("updated_at") or ""),
+                str(row.get("created_at") or ""),
+            ),
+            reverse=True,
+        )
+    else:
+        all_rows.sort(
+            key=lambda row: (
+                str(row.get("created_at") or ""),
+                str(row.get("updated_at") or ""),
+            ),
+            reverse=True,
+        )
+
     total = len(all_rows)
     page_rows = all_rows[offset : offset + limit]
 
@@ -375,19 +408,51 @@ async def bridge_list_projects(
         for row in page_rows
         if row.get("id")
     ]
-    if hydrate_targets:
-        await asyncio.gather(
-            *(
-                deps.hydrate_project_assets_for_replica(
+    if hydrate and hydrate_targets:
+        # Bounded wait -- this call was blocking on asyncio.gather() for as
+        # long as the SLOWEST project's hydrate took, even though every
+        # project already has a working fallback (summary_from_row, below)
+        # for when its local replica isn't hydrated yet. Live-measured: a
+        # list call for ~39 projects with cold/expired debounce entries
+        # (see _HYDRATE_TTL_SECONDS above) produced a 65-70s hang on this
+        # endpoint -- the single worst load time found in a full-site perf
+        # audit. Capping the wait lets healthy hydrates still land (each
+        # "costs a couple hundred ms minimum" per the debounce comment)
+        # while a slow backend degrades to row-based summaries instead of
+        # a multi-minute blank screen.
+        # Cap concurrent hydrations so the fan-out can't monopolize the shared
+        # HTTP pool (see _LIST_HYDRATE_CONCURRENCY). The overall 5s wait still
+        # bounds total latency; excess projects simply fall back to row-based
+        # summaries below.
+        hydrate_semaphore = asyncio.Semaphore(_LIST_HYDRATE_CONCURRENCY)
+
+        async def _bounded_hydrate(project_id: str, project_dir: Path) -> None:
+            async with hydrate_semaphore:
+                await deps.hydrate_project_assets_for_replica(
                     project_id,
                     owner_user_id,
                     project_dir,
                     force=False,
                 )
-                for project_id, project_dir in hydrate_targets
-            ),
-            return_exceptions=True,
-        )
+
+        try:
+            await asyncio.wait_for(
+                asyncio.gather(
+                    *(
+                        _bounded_hydrate(project_id, project_dir)
+                        for project_id, project_dir in hydrate_targets
+                    ),
+                    return_exceptions=True,
+                ),
+                timeout=5.0,
+            )
+        except TimeoutError:
+            deps.gateway_log(
+                logging.WARNING,
+                "bridge_list_projects_hydrate_timeout",
+                owner_user_id=owner_user_id,
+                project_count=len(hydrate_targets),
+            )
 
     summaries: list[dict[str, Any]] = []
     for row in page_rows:
@@ -492,15 +557,16 @@ async def bridge_update_project(
     return {"updated": project_id, "patch": patch}
 
 
-async def bridge_select_project(
+async def ensure_project_workspace_ready(
     project_id: str,
-    request: Request,
+    project_dir: Path,
+    owner_user_id: str,
     *,
     deps: GatewayBridgeProjectDependencies,
-) -> dict[str, Any]:
-    user = await deps.require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+) -> None:
+    """Rehydrate project artifacts from the Storage mirror if needed and spawn
+    the per-project runtime. Shared by the owner select flow and the public
+    observer share-link select flow."""
     manifest_path = project_dir / "project_manifest.json"
     manifest_missing = not manifest_path.exists()
     force_cloud_refresh = deps.should_force_cloud_scaffold()
@@ -576,6 +642,18 @@ async def bridge_select_project(
             )
 
     await deps.ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id, force_hydrate=True)
+
+
+async def bridge_select_project(
+    project_id: str,
+    request: Request,
+    *,
+    deps: GatewayBridgeProjectDependencies,
+) -> dict[str, Any]:
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+    await ensure_project_workspace_ready(project_id, project_dir, owner_user_id, deps=deps)
     try:
         await deps.touch_user_project_row(owner_user_id, project_id, mark_opened=True)
     except HTTPException as exc:
@@ -787,6 +865,7 @@ async def cascade_delete_project_state(
         ("morpheuswire_project_graph_snapshots", "project_id"),
         ("morpheuswire_project_exports", "project_id"),
         ("morpheuswire_project_memberships", "project_id"),
+        ("morpheuswire_project_share_links", "project_id"),
         ("morpheuswire_project_assets", "project_id"),
         ("morpheuswire_projects", "id"),
     ]
@@ -876,6 +955,7 @@ async def bridge_cleanup_orphan_projects(
         ("morpheuswire_pipeline_events", "project_id"),
         ("morpheuswire_project_exports", "project_id"),
         ("morpheuswire_project_memberships", "project_id"),
+        ("morpheuswire_project_share_links", "project_id"),
     ]:
         try:
             rows = await deps.supabase_rest_select(
@@ -910,11 +990,15 @@ def register_gateway_bridge_project_routes(
         request: Request,
         limit: int = 20,
         offset: int = 0,
+        hydrate: bool = False,
+        sort: str = "created",
     ) -> dict[str, Any]:
         return await bridge_list_projects(
             request,
             limit=limit,
             offset=offset,
+            hydrate=hydrate,
+            sort=sort,
             deps=deps_factory(),
         )
 
