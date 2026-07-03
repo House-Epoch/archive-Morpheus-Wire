@@ -301,6 +301,7 @@ class FramePromptEvidence:
     shot_description: str
     continuity_deltas: list[str]
     dialogue_turn_count: int
+    staged_off_screen_count: int = 0
 
 
 def _frame_beat_id(frame: FrameNode) -> str:
@@ -308,21 +309,26 @@ def _frame_beat_id(frame: FrameNode) -> str:
 
 
 def _referenced_cast_ids_from_frame(frame: FrameNode) -> set[str]:
-    """Cast ids whose frame_role marks them off-screen (REFERENCED).
+    """Cast ids staged out of the rendered shot.
 
-    Mirrors the assembler-side filter (prompt_assembler/core.py) so SUBJECT
-    COUNT evidence and prompt assembly agree (audit G11/G2).
+    Covers both frame_role == "referenced" and position == "off_screen"
+    (the engine/contract can stage cast off_screen for solos, OTS, and
+    inserts). Mirrors the assembler-side filter (prompt_assembler/core.py)
+    so SUBJECT COUNT evidence and prompt assembly agree (audit G11/G2).
     """
     referenced: set[str] = set()
     for item in getattr(frame, "cast_visible", []) or []:
         if isinstance(item, dict):
             cast_id = str(item.get("cast_id") or "")
             role = item.get("frame_role")
+            position = item.get("position")
         else:
             cast_id = str(getattr(item, "cast_id", "") or "")
             role = getattr(item, "frame_role", None)
+            position = getattr(item, "position", None)
         role_value = str(getattr(role, "value", role) or "").strip().lower()
-        if cast_id and role_value == "referenced":
+        position_value = str(getattr(position, "value", position) or "").strip().lower()
+        if cast_id and (role_value == "referenced" or position_value == "off_screen"):
             referenced.add(cast_id)
     return referenced
 
@@ -400,6 +406,7 @@ def _build_frame_prompt_evidence(graph: NarrativeGraph, frame_id: str) -> FrameP
         ))
 
     visible_cast_ids = _visible_cast_ids_from_frame(graph, frame)
+    staged_off_screen = _referenced_cast_ids_from_frame(frame)
     return FramePromptEvidence(
         frame_id=frame_id,
         scene_id=_frame_beat_id(frame),
@@ -412,6 +419,7 @@ def _build_frame_prompt_evidence(graph: NarrativeGraph, frame_id: str) -> FrameP
         shot_description=getattr(frame, "shot_description", ""),
         continuity_deltas=continuity_deltas,
         dialogue_turn_count=len(getattr(frame, "dialogue", []) or []),
+        staged_off_screen_count=len(staged_off_screen),
     )
 
 
@@ -894,10 +902,29 @@ class PromptPairValidator:
         if declared_limit is None or declared_limit >= implied_floor:
             return issues
 
+        # Explicit staging outranks prose. When cast are deliberately staged
+        # out of the shot (position off_screen / frame_role referenced), the
+        # frame prose (shot_description grouping, action summary) often still
+        # describes the full ensemble; the assembled prompt already carries an
+        # explicit "Deliberately OUT of this shot (do NOT render)" directive,
+        # so a prose-implied floor within the staged-out headroom is advisory,
+        # not a hard contradiction.
+        graph_floor = max(
+            len(frame_prompt.visible_cast_ids or []),
+            _extract_entering_cast_count(frame_prompt.continuity_deltas),
+        )
+        severity = IssueSeverity.ERROR
+        if (
+            frame_prompt.staged_off_screen_count > 0
+            and declared_limit >= graph_floor
+            and implied_floor <= declared_limit + frame_prompt.staged_off_screen_count
+        ):
+            severity = IssueSeverity.WARNING
+
         issues.append(PromptPairIssue(
             category=PromptPairCategory.SUBJECT_COUNT_CONSISTENCY,
             frame_id=frame_id,
-            severity=IssueSeverity.ERROR,
+            severity=severity,
             description=(
                 f"Visible-subject contradiction: prompt text implies at least {implied_floor} visible "
                 f"subject(s) but declared limit is {declared_limit}"
@@ -956,7 +983,7 @@ def validate_all_prompt_pairs(
 
         try:
             frame_prompt = _build_frame_prompt_evidence(graph, frame_id)
-        except Exception as exc:
+        except Exception as exc:  # noqa: bare-except-ok — surfaced as an ERROR issue below
             all_issues.append(PromptPairIssue(
                 category=PromptPairCategory.CONTINUITY_PARITY,
                 frame_id=frame_id,
