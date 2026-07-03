@@ -177,7 +177,20 @@ CAST_FRAME_ROLE_VOCAB = ["subject", "object", "background", "partial", "referenc
 PROP_FRAME_ROLE_VOCAB = [
     "active_held", "active_focal", "passive_present", "transferred", "introduced",
 ]
-SHOT_VOCAB = ["wide", "medium", "medium_two_shot", "close_up"]
+# Full cinematography ladder (2026-07 widening): the old 4-token vocabulary
+# collapsed ECU/ELS/MCU/MLS into their nearest neighbor, which flattened
+# coverage. The engine's framing-tier min-distance table already carried
+# extreme_close_up/extreme_wide rows — the enum was the only bottleneck.
+SHOT_VOCAB = [
+    "extreme_wide",
+    "wide",
+    "medium_wide",
+    "medium",
+    "medium_two_shot",
+    "medium_close",
+    "close_up",
+    "extreme_close_up",
+]
 ANGLE_VOCAB = ["eye_level", "low", "high", "dutch"]
 MOVEMENT_VOCAB = ["static", "slow_push", "tracking", "pan"]
 FOCUS_VOCAB = ["character", "environment", "prop", "relationship"]
@@ -3903,6 +3916,11 @@ def _frame_contract_schema() -> dict[str, Any]:
                     "grouping": {"type": "string", "minLength": 1, "maxLength": 80},
                     "blocking": {"type": "string", "minLength": 1, "maxLength": 80},
                     "depth_of_field": {"type": "string", "enum": ["shallow", "medium", "deep"]},
+                    # Lens language (ripple-corpus restoration, prose-first):
+                    # optional free text like "long-lens compression",
+                    # "24mm wide-angle feel", "macro detail". Flows into the
+                    # flattened shot description; no engine change required.
+                    "lens_feel": {"type": "string", "minLength": 1, "maxLength": 60},
                 },
             },
             "environment": {
@@ -4460,6 +4478,7 @@ def _contract_flat_field(contract: dict[str, Any], field_name: str) -> str:
             comp.get("grouping"),
             comp.get("blocking"),
             comp.get("depth_of_field"),
+            comp.get("lens_feel"),
             _shot_variation_summary(contract),
             direct_block.get("dramatic_purpose"),
             direct_block.get("beat_turn"),
@@ -6748,6 +6767,74 @@ def _render_marker_line(sid: str, marker: dict[str, Any]) -> str:
     )
 
 
+def _camera_intent_phrase(contract: dict[str, Any]) -> str:
+    """Natural-language projection of the authored camera_intent.
+
+    The numeric camera surface (rig/focus/global, orbit_deg, height_m, dist,
+    position grammar, solo, look_at) is the pipeline's most expressive
+    cinematography instrument, but under scene-construction bypass nothing
+    solves it — this phrase is how the setup reaches the image model.
+    """
+    intent = contract.get("camera_intent")
+    if not isinstance(intent, dict):
+        return ""
+
+    def _num(key: str) -> float | None:
+        value = intent.get(key)
+        try:
+            return float(value) if value is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    mode = str(intent.get("mode") or "").strip().lower()
+    bits: list[str] = []
+    if mode == "rig":
+        segment = "camera rigged"
+        position = str(intent.get("position") or "").strip()
+        if position:
+            segment += f" at {position}"
+        zone = str(intent.get("camera_zone") or "").strip()
+        if zone:
+            segment += f" in zone {zone}"
+        targets = [str(t).strip() for t in (intent.get("targets") or []) if str(t).strip()]
+        if targets:
+            segment += f", aimed at {', '.join(targets)}"
+        bits.append(segment)
+    elif mode == "focus":
+        subject = str(intent.get("on") or "").strip()
+        segment = f"camera on {subject}" if subject else "focus camera"
+        orbit = _num("orbit_deg")
+        if orbit is not None:
+            segment += f", orbited {orbit:.0f} degrees from the subject's front"
+        dist = _num("dist")
+        if dist:
+            segment += f" at {dist:.1f}m"
+        if intent.get("solo"):
+            segment += ", framing ONLY this subject"
+        bits.append(segment)
+    elif mode == "global":
+        segment = "placed master camera"
+        x, z = _num("x"), _num("z")
+        if x is not None and z is not None:
+            segment += f" at grid ({x:.2f}, {z:.2f})"
+        look_at = str(intent.get("look_at") or "").strip()
+        if look_at:
+            segment += f", target-locked on {look_at}"
+        bits.append(segment)
+    facing = str(intent.get("facing") or "").strip()
+    if facing:
+        bits.append(f"looking {facing}")
+    height = _num("height_m")
+    if height is not None and abs(height - 1.6) >= 0.2:
+        if height <= 0.8:
+            bits.append(f"low rig at {height:.1f}m (hero angle, looking up)")
+        elif height >= 2.6:
+            bits.append(f"crane height {height:.1f}m, looking down")
+        else:
+            bits.append(f"lens height {height:.1f}m")
+    return "; ".join(bits)
+
+
 def _render_frame_contract(
     scene: dict[str, Any],
     contract: dict[str, Any],
@@ -6783,8 +6870,16 @@ def _render_frame_contract(
         if value:
             lines.append(f"| {field_name}: {value}")
 
+    # Project the numeric camera_intent into text. Under scene-construction
+    # bypass (the production default) the engine that would solve orbit/
+    # height/distance/position never runs — without this line the entire
+    # numeric camera authoring surface is write-only.
+    camera_phrase = _camera_intent_phrase(contract)
+    if camera_phrase:
+        lines.append(f"| camera_setup: {camera_phrase}")
+
     comp = contract.get("composition") if isinstance(contract.get("composition"), dict) else {}
-    for key in ("shot", "angle", "movement", "focus", "placement", "grouping", "blocking", "depth_of_field"):
+    for key in ("shot", "angle", "movement", "focus", "placement", "grouping", "blocking", "depth_of_field", "lens_feel"):
         value = comp.get(key)
         if value:
             lines.append(f"| composition.{key}: {value}")

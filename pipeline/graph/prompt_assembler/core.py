@@ -2896,6 +2896,12 @@ def _frame_directional_view_lines(graph: NarrativeGraph, frame: FrameNode) -> li
     if not facing:
         return []
     lines = [f"Camera faces {facing} relative to scene geography."]
+    # The authored numeric camera setup (rig/focus/global + orbit/height/
+    # distance), projected to text at contract render — under bypass this
+    # is the only route the cinematographer's setup has to the model.
+    camera_setup = str(getattr(frame, "camera_setup", "") or "").strip()
+    if camera_setup:
+        lines.append(f"Authored camera setup: {camera_setup}.")
     view_text = resolved["view_text"]
     if view_text:
         lines.append(
@@ -3167,17 +3173,30 @@ def _assemble_image_prompt_from_frame_prompt_node(
     ) if os.getenv("MORPHEUSWIRE_FRAME_EDIT_MODE", "").strip().lower() in ("1", "true", "yes") else (
         "{All text inside this bracket is hidden instructional context. Obey these "
         "numbered rules:\n"
-        "1. CAMERA — MANDATORY VARIATION: this frame MUST be shot from a clearly "
-        "different camera setup than the previous frame (the last image input, when "
-        "present): change BOTH the angle (e.g., low angle, high angle, over-the-"
-        "shoulder, profile, three-quarter, reverse) AND the shot size or focal plane "
-        "(e.g., wide establishing, medium, close-up, shallow depth of field). Never "
-        "reproduce the previous frame's composition, framing, or camera position; "
-        "when no previous frame is provided, choose the most cinematic setup for "
-        "this frame's action. "
-        "Choose the coverage that best serves this frame's action, with cinematic "
-        "depth and foreground/background layering.\n"
-        "2. WORLD — LOCKED: the provided LOCATION reference image IS the canonical "
+        + (
+            # A contract-declared match cut suspends mandatory variation: the
+            # vocabulary always had prior_frame_relation=match_cut, but this
+            # rule never honored it — deliberate locked-off/match-cut
+            # sequences were impossible.
+            "1. CAMERA — DELIBERATE MATCH CUT: this frame intentionally holds "
+            "the previous frame's camera setup. Reproduce the prior camera "
+            "position, angle, and shot size as closely as the new action "
+            "allows; change ONLY the subject action, expression, and stated "
+            "frame changes. Do not introduce a new angle or shot size.\n"
+            if str(getattr(frame, "prior_frame_relation", "") or "").strip().lower() == "match_cut"
+            else
+            "1. CAMERA — MANDATORY VARIATION: this frame MUST be shot from a clearly "
+            "different camera setup than the previous frame (the last image input, when "
+            "present): change BOTH the angle (e.g., low angle, high angle, over-the-"
+            "shoulder, profile, three-quarter, reverse) AND the shot size or focal plane "
+            "(e.g., wide establishing, medium, close-up, shallow depth of field). Never "
+            "reproduce the previous frame's composition, framing, or camera position; "
+            "when no previous frame is provided, choose the most cinematic setup for "
+            "this frame's action. "
+            "Choose the coverage that best serves this frame's action, with cinematic "
+            "depth and foreground/background layering.\n"
+        )
+        + "2. WORLD — LOCKED: the provided LOCATION reference image IS the canonical "
         "background for this frame: it is authoritative, not a suggestion. Reproduce "
         "that same place faithfully — preserve its room geometry, walls, windows, "
         "doors, built structures, furniture, materials, surfaces, color palette, and "
@@ -3619,7 +3638,16 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
     if not _compact_text(getattr(frame, "shot_description", "")):
         raise ValueError(f"{frame_id}: missing FrameNode.shot_description for video prompt assembly")
 
-    camera_movement = "as described"
+    # Real camera motion for the video model: the composition.movement token
+    # survives typed on the frame node (was hardcoded "as described", which
+    # made push/track/pan indistinguishable to the video generator).
+    _movement_token = str(getattr(frame, "camera_movement", "") or "").strip().lower()
+    camera_movement = {
+        "static": "static locked-off camera — no camera motion",
+        "slow_push": "slow push-in toward the subject",
+        "tracking": "tracking move with the subject",
+        "pan": "pan across the scene",
+    }.get(_movement_token, "as described")
     media_style = graph.project.media_style or "live_clear"
     kinetic_hint = KINETIC_STYLE_HINT.get(media_style, "")
     compressed_lead = _direct_prompt_join(

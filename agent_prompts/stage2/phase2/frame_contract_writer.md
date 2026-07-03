@@ -81,7 +81,11 @@ balcony above) rather than the main room.
 
 **The camera (`camera_intent`, per frame — ALWAYS author it).** You are
 the cinematographer; the engine is your camera operator. Think in two
-decisions per shot: WHERE the camera stands, and WHAT it watches.
+decisions per shot: WHERE the camera stands, and WHAT it watches. Your
+numeric setup SHIPS: it is projected into the frame prompt as an
+"Authored camera setup" line, so orbit/height/distance/position choices
+reach the renderer even when the 3D engine is bypassed — author them as
+real cinematography, never as dead metadata.
 
 - **`rig` mode (preferred for deliberate shots).** Set `targets` (1-4
   entity ids) and optionally `position`. The engine AUTO-AIMS at the
@@ -215,14 +219,15 @@ the schema enforces controlled-vocab enums.
   },
 
   "composition": {
-    "shot": "wide|medium|medium_two_shot|close_up",
+    "shot": "extreme_wide|wide|medium_wide|medium|medium_two_shot|medium_close|close_up|extreme_close_up",
     "angle": "eye_level|low|high|dutch",
     "movement": "static|slow_push|tracking|pan",
     "focus": "character|environment|prop|relationship",
     "placement": "<rule-of-thirds anchor — center/left/right>",
     "grouping": "<how multiple cast group within frame>",
     "blocking": "<staging block intent — who anchors where, who moves toward whom>",
-    "depth_of_field": "shallow|medium|deep"
+    "depth_of_field": "shallow|medium|deep",
+    "lens_feel": "<optional lens language — 'long-lens compression', '24mm wide-angle feel', 'macro detail', 'generous headroom'>"
   },
 
   "environment": {
@@ -434,7 +439,10 @@ contract:
   visible cast or prop to `base` when Stage 1 or the manifest projection
   declares a more specific state that matches outfit, role, damage,
   wetness, activation, open/closed state, carried configuration, or
-  action aftermath.
+  action aftermath. Non-base states carry FORWARD automatically across the
+  scene; to deliberately return a cast to their base look mid-scene,
+  author `active_state_tag: base_reset` (it renders as base and stops the
+  continuity carry — a bare `base` reads as "no change", not a reversion).
 - Location is exactly one declared root location or sublocation id from
   the blueprint. Do not chain root and child ids, write loose suffixes,
   or replace the declared location with natural language.

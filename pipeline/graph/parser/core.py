@@ -4783,6 +4783,7 @@ def _apply_frame_contracts(
                 "rationale",
                 "emotion",
                 "shot_description",
+                "camera_setup",
                 "lighting",
                 "background_visual_description",
                 "sfx_description",
@@ -4808,6 +4809,10 @@ def _apply_frame_contracts(
 
             if key.startswith("composition."):
                 field = key.split(".", 1)[1]
+                if field == "movement":
+                    # Typed capture: the movement token drives the video
+                    # prompt's CAMERA motion line (was hardcoded "as described").
+                    frame.camera_movement = value
                 _append_frame_text("shot_description", field.replace("_", " "), value)
                 continue
 
@@ -4950,11 +4955,12 @@ def _apply_frame_contracts(
                 continue
 
         if shot_variation_fields:
-            # Typed coverage capture: keep shot_type/target_focus as structure
-            # on the frame node alongside the prose flattening above.
+            # Typed coverage capture: keep shot_type/target_focus/relation as
+            # structure on the frame node alongside the prose flattening above.
             frame.shot_type = (shot_variation_fields.get("shot_type") or "").strip()
             frame.target_focus = (shot_variation_fields.get("target_focus") or "").strip()
             relation = (shot_variation_fields.get("prior_frame_relation") or "").strip()
+            frame.prior_frame_relation = relation
             hint_kind_map = {
                 "angle_change": "angle_change",
                 "distance_change": "distance_change",

@@ -300,9 +300,11 @@ def propagate_cast_state_continuity(graph: NarrativeGraph) -> int:
     cast appears in renders the correct state.
 
     Scope is per-scene: state resets at each scene boundary, matching the
-    parser's `scene_cast_defaults` semantics. The schema has no distinct
-    "restore to base" token, so a mid-scene return to base is not expressible
-    and is treated as continuation of the prior state.
+    parser's `scene_cast_defaults` semantics. A bare "base" is ambiguous
+    (both authoring paths always emit a value, defaulting to base), so it is
+    treated as continuation of the prior state — a deliberate mid-scene
+    return to base is authored with the sentinel tag "base_reset" (or
+    "restore_base"), which renders as base and stops the forward-fill carry.
 
     `active_age` carries the same hazard: a non-default age (flashback, time
     skip) is authored once and must persist on later same-scene frames that
@@ -335,7 +337,14 @@ def propagate_cast_state_continuity(graph: NarrativeGraph) -> int:
                 getattr(visible, "active_state_tag", ""),
                 getattr(visible, "state", ""),
             )
-            if resolved and resolved != "base":
+            if resolved in {"base_reset", "restore_base"}:
+                # Authored reversion sentinel: renders as base and stops the
+                # forward-fill carry for this cast from here on.
+                visible.active_state_tag = "base"
+                visible.state = "base"
+                last_state[cast_id] = "base"
+                changed += 1
+            elif resolved and resolved != "base":
                 last_state[cast_id] = resolved
             else:
                 inherited = last_state.get(cast_id)
@@ -351,7 +360,45 @@ def propagate_cast_state_continuity(graph: NarrativeGraph) -> int:
                 if inherited_age:
                     visible.active_age = inherited_age
                     changed += 1
+    _warn_cast_state_flicker(frames, order)
     return changed
+
+
+def _warn_cast_state_flicker(frames: dict, order: list[str]) -> None:
+    """Advisory wardrobe-continuity check (log-only).
+
+    The legacy quality gates are disabled and the cast_state_tracker agent is
+    NOT LOADED, so state continuity has no checker at all. This flags the two
+    cheap-to-detect failure smells after forward-fill: a state held for
+    exactly one frame between two frames of another state (likely flicker,
+    not story), and a cast changing state more than 3 times in one scene.
+    """
+    sequences: dict[tuple[str, str], list[str]] = {}
+    for frame_id in order:
+        frame = frames.get(frame_id)
+        if frame is None:
+            continue
+        scene_id = str(getattr(frame, "scene_id", "") or "")
+        for visible in getattr(frame, "cast_visible", []) or []:
+            cast_id = str(getattr(visible, "cast_id", "") or "").strip()
+            if not cast_id:
+                continue
+            state = str(getattr(visible, "active_state_tag", "") or "base").strip() or "base"
+            sequences.setdefault((scene_id, cast_id), []).append(state)
+    for (scene_id, cast_id), seq in sequences.items():
+        changes = sum(1 for a, b in zip(seq, seq[1:]) if a != b)
+        if changes > 3:
+            logger.warning(
+                "cast_state_churn cast=%s scene=%s changes=%d — verify the wardrobe arc is intentional",
+                cast_id, scene_id, changes,
+            )
+        for i in range(1, len(seq) - 1):
+            if seq[i] != seq[i - 1] and seq[i - 1] == seq[i + 1]:
+                logger.warning(
+                    "cast_state_flicker cast=%s scene=%s state=%s held for a single frame between '%s' frames",
+                    cast_id, scene_id, seq[i], seq[i - 1],
+                )
+                break
 
 
 def propagate_prop_state_continuity(graph: NarrativeGraph) -> int:

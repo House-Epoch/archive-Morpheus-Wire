@@ -779,9 +779,14 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 location_changed = bool(
                     prior_loc_id and current_loc_id and prior_loc_id != current_loc_id
                 )
-            camera_text = str(
-                getattr(graph.frames.get(frame_id), "shot_description", "") or ""
-            ).strip()
+            # Prefer the compact authored camera phrase over the flattened
+            # shot_description blob — a diluted camera EDIT line was the one
+            # mechanism meant to force a distinct setup per frame.
+            _frame_node = graph.frames.get(frame_id)
+            camera_text = (
+                str(getattr(_frame_node, "camera_setup", "") or "").strip()
+                or str(getattr(_frame_node, "shot_description", "") or "").strip()
+            )
             # Adaptive direction: ground the EDIT lines in the ACTUAL prior
             # composed image (visual ground truth), not just the stage-2 plan.
             # Best-effort — on any failure the mechanical EDIT lines ship alone.
@@ -831,6 +836,12 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 change_lines=change_lines,
                 keep_lines=keep_lines,
                 view_anchor=view_anchor,
+                match_cut=(
+                    str(getattr(graph.frames.get(frame_id), "prior_frame_relation", "") or "")
+                    .strip()
+                    .lower()
+                    == "match_cut"
+                ),
             )
 
         _write_frame_prompt_audit(

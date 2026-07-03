@@ -1715,10 +1715,18 @@ def make_project_tool_executor(
 
     def _cast_state_known(cast_node: Any, state_tag: str) -> bool:
         tag = str(state_tag or "").strip()
-        if not tag or tag == "base":
+        if not tag or tag in {"base", "base_reset", "restore_base"}:
             return True
         variants = getattr(cast_node, "state_variants", None) or {}
-        return tag in variants
+        if tag in variants:
+            return True
+        # Age-owned states: each age carries its own state set; checking only
+        # the legacy default-age map produced false "no matching state
+        # variant" warnings for valid non-default-age states.
+        for age_variant in (getattr(cast_node, "age_variants", None) or {}).values():
+            if tag in (getattr(age_variant, "states", None) or {}):
+                return True
+        return False
 
     def _frame_cast_map(graph: Any, frame: Any) -> dict[str, dict[str, str]]:
         out: dict[str, dict[str, str]] = {}

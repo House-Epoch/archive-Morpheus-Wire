@@ -184,6 +184,7 @@ def apply_frame_continuity_ladder(
     change_lines: list[str] | None = None,
     keep_lines: list[str] | None = None,
     view_anchor: tuple[str, str] | None = None,
+    match_cut: bool = False,
 ) -> dict:
     """Add prior generated frame(s) to ``reference_images`` as continuity locks.
 
@@ -252,12 +253,22 @@ def apply_frame_continuity_ladder(
                 "image is attached — the LOCATION reference and the lines below are "
                 "the continuity contract)."
             )
+        framing_line = (
+            # A contract-declared match cut inverts the anti-copy rule: holding
+            # the prior framing IS the shot.
+            "This is a deliberate MATCH CUT: reproduce the prior frame's camera "
+            "framing and composition; the frame packet's stated action/expression "
+            "changes are the only deltas."
+            if match_cut
+            else
+            "Do NOT copy camera framing, subject screen positions, or blocking from the prior frame(s); the directional blocking guide and the current frame packet are authoritative for positioning."
+        )
         ladder_lines = [
             "",
             "CONTINUITY LADDER:",
             anchor_line,
             "Preserve established architecture, lighting direction, background geography, time of day, window/exterior views, character identities, and wardrobe continuity unless this current frame explicitly changes them.",
-            "Do NOT copy camera framing, subject screen positions, or blocking from the prior frame(s); the directional blocking guide and the current frame packet are authoritative for positioning.",
+            framing_line,
             "The current frame's cast_visible state, active state ids, location/sub-location, prop state ids, shot description, and state-level reference images remain authoritative.",
             "Change only the action, expression, camera move, or framing required by the current frame packet.",
         ]
@@ -271,7 +282,12 @@ def apply_frame_continuity_ladder(
         # Collapse internal whitespace/newlines so a multi-line shot
         # description cannot fracture the EDIT block into stray lines.
         clean_camera = " ".join(str(camera_text or "").split()).lstrip("- ").strip()
-        if clean_camera:
+        if match_cut:
+            camera_line = (
+                "- hold the previous frame's camera setup exactly (deliberate "
+                "match cut); apply only the subject/action changes below"
+            )
+        elif clean_camera:
             camera_line = f"- change camera angle to: {clean_camera}"
         edit_lines = ["", "EDIT (apply to this frame):", camera_line]
         # Adaptive director lines: grounded in the ACTUAL prior composed image

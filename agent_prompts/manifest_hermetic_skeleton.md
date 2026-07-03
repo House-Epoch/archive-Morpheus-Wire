@@ -443,6 +443,8 @@ establishes:
 - wardrobe changes
 - uniforms, ceremony attire, disguises, role/suit pivots
 - wet, bloodied, soiled, sweat-damp, ash-streaked, injured, or damaged states
+- carried-configuration changes (pack on vs off, weapon slung vs drawn vs
+  shouldered, tools carried vs stowed, burden picked up or set down)
 - on-shift vs off-shift contexts
 - story-event aftermath
 - weather or time-passage changes that visibly alter clothing, hair, or
@@ -468,9 +470,10 @@ CastState image for that cast.
 
 State count should follow the story's visible logic, not a fixed minimum or
 maximum. A lead character in a multi-day or event-driven story commonly needs
-three to six states. A supporting character may need one state when they never
-visibly change, but should still receive additional states when the source
-shows a new outfit, occupational context, ceremony form, injury, or condition.
+four to eight states. A supporting character commonly needs two or three; a
+single state is right only when they truly never visibly change on screen, and
+they should still receive additional states when the source shows a new
+outfit, occupational context, ceremony form, injury, or condition.
 
 Do not wait for the source to use explicit costume labels. Infer state breaks
 from visible narrative transitions:

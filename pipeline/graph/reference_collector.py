@@ -206,6 +206,34 @@ def resolve_cast_state_reference_path(
         if text and _is_cast_state_reference_path(text, cast_id):
             return text
 
+    # FALLBACK: a declared state with no rendered variant image used to
+    # return "" here — the cast then shipped into frame generation with NO
+    # identity reference at all (worse than the wrong outfit). Fall back to
+    # the base-state image (still a state image, honoring the no-composites
+    # contract above) and say so loudly.
+    if resolved_state_tag and resolved_state_tag != "base":
+        base_path = resolve_cast_state_reference_path(
+            cast,
+            None,
+            state_tag="base",
+            age_tag=age_tag,
+            project_dir=project_dir,
+        )
+        if base_path:
+            logger.warning(
+                "cast_state_variant_missing_fallback cast=%s state=%s age=%s -> base state image",
+                cast_id,
+                resolved_state_tag,
+                age_tag or "default",
+            )
+            return base_path
+    if cast_id:
+        logger.warning(
+            "cast_state_reference_unresolved cast=%s state=%s age=%s — no state image on disk",
+            cast_id,
+            resolved_state_tag,
+            age_tag or "default",
+        )
     return ""
 
 

@@ -523,9 +523,11 @@ def cardinal_camera(env: dict, facing: str, anchor: Optional[Mapping] = None) ->
 _FRAMING_TIER_MIN_DIST: dict[str, float] = {
     "close_up": 1.2,
     "extreme_close_up": 0.6,
+    "medium_close": 1.8,
     "medium": 2.4,
     "medium_two_shot": 2.4,
     "medium_single": 2.4,
+    "medium_wide": 3.2,
     "wide": 4.5,
     "extreme_wide": 7.0,
 }
