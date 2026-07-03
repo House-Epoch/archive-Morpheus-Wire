@@ -609,9 +609,13 @@ from the 2026-07-01 changes.
   real-meter dims, claimed_props) with schema-walking guard tests; the
   retired 6-shape enum swept from all prompt copies; `.local/requeue.py`
   normalizes workerOrigin.
-- **3D SCENE-CONSTRUCTION BYPASS (owner directive, 2026-07-02):** the
-  in-process 3D layer is being extracted into a separate microservice.
-  `MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE` = `bypass` (DEFAULT) | `full`
+- **3D SCENE-CONSTRUCTION BYPASS (owner directive, 2026-07-02; DEFAULT
+  REVERTED TO `full` 2026-07-03** after the frame-intent sidecar attach fix —
+  the bypass era shipped a north/south camera rut + 58% fallback location
+  refs while the engine, fed the recovered intents, solved 102/112 frames
+  with 4-wall coverage and a real depth axis on the same data)**:** the
+  in-process 3D layer was to be extracted into a separate microservice.
+  `MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE` = `full` (DEFAULT) | `bypass`
   (canonical helper: `pipeline/graph/directional.py`). Bypass = no Tier-0
   scene-construction agents, single text-only frame-authoring round (no
   previs renders, no Chromium DirectionalProvider), engine solve gated OFF

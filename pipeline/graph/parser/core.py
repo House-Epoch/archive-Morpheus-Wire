@@ -6200,16 +6200,54 @@ def _attach_frame_scene_intents(
                 f"{type(exc).__name__}: {exc}"
             )
 
-    # Path 1 — direct frame_id match (when the producer keys by the final id).
-    direct = [n for n in frames if isinstance(sidecar.get(getattr(n, "frame_id", None)), dict)]
-    if direct:
-        for node in direct:
-            _set(node, sidecar.get(getattr(node, "frame_id", None)))
-        return
+    # Path 1 — direct frame_id match (when the producer keys by the final id,
+    # e.g. the Phase-1 G1 sidecar). Attached FIRST so scene-local entries below
+    # (the Tier-2 AUTHORED geometry, persisted later) override them per frame.
+    direct_hit = False
+    for node in frames:
+        payload = sidecar.get(getattr(node, "frame_id", None))
+        if isinstance(payload, dict) and payload:
+            _set(node, payload)
+            direct_hit = True
 
-    # Path 2 — ORDER-BASED alignment. Phase-2 TIER-0 keys the sidecar by
-    # scene-local ids (scene_NN__fNNN) while FrameNodes carry global ids (f_NNN);
-    # both are emitted in scene-then-frame order, so the i-th sidecar entry
+    # Path 2 — SCENE-LOCAL keys (`<scene_id>__fNNN`, NNN 1-based within the
+    # scene): the Phase-2 producers (`_frame_id_for` — Tier-0 cold placement and
+    # the Tier-2 authored-intent persist) key by (scene_id, local_frame) because
+    # the graph's global f_NNN ids don't exist yet at Phase 2. The key itself
+    # carries the mapping, so attach positionally per scene: the frame ranked
+    # i-th (1-based, by sequence_index) within scene S gets `S__f{i:03d}`.
+    # Per-scene and per-frame partial coverage is fine — a beat whose intents
+    # were dropped upstream no longer discards every other scene's intents
+    # (the old all-or-nothing global order-align did exactly that: one dropped
+    # beat -> count mismatch -> 0 of N intents attached).
+    scene_local = re.compile(r"^(?P<scene>.+)__f(?P<local>\d+)$")
+    keyed_scenes = {
+        m.group("scene") for m in (scene_local.match(k) for k in sidecar) if m
+    }
+    attached = 0
+    if keyed_scenes:
+        by_scene: dict[str, list[Any]] = {}
+        for node in sorted(frames, key=lambda n: int(getattr(n, "sequence_index", 0) or 0)):
+            by_scene.setdefault(str(getattr(node, "scene_id", "") or ""), []).append(node)
+        for scene_id, scene_frames in by_scene.items():
+            for local, node in enumerate(scene_frames, start=1):
+                payload = sidecar.get(f"{scene_id}__f{local:03d}")
+                if isinstance(payload, dict) and payload:
+                    _set(node, payload)
+                    attached += 1
+        unmatched_scenes = keyed_scenes - set(by_scene)
+        if unmatched_scenes:
+            warnings.append(
+                "WARN: frame-intent sidecar names scene(s) absent from the graph: "
+                + ", ".join(sorted(unmatched_scenes)[:8])
+            )
+    if direct_hit or attached:
+        return
+    # Neither key shape resolved (e.g. every scene renamed) — fall through
+    # to the order-align fail-safe below rather than silently dropping all.
+
+    # Path 3 — ORDER-BASED alignment fail-safe for unknown key shapes: both
+    # sides are emitted in scene-then-frame order, so the i-th sidecar entry
     # (sorted by its zero-padded key) maps to the i-th frame (by sequence_index).
     # Only align when the counts match — otherwise alignment is unsafe and we
     # leave scene_intent None (legacy path), loudly.

@@ -7542,7 +7542,19 @@ async def run_tier0_scene_construction(
                 frame_intents[str(skeleton["id"])] = intent
 
     # ── (5) Persist sidecars + reconcile the location floorplan sidecar ─
-    _persist_frame_intent_sidecar(project_dir, frame_intents)
+    # Merge over the ON-DISK sidecar (same contract as
+    # _persist_authored_frame_intents): the Phase-1 (G1) authored intents are
+    # keyed by final f_NNN ids and must survive this tier's scene-local-keyed
+    # deterministic spread — the parser attaches both key domains, scene-local
+    # taking per-frame precedence.
+    try:
+        from pipeline.manifest_language import load_frame_intent_sidecar as _load_fi
+
+        _fi_merged = dict(_load_fi(project_dir) or {})
+    except Exception:  # noqa: BLE001 - a corrupt sidecar must not block the persist
+        _fi_merged = {}
+    _fi_merged.update(frame_intents)
+    _persist_frame_intent_sidecar(project_dir, _fi_merged)
     _persist_scene_identity_sidecar(project_dir, registry)
 
     # Merge the set-designer floorplans into room_intent.json (over any Phase-1
@@ -7840,9 +7852,21 @@ def _persist_authored_frame_intents(
     Additive + fail-safe: frames that authored nothing keep their deterministic
     intent; any failure leaves the sidecar untouched.
     """
-    from pipeline.manifest_language import _persist_frame_intent_sidecar
+    from pipeline.manifest_language import (
+        _persist_frame_intent_sidecar,
+        load_frame_intent_sidecar,
+    )
 
-    merged: dict[str, dict[str, Any]] = dict(t0_result.get("frame_intents") or {})
+    # Merge over the ON-DISK sidecar, not just the t0 result: in scene-
+    # construction bypass mode t0 contributes nothing, and overwriting from an
+    # empty base erased the Phase-1 (G1) authored intents for every frame the
+    # t2 wave didn't author — the parser then found neither key domain complete.
+    merged: dict[str, dict[str, Any]] = {}
+    try:
+        merged.update(load_frame_intent_sidecar(project_dir) or {})
+    except Exception:  # noqa: BLE001 - a corrupt sidecar must not block the authored persist
+        pass
+    merged.update(t0_result.get("frame_intents") or {})
     updated = 0
     for scene, marker, frame_id in frame_spawn:
         contract = best_contract.get(frame_id)

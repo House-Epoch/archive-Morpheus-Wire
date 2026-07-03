@@ -121,7 +121,12 @@ Manifest-agent ledger rules apply here:
   noun ("crowd", "horizon", "distance").
 - Vary the camera direction by default within the scene: adjacent frames
   should not share `cam_direction` unless you are intentionally holding
-  the exact prior composition for a match cut. A deterministic post-pass
+  the exact prior composition for a match cut. Draw on ALL FOUR horizontal
+  cardinals across a scene — do NOT ping-pong one opposing pair (north/
+  south/north/south…) for the whole scene; that shot-reverse-shot rhythm
+  is a deliberate choice for tight dialogue coverage, not the default. In
+  a scene of 4+ frames, reach at least three distinct cardinals unless the
+  location's geography (a wall of windows, an exterior view) forbids one. A deterministic post-pass
   rotates ordinary repeats, and the Frame Contract Writer's later
   `prior_frame_relation=match_cut` is the only way a deliberate hold can
   restore the prior frame's cardinal. Your `cam_direction` IS the frame's
