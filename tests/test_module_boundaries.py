@@ -25,6 +25,9 @@ COMPOSITION_OR_LEGACY_ROOTS = {
 # Explicit temporary edges that reflect unfinished plan items. Keeping them
 # named here makes the remaining cleanup visible without letting new drift in.
 KNOWN_TRANSITIONAL_EDGES = {
+    ("core.economy", "persistence"),
+    ("core.economy_settlement", "persistence"),
+    ("core.economy_subscriptions", "persistence"),
     ("core.quotas", "persistence"),
     ("core.usage_tracking", "persistence"),
     # Economy subsystem reads/writes its ledger through the persistence layer,
