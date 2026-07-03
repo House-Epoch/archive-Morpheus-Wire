@@ -33,6 +33,11 @@ You receive:
 - this frame's `cam_direction` (from Scene Stager — the frame's staged
   cardinal; it selects this frame's directional location view, so keep
   your `camera_intent.facing` in agreement with it)
+- the previous frame hint/contract when present. If you declare
+  `shot_variation.prior_frame_relation=match_cut`, the deterministic REP
+  coordinator will hold the previous frame's cardinal view for this frame;
+  only use `match_cut` when the composition is meant to preserve that
+  prior wall/cell rather than cut to this frame's varied camera angle.
 - the **Camera-facing location view (LOCKED)** block when present. A
   deterministic resolver selects the authored directional view
   (`northfacing`/`southfacing`/`eastfacing`/`westfacing`/`exterior_view`)

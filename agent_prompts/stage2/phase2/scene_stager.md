@@ -119,13 +119,15 @@ Manifest-agent ledger rules apply here:
   another `cast_<id>` (must also be in frame OR off-screen),
   a `prop_<id>` in frame, `camera`, `off_screen`, or a generic
   noun ("crowd", "horizon", "distance").
-- Vary the camera direction on EVERY frame within the scene: no two
-  consecutive frames may share `cam_direction`. A deterministic post-pass
-  enforces this on YOUR markers and will rotate any repeat, so author
-  distinct, motivated angles so the enforced value is the one you intended.
-  Your `cam_direction` IS the frame's cardinal: it selects the directional
-  location view the renderer receives, so author it as the last word on
-  which wall the camera faces, consistent with the geography you intend.
+- Vary the camera direction by default within the scene: adjacent frames
+  should not share `cam_direction` unless you are intentionally holding
+  the exact prior composition for a match cut. A deterministic post-pass
+  rotates ordinary repeats, and the Frame Contract Writer's later
+  `prior_frame_relation=match_cut` is the only way a deliberate hold can
+  restore the prior frame's cardinal. Your `cam_direction` IS the frame's
+  cardinal: it selects the directional location view the renderer
+  receives, so author it as the last word on which wall the camera faces,
+  consistent with the geography you intend.
 - Vary which cast holds primary visual focus; don't keep the same
   cast as `[0]` of `cast_in_frame` for the entire scene.
 

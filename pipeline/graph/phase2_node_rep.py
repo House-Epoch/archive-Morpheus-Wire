@@ -2357,6 +2357,14 @@ def _enforce_camera_movement(markers: list[dict[str, Any]]) -> int:
     return adjusted
 
 
+def _camera_enforcement_snapshot(marker: dict[str, Any]) -> dict[str, Any]:
+    screen_map = marker.get("screen_position_map")
+    return {
+        "cam_direction": marker.get("cam_direction"),
+        "screen_position_map": dict(screen_map) if isinstance(screen_map, dict) else {},
+    }
+
+
 def _parse_assignment_map(raw: Any) -> dict[str, str]:
     out: dict[str, str] = {}
     text = str(raw or "").strip()
@@ -5336,6 +5344,223 @@ def _apply_contract_value(
     return True
 
 
+def _apply_marker_value(
+    marker: dict[str, Any],
+    *,
+    frame_id: str,
+    key: str,
+    proposed: Any,
+    sensitivities: list[dict[str, Any]],
+    kind: str,
+    severity: str,
+    reason: str,
+) -> bool:
+    current = marker.get(key)
+    if current == proposed:
+        return False
+    marker[key] = proposed
+    _record_sensitivity(
+        sensitivities,
+        agent_id="frame_contract_coordinator",
+        node_id=frame_id,
+        kind=kind,
+        severity=severity,
+        field=f"marker.{key}",
+        current_value=current,
+        proposed_value=proposed,
+        reason=reason,
+    )
+    return True
+
+
+def _marker_directional_view_text(scene: dict[str, Any], marker: dict[str, Any], cam_direction: str) -> str:
+    location_seeds = scene.get("location_seeds") or {}
+    effective_loc_id = str(marker.get("location") or scene.get("location") or "").strip()
+    loc_seed = location_seeds.get(effective_loc_id) or {}
+    if not isinstance(loc_seed, dict):
+        return ""
+    resolved = resolve_directional_view(loc_seed, cam_direction)
+    return str(resolved.get("view_text") or "").strip()
+
+
+def _set_match_cut_contract_camera(
+    *,
+    scene: dict[str, Any],
+    marker: dict[str, Any],
+    contract: dict[str, Any],
+    previous_contract: dict[str, Any] | None,
+    frame_id: str,
+    prior_cam: str,
+    sensitivities: list[dict[str, Any]],
+) -> int:
+    applied = 0
+    reason = (
+        "Frame contract declared prior_frame_relation=match_cut; the assembled "
+        "marker, camera intent, and background view must hold the prior frame's cardinal."
+    )
+    if _apply_marker_value(
+        marker,
+        frame_id=frame_id,
+        key="cam_direction",
+        proposed=prior_cam,
+        sensitivities=sensitivities,
+        kind="match_cut_camera_reconciliation",
+        severity="high",
+        reason=reason,
+    ):
+        applied += 1
+
+    camera_intent = contract.get("camera_intent")
+    if isinstance(camera_intent, dict) and camera_intent.get("facing") != prior_cam:
+        if _apply_contract_value(
+            contract,
+            ("camera_intent", "facing"),
+            prior_cam,
+            sensitivities,
+            kind="match_cut_camera_reconciliation",
+            severity="high",
+            reason=reason,
+            overwrite_occupied=True,
+        ):
+            applied += 1
+        if "camera_setup" in contract:
+            phrase = _camera_intent_phrase(contract)
+            if phrase and _apply_contract_value(
+                contract,
+                ("camera_setup",),
+                phrase,
+                sensitivities,
+                kind="match_cut_camera_reconciliation",
+                severity="medium",
+                reason="Top-level camera_setup text mirrored the reconciled match-cut facing.",
+                overwrite_occupied=True,
+            ):
+                applied += 1
+
+    view_text = _marker_directional_view_text(scene, marker, prior_cam)
+    if not view_text and previous_contract:
+        previous_bg = (
+            previous_contract.get("background")
+            if isinstance(previous_contract.get("background"), dict)
+            else {}
+        )
+        view_text = str(previous_bg.get("visible_description") or "").strip()
+    if view_text:
+        proposed_visible = view_text[:200]
+        if _apply_contract_value(
+            contract,
+            ("background", "visible_description"),
+            proposed_visible,
+            sensitivities,
+            kind="match_cut_camera_reconciliation",
+            severity="high",
+            reason="Match-cut background must use the held cardinal view, not the Tier-1 forced rotation view.",
+            overwrite_occupied=True,
+        ):
+            applied += 1
+
+        if "background_visual_description" in contract:
+            bg = contract.get("background") if isinstance(contract.get("background"), dict) else {}
+            env = contract.get("environment") if isinstance(contract.get("environment"), dict) else {}
+            atmo = env.get("atmosphere") if isinstance(env.get("atmosphere"), dict) else {}
+            direct_block = contract.get("directing") if isinstance(contract.get("directing"), dict) else {}
+            proposed_flat = _join_contract_parts(
+                proposed_visible,
+                bg.get("background_action"),
+                bg.get("depth_layers"),
+                env.get("foreground_objects"),
+                env.get("midground_detail"),
+                env.get("background_depth"),
+                atmo.get("weather"),
+                atmo.get("ambient_motion"),
+                direct_block.get("background_life"),
+            )
+            if proposed_flat and _apply_contract_value(
+                contract,
+                ("background_visual_description",),
+                proposed_flat,
+                sensitivities,
+                kind="match_cut_camera_reconciliation",
+                severity="medium",
+                reason="Top-level background text mirrored the reconciled match-cut cardinal view.",
+                overwrite_occupied=True,
+            ):
+                applied += 1
+    return applied
+
+
+def _reconcile_match_cut_camera_markers(
+    *,
+    frame_ids_by_scene: dict[str, list[str]],
+    scene_by_id: dict[str, dict[str, Any]],
+    marker_by_frame: dict[str, dict[str, Any]],
+    contract_by_frame: dict[str, dict[str, Any]],
+    camera_enforcement_originals: dict[tuple[str, int], dict[str, Any]] | None,
+    sensitivities: list[dict[str, Any]],
+) -> int:
+    """Let Tier-2 match cuts write back the held Tier-1 camera cardinal.
+
+    The stager post-pass rotates repeated camera facings before contracts are
+    authored. Once the frame writer declares a real match cut, the prior frame's
+    cardinal becomes the source of truth again so the location reference image,
+    camera setup text, and background view do not disagree.
+    """
+    applied = 0
+    originals = camera_enforcement_originals or {}
+    for scene_id, frame_ids in frame_ids_by_scene.items():
+        scene = scene_by_id.get(scene_id) or {}
+        previous_frame_id = ""
+        for frame_id in frame_ids:
+            marker = marker_by_frame.get(frame_id) or {}
+            contract = contract_by_frame.get(frame_id) or {}
+            if previous_frame_id:
+                shot_variation = (
+                    contract.get("shot_variation")
+                    if isinstance(contract.get("shot_variation"), dict)
+                    else {}
+                )
+                if str(shot_variation.get("prior_frame_relation") or "").strip() == "match_cut":
+                    previous_marker = marker_by_frame.get(previous_frame_id) or {}
+                    prior_local = int(previous_marker.get("local_frame") or 1)
+                    prior_cam = _normalize_cam_direction(previous_marker.get("cam_direction"), prior_local - 1)
+                    local_frame = int(marker.get("local_frame") or 1)
+                    current_cam = _normalize_cam_direction(marker.get("cam_direction"), local_frame - 1)
+                    if prior_cam and current_cam != prior_cam:
+                        applied += _set_match_cut_contract_camera(
+                            scene=scene,
+                            marker=marker,
+                            contract=contract,
+                            previous_contract=contract_by_frame.get(previous_frame_id),
+                            frame_id=frame_id,
+                            prior_cam=prior_cam,
+                            sensitivities=sensitivities,
+                        )
+                        original = originals.get((scene_id, local_frame)) or {}
+                        original_cam = _normalize_cam_direction(original.get("cam_direction"), local_frame - 1)
+                        original_screen = original.get("screen_position_map")
+                        if (
+                            original_cam == prior_cam
+                            and isinstance(original_screen, dict)
+                            and original_screen
+                        ):
+                            if _apply_marker_value(
+                                marker,
+                                frame_id=frame_id,
+                                key="screen_position_map",
+                                proposed=dict(original_screen),
+                                sensitivities=sensitivities,
+                                kind="match_cut_camera_reconciliation",
+                                severity="medium",
+                                reason=(
+                                    "Restored screen positions that were cleared only because "
+                                    "Tier-1 temporarily rotated the match-cut camera."
+                                ),
+                            ):
+                                applied += 1
+            previous_frame_id = frame_id
+    return applied
+
+
 def _screen_half(position: Any) -> str:
     value = str(position or "").lower()
     if "left" in value:
@@ -6009,6 +6234,8 @@ def _run_rep_coordination_wave(
     contract_results: list[dict[str, Any]],
     cast_bundles: list[dict[str, Any]],
     prop_bundles: list[dict[str, Any]],
+    *,
+    camera_enforcement_originals: dict[tuple[str, int], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Apply one deterministic REP wave over local node decisions.
 
@@ -6550,6 +6777,15 @@ def _run_rep_coordination_wave(
             if holder:
                 holder_by_prop[prop_id] = holder
 
+    match_cut_camera_reconciliations = _reconcile_match_cut_camera_markers(
+        frame_ids_by_scene=frame_ids_by_scene,
+        scene_by_id=scene_by_id,
+        marker_by_frame=marker_by_frame,
+        contract_by_frame=contract_by_frame,
+        camera_enforcement_originals=camera_enforcement_originals,
+        sensitivities=sensitivities,
+    )
+
     frame_decisions = []
     for scene, marker, frame_id in frame_spawn:
         contract = contract_by_frame.get(frame_id) or {}
@@ -6564,6 +6800,7 @@ def _run_rep_coordination_wave(
             "prior_frame_relation": shot_variation.get("prior_frame_relation"),
             "movement": _contract_get(contract, ("composition", "movement")),
             "focus": _contract_get(contract, ("composition", "focus")),
+            "cam_direction": marker.get("cam_direction"),
             "dialogue_coverage": _contract_get(contract, ("dialogue", "coverage")),
             "cast_in_frame": frame_cast.get(frame_id) or [],
             "prop_in_frame": list((prop_by_frame.get(frame_id) or {}).keys()),
@@ -6611,6 +6848,7 @@ def _run_rep_coordination_wave(
         "sensitivities": sensitivities,
         "sensitivities_reported": len(sensitivities),
         "adjustments_applied": adjustments_applied,
+        "match_cut_camera_reconciliations": match_cut_camera_reconciliations,
         "decisions": {
             "frames": frame_decisions,
             "cast_bundles": cast_decisions,
@@ -7679,6 +7917,7 @@ async def _run_frame_authoring_rounds(
                 "local_frame": pmk.get("local_frame"),
                 "stage1_shot_type_tag": pmk.get("shot_type_tag"),
                 "stage1_description": pmk.get("description"),
+                "cam_direction": pmk.get("cam_direction"),
                 "cast_in_frame": pmk.get("cast_in_frame") or [],
                 "prop_in_frame": pmk.get("prop_in_frame") or [],
                 "has_dialogue": bool(pmk.get("has_dialogue")),
@@ -8054,8 +8293,23 @@ async def run_phase2_node_rep(
     # share a cam_direction. The stager LLM is only instructed to vary, so a
     # degenerate/locked sequence would otherwise pass straight through.
     cams_adjusted = 0
+    camera_enforcement_originals: dict[tuple[str, int], dict[str, Any]] = {}
     for s_result in stager_results:
-        cams_adjusted += _enforce_camera_movement(s_result.get("markers") or [])
+        markers = s_result.get("markers") or []
+        scene_id = str(s_result.get("scene_id") or "")
+        before = [
+            (marker, _camera_enforcement_snapshot(marker))
+            for marker in markers
+            if isinstance(marker, dict)
+        ]
+        cams_adjusted += _enforce_camera_movement(markers)
+        for marker, snapshot in before:
+            local_frame = int(marker.get("local_frame") or 1)
+            if (
+                marker.get("cam_direction") != snapshot.get("cam_direction")
+                or marker.get("screen_position_map") != snapshot.get("screen_position_map")
+            ):
+                camera_enforcement_originals[(scene_id, local_frame)] = snapshot
     summary["camera_moves_enforced"] = cams_adjusted
 
     # ── TIER 2: Per-frame contract shells ────────────────────────────
@@ -8157,16 +8411,19 @@ async def run_phase2_node_rep(
     )
     rep_wave = _run_rep_coordination_wave(
         spawn, frame_spawn, contract_results, cast_bundles, prop_bundles,
+        camera_enforcement_originals=camera_enforcement_originals,
     )
     summary["rep_wave"] = {
         "protocol": rep_wave["protocol"],
         "wave_count": rep_wave["wave_count"],
         "sensitivities_reported": rep_wave.get("sensitivities_reported", 0),
         "adjustments_applied": rep_wave["adjustments_applied"],
+        "match_cut_camera_reconciliations": rep_wave.get("match_cut_camera_reconciliations", 0),
         "node_counts": rep_wave["node_counts"],
     }
     summary["tier_calls"]["rep_wave_sensitivities_reported"] = rep_wave.get("sensitivities_reported", 0)
     summary["tier_calls"]["rep_wave_adjustments"] = rep_wave["adjustments_applied"]
+    summary["tier_calls"]["rep_wave_match_cut_camera_reconciliations"] = rep_wave.get("match_cut_camera_reconciliations", 0)
     emit_checkpoint(
         kind="stage2_node",
         id="rep_sensitivity_wave",
