@@ -228,11 +228,37 @@ class XAIImageHandler(BaseHandler):
         payload: dict[str, Any],
         extra_headers: dict[str, str],
     ) -> dict[str, Any]:
-        response = await self.client.post(
-            f"{XAI_BASE_URL}{endpoint}",
-            json=payload,
-            headers=self._xai_headers(extra_headers),
-        )
+        try:
+            from observability.api_call_logger import record_api_call_async
+        except Exception:
+            response = await self.client.post(
+                f"{XAI_BASE_URL}{endpoint}",
+                json=payload,
+                headers=self._xai_headers(extra_headers),
+            )
+        else:
+            async with record_api_call_async(
+                provider="xai",
+                api_name=f"images.{endpoint.rsplit('/', 1)[-1]}",
+                method="POST",
+                endpoint=endpoint,
+                request_payload=payload,
+                metadata={
+                    "model": payload.get("model"),
+                    "handler": self.handler_name,
+                    **_trace_fields(extra_headers),
+                },
+            ) as api_call:
+                response = await self.client.post(
+                    f"{XAI_BASE_URL}{endpoint}",
+                    json=payload,
+                    headers=self._xai_headers(extra_headers),
+                )
+                try:
+                    response_payload: Any = response.json()
+                except Exception:
+                    response_payload = {"text": _tail_text(response.text)}
+                api_call.set_response(response_payload, status_code=response.status_code)
         response.raise_for_status()
         data = response.json()
         return data if isinstance(data, dict) else {}
@@ -240,7 +266,17 @@ class XAIImageHandler(BaseHandler):
     async def _write_response_image(self, response: dict[str, Any], output_path: Path) -> bool:
         b64_json, url = _extract_response_image(response)
         if b64_json:
-            output_path.write_bytes(base64.b64decode(b64_json))
+            # Temp-file + os.replace so an interrupted write never leaves a
+            # truncated image behind the final name (matches the atomic
+            # pattern in BaseHandler.download_output).
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = output_path.with_name(f".{output_path.name}.{os.getpid()}.tmp")
+            try:
+                tmp_path.write_bytes(base64.b64decode(b64_json))
+                os.replace(tmp_path, output_path)
+            finally:
+                if tmp_path.exists():
+                    tmp_path.unlink()
             return True
         if isinstance(url, str) and url:
             await self.download_output(url, output_path)
@@ -271,15 +307,15 @@ class XAIImageHandler(BaseHandler):
         team_id = getattr(context, "team_id", None) if context else None
         user_id = getattr(context, "user_id", None) if context else None
         if not project_id:
-            project_id = os.getenv("SCREENWIRE_CURRENT_PROJECT_ID") or None
+            project_id = os.getenv("MORPHEUSWIRE_CURRENT_PROJECT_ID") or None
         if not user_id:
             user_id = (
-                os.getenv("SCREENWIRE_CURRENT_USER_ID")
-                or os.getenv("SCREENWIRE_OWNER_USER_ID")
+                os.getenv("MORPHEUSWIRE_CURRENT_USER_ID")
+                or os.getenv("MORPHEUSWIRE_OWNER_USER_ID")
                 or None
             )
         if not team_id:
-            team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
+            team_id = os.getenv("MORPHEUSWIRE_CURRENT_TEAM_ID") or None
         trace = _trace_fields(extra_headers)
         metadata: dict[str, Any] = {
             "handler": self.handler_name,

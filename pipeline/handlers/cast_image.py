@@ -11,15 +11,17 @@ Output: cast/composites/{cast_id}_ref.png
 @AI_DEPENDS: handlers/base.py:BaseHandler
 @AI_DEPENDS: handlers/models.py:CastImageInput,CastImageOutput,is_live_action
 @AI_WARN: p-image ALWAYS outputs JPG regardless of any output_format param.
-    The upscaler converts to PNG when upscaling. For non-live-action styles
-    the raw JPG is saved (extension will be .png per spec but content is JPG).
-    If strict format matters, add a PIL conversion step.
+    The downloaded bytes are normalized to real PNG via PIL
+    (_normalize_png_output). If normalization fails after a retry, the
+    handler FAILS the step (and removes the mislabeled file) instead of
+    shipping JPG bytes behind a .png name.
 """
 
 from __future__ import annotations
 
 import logging
 import time
+from contextlib import suppress
 from pathlib import Path
 
 from PIL import Image
@@ -125,10 +127,36 @@ class CastImageHandler(BaseHandler):
             )
 
         await self.download_output(output_url, output_path)
-        try:
-            _normalize_png_output(output_path)
-        except Exception:
-            logger.warning("Failed to normalize cast image %s to PNG", output_path, exc_info=True)
+        # PNG normalization is part of the output contract: p-image always
+        # emits JPG bytes, and silently keeping them behind a .png name made
+        # downstream consumers (and checkpoint exists() skips) trust a
+        # mislabeled artifact forever. Retry once, then FAIL the step —
+        # callers already handle a failed CastImageOutput (retry/surface)
+        # without crashing the run.
+        normalize_error: Exception | None = None
+        for normalize_attempt in (1, 2):
+            try:
+                _normalize_png_output(output_path)
+                normalize_error = None
+                break
+            except Exception as exc:
+                normalize_error = exc
+                logger.warning(
+                    "PNG normalization attempt %d failed for cast image %s",
+                    normalize_attempt,
+                    output_path,
+                    exc_info=True,
+                )
+        if normalize_error is not None:
+            with suppress(OSError):
+                output_path.unlink()
+            return CastImageOutput(
+                success=False,
+                cast_id=inp.cast_id,
+                model_used=model_used,
+                error=f"PNG normalization failed: {normalize_error}",
+                elapsed_s=time.monotonic() - t0,
+            )
         logger.info("Base image generated for cast %s via %s", inp.cast_id, model_used)
 
         # ── Step 2: Upscale if live-action ─────────────────────

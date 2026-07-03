@@ -10,12 +10,12 @@ from typing import Any
 
 from persistence.usage import Usage
 
-SUBSCRIPTION_TIERS_TABLE = "screenwire_subscription_tiers"
-CREDIT_PACKS_TABLE = "screenwire_credit_packs"
-USER_SUBSCRIPTIONS_TABLE = "screenwire_user_subscriptions"
-CREDIT_WALLETS_TABLE = "screenwire_credit_wallets"
-CREDIT_TRANSACTIONS_TABLE = "screenwire_credit_transactions"
-CREDIT_HOLDS_TABLE = "screenwire_credit_holds"
+SUBSCRIPTION_TIERS_TABLE = "morpheuswire_subscription_tiers"
+CREDIT_PACKS_TABLE = "morpheuswire_credit_packs"
+USER_SUBSCRIPTIONS_TABLE = "morpheuswire_user_subscriptions"
+CREDIT_WALLETS_TABLE = "morpheuswire_credit_wallets"
+CREDIT_TRANSACTIONS_TABLE = "morpheuswire_credit_transactions"
+CREDIT_HOLDS_TABLE = "morpheuswire_credit_holds"
 
 WALLET_COLUMNS = "user_id,balance_credits,lifetime_purchased,lifetime_spent,lifetime_granted,updated_at"
 TRANSACTION_COLUMNS = (
@@ -290,7 +290,7 @@ class Economy(Usage):
     async def sum_job_cost(self, pipeline_job_id: str) -> float:
         """Sum estimated_cost_usd from token_usage rows for a pipeline job."""
         rows = await self.select_rows(
-            "screenwire_token_usage",
+            "morpheuswire_token_usage",
             filters={
                 "usage_job_id": f"eq.{pipeline_job_id}",
                 "select": "estimated_cost_usd",

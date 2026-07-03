@@ -15,7 +15,7 @@ becomes silent visual drift in the final film.
 
 This module is the deterministic alternative: read the prompt data
 (authored by the prompt assembler from the graph), resolve every
-reference strictly, hydrate misses from `screenwire_project_assets`
+reference strictly, hydrate misses from `morpheuswire_project_assets`
 on demand (graph already knows the storage path), POST to the
 sidecar's `/internal/generate-frame`, and raise on any contract
 violation instead of degrading.
@@ -35,6 +35,8 @@ from typing import Any, Callable, Iterable
 
 import httpx
 
+from core.usage_tracking import usage_job_forward_headers
+
 
 # Reference paths beginning with these prefixes carry character identity
 # and must be present at generation time. A missing cast reference is a
@@ -44,7 +46,12 @@ _CRITICAL_REF_PREFIXES: tuple[str, ...] = ("cast/",)
 # Reference paths beginning with these prefixes degrade gracefully: the
 # frame can still compose meaningfully without them, but we record the
 # miss so operators can spot a pattern.
-_SOFT_REF_PREFIXES: tuple[str, ...] = ("props/", "locations/", "frames/composed/")
+_SOFT_REF_PREFIXES: tuple[str, ...] = (
+    "props/",
+    "locations/",
+    "frames/composed/",
+    "frames/blocking/",
+)
 
 
 SENSITIVE_FRAME_TOKENS: frozenset[str] = frozenset({
@@ -113,7 +120,7 @@ class FrameComposeContext:
     phase: str
 
     # Given (project_dir, logical_path) make sure `project_dir/logical_path`
-    # exists on disk locally, hydrating from `screenwire_project_assets` if
+    # exists on disk locally, hydrating from `morpheuswire_project_assets` if
     # the file is missing. Returns the local Path on success, None when the
     # asset row does not exist (graph references something never produced).
     #
@@ -124,7 +131,7 @@ class FrameComposeContext:
 
     # Optional event emitter — receives `(event_type, fields)` tuples for
     # ACTIVITY / CHECKPOINT events. The worker's job-progress recorder
-    # writes these into `screenwire_pipeline_jobs.payload` so the UI sees
+    # writes these into `morpheuswire_pipeline_jobs.payload` so the UI sees
     # the same `currentActivity` / `lastCompleted` it saw under the skill
     # subprocess regime.
     emit_event: Callable[[str, dict[str, Any]], None] | None = None
@@ -200,7 +207,7 @@ def _resolve_references(
             continue
 
         # On-demand hydrate: the graph references this asset, so it must
-        # exist in `screenwire_project_assets`. Pulling it now keeps the
+        # exist in `morpheuswire_project_assets`. Pulling it now keeps the
         # graph as the single source of truth.
         try:
             hydrated = ensure_asset_local(project_dir, rel)
@@ -342,7 +349,7 @@ def compose_frame(
     url = f"{context.sidecar_url.rstrip('/')}/internal/generate-frame"
 
     try:
-        resp = httpx.post(url, json=body, timeout=timeout)
+        resp = httpx.post(url, json=body, headers=usage_job_forward_headers(), timeout=timeout)
     except httpx.HTTPError as exc:
         duration_ms = int((time.monotonic() - started) * 1000)
         if context.emit_event:

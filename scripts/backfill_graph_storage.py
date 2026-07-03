@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """
-Backfill narrative_graph.json storage pointers from screenwire_project_assets.
+Backfill narrative_graph.json storage pointers from morpheuswire_project_assets.
 
 Existing projects may have frame PNGs (and video clips) already uploaded to
-Supabase Storage with rows in screenwire_project_assets, but their
+Supabase Storage with rows in morpheuswire_project_assets, but their
 narrative_graph.json has no storage_object_path / storage_bucket set on the
 FrameNode dicts.  The Wave-2 resolver in workspace_api.py needs those fields
 to build signed-URL redirects when the local file no longer exists on disk.
 
 This script:
   1. Downloads narrative_graph.json from the project-assets Storage bucket.
-  2. Queries screenwire_project_assets for frame_image (and optionally
+  2. Queries morpheuswire_project_assets for frame_image (and optionally
      video_clip) rows belonging to the given project.
   3. For each asset row, derives the frame_id from logical_path and patches
      the matching graph frame node in-memory.
@@ -194,7 +194,7 @@ def _refresh_graph_snapshot(
     project_id: str,
     graph: dict[str, Any],
 ) -> None:
-    """Write the patched graph dict into screenwire_project_graph_snapshots."""
+    """Write the patched graph dict into morpheuswire_project_graph_snapshots."""
     raw = json.dumps(graph, indent=2) + "\n"
     digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -210,7 +210,7 @@ def _refresh_graph_snapshot(
         client,
         url,
         key,
-        "screenwire_project_graph_snapshots",
+        "morpheuswire_project_graph_snapshots",
         payload,
         on_conflict="project_id,snapshot_kind",
     )
@@ -220,7 +220,7 @@ def _refresh_graph_snapshot(
 
 
 def _frame_id_from_asset(logical_path: str, asset_kind: str) -> str | None:
-    """Derive a frame_id from a screenwire_project_assets logical_path.
+    """Derive a frame_id from a morpheuswire_project_assets logical_path.
 
     frame_image patterns:
         frames/composed/{frame_id}_gen.png  →  frame_id  (strips _gen suffix)
@@ -314,8 +314,8 @@ def run_backfill(
 
         print(f"      OK — {len(frames)} FrameNodes loaded.\n")
 
-        # ── 2. Query screenwire_project_assets ────────────────────────────
-        print("[2/4] Querying screenwire_project_assets …")
+        # ── 2. Query morpheuswire_project_assets ────────────────────────────
+        print("[2/4] Querying morpheuswire_project_assets …")
 
         asset_kinds: list[str] = ["frame_image"]
         if include_video:
@@ -327,7 +327,7 @@ def run_backfill(
                 client,
                 url,
                 key,
-                "screenwire_project_assets",
+                "morpheuswire_project_assets",
                 {
                     "project_id": f"eq.{project_id}",
                     "asset_kind": f"eq.{kind}",
@@ -458,7 +458,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
             "Backfill storage_object_path / storage_bucket onto FrameNodes in "
-            "narrative_graph.json using existing screenwire_project_assets rows."
+            "narrative_graph.json using existing morpheuswire_project_assets rows."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(

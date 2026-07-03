@@ -15,11 +15,11 @@
 #                                                      (/auth, /bridge, SPA)
 #   4. apps/morpheus-studio  (port 5173, Vite HMR)   — dev-loop frontend
 #                                                      (skip with
-#                                                      SCREENWIRE_LOCAL_SKIP_STUDIO=1)
+#                                                      MORPHEUSWIRE_LOCAL_SKIP_STUDIO=1)
 #
 # All three Python roles inherit the same /data scaffolding (/data/projects,
 # /data/logs, /data/tmp) that start-service.sh sets up on Railway. Override
-# with SCREENWIRE_LOCAL_DATA_DIR if you want to keep state outside /data
+# with MORPHEUSWIRE_LOCAL_DATA_DIR if you want to keep state outside /data
 # (useful on systems where /data is root-owned).
 #
 # Usage:
@@ -31,14 +31,14 @@
 #
 # Environment (loaded from .env, then .env.local with overrides, then shell):
 #   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / ...
-#   SCREENWIRE_LOCAL_DATA_DIR (default: /data)
+#   MORPHEUSWIRE_LOCAL_DATA_DIR (default: /data)
 #   SW_PORT    (default: 8000 — web.sidecar_app sidecar)
 #   WEB_PORT   (default: 3000 — web.gateway)
 #   STUDIO_PORT (default: 5173 — apps/morpheus-studio Vite dev server)
-#   SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS (default: 0) lets the local worker
+#   MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS (default: 0) lets the local worker
 #     claim jobs from the configured Supabase queue for live deploy parity.
 #     Set to 1 only when intentionally testing live deploy-parity claims.
-#   SCREENWIRE_LOCAL_SKIP_STUDIO (default: 0) skips the studio Vite dev
+#   MORPHEUSWIRE_LOCAL_SKIP_STUDIO (default: 0) skips the studio Vite dev
 #     server in the default `all` mode — useful when you only need the
 #     deploy-parity Python harness (no frontend dev loop).
 # ---------------------------------------------------------------------------
@@ -93,35 +93,43 @@ export PYTHONUTF8="${PYTHONUTF8:-1}"
 export PYTHONIOENCODING="${PYTHONIOENCODING:-utf-8}"
 
 # Default the data dir to a Windows-friendly path on Windows. `cygpath -w`
-# converts `/c/Users/<u>/.morpheuse-local-data` -> `C:\Users\<u>\.morpheuse-local-data`
+# converts `/c/Users/<u>/.morpheuswire-local-data` -> `C:\Users\<u>\.morpheuswire-local-data`
 # so Python's `Path(...).resolve()` on the worker subprocess doesn't
 # concatenate `/data/...` (the Railway prod path baked into `.env`) onto
 # the wrong drive. If `cygpath` isn't on PATH (rare outside Git Bash) fall
 # back to a sed translation; if neither path applies (Linux / macOS dev),
 # keep the existing `/data` default for parity with Railway.
-if [[ -z "${SCREENWIRE_LOCAL_DATA_DIR:-}" ]]; then
-  case "$(uname -s 2>/dev/null)" in
-    MINGW*|MSYS*|CYGWIN*)
-      _local_data_posix="${HOME}/.morpheuse-local-data"
-      mkdir -p "${_local_data_posix}/projects" "${_local_data_posix}/logs" "${_local_data_posix}/tmp"
-      if command -v cygpath >/dev/null 2>&1; then
-        SCREENWIRE_LOCAL_DATA_DIR="$(cygpath -w "${_local_data_posix}")"
-      else
-        SCREENWIRE_LOCAL_DATA_DIR="$(echo "${_local_data_posix}" | sed 's|^/c/|C:/|; s|^/d/|D:/|; s|^/e/|E:/|')"
-      fi
-      ;;
-    *)
-      SCREENWIRE_LOCAL_DATA_DIR="/data"
-      ;;
-  esac
+if [[ -z "${MORPHEUSWIRE_LOCAL_DATA_DIR:-}" ]]; then
+  if [[ -n "${SCREENWIRE_LOCAL_DATA_DIR:-}" ]]; then
+    MORPHEUSWIRE_LOCAL_DATA_DIR="${SCREENWIRE_LOCAL_DATA_DIR}"
+  else
+    case "$(uname -s 2>/dev/null)" in
+      MINGW*|MSYS*|CYGWIN*)
+        _local_data_posix="${HOME}/.morpheuswire-local-data"
+        mkdir -p "${_local_data_posix}/projects" "${_local_data_posix}/logs" "${_local_data_posix}/tmp"
+        if command -v cygpath >/dev/null 2>&1; then
+          MORPHEUSWIRE_LOCAL_DATA_DIR="$(cygpath -w "${_local_data_posix}")"
+        else
+          MORPHEUSWIRE_LOCAL_DATA_DIR="$(echo "${_local_data_posix}" | sed 's|^/c/|C:/|; s|^/d/|D:/|; s|^/e/|E:/|')"
+        fi
+        ;;
+      *)
+        MORPHEUSWIRE_LOCAL_DATA_DIR="/data"
+        ;;
+    esac
+  fi
 fi
 
-DATA_DIR="${SCREENWIRE_LOCAL_DATA_DIR}"
+DATA_DIR="${MORPHEUSWIRE_LOCAL_DATA_DIR}"
 
 export PYTHONUNBUFFERED=1
 export PYTHONDONTWRITEBYTECODE=1
-export SCREENWIRE_PROJECTS_ROOT="${SCREENWIRE_PROJECTS_ROOT:-${DATA_DIR}/projects}"
-export SCREENWIRE_LOG_DIR="${SCREENWIRE_LOG_DIR:-${DATA_DIR}/logs}"
+export MORPHEUSWIRE_LOCAL_DATA_DIR="${DATA_DIR}"
+export SCREENWIRE_LOCAL_DATA_DIR="${SCREENWIRE_LOCAL_DATA_DIR:-${DATA_DIR}}"
+export MORPHEUSWIRE_PROJECTS_ROOT="${MORPHEUSWIRE_PROJECTS_ROOT:-${SCREENWIRE_PROJECTS_ROOT:-${DATA_DIR}/projects}}"
+export SCREENWIRE_PROJECTS_ROOT="${SCREENWIRE_PROJECTS_ROOT:-${MORPHEUSWIRE_PROJECTS_ROOT}}"
+export MORPHEUSWIRE_LOG_DIR="${MORPHEUSWIRE_LOG_DIR:-${SCREENWIRE_LOG_DIR:-${DATA_DIR}/logs}}"
+export SCREENWIRE_LOG_DIR="${SCREENWIRE_LOG_DIR:-${MORPHEUSWIRE_LOG_DIR}}"
 export TMPDIR="${TMPDIR:-${DATA_DIR}/tmp}"
 export TMP="${TMP:-${DATA_DIR}/tmp}"
 export TEMP="${TEMP:-${DATA_DIR}/tmp}"
@@ -136,17 +144,22 @@ export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"
 # this in committed dev environments, but exporting here means a fresh
 # checkout (with only .env present) still gets a working frontend proxy.
 export VITE_API_URL="${VITE_API_URL:-http://localhost:${WEB_PORT}}"
-export SCREENWIRE_LOCAL_DEV=1
+export MORPHEUSWIRE_LOCAL_DEV=1
+export SCREENWIRE_LOCAL_DEV="${SCREENWIRE_LOCAL_DEV:-1}"
 # Default OFF: local workers may point at the shared Supabase project for
 # deploy-parity reads, but they must not consume queue rows unless the
 # operator explicitly opts in. This prevents stale local checkouts from
 # pulling live jobs away from the Railway worker lane. Opt in only when
 # intentionally testing worker claims from localhost:
-#   SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 bin/local-dev.sh
-export SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS="${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-0}"
-export SCREENWIRE_WORKER_ORIGIN="${SCREENWIRE_WORKER_ORIGIN:-local-dev}"
-export SCREENWIRE_WORKER_NAME="${SCREENWIRE_WORKER_NAME:-local-${USER:-user}-${HOSTNAME:-host}-$$}"
-export SCREENWIRE_WORKER_HEALTH_PORT="${SCREENWIRE_WORKER_HEALTH_PORT:-8001}"
+#   MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS=1 bin/local-dev.sh
+export MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS="${MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-0}}"
+export SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS="${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS:-${MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS}}"
+export MORPHEUSWIRE_WORKER_ORIGIN="${MORPHEUSWIRE_WORKER_ORIGIN:-${SCREENWIRE_WORKER_ORIGIN:-local-dev}}"
+export SCREENWIRE_WORKER_ORIGIN="${SCREENWIRE_WORKER_ORIGIN:-${MORPHEUSWIRE_WORKER_ORIGIN}}"
+export MORPHEUSWIRE_WORKER_NAME="${MORPHEUSWIRE_WORKER_NAME:-${SCREENWIRE_WORKER_NAME:-local-${USER:-user}-${HOSTNAME:-host}-$$}}"
+export SCREENWIRE_WORKER_NAME="${SCREENWIRE_WORKER_NAME:-${MORPHEUSWIRE_WORKER_NAME}}"
+export MORPHEUSWIRE_WORKER_HEALTH_PORT="${MORPHEUSWIRE_WORKER_HEALTH_PORT:-${SCREENWIRE_WORKER_HEALTH_PORT:-8001}}"
+export SCREENWIRE_WORKER_HEALTH_PORT="${SCREENWIRE_WORKER_HEALTH_PORT:-${MORPHEUSWIRE_WORKER_HEALTH_PORT}}"
 
 ensure_data_dir() {
   # Create the scaffold if we can; fall back to a writable alternative if /data
@@ -155,10 +168,13 @@ ensure_data_dir() {
   local subdir
   for subdir in projects logs tmp; do
     if ! mkdir -p "${DATA_DIR}/${subdir}" 2>/dev/null; then
-      echo "[local-dev] Cannot mkdir ${DATA_DIR}/${subdir} — falling back to ${HOME}/.morpheuse-local-data"
-      DATA_DIR="${HOME}/.morpheuse-local-data"
+      echo "[local-dev] Cannot mkdir ${DATA_DIR}/${subdir} — falling back to ${HOME}/.morpheuswire-local-data"
+      DATA_DIR="${HOME}/.morpheuswire-local-data"
+      export MORPHEUSWIRE_LOCAL_DATA_DIR="${DATA_DIR}"
       export SCREENWIRE_LOCAL_DATA_DIR="${DATA_DIR}"
+      export MORPHEUSWIRE_PROJECTS_ROOT="${DATA_DIR}/projects"
       export SCREENWIRE_PROJECTS_ROOT="${DATA_DIR}/projects"
+      export MORPHEUSWIRE_LOG_DIR="${DATA_DIR}/logs"
       export SCREENWIRE_LOG_DIR="${DATA_DIR}/logs"
       export TMPDIR="${DATA_DIR}/tmp"
       # Unconditional assignment on the fallback branch. Earlier exports at
@@ -205,18 +221,18 @@ require_supabase_env_for_mode() {
 }
 
 spawn_sidecar() {
-  echo "[local-dev] Starting web.sidecar_app sidecar on :${SW_PORT} (SCREENWIRE_SERVICE_ROLE=web)"
-  SCREENWIRE_SERVICE_ROLE=web "${PY}" -m web.sidecar_app &
+  echo "[local-dev] Starting web.sidecar_app sidecar on :${SW_PORT} (MORPHEUSWIRE_SERVICE_ROLE=web)"
+  MORPHEUSWIRE_SERVICE_ROLE=web SCREENWIRE_SERVICE_ROLE=web "${PY}" -m web.sidecar_app &
   SIDECAR_PID=$!
 }
 
 spawn_worker() {
-  echo "[local-dev] Starting supabase_pipeline_worker.py (SCREENWIRE_SERVICE_ROLE=worker)"
+  echo "[local-dev] Starting supabase_pipeline_worker.py (MORPHEUSWIRE_SERVICE_ROLE=worker)"
   # The worker also runs the sidecar under Railway; mirror that here only if
   # the sidecar has already been started by this script. When running
   # `bin/local-dev.sh worker` standalone we assume the dev is pointing
   # SW_SERVER_URL at another running sidecar.
-  SCREENWIRE_SERVICE_ROLE=worker "${PY}" workers/supabase_pipeline_worker.py &
+  MORPHEUSWIRE_SERVICE_ROLE=worker SCREENWIRE_SERVICE_ROLE=worker "${PY}" workers/supabase_pipeline_worker.py &
   WORKER_PID=$!
 }
 
@@ -302,7 +318,7 @@ case "${MODE}" in
     sleep 1
     spawn_worker
     spawn_gateway
-    if [[ "${SCREENWIRE_LOCAL_SKIP_STUDIO:-0}" != "1" ]]; then
+    if [[ "${MORPHEUSWIRE_LOCAL_SKIP_STUDIO:-${SCREENWIRE_LOCAL_SKIP_STUDIO:-0}}" != "1" ]]; then
       # Give the gateway a beat so the studio's first /auth/config fetch
       # lands on a fully-warm gateway rather than mid-startup.
       sleep 1
@@ -315,7 +331,7 @@ case "${MODE}" in
       echo "[local-dev] Stack up: sidecar=:${SW_PORT}  worker=(worker)  gateway=:${WEB_PORT}  studio=skipped"
       echo "[local-dev] Open http://127.0.0.1:${WEB_PORT} for the gateway-served prebuilt frontend"
     fi
-    echo "[local-dev] Worker identity: ${SCREENWIRE_WORKER_NAME} (${SCREENWIRE_WORKER_ORIGIN}); queue_claims=${SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS}"
+    echo "[local-dev] Worker identity: ${MORPHEUSWIRE_WORKER_NAME} (${MORPHEUSWIRE_WORKER_ORIGIN}); queue_claims=${MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS}"
     wait
     ;;
   *)

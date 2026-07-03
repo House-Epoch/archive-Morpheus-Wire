@@ -8,6 +8,23 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from media.ffmpeg_runner import run_ffmpeg, run_ffprobe
+from media.paths import video_clips_dir
+from pipeline import reporting as _pipeline_reporting
+from pipeline.manifest_runtime import mark_project_complete, read_manifest
+from pipeline.phase6_transitions import exportable_transition_path_for_pair
+from pipeline.runtime.log import (
+    DIM,
+    YELLOW,
+    emit_substage,
+    log,
+    log_err,
+    log_header,
+    log_ok,
+    log_warn,
+)
+from pipeline.runtime.timer import Timer
+
 
 @dataclass(frozen=True)
 class Phase7ExportContext:
@@ -77,46 +94,63 @@ def run_phase_7_export(context: Phase7ExportContext, *, dry_run: bool = False) -
         return float(frame.get("sequenceIndex", 0))
 
     sorted_frames = sorted(frames, key=frame_sort_key)
-    ordered_clips: list[Path] = []
+    ordered_frame_clips: list[tuple[str, list[Path]]] = []
 
-    def append_ordered_clip(path: Path) -> None:
+    def append_unique_clip(target: list[Path], path: Path) -> None:
         try:
             resolved = path.resolve()
-            if ordered_clips and ordered_clips[-1].resolve() == resolved:
+            if target and target[-1].resolve() == resolved:
                 return
         except Exception:  # noqa: BLE001
-            if ordered_clips and ordered_clips[-1] == path:
+            if target and target[-1] == path:
                 return
-        ordered_clips.append(path)
+        target.append(path)
 
     for frame in sorted_frames:
         seq = frame.get("sequenceIndex", "")
         frame_id = frame.get("frameId", "")
+        frame_clips: list[Path] = []
         video_ref = str(frame.get("videoPath") or frame.get("video_path") or "").strip()
         if video_ref:
             ref_path = Path(video_ref)
             if not ref_path.is_absolute():
                 ref_path = base / ref_path
             if ref_path.exists():
-                append_ordered_clip(ref_path)
+                append_unique_clip(frame_clips, ref_path)
+                ordered_frame_clips.append((str(frame_id), frame_clips))
                 continue
             context.log_warn(f"  Manifest videoPath missing for frame {frame_id}: {video_ref}")
 
         chunk_pattern = list(clips_dir.glob(f"{seq}_{frame_id}_c*.mp4"))
         if chunk_pattern:
             for clip in sorted(chunk_pattern):
-                append_ordered_clip(clip)
+                append_unique_clip(frame_clips, clip)
         elif seq and (clips_dir / f"{seq}_{frame_id}.mp4").exists():
-            append_ordered_clip(clips_dir / f"{seq}_{frame_id}.mp4")
+            append_unique_clip(frame_clips, clips_dir / f"{seq}_{frame_id}.mp4")
         elif (clips_dir / f"{frame_id}.mp4").exists():
-            append_ordered_clip(clips_dir / f"{frame_id}.mp4")
+            append_unique_clip(frame_clips, clips_dir / f"{frame_id}.mp4")
         else:
             fallback = sorted(clips_dir.glob(f"*{frame_id}*.mp4"))
             if fallback:
                 for clip in fallback:
-                    append_ordered_clip(clip)
+                    append_unique_clip(frame_clips, clip)
             else:
                 context.log_warn(f"  No clip found for frame {frame_id} -- skipping")
+        if frame_clips:
+            ordered_frame_clips.append((str(frame_id), frame_clips))
+
+    ordered_clips: list[Path] = []
+    for index, (frame_id, frame_clips) in enumerate(ordered_frame_clips):
+        for clip in frame_clips:
+            append_unique_clip(ordered_clips, clip)
+        if index < len(ordered_frame_clips) - 1:
+            next_frame_id = ordered_frame_clips[index + 1][0]
+            transition_path = exportable_transition_path_for_pair(
+                base,
+                f"{frame_id}__{next_frame_id}",
+            )
+            if transition_path is not None:
+                append_unique_clip(ordered_clips, transition_path)
 
     if not ordered_clips and not dry_run:
         ordered_clips = sorted(clips_dir.rglob("*.mp4"))
@@ -433,4 +467,81 @@ def run_phase_7_export(context: Phase7ExportContext, *, dry_run: bool = False) -
     return str(final_path)
 
 
-__all__ = ["Phase7ExportContext", "run_phase_7_export"]
+@dataclass
+class _Phase7ActiveConfig:
+    project_dir: Path
+    save_phase_report_fn: Callable[..., None]
+
+
+_active: _Phase7ActiveConfig | None = None
+
+
+def setup_phase_7(
+    *,
+    project_dir: Path,
+    save_phase_report_fn: Callable[..., None],
+) -> None:
+    """Bind the active state for the no-arg phase_7 driver."""
+    global _active
+    _active = _Phase7ActiveConfig(
+        project_dir=project_dir,
+        save_phase_report_fn=save_phase_report_fn,
+    )
+
+
+def _require_active() -> _Phase7ActiveConfig:
+    if _active is None:
+        raise RuntimeError(
+            "phase_7_export is not initialized — call setup_phase_7(...) "
+            "before phase_7_video_export."
+        )
+    return _active
+
+
+def phase_7_video_export(dry_run: bool, phase_timers: dict[str, Any]) -> str:
+    """Phase 7 -- deterministic export via ffmpeg."""
+    cfg = _require_active()
+
+    def graph_store_factory(*args, **kwargs):
+        from pipeline.graph.store import GraphStore
+
+        return GraphStore(*args, **kwargs)
+
+    def adjust_dialogue_segments(project_dir: Path, graph: Any) -> int:
+        from pipeline.graph.parser import adjust_dialogue_segments_from_real_durations
+
+        return adjust_dialogue_segments_from_real_durations(project_dir, graph)
+
+    return run_phase_7_export(
+        Phase7ExportContext(
+            project_dir=cfg.project_dir,
+            phase_timers=phase_timers,
+            timer_factory=Timer,
+            read_manifest=read_manifest,
+            video_clips_dir=video_clips_dir,
+            run_ffmpeg=run_ffmpeg,
+            run_ffprobe=run_ffprobe,
+            graph_store_factory=graph_store_factory,
+            adjust_dialogue_segments_from_real_durations=adjust_dialogue_segments,
+            mark_project_complete=mark_project_complete,
+            collect_files_in=_pipeline_reporting.collect_files_in,
+            save_phase_report=cfg.save_phase_report_fn,
+            emit_substage=emit_substage,
+            log=log,
+            log_header=log_header,
+            log_ok=log_ok,
+            log_warn=log_warn,
+            log_err=log_err,
+            yellow=YELLOW,
+            dim=DIM,
+        ),
+        dry_run=dry_run,
+    )
+
+
+__all__ = [
+    "Phase7ExportContext",
+    "phase_7_video_export",
+    "run_phase_7_export",
+    "setup_phase_7",
+]

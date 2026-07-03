@@ -27,7 +27,7 @@ router = APIRouter(prefix="/api/economy", tags=["economy"])
 
 def _bearer_user_id(request: Request) -> str:
     """Extract user_id from the gateway-forwarded header."""
-    user_id = request.headers.get("x-screenwire-user-id", "").strip()
+    user_id = request.headers.get("x-morpheuswire-user-id", "").strip()
     if not user_id:
         raise HTTPException(status_code=401, detail="Missing user identity")
     return user_id

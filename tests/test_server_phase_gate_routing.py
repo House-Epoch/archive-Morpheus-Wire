@@ -113,8 +113,8 @@ def test_skeleton_build_command_runs_phase_1_directly(monkeypatch) -> None:
 
 
 def test_default_worker_origin_is_hermetic_v2(monkeypatch) -> None:
-    monkeypatch.delenv("SCREENWIRE_WORKER_ORIGIN", raising=False)
-    monkeypatch.delenv("SCREENWIRE_LOCAL_DEV", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_WORKER_ORIGIN", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_LOCAL_DEV", raising=False)
 
     assert server._resolve_worker_origin() == "deploy-hermetic-v2"
 

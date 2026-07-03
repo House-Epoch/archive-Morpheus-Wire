@@ -14,7 +14,9 @@ Reference priority order within FrameReferences:
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
+import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,13 +27,44 @@ from .api import (
     get_frame_prop_records,
 )
 from .schema import CastFrameRole, FrameCastVisible, NarrativeGraph
+from .schema_support import CAST_DEFAULT_AGE_TAG, resolve_cast_state_tag
 from .store import GraphStore
 from core.telemetry import current_run_id
+from media.paths import (
+    cast_variant_path,
+    location_grid_provenance_path,
+    location_variant_path,
+)
 
 logger = logging.getLogger("graph.reference_collector")
 
 _CAST_MAX = 5
 _PROP_MAX = 3
+
+# Vertical camera facings have no cardinal location cell. Rather than always
+# jumping to the fixed north-first default order, remember the most recently
+# SERVED horizontal cardinal per (project, location) this run so an overhead/low
+# frame stays in the scene's prevailing view. Module-level because collectors
+# are constructed per call (prompt_assembler builds one per frame).
+_HORIZONTAL_CARDINALS = ("north", "east", "west", "south")
+_VERTICAL_FACINGS = {"above", "low"}
+_LAST_SERVED_CARDINAL: dict[tuple[str, str], str] = {}
+
+# Harness/strict mode: when set, the silent-degrade location-reference paths
+# (grid composite, default cardinal, bare primary) RAISE instead of returning,
+# so a traced run fails loudly at the exact frame that lost directional
+# grounding. Production leaves this unset — fallbacks stay fail-safe but are
+# now logged at WARNING either way.
+_STRICT_ENV = "MORPHEUSWIRE_DIRECTIONAL_STRICT"
+
+
+def _directional_strict() -> bool:
+    return os.getenv(_STRICT_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+class DirectionalDegradeError(RuntimeError):
+    """A frame's location reference degraded below a direction-targeted cell
+    while MORPHEUSWIRE_DIRECTIONAL_STRICT was set."""
 
 
 def _reference_path_text(path: str | Path) -> str:
@@ -52,6 +85,156 @@ def _is_cast_state_reference_path(path: str | Path, cast_id: str = "") -> bool:
         and "cast/composites/" not in text
         and _path_basename_matches_id(path, cast_id)
     )
+
+
+def _dedupe_text(values: list[str]) -> list[str]:
+    seen: set[str] = set()
+    result: list[str] = []
+    for value in values:
+        text = str(value or "").strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        result.append(text)
+    return result
+
+
+def _cast_reference_state_tag(cast_state: Any | None, explicit_state_tag: str = "") -> str:
+    if explicit_state_tag:
+        return _state_token(explicit_state_tag)
+    if cast_state is None:
+        return "base"
+    return _state_token(
+        resolve_cast_state_tag(
+            str(getattr(cast_state, "active_state_tag", "") or ""),
+            str(getattr(cast_state, "state", "") or ""),
+        )
+        or getattr(cast_state, "clothing_state", "")
+    )
+
+
+def _cast_reference_age_tags(cast: Any | None, cast_state: Any | None, explicit_age_tag: str = "") -> list[str]:
+    return _dedupe_text([
+        explicit_age_tag,
+        str(getattr(cast_state, "active_age", "") or "") if cast_state is not None else "",
+        str(getattr(cast, "age", "") or "") if cast is not None else "",
+        CAST_DEFAULT_AGE_TAG,
+    ])
+
+
+def _path_exists_under_project(project_dir: str | Path | None, rel_path: str) -> bool:
+    if not rel_path:
+        return False
+    if project_dir is None:
+        return False
+    path = Path(rel_path)
+    if not path.is_absolute():
+        path = Path(project_dir) / path
+    return path.exists()
+
+
+def _cast_variant_candidates(cast_id: str, state_tag: str, age_tag: str) -> list[str]:
+    if not cast_id or not state_tag:
+        return []
+    return [
+        cast_variant_path(cast_id, state_tag, suffix, age_tag=age_tag)
+        for suffix in (".png", ".jpg", ".jpeg", ".webp")
+    ]
+
+
+def resolve_cast_state_reference_path(
+    cast: Any | None,
+    cast_state: Any | None = None,
+    *,
+    prompt_media_path: str = "",
+    state_tag: str = "",
+    age_tag: str = "",
+    project_dir: str | Path | None = None,
+) -> str:
+    """Resolve the direct cast-state reference image for one frame appearance.
+
+    Frame references must target the state image addressed by the frame's
+    active state tag. Identity composites and stitched/group sheets are source
+    assets only; they are deliberately not returned here.
+    """
+    cast_id = str(
+        getattr(cast_state, "cast_id", "")
+        or getattr(cast, "cast_id", "")
+        or ""
+    ).strip()
+
+    resolved_state_tag = _cast_reference_state_tag(cast_state, state_tag)
+    age_tags = _cast_reference_age_tags(cast, cast_state, age_tag)
+
+    for age in age_tags:
+        age_variant = (getattr(cast, "age_variants", None) or {}).get(age) if cast is not None else None
+        variant = (getattr(age_variant, "states", None) or {}).get(resolved_state_tag) if age_variant is not None else None
+        for value in (
+            getattr(variant, "media_path", None) if variant is not None else None,
+            getattr(variant, "image_path", None) if variant is not None else None,
+        ):
+            text = str(value or "").strip()
+            if text and _is_cast_state_reference_path(text, cast_id):
+                return text
+
+        for candidate in _cast_variant_candidates(
+            cast_id,
+            resolved_state_tag,
+            "" if age == CAST_DEFAULT_AGE_TAG else age,
+        ):
+            if _path_exists_under_project(project_dir, candidate):
+                return candidate
+
+    variant = (getattr(cast, "state_variants", None) or {}).get(resolved_state_tag) if cast is not None else None
+    for value in (
+        getattr(variant, "media_path", None) if variant is not None else None,
+        getattr(variant, "image_path", None) if variant is not None else None,
+    ):
+        text = str(value or "").strip()
+        if text and _is_cast_state_reference_path(text, cast_id):
+            return text
+
+    for candidate in _cast_variant_candidates(cast_id, resolved_state_tag, ""):
+        if _path_exists_under_project(project_dir, candidate):
+            return candidate
+
+    for value in (
+        getattr(cast_state, "media_path", None) if cast_state is not None else None,
+        prompt_media_path,
+    ):
+        text = str(value or "").strip()
+        if text and _is_cast_state_reference_path(text, cast_id):
+            return text
+
+    # FALLBACK: a declared state with no rendered variant image used to
+    # return "" here — the cast then shipped into frame generation with NO
+    # identity reference at all (worse than the wrong outfit). Fall back to
+    # the base-state image (still a state image, honoring the no-composites
+    # contract above) and say so loudly.
+    if resolved_state_tag and resolved_state_tag != "base":
+        base_path = resolve_cast_state_reference_path(
+            cast,
+            None,
+            state_tag="base",
+            age_tag=age_tag,
+            project_dir=project_dir,
+        )
+        if base_path:
+            logger.warning(
+                "cast_state_variant_missing_fallback cast=%s state=%s age=%s -> base state image",
+                cast_id,
+                resolved_state_tag,
+                age_tag or "default",
+            )
+            return base_path
+    if cast_id:
+        logger.warning(
+            "cast_state_reference_unresolved cast=%s state=%s age=%s — no state image on disk",
+            cast_id,
+            resolved_state_tag,
+            age_tag or "default",
+        )
+    return ""
 
 
 def _is_prop_state_reference_path(path: str | Path, prop_id: str = "") -> bool:
@@ -215,6 +398,13 @@ def pose_state_from_cast_state(
     elif posture_token == "standing":
         pose_parts.append("neutral")
 
+    # Resolve the state from whichever carrier holds it; reading
+    # active_state_tag alone misses the manifest `/:cast_visible` path that
+    # authors into `state`, which would drop the state from the reference
+    # modifiers while the prompt/variant paths still apply it.
+    resolved_state_tag = resolve_cast_state_tag(
+        cast_state.active_state_tag, getattr(cast_state, "state", "")
+    )
     modifiers: list[str] = []
     for key, value in (
         ("action", cast_state.action),
@@ -227,7 +417,7 @@ def pose_state_from_cast_state(
         ("movement", getattr(cast_state, "movement", None)),
         ("acting_cue", getattr(cast_state, "acting_cue", None)),
         ("voice_quality", getattr(cast_state, "voice_quality", None)),
-        ("state_tag", cast_state.active_state_tag if cast_state.active_state_tag != "base" else ""),
+        ("state_tag", resolved_state_tag if resolved_state_tag != "base" else ""),
         ("clothing_state", cast_state.clothing_state if cast_state.clothing_state != "base" else ""),
     ):
         if value:
@@ -369,6 +559,10 @@ class ReferenceImageCollector:
     def __init__(self, graph: NarrativeGraph, project_dir: Path) -> None:
         self.graph = graph
         self.project_dir = Path(project_dir)
+        # Per-call contact-log target: this project's logs dir. Passed to every
+        # record_contact so contacts attribute to the right project even when a
+        # single process touches several projects (the process default can't).
+        self._contact_dir = self.project_dir / "logs"
 
     # ── Public API ────────────────────────────────────────────────────────────
 
@@ -403,7 +597,14 @@ class ReferenceImageCollector:
 
         Only includes paths that exist on disk at call time.
 
-        Order: previous_frame → cast state refs → sublocation → prop state refs
+        STEP 4: the per-frame "medium" is now the directional CALCULATOR render
+        (the engine camera-POV blocking diagram — the top-down schematic is
+        intentionally excluded from frame references) plus the cardinal location
+        variant — NOT the prior-frame ladder. The previous-frame reference has been
+        DROPPED from this ordering accordingly.
+
+        Order: camera-POV blocking render → cast state refs → cardinal
+        location variant → prop state refs
 
         Args:
             frame_id: The frame to resolve references for.
@@ -414,8 +615,11 @@ class ReferenceImageCollector:
         refs = self.get_frame_references(frame_id)
         flat: list[Path] = []
 
-        if refs.previous_frame and refs.previous_frame.exists():
-            flat.append(refs.previous_frame)
+        # (1) Calculator render: the engine's camera-POV blocking diagram for this
+        # frame, colored/labelled by the identity registry (top-down excluded).
+        for p in self._resolve_blocking_renders(frame_id):
+            if p.exists():
+                flat.append(p)
 
         for p in refs.cast_composites:
             if p.exists():
@@ -429,6 +633,45 @@ class ReferenceImageCollector:
                 flat.append(p)
 
         return flat
+
+    def _resolve_blocking_renders(self, frame_id: str) -> list[Path]:
+        """Render (if needed) + return the per-frame calculator diagrams.
+
+        Produces ``frames/blocking/{frame_id}_topdown.png`` and ``_cam.png`` via
+        the directional engine when the frame carries a ``scene_intent`` and its
+        location has a ``floorplan``. The identity registry (scene_identity
+        sidecar) is threaded through so shapes are colored/labelled by named
+        subject. Additive + fail-safe: returns existing renders, falls back to
+        any already-on-disk diagrams, and returns ``[]`` when room-intent is
+        absent or the engine is unavailable — never raises.
+        """
+        try:
+            from pipeline.graph.directional_bridge import render_frame_blocking
+            from pipeline.manifest_language import load_scene_identity_sidecar
+
+            registry = load_scene_identity_sidecar(self.project_dir) or None
+            rendered = render_frame_blocking(
+                self.graph, frame_id, self.project_dir, registry=registry
+            )
+        except Exception:  # noqa: BLE001 - calculator render never breaks resolution
+            rendered = {}
+
+        # Frame references attach ONLY the camera-POV render. The top-down
+        # schematic is still rendered to disk by render_frame_blocking (for the
+        # mechanical directional report + observability) but is intentionally NOT
+        # handed to the image model — the cam-POV render is the single directional
+        # perspective guide alongside the cardinal location cell.
+        out: list[Path] = []
+        for kind in ("cam",):
+            path_str = rendered.get(kind) if isinstance(rendered, dict) else None
+            candidate = (
+                Path(path_str)
+                if path_str
+                else self.project_dir / "frames" / "blocking" / f"{frame_id}_{kind}.png"
+            )
+            if candidate.exists():
+                out.append(candidate)
+        return out
 
     def get_video_reference_list(self, frame_id: str, *, max_refs: int = 5) -> list[Path]:
         """Return frame-owned entity references for R2V video conditioning.
@@ -764,26 +1007,33 @@ class ReferenceImageCollector:
                 )
                 continue
 
-            media_path = str(getattr(cs, "media_path", "") or "").strip()
-            if not media_path and prompt_node is not None:
-                media_path = str((prompt_node.cast_media_paths or {}).get(cs.cast_id) or "").strip()
+            frame_media_path = str(getattr(cs, "media_path", "") or "").strip()
+            prompt_media_path = str((prompt_node.cast_media_paths or {}).get(cs.cast_id) or "").strip() if prompt_node is not None else ""
+            media_path = resolve_cast_state_reference_path(
+                cast,
+                cs,
+                prompt_media_path=prompt_media_path,
+                project_dir=self.project_dir,
+            )
             if media_path:
-                if _is_cast_state_reference_path(media_path, cs.cast_id):
-                    entries.append((cs, self._to_absolute(media_path)))
-                else:
-                    logger.warning(
-                        "Cast '%s' in frame '%s' reference '%s' is not a cast state image; skipping",
-                        cs.cast_id,
-                        frame_id,
-                        media_path,
-                    )
+                entries.append((cs, self._to_absolute(media_path)))
                 continue
 
-            logger.warning(
-                "Cast '%s' in frame '%s' has no frame-owned media_path; skipping cast reference",
-                cs.cast_id,
-                frame_id,
-            )
+            invalid_media_path = frame_media_path or prompt_media_path
+            if invalid_media_path:
+                logger.warning(
+                    "Cast '%s' in frame '%s' reference '%s' is not a direct cast state image; skipping",
+                    cs.cast_id,
+                    frame_id,
+                    invalid_media_path,
+                )
+            else:
+                logger.warning(
+                    "Cast '%s' in frame '%s' has no direct state reference for tag '%s'; skipping cast reference",
+                    cs.cast_id,
+                    frame_id,
+                    _cast_reference_state_tag(cs),
+                )
 
         return entries
 
@@ -791,26 +1041,201 @@ class ReferenceImageCollector:
         """Resolve cast reference images for visible cast in this frame."""
         return [path for _cast_state, path in self._resolve_cast_reference_entries(frame_id)]
 
+    def _resolve_camera_facing(self, loc: Any, frame: Any) -> tuple[str, str]:
+        """Resolve the canonical camera_facing for the per-frame location pointer.
+
+        STEP 4(b): when the frame carries a ``scene_intent`` (room-intent), the
+        camera_facing comes from the DETERMINISTIC directional engine solve
+        (``solve_frame_geometry(location, frame)['camera_facing']``) — not LLM
+        prose. When no room-intent is authored (or the engine is unavailable),
+        fall back to the frame's existing ``camera_facing`` text state so the
+        legacy path keeps working.
+
+        Returns ``(camera_facing, source)`` where source is one of
+        ``SRC_ENGINE`` / ``SRC_LLM`` / ``SRC_FALLBACK`` so the contact-point
+        record can show at a glance which path produced the value.
+        """
+        from observability.continuity_report import (
+            CP_DIRECTIONAL_SOLVE,
+            SRC_ENGINE,
+            SRC_FALLBACK,
+            SRC_LLM,
+            record_contact,
+        )
+
+        frame_id = str(getattr(frame, "frame_id", "") or "")
+        location_id = str(getattr(frame, "location_id", "") or "")
+
+        # Engine path — only when the frame has a room-intent scene_intent.
+        if getattr(frame, "scene_intent", None) is not None:
+            try:
+                from pipeline.graph.directional_bridge import solve_frame_geometry
+
+                solve = solve_frame_geometry(loc, frame)
+            except Exception:  # noqa: BLE001 - engine failure must not break the run
+                solve = None
+            if solve is not None:
+                engine_facing = str(solve.get("camera_facing", "") or "").strip()
+                # Vertical shots solve to camera_facing "above"/"low", for which no
+                # cardinal location variant exists. The engine still reports the
+                # camera's HORIZONTAL look-cardinal on solve["camera"]["cardinal"];
+                # use it for the variant lookup so an overhead/low frame still gets
+                # a real direction view instead of silently dropping to the grid.
+                if engine_facing.lower() in {"above", "low"}:
+                    horizontal = str(
+                        ((solve.get("camera") or {}).get("cardinal") or "")
+                    ).strip()
+                    if horizontal:
+                        engine_facing = horizontal
+                try:
+                    record_contact(
+                        CP_DIRECTIONAL_SOLVE,
+                        frame_id=frame_id,
+                        source=SRC_ENGINE,
+                        report_dir=self._contact_dir,
+                        location_id=location_id,
+                        camera_facing=engine_facing,
+                        entity_count=len(solve.get("entities", []) or []),
+                    )
+                except Exception:  # noqa: BLE001 - observability never breaks the run
+                    pass
+                if engine_facing:
+                    return engine_facing, SRC_ENGINE
+
+        # Legacy fallback — the frame's authored camera_facing text state.
+        legacy_facing = str(getattr(frame, "camera_facing", "") or "").strip()
+        return legacy_facing, (SRC_LLM if legacy_facing else SRC_FALLBACK)
+
+    def _existing_default_cardinal(
+        self, grid_pointer: str, preferred: Optional[str] = None
+    ) -> Optional[Path]:
+        """Return an already-cut single-direction view for ``grid_pointer``, or None.
+
+        Deterministic order (north, then east/west/south) so the fallback view is
+        stable across frames; ``preferred`` — the horizontal substitute for a
+        vertical (above/low) facing — is tried first when given. Existence-only —
+        never speculatively re-cuts — so a non-grid (e.g. user-locked flat)
+        primary is never quartered into garbage.
+        """
+        order: tuple[str, ...] = _HORIZONTAL_CARDINALS
+        if preferred in _HORIZONTAL_CARDINALS:
+            order = (preferred, *(f for f in order if f != preferred))
+        for facing in order:
+            candidate = self.project_dir / location_variant_path(grid_pointer, facing)
+            if candidate.exists():
+                return candidate
+        return None
+
+    def _note_served_cardinal(self, variant_key: str, facing: str) -> None:
+        """Memoize the horizontal cardinal just served for this location, so a
+        later vertical (above/low) facing can stay in the scene's prevailing view."""
+        if facing in _HORIZONTAL_CARDINALS:
+            _LAST_SERVED_CARDINAL[(str(self.project_dir), variant_key)] = facing
+
+    def _vertical_facing_substitute(self, frame: Any, variant_key: str) -> tuple[str, str]:
+        """Horizontal cardinal to stand in for a vertical facing (above/low).
+
+        No cardinal cell exists for a vertical facing, so preference is
+        (1) the nearest previous frame in the SAME scene whose authored
+        camera_facing is horizontal, (2) the most recently served horizontal
+        cardinal for this location this run, (3) ``""`` — the caller keeps the
+        fixed north-first default order. Returns ``(facing, basis)``.
+        """
+        try:
+            order = list(getattr(self.graph, "frame_order", []) or [])
+            frames = getattr(self.graph, "frames", {}) or {}
+            fid = str(getattr(frame, "frame_id", "") or "")
+            scene_id = str(getattr(frame, "scene_id", "") or "")
+            if scene_id and fid in order:
+                for prev_id in reversed(order[: order.index(fid)]):
+                    prev = frames.get(prev_id)
+                    if prev is None or str(getattr(prev, "scene_id", "") or "") != scene_id:
+                        continue
+                    prev_facing = (
+                        str(getattr(prev, "camera_facing", "") or "")
+                        .strip()
+                        .lower()
+                        .replace("camera_facing_", "")
+                    )
+                    if prev_facing in _HORIZONTAL_CARDINALS:
+                        return prev_facing, "previous frame in scene"
+        except Exception:  # noqa: BLE001 - substitution is best-effort
+            pass
+        remembered = _LAST_SERVED_CARDINAL.get((str(self.project_dir), variant_key), "")
+        if remembered:
+            return remembered, "last served cardinal for location"
+        return "", ""
+
+    def _location_grid_cells_stale(self, variant_key: str, grid_primary: Path) -> bool:
+        """Content-addressed freshness check for the cardinal cells.
+
+        True when the provenance sidecar written by
+        :func:`pipeline.handlers.location_grid.extract_directional_location_variants`
+        records a grid sha256 that does NOT match the current primary: the
+        primary was replaced OUTSIDE the cutter (the known failure is an agent
+        tool overwriting it with a FLAT, non-grid image), so the on-disk cells
+        are stale and quartering the new primary would produce garbage crops.
+        No sidecar (legacy project), missing primary, or any read error →
+        False (preserve current behavior).
+        """
+        sidecar = self.project_dir / location_grid_provenance_path(variant_key)
+        if not sidecar.exists() or not grid_primary.exists():
+            return False
+        try:
+            recorded = str(
+                (json.loads(sidecar.read_text(encoding="utf-8")) or {}).get("grid_sha256") or ""
+            )
+        except Exception:  # noqa: BLE001 - unreadable sidecar -> legacy behavior
+            return False
+        if not recorded:
+            return False
+        try:
+            from pipeline.handlers.reference_pack import _sha256
+
+            current = _sha256(grid_primary)
+        except Exception:  # noqa: BLE001 - hashing failure -> legacy behavior
+            return False
+        return bool(current) and current != recorded
+
     def _resolve_location(self, frame_id: str) -> Optional[Path]:
-        """Resolve the primary location reference image for this frame."""
+        """Resolve the per-frame location reference via the deterministic pointer.
+
+        STEP 4: the per-frame "state" of a (sub)location resolves through a
+        deterministic POINTER keyed by ``(sublocation_id || location_id,
+        camera_facing)`` onto the tagged cardinal image produced by the grid
+        tagger (``locations/variants/{location_id}_{facing}.png``). This
+        REPLACES any LLM-prose sub-location-state selection. ``camera_facing``
+        itself is engine-resolved when the frame carries a ``scene_intent``
+        (see :meth:`_resolve_camera_facing`), otherwise it falls back to the
+        frame's authored text state. The primary/grid image is the additive
+        fail-safe when no cardinal variant exists.
+        """
+        from observability.continuity_report import (
+            CP_CARDINAL_LOCATION,
+            SRC_FALLBACK,
+            record_contact,
+        )
+
         frame = self.graph.frames.get(frame_id)
         if not frame or not frame.location_id:
             return None
         prompt_node = (getattr(self.graph, "frame_prompt_nodes", {}) or {}).get(frame_id)
         sublocations = getattr(self.graph, "sublocations", {}) or {}
-        if frame.location_id not in sublocations:
-            logger.warning(
-                "Frame '%s' location '%s' is not a sublocation; skipping location reference",
-                frame_id,
-                frame.location_id,
-            )
-            return None
-        if prompt_node is not None:
-            media_path = str((prompt_node.location_media_paths or {}).get(frame.location_id) or "").strip()
-            if media_path and _is_sublocation_reference_path(media_path, frame.location_id):
-                return self._to_absolute(media_path)
+        locations = getattr(self.graph, "locations", {}) or {}
 
-        loc = sublocations.get(frame.location_id)
+        # The pointer is keyed by (sublocation_id || location_id). When the
+        # frame's location_id names a sub-location, that id IS the pointer key
+        # for both the engine solve (its floorplan) and the tagged-variant name.
+        loc = sublocations.get(frame.location_id) or locations.get(frame.location_id)
+        pointer_id = str(getattr(loc, "location_id", "") or frame.location_id)
+        # Room-intent floorplan + directional grid are authored on the
+        # floorplan-bearing location (the parent ROOT when the frame names a
+        # sub-location). Use it for the engine solve AND the cardinal-variant grid
+        # name; the sub's own image stays the primary fallback.
+        from pipeline.graph.directional_bridge import resolve_floorplan_location
+        fp_loc = resolve_floorplan_location(self.graph, frame.location_id) or loc
+        grid_pointer = str(getattr(fp_loc, "location_id", "") or pointer_id)
+
         if not loc:
             logger.warning(
                 "Location '%s' in frame '%s' not found in graph",
@@ -819,14 +1244,10 @@ class ReferenceImageCollector:
             )
             return None
 
-        background = getattr(frame, "background", None)
-        camera_facing = ""
-        if background is not None:
-            camera_facing = (
-                getattr(background, "camera_facing", None)
-                or (background.get("camera_facing") if isinstance(background, dict) else "")
-                or ""
-            )
+        # (b) camera_facing comes from the engine (solving the floorplan-bearing
+        # room) when scene_intent is present, else the frame's authored text state.
+        camera_facing, facing_source = self._resolve_camera_facing(fp_loc, frame)
+
         primary_path: Optional[Path] = None
         location_media_path = (
             str(getattr(loc, "media_path", "") or "").strip()
@@ -835,25 +1256,244 @@ class ReferenceImageCollector:
         if location_media_path:
             primary_path = self._to_absolute(location_media_path)
         else:
-            primary_path = self.project_dir / "locations" / "primary" / f"{frame.location_id}.png"
+            primary_path = self.project_dir / "locations" / "primary" / f"{pointer_id}.png"
 
+        # Directional 2x2 grid composite (Phase-4) — the SOURCE the single-direction
+        # cardinal variants are carved from. Sub-locations are FIRST-CLASS: prefer
+        # the sub's OWN grid (keyed by pointer_id) when one exists, falling back to
+        # the root floorplan grid (grid_pointer) otherwise. camera_facing still
+        # solves from the geometry-bearing root (fp_loc) above — only the cardinal
+        # CELL lookup re-keys to the sub.
+        root_grid_primary = self.project_dir / "locations" / "primary" / f"{grid_pointer}.png"
+        sub_grid_primary = self.project_dir / "locations" / "primary" / f"{pointer_id}.png"
+        sub_has_grid = pointer_id != grid_pointer and (
+            sub_grid_primary.exists()
+            or self._existing_default_cardinal(pointer_id) is not None
+        )
+        variant_key = pointer_id if sub_has_grid else grid_pointer
+        variant_grid_primary = sub_grid_primary if sub_has_grid else root_grid_primary
+        grid_source = "sublocation" if variant_key == pointer_id and sub_has_grid else "root"
+
+        preferred_cardinal: Optional[str] = None
         if camera_facing:
             facing = camera_facing.strip().lower().replace("camera_facing_", "")
-            variant = self.project_dir / "locations" / "variants" / f"{frame.location_id}_{facing}.png"
-            if not variant.exists() and primary_path is not None and primary_path.exists():
+            substituted_from = ""
+            if facing in _VERTICAL_FACINGS:
+                # No cardinal cell exists for a vertical facing. Prefer the scene's
+                # prevailing HORIZONTAL view (previous frame in scene, else the
+                # location's most recently served cardinal this run) over the fixed
+                # north-first default order, so an overhead/low shot keeps showing
+                # the same environment the scene has been showing.
+                horizontal, basis = self._vertical_facing_substitute(frame, variant_key)
+                if horizontal:
+                    logger.warning(
+                        "frame %s: vertical facing %r has no cardinal cell — "
+                        "substituting horizontal %r (%s) — location=%s",
+                        frame_id,
+                        facing,
+                        horizontal,
+                        basis,
+                        variant_key,
+                    )
+                    substituted_from = facing
+                    facing = horizontal
+                    preferred_cardinal = horizontal
+                    facing_source = SRC_FALLBACK
+            # Deterministic cell path for this facing + content-addressed freshness:
+            # when the provenance sidecar shows the on-disk cells were cut from a
+            # DIFFERENT primary (so the current primary has no grid provenance),
+            # neither serve the stale cells nor quarter the unverified primary —
+            # warn once and fall through to the degrade chain below.
+            variant = self.project_dir / location_variant_path(variant_key, facing)
+            cells_stale = self._location_grid_cells_stale(variant_key, variant_grid_primary)
+            if cells_stale:
+                logger.warning(
+                    "location_primary_not_grid_provenance: frame %s location=%s — "
+                    "primary %s does not match the grid sha256 recorded in the "
+                    "provenance sidecar; skipping stale cell serve and lazy "
+                    "quartering (degrade chain)",
+                    frame_id,
+                    variant_key,
+                    variant_grid_primary.name,
+                )
+                try:
+                    record_contact(
+                        CP_CARDINAL_LOCATION,
+                        frame_id=str(frame_id),
+                        source=SRC_FALLBACK,
+                        report_dir=self._contact_dir,
+                        location_id=variant_key,
+                        facing=facing,
+                        grid_source=grid_source,
+                        selected=False,
+                        note="location_primary_not_grid_provenance",
+                    )
+                except Exception:  # noqa: BLE001 - observability never breaks the run
+                    pass
+            # (0) PERSISTED canonical tag wins. A first-class direction_variant on
+            # the resolved (sub)location node is the DURABLE canonical pointer to
+            # this cardinal view — written by mark_location_direction_variant_asset
+            # in Phase-4, mirroring cast/prop state_variants. Prefer it over the
+            # ephemeral grid-cut crop. Additive + fail-safe: absent or not
+            # locally resolvable → fall through to the grid-cut path below unchanged.
+            vkey_node = loc if (variant_key == pointer_id) else (
+                locations.get(grid_pointer) or fp_loc or loc
+            )
+            _dv = getattr(vkey_node, "direction_variants", None) or {}
+            _persisted = _dv.get(facing) if isinstance(_dv, dict) else None
+            _pmedia = str(getattr(_persisted, "media_path", "") or "").strip()
+            if _pmedia:
+                _ppath = self._to_absolute(_pmedia)
+                # A persisted pointer at the sidecar-governed cell path is subject
+                # to the same freshness check; a custom path stays trusted as-is.
+                if _ppath.exists() and not (cells_stale and _ppath == variant):
+                    try:
+                        record_contact(
+                            CP_CARDINAL_LOCATION,
+                            frame_id=str(frame_id),
+                            source=facing_source,
+                            report_dir=self._contact_dir,
+                            location_id=variant_key,
+                            facing=facing,
+                            variant=_ppath.name,
+                            grid_source=grid_source,
+                            selected=True,
+                            note="persisted direction_variant",
+                            **({"substituted_from": substituted_from} if substituted_from else {}),
+                        )
+                    except Exception:  # noqa: BLE001 - observability never breaks the run
+                        pass
+                    self._note_served_cardinal(variant_key, facing)
+                    return _ppath
+            # (a) deterministic pointer: (variant_key, facing) -> tagged cardinal.
+            # variant_key is the SUB-location when it owns a grid (first-class),
+            # else the floorplan-bearing root where Phase-4 wrote the 2x2 grid.
+            # Only carve cardinal crops from a REAL 2x2 directional grid. Feeding the
+            # quadrant splitter a single-view primary produces garbage crops, so when
+            # no grid composite exists — or the provenance sidecar shows the primary
+            # changed outside the cutter (cells_stale) — we skip extraction and fall
+            # through below.
+            if not cells_stale and not variant.exists() and variant_grid_primary.exists():
                 try:
                     from pipeline.handlers.location_grid import extract_directional_location_variants
 
-                    extract_directional_location_variants(primary_path, frame.location_id)
+                    extract_directional_location_variants(variant_grid_primary, variant_key)
                 except Exception:
                     logger.exception(
                         "Failed to extract directional location variants for %s from %s",
-                        frame.location_id,
-                        primary_path,
+                        variant_key,
+                        variant_grid_primary,
                     )
-            if variant.exists():
+            if variant.exists() and not cells_stale:
+                # (c) record the resolved cardinal pointer; source reflects
+                # whether camera_facing was engine- or LLM-derived, grid_source
+                # whether the sub's own grid or the root grid resolved the cell.
+                try:
+                    record_contact(
+                        CP_CARDINAL_LOCATION,
+                        frame_id=str(frame_id),
+                        source=facing_source,
+                        report_dir=self._contact_dir,
+                        location_id=variant_key,
+                        facing=facing,
+                        variant=variant.name,
+                        grid_source=grid_source,
+                        selected=True,
+                        **({"substituted_from": substituted_from} if substituted_from else {}),
+                    )
+                except Exception:  # noqa: BLE001 - observability never breaks the run
+                    pass
+                self._note_served_cardinal(variant_key, facing)
                 return variant
 
+        # (b) No directional cardinal variant resolved for this facing. Rather than
+        # hand the image model the raw 2x2 grid COMPOSITE (four labelled panels —
+        # which invites it to reproduce a montage and is itself a cause of
+        # "backgrounds don't reflect the location"), prefer a single already-cut
+        # cardinal view (deterministic default order) when one exists on disk.
+        # Only fall back to the composite when no single view is available at all.
+        if variant_grid_primary.exists():
+            default_variant = self._existing_default_cardinal(
+                variant_key, preferred=preferred_cardinal
+            )
+            chosen = default_variant or variant_grid_primary
+            degrade_note = (
+                "default cardinal view (no resolved facing)"
+                if default_variant
+                else "directional grid composite (no cardinal variant)"
+            )
+            # LOUD degrade: the composite is the known cause of "background
+            # doesn't reflect the location" (the model receives a 4-panel
+            # montage). Never silent again — warn always, raise under strict.
+            logger.warning(
+                "frame %s: location ref degraded to %s — location=%s facing=%r "
+                "(facing source=%s); sending %s",
+                frame_id,
+                "default cardinal" if default_variant else "GRID COMPOSITE",
+                variant_key,
+                camera_facing or "",
+                facing_source,
+                chosen.name,
+            )
+            try:
+                record_contact(
+                    CP_CARDINAL_LOCATION,
+                    frame_id=str(frame_id),
+                    source=SRC_FALLBACK,
+                    report_dir=self._contact_dir,
+                    location_id=variant_key,
+                    facing=(camera_facing or ""),
+                    facing_source=facing_source,
+                    grid_source=grid_source,
+                    selected=False,
+                    variant=chosen.name,
+                    note=degrade_note,
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            if _directional_strict():
+                raise DirectionalDegradeError(
+                    f"frame {frame_id}: {degrade_note} — location={variant_key} "
+                    f"facing={camera_facing!r} facing_source={facing_source}"
+                )
+            if default_variant is not None:
+                self._note_served_cardinal(variant_key, default_variant.stem.rsplit("_", 1)[-1])
+            return chosen
+        if prompt_node is not None:
+            media_path = str((prompt_node.location_media_paths or {}).get(frame.location_id) or "").strip()
+            if media_path and _is_sublocation_reference_path(media_path, frame.location_id):
+                return self._to_absolute(media_path)
+
+        # (c) fail-safe: no cardinal variant — record + warn on the degrade path.
+        logger.warning(
+            "frame %s: location ref degraded to bare primary — location=%s "
+            "facing=%r (facing source=%s); sending %s",
+            frame_id,
+            pointer_id,
+            camera_facing or "",
+            facing_source,
+            primary_path.name if primary_path is not None else "<none>",
+        )
+        try:
+            record_contact(
+                CP_CARDINAL_LOCATION,
+                frame_id=str(frame_id),
+                source=SRC_FALLBACK,
+                report_dir=self._contact_dir,
+                location_id=pointer_id,
+                facing=(camera_facing or ""),
+                facing_source=facing_source,
+                selected=False,
+                note="primary/grid (no cardinal variant)",
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        if _directional_strict():
+            raise DirectionalDegradeError(
+                f"frame {frame_id}: primary/grid fail-safe (no cardinal variant) — "
+                f"location={pointer_id} facing={camera_facing!r} "
+                f"facing_source={facing_source}"
+            )
         return primary_path
 
     def _prop_state_tag(self, prop: Any, prop_state: Any) -> str:

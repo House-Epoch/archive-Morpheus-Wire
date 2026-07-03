@@ -1,5 +1,5 @@
 """
-ScreenWire AI — FastAPI Core Engine (MVP single-file server)
+MorpheusWire AI — FastAPI Core Engine (MVP single-file server)
 Headless pipeline backend: manifest reconciliation, file sentinel,
 agent process management, and Layer 1 programmatic gateways.
 """
@@ -7,6 +7,7 @@ agent process management, and Layer 1 programmatic gateways.
 import asyncio
 import atexit
 import contextvars
+import hmac
 import json
 import logging
 import os
@@ -24,6 +25,7 @@ from dotenv import load_dotenv
 import httpx
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from web import sidecar_agent_process as _sidecar_agent_process
 from web import sidecar_approval_runtime as _sidecar_approval_runtime
@@ -116,8 +118,8 @@ from persistence import (
     get_projects_persistence,
 )
 from persistence.assets import should_persist_rel_path
-from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
-from persistence.pipeline_jobs import SCREENWIRE_PIPELINE_JOBS_TABLE
+from persistence.pipeline_events import MORPHEUSWIRE_PIPELINE_EVENTS_TABLE
+from persistence.pipeline_jobs import MORPHEUSWIRE_PIPELINE_JOBS_TABLE
 from persistence.runtime import (
     prefer_remote_graph_source,
     schedule_manifest_sync,
@@ -151,6 +153,7 @@ from web.routes.internal import (
     GenerateFrameRequest,
     GenerateImageRequest,
     GenerateLocationGridRequest,
+    GenerateVideoTransitionRequest,
     GenerateVideoRequest,
     InternalGenerationRouteDependencies,
     RefineVideoPromptsRequest,
@@ -204,7 +207,7 @@ APP_DIR = Path(__file__).resolve().parents[1]
 SKILLS_DIR = APP_DIR / "pipeline" / "agent" / "skills"
 # Only load .env(.local) when the parent process hasn't already done it.
 # The gateway spawns this sidecar with a fully-populated env (including
-# per-request overrides like SCREENWIRE_PROJECTS_ROOT pointing at the
+# per-request overrides like MORPHEUSWIRE_PROJECTS_ROOT pointing at the
 # owner-scoped subtree), and a second override=True load here would
 # clobber those overrides back to the repo-wide defaults.
 if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
@@ -212,7 +215,10 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(APP_DIR / ".env.local", override=True)
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 
-LOGGER = configure_logging("screenwire-web")
+# The legacy MORPHEUSWIRE_* env-var compat layer was retired in C.1 step 5.
+# Downstream sidecar imports read canonical MORPHEUSWIRE_* names directly.
+
+LOGGER = configure_logging("morpheuswire-web")
 
 # Pillar 1.3 — Cross-service tracing. The filter stamps every stdout record
 # with [cid=<uuid>] whenever a request/job has bound a correlation_id via
@@ -223,12 +229,12 @@ install_correlation_log_filter(logging.getLogger())
 
 _project_dir_env = str(os.getenv("PROJECT_DIR") or "").strip()
 SINGLE_PROJECT_DIR = Path(_project_dir_env).resolve() if _project_dir_env else None
-PROJECTS_ROOT = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT") or default_projects_root()).resolve()
-DEFAULT_PROJECT_ID = str(os.getenv("SCREENWIRE_DEFAULT_PROJECT_ID") or "").strip()
+PROJECTS_ROOT = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT") or default_projects_root()).resolve()
+DEFAULT_PROJECT_ID = str(os.getenv("MORPHEUSWIRE_DEFAULT_PROJECT_ID") or "").strip()
 HOSTED_MODE = SINGLE_PROJECT_DIR is None
-WEB_DIST_DIR = Path(os.getenv("SCREENWIRE_WEB_DIST_DIR") or (APP_DIR / "apps" / "morpheus-studio" / "dist")).resolve()
+WEB_DIST_DIR = Path(os.getenv("MORPHEUSWIRE_WEB_DIST_DIR") or (APP_DIR / "apps" / "morpheus-studio" / "dist")).resolve()
 
-# Mirrors run_pipeline.REP_ROUND_CAP_VERSION. Bumped each time the
+# REP-round cap version stamped onto Phase 2 manifests. Bumped each time the
 # Phase-2 integrated creative/schema REP ceiling is raised. The
 # server-side catch-up self-heal compares this against the
 # `rep_round_cap_version` stamped into a stale `rep_did_not_converge`
@@ -237,8 +243,8 @@ WEB_DIST_DIR = Path(os.getenv("SCREENWIRE_WEB_DIST_DIR") or (APP_DIR / "apps" / 
 #   1 = 7-round cap, 2 = 12-round cap, 3 = 22-round cap (current)
 CURRENT_REP_ROUND_CAP_VERSION = 3
 
-_request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("screenwire_request_id", default=None)
-_project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("screenwire_project_dir", default=SINGLE_PROJECT_DIR)
+_request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("morpheuswire_request_id", default=None)
+_project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("morpheuswire_project_dir", default=SINGLE_PROJECT_DIR)
 
 
 def _sanitize_project_id(project_id: str) -> str:
@@ -274,12 +280,31 @@ PROJECT_DIR = ProjectDirProxy(_current_project_dir)
 
 REPLICATE_API_TOKEN = os.getenv("REPLICATE_API_TOKEN", "")
 XAI_API_KEY = os.getenv("XAI_API_KEY", "")
-ENABLE_MANIFEST_QUEUE = os.getenv("SCREENWIRE_ENABLE_MANIFEST_QUEUE", "").strip().lower() in {"1", "true", "yes", "on"}
+ENABLE_MANIFEST_QUEUE = os.getenv("MORPHEUSWIRE_ENABLE_MANIFEST_QUEUE", "").strip().lower() in {"1", "true", "yes", "on"}
 QUEUE_EXECUTION_MODE_LABEL = "queue"
+
+# Two-tier safety hold for prelaunch jobs (frame_generation / video_generation).
+# These jobs run a background prelaunch coroutine (applying review edits, rebuilding
+# prompts) BEFORE a worker may claim them. The claim RPC gates only on
+# ``next_eligible_at``, so that timestamp is the sole guard against a worker
+# claiming the row mid-prelaunch.
+#
+# The hold is set in two tiers so a lost prelaunch task (e.g. sidecar restart
+# between enqueue and the prelaunch's clearing write) recovers quickly instead of
+# stranding the job for the full hold:
+#   * _PRELAUNCH_LOST_TASK_FALLBACK_SECONDS — short initial hold stamped at enqueue.
+#     If the prelaunch task never runs, the job becomes claimable after this.
+#   * _PRELAUNCH_HOLD_SECONDS — full protection the prelaunch task re-stamps as its
+#     first action, so a genuinely-running prelaunch is never claimed mid-flight.
+# On success the prelaunch clears next_eligible_at to NULL (immediately claimable).
+_PRELAUNCH_HOLD_SECONDS = max(30, int(os.getenv("MORPHEUSWIRE_PRELAUNCH_HOLD_SECONDS") or "600"))
+_PRELAUNCH_LOST_TASK_FALLBACK_SECONDS = max(
+    15, int(os.getenv("MORPHEUSWIRE_PRELAUNCH_LOST_TASK_FALLBACK_SECONDS") or "90")
+)
 
 
 def _parse_allowed_origins() -> list[str]:
-    raw = str(os.getenv("SCREENWIRE_ALLOWED_ORIGINS") or "").strip()
+    raw = str(os.getenv("MORPHEUSWIRE_ALLOWED_ORIGINS") or "").strip()
     if raw:
         return [item.strip() for item in raw.split(",") if item.strip()]
     return [
@@ -501,11 +526,19 @@ _replicate_runtime_deps = _sidecar_replicate_runtime.SidecarReplicateRuntimeDepe
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global http_client, server_loop
-    http_client = httpx.AsyncClient(timeout=None)
+    # Never timeout=None: a black-holed connection must fail the coroutine, not
+    # hang it forever. connect is bounded tight (10s is ample for a TLS
+    # handshake to Replicate / xAI / Supabase); read/write/pool keep the 300s
+    # budget the pipeline handlers were designed around (pipeline/handlers/base.py
+    # uses httpx.Timeout(300.0, connect=30.0) for the client it self-creates —
+    # this shared client is handed to those same handlers via handler_factory).
+    # Replicate create/poll/download apply tighter per-request overrides in
+    # web.sidecar_replicate.
+    http_client = httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=10.0))
     server_loop = asyncio.get_running_loop()
     persistence = get_projects_persistence(http_client)
     # Forward every WARNING+ log_event from pipeline/handlers/base, web gateway,
-    # server.py, and the pipeline into screenwire_pipeline_events so the
+    # server.py, and the pipeline into morpheuswire_pipeline_events so the
     # UI's Recent Failures panel and SQL queries see them all.
     try:
         from persistence.runtime import install_pipeline_event_sink
@@ -514,7 +547,7 @@ async def lifespan(app: FastAPI):
     except Exception:  # pragma: no cover - defensive, should never block boot  # noqa: bare-except-ok
         pass
 
-    # Team Console usage tracker: drains usage_jobs + token_usage writes
+    # Admin Console usage tracker: drains usage_jobs + token_usage writes
     # on this event loop so /internal/generate-* endpoints and downstream
     # xAI / Replicate calls can fire cost rows without blocking.
     try:
@@ -527,7 +560,7 @@ async def lifespan(app: FastAPI):
     PROJECTS_ROOT.mkdir(parents=True, exist_ok=True)
     log(
         "Engine",
-        "ScreenWire AI engine starting",
+        "MorpheusWire AI engine starting",
         hosted_mode=HOSTED_MODE,
         projects_root=str(PROJECTS_ROOT),
         single_project_dir=str(SINGLE_PROJECT_DIR) if SINGLE_PROJECT_DIR is not None else None,
@@ -570,7 +603,7 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             logging.getLogger("Engine").exception("Supabase persistence bootstrap failed", extra={"event": "supabase_bootstrap_failed"})
 
-    log("Engine", "ScreenWire AI engine started")
+    log("Engine", "MorpheusWire AI engine started")
 
     yield
 
@@ -595,7 +628,7 @@ async def lifespan(app: FastAPI):
     log("Engine", "Engine shut down cleanly")
 
 
-app = FastAPI(title="ScreenWire AI Engine", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="MorpheusWire AI Engine", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
@@ -608,7 +641,7 @@ app.include_router(
         HealthRouteDependencies(
             get_pipeline_jobs_persistence=get_pipeline_jobs_persistence,
             get_http_client=lambda: http_client,
-            pipeline_jobs_table=SCREENWIRE_PIPELINE_JOBS_TABLE,
+            pipeline_jobs_table=MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
             hosted_mode=HOSTED_MODE,
             execution_mode_label=QUEUE_EXECUTION_MODE_LABEL,
             replicate_configured=bool(REPLICATE_API_TOKEN),
@@ -669,6 +702,37 @@ ui_route_audit_middleware = create_ui_route_audit_middleware(
     _sidecar_audit_middleware_dependencies()
 )
 app.middleware("http")(ui_route_audit_middleware)
+# Pipeline-run cost rollup: bind the forwarded usage_job id (planted by the
+# worker, forwarded by orchestrator internal-API clients) so media cost rows
+# written during /internal/* generations carry usage_job_id.
+app.middleware("http")(_sidecar_internal_generation.usage_job_binding_middleware)
+
+
+# Defense-in-depth for the internal generation API. The /internal/* routes
+# trust the gateway-forwarded identity headers (X-Morpheuswire-User-*) and are
+# only meant to be reached from the orchestrator over loopback. When an
+# operator provisions MORPHEUSWIRE_INTERNAL_SHARED_SECRET, require a matching
+# X-Morpheuswire-Internal-Secret header on every /internal/* call so a stray
+# in-cluster peer cannot drive billable generations. When the secret is unset
+# we preserve today's behavior (no hard dependency), so nothing breaks before
+# the secret is rolled out to the internal-API callers. Registered last so it
+# runs outermost — unauthorized requests are rejected before any project /
+# usage context is resolved.
+_INTERNAL_SHARED_SECRET = (os.getenv("MORPHEUSWIRE_INTERNAL_SHARED_SECRET") or "").strip()
+_INTERNAL_SECRET_HEADER = "x-morpheuswire-internal-secret"
+
+
+@app.middleware("http")
+async def _internal_shared_secret_guard(request: Request, call_next):
+    if _INTERNAL_SHARED_SECRET and request.url.path.startswith("/internal/"):
+        provided = (request.headers.get(_INTERNAL_SECRET_HEADER) or "").strip()
+        # Constant-time compare so a mismatch length/prefix can't be timed.
+        if not hmac.compare_digest(provided, _INTERNAL_SHARED_SECRET):
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "invalid_internal_shared_secret"},
+            )
+    return await call_next(request)
 
 
 # ---------------------------------------------------------------------------
@@ -1223,7 +1287,7 @@ _worker_runtime = _sidecar_worker_runtime.SidecarWorkerRuntime(
     pipeline_job_status_from_row=_pipeline_job_status_from_row,
     job_sub_progress=_job_sub_progress,
     log_exception=log_exception_with_context,
-    pipeline_jobs_table=SCREENWIRE_PIPELINE_JOBS_TABLE,
+    pipeline_jobs_table=MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
     assert_project=_assert_project,
     current_request_user_ctx=current_request_user_ctx,
     current_correlation_id=current_correlation_id,
@@ -1641,7 +1705,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     # patches storage pointers on every fresh sync, but existing live
     # projects whose worker ran before that fix shipped still need a
     # back-fill pass. The asset-index overlay reconciles the on-disk graph
-    # from `screenwire_project_assets`; running it here means a stale web
+    # from `morpheuswire_project_assets`; running it here means a stale web
     # pod no longer needs a phase rerun or scaffold-refresh hit to recover.
     # Cheap when the graph is fresh (overlay only patches missing fields).
     phase_status_map = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
@@ -1651,7 +1715,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     # 0 composed frames or Phase-6 with 0 clips). The UI already surfaces
     # this via `WorkspaceSnapshot.pipelineBlocked`, so re-running the
     # asset-index overlay every poll just wastes a Supabase round-trip and
-    # fires a WARNING into `screenwire_pipeline_events` once per minute for
+    # fires a WARNING into `morpheuswire_pipeline_events` once per minute for
     # the lifetime of the stuck project.
     #
     # `derive_pipeline_blocked` returns only the *highest* inferred-blocked
@@ -1681,7 +1745,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         and n not in inferred_blocked_phases
     )
     # Persist self-heal entry/exit at WARNING so it lands in
-    # `screenwire_pipeline_events` (`core.logging.log_event` only writes
+    # `morpheuswire_pipeline_events` (`core.logging.log_event` only writes
     # to the persistent sink at WARNING+). Telemetry-only — no behavior
     # change. Lets us confirm exactly which branch fires for a given run
     # without parsing Railway stdout. Reverted to INFO once Phase A+B+C
@@ -2002,6 +2066,51 @@ _stage_context_summary = _chat_runtime.stage_context_summary
 _run_morpheus_chat = _chat_runtime.run_morpheus_chat
 
 
+def _run_checkpoint_change_request(gate: str, feedback: str) -> Any:
+    """Execute a review-gate change request through the agent, then record the
+    exchange in the active chat conversation so the user sees what was done."""
+    result = _chat_runtime.run_checkpoint_change_request(gate, feedback)
+    try:
+        conv_id = _resolve_conversation_id(None)
+        history = _load_conversation_history(conv_id)
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        now_iso = datetime.now(timezone.utc).isoformat()
+        history.append(
+            {
+                "id": f"user-gate-{now_ms}",
+                "role": "user",
+                "content": f"[{str(gate).strip().lower() or 'review'} gate change request] {str(feedback).strip()}",
+                "timestamp": now_iso,
+                "mode": "execute",
+            }
+        )
+        agent_message: dict[str, Any] = {
+            "id": f"agent-gate-{now_ms}",
+            "role": "agent",
+            "content": result.text,
+            "timestamp": now_iso,
+            "mode": "execute",
+            "attachments": result.attachments,
+        }
+        history.append(agent_message)
+        _save_conversation_history(conv_id, history)
+        _touch_conversation_in_index(
+            conv_id,
+            preview=_conversation_preview(history),
+            message_count=len(history),
+        )
+    except Exception as exc:  # noqa: BLE001 — persistence is advisory; the edit already ran
+        log_exception_with_context(
+            "Chat",
+            "gate_change_request_persist_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=PROJECT_DIR.name,
+            gate=str(gate),
+        )
+    return result
+
+
 async def _spawn_pipeline_phase_job(
     job_name: str,
     phase_numbers: int | list[int],
@@ -2052,14 +2161,14 @@ async def _spawn_pipeline_phase_job(
     # update_pipeline_job call below stamps the same identity. Reads
     # from the per-request contextvar bound by ui_route_audit_middleware
     # — which itself sources from the gateway's forwarded
-    # X-Screenwire-User-Id/Email headers. Without this, every job lands
+    # X-Morpheuswire-User-Id/Email headers. Without this, every job lands
     # with owner_user_id=null, breaking RLS, multi-tenant isolation, and
     # any per-user worker routing.
     _owner_ctx = current_request_user_ctx()
     _owner_user_id = _owner_ctx.get("id") or None
     _owner_email = _owner_ctx.get("email") or None
 
-    # Team Console quota gate: refuse to spawn a phase job if the owning
+    # Admin Console quota gate: refuse to spawn a phase job if the owning
     # team is already over its monthly jobs / tokens / cost ceiling. The
     # guard returns allowed=True for un-teamed projects, disabled Supabase
     # environments, and enterprise (null-limit) tiers — so this is safe
@@ -2218,7 +2327,14 @@ async def _spawn_pipeline_phase_job(
             job["progress"] = max(int(job.get("progress") or 0), 10)
             job["message"] = prelaunch_message or f"Preparing {job['name'].lower()}..."
             queue_message = str(job["message"])
-            hold_until = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+            # Short initial hold: if the background prelaunch task below never runs
+            # (e.g. sidecar restart), the job self-recovers after this window
+            # instead of stranding for the full _PRELAUNCH_HOLD_SECONDS. The task
+            # extends this to the full hold as its first action (see below).
+            hold_until = (
+                datetime.now(timezone.utc)
+                + timedelta(seconds=_PRELAUNCH_LOST_TASK_FALLBACK_SECONDS)
+            ).isoformat()
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_name,
@@ -2254,6 +2370,49 @@ async def _spawn_pipeline_phase_job(
 
             async def _run_queue_prelaunch() -> None:
                 try:
+                    # Extend the short enqueue hold to the full protection window
+                    # now that the prelaunch is actually running, so a worker can't
+                    # claim the row mid-prelaunch. If this task had never started,
+                    # the short hold would have let the job self-recover instead.
+                    try:
+                        await persistence.update_pipeline_job(
+                            project_id=project_id,
+                            job_key=job_name,
+                            status="queued",
+                            progress=int(job.get("progress") or 0),
+                            message=queue_message,
+                            active_phase=int(job.get("activePhase") or active_phase),
+                            target_phase=target_phase,
+                            cancel_requested=False,
+                            payload={
+                                "phaseNumbers": phases,
+                                "cancelRequested": False,
+                                "correlation_id": dispatch_correlation_id,
+                                "skeletonOnly": bool(skeleton_only),
+                                "forcePhase6Regeneration": force_phase6_regeneration,
+                                "prelaunchPending": True,
+                                "prelaunch_pending": True,
+                                "worker_origin": _resolve_worker_origin(),
+                                "dispatch_revision": _service_build_revision(),
+                            },
+                            worker_name="",
+                            owner_user_id=_owner_user_id,
+                            owner_email=_owner_email,
+                            attempt_count=0,
+                            next_eligible_at=(
+                                datetime.now(timezone.utc)
+                                + timedelta(seconds=_PRELAUNCH_HOLD_SECONDS)
+                            ).isoformat(),
+                        )
+                    except Exception:  # noqa: bare-except-ok
+                        # Best-effort hold extension; the short enqueue hold still
+                        # bounds worst-case starvation if this write fails.
+                        log_exception(
+                            LOGGER,
+                            "sidecar_prelaunch_hold_extend_failed",
+                            project_id=project_id,
+                            job_name=job_name,
+                        )
                     await prelaunch(job)
                     sync_result = await persistence.sync_project_tree(project_dir)
                     log(
@@ -2501,14 +2660,15 @@ async def _spawn_pipeline_phase_job(
             cmd = _build_pipeline_job_command(target_phase, skeleton_only=skeleton_only)
             child_env = dict(os.environ)
             current_port = str(os.environ.get("SW_PORT", "8000")).strip() or "8000"
-            child_env["SCREENWIRE_SKIP_SERVER_BOOT"] = "1"
+            # All readers are on canonical names after C.1 step 3.
+            child_env["MORPHEUSWIRE_SKIP_SERVER_BOOT"] = "1"
+            child_env["MORPHEUSWIRE_PROJECTS_ROOT"] = str(PROJECT_DIR.parent)
             child_env["SW_SERVER_URL"] = f"http://127.0.0.1:{current_port}"
-            child_env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECT_DIR.parent)
             # Force UTF-8 stdout/stderr so the subprocess can print Unicode
             # glyphs (arrows, emojis, box-drawing chars used in banners) even
             # when the host console is cp1252 (Windows default). Without this
-            # the pipeline crashes in run_pipeline.log_header on a Unicode
-            # character the console codec can't encode.
+            # the pipeline crashes in pipeline.runtime.log.log_header on a
+            # Unicode character the console codec can't encode.
             child_env.setdefault("PYTHONIOENCODING", "utf-8")
             child_env.setdefault("PYTHONUTF8", "1")
             log("UIJob", "Launching local pipeline job", project_id=project_id, job_name=job_name, target_phase=target_phase, command=cmd)
@@ -2715,6 +2875,7 @@ app.include_router(
             cancel_queue_job=_cancel_queue_job,
             log_exception=log_exception_with_context,
             log_event=log_event,
+            run_checkpoint_change_request=_run_checkpoint_change_request,
         )
     )
 )
@@ -2856,7 +3017,7 @@ app.include_router(
             project_workers_payload=_project_workers_payload_async,
             get_pipeline_events_persistence=lambda: get_pipeline_events_persistence(http_client),
             get_pipeline_jobs_persistence=lambda: get_pipeline_jobs_persistence(http_client),
-            pipeline_events_table=SCREENWIRE_PIPELINE_EVENTS_TABLE,
+            pipeline_events_table=MORPHEUSWIRE_PIPELINE_EVENTS_TABLE,
             log_exception=log_exception_with_context,
             queue_execution_enabled=_queue_execution_enabled,
             active_queue_jobs=_active_queue_jobs,
@@ -3040,6 +3201,17 @@ async def generate_video(req: GenerateVideoRequest):
 
 
 # ---------------------------------------------------------------------------
+# Layer 1: POST /internal/generate-video-transition
+# ---------------------------------------------------------------------------
+
+async def generate_video_transition(req: GenerateVideoTransitionRequest):
+    return await _sidecar_internal_generation.generate_video_transition(
+        req,
+        deps=_internal_generation_handler_deps(),
+    )
+
+
+# ---------------------------------------------------------------------------
 # Layer 1: POST /internal/extend-video
 # ---------------------------------------------------------------------------
 
@@ -3132,6 +3304,7 @@ app.include_router(
             fresh_generation=fresh_generation,
             generate_image_xai=generate_image_xai,
             generate_video=generate_video,
+            generate_video_transition=generate_video_transition,
             extend_video=extend_video,
             generate_location_grid=generate_location_grid,
             batch_generate_image=batch_generate_image,
@@ -3242,4 +3415,16 @@ mount_static_web(app, WEB_DIST_DIR)
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("SW_PORT", "8000")))
+    # Worker/hosted-mode entry: the orchestrator reaches this sidecar over
+    # loopback (127.0.0.1), so bind loopback by default and only expose on all
+    # interfaces when an operator explicitly opts in (e.g. a container that must
+    # accept off-host traffic). Gateway-spawned per-project sidecars bind
+    # 127.0.0.1 via their own launch path and are unaffected.
+    _bind_all = (os.getenv("MORPHEUSWIRE_SIDECAR_BIND_ALL") or "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+    _bind_host = "0.0.0.0" if _bind_all else "127.0.0.1"  # noqa: S104 - 0.0.0.0 is opt-in only
+    uvicorn.run(app, host=_bind_host, port=int(os.getenv("SW_PORT", "8000")))

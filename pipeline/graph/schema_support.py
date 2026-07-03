@@ -67,6 +67,25 @@ def cast_state_composite_id(cast_id: str, age_tag: str, state_tag: str) -> str:
     return f"{cast}_{age}_{state}"
 
 
+def resolve_cast_state_tag(active_state_tag: str, state: str) -> str:
+    """Pick a cast appearance's authored visual state tag.
+
+    `FrameCastVisible` carries the state twice: `active_state_tag` (set by the
+    Stage-2 frame-contract path) and `state` (set by the manifest `/:cast_visible`
+    marker path). Both default to the literal "base", so a writer that fills only
+    one leaves the other at "base", and the two can disagree. Whichever field
+    holds a non-"base" value is the authored one; prefer `active_state_tag` when
+    both are meaningful. Returns "base" when neither is set.
+    """
+    a = (active_state_tag or "").strip()
+    s = (state or "").strip()
+    if a and a != "base":
+        return a
+    if s and s != "base":
+        return s
+    return a or s or "base"
+
+
 def sublocation_composite_id(location_id: str, sublocation_tag: str) -> str:
     """Build the canonical `<location>_<sublocation>` pair identifier."""
     loc = (location_id or "").strip()
@@ -197,6 +216,405 @@ class FrameSensitivityHints(BaseModel):
     ] = "none"
 
 
+# ── Room-intent scene model (deterministic directional engine input) ───────────
+# The LLM authors the INTENT — a static top-down floorplan (Phase 1) and per-frame
+# cast/camera placement (Phase 2) — and the engine solves screen geometry
+# (camera_facing, blocking, 2D composition) from it. Additive + optional: when a
+# floorplan / scene_intent is absent the legacy LLM screen-space path is used, so
+# old graphs and un-modelled scenes still load and render.
+
+
+# Keyword → opening TYPE inference for bare-string openings (legacy room_intent.json
+# authors openings as plain prose strings, e.g. "a paper window"). Ordered: the first
+# keyword whose token appears in the lowercased string wins; otherwise "passage".
+_OPENING_TYPE_KEYWORDS: tuple[tuple[str, str], ...] = (
+    ("window", "window"),
+    ("door", "door"),
+    ("arch", "arch"),
+)
+
+
+def _infer_opening_type(desc: str) -> str:
+    """Infer a FloorplanOpening.type from a bare opening-description string.
+
+    Mirrors the engine's vocabulary (door|window|arch|passage). Matches on
+    keyword substrings; falls back to "passage" (the generic gap) when nothing
+    matches. Case-insensitive; never raises."""
+    text = str(desc or "").lower()
+    for keyword, otype in _OPENING_TYPE_KEYWORDS:
+        if keyword in text:
+            return otype
+    return "passage"
+
+
+class FloorplanOpening(BaseModel):
+    """A typed wall opening with a position along the wall (Phase 1 geometry).
+
+    The directional engine reads ``type``/``offset``/``desc`` per opening so each
+    door/window/arch/passage carries a shape and a spot along the wall instead of
+    stacking at wall-center. ``offset`` runs -1..1 along the wall (0 = center).
+    Windows are implicitly lifted off the floor (see directional_bridge)."""
+
+    type: str = "passage"                                # door | window | arch | passage
+    desc: str = ""                                       # prose describing the opening
+    offset: float = 0.0                                  # -1..1 position along the wall (0 = center)
+
+
+class FloorplanWall(BaseModel):
+    side: str = ""                                       # north | south | east | west
+    desc: str = ""                                       # what is on this wall
+    # BOUNDARY SEMANTICS: the wall is the OUTERMOST scope of the stage.
+    #   "wall"    — a real architectural wall (interior rooms)
+    #   "open"    — pure scope edge, nothing built (outdoor scenes: the stage
+    #               is large and the boundary is just where coverage ends)
+    #   "barrier" — a low boundary at height_m (a perimeter fence/parapet)
+    kind: str = "wall"
+    # Per-wall height override in meters (0 = the floorplan's wall_height).
+    height_m: float = 0.0
+    openings: list[FloorplanOpening] = Field(default_factory=list)  # typed windows / doors / passages
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_openings(cls, data: Any) -> Any:
+        """Coerce each opening into a FloorplanOpening (backward-compatible).
+
+        Existing room_intent.json authors ``openings`` as plain STRINGS; new
+        authors may pass dicts/FloorplanOpening. A bare string becomes
+        ``FloorplanOpening(type=<inferred-from-keywords>, desc=<string>,
+        offset=0.0)`` so old graphs keep loading. Additive + fail-safe: a
+        non-mapping ``data`` or a malformed entry is passed through untouched so
+        pydantic raises its normal validation error rather than this validator."""
+        if not isinstance(data, dict):
+            return data
+        raw = data.get("openings")
+        if not isinstance(raw, (list, tuple)):
+            return data
+        coerced: list[Any] = []
+        for op in raw:
+            if isinstance(op, str):
+                coerced.append(
+                    {"type": _infer_opening_type(op), "desc": op, "offset": 0.0}
+                )
+            else:
+                coerced.append(op)
+        out = dict(data)
+        out["openings"] = coerced
+        return out
+
+
+class FloorplanClaimedProp(BaseModel):
+    """A prop PINNED to this scene's stable layer (Phase B, two-stage directional).
+
+    Authored once by the set designer; READ-ONLY after the floorplan settles. The
+    prop sits at a fixed home for EVERY shot of the scene so per-frame placement
+    never re-invents its position (structural fix for shot-to-shot drift). ``home``
+    is resolved (in directional_bridge, before the engine) as:
+        ""                  -> inherit the claiming FloorplanObject's x/z (sits ON it)
+        "<mark_id>"         -> resolve to that FloorplanMark's x/z
+        "<object_id>:<n|s|e|w>" -> a cardinal step off a structure (anchor grammar)
+    ``home_x``/``home_z`` are an OPTIONAL explicit literal override (-1..1) that
+    WINS over ``home`` when both are set; leave all empty to inherit host coords.
+    """
+
+    prop_id: str = ""                                    # prop_* id this claim pins
+    home: str = ""                                       # mark id / "<object_id>:<side>" / "" = host object
+    home_x: Optional[float] = None                       # explicit literal override -1..1 (wins over home)
+    home_z: Optional[float] = None
+    shape: str = "low_box"                               # box|low_box|cylinder|pillar|sphere|cone
+    size: str = "small"                                  # small | medium | large (rough footprint)
+
+
+class FloorplanMark(BaseModel):
+    """A named, positioned point on the floorplan stable layer (Phase B).
+
+    Independent of any object: its x/z is its own. Used as a claimed-prop home and
+    as an anchor base (the engine's anchor registry keys structure ids today; marks
+    join them). Authored once; READ-ONLY after the floorplan settles."""
+
+    mark_id: str = ""                                    # stable name, e.g. "fireplace_focus"
+    x: float = 0.0                                       # top-down room coords, normalized -1..1
+    z: float = 0.0
+    desc: str = ""                                       # what this mark is / why it exists
+
+
+class FloorplanObject(BaseModel):
+    object_id: str = ""
+    name: str = ""                                       # short nameable label, e.g. "desk", "go board"
+    desc: str = ""
+    x: float = 0.0                                       # top-down room coords, normalized -1..1
+    z: float = 0.0
+    landmark: bool = False
+    rationale: str = ""                                  # why this object exists, e.g. "desk: supports the authored computer"
+    shape: str = "box"                                   # box|low_box|tall_box|slab|wedge|cylinder|pillar|sphere|cone|arch
+    size: str = "medium"                                 # small | medium | large (rough footprint)
+    height: Optional[float] = None                       # explicit world-unit height; None -> _SIZE_DIMS fallback
+    # Explicit REAL-METER dimensions (0 = unset -> size keyword fallback).
+    # A counter is 0.9m tall and 2m wide BY DIMENSION, not by keyword.
+    w_m: float = 0.0
+    d_m: float = 0.0
+    h_m: float = 0.0
+    # Place this object IN an adjacent zone (x,z then normalize within the
+    # zone rect; it stands at the zone's elevation) — shop fronts, stalls and
+    # racks DRESS the lane a balcony overlooks.
+    zone: str = ""
+    # Orientation on the floor (degrees, 0 = long side running east-west,
+    # + = counter-clockwise seen from above): diagonal counters, angled desks.
+    yaw_deg: float = 0.0
+    # Mount height in METERS: base of the object lifted off its floor — a
+    # hanging lantern 2.0, a wall scroll 1.2, a shelf 1.5. 0 = on the floor.
+    mount_y_m: float = 0.0
+    claimed_props: list[FloorplanClaimedProp] = Field(default_factory=list)  # props pinned to this object (stable layer)
+
+    @model_validator(mode="after")
+    def _clamp_coords(self):
+        """Authors sometimes slip into meters; clamp into the normalized box
+        so furniture never lands outside the walls."""
+        self.x = max(-1.0, min(1.0, float(self.x or 0.0)))
+        self.z = max(-1.0, min(1.0, float(self.z or 0.0)))
+        return self
+
+
+class FloorplanZone(BaseModel):
+    """An ADJACENT stage area at a signed elevation (textual 3D interface).
+
+    Models the visible world BEYOND the primary wall shell — the lane 7m below
+    a balcony, an upper landing, a courtyard outside the door — so cross-level
+    and through-opening shots have real geometry in the previs instead of void.
+    Coordinates are METERS, center offsets from the stage center (zones usually
+    sit outside the -1..1 normalized in-room space)."""
+
+    zone_id: str = ""
+    x_m: float = 0.0
+    z_m: float = 0.0
+    width_m: float = 6.0
+    depth_m: float = 6.0
+    elevation_m: float = 0.0     # SIGNED meters vs the stage floor (street below ≈ -7)
+    desc: str = ""
+
+
+class FloorplanBarrier(BaseModel):
+    """A LINE element: railing, fence, blockade, parapet, hedge, or overhead
+    beam — runs from one point to another at a tiered height. Distinct from
+    walls (the scope boundary) and objects (footprint solids)."""
+
+    barrier_id: str = ""
+    kind: str = "railing"        # railing|fence|blockade|parapet|hedge|beam
+    x1: float = 0.0              # endpoints, normalized -1..1 (of stage or zone)
+    z1: float = 0.0
+    x2: float = 0.0
+    z2: float = 0.0
+    # Four standard height tiers: 1=0.35m (curb/step), 2=0.75m (low fence),
+    # 3=1.1m (railing/parapet), 4=1.8m (blockade/tall fence).
+    height_tier: int = 3
+    height_m: float = 0.0        # explicit override; 0 = use the tier
+    mount_y_m: float = 0.0       # lift off the floor (a BEAM at 2.2m overhead)
+    desc: str = ""
+    zone: str = ""               # run inside an adjacent zone
+
+
+class FloorplanPath(BaseModel):
+    """A GROUND strip: road, street, trail, or corridor — a polyline of points
+    rendered as flat paving so movement routes and streets read in previs."""
+
+    path_id: str = ""
+    kind: str = "street"         # road|street|trail|corridor|bridge
+    points: list[FloorplanMark] = Field(default_factory=list)  # ordered polyline (x,z normalized)
+    width_m: float = 2.0
+    desc: str = ""
+    zone: str = ""
+
+
+class FloorplanFloorPatch(BaseModel):
+    """A distinct GROUND region: a raised tatami platform, a stone apron, a
+    rug — renders as a thin tinted slab so floor changes read in previs."""
+
+    patch_id: str = ""
+    x: float = 0.0               # center, normalized -1..1
+    z: float = 0.0
+    w_m: float = 2.0
+    d_m: float = 2.0
+    height_m: float = 0.0        # raised platform height (0 = flush tint only)
+    desc: str = ""
+    zone: str = ""
+
+
+class FloorplanBuilding(BaseModel):
+    """A BUILDING MASS in scope — exterior scenes model EVERY visible building
+    as its own volume (the brothel facade, the flower shop, neighbors), not a
+    single room shell. Solid mass + roof; door/window insets on the facade."""
+
+    building_id: str = ""
+    name: str = ""
+    desc: str = ""
+    x: float = 0.0               # center, normalized -1..1 (of stage or zone)
+    z: float = 0.0
+    w_m: float = 6.0             # footprint meters
+    d_m: float = 5.0
+    h_m: float = 4.0             # eave height; storeys imply it (3.2m/storey)
+    yaw_deg: float = 0.0
+    facade: str = ""             # side facing the action: north|south|east|west
+    openings: list[FloorplanOpening] = Field(default_factory=list)  # doors/windows on the facade
+    zone: str = ""               # stands in an adjacent zone
+
+
+class FloorplanStair(BaseModel):
+    """A STAIR run — straight or curved — connecting levels. Runs from
+    (x1,z1) at its base elevation to (x2,z2) rising rise_m (signed; negative
+    descends). Curved stairs bow along curve_deg (+ bulges left of travel).
+    Stairs are SHOT INFRASTRUCTURE: they create high/low staging and motion
+    paths between levels."""
+
+    stair_id: str = ""
+    kind: str = "straight"       # straight | curved
+    x1: float = 0.0              # base endpoint, normalized -1..1 (stage or zone)
+    z1: float = 0.0
+    x2: float = 0.0              # top endpoint
+    z2: float = 0.0
+    width_m: float = 1.2
+    rise_m: float = 3.0          # signed total rise from base to top
+    curve_deg: float = 0.0       # 0 = straight; ±15..120 = arc bulge
+    zone: str = ""
+    desc: str = ""
+
+
+class Floorplan(BaseModel):
+    """LLM-authored top-down location model (Phase 1 'block out the location')."""
+
+    grid_width: float = 8.0
+    grid_depth: float = 8.0
+    wall_height: float = 0.0     # meters; 0/absent -> renderer default (2.4)
+    walls: list[FloorplanWall] = Field(default_factory=list)
+    objects: list[FloorplanObject] = Field(default_factory=list)
+    marks: list[FloorplanMark] = Field(default_factory=list)  # named positioned points (stable layer, Phase B)
+    zones: list[FloorplanZone] = Field(default_factory=list)  # adjacent areas at signed elevations
+    buildings: list[FloorplanBuilding] = Field(default_factory=list)  # building masses in scope
+    stairs: list[FloorplanStair] = Field(default_factory=list)        # level connectors
+    barriers: list[FloorplanBarrier] = Field(default_factory=list)  # railings/fences/blockades/beams
+    paths: list[FloorplanPath] = Field(default_factory=list)        # roads/streets/trails
+    floor_patches: list[FloorplanFloorPatch] = Field(default_factory=list)  # ground regions
+
+
+class EntityPlacement(BaseModel):
+    entity_id: str = ""                                  # cast_* or prop_* id
+    x: float = 0.0                                       # top-down room coords -1..1
+    z: float = 0.0
+    facing: str = ""                                     # target entity id, or cardinal/relative
+    looking_at: str = ""                                 # target entity id
+    shape: str = ""                                      # prop rough form: box|low_box|cylinder|pillar|sphere|cone ("" -> cast capsule)
+    size: str = ""                                       # small | medium | large (rough footprint)
+    # Authored body posture (Posture vocab). Drives the engine's render BUCKET:
+    #   FULL height   — standing|walking|running|leaning|hunched|striking
+    #   HALF height   — sitting|crouching|kneeling
+    #   HORIZONTAL    — lying|falling
+    # Default "standing" -> the legacy full-height standing capsule.
+    posture: str = "standing"
+    # Authored support surface for the body's base:
+    #   "floor"        — y=0, default (legacy behavior)
+    #   <structure id> — snap the base to that structure's TOP (its height)
+    #   a wall         — "north"/"south"/"east"/"west" or "<side>_wall" for a
+    #                    wall-cling (base on the wall plane, body flat to wall)
+    # The engine resolves base_y from this; default "floor" -> base_y=0.
+    surface: str = "floor"
+    # Story elevation in METERS relative to the location's reference floor —
+    # SIGNED: negative for entities visible on a lower level (a street below a
+    # balcony location ≈ -7.0), positive for higher (an upper window ≈ +7.0).
+    # Folds into the engine's base_y, so solve metrics, prompt text, and the
+    # previs render all share one vertical truth. 0.0 = this floor (legacy).
+    elevation_m: float = 0.0
+    # ZONE placement: when set to a floorplan zone_id, (x,z) normalize within
+    # THAT zone's rect (not the stage) and elevation defaults to the zone's —
+    # how a cast member stands in the lane below the balcony.
+    zone: str = ""
+    # ── Mannequin pose detail (textual 3D interface; all optional) ──────────
+    # Arms by vocabulary name (mirrors the renderer's ARM_POSES table):
+    # down | raised | extended_forward | bent_holding | on_hip | crossed |
+    # swing_back | pointing | reaching_up | reaching_down | out_to_side |
+    # behind_back | hand_on_chest | hand_to_face | covering_face | waving |
+    # carrying_low | offering | clasped_front | saluting | shielding.
+    # Empty -> the posture preset's default.
+    left_arm: str = ""
+    right_arm: str = ""
+    # Torso forward lean in degrees (None -> posture preset default).
+    torso_lean_deg: Optional[float] = None
+    # Head turn in degrees, positive = toward the figure's right (None -> 0).
+    head_yaw_deg: Optional[float] = None
+    # Head pitch in degrees, positive = looking UP (a balcony watcher looking
+    # down at the lane ≈ -25; someone gazing up at a balcony ≈ +35).
+    head_pitch_deg: Optional[float] = None
+    # Legs by vocabulary name (mirrors the renderer's LEG_POSES table):
+    # straight | forward_step | back_step | wide | raised_knee | kick_forward |
+    # kneel_down | crossed | heel_raised | bent_relaxed.
+    # Empty -> the posture preset's default.
+    left_leg: str = ""
+    right_leg: str = ""
+    # Weight distribution: left | right | both. A single-side weight shifts the
+    # hips over the supporting leg with pelvis tilt + shoulder counter-tilt
+    # (contrapposto), so the figure reads as carrying its body weight.
+    weight_on: str = ""
+
+
+class CameraIntent(BaseModel):
+    mode: str = "global"                                 # global (master) | focus (OTS / insert)
+    x: float = 0.0
+    z: float = 0.0
+    # Cardinal the camera LOOKS TOWARD — in BOTH modes. global: the wall camera's
+    # facing. focus: the background contract — the engine orbits the camera to the
+    # opposite side of `on` so this wall reads BEHIND the subject (and keys the
+    # frame's cardinal location cell). Focus precedence: ots > facing > angle.
+    facing: str = ""
+    on: str = ""                                         # focal subject (focus mode)
+    ots: str = ""                                        # over-the-shoulder subject (focus mode)
+    angle: str = ""                                      # focus orbit fallback when no cardinal facing: front|back|left|right (world-absolute)
+    dist: float = 0.0                                    # focus camera distance from subject (0 -> engine default)
+    # Camera's floor elevation in METERS (the level the camera stands on).
+    # Eye height is added by the engine. 0.0 = ground level.
+    elevation_m: float = 0.0
+    # Other beat principals to KEEP IN FRAME alongside `on` (focus mode). The
+    # engine aims at the centroid of {on + present `also`} and widens dist so the
+    # lateral spread fits the FOV. Default-empty -> single-subject behavior, so
+    # already-persisted sidecars (no `also`) decode unchanged.
+    also: list[str] = Field(default_factory=list)
+    # ── Camera control (textual 3D interface; all optional) ─────────────────
+    # TARGET LOCK for global cameras: an entity id, mark id, or anchor
+    # expression the camera aims at EXACTLY (true forward vector + vertical
+    # tilt to the target's height), instead of a cardinal snap.
+    look_at: str = ""
+    # Lens height in METERS above the camera's floor (overrides the default
+    # 1.6m human eye height: a 3.5m crane look-down, a 0.4m floor-level rig).
+    height_m: Optional[float] = None
+    # Free orbit for focus cameras, in degrees: 0 = the subject's front view
+    # (camera due south of the subject), 90 = camera due east. Overrides
+    # facing/angle when set, enabling arbitrary in-between angles.
+    orbit_deg: Optional[float] = None
+    # SINGLE-SUBJECT shot: when true the camera frames ONLY `on` (and `ots`);
+    # no co-principals are auto-added and off-screen others are intentional.
+    solo: bool = False
+    # ── RIG mode (mode="rig"): position anchor + targets + AUTO-AIM ─────────
+    # The unified camera: stand the camera at `position` and it auto-aims at
+    # the 3D chest-centroid of `targets` (1 = single-target lock, 2+ = group
+    # framing). position grammar: a mark/structure/entity id, "<base>:n|s|e|w",
+    # or "<entity>:behind|front|left|right[:gap]" relative to the entity↔
+    # targets[0] axis (the generalized OTS). The engine NEVER moves a rig.
+    targets: list[str] = Field(default_factory=list)
+    position: str = ""
+    pos_dist: Optional[float] = None        # gap meters for entity-relative positions
+    # Stand the camera IN a floorplan zone: x,z normalize within the zone rect
+    # and elevation_m defaults to the zone's (a lane-level rig below a balcony).
+    camera_zone: str = ""
+
+
+class FrameSceneIntent(BaseModel):
+    """LLM-authored per-frame staging: cast/prop room positions + camera.
+
+    The directional engine solves camera_facing + per-entity screen geometry +
+    the 2D composition from this. Empty means the engine is not driven for this
+    frame and the legacy LLM screen-space path applies.
+    """
+
+    placements: list[EntityPlacement] = Field(default_factory=list)
+    camera: Optional[CameraIntent] = None
+
+
 class CastStateVariant(BaseModel):
     """A named visual state variant for a cast member."""
     parent_node_id: str = ""
@@ -225,6 +643,45 @@ class CastStateVariant(BaseModel):
 # Resolve the forward reference on CastAgeVariant.states now that
 # CastStateVariant is defined.
 CastAgeVariant.model_rebuild()
+
+
+class LocationDirectionVariant(BaseModel):
+    """A persisted CANONICAL directional view of a (sub)location — one cardinal
+    facing of its directional 2x2 grid, dissected into a standalone cell and stored
+    FIRST-CLASS on the node (mirrors :class:`CastStateVariant` / :class:`PropStateVariant`).
+
+    WHAT IT IS
+        The per-(sub)location, per-direction location-reference image the frame
+        pipeline hands the image model. ``state_tag`` is the cardinal facing
+        (``north`` | ``east`` | ``west`` | ``south``); ``media_path`` is the canonical
+        path ``locations/variants/{location_id}_{facing}.png`` produced by
+        :func:`media.paths.location_variant_path`. It is the SAME image the grid
+        tagger cuts — but recorded ON THE NODE so it is durable and addressable
+        rather than an ephemeral on-disk crop that has to be re-cut on demand.
+
+    HOW IT IS USED (the pointing contract — identical to cast/prop state variants)
+        1. STORE: ``LocationNode.direction_variants[facing]`` /
+           ``SubLocationNode.direction_variants[facing]`` hold this record.
+        2. POINT: :meth:`ReferenceImageCollector._resolve_location` resolves the
+           frame's ``camera_facing`` (directional-engine solve, else authored),
+           looks up ``node.direction_variants[facing].media_path`` and returns it
+           as the frame's single location reference — PREFERRED over the ephemeral
+           grid-cut lookup.
+        3. PERSIST: :func:`pipeline.graph.runtime_state.mark_location_direction_variant_asset`
+           writes these after :func:`extract_directional_location_variants` cuts the
+           grid (Phase-4), so they survive the asset unlink-after-sync.
+        4. SURFACE: the studio Locations tab reads ``media_path`` for the cells.
+
+        ADDITIVE + FAIL-SAFE: when ``direction_variants`` is empty the resolver
+        falls back to the deterministic grid-cut path unchanged — zero behaviour
+        change for graphs that predate this field.
+    """
+    parent_node_id: str = ""
+    state_tag: str = ""        # cardinal facing: north | east | west | south
+    description: str = ""
+    image_path: Optional[str] = Field(default=None, exclude=True)
+    media_path: Optional[str] = None
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
 class PropStateVariant(BaseModel):
@@ -285,15 +742,18 @@ class FrameCastVisible(BaseModel):
       interaction_document, action, movement, acting_cue, posture,
       eye_direction, clothing_state, clothing_current, injury, hair_state,
       active_state_tag, props_held, props_interacted, prop_relations
+    PERSISTED PRESENCE/PERFORMANCE FIELDS (audit G1 — these used to be
+    ``exclude=True`` which erased them on every ``model_dump_json`` save, so a
+    reload turned every cast member into BACKGROUND and dropped all eyeline /
+    emotion state. They are now serialized; downstream validators and prompt
+    assembly branch on them):
+      frame_role, looking_at, emotion, emotion_intensity
     DEPRECATED (excluded from operational schema, kept aliased for back-compat
     via the validator below):
-      frame_role, voice_quality (→ tone_delivery on FrameNode),
+      voice_quality (→ tone_delivery on FrameNode),
       facing_direction (→ head_facing + body_facing),
-      spatial_position (→ depth + position),
-      screen_position (→ position),
-      looking_at (→ eye_direction),
-      emotion (→ frame-level emotion on FrameNode),
-      emotion_intensity (not tracked)
+      spatial_position (→ depth),
+      screen_position (→ position)
     """
 
     cast_id: str
@@ -306,8 +766,10 @@ class FrameCastVisible(BaseModel):
     interaction_document: str = ""
     media_path: Optional[str] = None
 
-    # DEPRECATED — frame_role no longer authored.
-    frame_role: CastFrameRole = Field(default=CastFrameRole.BACKGROUND, exclude=True)
+    # Presence contract — SUBJECT / BACKGROUND / PARTIAL / REFERENCED. Must be
+    # persisted (audit G1): REFERENCED cast are off-screen and must never be
+    # rendered or counted as visible subjects after a reload.
+    frame_role: CastFrameRole = CastFrameRole.BACKGROUND
     action: str = ""
     movement: str = ""
     acting_cue: str = ""
@@ -321,12 +783,13 @@ class FrameCastVisible(BaseModel):
     eye_direction: str = ""
     # DEPRECATED — covered by position.
     screen_position: str = Field(default="", exclude=True)
-    # DEPRECATED — covered by eye_direction.
-    looking_at: str = Field(default="", exclude=True)
-    # DEPRECATED — frame-level emotion lives on FrameNode.emotion.
-    emotion: str = Field(default="", exclude=True)
-    # DEPRECATED — not tracked.
-    emotion_intensity: Optional[float] = Field(default=None, exclude=True)
+    # Eyeline target token (cast_*/prop_*/camera/distance). Persisted (G1):
+    # eyeline continuity checks go vacuous without it after a reload.
+    looking_at: str = ""
+    # Per-cast emotion for this frame. Persisted (G1).
+    emotion: str = ""
+    # Per-cast emotion intensity scalar (0..1). Persisted (G1).
+    emotion_intensity: Optional[float] = None
     clothing_state: str = "base"
     clothing_current: list[str] = Field(default_factory=list)
     injury: str = ""
@@ -347,22 +810,29 @@ class FrameCastVisible(BaseModel):
     # the authoritative blocking fields above (position, depth, head_facing,
     # body_facing, posture) remain the source of truth. The context-pack
     # assembler scans these lines for ≥2 cast tags from CAST_PRESENT to
-    # carve `NarrativeGraph.cast_to_cast_relations` keyed per beat — see
+    # carve `NarrativeGraph.cast_to_cast_relations` keyed per frame — see
     # `pipeline.graph.context_packs.build_frame_context_pack`.
     relational_position: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _sync_frame_cast_aliases(self) -> "FrameCastVisible":
-        if not self.active_state_tag:
-            self.active_state_tag = self.state or "base"
-        if not self.state:
-            self.state = self.active_state_tag or "base"
+        # Keep the two state carriers mirrored to the authored value. Because
+        # both default to "base", filling only one used to leave the other at
+        # "base"; resolve_cast_state_tag recovers the non-"base" value from
+        # whichever field holds it and writes it back to both.
+        canonical_state = resolve_cast_state_tag(self.active_state_tag, self.state)
+        self.active_state_tag = canonical_state
+        self.state = canonical_state
         if not self.screen_position:
             self.screen_position = self.position
+        # depth and spatial_position carry the depth vocabulary
+        # (foreground/midground/background). Never backfill either from the
+        # horizontal `position` field (audit G9): "depth: frame_left" is a
+        # contradictory spatial directive.
         if not self.spatial_position:
-            self.spatial_position = self.depth or self.position
+            self.spatial_position = self.depth
         if not self.position:
-            self.position = self.screen_position or self.spatial_position
+            self.position = self.screen_position
         if not self.depth:
             self.depth = self.spatial_position
         if not self.eye_direction:
@@ -400,14 +870,14 @@ class FramePropVisible(BaseModel):
 
     @model_validator(mode="after")
     def _sync_frame_prop_aliases(self) -> "FramePropVisible":
-        if (not self.active_state_tag or self.active_state_tag == "base") and self.state and self.state != "base":
-            self.active_state_tag = self.state
-        if (not self.state or self.state == "base") and self.active_state_tag and self.active_state_tag != "base":
-            self.state = self.active_state_tag
-        if not self.active_state_tag:
-            self.active_state_tag = self.state or "base"
-        if not self.state:
-            self.state = self.active_state_tag or "base"
+        # Mirror the two state carriers to one canonical value, the same way
+        # FrameCastVisible does. Using resolve_cast_state_tag (rather than the
+        # earlier inline mirroring) also reconciles the case where both fields
+        # hold different non-"base" values — the inline version left those
+        # diverged, so prop consumers could disagree on the state.
+        canonical_state = resolve_cast_state_tag(self.active_state_tag, self.state)
+        self.active_state_tag = canonical_state
+        self.state = canonical_state
         if not self.condition_or_action:
             self.condition_or_action = " ".join(
                 part
@@ -469,6 +939,12 @@ class FrameDialogueEnvironment(BaseModel):
     medium: Optional[str] = None
     intensity: Optional[str] = None
     atmosphere: list[str] = Field(default_factory=list)
+    # Diegetic placement of the spoken sound (audit B2): where the speaker sits
+    # in the scene, distance to camera/listener, and free-form sound tags. These
+    # had no frame-native home before; legacy graphs carried them as env_*.
+    location: Optional[str] = None
+    distance: Optional[str] = None
+    tags: str = ""
 
     @model_validator(mode="before")
     @classmethod
@@ -482,6 +958,12 @@ class FrameDialogueEnvironment(BaseModel):
             migrated["intensity"] = migrated.get("env_intensity")
         if not migrated.get("atmosphere") and migrated.get("env_atmosphere"):
             migrated["atmosphere"] = migrated.get("env_atmosphere")
+        if not migrated.get("location") and migrated.get("env_location"):
+            migrated["location"] = migrated.get("env_location")
+        if not migrated.get("distance") and migrated.get("env_distance"):
+            migrated["distance"] = migrated.get("env_distance")
+        if not migrated.get("tags") and migrated.get("env_tags"):
+            migrated["tags"] = migrated.get("env_tags")
         return migrated
 
 class VideoPromptDialogueTurn(BaseModel):

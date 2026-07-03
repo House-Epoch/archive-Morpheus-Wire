@@ -145,7 +145,7 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
     } else if (pos && pos > 1) {
       const ahead = pos - 1;
       // Copy is deliberately vague about *how many* workers run in
-      // parallel — the cap lives in SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS
+      // parallel — the cap lives in MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS
       // and can change per deploy. "Will start shortly" matches reality
       // whether the backend has 1 or N slots.
       supportingMessage = `Waiting in queue — ${ahead} job${ahead === 1 ? '' : 's'} ahead.`;

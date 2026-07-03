@@ -5,6 +5,8 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any
 
+from pipeline.graph.directional import normalize_camera_facing
+
 
 def _legacy_frame_value(container: Any, key: str) -> Any:
     if not container:
@@ -106,6 +108,14 @@ def _migrate_legacy_frame_wrappers(data: dict[str, Any]) -> None:
         _legacy_frame_labeled(atmosphere, "temperature", "temperature_feel"),
         _legacy_frame_labeled(directing, "background life", "background_life"),
     ])
+    # Promote the legacy nested background.camera_facing into the structured
+    # FrameNode.camera_facing so migrated snapshots drive the directional
+    # engine (location-view selection + reference variants), not just the
+    # flattened background text above.
+    if not _legacy_frame_text(data.get("camera_facing")):
+        legacy_facing = normalize_camera_facing(_legacy_frame_value(background, "camera_facing"))
+        if legacy_facing:
+            data["camera_facing"] = legacy_facing
     _set_legacy_flat_text(data, "sfx_description", [
         _legacy_frame_value(background, "background_sound"),
     ])
@@ -371,6 +381,12 @@ def migrate_dialogue_registry_to_frames(data: Any) -> Any:
             dialogue_environment["intensity"] = node.get("env_intensity")
         if not dialogue_environment.get("atmosphere") and node.get("env_atmosphere"):
             dialogue_environment["atmosphere"] = node.get("env_atmosphere")
+        if not dialogue_environment.get("location") and node.get("env_location"):
+            dialogue_environment["location"] = node.get("env_location")
+        if not dialogue_environment.get("distance") and node.get("env_distance"):
+            dialogue_environment["distance"] = node.get("env_distance")
+        if not dialogue_environment.get("tags") and node.get("env_tags"):
+            dialogue_environment["tags"] = node.get("env_tags")
         if dialogue_environment:
             frame["dialogue_environment"] = dialogue_environment
 
@@ -394,6 +410,36 @@ def migrate_dialogue_registry_to_frames(data: Any) -> Any:
 
     migrated["frames"] = frames
     return migrated
+
+
+def backfill_frame_cast_roles(data: Any) -> Any:
+    """Tolerant backfill for snapshots saved while presence fields were
+    ``exclude=True`` (audit G1).
+
+    Older snapshots carry ``cast_visible`` records with no ``frame_role`` key;
+    validating them would silently coerce every cast member to the
+    authored-BACKGROUND default. Where the parser's own inference is
+    unambiguous — a frame with exactly one cast appearance — restore SUBJECT
+    instead, mirroring ``parser/core.extract_frame_markers``. Records that
+    already carry a ``frame_role`` (including explicit "background") are left
+    untouched, as are multi-cast frames where the role genuinely cannot be
+    recovered.
+    """
+    if not isinstance(data, dict):
+        return data
+    frames = data.get("frames")
+    if not isinstance(frames, dict):
+        return data
+    for frame in frames.values():
+        if not isinstance(frame, dict):
+            continue
+        records = frame.get("cast_visible")
+        if not isinstance(records, list):
+            continue
+        dict_records = [item for item in records if isinstance(item, dict)]
+        if len(dict_records) == 1 and "frame_role" not in dict_records[0]:
+            dict_records[0]["frame_role"] = "subject"
+    return data
 
 
 def migrate_legacy_scenes_to_beats(data: Any, beat_model_cls: Any) -> Any:

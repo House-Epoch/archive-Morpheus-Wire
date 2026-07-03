@@ -82,7 +82,7 @@ async def dispatch_alert(
     payload: dict[str, Any] = {
         "level": level,
         "alert_type": alert_type,
-        "source": source or os.getenv("SCREENWIRE_SERVICE_ROLE", "web"),
+        "source": source or os.getenv("MORPHEUSWIRE_SERVICE_ROLE", "web"),
         "host": os.getenv("HOSTNAME") or os.getenv("RAILWAY_REPLICA_ID") or "unknown",
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }

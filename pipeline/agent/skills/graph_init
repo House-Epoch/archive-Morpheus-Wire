@@ -15,7 +15,7 @@ from pathlib import Path
 # Add project root to path for graph imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 from pipeline.graph.store import GraphStore
-from core.screenwire_contracts import (
+from core.morpheuswire_contracts import (
     derive_frame_range_from_budget,
     derive_output_size_from_frame_budget,
     derive_output_size_label_from_frame_budget,

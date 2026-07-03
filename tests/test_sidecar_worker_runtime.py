@@ -51,7 +51,7 @@ def _runtime(
         pipeline_job_status_from_row=lambda row: {"status": row["status"]} if row else None,
         job_sub_progress=lambda *_args, **_kwargs: None,
         log_exception=lambda *_args, **_kwargs: None,
-        pipeline_jobs_table="screenwire_pipeline_jobs",
+        pipeline_jobs_table="morpheuswire_pipeline_jobs",
         assert_project=lambda _project_id: tmp_path,
         current_request_user_ctx=lambda: {"id": "user_1", "email": "user@example.com"},
         current_correlation_id=lambda: "cid_1",

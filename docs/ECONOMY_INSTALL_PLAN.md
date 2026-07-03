@@ -13,7 +13,7 @@ The economy sits between the existing **access / quota** layer and the **pipelin
 
 - `access/tiers.py` — role-based permissions (`locked → trial → member → basic → premium → admin`)
 - `core/quotas.py` — `check_team_quota()` enforces monthly job/token/cost ceilings per team
-- `core/usage_tracking.py` — `UsageTracker` writes `screenwire_usage_jobs` + `screenwire_token_usage` rows asynchronously
+- `core/usage_tracking.py` — `UsageTracker` writes `morpheuswire_usage_jobs` + `morpheuswire_token_usage` rows asynchronously
 - `persistence/usage.py` — Supabase CRUD for usage tables, quotas, alerts, model pricing
 - `web/sidecar_app.py` — calls `check_team_quota()` before spawning pipeline jobs (HTTP 402 on exceeded)
 - `pipeline/handlers/base.py` — calls `estimate_per_call_cost()` and records usage after each API call
@@ -54,14 +54,14 @@ The economy adds a **credit wallet** and **transaction ledger** that wraps this 
 
 ## 2. Data Model — New Supabase Tables
 
-All new tables use the `screenwire_` prefix for consistency with existing schema.
+All new tables use the `morpheuswire_` prefix for consistency with existing schema.
 
-### 2.1 `screenwire_subscription_tiers` (reference / config)
+### 2.1 `morpheuswire_subscription_tiers` (reference / config)
 
 Defines the available subscription plans. Seed data, rarely mutated.
 
 ```sql
-create table if not exists public.screenwire_subscription_tiers (
+create table if not exists public.morpheuswire_subscription_tiers (
     id                  text primary key,           -- 'payg','starter','creator','pro','trial'
     name                text not null,
     monthly_price_usd   numeric(10,2) not null default 0,
@@ -87,12 +87,12 @@ Seed rows:
 | creator | 44.99 | 65.00 | 0.35 |
 | pro | 69.99 | 100.00 | 0.25 |
 
-### 2.2 `screenwire_credit_packs` (reference / config)
+### 2.2 `morpheuswire_credit_packs` (reference / config)
 
 Available credit pack products.
 
 ```sql
-create table if not exists public.screenwire_credit_packs (
+create table if not exists public.morpheuswire_credit_packs (
     id              text primary key,               -- 'spark','flame','blaze','inferno','supernova'
     name            text not null,
     price_usd       numeric(10,2) not null,
@@ -103,15 +103,15 @@ create table if not exists public.screenwire_credit_packs (
 );
 ```
 
-### 2.3 `screenwire_user_subscriptions` (per-user state)
+### 2.3 `morpheuswire_user_subscriptions` (per-user state)
 
 Tracks the active subscription for each user. One active row per user.
 
 ```sql
-create table if not exists public.screenwire_user_subscriptions (
+create table if not exists public.morpheuswire_user_subscriptions (
     id                  uuid primary key default gen_random_uuid(),
     user_id             uuid not null references auth.users(id) on delete cascade,
-    tier_id             text not null references public.screenwire_subscription_tiers(id),
+    tier_id             text not null references public.morpheuswire_subscription_tiers(id),
     status              text not null default 'active'
                         check (status in ('active','cancelled','past_due','trialing')),
     current_period_start timestamptz not null default now(),
@@ -124,15 +124,15 @@ create table if not exists public.screenwire_user_subscriptions (
 );
 
 create unique index if not exists ux_user_subscriptions_active
-    on public.screenwire_user_subscriptions(user_id) where status in ('active','trialing','past_due');
+    on public.morpheuswire_user_subscriptions(user_id) where status in ('active','trialing','past_due');
 ```
 
-### 2.4 `screenwire_credit_wallets` (per-user balance)
+### 2.4 `morpheuswire_credit_wallets` (per-user balance)
 
 Single balance row per user. Updated atomically via RPC.
 
 ```sql
-create table if not exists public.screenwire_credit_wallets (
+create table if not exists public.morpheuswire_credit_wallets (
     user_id             uuid primary key references auth.users(id) on delete cascade,
     balance_credits     numeric(12,4) not null default 0
                         check (balance_credits >= 0),
@@ -143,12 +143,12 @@ create table if not exists public.screenwire_credit_wallets (
 );
 ```
 
-### 2.5 `screenwire_credit_transactions` (immutable ledger)
+### 2.5 `morpheuswire_credit_transactions` (immutable ledger)
 
 Every credit movement is a ledger row. This is the audit trail.
 
 ```sql
-create table if not exists public.screenwire_credit_transactions (
+create table if not exists public.morpheuswire_credit_transactions (
     id                  uuid primary key default gen_random_uuid(),
     user_id             uuid not null references auth.users(id) on delete cascade,
     kind                text not null check (kind in (
@@ -174,17 +174,17 @@ create table if not exists public.screenwire_credit_transactions (
     created_at          timestamptz not null default now()
 );
 
-create index if not exists ix_credit_txn_user on public.screenwire_credit_transactions(user_id, created_at desc);
-create index if not exists ix_credit_txn_ref on public.screenwire_credit_transactions(reference_id) where reference_id is not null;
-create index if not exists ix_credit_txn_kind on public.screenwire_credit_transactions(kind, created_at desc);
+create index if not exists ix_credit_txn_user on public.morpheuswire_credit_transactions(user_id, created_at desc);
+create index if not exists ix_credit_txn_ref on public.morpheuswire_credit_transactions(reference_id) where reference_id is not null;
+create index if not exists ix_credit_txn_kind on public.morpheuswire_credit_transactions(kind, created_at desc);
 ```
 
-### 2.6 `screenwire_credit_holds` (in-flight job reservations)
+### 2.6 `morpheuswire_credit_holds` (in-flight job reservations)
 
 Holds reserve credits before a job runs. Released or settled on completion.
 
 ```sql
-create table if not exists public.screenwire_credit_holds (
+create table if not exists public.morpheuswire_credit_holds (
     id                  uuid primary key default gen_random_uuid(),
     user_id             uuid not null references auth.users(id) on delete cascade,
     pipeline_job_id     text not null,
@@ -201,9 +201,9 @@ create table if not exists public.screenwire_credit_holds (
 );
 
 create index if not exists ix_credit_holds_user_active
-    on public.screenwire_credit_holds(user_id) where status = 'held';
+    on public.morpheuswire_credit_holds(user_id) where status = 'held';
 create index if not exists ix_credit_holds_job
-    on public.screenwire_credit_holds(pipeline_job_id);
+    on public.morpheuswire_credit_holds(pipeline_job_id);
 ```
 
 ### 2.7 RPCs (Atomic Operations)
@@ -222,11 +222,11 @@ create or replace function public.economy_debit_credits(
     p_markup_rate numeric default null,
     p_description text default null,
     p_metadata jsonb default '{}'::jsonb
-) returns public.screenwire_credit_transactions
+) returns public.morpheuswire_credit_transactions
 language plpgsql as $$
 declare
-    v_wallet public.screenwire_credit_wallets;
-    v_txn public.screenwire_credit_transactions;
+    v_wallet public.morpheuswire_credit_wallets;
+    v_txn public.morpheuswire_credit_transactions;
 begin
     -- Validate input
     if p_credits <= 0 then
@@ -234,7 +234,7 @@ begin
     end if;
 
     -- Lock wallet row
-    select * into v_wallet from public.screenwire_credit_wallets
+    select * into v_wallet from public.morpheuswire_credit_wallets
     where user_id = p_user_id for update;
 
     if not found then
@@ -247,14 +247,14 @@ begin
     end if;
 
     -- Debit
-    update public.screenwire_credit_wallets
+    update public.morpheuswire_credit_wallets
     set balance_credits = balance_credits - p_credits,
         lifetime_spent = lifetime_spent + p_credits,
         updated_at = now()
     where user_id = p_user_id;
 
     -- Ledger
-    insert into public.screenwire_credit_transactions
+    insert into public.morpheuswire_credit_transactions
         (user_id, kind, credits, balance_after, reference_id, reference_kind,
          tier_id, api_markup_rate, description, metadata)
     values
@@ -278,14 +278,14 @@ create or replace function public.economy_credit_credits(
     p_tier_id text default null,
     p_description text default null,
     p_metadata jsonb default '{}'::jsonb
-) returns public.screenwire_credit_transactions
+) returns public.morpheuswire_credit_transactions
 language plpgsql as $$
 declare
     v_balance numeric;
-    v_txn public.screenwire_credit_transactions;
+    v_txn public.morpheuswire_credit_transactions;
 begin
     -- Upsert wallet
-    insert into public.screenwire_credit_wallets (user_id, balance_credits, lifetime_granted, lifetime_purchased)
+    insert into public.morpheuswire_credit_wallets (user_id, balance_credits, lifetime_granted, lifetime_purchased)
     values (
         p_user_id,
         p_credits,
@@ -293,16 +293,16 @@ begin
         case when p_kind = 'pack_purchase' then p_credits else 0 end
     )
     on conflict (user_id) do update
-    set balance_credits = screenwire_credit_wallets.balance_credits + p_credits,
-        lifetime_granted = screenwire_credit_wallets.lifetime_granted +
+    set balance_credits = morpheuswire_credit_wallets.balance_credits + p_credits,
+        lifetime_granted = morpheuswire_credit_wallets.lifetime_granted +
             case when p_kind in ('subscription_grant','admin_grant','trial_grant') then p_credits else 0 end,
-        lifetime_purchased = screenwire_credit_wallets.lifetime_purchased +
+        lifetime_purchased = morpheuswire_credit_wallets.lifetime_purchased +
             case when p_kind = 'pack_purchase' then p_credits else 0 end,
         updated_at = now()
     returning balance_credits into v_balance;
 
     -- Ledger
-    insert into public.screenwire_credit_transactions
+    insert into public.morpheuswire_credit_transactions
         (user_id, kind, credits, balance_after, reference_id, reference_kind,
          tier_id, description, metadata)
     values
@@ -359,7 +359,7 @@ User clicks "Generate" in Studio
           3. Estimate project cost: base_api_cost × (1 + markup)
           4. Add project open fee (PAYG only)
           5. Check wallet balance ≥ estimated cost
-          6. Place credit hold (screenwire_credit_holds)
+          6. Place credit hold (morpheuswire_credit_holds)
           7. Debit hold amount from wallet
           8. Return hold_id for settlement reference
         → [EXISTING] queue pipeline job (with hold_id in payload metadata)
@@ -384,13 +384,13 @@ After a pipeline job completes, the worker settles the hold against actual costs
 ```
 Worker completes pipeline job
   → economy_settle_job(hold_id, pipeline_job_id)
-    1. Sum actual API costs from screenwire_token_usage for this job
+    1. Sum actual API costs from morpheuswire_token_usage for this job
     2. Apply tier markup: actual_cost × (1 + markup_rate)
     3. Compare to hold amount
     4. If actual < hold: release excess credits back to wallet
     5. If actual > hold: debit additional credits (or flag overage)
     6. Mark hold as 'settled', write ledger rows
-    7. Log settlement to screenwire_credit_transactions
+    7. Log settlement to morpheuswire_credit_transactions
 ```
 
 **On job failure/cancellation:**
@@ -492,7 +492,7 @@ User selects pack in Studio
 
 The existing `UsageTracker` already records per-call costs. The economy layer needs:
 
-1. **Markup-aware cost display**: Every `screenwire_token_usage` row gets a new column `user_cost_usd` = `estimated_cost_usd × (1 + markup_rate)` so the ledger can show what the user was charged vs. what the platform paid.
+1. **Markup-aware cost display**: Every `morpheuswire_token_usage` row gets a new column `user_cost_usd` = `estimated_cost_usd × (1 + markup_rate)` so the ledger can show what the user was charged vs. what the platform paid.
 
 2. **Per-phase cost rollups**: The settlement engine sums costs per pipeline job, not per API call. This uses the existing `usage_job_id` foreign key chain.
 
@@ -515,7 +515,7 @@ PAYG users (no subscription) pay a flat fee per project launch, tiered by projec
 | Standard (10 scenes) | $14.99 |
 | Heavy (25 scenes) | $29.99 |
 
-These are stored in `screenwire_subscription_tiers.features` JSONB for the `free` tier, or in a dedicated `screenwire_project_open_fees` config table. The pre-flight gate adds this to the hold amount for PAYG users.
+These are stored in `morpheuswire_subscription_tiers.features` JSONB for the `free` tier, or in a dedicated `morpheuswire_project_open_fees` config table. The pre-flight gate adds this to the hold amount for PAYG users.
 
 Subscribers pay **no** project open fees — this is a key incentive to subscribe.
 
@@ -573,7 +573,7 @@ apps/morpheus-studio/src/services/economyService.ts
 
 2. **Backend second** — Deploy `core/economy.py`, settlement, persistence, and API routes. The gate is initially in **audit mode**: logs what it would block but doesn't actually block. This lets us verify cost estimates match reality.
 
-3. **Enable gate** — Flip `SCREENWIRE_ECONOMY_ENABLED=true` env var to activate hard blocking. Before this, all users run as-if PAYG with unlimited credits.
+3. **Enable gate** — Flip `MORPHEUSWIRE_ECONOMY_ENABLED=true` env var to activate hard blocking. Before this, all users run as-if PAYG with unlimited credits.
 
 4. **Frontend third** — Deploy pricing page, credit balance, pack store, and the pre-launch cost estimator. Users can now see and manage their economy.
 
@@ -585,13 +585,13 @@ apps/morpheus-studio/src/services/economyService.ts
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `SCREENWIRE_ECONOMY_ENABLED` | `false` | Master switch for credit gate enforcement |
-| `SCREENWIRE_ECONOMY_AUDIT_MODE` | `true` | Log blocks but don't enforce (for testing) |
-| `SCREENWIRE_DEFAULT_TRIAL_CREDITS` | `5.00` | Credits granted on trial invite redemption |
-| `SCREENWIRE_TRIAL_FRAME_CAP` | `30` | Max frame budget for trial-role users |
-| `SCREENWIRE_HOLD_BUFFER_PERCENT` | `0.20` | Hold 20% more than estimate to absorb variance |
-| `SCREENWIRE_STRIPE_SECRET_KEY` | — | Stripe API key (Phase 2) |
-| `SCREENWIRE_STRIPE_WEBHOOK_SECRET` | — | Stripe webhook signing secret (Phase 2) |
+| `MORPHEUSWIRE_ECONOMY_ENABLED` | `false` | Master switch for credit gate enforcement |
+| `MORPHEUSWIRE_ECONOMY_AUDIT_MODE` | `true` | Log blocks but don't enforce (for testing) |
+| `MORPHEUSWIRE_DEFAULT_TRIAL_CREDITS` | `5.00` | Credits granted on trial invite redemption |
+| `MORPHEUSWIRE_TRIAL_FRAME_CAP` | `30` | Max frame budget for trial-role users |
+| `MORPHEUSWIRE_HOLD_BUFFER_PERCENT` | `0.20` | Hold 20% more than estimate to absorb variance |
+| `MORPHEUSWIRE_STRIPE_SECRET_KEY` | — | Stripe API key (Phase 2) |
+| `MORPHEUSWIRE_STRIPE_WEBHOOK_SECRET` | — | Stripe webhook signing secret (Phase 2) |
 
 ---
 

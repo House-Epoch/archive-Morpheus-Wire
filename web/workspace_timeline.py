@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from web.workspace_assets import project_file_url as _project_file_url
+from web.workspace_assets import project_thumbnail_url as _project_thumbnail_url
 from web.workspace_media import (
     _annotate_timeline_video_pushes,
     _build_expanded_frame,
@@ -123,6 +124,7 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
             ):
                 if not materialized.get(key) and graph_frame.get(key):
                     materialized[key] = graph_frame.get(key)
+            materialized.update(_frame_qc_summary(graph_frame))
         manifest_frames.append(materialized)
     scene_registry = _graph_registry(graph, "scenes")
     order = list(graph.get("frame_order") or [])
@@ -166,10 +168,34 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
                 "storage_bucket": frame.get("storage_bucket"),
                 "video_storage_object_path": frame.get("video_storage_object_path"),
                 "video_storage_bucket": frame.get("video_storage_bucket"),
+                **_frame_qc_summary(frame),
             }
         )
 
     return manifest_frames
+
+
+def _frame_qc_summary(frame: Any) -> dict[str, Any]:
+    """Compact Phase 5 QC surface for the timeline (priority-0 only).
+
+    Reads the FrameNode.frame_qc sidecar so the workspace can flag frames the
+    automated QC pass corrected or left flagged for the user. Returns a stable
+    shape (status None when QC never ran).
+    """
+    qc = frame.get("frame_qc") if isinstance(frame, dict) else getattr(frame, "frame_qc", None)
+    if not isinstance(qc, dict):
+        return {"qcStatus": None, "qcIssues": [], "qcFixTasks": [], "qcEdited": False}
+    issues = qc.get("issues") or []
+    return {
+        "qcStatus": qc.get("status"),
+        "qcIssues": [
+            str(item.get("kind"))
+            for item in issues
+            if isinstance(item, dict) and item.get("kind")
+        ],
+        "qcFixTasks": [str(task) for task in (qc.get("fix_tasks") or [])],
+        "qcEdited": bool(qc.get("edited")),
+    }
 
 
 def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
@@ -223,6 +249,7 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             "sceneId": frame.get("sceneId") or "",
             "sequence": _sequence_for_frame(frame, len(timeline) + 1),
             "imageUrl": _project_file_url(project_dir, image_display_rel),
+            "thumbnailUrl": _project_thumbnail_url(project_dir, image_display_rel),
             "videoUrl": _project_file_url(project_dir, video_rel),
             "imagePath": image_display_rel,
             "videoPath": video_rel,
@@ -295,6 +322,7 @@ def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> lis
                 ),
                 "shotType": (shot_type or manifest_frame.get("formulaTag") or ("expanded" if frame.get("isExpanded") else "frame")).title(),
                 "imageUrl": frame["imageUrl"],
+                "thumbnailUrl": frame.get("thumbnailUrl"),
                 "status": "approved" if frame.get("status") == "complete" else "pending",
             }
         )

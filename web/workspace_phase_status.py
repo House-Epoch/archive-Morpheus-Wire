@@ -8,6 +8,11 @@ from pathlib import Path
 from typing import Any
 
 from pipeline.frame_contract import frame_is_ready
+from pipeline.phase6_transitions import (
+    required_transition_pair_ids,
+    transition_record_by_pair,
+    transition_record_is_tracked,
+)
 from web.workspace_entities import (
     _completed_reference_entity_count,
     _expected_reference_entity_count,
@@ -68,14 +73,31 @@ def pipeline_artifact_progress(
         if clip_rel or str(video_path_declared or "").strip():
             clip_count += 1
 
+    frame_ids = [
+        str(frame.get("frameId") or "").strip()
+        for frame in manifest_frames
+        if str(frame.get("frameId") or "").strip()
+    ]
+    transition_pair_ids = required_transition_pair_ids(frame_ids)
+    transition_records_by_pair = transition_record_by_pair(project_dir) if transition_pair_ids else {}
+    transition_count = sum(
+        1
+        for pair_id in transition_pair_ids
+        if transition_record_is_tracked(transition_records_by_pair.get(pair_id))
+    )
+    expected_transition_count = len(transition_pair_ids)
+
     return {
         "expectedFrameCount": expected_frame_count,
         "composedFrameCount": composed_frame_count,
         "clipCount": clip_count,
+        "expectedTransitionCount": expected_transition_count,
+        "transitionCount": transition_count,
         "hasAnyComposedFrames": composed_frame_count > 0,
         "hasAnyClips": clip_count > 0,
         "allComposedFramesReady": expected_frame_count > 0 and composed_frame_count >= expected_frame_count,
         "allClipsReady": expected_frame_count > 0 and clip_count >= expected_frame_count,
+        "allTransitionsTracked": expected_transition_count == 0 or transition_count >= expected_transition_count,
     }
 
 
@@ -102,7 +124,7 @@ def _safe_ratio(numerator: int, denominator: int) -> float:
 # phase 3   graphing         -> 30-42%   (graph review parks here)
 # phase 4   references       -> 42-58%   (reference image review parks here)
 # phase 5   frames           -> 58-75%   (frame review parks here)
-# phase 6   video clips      -> 75-95%
+# phase 6   video clips + transitions -> 75-95%
 # phase 7   export           -> 95-100%
 PHASE_SEGMENTS: tuple[dict[str, Any], ...] = (
     {"key": "0", "phase": 0, "weight": 5},
@@ -254,7 +276,7 @@ def _sub_progress(phase_number: int, done: int, expected: int) -> dict[str, Any]
 
 def _pipeline_job_stalled_seconds(status_hint: dict[str, Any]) -> int | None:
     """Return the age in seconds of the `updated_at` field on a
-    `screenwire_pipeline_jobs` row, or None when it can't be parsed.
+    `morpheuswire_pipeline_jobs` row, or None when it can't be parsed.
 
     Used by `_active_phase_detail` to decide whether a running job has
     gone silent for so long that the workspace should render a
@@ -296,7 +318,7 @@ def _active_phase_detail(
     When `pipeline_job_status` is provided (expected shape:
     ``{"status": str, "updated_at": str, "message": str,
     "payload": {"failure_cause": str | None, "circuit_breaker": {...}}}``)
-    the function honours `screenwire_pipeline_jobs.status` per Pillar 2.4B
+    the function honours `morpheuswire_pipeline_jobs.status` per Pillar 2.4B
     of `docs/operational_symmetry_and_observability_plan.md` and Fix 1 of
     `docs/inspections/graph_state_persistence_2026-04-23.md`:
 
@@ -386,7 +408,7 @@ def _compute_active_phase_detail(
     2026-04-23) can wrap this pure on-disk pass without churning the
     existing per-phase early-return ladder. Behaviour must match the
     pre-Fix-1 implementation byte-for-byte when the workspace is not
-    consulting `screenwire_pipeline_jobs`.
+    consulting `morpheuswire_pipeline_jobs`.
     """
     graph_data = graph if graph is not None else _graph_data(project_dir)
 
@@ -521,15 +543,37 @@ def _compute_active_phase_detail(
 
     if active_phase == 6:
         clip_count = _safe_int(artifact_progress.get("clipCount"), 0)
-        sub = _sub_progress(6, clip_count, expected_frame_count)
+        expected_transition_count = _safe_int(artifact_progress.get("expectedTransitionCount"), 0)
+        transition_count = _safe_int(artifact_progress.get("transitionCount"), 0)
         if expected_frame_count > 0:
-            ratio = _safe_ratio(clip_count, expected_frame_count)
+            if clip_count < expected_frame_count:
+                ratio = _safe_ratio(clip_count, expected_frame_count)
+                sub = _sub_progress(6, clip_count, expected_frame_count)
+                return (
+                    _phase_progress_value(6, ratio),
+                    f"Rendering video clips ({clip_count} of {expected_frame_count})...",
+                    sub,
+                )
+            if expected_transition_count > 0:
+                total_units = expected_frame_count + expected_transition_count
+                completed_units = expected_frame_count + transition_count
+                sub = {
+                    "kind": "clip_transitions_rendered",
+                    "done": transition_count,
+                    "expected": expected_transition_count,
+                }
+                return (
+                    _phase_progress_value(6, _safe_ratio(completed_units, total_units)),
+                    f"Rendering clip transitions ({transition_count} of {expected_transition_count})...",
+                    sub,
+                )
+            sub = _sub_progress(6, clip_count, expected_frame_count)
             return (
-                _phase_progress_value(6, ratio),
-                f"Rendering video ({clip_count} of {expected_frame_count})...",
+                _phase_progress_value(6, 1.0),
+                f"Rendering video clips ({clip_count} of {expected_frame_count})...",
                 sub,
             )
-        return _phase_progress_value(6, 0.4), "Rendering video...", None
+        return _phase_progress_value(6, 0.4), "Rendering video clips...", None
 
     final_export = _resolve_existing_rel_path(
         project_dir,
@@ -570,7 +614,7 @@ def pipeline_runtime_progress(
         `message`.
 
     `pipeline_job_status` is the optional
-    `screenwire_pipeline_jobs` row (or an equivalent dict shape) that
+    `morpheuswire_pipeline_jobs` row (or an equivalent dict shape) that
     matches the active phase. When supplied, `_active_phase_detail`
     will surface failure / stalled sentinels via `subProgress.kind`
     per graph_state_persistence 2026-04-23 Fix 1 (Pillar 2.4B). The
@@ -644,7 +688,7 @@ def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[
     # set). In production, the web pod's scaffold rehydrate can pull a
     # stale `_fs/project_manifest.json` — e.g. the stub written right
     # after create_project, before the worker managed to flush an updated
-    # copy — while the DB graph snapshot and `screenwire_project_assets`
+    # copy — while the DB graph snapshot and `morpheuswire_project_assets`
     # rows already prove every phase has landed. In that window,
     # strictly requiring `manifest.phase_N.status == 'complete'` caused
     # `_next_pipeline_target` to return ("preproduction_build", 3) on
@@ -657,7 +701,7 @@ def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[
     # A phase is considered complete if either is true. Implicit-complete
     # phases (0/1 proven by Phase 2 artifacts existing; 2 proven by the
     # graph being non-empty) mirror the pipeline's own resume logic
-    # (run_pipeline.py Phase 3a uses the same "graph has content" signal
+    # (pipeline/orchestrator.py Phase 3a uses the same "graph has content" signal
     # to skip the parser).
     has_graph_content = bool(
         (graph.get("frames") if isinstance(graph, dict) else None)
@@ -1062,7 +1106,7 @@ def derive_pipeline_blocked(
 
     Two paths feed this surface:
 
-    1. **Explicit block** — ``run_pipeline.block_phase`` writes
+    1. **Explicit block** — ``pipeline.legacy_runner.block_phase`` writes
        ``manifest.phases.phase_N.status = "blocked"`` plus ``blockedReason`` /
        ``blockedDetails`` / ``blockedAt`` when a phase ran to its natural end
        without producing the expected artifacts (zero references uploaded,

@@ -1,4 +1,4 @@
-"""Team Console infrastructure cost routes."""
+"""Admin Console infrastructure cost routes."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ async def team_infra_costs(
     cutoff = (date.today() - timedelta(days=days)).isoformat()
     try:
         rows = await _pgrest_get(
-            "screenwire_infra_cost_daily",
+            "morpheuswire_infra_cost_daily",
             token=viewer["token"],
             params={
                 "team_id": f"eq.{team_id}",
@@ -52,7 +52,7 @@ async def team_infra_costs_mtd(
 
     try:
         mtd_rows = await _pgrest_rpc(
-            "screenwire_team_infra_cost_mtd",
+            "morpheuswire_team_infra_cost_mtd",
             token=viewer["token"],
             payload={"target_team_id": team_id},
         )
@@ -93,7 +93,7 @@ async def team_infra_sessions(
     if service_kind:
         params["service_kind"] = f"eq.{service_kind}"
     try:
-        rows = await _pgrest_get("screenwire_infra_costs", token=viewer["token"], params=params)
+        rows = await _pgrest_get("morpheuswire_infra_costs", token=viewer["token"], params=params)
     except HTTPException:
         rows = []
 
@@ -111,7 +111,7 @@ async def team_infra_pricing(
 
     try:
         rows = await _pgrest_get(
-            "screenwire_infra_pricing",
+            "morpheuswire_infra_pricing",
             token=viewer["token"],
             params={
                 "select": "provider,resource_kind,rate_usd,region,notes,effective_at",

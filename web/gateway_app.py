@@ -21,15 +21,19 @@ import uvicorn
 # shell, but locally they only materialize after load_dotenv runs.
 #
 # Guard with MORPHEUSWIRE_DOTENV_LOADED so subprocesses (runtime sidecars,
-# run_pipeline.py workers) inherit the parent's env verbatim instead of
+# pipeline/orchestrator.py workers) inherit the parent's env verbatim instead of
 # re-overriding values the parent deliberately mutated per-call (e.g.
-# SCREENWIRE_PROJECTS_ROOT pointing at the per-owner project subtree).
+# MORPHEUSWIRE_PROJECTS_ROOT pointing at the per-owner project subtree).
 from dotenv import load_dotenv
 _APP_DIR_FOR_ENV = Path(__file__).resolve().parents[1]
 if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(_APP_DIR_FOR_ENV / ".env")
     load_dotenv(_APP_DIR_FOR_ENV / ".env.local", override=True)
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
+
+# The legacy MORPHEUSWIRE_* env-var compat layer (core/env_compat.py) was
+# retired in C.1 step 5. All readers now reference canonical MORPHEUSWIRE_*
+# names directly; the Railway dev env was scrubbed of legacy keys in step 4.
 
 import media.mirror as media_mirror
 from access.tiers import (
@@ -60,8 +64,8 @@ from persistence import (
     get_pipeline_jobs_persistence,
     get_projects_persistence,
 )
-from persistence.pipeline_events import SCREENWIRE_PIPELINE_EVENTS_TABLE
-from persistence.pipeline_jobs import SCREENWIRE_PIPELINE_JOBS_TABLE
+from persistence.pipeline_events import MORPHEUSWIRE_PIPELINE_EVENTS_TABLE
+from persistence.pipeline_jobs import MORPHEUSWIRE_PIPELINE_JOBS_TABLE
 from core.logging import configure_logging, log_event
 from core.project_paths import default_projects_root, project_template_root
 from core.telemetry import generate_run_id
@@ -92,7 +96,9 @@ from web.routes import gateway_bridge_leases as _gateway_bridge_leases
 from web.routes import gateway_bridge_media as _gateway_bridge_media
 from web.routes import gateway_bridge_projects as _gateway_bridge_projects
 from web.routes import gateway_bridge_state as _gateway_bridge_state
+from web.routes import gateway_diagnostics as _gateway_diagnostics
 from web.routes import gateway_health as _gateway_health
+from web.routes import gateway_profile as _gateway_profile
 from web.routes import gateway_public as _gateway_public
 from web.routes import gateway_static as _gateway_static
 
@@ -111,7 +117,7 @@ APP_DIR = _APP_DIR_FOR_ENV
 # .env / .env.local are already loaded above — before `import media_mirror`
 # so that module-level env reads (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 # see the real values on local dev.
-LOGGER = configure_logging("screenwire-gateway")
+LOGGER = configure_logging("morpheuswire-gateway")
 
 USER_PROJECT_APPROVAL_COLUMNS = {
     "skeletonApprovedAt": "skeleton_approved_at",
@@ -160,7 +166,7 @@ def sidecar_launch_command(port: int) -> list[str]:
 try:
     from observability.otel_setup import configure_otel as _configure_otel
     _service_version = (
-        os.getenv("SCREENWIRE_BUILD_REVISION")
+        os.getenv("MORPHEUSWIRE_BUILD_REVISION")
         or os.getenv("RAILWAY_GIT_COMMIT_SHA")
         or os.getenv("MORPHEUSWIRE_GATEWAY_VERSION")
         or os.getenv("RAILWAY_DEPLOYMENT_ID")
@@ -179,8 +185,8 @@ except Exception as _otel_exc:  # pragma: no cover - defensive boot guard
 # docs/AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3.
 install_correlation_log_filter(logging.getLogger())
 DEFAULT_PROJECTS_ROOT = default_projects_root()
-PROJECTS_ROOT = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", str(DEFAULT_PROJECTS_ROOT))).resolve()
-TEMPLATE_ROOT = Path(os.getenv("SCREENWIRE_TEMPLATE_ROOT", project_template_root(APP_DIR))).resolve()
+PROJECTS_ROOT = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT", str(DEFAULT_PROJECTS_ROOT))).resolve()
+TEMPLATE_ROOT = Path(os.getenv("MORPHEUSWIRE_TEMPLATE_ROOT", project_template_root(APP_DIR))).resolve()
 FRONTEND_DIST = APP_DIR / "apps" / "morpheus-studio" / "dist"
 SIDECAR_APP_MODULE = os.getenv("MORPHEUSWIRE_SIDECAR_APP_MODULE", "web.sidecar:app")
 CREATE_PROJECT_SCRIPT = APP_DIR / "scripts" / "create_project.py"
@@ -216,7 +222,7 @@ http_client: httpx.AsyncClient | None = None
 
 
 def _parse_allowed_origins() -> list[str]:
-    raw = str(os.getenv("SCREENWIRE_ALLOWED_ORIGINS") or "").strip()
+    raw = str(os.getenv("MORPHEUSWIRE_ALLOWED_ORIGINS") or "").strip()
     if raw:
         return [item.strip() for item in raw.split(",") if item.strip()]
     return [
@@ -523,7 +529,34 @@ def read_json_if_exists(path: Path, fallback: Any) -> Any:
     return _gateway_project_summary.read_json_if_exists(path, fallback)
 
 
+_COVER_REGENERATION_ASSET_KINDS = (
+    "source_file",
+    "creative_output",
+    "graph_artifact",
+    "project_file",
+    "cast_asset",
+    "location_asset",
+    "prop_asset",
+)
+
+
 async def regenerate_project_cover_for_bridge(project_id: str, project_dir: Path) -> dict[str, Any]:
+    persistence = get_assets_persistence(None)
+    if persistence is not None:
+        try:
+            await persistence.hydrate_project_tree(
+                project_id,
+                project_dir.parent,
+                asset_kinds=_COVER_REGENERATION_ASSET_KINDS,
+            )
+        except Exception as exc:  # noqa: BLE001
+            gateway_log(
+                logging.WARNING,
+                "bridge_cover_regenerate_hydrate_warn",
+                project_id=project_id,
+                error=str(exc)[:300],
+            )
+
     run_id = current_correlation_id() or generate_run_id()
 
     def cover_log(level: int, event: str, message: str) -> None:
@@ -757,7 +790,7 @@ async def fetch_user_projects_rows(owner_user_id: str) -> list[dict[str, Any]]:
         {
             "select": USER_PROJECT_SELECT_COLUMNS,
             "owner_user_id": f"eq.{owner_user_id}",
-            "order": "updated_at.desc",
+            "order": "created_at.desc",
         },
     )
 
@@ -816,15 +849,15 @@ async def upsert_user_project_row(
         params={"on_conflict": "id"},
         prefer="resolution=merge-duplicates,return=representation",
     )
-    # Mirror the project into screenwire_projects with team_id stamped so
-    # the Team Console (Operations / Reports / Usage hubs) can roll up
+    # Mirror the project into morpheuswire_projects with team_id stamped so
+    # the Admin Console (Operations / Reports / Usage hubs) can roll up
     # jobs + costs for this project. Without this mirror, every new
     # project landed in user_projects only and silently disappeared from
-    # the Team Console — the day's work showed nothing tracked even
+    # the Admin Console — the day's work showed nothing tracked even
     # though writes were happening. Best-effort: failures here log and
     # don't abort project creation.
     try:
-        await _mirror_project_to_team_console(
+        await _mirror_project_to_admin_console(
             owner_user_id=owner_user_id,
             project_id=project_id,
             ulid=ulid,
@@ -834,14 +867,14 @@ async def upsert_user_project_row(
     except Exception as exc:
         gateway_log(
             logging.WARNING,
-            "team_console_project_mirror_failed",
+            "admin_console_project_mirror_failed",
             project_id=project_id,
             error=str(exc),
         )
     return rows[0] if rows else body
 
 
-async def _mirror_project_to_team_console(
+async def _mirror_project_to_admin_console(
     *,
     owner_user_id: str,
     project_id: str,
@@ -849,9 +882,9 @@ async def _mirror_project_to_team_console(
     name: str,
     status: str,
 ) -> None:
-    """Insert/update the screenwire_projects row that Team Console reads.
+    """Insert/update the morpheuswire_projects row that Admin Console reads.
 
-    Resolves the owner's team via screenwire_team_members so jobs +
+    Resolves the owner's team via morpheuswire_team_members so jobs +
     token usage roll up to the right team. No-op when the user has no
     team membership yet (returns silently to keep solo-mode users
     untouched).
@@ -859,7 +892,7 @@ async def _mirror_project_to_team_console(
     if not owner_user_id or not project_id:
         return
     member_rows = await supabase_rest_select(
-        "screenwire_team_members",
+        "morpheuswire_team_members",
         params={
             "user_id": f"eq.{owner_user_id}",
             "select": "team_id",
@@ -887,7 +920,7 @@ async def _mirror_project_to_team_console(
     }
     await supabase_rest_write(
         "POST",
-        "screenwire_projects",
+        "morpheuswire_projects",
         body=payload,
         params={"on_conflict": "id"},
         prefer="resolution=merge-duplicates,return=minimal",
@@ -1005,7 +1038,7 @@ class RuntimeManager:
     def backend_env(self, project_dir: Path, port: int) -> dict[str, str]:
         env = os.environ.copy()
         # Derive the owner from the per-user layout: PROJECTS_ROOT/{owner}/{id}/.
-        # The media-mirror hook in server.py reads SCREENWIRE_OWNER_USER_ID to
+        # The media-mirror hook in server.py reads MORPHEUSWIRE_OWNER_USER_ID to
         # prefix Supabase Storage object keys with the correct auth.uid() so
         # the bucket RLS accepts the upload. Empty string means legacy flat
         # layout — the mirror is a no-op in that case.
@@ -1023,10 +1056,17 @@ class RuntimeManager:
                 "PYTHONUNBUFFERED": "1",
                 "PROJECT_DIR": str(project_dir),
                 "SW_PORT": str(port),
-                "SCREENWIRE_APP_ROOT": str(APP_DIR),
-                "SCREENWIRE_PROJECTS_ROOT": str(PROJECTS_ROOT),
-                "SCREENWIRE_TEMPLATE_ROOT": str(TEMPLATE_ROOT),
-                "SCREENWIRE_OWNER_USER_ID": owner_user_id,
+                # The sidecar IS the runtime backend: media tools resolve their
+                # target via SW_SERVER_URL first (media_tools_agent._sidecar_url)
+                # and the install_runtime_backend_resolver fallback only exists
+                # in the gateway process. Without this, every media-tools
+                # mutation inside the sidecar dies with "runtime backend
+                # resolver unavailable". Mirrors sidecar_app.py's own child_env.
+                "SW_SERVER_URL": f"http://127.0.0.1:{port}",
+                "MORPHEUSWIRE_APP_ROOT": str(APP_DIR),
+                "MORPHEUSWIRE_PROJECTS_ROOT": str(PROJECTS_ROOT),
+                "MORPHEUSWIRE_TEMPLATE_ROOT": str(TEMPLATE_ROOT),
+                "MORPHEUSWIRE_OWNER_USER_ID": owner_user_id,
                 "PYTHONPATH": os.pathsep.join(
                     value for value in [str(APP_DIR), env.get("PYTHONPATH", "")] if value
                 ),
@@ -1265,13 +1305,30 @@ class RuntimeManager:
 _HYDRATE_TTL_SECONDS = 30.0
 _HYDRATE_LAST_RUN_MAX_SIZE = 200
 _hydrate_last_run: dict[str, float] = {}
+# Web replicas render from the manifest, graph, creative-output and source
+# files; they never read a project's local log files (log viewing hits
+# Storage/DB directly). The generic scaffold set (ASSET_SCAFFOLD_KINDS in
+# persistence/assets/core.py) also includes "log_artifact", which for a
+# mature project is the overwhelming majority of files — e.g. 396 of ~500 for
+# the featured project. Pulling them made open-project (force_hydrate) and
+# back-to-studio (bridge_list_projects) spend their whole 10s/5s hydrate
+# budget downloading logs the UI never shows, so both routinely hit the cap
+# and degraded. Hydrate the scaffold minus logs: same coordination files,
+# ~5x fewer downloads. Kept in sync with ASSET_SCAFFOLD_KINDS by hand (the
+# only intentional difference is the dropped "log_artifact").
+_WEB_SCAFFOLD_ASSET_KINDS = (
+    "source_file",
+    "creative_output",
+    "graph_artifact",
+    "project_file",
+)
 _RUNTIME_IDLE_TTL_SECONDS = max(
     60.0,
-    float(os.getenv("SCREENWIRE_RUNTIME_IDLE_TTL_SECONDS", "900") or 900.0),
+    float(os.getenv("MORPHEUSWIRE_RUNTIME_IDLE_TTL_SECONDS", "900") or 900.0),
 )
 _RUNTIME_MAX_BACKENDS = max(
     1,
-    int(os.getenv("SCREENWIRE_RUNTIME_MAX_BACKENDS", "3") or 3),
+    int(os.getenv("MORPHEUSWIRE_RUNTIME_MAX_BACKENDS", "3") or 3),
 )
 
 
@@ -1281,13 +1338,14 @@ async def _hydrate_project_assets_for_replica(
     project_dir: Path,
     *,
     force: bool = False,
+    asset_kinds: tuple[str, ...] | None = None,
 ) -> None:
-    """Pull any `screenwire_project_assets` rows whose local file is missing.
+    """Pull any `morpheuswire_project_assets` rows whose local file is missing.
 
     The web replica only ever got scaffold files (via
     media_mirror.download_project_tree from user-media/_fs/). Every artifact
     the worker wrote post-scaffold lives in the project-assets bucket,
-    tracked in screenwire_project_assets. Without this pass, any endpoint
+    tracked in morpheuswire_project_assets. Without this pass, any endpoint
     that reads local /data on a cold replica (workspace snapshot, status
     detection, entity listing) sees only the scaffold and renders blank.
 
@@ -1300,7 +1358,13 @@ async def _hydrate_project_assets_for_replica(
     if persistence is None:
         return
     now = time.monotonic()
-    if not force:
+    # Targeted mode: caller wants only a specific set of asset kinds (e.g. the
+    # featured-demo public read, which needs just the manifest + graph, not
+    # the full ~500-file scaffold). Always run it — it's cheap — and never
+    # touch the scaffold TTL cache, so a narrow pull can't mask a later
+    # full-scaffold hydrate that another code path needs.
+    targeted = asset_kinds is not None
+    if not force and not targeted:
         last = _hydrate_last_run.get(project_id)
         # Use explicit None check — monotonic() after a fresh process
         # start can be smaller than _HYDRATE_TTL_SECONDS, which would
@@ -1316,18 +1380,47 @@ async def _hydrate_project_assets_for_replica(
         # URLs direct from the CDN. The per-project sidecar + runtime
         # backend do their own full hydration via server.py when they
         # actually need the bytes on local disk.
-        await persistence.hydrate_project_tree(project_id, owner_root, scaffold_only=True)
-        _hydrate_last_run[project_id] = now
-        if len(_hydrate_last_run) > _HYDRATE_LAST_RUN_MAX_SIZE:
-            oldest = sorted(_hydrate_last_run, key=lambda k: _hydrate_last_run[k])
-            for k in oldest[: len(_hydrate_last_run) - _HYDRATE_LAST_RUN_MAX_SIZE]:
-                _hydrate_last_run.pop(k, None)
+        #
+        # Bounded wait -- this call has no internal timeout, and a stalled
+        # Supabase REST/transport connection was observed live hanging it
+        # for ~10 minutes (assets_hydrate_on_spawn_failed eventually fired,
+        # but only after the caller had long since given up). force=True
+        # callers (bridge_select_project on first project open) block on
+        # this directly, so an unbounded hang here is exactly the "could
+        # not start project" / upstream-timeout symptom on brand-new
+        # projects. Same fallback shape as bridge_list_projects's hydrate
+        # cap: on timeout we skip straight to the except block below (log
+        # + return) instead of blocking the caller indefinitely.
+        if targeted:
+            hydrate_coro = persistence.hydrate_project_tree(
+                project_id, owner_root, asset_kinds=asset_kinds
+            )
+        else:
+            # Web scaffold pull, minus log_artifact (see
+            # _WEB_SCAFFOLD_ASSET_KINDS). project_manifest.json /
+            # onboarding_config.json are still guaranteed by
+            # hydrate_project_tree's required-scaffolds re-download pass.
+            hydrate_coro = persistence.hydrate_project_tree(
+                project_id, owner_root, asset_kinds=_WEB_SCAFFOLD_ASSET_KINDS
+            )
+        await asyncio.wait_for(hydrate_coro, timeout=10.0)
+        if not targeted:
+            _hydrate_last_run[project_id] = now
+            if len(_hydrate_last_run) > _HYDRATE_LAST_RUN_MAX_SIZE:
+                oldest = sorted(_hydrate_last_run, key=lambda k: _hydrate_last_run[k])
+                for k in oldest[: len(_hydrate_last_run) - _HYDRATE_LAST_RUN_MAX_SIZE]:
+                    _hydrate_last_run.pop(k, None)
     except Exception as exc:  # noqa: BLE001
+        # asyncio.TimeoutError (the expected case once the wait_for bound
+        # above trips) stringifies to "" -- error_type is what actually
+        # distinguishes a hydrate timeout from a genuine transport/auth
+        # failure in the logs.
         gateway_log(
             logging.WARNING,
             "assets_hydrate_on_spawn_failed",
             project_id=project_id,
             project_dir=str(project_dir),
+            error_type=type(exc).__name__,
             error=str(exc),
         )
 
@@ -1390,7 +1483,7 @@ runtime_manager = RuntimeManager()
 # ----------------------------------------------------------------------
 # Pillar 2.4C / graph-stall Fix 5 — stalled-project sweep.
 #
-# Every N seconds (default 300) we query screenwire_pipeline_jobs for
+# Every N seconds (default 300) we query morpheuswire_pipeline_jobs for
 # rows where status='running' and updated_at is older than
 # MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN (default 10 minutes). For
 # each stalled row we also look at the most recent pipeline_events row
@@ -1403,7 +1496,7 @@ runtime_manager = RuntimeManager()
 
 
 async def _fetch_stalled_running_jobs(threshold_minutes: int) -> list[dict[str, Any]]:
-    """Return ``screenwire_pipeline_jobs`` rows that have been in
+    """Return ``morpheuswire_pipeline_jobs`` rows that have been in
     ``status='running'`` for longer than ``threshold_minutes``. Silently
     returns ``[]`` on any Supabase failure."""
     persistence = get_pipeline_jobs_persistence(None)
@@ -1414,8 +1507,8 @@ async def _fetch_stalled_running_jobs(threshold_minutes: int) -> list[dict[str, 
     ).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
         # NOTE: ``correlation_id`` and ``failure_cause`` are not columns on
-        # ``screenwire_pipeline_jobs`` (see migration
-        # 20260415180000_screenwire_persistence.sql — no migration has ever
+        # the pipeline jobs table (see migration
+        # 20260415180000_morpheuswire_persistence.sql — no migration has ever
         # added them, and ``update_pipeline_job`` never writes them). The
         # worker identity column is ``worker_name``, not ``worker_id``.
         # Requesting any of those three columns made PostgREST return
@@ -1424,7 +1517,7 @@ async def _fetch_stalled_running_jobs(threshold_minutes: int) -> list[dict[str, 
         # downstream alert builder falls back to ``None`` / ``"unknown"``
         # for correlation_id and failure_cause.
         return await persistence.select_rows(
-            SCREENWIRE_PIPELINE_JOBS_TABLE,
+            MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
             filters={
                 "status": "eq.running",
                 "updated_at": f"lt.{cutoff}",
@@ -1445,7 +1538,7 @@ async def _fetch_stalled_running_jobs(threshold_minutes: int) -> list[dict[str, 
 
 
 async def _latest_error_event_for_project(project_id: str) -> dict[str, Any] | None:
-    """Return the newest ``screenwire_pipeline_events`` row for the
+    """Return the newest ``morpheuswire_pipeline_events`` row for the
     project. Caller inspects ``level`` to decide whether the project is
     stuck-after-error (the sweep's target condition)."""
     persistence = get_pipeline_events_persistence(None)
@@ -1453,7 +1546,7 @@ async def _latest_error_event_for_project(project_id: str) -> dict[str, Any] | N
         return None
     try:
         rows = await persistence.select_rows(
-            SCREENWIRE_PIPELINE_EVENTS_TABLE,
+            MORPHEUSWIRE_PIPELINE_EVENTS_TABLE,
             filters={
                 "project_id": f"eq.{project_id}",
                 "order": "created_at.desc",
@@ -1610,7 +1703,7 @@ def _attach_alerts_to_registered_breakers() -> int:
     return wired
 
 
-app = FastAPI(title="ScreenWire Web Gateway", version="0.1.0")
+app = FastAPI(title="MorpheusWire Web Gateway", version="0.1.0")
 
 # Pillar 3.1 — Wrap every FastAPI route in an OTel span so the active
 # span context (and therefore traceparent / trace_id / span_id) is
@@ -1682,16 +1775,19 @@ except Exception as _idempotency_exc:  # pragma: no cover - defensive import gua
     )
     prune_expired_idempotency_cache = None  # type: ignore[assignment]
 
-# Team Console router (usage / quotas / alerts / export). Registered after
+# Admin Console router (usage / quotas / alerts / export). Registered after
 # CORS so its routes inherit the same headers policy the rest of the
 # gateway uses. Import is lazy-safe — the router module only imports from
 # web_gateway inside its helpers, so this is a one-way dependency.
 try:
-    from web.team_console_api import router as _team_console_router
-    app.include_router(_team_console_router)
+    from web.admin_console_api import admin_router as _admin_console_admin_router
+    from web.admin_console_api import router as _admin_console_router
+
+    app.include_router(_admin_console_router)
+    app.include_router(_admin_console_admin_router)
 except Exception as _tc_exc:  # pragma: no cover - defensive import guard
     logging.getLogger("gateway").warning(
-        "team_console_router_import_failed: %s", _tc_exc
+        "admin_console_router_import_failed: %s", _tc_exc
     )
 
 # Economy API router (credit balance, tiers, packs, transactions, estimates).
@@ -1718,7 +1814,7 @@ except Exception as _err_handler_exc:  # pragma: no cover - defensive import gua
 #
 # Trust policy (Pillar 3.1, 2026-04-24): the gateway ALWAYS mints the
 # authoritative ``correlation_id`` server-side. The inbound
-# ``X-Correlation-ID`` / ``X-Screenwire-Correlation-ID`` header is read
+# ``X-Correlation-ID`` / ``X-Morpheuswire-Correlation-ID`` header is read
 # ONLY for logging / debugging — it travels through ``trace_fields()``
 # as ``client_cid_claim`` so on-call can correlate "what the browser
 # thought the ID was" with the server-owned value, but it never
@@ -1730,7 +1826,7 @@ except Exception as _err_handler_exc:  # pragma: no cover - defensive import gua
 async def correlation_middleware(request: Request, call_next):
     client_claim = (
         request.headers.get("x-correlation-id")
-        or request.headers.get("x-screenwire-correlation-id")
+        or request.headers.get("x-morpheuswire-correlation-id")
         or ""
     )
     # Pass the claim through so bind_correlation_id can stamp it as
@@ -1828,7 +1924,7 @@ async def startup_event() -> None:
     # without having to tail Railway stdout.
     install_pipeline_event_sink()
 
-    # Team Console usage tracker: the gateway is the read-path for the
+    # Admin Console usage tracker: the gateway is the read-path for the
     # console dashboards and also fires alert writes, so the drain task
     # must be live here too. No-op when Supabase env vars are absent.
     try:
@@ -1842,7 +1938,7 @@ async def startup_event() -> None:
         )
 
     # Infrastructure cost tracker: records Railway compute sessions for
-    # the Team Console cost dashboard. No-op when Supabase is absent.
+    # the Admin Console cost dashboard. No-op when Supabase is absent.
     try:
         from observability.infra_cost_tracker import install_infra_tracker
         install_infra_tracker()
@@ -1959,6 +2055,15 @@ def _gateway_auth_dependencies() -> _gateway_auth.GatewayAuthDependencies:
         bearer_token_from_request=bearer_token_from_request,
         fetch_supabase_user=fetch_supabase_user,
         resolve_viewer_from_email=resolve_viewer_from_email,
+        gateway_log=gateway_log,
+        fetch_profile=_gateway_profile.fetch_profile_for_bootstrap,
+    )
+
+
+def _gateway_profile_dependencies() -> _gateway_profile.GatewayProfileDependencies:
+    return _gateway_profile.GatewayProfileDependencies(
+        fetch_supabase_user=fetch_supabase_user,
+        bearer_token_from_request=bearer_token_from_request,
         gateway_log=gateway_log,
     )
 
@@ -2180,6 +2285,8 @@ def _alpha_feedback_dependencies() -> _alpha_feedback_routes.AlphaFeedbackRouteD
 _alpha_feedback_routes.register_alpha_feedback_routes(app, _alpha_feedback_dependencies)
 _alpha_access_routes.register_alpha_access_routes(app, _alpha_access_dependencies)
 _gateway_auth.register_gateway_auth_routes(app, _gateway_auth_dependencies)
+_gateway_profile.register_gateway_profile_routes(app, _gateway_profile_dependencies)
+_gateway_diagnostics.register_diagnostics_routes(app)
 _gateway_public.register_gateway_public_routes(app, _gateway_public_dependencies)
 _gateway_bridge_state.register_gateway_bridge_state_routes(app, _gateway_bridge_state_dependencies)
 _gateway_bridge_leases.register_gateway_bridge_lease_routes(app, _gateway_bridge_lease_dependencies)
@@ -2187,6 +2294,10 @@ _gateway_bridge_jobs.register_gateway_bridge_job_routes(app, _gateway_bridge_job
 _gateway_bridge_covers.register_gateway_bridge_cover_routes(app, _gateway_bridge_cover_dependencies)
 _gateway_bridge_media.register_gateway_bridge_media_routes(app, _gateway_bridge_media_dependencies)
 _gateway_bridge_projects.register_gateway_bridge_project_routes(app, _gateway_bridge_project_dependencies)
+from web.routes.media_tools import register_media_tools_routes as _register_media_tools_routes
+from pipeline.agent.operations.media_tools.sidecar import install_runtime_backend_resolver as _install_media_tools_runtime_backend_resolver
+_install_media_tools_runtime_backend_resolver(ensure_runtime_backend)
+_register_media_tools_routes(app)
 
 
 async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
@@ -2195,10 +2306,6 @@ async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[
 
 async def auth_config() -> dict[str, Any]:
     return await _gateway_auth.auth_config(deps=_gateway_auth_dependencies())
-
-
-def _serialize_public_news_more_post(row: dict[str, Any]) -> dict[str, Any]:
-    return _gateway_public.serialize_public_news_more_post(row)
 
 
 async def public_news_more_posts(limit: int = 20) -> dict[str, Any]:
@@ -2211,7 +2318,7 @@ async def public_news_more_posts(limit: int = 20) -> dict[str, Any]:
 # without grepping logs. `built_at` falls back to process start time
 # if the env didn't carry it.
 _VERSION_COMMIT = (
-    os.getenv("SCREENWIRE_BUILD_REVISION")
+    os.getenv("MORPHEUSWIRE_BUILD_REVISION")
     or os.getenv("RAILWAY_GIT_COMMIT_SHA")
     or os.getenv("GIT_COMMIT_SHA")
     or os.getenv("SOURCE_COMMIT")
@@ -2226,9 +2333,9 @@ API_VERSION = "1"
 
 def _gateway_health_dependencies() -> _gateway_health.GatewayHealthDependencies:
     async def _write_client_error(entry: dict[str, Any]) -> Any:
-        from web.team_console_api import _pgrest_write
+        from web.admin_console_api import _pgrest_write
 
-        return await _pgrest_write("POST", "screenwire_client_errors", body=entry)
+        return await _pgrest_write("POST", "morpheuswire_client_errors", body=entry)
 
     return _gateway_health.GatewayHealthDependencies(
         version_commit=_VERSION_COMMIT,
@@ -2290,11 +2397,13 @@ async def bridge_list_projects(
     request: Request,
     limit: int = 20,
     offset: int = 0,
+    hydrate: bool = False,
 ) -> dict[str, Any]:
     return await _gateway_bridge_projects.bridge_list_projects(
         request,
         limit=limit,
         offset=offset,
+        hydrate=hydrate,
         deps=_gateway_bridge_project_dependencies(),
     )
 

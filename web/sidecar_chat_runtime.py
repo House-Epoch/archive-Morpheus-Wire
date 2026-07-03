@@ -1,6 +1,7 @@
 """Runtime adapter for sidecar Morpheus chat wiring."""
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,6 +9,24 @@ from typing import Any
 
 from pipeline.llm.morpheus_agent import MorpheusAgent, MorpheusResult
 from web import sidecar_chat_context as _chat_context
+
+# One agent run per project at a time. Chat turns now execute on worker
+# threads (asyncio.to_thread in web/routes/chat.py) alongside gate edits
+# (asyncio.to_thread in web/routes/skeleton.py); without this lock two runs
+# could mutate the same project's manifest/graph/conversation files
+# concurrently — the old synchronous chat handler serialized them only by
+# accident of blocking the event loop.
+_AGENT_LOCKS: dict[str, threading.Lock] = {}
+_AGENT_LOCKS_GUARD = threading.Lock()
+
+
+def _agent_lock(project_root: Path) -> threading.Lock:
+    key = str(project_root)
+    with _AGENT_LOCKS_GUARD:
+        lock = _AGENT_LOCKS.get(key)
+        if lock is None:
+            lock = _AGENT_LOCKS[key] = threading.Lock()
+        return lock
 
 
 def _default_agent_factory(api_key: str, project_root: Path, repo_root: Path, skills_dir: Path) -> MorpheusAgent:
@@ -57,6 +76,50 @@ class SidecarChatRuntime:
     def stage_context_summary(self) -> str:
         return _chat_context.stage_context_summary(self.chat_context_deps())
 
+    def run_checkpoint_change_request(self, gate: str, feedback: str) -> MorpheusResult:
+        """Execute a review-gate change request through the agent's execute tier.
+
+        Gate change requests are pre-approved by construction — the user wrote
+        the edit at an explicit review gate — so this skips the chat tier's
+        classify/approve round-trip. Before this existed, the feedback was
+        appended to workspace state (or logs/ui_skeleton_feedback.json) and
+        nothing ever consumed it: the UI acknowledged an edit that never fired.
+        """
+        api_key = self.xai_api_key()
+        if not api_key:
+            return MorpheusResult(
+                text=(
+                    "The change request was recorded, but the runtime backend has no XAI_API_KEY, "
+                    "so it could not be applied automatically."
+                ),
+                intent="error",
+                action="error",
+            )
+        gate_label = str(gate or "").strip().lower() or "review"
+        system_prompt = (
+            "Mode: review-gate change request (pre-approved). The user wrote this change request at the "
+            f"'{gate_label}' review gate; the pipeline is parked there until they re-accept the gate. "
+            "Apply the requested change to the project NOW using the mutating tools, then report what "
+            "changed in 2-4 plain sentences. Scope hints by gate: skeleton → outline/manifest text "
+            "(edit_skeleton_section, update_manifest_frame_blocks); entity_review/references → "
+            "cast/location/prop nodes and reference images (update_graph_node, "
+            "update_entity_reference_and_propagate); timeline → frame images and prompts (edit_frame, "
+            "regenerate_frame, update_manifest_frame_blocks, update_entity_reference_and_propagate for "
+            "asset-look changes that span frames)."
+        )
+        system_prompt += self.stage_context_summary()
+        project_root = self.project_dir()
+        agent = self.morpheus_agent_factory(api_key, project_root, self.app_dir, self.skills_dir)
+        with _agent_lock(project_root):
+            return agent.run(
+                str(feedback or "").strip(),
+                system_prompt=system_prompt,
+                mode="execute",
+                cache_key=f"{project_root.name}-gate-edit-{gate_label}",
+                conversation_history=[],
+                preapproved=True,
+            )
+
     def run_morpheus_chat(
         self,
         content: str,
@@ -91,11 +154,12 @@ class SidecarChatRuntime:
 
         project_root = self.project_dir()
         agent = self.morpheus_agent_factory(api_key, project_root, self.app_dir, self.skills_dir)
-        return agent.run(
-            content,
-            system_prompt=system_prompt,
-            mode=mode_normalized,
-            cache_key=f"{project_root.name}-ui-chat-{mode_normalized}",
-            max_tool_turns=16,
-            conversation_history=conversation_history or [],
-        )
+        with _agent_lock(project_root):
+            return agent.run(
+                content,
+                system_prompt=system_prompt,
+                mode=mode_normalized,
+                cache_key=f"{project_root.name}-ui-chat-{mode_normalized}",
+                max_tool_turns=16,
+                conversation_history=conversation_history or [],
+            )

@@ -1,7 +1,7 @@
 """
 Per-field provenance.
 
-Audit observation 2026-05-03 (docs/Pipeline_Quality_Finding.md):
+Audit observation 2026-05-03 (docs/archive/Pipeline_Quality_Finding.md):
 The graph carries node-level `Provenance` (run_id, last_modified_by,
 source_prose_chunk) on `CastNode` / `LocationNode` / `PropNode` /
 `FrameNode` etc., but the failure modes that surface in production

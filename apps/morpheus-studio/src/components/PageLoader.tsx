@@ -44,14 +44,11 @@ export function PageLoader({
   hintLines,
 }: PageLoaderProps) {
   if (variant === 'loading') {
-    // Build the message shown as the first headline item in the
-    // LoadingScreen's rotating cycle. Project-open callers pass
-    // project name via title + hint lines for retry context —
-    // compose them into one short sentence instead of stacking.
-    const composed = [title, message ?? null, ...(hintLines ?? [])]
-      .filter(Boolean)
-      .join(' · ');
-    return <LoadingScreen message={composed || title} />;
+    // Surface the caller's status in the splash's headline slot (above the
+    // progress bar), replacing the rotating generic copy: kicker + title as
+    // the main line, with message + hint lines composed into the detail line.
+    const detail = [message ?? null, ...(hintLines ?? [])].filter(Boolean).join(' · ');
+    return <LoadingScreen statusNote={{ kicker, title, detail: detail || undefined }} />;
   }
   return (
     <div className="page-loader" role="status" aria-live="polite" data-variant={variant}>

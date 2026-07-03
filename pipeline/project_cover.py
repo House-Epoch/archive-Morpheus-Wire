@@ -72,7 +72,7 @@ def read_json_file(path: Path, fallback: Any) -> Any:
         return fallback
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return fallback
 
 
@@ -529,7 +529,7 @@ def cover_font(size: int, *, bold: bool = False) -> ImageFont.ImageFont:
     for candidate in candidates:
         try:
             return ImageFont.truetype(candidate, size=size)
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             continue
     return ImageFont.load_default()
 
@@ -599,12 +599,10 @@ def write_project_cover_fallback(project_dir: Path, payload: dict[str, Any], cov
     draw.line((160, height - 380, width - 160, height - 380), fill=accent, width=4)
 
     title_font = cover_font(106, bold=True)
-    tagline_font = cover_font(48, bold=True)
     body_font = cover_font(38)
     small_font = cover_font(30)
 
     title = str(payload.get("projectName") or project_dir.name).strip()
-    tagline = str(payload.get("tagline") or "").strip()
     summary = str(payload.get("summary") or "").strip()
     top_entities = payload.get("topEntities") or []
     entity_names = " / ".join(str(item.get("name") or "").strip() for item in top_entities[:3] if item.get("name"))
@@ -615,14 +613,6 @@ def write_project_cover_fallback(project_dir: Path, payload: dict[str, Any], cov
         bbox = draw.textbbox((0, 0), line, font=title_font)
         draw.text(((width - (bbox[2] - bbox[0])) / 2, y), line, font=title_font, fill=(246, 250, 255))
         y += (bbox[3] - bbox[1]) + 18
-
-    if tagline:
-        y += 44
-        tagline_lines = wrapped_cover_lines(draw, tagline, tagline_font, max_width=width - 300, max_lines=2)
-        for line in tagline_lines:
-            bbox = draw.textbbox((0, 0), line, font=tagline_font)
-            draw.text(((width - (bbox[2] - bbox[0])) / 2, y), line, font=tagline_font, fill=warm)
-            y += (bbox[3] - bbox[1]) + 12
 
     if summary:
         y = max(y + 110, 1130)
@@ -651,7 +641,7 @@ def write_project_cover_fallback(project_dir: Path, payload: dict[str, Any], cov
 
     draw.text(
         (180, height - 190),
-        "SCREENWIRE PROJECT COVER",
+        "MORPHEUSWIRE PROJECT COVER",
         font=small_font,
         fill=(116, 132, 150),
     )
@@ -911,7 +901,6 @@ def generate_project_cover_art(
 
         focus_names = ", ".join(item["name"] for item in top_entities[:3]) or "the core cast and world"
         summary = payload.get("summary", "").strip()
-        tagline = payload.get("tagline", "").strip()
         media_prefix = payload.get("mediaStylePrefix", "")
         project_name = payload.get("projectName", project_dir.name)
 
@@ -929,7 +918,6 @@ def generate_project_cover_art(
             f'Movie poster shot, theatrical one-sheet cover art for "{project_name}".',
             f'Title centered on the poster, clearly legible: "{project_name}".',
             f"Story summary: {summary}" if summary else "",
-            f'Tagline / poster feeling: "{tagline}".' if tagline else "",
             f"Featured cast / locations / props from the story (use as reference cues, not literal cast list): {focus_names}.",
             (
                 "Use the provided reference images as the visual source of truth for cast state wardrobe/condition, "
@@ -940,7 +928,7 @@ def generate_project_cover_art(
             ),
             f"DIRECTORIAL INSTRUCTIONS (apply silently — do not render as text): {hidden_instructions}",
             "Emotionally charged cinematic key art, polished poster finish, dramatic lighting.",
-            "Avoid garbled, unreadable, or misspelled text on garments, signage, or props. The ONLY text in the image should be the title — no credits, no logos, no watermarks, no studio block, no split panels, no collage grid.",
+            "Avoid garbled, unreadable, or misspelled text on garments, signage, or props. The ONLY text in the image should be the title — no tagline, no credits, no logos, no watermarks, no studio block, no split panels, no collage grid.",
         ]
         cover_prompt = " ".join(part.strip() for part in prompt_parts if part and part.strip())
 

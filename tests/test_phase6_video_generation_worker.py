@@ -283,7 +283,7 @@ def test_process_generation_item_chunks_long_dialogue_before_original_generation
 
 
 def test_process_generation_item_moves_overflow_dialogue_to_frame_extension(tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("SCREENWIRE_VIDEO_GENERATION_STEP_AUDIT", "1")
+    monkeypatch.setenv("MORPHEUSWIRE_VIDEO_GENERATION_STEP_AUDIT", "1")
     out_path = tmp_path / "video" / "clips" / "f_001.mp4"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     generated: list[dict] = []
@@ -427,7 +427,77 @@ def test_process_generation_item_moves_overflow_dialogue_to_frame_extension(tmp_
     assert final_row["video_updates"] == {"f_001": "video/clips/f_001_frame_extended.mp4"}
 
 
-def test_process_generation_item_records_generation_failure(tmp_path) -> None:
+def test_process_generation_item_counts_zero_exit_without_output_file_as_failed(tmp_path) -> None:
+    """W7: returncode==0 with no produced file must not count as generated."""
+    errors: list[str] = []
+
+    result = process_generation_item(
+        _item(tmp_path),  # out_path is never written
+        context=_context(
+            tmp_path,
+            generate_video_clip=lambda *args, **kwargs: subprocess.CompletedProcess([], 0),
+            log_err=errors.append,
+        ),
+        total=1,
+    )
+
+    assert result.stats_delta["generated"] == 0
+    assert result.stats_delta["gen_failed"] == 1
+    assert result.video_updates == {}
+    assert result.status == "failed (no output file)"
+    assert result.color == "red"
+    assert any("produced no video file" in message for message in errors)
+
+
+def test_process_generation_item_does_not_record_partial_clip_when_family_fails(tmp_path) -> None:
+    """O9: a failed family k must not persist the partial family-0 clip as final."""
+    out_path = tmp_path / "video" / "clips" / "f_001.mp4"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    errors: list[str] = []
+    dialogue_text = "Carmen: " + " ".join(f"word{i}" for i in range(1, 77))
+
+    def generate_video_clip(fid, _image_path, _prompt, _dur, output_path, *_args, **_kwargs):
+        if fid == "f_001":
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_bytes(b"video")
+            return subprocess.CompletedProcess([], 0)
+        # family 1 video generation fails
+        return subprocess.CompletedProcess([], 7)
+
+    def extend_dialogue_clip_from_remaining_text(frame_id, source_path, extension_plan, **kwargs):
+        kwargs["out_path"].write_bytes(b"extended")
+        return subprocess.CompletedProcess([], 0)
+
+    result = process_generation_item(
+        _item(tmp_path, dialogue_text=dialogue_text),
+        context=_context(
+            tmp_path,
+            generate_video_clip=generate_video_clip,
+            dialogue_transcription_can_track=lambda *, dry_run: True,
+            build_transcript_dialogue_extension_plan=lambda **kwargs: {
+                "dialogue_text": dialogue_text,
+                "speaker": "Carmen",
+                "extension_count": 5,
+                "extension_dialogue_chunk_word_count": 15,
+                "extension_segment_duration_sec": 7,
+                "extension_prompt": "MOTION:\nHold continuity.",
+            },
+            extend_dialogue_clip_from_remaining_text=extend_dialogue_clip_from_remaining_text,
+            log_err=errors.append,
+        ),
+        total=1,
+    )
+
+    assert result.stats_delta["extension_failed"] == 1
+    assert result.stats_delta["generated"] == 0
+    assert result.stats_delta["gen_failed"] == 1
+    assert result.video_updates == {}
+    assert result.color == "red"
+    assert "dialogue extension" in result.status
+    assert any(
+        "f_001" in message and "family 1" in message and "NOT recorded" in message
+        for message in errors
+    )
     errors: list[str] = []
 
     result = process_generation_item(

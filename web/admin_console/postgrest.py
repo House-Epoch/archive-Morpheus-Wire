@@ -1,4 +1,4 @@
-"""PostgREST access helpers for Team Console routes."""
+"""PostgREST access helpers for Admin Console routes."""
 
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ async def _pgrest_write(
         )
     if response.status_code >= 400:
         logger.warning(
-            "team_console_pgrest_write_failed method=%s path=%s status=%s body=%s",
+            "admin_console_pgrest_write_failed method=%s path=%s status=%s body=%s",
             method,
             path,
             response.status_code,
@@ -96,7 +96,7 @@ async def _pgrest_service_get(
         )
     if response.status_code >= 400:
         logger.warning(
-            "team_console_pgrest_service_get_failed path=%s status=%s body=%s",
+            "admin_console_pgrest_service_get_failed path=%s status=%s body=%s",
             path,
             response.status_code,
             response.text[:400],
@@ -119,7 +119,7 @@ async def _pgrest_get(
     async with httpx.AsyncClient(timeout=15.0) as client:
         response = await client.get(f"{url_base}/rest/v1/{path.lstrip('/')}", headers=headers, params=params or {})
     if response.status_code >= 400:
-        logger.warning("team_console_pgrest_failed path=%s status=%s body=%s", path, response.status_code, response.text[:400])
+        logger.warning("admin_console_pgrest_failed path=%s status=%s body=%s", path, response.status_code, response.text[:400])
         raise HTTPException(status_code=response.status_code, detail="supabase_read_failed")
     if accept.startswith("application/json"):
         return response.json()
@@ -141,7 +141,7 @@ async def _pgrest_rpc(
             json=payload or {},
         )
     if response.status_code >= 400:
-        logger.warning("team_console_rpc_failed fn=%s status=%s body=%s", function_name, response.status_code, response.text[:400])
+        logger.warning("admin_console_rpc_failed fn=%s status=%s body=%s", function_name, response.status_code, response.text[:400])
         raise HTTPException(status_code=response.status_code, detail="supabase_rpc_failed")
     return response.json()
 
@@ -149,7 +149,7 @@ async def _pgrest_rpc(
 async def _ensure_team_member(team_id: str, token: str) -> dict[str, Any]:
     """Verify the viewer is a member of `team_id` and return the team row."""
     rows = await _pgrest_service_get(
-        "screenwire_teams",
+        "morpheuswire_teams",
         params={"id": f"eq.{team_id}", "select": "id,slug,name,tier,owner_user_id,metadata,created_at"},
     )
     if not rows:

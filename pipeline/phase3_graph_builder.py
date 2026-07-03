@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from core.morpheuswire_contracts import normalize_creative_freedom_tier
+
 
 @dataclass(frozen=True)
 class Phase3GraphBuildContext:
@@ -113,7 +115,7 @@ def phase_3a_build_or_resume_graph(
         project_id=config.get("projectId", ""),
         title=config.get("projectName", ""),
         pipeline=config.get("pipeline", "story_upload"),
-        creative_freedom=config.get("creativeFreedom", "balanced"),
+        creative_freedom=normalize_creative_freedom_tier(config.get("creativeFreedom")),
         creative_freedom_permission=config.get("creativeFreedomPermission", ""),
         creative_freedom_failure_modes=config.get("creativeFreedomFailureModes", ""),
         dialogue_policy=config.get("dialoguePolicy", ""),
@@ -147,11 +149,17 @@ def phase_3a_build_or_resume_graph(
         )
     try:
         from pipeline.graph.runtime_state import (
+            propagate_cast_state_continuity,
+            propagate_location_atmosphere_continuity,
+            propagate_time_of_day_continuity,
             refresh_frame_cast_media_paths,
             refresh_frame_location_media_paths,
             refresh_frame_prop_media_paths,
         )
 
+        propagate_cast_state_continuity(graph)
+        propagate_time_of_day_continuity(graph)
+        propagate_location_atmosphere_continuity(graph)
         media_path_refreshed = (
             refresh_frame_cast_media_paths(graph)
             + refresh_frame_prop_media_paths(graph)

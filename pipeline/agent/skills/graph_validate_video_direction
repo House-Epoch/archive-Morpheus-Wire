@@ -31,7 +31,7 @@ from pipeline.graph.prompt_assembler import (
 from pipeline.graph.store import GraphStore
 
 
-REQUIRED_FRAME_DIRECTION_FIELDS = ("shot_description", "background_visual_description")
+REQUIRED_FRAME_DIRECTION_FIELDS = ("shot_description",)
 OPTIONAL_SOUND_FIELDS = ("sfx_description", "atmospheric_sound_description")
 HIGH_TENSION_MAX_POSE_RATIO = 0.40
 _SHOT_SCALE_KEYWORDS = (
@@ -327,19 +327,6 @@ def _infer_shot_description(graph, frame) -> str:
     primary = _primary_visible_cast_state(graph, frame.frame_id)
     subject = _display_cast_name(graph, primary.cast_id) if primary else "the scene"
     return f"Medium eye-level static shot holds on {subject}; {_frame_story_text(frame)}"
-
-
-def _infer_background_visual_description(frame) -> str:
-    for candidate in (
-        getattr(frame, "background_visual_description", None),
-        getattr(frame, "location_atmosphere_override", None),
-        getattr(frame, "narrative_beat", None),
-        getattr(frame, "source_text", None),
-    ):
-        text = (candidate or "").strip()
-        if text and len(text) >= 10:
-            return text[:220]
-    return "established location background remains visually present behind the action"
 
 
 def _auto_diversify_high_tension_scene(graph, scene_id: str, frames: list) -> int:
@@ -648,14 +635,19 @@ def main():
         # canonical surface used by prompt assembly and video generation.
         _direction_inferers = {
             "shot_description": lambda: _infer_shot_description(graph, frame),
-            "background_visual_description": lambda: _infer_background_visual_description(frame),
         }
         for field_name in REQUIRED_FRAME_DIRECTION_FIELDS:
             value = getattr(frame, field_name, None)
             min_len = 10
             if not value or len(str(value).strip()) < min_len:
-                if args.fix:
-                    healed = _direction_inferers[field_name]()
+                # Guard the dynamic write: a field the FrameNode schema no
+                # longer declares must be skipped, never setattr'd — pydantic
+                # raises ValueError otherwise (see "Guard dynamic FrameNode
+                # field writes against removed fields"). This is what crashed
+                # Phase 3 after background_visual_description was dropped.
+                inferer = _direction_inferers.get(field_name)
+                if args.fix and inferer is not None and hasattr(frame, field_name):
+                    healed = inferer()
                     if healed and len(str(healed).strip()) >= min_len:
                         setattr(frame, field_name, healed)
                         fixed += 1

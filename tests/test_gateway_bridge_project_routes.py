@@ -51,10 +51,12 @@ def _deps(
     calls: dict[str, Any],
     *,
     require_authenticated_user=None,
+    fetch_user_projects_rows=None,
     resolve_authorized_project_dir=None,
     get_projects_persistence=None,
     get_assets_persistence=None,
     touch_user_project_row=None,
+    build_project_summary_scoped=None,
     supabase_rest_write=None,
     supabase_rest_select=None,
     runtime_stop_project=None,
@@ -67,6 +69,9 @@ def _deps(
 ) -> gateway_bridge_projects.GatewayBridgeProjectDependencies:
     async def default_require_authenticated_user(_request):
         return {"id": "owner_1", "email": "owner@example.com"}
+
+    async def default_fetch_user_projects_rows(_owner_user_id: str):
+        return []
 
     async def default_resolve_authorized_project_dir(owner_user_id: str, project_id: str):
         calls.setdefault("resolved", []).append((owner_user_id, project_id))
@@ -103,10 +108,10 @@ def _deps(
     return gateway_bridge_projects.GatewayBridgeProjectDependencies(
         require_authenticated_user=require_authenticated_user or default_require_authenticated_user,
         resolve_authorized_project_dir=resolve_authorized_project_dir or default_resolve_authorized_project_dir,
-        fetch_user_projects_rows=lambda _owner_user_id: None,
+        fetch_user_projects_rows=fetch_user_projects_rows or default_fetch_user_projects_rows,
         user_project_dir=lambda owner_user_id, project_id: tmp_path / owner_user_id / project_id,
         hydrate_project_assets_for_replica=noop_async,
-        build_project_summary_scoped=lambda *_args, **_kwargs: {},
+        build_project_summary_scoped=build_project_summary_scoped or (lambda *_args, **_kwargs: {}),
         touch_user_project_row=touch_user_project_row or default_touch_user_project_row,
         current_gate_for_status=lambda _status: None,
         get_projects_persistence=get_projects_persistence or (lambda _client: None),
@@ -233,6 +238,118 @@ def test_summary_from_row_discards_legacy_remote_cover_placeholder(tmp_path: Pat
     )
 
     assert summary["coverImageUrl"] is None
+
+
+def test_bridge_list_projects_does_not_touch_unchanged_rows(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+
+    row = {
+        "id": "project_1",
+        "name": "Project One",
+        "description": "Current description",
+        "status": "ready",
+        "progress": 80,
+        "current_gate": "timeline",
+        "manifest_summary": {
+            "description": "Current description",
+            "coverSummary": "Current cover summary",
+        },
+    }
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [row]
+
+    def build_project_summary_scoped(_owner_user_id: str, _project_id: str, **_kwargs: Any):
+        return {
+            "id": "project_1",
+            "name": "Project One",
+            "description": "Current description",
+            "status": "ready",
+            "progress": 80,
+            "currentGate": "timeline",
+            "coverSummary": "Current cover summary",
+        }
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        build_project_summary_scoped=build_project_summary_scoped,
+    )
+
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_list_projects(
+            object(),
+            deps=deps,
+        )
+    )
+
+    assert result["total"] == 1
+    assert "touches" not in calls
+
+
+def test_bridge_list_projects_bounds_hydration_concurrency(tmp_path: Path) -> None:
+    import dataclasses
+
+    calls: dict[str, Any] = {}
+    rows = [{"id": f"project_{i}", "name": f"P{i}", "status": "ready"} for i in range(30)]
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return rows
+
+    concurrency = {"current": 0, "max": 0}
+
+    async def tracking_hydrate(project_id: str, owner_user_id: str, project_dir: Path, *, force: bool = False):
+        concurrency["current"] += 1
+        concurrency["max"] = max(concurrency["max"], concurrency["current"])
+        await asyncio.sleep(0.01)
+        concurrency["current"] -= 1
+
+    # Local dirs must exist so build_project_summary_scoped is attempted (the
+    # hydrate path only runs for rows with ids, which all have).
+    for row in rows:
+        (tmp_path / "owner_1" / row["id"]).mkdir(parents=True, exist_ok=True)
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        build_project_summary_scoped=lambda *_a, **_k: {"id": "x"},
+    )
+    deps = dataclasses.replace(deps, hydrate_project_assets_for_replica=tracking_hydrate)
+
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_list_projects(object(), limit=100, hydrate=True, deps=deps)
+    )
+
+    assert result["total"] == 30
+    # The fan-out must never exceed the configured cap, even with 30 projects.
+    assert concurrency["max"] <= gateway_bridge_projects._LIST_HYDRATE_CONCURRENCY
+    assert concurrency["max"] >= 1
+
+
+def test_bridge_list_projects_skips_hydration_by_default(tmp_path: Path) -> None:
+    import dataclasses
+
+    calls: dict[str, Any] = {}
+    rows = [{"id": "project_1", "name": "Project One", "status": "ready"}]
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return rows
+
+    async def tracking_hydrate(*_args: Any, **_kwargs: Any):
+        calls["hydrated"] = True
+
+    deps = _deps(tmp_path, calls, fetch_user_projects_rows=fetch_user_projects_rows)
+    deps = dataclasses.replace(deps, hydrate_project_assets_for_replica=tracking_hydrate)
+
+    result = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+
+    assert result["total"] == 1
+    assert "hydrated" not in calls
 
 
 def test_bridge_select_project_starts_runtime_and_marks_opened(tmp_path: Path) -> None:

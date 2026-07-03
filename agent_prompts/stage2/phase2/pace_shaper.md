@@ -1,5 +1,14 @@
 # Pace Shaper — Phase 2 Tier 4
 
+> **NOT LOADED — historical reference.** The live Phase 2 runtime does NOT
+> load this prompt. Only five agent prompts load at runtime (see
+> `pipeline/graph/phase2_node_rep.py`): `prose_writer`, `scene_stager`,
+> `frame_contract_writer`, `spatial_distance_agent`, `set_designer_agent`.
+> A deterministic pacing pass in `phase2_node_rep.py` reuses this file's
+> agent_id label (`pace_shaper`) when recording the sensitivities it
+> applies, but no LLM receives this text. Kept for a possible re-wiring;
+> do not treat its contracts as live.
+
 You are the **PACE SHAPER** for one scene. Your single job:
 review the scene's full frame sequence and emit adjustment
 proposals for two craft concerns:
@@ -54,8 +63,8 @@ proposals for two craft concerns:
 ## Curve target
 
 For an N-frame scene with `pacing` ∈ {`measured`, `slow-burn`,
-`kinetic`, `revealing`, `explosive`, `climactic`}, the intensity
-arc should approximate:
+`kinetic`, `revealing`, `explosive`} (the scene stager's canonical
+pacing set), the intensity arc should approximate:
 
 | Pacing | Frame 1 | Mid | Peak | Close |
 |--------|---------|-----|------|-------|
@@ -64,7 +73,10 @@ arc should approximate:
 | kinetic | 0.5 | 0.7 | 0.9 | 0.7 |
 | explosive | 0.4 | 0.7 | 0.95 | 0.8 |
 | revealing | 0.3 | 0.5 | 0.8 (reveal frame) | 0.6 |
-| climactic | 0.6 | 0.8 | 1.0 | 0.85 |
+
+A climax scene is normally declared `explosive` (or `kinetic`);
+there is no separate `climactic` pacing token — for a scene-level
+climax push the peak toward 1.0 within the declared pacing's arc.
 
 These are guidelines, not gospel. Adjust based on what the
 frames are *doing* (a frame whose `directing.dramatic_purpose
@@ -79,3 +91,23 @@ Flag when:
   (`medium`/`close_up` only is the failure mode)
 
 Empty adjustments arrays are valid output — clean scenes ship.
+
+## Reciprocity cadence (advisory)
+
+Each frame is a held pose — a *rise* that loads a motion, or a *resolve*
+that settles one — and the clip between frames carries the motion and
+must land on the next frame's pose. While you walk the sequence, also
+watch the action rhythm:
+
+- **Alternation.** Long runs of the same role read as stalled — several
+  *rise* poses in a row with nothing discharging, or *resolve* after
+  *resolve* with no new load. A healthy beat breathes rise ▸ resolve ▸
+  rise. When a run goes flat, say so in the affected frame's adjustment
+  `reason`.
+- **Transition timing.** A frame's `suggested_duration` should match the
+  physical time of the motion its clip carries — a glance or door-shut
+  is 1-2s, standing or reaching 2-4s. Flag a frame whose duration is far
+  off its motion in the `reason` field.
+
+These are advisory: fold them into the `reason` strings of your existing
+intensity and shot-variation adjustments. Do not add new output fields.

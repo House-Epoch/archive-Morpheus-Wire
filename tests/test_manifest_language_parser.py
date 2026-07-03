@@ -783,7 +783,7 @@ def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
 
     monkeypatch.setattr(manifest_language, "SyncXAIClient", FakeClient)
 
-    text, response_id = manifest_language._manifest_agent_generate(
+    text, room_intents = manifest_language._manifest_agent_generate(
         prompt="prompt",
         system_prompt="system",
         cache_key="cache",
@@ -796,7 +796,10 @@ def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
     assert "/:cast_active_age::cast_sarah::default" in text
     assert "/:lighting" not in text
     assert "/:emotion" not in text
-    assert response_id is None
+    # G1: the second element now carries per-frame room intents (one entry
+    # per batch frame; {} when a frame authored none).
+    assert isinstance(room_intents, list)
+    assert len(room_intents) == 1
     assert calls[0][0] == "json"
     assert calls[0][1]["schema"] == manifest_language.MANIFEST_FRAME_BATCH_SCHEMA
     assert calls[0][1]["schema_name"] == "manifest_frame_batch"
@@ -1883,3 +1886,68 @@ def test_manifest_phase_two_progress_uses_manifest_checkpoint(tmp_path):
     assert progress["activePhase"] == 2
     assert progress["message"] == "Running Stage 2 frame contracts..."
     assert progress["subProgress"] is None
+
+
+def test_manifest_sanitizer_does_not_fabricate_cast_for_ambiguous_state_alias():
+    """O5 regression: an alias owned by TWO cast members must not become a phantom id."""
+    text = "\n".join(
+        [
+            "///Cast",
+            "/:id=cast_bruce_wayne",
+            "/:name=Bruce Wayne",
+            "//:State",
+            "/:id=armored",
+            "/:summary=Bruce's armored state.",
+            "///Cast",
+            "/:id=cast_harvey_dent",
+            "/:name=Harvey Dent",
+            "//:State",
+            "/:id=armored",
+            "/:summary=Harvey's armored state.",
+            "///Beats",
+            "/:id=scene_01",
+            "/:cast_present::armored",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:dialogue::armored::low=Stand down.",
+        ]
+    )
+
+    sanitized = manifest_language._manifest_sanitize_contextual_fields(text)
+
+    # The ambiguous alias is left verbatim for the gate/healer wave — no
+    # fabricated cast_armored id anywhere.
+    assert "cast_armored" not in sanitized
+    assert "/:cast_present::armored" in sanitized
+    assert "/:dialogue::armored::low=Stand down." in sanitized
+    issues = manifest_language._manifest_contract_issues(sanitized)
+    assert any("undeclared cast" in issue and "armored" in issue for issue in issues)
+
+
+def test_manifest_sanitizer_keeps_unknown_cast_reference_for_healer():
+    text = "\n".join(
+        [
+            "///Cast",
+            "/:id=cast_bruce_wayne",
+            "/:name=Bruce Wayne",
+            "//:State",
+            "/:id=batman",
+            "/:summary=Batman is Bruce's suited state.",
+            "///Beats",
+            "/:id=scene_01",
+            "/:cast_present::batman::gordon",
+            "//:Frames",
+            "/:id=frame_001",
+            "/:dialogue::gordon::gravel=He's coming.",
+        ]
+    )
+
+    sanitized = manifest_language._manifest_sanitize_contextual_fields(text)
+
+    # Unique state alias still resolves to its declared owner...
+    assert "/:cast_present::cast_bruce_wayne::gordon" in sanitized
+    # ...but the unknown name is kept verbatim instead of becoming cast_gordon.
+    assert "cast_gordon" not in sanitized
+    assert "/:dialogue::gordon::gravel=He's coming." in sanitized
+    issues = manifest_language._manifest_contract_issues(sanitized)
+    assert any("undeclared cast 'cast_gordon'" in issue for issue in issues)

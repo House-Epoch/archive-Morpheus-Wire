@@ -11,6 +11,7 @@ from pipeline.graph.phase2_node_rep import (
     _apply_dialogue_plan_to_stagers,
     _dialogue_policy_from_onboarding,
     _estimate_dialogue_required_duration,
+    _enforce_camera_movement,
     _frame_id_for,
     _frame_contract_schema,
     _normalize_frame_writer_bundles,
@@ -506,6 +507,98 @@ def test_rep_coordination_wave_breaks_adjacent_repeated_shot_signatures(monkeypa
     assert contracts[1]["shot_variation"]["prior_frame_relation"] in {"angle_change", "movement_break"}
     assert contracts[1]["shot_type_sensitivities"]
     assert "shot_type_variation" in {sensitivity["kind"] for sensitivity in wave["sensitivities"]}
+
+
+def test_rep_coordination_wave_reconciles_match_cut_camera_after_enforced_rotation() -> None:
+    scene = {
+        "scene_id": "scene_01",
+        "title": "Held Setup",
+        "location": "loc_room",
+        "cast_in_scene": ["cast_lyra"],
+        "prop_in_scene": [],
+        "mood": ["measured"],
+        "pacing": "slow-burn",
+        "location_seeds": {
+            "loc_room": {
+                "northfacing": "north wall with the blue door",
+                "southfacing": "south wall with the red window",
+            }
+        },
+    }
+    markers = [
+        {
+            "local_frame": 1,
+            "cast_in_frame": ["cast_lyra"],
+            "prop_in_frame": [],
+            "cam_direction": "north",
+            "screen_position_map": {"cast_lyra": "frame_left_third"},
+            "has_dialogue": False,
+        },
+        {
+            "local_frame": 2,
+            "cast_in_frame": ["cast_lyra"],
+            "prop_in_frame": [],
+            "cam_direction": "north",
+            "screen_position_map": {"cast_lyra": "frame_left_third"},
+            "has_dialogue": False,
+        },
+    ]
+    originals = {
+        ("scene_01", 2): {
+            "cam_direction": markers[1]["cam_direction"],
+            "screen_position_map": dict(markers[1]["screen_position_map"]),
+        }
+    }
+    assert _enforce_camera_movement(markers) == 1
+    assert markers[1]["cam_direction"] == "south"
+    assert markers[1]["screen_position_map"] == {}
+
+    frame_spawn = [
+        (scene, markers[0], _frame_id_for("scene_01", 1)),
+        (scene, markers[1], _frame_id_for("scene_01", 2)),
+    ]
+    contracts = [_contract("scene_01", 1), _contract("scene_01", 2)]
+    contracts[1]["shot_variation"]["prior_frame_relation"] = "match_cut"
+    contracts[1]["camera_intent"] = {
+        "mode": "global",
+        "x": 0.0,
+        "z": -0.8,
+        "facing": "south",
+        "look_at": "cast_lyra",
+    }
+    contracts[1]["background"]["visible_description"] = "south wall with the red window"
+    contracts[1]["background_visual_description"] = "south wall with the red window"
+
+    wave = _run_rep_coordination_wave(
+        {"scenes": [scene]},
+        frame_spawn,
+        contracts,
+        [],
+        [],
+        camera_enforcement_originals=originals,
+    )
+
+    assert markers[1]["cam_direction"] == "north"
+    assert markers[1]["screen_position_map"] == {"cast_lyra": "frame_left_third"}
+    assert contracts[1]["camera_intent"]["facing"] == "north"
+    assert contracts[1]["background"]["visible_description"] == "north wall with the blue door"
+    assert contracts[1]["background_visual_description"].startswith("north wall with the blue door")
+    assert wave["match_cut_camera_reconciliations"] >= 4
+    assert "match_cut_camera_reconciliation" in {sensitivity["kind"] for sensitivity in wave["sensitivities"]}
+
+    text = assemble_creative_output(
+        {"scenes": [scene]},
+        [{"scene_id": "scene_01", "prose_paragraphs": ["Lyra holds.", "Lyra still holds."]}],
+        [{"scene_id": "scene_01", "markers": markers}],
+        contracts,
+        [],
+        [],
+    )
+
+    assert text.count("cam:north") == 2
+    assert "camera_setup: placed master camera" in text
+    assert "looking north" in text
+    assert "| background_visual_description: north wall with the blue door" in text
 
 
 def test_frame_writer_bundles_replace_t3_agent_calls() -> None:

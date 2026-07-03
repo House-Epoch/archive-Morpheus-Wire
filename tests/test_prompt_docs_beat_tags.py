@@ -17,6 +17,9 @@ SCAN_FILES = (
 
 SKIP_DIRS = {
     Path("docs/Architecture"),
+    # Point-in-time generated codebase dumps (git-ignored); they legitimately
+    # contain pre-migration ///SCENE code and are not live documentation.
+    Path("docs/snapshot"),
 }
 
 OBSOLETE_TAGS = ("///SCENE", "///SCENE_STAGING")
@@ -68,7 +71,7 @@ def test_manifest_skeleton_prompt_separates_cast_identity_from_state_variants() 
     assert "do not treat the\nbase/identity image as a frame-render reference" in text
     assert "## Cast State Planning Mandate" in text
     assert "frame workers cannot invent\nmissing cast states later" in text
-    assert "commonly needs\nthree to six states" in text
+    assert "commonly needs\nfour to eight states" in text
     assert "`bridal_red_ceremony`" in text
     assert "Every root location must declare at\nleast one concrete sublocation" in text
     assert "Mandatory minimum: every root location must declare at least one sublocation" in text

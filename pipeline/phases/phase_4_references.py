@@ -3,11 +3,28 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from core.telemetry import PHASE_ENV, RUN_ID_ENV, emit_event
+from pipeline import project_cover as _project_cover
+from pipeline.manifest_runtime import advance_phase, block_phase
+from pipeline.quality_gates import run_quality_gate
+from pipeline.runtime.log import (
+    YELLOW,
+    emit_substage,
+    log,
+    log_header,
+    log_ok,
+    log_warn,
+)
+from pipeline.runtime.streaming import _stream_subprocess
+from pipeline.runtime.timer import Timer
 
 
 @dataclass(frozen=True)
@@ -35,6 +52,107 @@ class Phase4ReferencesContext:
     log_ok: Callable[[str], None]
     log_warn: Callable[[str], None]
     reference_block_exit_code: int = 42
+
+
+def _build_directional_location_variants(project_dir: Path) -> dict[str, list[str]]:
+    """STEP 4(a) — cut the four cardinal variants from each PHOTOGRAPHIC grid primary.
+
+    Phase 4a generates every location via ``/internal/generate-location-grid``
+    (``LocationGridHandler``, nano-banana-pro), so ``locations/primary/{id}.png``
+    is already the photographic **2x2 directional grid composite** (NORTH/EAST over
+    WEST/SOUTH), floorplan-conditioned. This step splits that real grid into the
+    four single-direction views
+    (``locations/variants/{loc}_{north|east|west|south}.png``) — exactly the path
+    :meth:`ReferenceImageCollector._resolve_location` resolves against per frame.
+
+    Why this changed: the previous implementation re-rendered a *rough engine
+    schematic* grid (384x256 SVG/placeholder panels) and cut the cardinal variants
+    from THAT, so floorplan-bearing locations — the ones with the most directional
+    intent — ended up with crude top-down schematic crops as their per-frame
+    location reference, shadowing the photographic crops the lazy re-cut would
+    otherwise produce. We now always carve from the photographic grid composite so
+    the reference a frame receives looks like the generated location. The rough
+    engine grid still earns its keep as *conditioning* for the photographic grid
+    inside ``LocationGridHandler``; it is no longer a variant source.
+
+    Additive + fail-safe by contract: a location whose primary is missing is
+    skipped (the lazy per-frame re-cut still covers it); any cut error leaves the
+    location untouched and never breaks the run.
+
+    Returns ``{location_id: [variant_filenames...]}`` for the locations that
+    produced cardinal variants (empty when none did).
+    """
+    produced: dict[str, list[str]] = {}
+    try:
+        from pipeline.handlers.location_grid import extract_directional_location_variants
+    except Exception:  # noqa: BLE001
+        return produced
+
+    primary_dir = Path(project_dir) / "locations" / "primary"
+    if not primary_dir.is_dir():
+        return produced
+
+    # Prefer the graph's known location ids — the skill now generates a grid per
+    # ROOT location AND per SUB-location (sub-locations are first-class: each owns
+    # its own 2x2 directional grid + 4 cardinal cells). Fall back to whatever grid
+    # primaries are on disk when the graph cannot be loaded.
+    location_ids: list[str] = []
+    graph = None
+    store = None
+    try:
+        from pipeline.graph.store import GraphStore
+
+        store = GraphStore(str(project_dir))
+        if store.exists():
+            graph = store.load()
+            location_ids = sorted((getattr(graph, "locations", {}) or {}).keys())
+            location_ids += sorted((getattr(graph, "sublocations", {}) or {}).keys())
+    except Exception:  # noqa: BLE001 - no graph -> fall back to disk
+        graph = None
+        store = None
+        location_ids = []
+    if not location_ids:
+        location_ids = sorted(p.stem for p in primary_dir.glob("*.png"))
+
+    # PERSIST the cut cells onto each (sub)location node as first-class
+    # direction_variants (canonical, durable across unlink-after-sync) so that
+    # _resolve_location and the Locations tab PREFER them over the ephemeral
+    # on-disk crops. Additive + fail-safe; a missing graph simply skips this.
+    try:
+        from pipeline.graph.runtime_state import mark_location_direction_variant_asset
+    except Exception:  # noqa: BLE001
+        mark_location_direction_variant_asset = None
+    stamped = False
+
+    for loc_id in location_ids:
+        grid_primary = primary_dir / f"{loc_id}.png"
+        if not grid_primary.exists():
+            continue
+        try:
+            variants = extract_directional_location_variants(grid_primary, str(loc_id))
+        except Exception:  # noqa: BLE001 - cut is best-effort
+            continue
+        names = [
+            Path(info.get("path", "")).name
+            for info in variants.values()
+            if isinstance(info, dict) and info.get("path")
+        ]
+        if names:
+            produced[str(loc_id)] = names
+        if graph is not None and mark_location_direction_variant_asset is not None:
+            for direction in variants.keys():
+                try:
+                    if mark_location_direction_variant_asset(graph, str(loc_id), str(direction)):
+                        stamped = True
+                except Exception:  # noqa: BLE001 - one bad variant must not break the rest
+                    continue
+
+    if stamped and graph is not None and store is not None:
+        try:
+            store.save(graph)
+        except Exception:  # noqa: BLE001 - persistence is additive; never break Phase 4
+            pass
+    return produced
 
 
 def _reference_ready_counts(manifest: dict[str, Any]) -> tuple[int, int, dict[str, int]]:
@@ -122,6 +240,24 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
                 context.log_ok(f"Tagged {tag_count} reference image(s)")
         except Exception as exc:
             context.log_warn(f"Image tagger batch failed: {exc}")
+
+    if not dry_run:
+        # STEP 4(a): split each PHOTOGRAPHIC 2x2 grid primary (locations/primary/
+        # {id}.png, generated by the location-grid handler in 4a) into the four
+        # single-direction views locations/variants/{loc}_{facing}.png so the
+        # per-frame location pointer resolves a real cardinal view of the place —
+        # not a schematic. Additive + fail-safe: a missing primary is skipped and
+        # the per-frame lazy re-cut still covers it.
+        try:
+            produced = _build_directional_location_variants(context.project_dir)
+            if produced:
+                total_variants = sum(len(v) for v in produced.values())
+                context.log_ok(
+                    f"Directional cardinal variants built for {len(produced)} "
+                    f"location(s) ({total_variants} variant image(s))"
+                )
+        except Exception as exc:  # noqa: BLE001 - never break Phase 4 on the grid step
+            context.log_warn(f"Directional location variant step skipped: {exc}")
 
     context.log("--- Phase 4b: Project prompt audit logs from graph ---")
     if not dry_run:
@@ -238,4 +374,119 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
     context.log_ok(f"Phase 4 complete in {timer.elapsed_str()}")
 
 
-__all__ = ["Phase4ReferencesContext", "run_phase_4_references"]
+@dataclass
+class _Phase4ActiveConfig:
+    project_dir: Path
+    manifest_path: Path
+    skills_dir: Path
+    pipeline_run_id: str
+    save_phase_report_fn: Callable[..., None]
+    run_project_report_fn: Callable[[Path], None]
+    list_dir_files_fn: Callable[[Path], None]
+    collect_files_in_fn: Callable[[Path], list[Path]]
+
+
+_active: _Phase4ActiveConfig | None = None
+
+
+def setup_phase_4(
+    *,
+    project_dir: Path,
+    manifest_path: Path,
+    skills_dir: Path,
+    pipeline_run_id: str,
+    save_phase_report_fn: Callable[..., None],
+    run_project_report_fn: Callable[[Path], None],
+    list_dir_files_fn: Callable[[Path], None],
+    collect_files_in_fn: Callable[[Path], list[Path]],
+) -> None:
+    """Bind the active project state for the no-arg phase_4 driver."""
+    global _active
+    _active = _Phase4ActiveConfig(
+        project_dir=project_dir,
+        manifest_path=manifest_path,
+        skills_dir=skills_dir,
+        pipeline_run_id=pipeline_run_id,
+        save_phase_report_fn=save_phase_report_fn,
+        run_project_report_fn=run_project_report_fn,
+        list_dir_files_fn=list_dir_files_fn,
+        collect_files_in_fn=collect_files_in_fn,
+    )
+
+
+def _require_active() -> _Phase4ActiveConfig:
+    if _active is None:
+        raise RuntimeError(
+            "phase_4_references is not initialized — call setup_phase_4(...) "
+            "before phase_4_reference_image_populate."
+        )
+    return _active
+
+
+def _project_cover_context() -> _project_cover.ProjectCoverContext:
+    cfg = _require_active()
+    return _project_cover.build_project_cover_context(
+        skills_dir=cfg.skills_dir,
+        pipeline_run_id=os.environ.get(RUN_ID_ENV, cfg.pipeline_run_id),
+        phase=os.environ.get(PHASE_ENV, ""),
+        stream_subprocess=_stream_subprocess,
+        log=log,
+        log_ok=log_ok,
+        log_warn=log_warn,
+        yellow=YELLOW,
+    )
+
+
+def phase_4_reference_image_populate(dry_run: bool, phase_timers: dict[str, Any]) -> None:
+    """Phase 4 -- reference image population driver."""
+    cfg = _require_active()
+    project_cover_context = _project_cover_context()
+
+    def generate_project_cover_art(
+        project_dir: Path,
+        *,
+        dry_run: bool,
+        force_reference_refresh: bool = False,
+    ) -> None:
+        _project_cover.generate_project_cover_art(
+            project_dir,
+            dry_run=dry_run,
+            force_reference_refresh=force_reference_refresh,
+            context=project_cover_context,
+        )
+
+    return run_phase_4_references(
+        Phase4ReferencesContext(
+            project_dir=cfg.project_dir,
+            manifest_path=cfg.manifest_path,
+            skills_dir=cfg.skills_dir,
+            pipeline_run_id=cfg.pipeline_run_id,
+            phase_timers=phase_timers,
+            pipeline_logger=logging.getLogger("morpheuswire-pipeline"),
+            timer_factory=Timer,
+            stream_subprocess=_stream_subprocess,
+            run_project_report=cfg.run_project_report_fn,
+            generate_project_cover_art=generate_project_cover_art,
+            list_dir_files=cfg.list_dir_files_fn,
+            collect_files_in=cfg.collect_files_in_fn,
+            save_phase_report=cfg.save_phase_report_fn,
+            run_quality_gate=run_quality_gate,
+            block_phase=block_phase,
+            advance_phase=advance_phase,
+            emit_event=emit_event,
+            emit_substage=emit_substage,
+            log=log,
+            log_header=log_header,
+            log_ok=log_ok,
+            log_warn=log_warn,
+        ),
+        dry_run=dry_run,
+    )
+
+
+__all__ = [
+    "Phase4ReferencesContext",
+    "phase_4_reference_image_populate",
+    "run_phase_4_references",
+    "setup_phase_4",
+]

@@ -1,6 +1,6 @@
 -- Resolution + dedup columns on screenwire_pipeline_events.
 --
--- Resolution lets the staff Team Console mark an error as fixed (with the
+-- Resolution lets the staff Admin Console mark an error as fixed (with the
 -- staff email + a free-form note) or reopen one whose root cause came back.
 -- Without these the errors panel could only display rows; admins had to
 -- track resolution state in a separate doc, which drifts.
@@ -24,7 +24,7 @@ update public.screenwire_pipeline_events
    set last_seen_at = created_at
  where last_seen_at is null;
 
--- Unresolved-error fast path: the Team Console hits this constantly when
+-- Unresolved-error fast path: the Admin Console hits this constantly when
 -- it asks "open errors in the last 24h".
 create index if not exists idx_screenwire_pipeline_events_unresolved
     on public.screenwire_pipeline_events (project_id, created_at desc)

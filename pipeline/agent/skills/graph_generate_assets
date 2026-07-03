@@ -51,12 +51,29 @@ from media.paths import (
     prop_image_path,
 )
 from core.telemetry import current_phase, current_run_id
+from core.usage_tracking import usage_job_forward_headers
 
 
 SERVER_URL = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
 MIN_VALID_SIZE = 10240
 ENTITY_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
 LOCKED_ENTITY_IMAGE_STATUSES = {"user_uploaded", "agent_locked"}
+
+# Per-asset render watchdog. A single wedged generation/edit (no progress,
+# no error) used to block its whole batch group forever — one stuck asset
+# (e.g. loc_shop_counter) froze the entire 11-item reference build and the
+# job's updated_at heartbeat. asyncio.wait_for caps each item so a stuck
+# asset fails in isolation while the rest of the batch keeps rendering.
+# Kept above the per-call httpx read timeout (300s) so a genuinely-slow
+# server response still completes; this is the outer hang backstop for the
+# case where the HTTP call itself never returns. Override with
+# MORPHEUSWIRE_REFERENCE_ITEM_TIMEOUT_S for slow models.
+try:
+    REFERENCE_ITEM_TIMEOUT_S = max(
+        60.0, float(os.environ.get("MORPHEUSWIRE_REFERENCE_ITEM_TIMEOUT_S") or "600")
+    )
+except ValueError:
+    REFERENCE_ITEM_TIMEOUT_S = 600.0
 
 
 def _emit_marker(marker_type: str, **fields: object) -> None:
@@ -121,7 +138,13 @@ def _iter_entity_ids(graph, category: str) -> list[str]:
     if category == "cast":
         return sorted(graph.cast.keys())
     if category == "locations":
-        return sorted(graph.locations.keys())
+        # Sub-locations are FIRST-CLASS: each generates its own directional 2x2
+        # grid through the SAME /internal/generate-location-grid path as root
+        # locations (positioned at its authored anchor within the root floorplan),
+        # rather than the legacy parent edit-image path.
+        return sorted(graph.locations.keys()) + sorted(
+            (getattr(graph, "sublocations", {}) or {}).keys()
+        )
     if category == "props":
         return sorted(graph.props.keys())
     return []
@@ -464,6 +487,26 @@ async def generate_one(
         seed = prompt_data.get("seed")
         if seed is not None:
             body["seed"] = seed
+        # Carry the LLM-authored top-down floorplan JSON through to the
+        # location-grid handler so it can derive per-cardinal panel text and
+        # render a rough directional grid PNG for conditioning. Additive +
+        # fail-safe: absent → key omitted, legacy generic preset path applies.
+        # Per-cardinal semantic view text: the prompt-driven panel source
+        # (the ONLY source in scene-construction bypass mode).
+        cardinal_views = prompt_data.get("cardinal_views")
+        if cardinal_views:
+            body["cardinal_views"] = cardinal_views
+        floorplan = prompt_data.get("floorplan")
+        if floorplan:
+            body["floorplan"] = floorplan
+        # SUB-LOCATION (first-class): carry the parent root floorplan + the sub's
+        # authored normalized position so the grid handler renders the sub's own
+        # directional skeleton (cardinal cameras positioned at the sub's spot).
+        root_floorplan = prompt_data.get("root_floorplan")
+        sub_anchor = prompt_data.get("sub_anchor")
+        if root_floorplan and sub_anchor is not None:
+            body["root_floorplan"] = root_floorplan
+            body["sub_anchor"] = sub_anchor
     else:
         endpoint = "/internal/generate-image"
         body = {
@@ -491,7 +534,15 @@ async def generate_one(
         endpoint=endpoint.rsplit("/", 1)[-1],
     )
     try:
-        resp = await client.post(f"{SERVER_URL}{endpoint}", json=body, timeout=300)
+        resp = await asyncio.wait_for(
+            client.post(
+                f"{SERVER_URL}{endpoint}",
+                json=body,
+                headers=usage_job_forward_headers(),
+                timeout=300,
+            ),
+            timeout=REFERENCE_ITEM_TIMEOUT_S,
+        )
         duration_ms = int((_time.monotonic() - started) * 1000)
         if resp.status_code == 502:
             detail = "502 prediction failure"
@@ -552,6 +603,34 @@ async def generate_one(
             "variant_tag": variant_tag,
             "path": str(out_abs),
             "locked_reference": bool(response_payload.get("locked_reference")),
+        }
+    except asyncio.TimeoutError:
+        duration_ms = int((_time.monotonic() - started) * 1000)
+        # Item-level watchdog tripped: this asset's generation never returned
+        # within REFERENCE_ITEM_TIMEOUT_S. Fail just this item so the batch's
+        # other items keep rendering (asyncio.as_completed in generate_batch
+        # is unaffected) and the build doesn't hang on one wedged asset.
+        print(
+            "[phase4_item_timeout] "
+            f"kind={category} id={marker_id} timeout_s={REFERENCE_ITEM_TIMEOUT_S:.0f}",
+            flush=True,
+        )
+        _emit_marker(
+            "CHECKPOINT",
+            kind=category,
+            id=marker_id,
+            status="failed",
+            error_type="ITEM_TIMEOUT",
+            duration_ms=duration_ms,
+        )
+        return {
+            "success": False,
+            "category": category,
+            "entity_id": entity_id,
+            "age_tag": age_tag,
+            "variant_tag": variant_tag,
+            "path": str(out_abs),
+            "error": f"item render exceeded {REFERENCE_ITEM_TIMEOUT_S:.0f}s watchdog",
         }
     except Exception as exc:
         duration_ms = int((_time.monotonic() - started) * 1000)
@@ -1149,7 +1228,13 @@ def _location_state_edit_prompt(
 
 
 def _build_location_state_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
-    work_items: list[dict] = []
+    # Sub-locations are now FIRST-CLASS and generate their own directional 2x2 grid
+    # through the main locations loop (_iter_entity_ids → /internal/generate-location-grid
+    # with root_floorplan + sub_anchor). The legacy parent edit-image path below is
+    # retired to avoid double-generation; kept as a no-op for call-site stability.
+    return [], []
+
+    work_items: list[dict] = []  # noqa: W0101 — retained for reference, unreachable
     projected_results: list[dict] = []
     for location_id, sublocation in sorted((getattr(graph, "sublocations", {}) or {}).items()):
         parent_id = str(getattr(sublocation, "parent_location_id", "") or "").strip()
@@ -1273,7 +1358,15 @@ async def generate_cast_variant_one(
     }
 
     try:
-        resp = await client.post(f"{SERVER_URL}/internal/edit-image", json=body, timeout=300)
+        resp = await asyncio.wait_for(
+            client.post(
+                f"{SERVER_URL}/internal/edit-image",
+                json=body,
+                headers=usage_job_forward_headers(),
+                timeout=300,
+            ),
+            timeout=REFERENCE_ITEM_TIMEOUT_S,
+        )
         duration_ms = int((_time.monotonic() - started) * 1000)
         if resp.status_code == 502:
             detail = "502 prediction failure"
@@ -1328,6 +1421,33 @@ async def generate_cast_variant_one(
             "age_tag": age_tag,
             "variant_tag": tag,
             "path": str(out_abs),
+        }
+    except asyncio.TimeoutError:
+        duration_ms = int((_time.monotonic() - started) * 1000)
+        # str(TimeoutError()) is empty, so the generic handler below would
+        # record a blank error. Mirror generate_one's explicit watchdog
+        # handling for a diagnosable message and marker.
+        print(
+            "[phase4_item_timeout] "
+            f"kind=cast_variant id={marker_id} timeout_s={REFERENCE_ITEM_TIMEOUT_S:.0f}",
+            flush=True,
+        )
+        _emit_marker(
+            "CHECKPOINT",
+            kind="cast_variant",
+            id=marker_id,
+            status="failed",
+            error_type="ITEM_TIMEOUT",
+            duration_ms=duration_ms,
+        )
+        return {
+            "success": False,
+            "category": "cast_variant",
+            "entity_id": cast_id,
+            "age_tag": age_tag,
+            "variant_tag": tag,
+            "path": str(out_abs),
+            "error": f"item render exceeded {REFERENCE_ITEM_TIMEOUT_S:.0f}s watchdog",
         }
     except Exception as exc:
         duration_ms = int((_time.monotonic() - started) * 1000)
@@ -1456,7 +1576,15 @@ async def generate_state_edit_one(
     }
 
     try:
-        resp = await client.post(f"{SERVER_URL}/internal/edit-image", json=body, timeout=300)
+        resp = await asyncio.wait_for(
+            client.post(
+                f"{SERVER_URL}/internal/edit-image",
+                json=body,
+                headers=usage_job_forward_headers(),
+                timeout=300,
+            ),
+            timeout=REFERENCE_ITEM_TIMEOUT_S,
+        )
         duration_ms = int((_time.monotonic() - started) * 1000)
         if resp.status_code == 502:
             detail = "502 prediction failure"
@@ -1512,6 +1640,33 @@ async def generate_state_edit_one(
             "parent_location_id": item.get("parent_location_id", ""),
             "path": str(out_abs),
             "base_path": str(item["base_abs"]),
+        }
+    except asyncio.TimeoutError:
+        duration_ms = int((_time.monotonic() - started) * 1000)
+        # str(TimeoutError()) is empty, so the generic handler below would
+        # record a blank error. Mirror generate_one's explicit watchdog
+        # handling for a diagnosable message and marker.
+        print(
+            "[phase4_item_timeout] "
+            f"kind={category} id={marker_id} timeout_s={REFERENCE_ITEM_TIMEOUT_S:.0f}",
+            flush=True,
+        )
+        _emit_marker(
+            "CHECKPOINT",
+            kind=category,
+            id=marker_id,
+            status="failed",
+            error_type="ITEM_TIMEOUT",
+            duration_ms=duration_ms,
+        )
+        return {
+            "success": False,
+            "category": category,
+            "entity_id": entity_id,
+            "variant_tag": tag,
+            "parent_location_id": item.get("parent_location_id", ""),
+            "path": str(out_abs),
+            "error": f"item render exceeded {REFERENCE_ITEM_TIMEOUT_S:.0f}s watchdog",
         }
     except Exception as exc:
         duration_ms = int((_time.monotonic() - started) * 1000)

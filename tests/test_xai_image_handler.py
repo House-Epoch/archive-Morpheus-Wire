@@ -45,7 +45,7 @@ def test_xai_image_handler_writes_generation_b64(tmp_path: Path) -> None:
     assert captured["endpoint"] == "/images/generations"
     assert captured["payload"]["aspect_ratio"] == "9:16"  # type: ignore[index]
     assert captured["payload"]["model"] == "grok-imagine-image-pro"  # type: ignore[index]
-    assert captured["headers"]["X-ScreenWire-Frame-Id"] == "f_001"  # type: ignore[index]
+    assert captured["headers"]["X-MorpheusWire-Frame-Id"] == "f_001"  # type: ignore[index]
 
 
 def test_xai_image_handler_uses_edits_with_reference_sheet(tmp_path: Path) -> None:

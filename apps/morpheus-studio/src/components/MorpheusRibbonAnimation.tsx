@@ -34,7 +34,7 @@ function buildEchoConfig(count: number): EchoConfig[] {
   });
 }
 
-export function generateMorpheusRibbonPath(
+function generateMorpheusRibbonPath(
   time: number,
   {
     perspective = true,

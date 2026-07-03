@@ -1,4 +1,4 @@
-"""Team Console News & More v2 post routes."""
+"""Admin Console News & More v2 post routes."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ async def list_news_posts(
     await _ensure_team_member(team_id, viewer["token"])
 
     params: dict[str, Any] = {
-        "select": "id,title,slug,eyebrow,summary,blocks,status,featured,sort_order,published_at,created_by_email,created_at,updated_at",
+        "select": "id,title,slug,eyebrow,summary,blocks,cover_image_url,status,featured,sort_order,published_at,created_by_email,created_at,updated_at",
         "order": "featured.desc,sort_order.asc,published_at.desc,created_at.desc",
         "limit": str(limit),
         "offset": str(offset),
@@ -56,6 +56,7 @@ async def list_news_posts(
             "eyebrow": row.get("eyebrow") or "Update",
             "summary": row.get("summary") or "",
             "blocks": row.get("blocks") or [],
+            "cover_image_url": row.get("cover_image_url"),
             "status": row.get("status") or "draft",
             "featured": bool(row.get("featured")),
             "sort_order": int(row.get("sort_order") or 100),
@@ -100,6 +101,7 @@ async def create_news_post(team_id: str, request: Request) -> JSONResponse:
         "eyebrow": _plain_text(body.get("eyebrow") or "Update", max_length=80) or "Update",
         "summary": _plain_text(body.get("summary"), max_length=800),
         "blocks": body.get("blocks") or [],
+        "cover_image_url": _plain_text(body.get("cover_image_url") or "", max_length=2000) or None,
         "status": status,
         "featured": bool(body.get("featured")),
         "sort_order": int(body.get("sort_order") or 100),
@@ -127,13 +129,15 @@ async def update_news_post(team_id: str, post_id: str, request: Request) -> JSON
         body = {}
 
     patch: dict[str, Any] = {}
-    allowed = {"title", "slug", "eyebrow", "summary", "blocks", "status", "featured", "sort_order", "published_at"}
+    allowed = {"title", "slug", "eyebrow", "summary", "blocks", "cover_image_url", "status", "featured", "sort_order", "published_at"}
     for field in allowed:
         if field in (body or {}):
             if field in {"title", "slug", "eyebrow", "summary"}:
                 patch[field] = _plain_text(body[field], max_length=800 if field == "summary" else 180)
             elif field == "blocks":
                 patch[field] = body[field]
+            elif field == "cover_image_url":
+                patch[field] = _plain_text(body[field] or "", max_length=2000) or None
             elif field == "status":
                 status = _plain_text(body[field], max_length=20).lower()
                 patch[field] = status if status in {"draft", "published", "scheduled", "archived"} else "draft"

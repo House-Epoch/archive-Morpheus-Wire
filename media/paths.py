@@ -26,6 +26,7 @@ KIND_BY_PREFIX: tuple[tuple[str, str], ...] = (
     ("locations/", "locations"),
     ("props/variants/", "props"),
     ("props/", "props"),
+    ("frames/blocking/", "directional"),
     ("frames/composed/", "frames"),
     ("video/clips/", "clips"),
     ("video/export/", "exports"),
@@ -88,6 +89,28 @@ def location_primary_path(location_id: str, suffix: str = ".png") -> str:
     return f"locations/primary/{location_id}{suffix}"
 
 
+def location_variant_path(location_id: str, facing: str, suffix: str = ".png") -> str:
+    """Canonical path for a single-direction location view cut from the 2x2 grid.
+
+    Both the grid tagger (writer) and the per-frame reference collector (reader)
+    MUST go through this helper so the cardinal-variant naming can never desync.
+    ``facing`` is a cardinal (north/east/west/south); it is normalized the same
+    way state tags are so callers can pass raw engine facings safely.
+    """
+    return f"{location_variants_dir()}/{location_id}_{safe_state_tag(facing)}{suffix}"
+
+
+def location_grid_provenance_path(location_id: str, suffix: str = ".grid.json") -> str:
+    """Sidecar recording the sha256 of the 2x2 grid primary the cardinal cells
+    were cut from. Written by the grid tagger (writer) every time it cuts the
+    cells; read by the per-frame reference collector so a primary replaced
+    OUTSIDE the cutter (e.g. overwritten with a flat, non-grid image) is never
+    served via stale cells nor quartered into garbage crops. Shared helper so
+    writer and reader can never desync.
+    """
+    return f"{location_variants_dir()}/{location_id}{suffix}"
+
+
 def prop_image_path(prop_id: str, suffix: str = ".png") -> str:
     return f"props/generated/{prop_id}{suffix}"
 
@@ -121,8 +144,29 @@ def location_primary_dir() -> str:
     return "locations/primary"
 
 
+def location_variants_dir() -> str:
+    return "locations/variants"
+
+
+def frame_blocking_dir() -> str:
+    return "frames/blocking"
+
+
+def frame_blocking_path(frame_id: str, kind: str, suffix: str = ".png") -> str:
+    """Canonical path for a per-frame directional engine render.
+
+    ``kind`` is ``"cam"`` (the frame's camera-POV blocking render) or
+    ``"topdown"`` (the global top-down blocking schematic).
+    """
+    return f"{frame_blocking_dir()}/{frame_id}_{kind}{suffix}"
+
+
 def prop_generated_dir() -> str:
     return "props/generated"
+
+
+def prop_variants_dir() -> str:
+    return "props/variants"
 
 
 def frame_composed_dir() -> str:
@@ -221,7 +265,7 @@ def prop_id_from_generated_path(path_value: str | Path) -> str:
     return Path(str(path_value or "")).stem
 
 
-# asset_kind values mirror `screenwire_project_assets.asset_kind`. Keep this
+# asset_kind values mirror `morpheuswire_project_assets.asset_kind`. Keep this
 # table aligned with `INDEXED_ASSET_KIND_BY_MEDIA_KIND` above and with the
 # graph collection names in `graph/schema.py`.
 _GRAPH_COLLECTION_BY_ASSET_KIND: dict[str, str] = {
@@ -241,7 +285,7 @@ def graph_collection_for_asset_kind(asset_kind: str) -> str | None:
 def entity_descriptor_from_relative_path(path_value: str | Path) -> tuple[str, str] | None:
     """Parse a project-relative media path into (asset_kind, entity_id).
 
-    Returns the canonical `screenwire_project_assets.asset_kind` and the
+    Returns the canonical `morpheuswire_project_assets.asset_kind` and the
     graph-node id (with `_ref` / `_gen` decorations stripped). Returns
     None for paths that do not map to a graph-bearing asset — source
     files, creative_output drafts, exports, scaffold metadata, etc.
@@ -405,6 +449,8 @@ def reference_category_for_path(path_value: str | Path) -> str:
         return "prop"
     if kind == "locations":
         return "location"
+    if kind == "directional":
+        return "directional"
     if kind == "frames":
         return "previous"
     return "misc"
@@ -448,7 +494,7 @@ def relative_media_path_candidates(kind: str, filename: str) -> list[str]:
     elif kind_norm == "locations":
         candidates = [f"locations/primary/{safe}"]
     elif kind_norm == "props":
-        candidates = [f"props/generated/{safe}"]
+        candidates = [f"props/generated/{safe}", f"props/variants/{safe}"]
     elif kind_norm == "frames":
         candidates = [f"frames/composed/{safe}"]
         if not stem.endswith("_gen"):

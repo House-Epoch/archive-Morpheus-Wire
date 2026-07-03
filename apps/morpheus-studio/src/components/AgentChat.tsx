@@ -501,7 +501,10 @@ export function AgentChat() {
       return;
     }
     if (action === 'decline') {
-      void handleSend('Decline this plan. Do not make changes.');
+      // Must match the backend's _DECLINE_RE (keyword at end-of-string) and
+      // avoid _ACTION_VERB_PATTERN words like "changes", or the agent routes
+      // the decline into another approval plan instead of the decline branch.
+      void handleSend('decline');
       return;
     }
     setInputValue(`Revise the plan: ${plan.task || ''}`.trim() + ' ');

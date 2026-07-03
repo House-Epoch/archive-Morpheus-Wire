@@ -13,7 +13,8 @@ import { workerStatusUnavailable } from './workerActivityState';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import { showFullErrorToast } from '../lib/errorToast';
-import type { ProjectStatus, WorkspaceSnapshot, WorkerStatus } from '../types';
+import { projectDisplayName } from '../lib/projectDisplay';
+import type { ProjectStatus, TimelineFrame, WorkspaceSnapshot, WorkerStatus } from '../types';
 import type { WorkflowGate } from '../lib/pipelineDisplay';
 import { DEFAULT_POLLING_STRATEGY, type PollingAction } from '../hooks/useAdaptivePolling';
 
@@ -22,6 +23,7 @@ type WorkspaceLoadState = 'initial' | 'loading' | 'ready' | 'error';
 const ACTIVE_REFRESH_INTERVAL_MS = 5000;
 const IDLE_REFRESH_INTERVAL_MS = 15000;
 const HIDDEN_REFRESH_INTERVAL_MS = 60000;
+const WORKSPACE_PROJECT_PAGE_LIMIT = 16;
 
 /**
  * Derive the current polling action from project status and worker state.
@@ -74,6 +76,11 @@ const REVIEW_STATUSES = new Set<ProjectStatus>([
   'timeline_review',
 ]);
 
+function isProjectNotFoundError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error || '');
+  return /project not found|http 404/i.test(message);
+}
+
 export function ProjectWorkspace() {
   const {
     currentProject,
@@ -86,6 +93,9 @@ export function ProjectWorkspace() {
     updateProjectStatus,
     updateProjectProgress,
     addMessage,
+    selectProject,
+    setCurrentView,
+    updateFrameQcStatus,
   } = useMorpheusStore();
   const { isMobile } = useWindowSize();
   const projectId = currentProject?.id ?? null;
@@ -155,7 +165,7 @@ export function ProjectWorkspace() {
     }>> = {
       skeleton_review: {
         gate: 'skeleton',
-        content: 'Context Review is ready. Organize the idea, story items, and references, then accept it to start REP writing.',
+        content: 'Outline is ready. Review the story outline — beats, cast, and locations — on the Idea tab, request changes, or accept it to start script writing.',
         actions: ['new_seed', 'edit', 'accept'],
       },
 	      reference_review: {
@@ -290,6 +300,15 @@ export function ProjectWorkspace() {
         } catch (error) {
           lastError = error;
           const message = error instanceof Error ? error.message : '';
+          // Deliberately NOT retrying on our own ATTEMPT_TIMEOUT_MS timeout
+          // (message is "...timed out after Ns"): that timeout is already
+          // 75s, so retrying it up to maxAttempts (4) times compounds to a
+          // 5-minute worst case before the user ever sees an error -- this
+          // is the "opening the studio often fails, takes 1-4 minutes"
+          // symptom. 502/503/504/"Failed to fetch" are genuinely cheap to
+          // retry (the server responds fast either way); a client-side
+          // timeout already cost the full budget once and retrying it
+          // blind doesn't make the backend any faster.
           const isRetryable =
             isInitialLoadForProject &&
             attempt < maxAttempts - 1 &&
@@ -297,8 +316,6 @@ export function ProjectWorkspace() {
               || message.includes('502')
               || message.includes('503')
               || message.includes('504')
-              || message.includes('timed out')
-              || message.includes('timeout')
               || message.includes('Failed to fetch'));
           if (!isRetryable) {
             break;
@@ -339,10 +356,12 @@ export function ProjectWorkspace() {
       // reflects the live backend status/progress. Reconcile just those two
       // fields so the Continue gate and progress bar don't stay frozen on
       // the last successful snapshot.
+      let liveProjectFound = false;
       try {
-        const bridgeList = await bridgeService.listProjects({ limit: 100 });
+        const bridgeList = await bridgeService.listProjects({ limit: WORKSPACE_PROJECT_PAGE_LIMIT });
         if (!controller.signal.aborted && isStillTargetProject()) {
           const liveProject = bridgeList.items.find((item) => item.id === projectId);
+          liveProjectFound = Boolean(liveProject);
           if (liveProject) {
             if (liveProject.status) {
               updateProjectStatus(projectId, liveProject.status);
@@ -354,6 +373,38 @@ export function ProjectWorkspace() {
         }
       } catch (fallbackError) {
         console.warn('Bridge projects fallback failed:', fallbackError);
+      }
+
+      if (
+        isInitialLoadForProject &&
+        isProjectNotFoundError(lastError) &&
+        !liveProjectFound &&
+        isStillTargetProject()
+      ) {
+        const message = showFullErrorToast(
+          'Could not open workspace',
+          'This project is no longer available for the signed-in Supabase account. Returning to the project directory.',
+          {
+            id: `workspace-open:${projectId}`,
+          },
+        );
+        setLoadState('error');
+        setLoadError(message);
+        // Stop the WebSocket service's own reconnect loop against this
+        // now-confirmed-dead project id explicitly, rather than waiting for
+        // the projectId-keyed effect below to unwind on next render. That
+        // effect's cleanup does call API.ws.disconnect() (same call), but
+        // only once React actually processes the projectId change -- in the
+        // meantime the socket keeps retrying this id with its own escalating
+        // backoff (807ms up to ~13s, then a 30s slow-retry loop with no
+        // upper bound), which is the WebSocket noise/reconnect-storm half of
+        // the "opening the studio often fails" symptom. Disconnect is
+        // idempotent (WebSocketService.disconnect() checks its own state),
+        // so calling it here and again from the effect cleanup is safe.
+        API.ws.disconnect();
+        selectProject(null);
+        setCurrentView('home');
+        return;
       }
 
       if (isInitialLoadForProject && isStillTargetProject()) {
@@ -388,7 +439,14 @@ export function ProjectWorkspace() {
         }
       }
     }
-  }, [projectId, hydrateWorkspace, updateProjectStatus, updateProjectProgress]);
+  }, [
+    projectId,
+    hydrateWorkspace,
+    updateProjectStatus,
+    updateProjectProgress,
+    selectProject,
+    setCurrentView,
+  ]);
 
   // refreshWorkspaceRef lets the in-flight handler's trailing-edge branch
   // call through to the latest callback without taking a closure on the
@@ -514,6 +572,61 @@ export function ProjectWorkspace() {
     };
   }, [projectId]);
 
+  // Per-frame QC spinner: while workers are active, poll the structured
+  // frame_qc_status events (emitted by the Phase 5 worker around each QC
+  // pass) and mirror the latest state per frame onto the timeline cards.
+  useEffect(() => {
+    if (!projectId) {
+      return;
+    }
+    let cancelledQc = false;
+    let qcInFlight = false;
+    const tick = async (finalPass: boolean) => {
+      if (qcInFlight) return;
+      qcInFlight = true;
+      try {
+        const response = await API.workers.getEvents(projectId, {
+          event: 'frame_qc_status',
+          limit: 60,
+        });
+        if (cancelledQc || !response.supported) return;
+        const latest = new Map<string, string>();
+        for (const item of response.items || []) {
+          // items arrive newest-first; keep only the latest status per frame
+          const frameId = item.item_id || '';
+          if (frameId && !latest.has(frameId)) {
+            latest.set(frameId, item.message || '');
+          }
+        }
+        latest.forEach((status, frameId) => {
+          // On the final pass (workers just went idle) a frame whose last
+          // polled status is still 'running' can never receive its terminal
+          // event — clear it so the spinner can't get stuck.
+          const resolved = finalPass && status === 'running' ? undefined : status || undefined;
+          updateFrameQcStatus(frameId, resolved as TimelineFrame['qcStatus']);
+        });
+      } catch {
+        // Best-effort UI feedback — never surface polling errors.
+      } finally {
+        qcInFlight = false;
+      }
+    };
+    if (!hasInFlightWorker) {
+      // Workers just went idle: one last fetch picks up terminal events that
+      // landed between polls, then any leftover 'running' is cleared above.
+      void tick(true);
+      return () => {
+        cancelledQc = true;
+      };
+    }
+    void tick(false);
+    const qcTimer = window.setInterval(() => void tick(false), 4000);
+    return () => {
+      cancelledQc = true;
+      window.clearInterval(qcTimer);
+    };
+  }, [projectId, hasInFlightWorker, updateFrameQcStatus]);
+
   if (!currentProject) {
     return (
       <div className="workspace-empty-state">
@@ -526,33 +639,12 @@ export function ProjectWorkspace() {
     );
   }
 
-  // First load for this project: show the standard loader so the user
-  // sees *something* during the cold spawn instead of empty DetailPanel
-  // / AgentChat shells.
-  if (loadState === 'loading' || loadState === 'initial') {
-    const hintLines = [
-      'Gathering your latest production.',
-      'Boards, references, and timeline will appear together.',
-    ];
-    if (loadAttempt > 1) {
-      hintLines.unshift(`Still opening ${currentProject.name}.`);
-    }
-    return (
-      <PageLoader
-        kicker="Morpheus"
-        title={`Opening ${currentProject.name}`}
-        message="Preparing your film workspace."
-        hintLines={hintLines}
-      />
-    );
-  }
-
   if (loadState === 'error') {
     return (
       <PageLoader
         variant="error"
         kicker="Morpheus"
-        title={`Couldn't open ${currentProject.name}`}
+        title={`Couldn't open ${projectDisplayName(currentProject)}`}
         message={loadError || 'The workspace failed to load. Check your session and try again.'}
         onRetry={() => {
           lastLoadedProjectIdRef.current = null;
@@ -564,6 +656,27 @@ export function ProjectWorkspace() {
           refreshPendingRef.current = false;
           void refreshWorkspace();
         }}
+      />
+    );
+  }
+
+  const isWorkspaceHydrating = loadState === 'loading' || loadState === 'initial';
+  const displayName = projectDisplayName(currentProject);
+  const workspaceHydrateMessage =
+    loadAttempt > 1
+      ? `Still opening ${displayName}.`
+      : 'Preparing the latest boards, references, and timeline.';
+
+  // Hold the full-bleed brand splash until the first workspace snapshot
+  // hydrates. Mounting DetailPanel/AgentChat/TimelineBar mid-hydrate showed
+  // empty (or previous-project) panels behind a small "Opening…" banner —
+  // the loader now owns the whole transition and carries that status text.
+  if (isWorkspaceHydrating) {
+    return (
+      <PageLoader
+        kicker="Morpheus"
+        title={`Opening ${displayName}`}
+        message={workspaceHydrateMessage}
       />
     );
   }

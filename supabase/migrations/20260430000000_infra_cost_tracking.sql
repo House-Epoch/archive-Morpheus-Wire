@@ -3,7 +3,7 @@
 -- The existing screenwire_usage_jobs / screenwire_token_usage tables cover
 -- AI model costs (xAI, Replicate). This migration adds per-session compute
 -- cost tracking for Railway runtime sidecars and worker processes so the
--- Team Console can show a unified cost picture: AI + infra.
+-- Admin Console can show a unified cost picture: AI + infra.
 --
 -- The web gateway and worker record one row per sidecar session (spawn →
 -- teardown) into `screenwire_infra_costs`. A daily rollup trigger

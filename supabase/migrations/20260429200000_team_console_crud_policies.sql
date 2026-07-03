@@ -1,6 +1,6 @@
--- Team Console CRUD: RLS write policies + seed fix.
+-- Admin Console CRUD: RLS write policies + seed fix.
 --
--- The team_console_api.py endpoints for Members, Requests, Projects, and
+-- The admin_console/api.py endpoints for Members, Requests, Projects, and
 -- Trials perform writes via the service-role key (bypasses RLS). This
 -- migration adds the corresponding service-role write policies so PostgREST
 -- doesn't reject the requests even when RLS is enabled, and adds admin-level
@@ -15,7 +15,7 @@
 -- 1. access_grants — service-role + admin write policies
 -- =========================================================================
 
--- Service-role full access (used by team_console_api writes).
+-- Service-role full access (used by admin_console_api writes).
 drop policy if exists "service role manages access grants" on public.access_grants;
 create policy "service role manages access grants"
   on public.access_grants
@@ -45,7 +45,7 @@ create policy "admins can update access grants"
 -- 2. contact_requests — service-role + admin update policy
 -- =========================================================================
 
--- Service-role full access (used by team_console_api resolve endpoint).
+-- Service-role full access (used by admin_console_api resolve endpoint).
 drop policy if exists "service role manages contact requests" on public.contact_requests;
 create policy "service role manages contact requests"
   on public.contact_requests
@@ -67,7 +67,7 @@ create policy "admins can update contact requests"
 -- 3. beta_signups — service-role + admin update policy
 -- =========================================================================
 
--- Service-role full access (used by team_console_api resolve endpoint).
+-- Service-role full access (used by admin_console_api resolve endpoint).
 drop policy if exists "service role manages beta signups" on public.beta_signups;
 create policy "service role manages beta signups"
   on public.beta_signups
@@ -89,7 +89,7 @@ create policy "admins can update beta signups"
 -- 4. projects — service-role + admin update policy
 -- =========================================================================
 
--- Service-role full access (used by team_console_api project edit endpoint).
+-- Service-role full access (used by admin_console_api project edit endpoint).
 drop policy if exists "service role manages projects" on public.projects;
 create policy "service role manages projects"
   on public.projects

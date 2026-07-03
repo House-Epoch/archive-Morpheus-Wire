@@ -69,7 +69,10 @@ interface FeaturedDemoFrame {
 
 interface FeaturedDemoManifest {
   version: number;
+  source?: string;
+  sourceType?: string;
   sourceProjectId?: string;
+  projectPath?: string;
   title: string;
   summary?: string;
   mediaStyle?: string;
@@ -85,8 +88,21 @@ interface FeaturedDemoManifest {
     props: FeaturedDemoEntity[];
   };
   timeline: FeaturedDemoFrame[];
+  walkthrough?: {
+    timelineFrameIds?: string[];
+    clipFrameIds?: string[];
+    referenceCastIds?: string[];
+    referenceLocationIds?: string[];
+    referencePropIds?: string[];
+    referenceCast?: FeaturedDemoEntity[];
+    referenceLocations?: FeaturedDemoEntity[];
+    referenceProps?: FeaturedDemoEntity[];
+    clips?: FeaturedDemoFrame[];
+  };
   overviewVideoUrl?: string | null;
   coverImageUrl?: string | null;
+  coverImageOverrideUrl?: string | null;
+  projectCoverImageUrl?: string | null;
   posterUrl?: string | null;
 }
 
@@ -99,7 +115,14 @@ interface TabItem {
 
 interface FeaturedDemoPreviewProps {
   mode?: 'timeline' | 'tabs' | 'tour' | 'cover';
+  // When provided, skip the network fetch and render against this manifest.
+  // Used by Admin Console > Walkthrough Media to live-preview unsaved config.
+  manifestOverride?: FeaturedDemoManifest;
 }
+
+export type FeaturedDemoPreviewManifest = FeaturedDemoManifest;
+export type FeaturedDemoPreviewEntity = FeaturedDemoEntity;
+export type FeaturedDemoPreviewFrame = FeaturedDemoFrame;
 
 interface DemoVideoClip {
   key: string;
@@ -108,10 +131,23 @@ interface DemoVideoClip {
   label: string;
 }
 
-const FEATURED_DEMO_MANIFEST_URLS = [
-  '/api/demo/featured',
-  '/demo/featured/manifest.json',
-];
+// The bundled static snapshot renders immediately, then the live gateway
+// manifest replaces it when available. This keeps the landing page responsive
+// while still honoring the admin-selected featured project and fresh media URLs.
+const STATIC_FEATURED_DEMO_MANIFEST_URL = '/demo/featured/manifest.json';
+const LIVE_FEATURED_DEMO_MANIFEST_URL = '/api/demo/featured';
+const FEATURED_DEMO_STATIC_FETCH_TIMEOUT_MS = 2000;
+const FEATURED_DEMO_LIVE_FETCH_TIMEOUT_MS = 10000;
+
+async function fetchWithTimeout(url: string, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
 const COVER_ART_MEDIA_STYLE: CSSProperties = {
   aspectRatio: 'auto',
@@ -416,45 +452,80 @@ export function FeaturedDemoPreview(props: FeaturedDemoPreviewProps) {
   return <FeaturedDemoProjectShowcase {...props} />;
 }
 
-export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPreviewProps) {
-  const [demo, setDemo] = useState<FeaturedDemoManifest | null>(null);
+function FeaturedDemoProjectShowcase({ mode = 'tabs', manifestOverride }: FeaturedDemoPreviewProps) {
+  const [demo, setDemo] = useState<FeaturedDemoManifest | null>(manifestOverride ?? null);
   const [activeTab, setActiveTab] = useState<DemoTab>(mode === 'tabs' ? 'cast' : 'timeline');
-  const [activeFrameId, setActiveFrameId] = useState<string | null>(null);
+  const [activeFrameId, setActiveFrameId] = useState<string | null>(
+    manifestOverride?.timeline?.[0]?.id ?? null,
+  );
   const [loadFailed, setLoadFailed] = useState(false);
   const previewMotionRef = useScrollResponsiveDemoGlow<HTMLDivElement>();
   const timelineRailRef = useRef<HTMLDivElement | null>(null);
 
+  // When a manifestOverride is supplied (embeds/tests) we render it directly
+  // instead of fetching. Sync on change during render rather than inside the
+  // effect below — the React-recommended alternative that avoids a
+  // setState-in-effect cascade (https://react.dev/learn/you-might-not-need-an-effect).
+  const [prevManifestOverride, setPrevManifestOverride] = useState(manifestOverride);
+  if (prevManifestOverride !== manifestOverride) {
+    setPrevManifestOverride(manifestOverride);
+    if (manifestOverride) {
+      setDemo(manifestOverride);
+      setActiveFrameId(manifestOverride.timeline?.[0]?.id ?? null);
+      setLoadFailed(false);
+    }
+  }
+
   useEffect(() => {
+    if (manifestOverride) {
+      return;
+    }
     let cancelled = false;
+    const applyDemoManifest = (payload: FeaturedDemoManifest) => {
+      setDemo(payload);
+      setActiveFrameId(payload.timeline?.[0]?.id ?? null);
+      setLoadFailed(false);
+    };
+    const fetchDemoManifest = async (url: string, timeoutMs: number) => {
+      const response = await fetchWithTimeout(url, timeoutMs);
+      if (!response.ok) {
+        throw new Error(`${url} HTTP ${response.status}`);
+      }
+      return (await response.json()) as FeaturedDemoManifest;
+    };
     async function loadDemo() {
+      let staticPayload: FeaturedDemoManifest | null = null;
+      let staticError: Error | null = null;
+
       try {
-        let payload: FeaturedDemoManifest | null = null;
-        let lastError: Error | null = null;
-        for (const url of FEATURED_DEMO_MANIFEST_URLS) {
-          try {
-            const response = await fetch(url);
-            if (!response.ok) {
-              throw new Error(`${url} HTTP ${response.status}`);
-            }
-            payload = (await response.json()) as FeaturedDemoManifest;
-            break;
-          } catch (error) {
-            lastError = error as Error;
-            if (cancelled) return;
-          }
-        }
-        if (!payload) {
-          throw lastError || new Error('Featured demo manifest unavailable');
-        }
+        staticPayload = await fetchDemoManifest(
+          STATIC_FEATURED_DEMO_MANIFEST_URL,
+          FEATURED_DEMO_STATIC_FETCH_TIMEOUT_MS,
+        );
         if (!cancelled) {
-          setDemo(payload);
-          setActiveFrameId(payload.timeline?.[0]?.id ?? null);
-          setLoadFailed(false);
+          applyDemoManifest(staticPayload);
+        }
+      } catch (error) {
+        staticError = error as Error;
+        if (cancelled) return;
+      }
+
+      try {
+        const livePayload = await fetchDemoManifest(
+          LIVE_FEATURED_DEMO_MANIFEST_URL,
+          FEATURED_DEMO_LIVE_FETCH_TIMEOUT_MS,
+        );
+        if (!cancelled) {
+          applyDemoManifest(livePayload);
         }
       } catch (error) {
         if (!cancelled) {
-          console.warn('Featured demo manifest unavailable:', error);
-          setLoadFailed(true);
+          if (!staticPayload) {
+            console.warn('Featured demo manifest unavailable:', error || staticError);
+            setLoadFailed(true);
+          } else {
+            console.debug('Live featured demo manifest unavailable; using bundled snapshot:', error);
+          }
         }
       }
     }
@@ -462,7 +533,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [manifestOverride]);
 
   const handleTimelineHoverScroll = useCallback((event: MouseEvent<HTMLDivElement>) => {
     const rail = timelineRailRef.current;
@@ -483,16 +554,28 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
     }
   }, []);
 
-  const frames = demo?.timeline ?? [];
-  const cast = demo?.entities.cast ?? [];
-  const locations = demo?.entities.locations ?? [];
-  const props = demo?.entities.props ?? [];
-  const activeFrame =
-    frames.find((frame) => frame.id === activeFrameId) ?? frames[0] ?? null;
-  const activeImageUrl = activeFrame?.imageUrl || demo?.posterUrl || frames[0]?.imageUrl || null;
+  const frames = useMemo(() => demo?.timeline ?? [], [demo]);
+  const walkthroughClipFrames = useMemo(() => demo?.walkthrough?.clips ?? [], [demo]);
+  const cast = useMemo(() => demo?.entities.cast ?? [], [demo]);
+  const locations = useMemo(() => demo?.entities.locations ?? [], [demo]);
+  const props = useMemo(() => demo?.entities.props ?? [], [demo]);
+  const activeFrame = useMemo(
+    () => frames.find((frame) => frame.id === activeFrameId) ?? frames[0] ?? null,
+    [activeFrameId, frames],
+  );
+  // Memoize so the derived URL is a stable dependency of previewVideoClips
+  // below; a plain const trips the compiler's preserve-manual-memoization rule.
+  const activeImageUrl = useMemo(
+    () => activeFrame?.imageUrl || demo?.posterUrl || frames[0]?.imageUrl || null,
+    [activeFrame, demo, frames],
+  );
   const previewVideoClips = useMemo(
-    () => (demo ? demoVideoClips(demo, frames, activeImageUrl) : []),
-    [activeImageUrl, demo, frames],
+    () => (demo ? demoVideoClips(
+      demo,
+      walkthroughClipFrames.length ? walkthroughClipFrames : frames,
+      activeImageUrl,
+    ) : []),
+    [activeImageUrl, demo, frames, walkthroughClipFrames],
   );
 
   const castNameById = useMemo(() => new Map(cast.map((item) => [item.id, item.name])), [cast]);
@@ -580,8 +663,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
         demo={demo}
         frames={frames}
         cast={cast}
-        locations={locations}
-        props={props}
+        referenceCast={demo.walkthrough?.referenceCast ?? []}
         activeFrame={activeFrame}
         activeImageUrl={activeImageUrl}
         onFrameActivate={setActiveFrameId}
@@ -697,7 +779,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
               {entityRows.map((entity) => (
                 <article className="featured-demo-entity" key={entity.id}>
                   <div className="featured-demo-entity-thumb">
-                    {entityThumbnailUrl(entity) ? <img src={entityThumbnailUrl(entity) || ''} alt={entity.name} /> : <Film size={18} />}
+                    {entityThumbnailUrl(entity) ? <img src={entityThumbnailUrl(entity) || ''} alt={entity.name} loading="lazy" decoding="async" /> : <Film size={18} />}
                   </div>
                   <div>
                     <span>{isReferenceImage(entity) ? 'Reference' : 'Frame sample'}</span>
@@ -739,7 +821,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
               onClick={() => setActiveFrameId(frame.id)}
               title={frame.label}
             >
-              {frameThumbnailUrl(frame) ? <img src={frameThumbnailUrl(frame) || ''} alt="" aria-hidden="true" /> : null}
+              {frameThumbnailUrl(frame) ? <img src={frameThumbnailUrl(frame) || ''} alt="" aria-hidden="true" loading="lazy" decoding="async" /> : null}
               <span>{String(frame.sequence).padStart(2, '0')}</span>
             </button>
           );
@@ -764,7 +846,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
               onClick={() => setActiveFrameId(frame.id)}
             >
               <span>{String(frame.sequence).padStart(2, '0')}</span>
-              {frameThumbnailUrl(frame) ? <img src={frameThumbnailUrl(frame) || ''} alt="" aria-hidden="true" /> : <Film size={18} />}
+              {frameThumbnailUrl(frame) ? <img src={frameThumbnailUrl(frame) || ''} alt="" aria-hidden="true" loading="lazy" decoding="async" /> : <Film size={18} />}
               <strong>{formatDuration(frame.duration)}</strong>
             </button>
           );
@@ -786,7 +868,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
                   <div className="featured-demo-reference-strip">
                     {block.items.slice(0, 4).map((item) => (
                       <div className="featured-demo-reference-thumb" key={`${block.id}-${item.id}`}>
-                        {entityThumbnailUrl(item) ? <img src={entityThumbnailUrl(item) || ''} alt={item.name} /> : <Film size={16} />}
+                        {entityThumbnailUrl(item) ? <img src={entityThumbnailUrl(item) || ''} alt={item.name} loading="lazy" decoding="async" /> : <Film size={16} />}
                         <span>{item.name}</span>
                       </div>
                     ))}
@@ -815,7 +897,7 @@ export function FeaturedDemoProjectShowcase({ mode = 'tabs' }: FeaturedDemoPrevi
                 key={`drag-${item.id}`}
                 style={{ animationDelay: `${index * 1.15}s` }}
               >
-                {entityThumbnailUrl(item.item) ? <img src={entityThumbnailUrl(item.item) || ''} alt="" aria-hidden="true" /> : null}
+                {entityThumbnailUrl(item.item) ? <img src={entityThumbnailUrl(item.item) || ''} alt="" aria-hidden="true" loading="lazy" decoding="async" /> : null}
                 <span>{item.item?.name || item.fallback}</span>
               </div>
             ))}
@@ -830,8 +912,7 @@ interface FeaturedDemoTourProps {
   demo: FeaturedDemoManifest;
   frames: FeaturedDemoFrame[];
   cast: FeaturedDemoEntity[];
-  locations: FeaturedDemoEntity[];
-  props: FeaturedDemoEntity[];
+  referenceCast: FeaturedDemoEntity[];
   activeFrame: FeaturedDemoFrame | null;
   activeImageUrl: string | null;
   onFrameActivate(frameId: string): void;
@@ -848,9 +929,11 @@ function FeaturedDemoCoverBlock({
 }) {
   const coverMotionRef = useScrollResponsiveDemoGlow<HTMLDivElement>();
   const [coverImageFailed, setCoverImageFailed] = useState(false);
-  useEffect(() => {
+  const [prevCoverImageUrl, setPrevCoverImageUrl] = useState(demo.coverImageUrl);
+  if (prevCoverImageUrl !== demo.coverImageUrl) {
+    setPrevCoverImageUrl(demo.coverImageUrl);
     setCoverImageFailed(false);
-  }, [demo.coverImageUrl]);
+  }
   const preferredCoverArtUrl = !coverImageFailed ? demo.coverImageUrl : null;
   const coverArtUrl = preferredCoverArtUrl || demo.posterUrl || activeImageUrl || frames[0]?.imageUrl || null;
 
@@ -899,6 +982,7 @@ function FeaturedDemoTour({
   demo,
   frames,
   cast,
+  referenceCast,
   activeFrame,
   activeImageUrl,
   onFrameActivate,
@@ -913,13 +997,14 @@ function FeaturedDemoTour({
     ...MEDIA_STYLES.filter((style) => style.id !== selectedStyle.id),
   ].slice(0, 4);
   const visibleFrames = frames.slice(0, 6);
-  const incomingCast = cast[0] ?? null;
-  const generatedCast = cast.slice(1, 4);
+  const selectedReferenceCast = referenceCast.length ? referenceCast : cast;
+  const incomingCast = selectedReferenceCast[0] ?? null;
+  const generatedCast = selectedReferenceCast.slice(1, 4);
   const selectedStoryFrame = visibleFrames.find((frame) => frame.id === activeFrame?.id) ?? visibleFrames[0] ?? null;
   const dialogue = selectedStoryFrame?.dialogue?.[0] ?? null;
   const videoPoster = demo.posterUrl || activeImageUrl || visibleFrames[0]?.imageUrl || undefined;
   const clips = useMemo(
-    () => demoVideoClips(demo, frames, videoPoster || null),
+    () => demoVideoClips(demo, demo.walkthrough?.clips?.length ? demo.walkthrough.clips : frames, videoPoster || null),
     [demo, frames, videoPoster],
   );
 
@@ -1108,11 +1193,12 @@ function DemoVideoPlaythrough({
   const [activeClipIndex, setActiveClipIndex] = useState(0);
   const [videoRef, shouldLoadVideo] = useInViewport<HTMLVideoElement>({ rootMargin: '520px' });
   const clipSignature = clips.map((clip) => clip.key).join('|');
-  const activeClip = clips[activeClipIndex] ?? clips[0] ?? null;
-
-  useEffect(() => {
+  const [prevClipSignature, setPrevClipSignature] = useState(clipSignature);
+  if (prevClipSignature !== clipSignature) {
+    setPrevClipSignature(clipSignature);
     setActiveClipIndex(0);
-  }, [clipSignature]);
+  }
+  const activeClip = clips[activeClipIndex] ?? clips[0] ?? null;
 
   useEffect(() => {
     const video = videoRef.current;
@@ -1360,19 +1446,24 @@ function DemoTimelineStrip({
     setEdgeDirection(null);
   }, [unlockTimelineVerticalScroll]);
 
-  const runTimelineHoverScroll = useCallback((timestamp: number) => {
+  const handleTimelineHoverTick = useCallback((timestamp: number) => {
     const state = edgeScrollRef.current;
     const scroller = timelineScrollRef.current;
     if (!state.direction || !scroller) {
-      stopTimelineHoverScroll();
+      if (state.frame) {
+        cancelAnimationFrame(state.frame);
+      }
+      state.direction = null;
+      state.speed = 0;
+      state.frame = 0;
+      state.lastTimestamp = 0;
       return;
     }
     const deltaTime = state.lastTimestamp ? Math.min(48, timestamp - state.lastTimestamp) : 16;
     state.lastTimestamp = timestamp;
     const directionMultiplier = state.direction === 'right' ? 1 : -1;
     scroller.scrollLeft += directionMultiplier * state.speed * (deltaTime / 1000);
-    state.frame = requestAnimationFrame(runTimelineHoverScroll);
-  }, [stopTimelineHoverScroll]);
+  }, []);
 
   const handleTimelineHoverMove = useCallback((event: MouseEvent<HTMLDivElement> | PointerEvent<HTMLDivElement>) => {
     const scroller = timelineScrollRef.current;
@@ -1403,9 +1494,9 @@ function DemoTimelineStrip({
     setEdgeDirection(direction);
     if (!state.frame) {
       state.lastTimestamp = performance.now();
-      state.frame = requestAnimationFrame(runTimelineHoverScroll);
+      state.frame = requestAnimationFrame(handleTimelineHoverTick);
     }
-  }, [lockTimelineVerticalScroll, runTimelineHoverScroll, stopTimelineHoverScroll]);
+  }, [handleTimelineHoverTick, lockTimelineVerticalScroll, stopTimelineHoverScroll]);
 
   const handleTimelineWheel = useCallback((event: WheelEvent<HTMLDivElement>) => {
     if (edgeScrollRef.current.direction) {
@@ -1478,7 +1569,7 @@ function DemoTimelineStrip({
     }
     const thumbUrl = frameThumbnailUrl(frame);
     return thumbUrl ? (
-      <img src={thumbUrl} alt={frame.label} />
+      <img src={thumbUrl} alt={frame.label} loading="lazy" decoding="async" />
     ) : (
       <div className="timeline-media-window-placeholder">
         <Image size={18} />
@@ -1510,8 +1601,11 @@ function DemoTimelineStrip({
     );
   };
 
+  // Unlike the editor timeline, the demo strip shows a single bundle card,
+  // so it sizes to the strip (via .featured-demo-tour-timeline CSS) instead
+  // of a duration-derived pixel width that can overflow the tour panel.
   const renderVideoSegment = () => (
-    <div className="timeline-video-segment compact bundle" style={{ width: `${Math.max(420, Math.round(totalDuration * 50))}px` }}>
+    <div className="timeline-video-segment compact bundle">
       <div className="timeline-video-segment-shell">
         <button type="button" className="timeline-video-segment-card selected" aria-label="Review video bundle">
           <div className="timeline-video-segment-media">
@@ -1537,7 +1631,7 @@ function DemoTimelineStrip({
             <div className="timeline-video-segment-stills" aria-hidden="true">
               {frames.slice(0, 4).map((frame) => (
                 <span className="timeline-video-segment-still" key={`tour-still-${frame.id}`}>
-                  {frameThumbnailUrl(frame) ? <img src={frameThumbnailUrl(frame) || ''} alt="" /> : null}
+                  {frameThumbnailUrl(frame) ? <img src={frameThumbnailUrl(frame) || ''} alt="" loading="lazy" decoding="async" /> : null}
                 </span>
               ))}
             </div>

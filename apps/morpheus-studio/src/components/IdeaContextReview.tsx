@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { toast } from 'sonner';
-import { ChevronDown, Image, MessageSquare, Plus, Upload, X } from 'lucide-react';
+import { ChevronDown, FileText, MessageSquare, Plus, Upload } from 'lucide-react';
 import API from '../services/api';
 import { useMorpheusStore } from '../store';
-import type { Entity, EntityType, SourceDocument, VisualReferenceSeed, VisualReferenceType } from '../types';
+import type { Entity, EntityType, VisualReferenceSeed } from '../types';
 
 type EditableEntityType = Exclude<EntityType, 'cast_variant'>;
 
@@ -36,14 +36,6 @@ const EMPTY_FORM: EntityForm = {
   description: '',
 };
 
-const MAX_VISUAL_REFERENCES = 14;
-const VISUAL_REFERENCE_TYPES: Array<{ value: Exclude<VisualReferenceType, ''>; label: string }> = [
-  { value: 'location', label: 'Location' },
-  { value: 'aesthetic', label: 'Aesthetic' },
-  { value: 'prop', label: 'Prop' },
-  { value: 'cast', label: 'Cast' },
-];
-
 function recordValue(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
@@ -68,11 +60,28 @@ function entityMetadata(entity: Entity): Record<string, unknown> {
   return recordValue(entity.metadata);
 }
 
+// Join appearance fragments while skipping fragments whose text is already
+// present in what came before. Cast identity carries composite fields
+// (`head` = "eyes: …; hair: …; face: …; skin: …", `build` = "stature: …;
+// upperbody: …; lowerbody: …") alongside the individual parts, so a naive
+// join prints every attribute twice.
+function joinDistinctFragments(fragments: unknown[]): string {
+  const parts: string[] = [];
+  for (const fragment of fragments) {
+    const text = stringValue(fragment).trim();
+    if (!text) continue;
+    const seen = parts.join(' ').toLowerCase();
+    if (seen.includes(text.toLowerCase())) continue;
+    parts.push(text);
+  }
+  return parts.join(' ');
+}
+
 function entityAppearance(entity: Entity): string {
   const metadata = entityMetadata(entity);
   if (entity.type === 'cast') {
     const identity = recordValue(metadata.identity);
-    return [
+    return joinDistinctFragments([
       identity.head,
       identity.eyes,
       identity.hair,
@@ -82,21 +91,21 @@ function entityAppearance(entity: Entity): string {
       identity.stature,
       identity.upperbody,
       identity.lowerbody,
-    ].map(stringValue).filter(Boolean).join(' ');
+    ]);
   }
   if (entity.type === 'location') {
-    return [
+    return joinDistinctFragments([
       metadata.size,
       metadata.structures,
       metadata.appearance,
       metadata.views,
-    ].map(stringValue).filter(Boolean).join(' ');
+    ]);
   }
-  return [
+  return joinDistinctFragments([
     metadata.appearance,
     metadata.use,
     entity.description,
-  ].map(stringValue).filter(Boolean).join(' ');
+  ]);
 }
 
 function entityDescription(entity: Entity): string {
@@ -173,9 +182,12 @@ function applyImageFile(file: File | null, onApply: (file: File, preview: string
   onApply(file, URL.createObjectURL(file));
 }
 
-function sourceDocumentLabel(document: SourceDocument): string {
-  const kb = document.size ? Math.max(1, Math.round(document.size / 1024)) : 0;
-  return kb ? `${document.name} · ${kb} KB` : document.name;
+function documentSizeLabel(size?: number): string {
+  if (!size || size <= 0) return '';
+  if (size < 1024) return `${size} B`;
+  const kb = size / 1024;
+  if (kb < 1024) return `${Math.max(1, Math.round(kb))} KB`;
+  return `${(kb / 1024).toFixed(1)} MB`;
 }
 
 export function IdeaContextReview() {
@@ -252,56 +264,6 @@ export function IdeaContextReview() {
     } catch (error) {
       console.error('Context Review idea save failed:', error);
       toast.error('Idea save failed');
-    } finally {
-      setSavingId(null);
-    }
-  };
-
-  const updateVisualReference = (index: number, patch: Partial<VisualReferenceSeed>) => {
-    setVisualReferences((current) => current.map((reference, referenceIndex) =>
-      referenceIndex === index ? { ...reference, ...patch } : reference,
-    ));
-  };
-
-  const removeVisualReference = (index: number) => {
-    setVisualReferences((current) => current.filter((_, referenceIndex) => referenceIndex !== index));
-  };
-
-  const uploadVisualReferenceFiles = async (files: File[]) => {
-    if (!currentProject) return;
-    const imageFiles = files.filter((file) => file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(file.name));
-    if (!imageFiles.length) return;
-    const remaining = MAX_VISUAL_REFERENCES - visualReferences.length;
-    if (remaining <= 0) {
-      toast.warning(`Visual references are capped at ${MAX_VISUAL_REFERENCES} images.`);
-      return;
-    }
-    const selected = imageFiles.slice(0, remaining);
-    if (imageFiles.length > selected.length) {
-      toast.warning(`Only ${remaining} visual reference slot${remaining === 1 ? '' : 's'} available.`);
-    }
-    setSavingId('visual-references');
-    try {
-      const uploadedReferences: VisualReferenceSeed[] = [];
-      for (const file of selected) {
-        const uploaded = await API.concept.uploadFile(currentProject.id, file);
-        uploadedReferences.push({
-          path: uploaded.path,
-          filename: file.name,
-          label: '',
-          name: '',
-          type: '',
-          source: 'context_review',
-          imageUrl: uploaded.imageUrl || undefined,
-        });
-      }
-      const nextReferences = [...visualReferences, ...uploadedReferences];
-      setVisualReferences(nextReferences);
-      const snapshot = await API.contextReview.saveIdea(currentProject.id, ideaDraft, nextReferences);
-      hydrateWorkspace(snapshot);
-    } catch (error) {
-      console.error('Context Review visual reference upload failed:', error);
-      toast.error('Visual reference upload failed');
     } finally {
       setSavingId(null);
     }
@@ -486,105 +448,58 @@ export function IdeaContextReview() {
   return (
     <div className="idea-context-review">
       <section className="idea-context-summary" aria-label="Idea">
-        <div>
+        <div className="idea-context-head">
           <span className="idea-context-kicker">Source</span>
           <h2>Idea</h2>
+          <p className="idea-context-hint">
+            Your prompt and uploaded documents steer how Morpheus reads this project.
+          </p>
         </div>
+
         <div className="idea-context-input">
           <textarea
             value={ideaDraft}
             onChange={(event) => setIdeaDraft(event.target.value)}
-            placeholder="Starting idea or source notes"
+            placeholder="Describe the starting idea, tone, or direction for this project"
             rows={4}
           />
           <button type="button" onClick={() => void saveIdea()} disabled={savingId === 'idea'}>
             Save idea
           </button>
         </div>
-        {sourceDocuments.length > 0 ? (
-          <div className="idea-source-documents">
-            <div className="idea-source-documents-head">
-              <span>Uploaded text</span>
+
+        <div className="idea-source-columns">
+          <div className="idea-source-card">
+            <div className="idea-source-card-head">
+              <span>Documents</span>
               <span>{sourceDocuments.length} file{sourceDocuments.length === 1 ? '' : 's'}</span>
             </div>
-            <div className="idea-source-scroll" tabIndex={0}>
-              {sourceDocuments.map((document) => (
-                <section key={document.path || document.name} className="idea-source-document">
-                  <div className="idea-source-document-title">{sourceDocumentLabel(document)}</div>
-                  <pre>{document.text}{document.truncated ? '\n\n[Preview truncated]' : ''}</pre>
-                </section>
-              ))}
+            {sourceDocuments.length > 0 ? (
+              <ul className="idea-file-list">
+                {sourceDocuments.map((document) => (
+                  <li key={document.path || document.name} className="idea-file-row">
+                    <FileText size={16} className="idea-file-icon" />
+                    <span className="idea-file-name" title={document.name}>{document.name}</span>
+                    {documentSizeLabel(document.size) ? (
+                      <span className="idea-file-size">{documentSizeLabel(document.size)}</span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="idea-source-empty">No documents uploaded.</p>
+            )}
+          </div>
+
+          <div className="idea-source-card">
+            <div className="idea-source-card-head">
+              <span>Source images</span>
+              <span>Coming soon</span>
             </div>
+            <p className="idea-source-empty">
+              Reference image uploads for source context are coming soon.
+            </p>
           </div>
-        ) : null}
-        <div className="idea-visual-references">
-          <div className="idea-source-documents-head">
-            <span>Visual references</span>
-            <span>{visualReferences.length}/{MAX_VISUAL_REFERENCES}</span>
-          </div>
-          <div className="idea-visual-reference-actions">
-            <label className="idea-visual-reference-upload">
-              <Upload size={14} />
-              Add image
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/*"
-                multiple
-                disabled={savingId === 'visual-references'}
-                onChange={(event) => {
-                  void uploadVisualReferenceFiles(Array.from(event.currentTarget.files || []));
-                  event.currentTarget.value = '';
-                }}
-              />
-            </label>
-          </div>
-          {visualReferences.length > 0 ? (
-            <div className="idea-visual-reference-grid">
-              {visualReferences.map((reference, index) => (
-                <article key={reference.path || reference.id || index} className="idea-visual-reference-card">
-                  <div className="idea-visual-reference-preview">
-                    {reference.imageUrl ? (
-                      <img src={reference.imageUrl} alt={reference.label || reference.filename || 'Visual reference'} />
-                    ) : (
-                      <Image size={18} />
-                    )}
-                    <button
-                      type="button"
-                      aria-label="Remove visual reference"
-                      onClick={() => removeVisualReference(index)}
-                    >
-                      <X size={14} />
-                    </button>
-                  </div>
-                  <input
-                    value={reference.label || reference.name || ''}
-                    onChange={(event) => updateVisualReference(index, {
-                      label: event.target.value,
-                      name: event.target.value,
-                    })}
-                    placeholder="namebox"
-                  />
-                  <div className="idea-visual-reference-types">
-                    {VISUAL_REFERENCE_TYPES.map((typeOption) => {
-                      const selected = reference.type === typeOption.value;
-                      return (
-                        <button
-                          key={typeOption.value}
-                          type="button"
-                          className={selected ? 'selected' : ''}
-                          onClick={() => updateVisualReference(index, {
-                            type: selected ? '' : typeOption.value,
-                          })}
-                        >
-                          {typeOption.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </article>
-              ))}
-            </div>
-          ) : null}
         </div>
       </section>
 

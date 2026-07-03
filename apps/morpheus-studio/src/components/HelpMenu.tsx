@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import {
   BookOpen,
   Bug,
+  Clapperboard,
   Lightbulb,
   HelpCircle,
   MessageSquarePlus,
@@ -36,7 +37,7 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
   const [noteBody, setNoteBody] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const anchorRef = useRef<HTMLDivElement>(null);
-  const { currentProject } = useMorpheusStore();
+  const { currentProject, currentView } = useMorpheusStore();
 
   // Close on outside-click + Escape so the dropdown doesn't stick
   // around if the user clicks back into the workspace.
@@ -139,6 +140,27 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
                 </div>
               </button>
 
+              {currentView === 'project' ? (
+                <button
+                  type="button"
+                  className="help-menu-row"
+                  onClick={() => {
+                    setOpen(false);
+                    // App boots the timeline media-tools tour; the timeline
+                    // bar listens too so it expands before the tour anchors.
+                    // Only offered in the project workspace, where the
+                    // timeline (and its data-tour anchors) is mounted.
+                    window.dispatchEvent(new CustomEvent('morpheus:start-timeline-tour'));
+                  }}
+                >
+                  <Clapperboard size={14} />
+                  <div className="help-menu-row-text">
+                    <span className="help-menu-row-title">Tour the timeline tools</span>
+                    <span className="help-menu-row-sub">Edit, extend, transition, upload &amp; more</span>
+                  </div>
+                </button>
+              ) : null}
+
               <button
                 type="button"
                 className="help-menu-row"
@@ -210,7 +232,7 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
               </div>
               <textarea
                 className="help-menu-note-input"
-                placeholder="What's confusing, broken, or missing? The internal team sees this in the Team Console."
+                placeholder="What's confusing, broken, or missing? The internal team sees this in the Admin Console."
                 value={noteBody}
                 onChange={(e) => setNoteBody(e.target.value)}
                 rows={5}

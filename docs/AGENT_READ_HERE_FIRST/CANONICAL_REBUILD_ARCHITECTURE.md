@@ -66,7 +66,6 @@ Phase 5 frame generation is driven by `FrameNode` plus optional `FramePromptNode
 Image prompts use visual fields only:
 
 - `shot_description`
-- `background_visual_description`
 - `lighting`
 - `emotion`
 - visible cast IDs and frame-visible placement fields
@@ -132,10 +131,10 @@ These are not active architecture:
 - `ShotAudioBeat`
 - `ShotNeighborBeat`
 - `ShotMatchGroup`
-- `StoryboardGrid`
-- `ShotIntent`
+- storyboard-grid generation structures
+- separate shot-intent objects
 - nested frame wrapper classes for lighting, atmosphere, environment, background, directing, composition, or cinematic tags
-- `DialogueNode` as a separate graph node
+- separate dialogue graph nodes
 - frame-prompt packet construction
 - storyboard batches as generation drivers
 

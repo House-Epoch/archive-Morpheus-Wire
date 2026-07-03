@@ -40,6 +40,18 @@ if _raw_sb:
 def _build_default_csp(supabase_origin: str) -> str:
     parts = [
         "default-src 'self'",
+        # script-src retains 'unsafe-inline' by necessity, not oversight: the
+        # served apps/morpheus-studio/index.html carries two REQUIRED inline
+        # <script> blocks (the boot-fallback panel and the stale-bundle
+        # autoreload). This middleware runs on the gateway, which proxies that
+        # HTML from the sidecar rather than serving it locally, and the bundle
+        # can differ across a rolling deploy — so neither a build-emitted
+        # 'sha256-' hash nor a serve-time nonce can be pinned reliably from
+        # here without risking a blank page (the boot-fallback script would be
+        # the first thing blocked). Proper fix is to emit the inline-script
+        # hashes at frontend build time (or inject a per-response nonce where
+        # index.html is served) and drop 'unsafe-inline' then. Operators can
+        # tighten this today via the MORPHEUSWIRE_CSP override.
         "script-src 'self' 'unsafe-inline'",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' data: https://fonts.gstatic.com",

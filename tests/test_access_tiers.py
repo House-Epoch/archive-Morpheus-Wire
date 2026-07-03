@@ -18,6 +18,7 @@ def test_resolve_viewer_capabilities_preserves_gateway_payload_keys() -> None:
         "canReviewRequests": True,
         "canGrantTrialAccess": False,
         "canWhitelistMemberTiers": False,
+        "canUseFullPipelineObservability": False,
         "canSeeAdminPanel": True,
         "canEditPermissions": False,
     }
