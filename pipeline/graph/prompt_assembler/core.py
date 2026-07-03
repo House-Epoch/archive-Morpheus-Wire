@@ -2888,20 +2888,23 @@ def _frame_directional_view_lines(graph: NarrativeGraph, frame: FrameNode) -> li
     """
     camera_facing = str(getattr(frame, "camera_facing", "") or "").strip()
     location_id = str(getattr(frame, "location_id", "") or "").strip()
+    # The authored numeric camera setup (rig/focus/global + orbit/height/
+    # distance), projected to text at contract render — under bypass this is
+    # the only route the cinematographer's setup has to the model. It must
+    # ship even when the frame has no resolvable facing/location (the weak-
+    # directional case is exactly where the authored camera matters most).
+    lines: list[str] = []
+    camera_setup = str(getattr(frame, "camera_setup", "") or "").strip()
+    if camera_setup:
+        lines.append(f"Authored camera setup: {camera_setup}.")
     if not location_id:
-        return []
+        return lines
     loc = (getattr(graph, "sublocations", {}) or {}).get(location_id) or graph.locations.get(location_id)
     resolved = resolve_directional_view(loc, camera_facing)
     facing = resolved["camera_facing"]
     if not facing:
-        return []
-    lines = [f"Camera faces {facing} relative to scene geography."]
-    # The authored numeric camera setup (rig/focus/global + orbit/height/
-    # distance), projected to text at contract render — under bypass this
-    # is the only route the cinematographer's setup has to the model.
-    camera_setup = str(getattr(frame, "camera_setup", "") or "").strip()
-    if camera_setup:
-        lines.append(f"Authored camera setup: {camera_setup}.")
+        return lines
+    lines.insert(0, f"Camera faces {facing} relative to scene geography.")
     view_text = resolved["view_text"]
     if view_text:
         lines.append(
@@ -3305,7 +3308,13 @@ def _assemble_image_prompt_from_frame_prompt_node(
 
     def _cv_field(cid: str, field: str) -> str:
         rec = _cv_by_id.get(cid)
-        return str(getattr(rec, field, "") or "").strip().lower() if rec is not None else ""
+        if rec is None:
+            return ""
+        raw = getattr(rec, field, "")
+        # frame_role (and friends) are enums on the graph model — compare the
+        # enum VALUE, not str(Enum) ("CastFrameRole.SUBJECT" never matches).
+        raw = getattr(raw, "value", raw)
+        return str(raw or "").strip().lower()
 
     on_screen_cast_ids = [
         cid for cid in visible_cast_ids if _cv_field(cid, "position") != "off_screen"
