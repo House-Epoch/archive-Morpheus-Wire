@@ -133,11 +133,16 @@ export function VideoExportWizard() {
     setDownloadError(null);
     setIsDownloading(true);
     try {
-      const response = await fetch(resolveAssetUrl(selectedSource.url));
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+      let blob: Blob;
+      if (selectedSource.id === 'clips-zip') {
+        ({ blob } = await API.video.downloadClipsZip(currentProject.id));
+      } else {
+        const response = await fetch(resolveAssetUrl(selectedSource.url));
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+        blob = await response.blob();
       }
-      const blob = await response.blob();
       const objectUrl = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       const cleanFilename = sanitizeFilename(filename.replace(/\.[^.]+$/, ''));

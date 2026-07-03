@@ -111,9 +111,50 @@ def run_phase_3_postprocessing(project_dir: Path, context: Phase3PostprocessingC
         label="prompt_pair_validator",
     )
     if prompt_pair_result.returncode != 0:
+        # Prompt-pair errors are usually stale derived artifacts: the graph is
+        # mutated after the initial assembly pass (report generation, dialogue
+        # self-heal), so the persisted prompt JSONs can lag the canonical graph.
+        # Re-assemble from the canonical graph and re-validate before failing.
+        context.log_warn(
+            "Phase 3 prompt consistency validation failed; attempting prompt re-assembly self-heal..."
+        )
+        context.stream_subprocess(
+            [
+                context.python_executable,
+                str(context.skills_dir / "graph_assemble_prompts"),
+                "--project-dir",
+                str(project_dir),
+            ],
+            cwd=project_dir,
+            label="graph_assemble_prompts(prompt-pair-reheal)",
+        )
+        prompt_pair_result = context.stream_subprocess(
+            [
+                context.python_executable,
+                str(context.app_dir / "pipeline" / "graph" / "prompt_pair_validator.py"),
+                "--project-dir",
+                str(project_dir),
+            ],
+            cwd=project_dir,
+            label="prompt_pair_validator(reheal)",
+        )
+        if prompt_pair_result.returncode == 0:
+            context.log_ok("Phase 3 prompt consistency self-healed via prompt re-assembly.")
+    if prompt_pair_result.returncode != 0:
+        error_lines = [
+            line.strip()
+            for line in (prompt_pair_result.stdout or "").splitlines()
+            if line.strip().startswith("[ERROR]")
+        ]
+        detail_suffix = ""
+        if error_lines:
+            if len(error_lines) > 20:
+                error_lines = error_lines[:20] + ["... (truncated)"]
+            detail_suffix = " Validator reported: " + " | ".join(error_lines)
         raise RuntimeError(
             "Phase 3 prompt consistency validation failed. Fix contradictory subject counts, "
             "dialogue metadata, or prompt continuity before proceeding."
+            + detail_suffix
         )
 
     context.reconcile_scene_cast_presence(project_dir)
@@ -171,8 +212,8 @@ def run_phase_3_postprocessing(project_dir: Path, context: Phase3PostprocessingC
                     }
                 )
                 context.write_manifest(manifest)
-            except Exception:
-                pass
+            except Exception as exc:
+                context.log_warn(f"Could not record video_direction_fix in manifest: {exc}")
             context.log_ok("Deterministic post-processing complete")
             return
         validate_result = fix_result
