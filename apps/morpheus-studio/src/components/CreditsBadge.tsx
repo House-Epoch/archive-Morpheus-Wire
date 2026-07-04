@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { formatCredits, getBalance } from '../lib/economyApi';
+import { formatCredits, getEconomyBalance } from '../lib/economyApi';
 
 const REFRESH_VISIBLE_MS = 60_000;
 
@@ -14,7 +14,7 @@ export function CreditsBadge() {
     const controller = new AbortController();
 
     const tick = async () => {
-      const balance = await getBalance(controller.signal);
+      const balance = await getEconomyBalance(controller.signal);
       if (cancelled) return;
       setCredits(balance ? balance.credits : null);
     };

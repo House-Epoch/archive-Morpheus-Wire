@@ -4152,6 +4152,70 @@ async def list_deployments(
     })
 
 
+# ---------------------------------------------------------------------------
+# Financials — admin-only business model + tunable projections (+ xlsx export).
+# ---------------------------------------------------------------------------
+
+_FINANCIALS_BASELINE_CACHE: dict[str, Any] = {"value": None, "ts": 0.0}
+_FINANCIALS_BASELINE_TTL = 600.0
+
+
+def _financials_baseline() -> dict[str, Any] | None:
+    """Anonymized observed baseline, cached (the live sum is multi-request)."""
+    now = time.time()
+    if _FINANCIALS_BASELINE_CACHE["value"] is not None and now - _FINANCIALS_BASELINE_CACHE["ts"] < _FINANCIALS_BASELINE_TTL:
+        return _FINANCIALS_BASELINE_CACHE["value"]
+    try:
+        scripts_dir = str(Path(__file__).resolve().parents[1] / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import build_financial_model as _bfm  # type: ignore
+        value = _bfm.fetch_baseline()
+    except Exception as exc:  # noqa: BLE001 - never block the dashboard on baseline
+        logger.warning("financials_baseline_failed error=%s", exc)
+        value = None
+    _FINANCIALS_BASELINE_CACHE["value"] = value
+    _FINANCIALS_BASELINE_CACHE["ts"] = now
+    return value
+
+
+@router.get("/{team_id}/financials")
+async def get_financials(team_id: str, request: Request) -> JSONResponse:
+    """Business model constants, per-tier margins, projection defaults, and the
+    anonymized observed baseline. Admin + super_admin only."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    from core import financials as _fin
+
+    return JSONResponse(content={
+        "summary": _fin.model_summary(),
+        "baseline": _financials_baseline(),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/financials/export.xlsx")
+async def export_financials(team_id: str, request: Request) -> Response:
+    """Stream the full tunable financial workbook (.xlsx). Admin + super_admin only."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    import tempfile as _tempfile
+    scripts_dir = str(Path(__file__).resolve().parents[1] / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import build_financial_model as _bfm  # type: ignore
+
+    with _tempfile.TemporaryDirectory() as tmp:
+        xlsx_path, _png = _bfm.build(tmp, with_png=False)
+        with open(xlsx_path, "rb") as fh:
+            data = fh.read()
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="morpheus_wire_financials.xlsx"'},
+    )
+
+
 # Imported at module end to register package-owned routes after the legacy
 # Admin Console route definitions above.
 from web.admin_console import infra as _infra  # noqa: E402,F401

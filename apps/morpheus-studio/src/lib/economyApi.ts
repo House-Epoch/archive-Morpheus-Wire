@@ -1,10 +1,186 @@
-/**
- * Thin client for the credit-economy gateway routes. The economy backend
- * (added in PR #94 / #98) is gated behind MORPHEUSWIRE_ECONOMY_ENABLED and
- * may not be deployed in every environment — getBalance() returns null on
- * 404 / 5xx / network errors so callers can hide their UI cleanly without
- * surfacing a noisy error.
- */
+// Economy / payments API client. One wrapper per endpoint in web/economy_api.py.
+// Same-origin absolute paths (independent of the project runtime base), with the
+// Supabase bearer token threaded through so the gateway can resolve the user.
+
+export interface EconomyApiOptions {
+  accessToken: string | null;
+  signal?: AbortSignal;
+}
+
+export interface CreditPack {
+  id: string;
+  name: string;
+  price_usd: number;
+  credits: number;
+  display_order: number;
+  active: boolean;
+}
+
+export interface SubscriptionTier {
+  id: string;
+  name: string;
+  monthly_price_usd: number;
+  included_credits: number;
+  api_markup_rate: number;
+  priority_queue: boolean;
+  display_order: number;
+  active: boolean;
+}
+
+export interface WalletBalance {
+  balance_credits: number;
+  lifetime_purchased: number;
+  lifetime_spent: number;
+  lifetime_granted: number;
+  tier_id: string;
+  markup_rate: number;
+}
+
+export interface CheckoutSession {
+  order_id: string;
+  client_secret: string | null;
+  checkout_url: string | null;
+  publishable_key: string;
+  amount_usd: number;
+  credits: number;
+  status: string;
+}
+
+export type OrderStatus = 'pending' | 'processing' | 'succeeded' | 'failed' | 'cancelled';
+
+export interface PaymentOrder {
+  order_id: string;
+  status: OrderStatus;
+  order_type: 'pack' | 'subscription';
+  target_id: string;
+  credits_granted: number | null;
+  failure_reason: string | null;
+}
+
+async function request<T>(
+  path: string,
+  { accessToken, signal }: EconomyApiOptions,
+  init?: RequestInit,
+): Promise<T> {
+  const headers: Record<string, string> = {
+    ...(init?.headers as Record<string, string> | undefined),
+    'Content-Type': 'application/json',
+  };
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  }
+  const response = await fetch(path, { ...init, signal, headers });
+  if (!response.ok) {
+    let detail = `${response.status}`;
+    try {
+      const body = await response.json();
+      detail = body?.detail || body?.title || detail;
+    } catch {
+      // non-JSON error body — keep the status code
+    }
+    throw new Error(detail);
+  }
+  return response.json() as Promise<T>;
+}
+
+export function listCreditPacks(opts: EconomyApiOptions): Promise<CreditPack[]> {
+  return request('/api/economy/packs', opts);
+}
+
+export function listSubscriptionTiers(opts: EconomyApiOptions): Promise<SubscriptionTier[]> {
+  return request('/api/economy/tiers', opts);
+}
+
+export function getBalance(opts: EconomyApiOptions): Promise<WalletBalance> {
+  return request('/api/economy/balance', opts);
+}
+
+export function createPackCheckout(packId: string, opts: EconomyApiOptions): Promise<CheckoutSession> {
+  return request('/api/economy/purchase-pack', opts, {
+    method: 'POST',
+    body: JSON.stringify({ pack_id: packId }),
+  });
+}
+
+export function createSubscriptionCheckout(tierId: string, opts: EconomyApiOptions): Promise<CheckoutSession> {
+  return request('/api/economy/subscribe', opts, {
+    method: 'POST',
+    body: JSON.stringify({ tier_id: tierId }),
+  });
+}
+
+export function getOrder(orderId: string, opts: EconomyApiOptions): Promise<PaymentOrder> {
+  return request(`/api/economy/orders/${encodeURIComponent(orderId)}`, opts);
+}
+
+export interface ActiveSubscription {
+  id: string;
+  tier_id: string;
+  status: string;
+  current_period_start: string;
+  current_period_end: string;
+  stripe_subscription_id: string | null;
+  created_at: string;
+}
+
+export interface CreditTransaction {
+  id: string;
+  user_id: string;
+  kind: string;
+  credits: number;
+  balance_after: number;
+  reference_id: string | null;
+  reference_kind: string | null;
+  tier_id: string | null;
+  api_markup_rate: number | null;
+  description: string | null;
+  created_at: string;
+}
+
+export function getSubscription(opts: EconomyApiOptions): Promise<ActiveSubscription | null> {
+  return request('/api/economy/subscription', opts);
+}
+
+export function listTransactions(
+  opts: EconomyApiOptions,
+  params?: { limit?: number; offset?: number; kind?: string },
+): Promise<CreditTransaction[]> {
+  const query = new URLSearchParams();
+  if (params?.limit) query.set('limit', String(params.limit));
+  if (params?.offset) query.set('offset', String(params.offset));
+  if (params?.kind) query.set('kind', params.kind);
+  const qs = query.toString();
+  return request(`/api/economy/transactions${qs ? `?${qs}` : ''}`, opts);
+}
+
+export function cancelSubscription(opts: EconomyApiOptions): Promise<{ cancelled: boolean; subscription_id: string }> {
+  return request('/api/economy/cancel-subscription', opts, { method: 'POST' });
+}
+
+export function getCostEstimate(
+  opts: EconomyApiOptions,
+  params?: { profile?: string; base_cost_usd?: number },
+): Promise<{
+  tier_id: string;
+  markup_rate: number;
+  base_cost_usd: number;
+  estimated_credits: number;
+  open_fee: number;
+  profile: string;
+}> {
+  const query = new URLSearchParams();
+  if (params?.profile) query.set('profile', params.profile);
+  if (params?.base_cost_usd != null) query.set('base_cost_usd', String(params.base_cost_usd));
+  const qs = query.toString();
+  return request(`/api/economy/estimate${qs ? `?${qs}` : ''}`, opts);
+}
+
+// ── Passive-caller helpers ────────────────────────────────────────────
+// The economy backend is gated behind MORPHEUSWIRE_ECONOMY_ENABLED and may
+// not be deployed in every environment. Lightweight UI (CreditsBadge) uses
+// these instead of the wrappers above: token wired once at boot, and
+// getEconomyBalance() returns null on 404 / 5xx / network errors so callers
+// can hide their UI cleanly without surfacing a noisy error.
 
 export interface EconomyBalance {
   credits: number;
@@ -20,21 +196,21 @@ export function configureEconomyApi(getAuthHeader: () => string | null): void {
   authHeader = getAuthHeader;
 }
 
-export async function getBalance(signal?: AbortSignal): Promise<EconomyBalance | null> {
+export async function getEconomyBalance(signal?: AbortSignal): Promise<EconomyBalance | null> {
   try {
-    const headers: Record<string, string> = { Accept: 'application/json' };
     const token = authHeader?.();
-    if (token) headers.Authorization = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
-
-    const response = await fetch('/api/economy/balance', { headers, signal });
-    if (!response.ok) return null;
-    const payload = (await response.json()) as Partial<EconomyBalance> & { balance?: number };
-    const credits = Number(payload.credits ?? payload.balance ?? 0);
+    const accessToken = token ? token.replace(/^Bearer\s+/i, '') : null;
+    const payload = (await getBalance({ accessToken, signal })) as Partial<WalletBalance> & {
+      credits?: number;
+      balance?: number;
+      tier?: string | null;
+    };
+    const credits = Number(payload.balance_credits ?? payload.credits ?? payload.balance ?? 0);
     if (!Number.isFinite(credits)) return null;
     return {
       credits,
       lifetime_purchased: Number(payload.lifetime_purchased ?? 0) || undefined,
-      tier: payload.tier ?? null,
+      tier: payload.tier_id ?? payload.tier ?? null,
     };
   } catch {
     return null;

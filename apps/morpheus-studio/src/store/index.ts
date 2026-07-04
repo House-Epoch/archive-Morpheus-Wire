@@ -274,6 +274,10 @@ interface MorpheusState {
   setIsTimelineCollapsed: (collapsed: boolean) => void;
   isExportWizardOpen: boolean;
   setIsExportWizardOpen: (open: boolean) => void;
+  // Unified Billing & Credits modal — wallet, buy credits, plan management.
+  billing: { open: boolean; tab: 'wallet' | 'credits' | 'plan' };
+  openBilling: (tab?: 'wallet' | 'credits' | 'plan') => void;
+  closeBilling: () => void;
   mediaView: 'prompt' | 'image' | 'video';
   setMediaView: (view: 'prompt' | 'image' | 'video') => void;
   
@@ -758,6 +762,9 @@ export const useMorpheusStore = create<MorpheusState>()(
       setIsTimelineCollapsed: (collapsed) => set({ isTimelineCollapsed: collapsed }),
       isExportWizardOpen: false,
       setIsExportWizardOpen: (open) => set({ isExportWizardOpen: open }),
+      billing: { open: false, tab: 'wallet' },
+      openBilling: (tab = 'wallet') => set({ billing: { open: true, tab } }),
+      closeBilling: () => set((state) => ({ billing: { ...state.billing, open: false } })),
       mediaView: 'image',
       setMediaView: (view) => set({ mediaView: view }),
       

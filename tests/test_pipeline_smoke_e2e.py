@@ -160,7 +160,9 @@ def _require_env() -> None:
         if not str(os.getenv(name) or "").strip()
     ]
     if missing:
-        raise RuntimeError(f"Live smoke requires env vars: {', '.join(missing)}")
+        # Credential-gated live smoke. Skip (not error) when secrets are absent
+        # so the unit CI job stays green; run it where the env is provisioned.
+        raise unittest.SkipTest(f"Live smoke requires env vars: {', '.join(missing)}")
     if os.getenv("MORPHEUSWIRE_PIPELINE_SMOKE_PROJECT_DIR"):
         raise RuntimeError("MORPHEUSWIRE_PIPELINE_SMOKE_PROJECT_DIR fixture reuse is no longer supported")
 

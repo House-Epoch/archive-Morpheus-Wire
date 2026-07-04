@@ -15,6 +15,7 @@ import {
   Newspaper,
   Palette,
   ShieldCheck,
+  TrendingUp,
   Users,
 } from 'lucide-react';
 import type { AuthViewerState } from '../types/auth';
@@ -28,6 +29,7 @@ import { MembersHub } from './admin-console/MembersHub';
 import { RequestsHub } from './admin-console/RequestsHub';
 import { ReportsHub } from './admin-console/ReportsHub';
 import { TrialsHub } from './admin-console/TrialsHub';
+import { FinancialsTab } from './admin-console/FinancialsTab';
 import { NewsPostsTab } from './admin-console/NewsPostsTab';
 import { WalkthroughMediaTab } from './admin-console/WalkthroughMediaTab';
 import { BrandingTab } from './admin-console/BrandingTab';
@@ -39,6 +41,7 @@ type ConsoleTabId =
   | 'observability'
   | 'requests'
   | 'usage'
+  | 'financials'
   | 'reports'
   | 'trials'
   | 'members'
@@ -52,6 +55,8 @@ interface ConsoleTabDef {
   id: ConsoleTabId;
   label: string;
   icon: typeof Activity;
+  /** Restrict to admin / super-admin viewers (hidden from staff sessions). */
+  adminOnly?: boolean;
 }
 
 interface ConsoleGroupDef {
@@ -76,6 +81,7 @@ const GROUPS: ConsoleGroupDef[] = [
     label: 'Business',
     tabs: [
       { id: 'usage', label: 'Usage & Costs', icon: DollarSign },
+      { id: 'financials', label: 'Financials', icon: TrendingUp, adminOnly: true },
       { id: 'reports', label: 'Reports', icon: FileText },
       { id: 'trials', label: 'Trial Invites', icon: ClipboardList },
     ],
@@ -167,9 +173,19 @@ export function AdminConsoleWorkspace({
     };
   }, [accessToken]);
 
+  const canSeeAdminOnly = viewer.isSuperAdmin || viewer.isAdmin;
+  const visibleGroups = useMemo(
+    () =>
+      GROUPS.map((group) => ({
+        ...group,
+        tabs: group.tabs.filter((tab) => !tab.adminOnly || canSeeAdminOnly),
+      })).filter((group) => group.tabs.length > 0),
+    [canSeeAdminOnly],
+  );
+  const visibleTabs = useMemo(() => visibleGroups.flatMap((group) => group.tabs), [visibleGroups]);
   const currentTab = useMemo(
-    () => ALL_TABS.find((tab) => tab.id === activeTab) ?? ALL_TABS[0],
-    [activeTab],
+    () => visibleTabs.find((tab) => tab.id === activeTab) ?? visibleTabs[0] ?? ALL_TABS[0],
+    [activeTab, visibleTabs],
   );
 
   const toggleGroup = (groupId: ConsoleGroupDef['id']) => {
@@ -208,7 +224,7 @@ export function AdminConsoleWorkspace({
         </div>
 
         <nav className="admin-console-nav" aria-label="Admin console sections">
-          {GROUPS.map((group) => {
+          {visibleGroups.map((group) => {
             const isCollapsed = collapsedGroups.has(group.id);
             const hasActive = group.tabs.some((tab) => tab.id === activeTab);
             return (
@@ -335,6 +351,8 @@ function TabContent({
       return <ObservabilityHub accessToken={accessToken} onNavigate={onNavigate} />;
     case 'usage':
       return <UsageHub accessToken={accessToken} />;
+    case 'financials':
+      return <FinancialsTab teamId={teamId} accessToken={accessToken} />;
     case 'projects':
       return <ProjectsHub accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
     case 'requests':
