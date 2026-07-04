@@ -2436,3 +2436,58 @@ export async function downloadFinancialsXlsx(teamId: string, opts: AdminConsoleA
   a.remove();
   URL.revokeObjectURL(url);
 }
+
+// ── Credit / token allowances (admin-only) ─────────────────────────────
+
+export interface UserAllowance {
+  user_id: string;
+  email: string | null;
+  balance_credits: number;
+  lifetime_purchased: number;
+  lifetime_spent: number;
+  lifetime_granted: number;
+  tier_id: string | null;
+  last_sign_in_at: string | null;
+  updated_at: string;
+}
+
+export interface AllowanceTransaction {
+  id: string;
+  user_id: string;
+  kind: string;
+  credits: number;
+  balance_after: number;
+  description: string | null;
+  created_at: string;
+}
+
+export async function listAllowances(opts: AdminConsoleApiOptions): Promise<UserAllowance[]> {
+  const payload = await request<{ allowances: UserAllowance[] }>('/api/admin/allowances', opts);
+  return payload.allowances;
+}
+
+export async function listAllowanceTransactions(
+  userId: string,
+  opts: AdminConsoleApiOptions,
+): Promise<AllowanceTransaction[]> {
+  const payload = await request<{ transactions: AllowanceTransaction[] }>(
+    `/api/admin/allowances/${encodeURIComponent(userId)}/transactions`,
+    opts,
+  );
+  return payload.transactions;
+}
+
+export async function grantAllowance(
+  params: { userId?: string; email?: string; credits: number; description?: string },
+  opts: AdminConsoleApiOptions,
+): Promise<{ ok: boolean; wallet: UserAllowance | null }> {
+  return request('/api/admin/allowances/grant', opts, {
+    method: 'POST',
+    body: JSON.stringify({
+      user_id: params.userId ?? null,
+      email: params.email ?? null,
+      credits: params.credits,
+      description: params.description ?? null,
+    }),
+  });
+}
