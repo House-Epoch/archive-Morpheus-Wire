@@ -37,6 +37,12 @@ const TutorialOverlay = lazy(() =>
 const NewsMorePage = lazy(() =>
   import('./components/NewsMorePage').then((m) => ({ default: m.NewsMorePage })),
 );
+const LegalPage = lazy(() =>
+  import('./components/LegalPage').then((m) => ({ default: m.LegalPage })),
+);
+const ConsentGate = lazy(() =>
+  import('./components/ConsentGate').then((m) => ({ default: m.ConsentGate })),
+);
 const ProfilePage = lazy(() =>
   import('./components/ProfilePage').then((m) => ({ default: m.ProfilePage })),
 );
@@ -52,6 +58,7 @@ import {
   AUTH_RESET_PATH,
   buildAppRedirect,
   readAuthLocationState,
+  readLegalDoc,
   replaceBrowserPath,
 } from './lib/authRoutes';
 import {
@@ -75,6 +82,7 @@ import {
 import { emitTabEvent, onTabEvent } from './lib/tabSync';
 import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthViewerState, UserProfile } from './types/auth';
 import './App.css';
+import './components/Compliance.css';
 
 type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
 type AppSurface = 'studio' | 'admin_console' | 'landing' | 'news_more' | 'profile';
@@ -1366,6 +1374,15 @@ function App() {
     }
   };
 
+  const legalDocSlug = readLegalDoc();
+  if (legalDocSlug) {
+    return (
+      <Suspense fallback={<LoadingScreen message="Loading…" />}>
+        <LegalPage doc={legalDocSlug} />
+      </Suspense>
+    );
+  }
+
   if (observerShareToken) {
     // View-only share link — no session, whitelist, or bootstrap required.
     // The token itself is the credential; the gateway scopes it to a single
@@ -1416,6 +1433,21 @@ function App() {
   }
 
   if (session?.access_token && bootstrap?.viewer.allowed && accessMode !== 'reset_password') {
+    if (bootstrap.consent?.enforced && !bootstrap.consent.satisfied) {
+      return (
+        <Suspense fallback={<LoadingScreen message="Loading…" />}>
+          <ConsentGate
+            accessToken={session.access_token}
+            supportEmail={supportEmail}
+            onAccepted={(consent) => setBootstrap((prev) => (prev ? { ...prev, consent } : prev))}
+            onSignOut={() => {
+              void resetAccessFlow();
+            }}
+          />
+        </Suspense>
+      );
+    }
+
     if (surface === 'landing') {
       return (
         <Suspense fallback={<LoadingScreen message="Loading…" />}>
