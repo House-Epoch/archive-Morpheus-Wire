@@ -1,6 +1,6 @@
 /**
  * Thin client for the credit-economy gateway routes. The economy backend
- * (added in PR #94 / #98) is gated behind SCREENWIRE_ECONOMY_ENABLED and
+ * (added in PR #94 / #98) is gated behind MORPHEUSWIRE_ECONOMY_ENABLED and
  * may not be deployed in every environment — getBalance() returns null on
  * 404 / 5xx / network errors so callers can hide their UI cleanly without
  * surfacing a noisy error.

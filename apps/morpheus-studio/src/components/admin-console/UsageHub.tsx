@@ -59,8 +59,12 @@ const TREND_WINDOWS: TrendWindow[] = [7, 14, 30, 90];
 
 const TIER_COLORS: Record<string, string> = {
   free: 'var(--text-secondary, #a4b5c8)',
-  pro: '#0ea5e9',
-  team: '#8b5cf6',
+  trial: '#64748b',
+  payg: '#94a3b8',
+  starter: '#22c55e',
+  creator: '#0ea5e9',
+  pro: '#8b5cf6',
+  team: '#6366f1',
   enterprise: '#f59e0b',
 };
 

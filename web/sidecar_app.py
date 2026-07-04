@@ -2195,6 +2195,33 @@ async def _spawn_pipeline_phase_job(
     except Exception as _tg_exc:  # pragma: no cover - best-effort
         log("TierGuard", f"quota_check_failed: {_tg_exc}", project_id=project_id)
 
+    # Economy credit gate: estimate cost, check wallet, place hold.
+    _economy_hold_id: str | None = None
+    try:
+        from core.economy import economy_preflight_gate
+
+        if _owner_user_id:
+            _econ_result = await economy_preflight_gate(
+                _owner_user_id,
+                f"{project_id}:{job_name}",
+                estimated_base_cost_usd=0.50,
+                project_profile=None,
+            )
+            if not _econ_result.allowed:
+                raise HTTPException(
+                    status_code=402,
+                    detail={
+                        "error": "insufficient_credits",
+                        "reason": _econ_result.reason,
+                        "economy": _econ_result.as_dict(),
+                    },
+                )
+            _economy_hold_id = _econ_result.hold_id
+    except HTTPException:
+        raise
+    except Exception as _econ_exc:  # pragma: no cover - best-effort
+        log("EconomyGate", f"preflight_check_failed: {_econ_exc}", project_id=project_id)
+
     if _queue_execution_enabled():
         persistence = get_pipeline_jobs_persistence(http_client)
         if persistence is None:
@@ -2331,6 +2358,7 @@ async def _spawn_pipeline_phase_job(
                     # queue rows (and vice versa).
                     "worker_origin": _resolve_worker_origin(),
                     "dispatch_revision": _service_build_revision(),
+                    "economy_hold_id": _economy_hold_id,
                 },
                 worker_name="",
                 owner_user_id=_owner_user_id,
@@ -2415,6 +2443,7 @@ async def _spawn_pipeline_phase_job(
                             "prelaunch_pending": False,
                             "worker_origin": _resolve_worker_origin(),
                             "dispatch_revision": _service_build_revision(),
+                            "economy_hold_id": _economy_hold_id,
                         },
                         worker_name="",
                         owner_user_id=_owner_user_id,
@@ -2445,6 +2474,7 @@ async def _spawn_pipeline_phase_job(
                             "prelaunchError": str(exc),
                             "worker_origin": _resolve_worker_origin(),
                             "dispatch_revision": _service_build_revision(),
+                            "economy_hold_id": _economy_hold_id,
                         },
                         worker_name="",
                         owner_user_id=_owner_user_id,
@@ -2501,6 +2531,7 @@ async def _spawn_pipeline_phase_job(
                     "forcePhase6Regeneration": force_phase6_regeneration,
                     "worker_origin": _resolve_worker_origin(),
                     "dispatch_revision": _service_build_revision(),
+                    "economy_hold_id": _economy_hold_id,
                 },
                 worker_name="",
                 attempt_count=0,

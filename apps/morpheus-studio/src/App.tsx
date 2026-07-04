@@ -574,7 +574,7 @@ function StudioRuntime({
         {currentView === 'home' && <HomeScreen />}
         {currentView === 'onboarding' && (
           <Suspense fallback={<LoadingScreen message="Loading onboarding…" />}>
-            <OnboardingWizard />
+            <OnboardingWizard viewerRole={viewer.role} />
           </Suspense>
         )}
         {currentView === 'project' && (

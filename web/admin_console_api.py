@@ -137,9 +137,9 @@ async def create_team(request: Request) -> JSONResponse:
     slug_raw = str((body or {}).get("slug") or name).strip().lower()
     import re as _re
     slug = _re.sub(r"[^a-z0-9]+", "-", slug_raw).strip("-") or f"team-{viewer['user_id'][:8]}"
-    tier = str((body or {}).get("tier") or "free").strip().lower()
-    if tier not in {"free", "pro", "team", "enterprise"}:
-        tier = "free"
+    tier = str((body or {}).get("tier") or "trial").strip().lower()
+    if tier not in {"trial", "payg", "starter", "creator", "pro", "team", "enterprise"}:
+        tier = "trial"
     billing_email = str((body or {}).get("billing_email") or "").strip() or None
 
     from persistence import get_teams_persistence
@@ -230,7 +230,7 @@ async def team_overview(team_id: str, request: Request) -> JSONResponse:
 
     return JSONResponse({
         "team": team,
-        "tier": quota.get("tier") or team.get("tier") or "free",
+        "tier": quota.get("tier") or team.get("tier") or "trial",
         "month_to_date": {
             "month_start": mtd.get("month_start"),
             "jobs_count": jobs_used,

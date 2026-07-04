@@ -4299,6 +4299,13 @@ async def _run_claimed_job_body(
                     )
                 except Exception as _exc:
                     LOGGER.debug("Usage tracker complete_job (success) failed: %s", _exc, exc_info=True)
+            _econ_hold_id = str(payload.get("economy_hold_id") or "").strip()
+            if _econ_hold_id:
+                try:
+                    from core.economy_settlement import settle_job as _economy_settle_job
+                    await _economy_settle_job(_econ_hold_id, f"{project_id}:{job_key}")
+                except Exception as _econ_exc:
+                    LOGGER.debug("Economy settle_job (success) failed: %s", _econ_exc, exc_info=True)
             log_event(
                 LOGGER,
                 logging.INFO,
@@ -4582,6 +4589,13 @@ async def _run_claimed_job_body(
                     )
                 except Exception as _exc:
                     LOGGER.debug("Usage tracker complete_job (failure) failed: %s", _exc, exc_info=True)
+            _econ_hold_id_fail = str(payload.get("economy_hold_id") or "").strip()
+            if _econ_hold_id_fail:
+                try:
+                    from core.economy_settlement import release_hold as _economy_release_hold
+                    await _economy_release_hold(_econ_hold_id_fail, f"{project_id}:{job_key}")
+                except Exception as _econ_exc:
+                    LOGGER.debug("Economy release_hold (failure) failed: %s", _econ_exc, exc_info=True)
             log_event(
                 LOGGER,
                 logging.ERROR,

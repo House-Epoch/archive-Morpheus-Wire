@@ -389,21 +389,20 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     <span>Watermark off</span>
                     <em>Premium</em>
                   </button>
-                  <button type="button" className="nav-profile-row" role="menuitem">
+                  <button type="button" className="nav-profile-row" role="menuitem" onClick={() => window.open('/api/economy/tiers', '_blank')}>
                     <CreditCard size={14} />
                     <span>Billing</span>
                   </button>
-                  <button type="button" className="nav-profile-row is-disabled" role="menuitem" disabled>
+                  <button type="button" className="nav-profile-row" role="menuitem" onClick={() => window.open('/api/economy/tiers', '_blank')}>
                     <Shield size={14} />
                     <span>Subscription manage</span>
-                    <em>Coming soon</em>
                   </button>
                   <button type="button" className="nav-profile-row is-disabled" role="menuitem" disabled>
                     <Settings size={14} />
                     <span>Preferences</span>
                     <em>Coming soon</em>
                   </button>
-                  <button type="button" className="nav-profile-row" role="menuitem">
+                  <button type="button" className="nav-profile-row" role="menuitem" onClick={() => window.open('/api/economy/balance', '_blank')}>
                     <BadgeDollarSign size={14} />
                     <span>Balance</span>
                   </button>
