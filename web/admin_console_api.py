@@ -4218,6 +4218,7 @@ async def export_financials(team_id: str, request: Request) -> Response:
 
 # Imported at module end to register package-owned routes after the legacy
 # Admin Console route definitions above.
+from web.admin_console import allowances as _allowances  # noqa: E402,F401
 from web.admin_console import infra as _infra  # noqa: E402,F401
 from web.admin_console import members as _members  # noqa: E402,F401
 from web.admin_console import news_posts as _news_posts  # noqa: E402,F401

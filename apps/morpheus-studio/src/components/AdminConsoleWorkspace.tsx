@@ -5,6 +5,7 @@ import {
   BriefcaseBusiness,
   ChevronDown,
   ClipboardList,
+  Coins,
   DollarSign,
   Eye,
   Film,
@@ -30,6 +31,7 @@ import { RequestsHub } from './admin-console/RequestsHub';
 import { ReportsHub } from './admin-console/ReportsHub';
 import { TrialsHub } from './admin-console/TrialsHub';
 import { FinancialsTab } from './admin-console/FinancialsTab';
+import { AllowancesTab } from './admin-console/AllowancesTab';
 import { NewsPostsTab } from './admin-console/NewsPostsTab';
 import { WalkthroughMediaTab } from './admin-console/WalkthroughMediaTab';
 import { BrandingTab } from './admin-console/BrandingTab';
@@ -42,6 +44,7 @@ type ConsoleTabId =
   | 'requests'
   | 'usage'
   | 'financials'
+  | 'allowances'
   | 'reports'
   | 'trials'
   | 'members'
@@ -82,6 +85,7 @@ const GROUPS: ConsoleGroupDef[] = [
     tabs: [
       { id: 'usage', label: 'Usage & Costs', icon: DollarSign },
       { id: 'financials', label: 'Financials', icon: TrendingUp, adminOnly: true },
+      { id: 'allowances', label: 'Token Allowance', icon: Coins, adminOnly: true },
       { id: 'reports', label: 'Reports', icon: FileText },
       { id: 'trials', label: 'Trial Invites', icon: ClipboardList },
     ],
@@ -353,6 +357,8 @@ function TabContent({
       return <UsageHub accessToken={accessToken} />;
     case 'financials':
       return <FinancialsTab teamId={teamId} accessToken={accessToken} />;
+    case 'allowances':
+      return <AllowancesTab accessToken={accessToken} />;
     case 'projects':
       return <ProjectsHub accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
     case 'requests':
