@@ -77,6 +77,11 @@ def test_manifest_skeleton_prompt_separates_cast_identity_from_state_variants() 
     assert "Mandatory minimum: every root location must declare at least one sublocation" in text
     assert "Do not use\nbare root locations for beat or frame placement" in text
     assert "Top-level cast identity contains no clothing" in text
+    assert '"frame_count_hint": 4' in text
+    assert "## Frame Budget Planning And Atomization" in text
+    assert "If `frameBudget=auto`, you DO decide each beat's initial frame density" in text
+    assert "one frame = one subject + one visible action/change\n+ one context" in text
+    assert "subject/action/reaction/choice chain" in text
     assert "Do not rely on `src_lines`, `DLG`, or text-coordinate handoff" in text
     assert "legacy\nmanifest marker tokens such as `///`, `//:`, or `/:`" in text
     assert "## Full Skeleton Construction Shape" in text
@@ -125,6 +130,11 @@ def test_manifest_frame_prompt_allows_generated_dialogue_only_for_creative_tiers
     assert "State selection is a render-control decision, not a caption" in text
     assert "Do not default a\nvisible cast to `base`" in text
     assert "`jacket_removed_sweat_damp`" in text
+    assert "## Frame Atomization And Selection" in text
+    assert "One frame = one subject + one visible action/change + one context" in text
+    assert "action -> reaction -> choice" in text
+    assert "select exactly the target number of atoms" in text
+    assert "subject/action/reaction/choice chain" in text
 
 
 def test_stage2_prose_prompt_authors_creative_dialogue_directly() -> None:
@@ -134,3 +144,13 @@ def test_stage2_prose_prompt_authors_creative_dialogue_directly() -> None:
     assert "At `creative` and `unbounded`, you may generate dialogue" in text
     assert "Do not wait for `src_lines`, `///DLG`, or" in text
     assert "short `dialogue` intent label, treat that label as intent only" in text
+
+
+def test_manifest_skeleton_dsl_prompt_carries_auto_atomization_contract() -> None:
+    text = (ROOT / "agent_prompts" / "manifest_hermetic_skeleton_dsl.md").read_text(encoding="utf-8")
+
+    assert "/:frame_count_hint=4" in text
+    assert "## Frame Budget Planning And Atomization" in text
+    assert "If `frameBudget=auto`, you DO decide each beat's initial frame density" in text
+    assert "one frame = one subject + one visible action/change + one context" in text
+    assert "subject/action/reaction/choice chain" in text

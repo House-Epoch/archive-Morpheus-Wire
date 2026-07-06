@@ -283,7 +283,8 @@ the source needs them.
       "cast_present": [],
       "primary_location": "",
       "props_present": [],
-      "source_anchor": ""
+      "source_anchor": "",
+      "frame_count_hint": 4
     }
   ]
 }
@@ -398,6 +399,55 @@ warranted by a location shift, time-of-day shift, major cast-roster shift, or a
 substantial action/conversation pivot. If `frame_budget` is numeric, choose a
 beat count that can reasonably support that exact total frame count. Prefer
 roughly 2-6 frames per beat.
+
+Each beat should include `frame_count_hint`. With `frameBudget=auto`, this is
+the beat's selected frame count. With a numeric budget, keep it as an honest
+density estimate; the orchestrator may rescale it to fit the hard total.
+
+## Frame Budget Planning And Atomization
+
+If `frameBudget` is numeric, choose a number of beats that can reasonably
+support that exact total frame count. Prefer fewer beats than frames so each
+beat can receive at least one frame. Numeric budgets are hard totals; the
+orchestrator distributes the exact count across beats after your skeleton lands.
+
+If `frameBudget=auto`, you DO decide each beat's initial frame density by
+writing `frame_count_hint` on every beat. The orchestrator uses that hint as the
+target frame count for that beat's frame worker. This is the current replacement
+for the old Creative Coordinator atomize pass.
+
+Before choosing `frame_count_hint`, atomize the beat into visual story units:
+
+- establishment or reset: the environment/context the viewer needs before the
+  action can read;
+- subject action: who initiates a visible action, line, movement, or prop use;
+- receiving subject/object: who or what the action lands on;
+- reaction or choice: the visible decision, emotional turn, refusal, acceptance,
+  recognition, or consequence;
+- carry-forward: the image that sets up the next beat.
+
+The old rule still applies: one frame = one subject + one visible action/change
++ one context. A causal chain such as "subject acts -> other subject reacts ->
+subject chooses the next action" is three candidate frames unless the target is
+being compressed. Do not hide multiple beats in one summary beat and expect the
+frame worker to invent the missing middle.
+
+Use these auto hints as practical defaults:
+
+- `1` frame: bridge, insert, pure transition, or one simple visual fact.
+- `2` frames: setup -> payoff, action -> reaction, or dialogue line -> listener
+  reaction.
+- `3-4` frames: normal story beat with establishment/action/reaction/choice.
+- `5-6` frames: dialogue-heavy or action-heavy beat with several speaker turns,
+  prop transfers, reveals, or meaningful intermediate reactions.
+- `7-12` frames: only for dense source material under `auto`: full exchange,
+  choreography, multi-subject causality, or a major turning point where richness
+  matters more than thrift.
+
+When in doubt under `auto`, preserve source chronology, speaker turns,
+reactions, choices, and transitions. Under numeric budgets, reduce density by
+merging atmosphere with action or consequence with transition; never drop the
+ending or the subject/action/reaction/choice chain that makes the story legible.
 
 ## Cast Object Rules
 

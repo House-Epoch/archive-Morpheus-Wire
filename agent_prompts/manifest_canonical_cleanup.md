@@ -103,7 +103,7 @@ Prop `//:State` fields:
 
 Beat fields:
 
-`/:id`, `/:title`, `/:time_of_day`, `/:cast_present`, `/:primary_location`, `/:props_present`, `/:source_anchor`
+`/:id`, `/:title`, `/:time_of_day`, `/:cast_present`, `/:primary_location`, `/:props_present`, `/:source_anchor`, `/:frame_count_hint`
 
 Frame fields (`//:Frames`):
 

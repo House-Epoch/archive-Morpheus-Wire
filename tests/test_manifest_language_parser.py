@@ -23,6 +23,7 @@ def test_manifest_beat_extractor_splits_single_beats_section_with_multiple_ids()
             "/:id=scene_01",
             "/:title=Opening",
             "/:source_anchor=opening source",
+            "/:frame_count_hint=5",
             "/:cast_present::cast_a",
             "/:id=scene_02",
             "/:title=Second",
@@ -37,7 +38,30 @@ def test_manifest_beat_extractor_splits_single_beats_section_with_multiple_ids()
 
     assert [beat["id"] for beat in beats] == ["scene_01", "scene_02"]
     assert beats[0]["source_anchor"] == "opening source"
+    assert beats[0]["frame_count_hint"] == 5
     assert beats[1]["source_anchor"] == "second source"
+    assert beats[1]["frame_count_hint"] == 0
+
+
+def test_manifest_auto_frame_allocation_honors_beat_frame_count_hints():
+    beats = [
+        {"id": "scene_01", "frame_count_hint": 2},
+        {"id": "scene_02", "frame_count_hint": 20},
+        {"id": "scene_03", "frame_count_hint": 0},
+    ]
+    slices = {
+        "scene_01": "short",
+        "scene_02": "dense",
+        "scene_03": "x" * 1600,
+    }
+
+    targets = manifest_language._manifest_allocate_frame_targets(beats, slices, None)
+
+    assert targets == {
+        "scene_01": 2,
+        "scene_02": 12,
+        "scene_03": 4,
+    }
 
 
 def test_manifest_language_parses_without_legacy_outputs(tmp_path):
@@ -436,6 +460,7 @@ def test_manifest_skeleton_runtime_fields_come_from_onboarding(tmp_path):
         "media_style": "llm_visual_style",
         "style_prefix": "llm style prefix",
     }
+    data["beats"][0]["frame_count_hint"] = 4
 
     text = manifest_language.manifest_skeleton_json_to_marker(data, project_dir=tmp_path)
 
@@ -448,6 +473,7 @@ def test_manifest_skeleton_runtime_fields_come_from_onboarding(tmp_path):
     assert "/:media_style=new_digital_anime" in text
     assert "/:aspect_ratio=9:16" in text
     assert "/:style_prefix=anime prefix from onboarding" in text
+    assert "/:frame_count_hint=4" in text
     assert "llm_" not in text
 
 

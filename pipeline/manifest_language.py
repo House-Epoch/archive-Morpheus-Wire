@@ -374,6 +374,7 @@ MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
                     "primary_location": {"type": "string"},
                     "props_present": {"type": "array", "items": {"type": "string"}},
                     "source_anchor": {"type": "string"},
+                    "frame_count_hint": {"type": ["integer", "number", "string"]},
                 },
             },
         },
@@ -392,6 +393,13 @@ def _kv(value: Any) -> str:
     if isinstance(value, dict):
         return "; ".join(f"{k}={_kv(v)}" for k, v in value.items() if _kv(v))
     return str(value).strip()
+
+
+def _manifest_int(value: Any, default: int = 0) -> int:
+    try:
+        return int(float(str(value).strip()))
+    except (TypeError, ValueError):
+        return default
 
 
 def _emit_field(out: list[str], key: str, value: Any) -> None:
@@ -894,6 +902,7 @@ def manifest_skeleton_json_to_marker(
         else:
             out.append("/:props_present")
         _emit_field(out, "source_anchor", beat.get("source_anchor"))
+        _emit_field(out, "frame_count_hint", beat.get("frame_count_hint") or beat.get("estimated_frames"))
 
     return "\n".join(out).rstrip() + "\n"
 
@@ -1552,6 +1561,7 @@ _MANIFEST_CANONICAL_FIELDS = {
     "cast_present": "cast_present",
     "primary_location": "primary_location",
     "props_present": "props_present",
+    "frame_count_hint": "frame_count_hint",
     "cast_visible": "cast_visible",
     "cast_active_age": "cast_active_age",
     "cast_frame_state": "cast_frame_state",
@@ -2749,9 +2759,10 @@ def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
     start: int | None = None
     beat_id = ""
     anchor = ""
+    frame_count_hint = 0
 
     def finish(end: int) -> None:
-        nonlocal start, beat_id, anchor
+        nonlocal start, beat_id, anchor, frame_count_hint
         if start is None:
             return
         block_lines = lines[start:end]
@@ -2762,12 +2773,14 @@ def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
                 "source_anchor": anchor,
                 "start": start,
                 "end": end,
+                "frame_count_hint": frame_count_hint,
                 "header_text": "\n".join(block_lines).strip(),
             }
         )
         start = None
         beat_id = ""
         anchor = ""
+        frame_count_hint = 0
 
     for index, raw_line in enumerate(lines):
         line = raw_line.strip()
@@ -2802,6 +2815,8 @@ def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
             beat_id = _manifest_gate_norm_key(value)
         elif key == "source_anchor" and value and not anchor:
             anchor = value.strip()
+        elif key == "frame_count_hint" and value:
+            frame_count_hint = max(0, _manifest_int(value, frame_count_hint))
 
     finish(len(lines))
     return beats
@@ -3094,6 +3109,10 @@ def _manifest_allocate_frame_targets(
     if frame_budget is None:
         targets: dict[str, int] = {}
         for beat in beats:
+            hinted = _manifest_int(beat.get("frame_count_hint"), 0)
+            if hinted > 0:
+                targets[str(beat["id"])] = min(12, max(1, hinted))
+                continue
             length = len((slices.get(str(beat["id"])) or "").strip())
             if length >= 7000:
                 target = 6

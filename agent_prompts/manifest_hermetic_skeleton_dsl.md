@@ -133,6 +133,7 @@ FOLLOW THIS EXACT SHAPE (worked example — match the markers and field syntax p
 /:primary_location::loc_harbor_customs_desk
 /:props_present::prop_ledger
 /:source_anchor=Lin slid the ledger into the iron safe as the foghorn moaned.
+/:frame_count_hint=4
 ```
 
 The `///Project` header may be left minimal (`/:id=` / `/:title=`); the runtime overlays project/onboarding fields. Do not author `frame_budget`, `media_style`, or storage fields — those are runtime-owned.
@@ -181,6 +182,27 @@ One `///Beats` per natural event/action beat. A new beat is warranted by a locat
 - `/:primary_location::...` — exactly one declared id; use the most specific declared sublocation that owns the action; never a free-form string
 - `/:props_present::...` — declared prop ids (may be empty)
 - `/:source_anchor=` — exactly one literal verbatim substring copied from the source (60–100 chars when possible), near the start of the span this beat covers, unique enough for deterministic slicing, preferably action/narration over dialogue.
+- `/:frame_count_hint=` — the selected frame count for this beat when `frameBudget=auto`; with numeric budgets it is an honest density estimate that may be rescaled.
+
+## Frame Budget Planning And Atomization
+
+If `frameBudget` is numeric, choose a number of beats that can reasonably support that exact total frame count. Prefer fewer beats than frames so each beat can receive at least one frame. Numeric budgets are hard totals; the orchestrator distributes the exact count across beats after your skeleton lands.
+
+If `frameBudget=auto`, you DO decide each beat's initial frame density by writing `/:frame_count_hint=` on every beat. The orchestrator uses that hint as the target frame count for that beat's frame worker. This is the current replacement for the old Creative Coordinator atomize pass.
+
+Before choosing `/:frame_count_hint=`, atomize the beat into visual story units:
+
+- establishment or reset: the environment/context the viewer needs before the action can read;
+- subject action: who initiates a visible action, line, movement, or prop use;
+- receiving subject/object: who or what the action lands on;
+- reaction or choice: the visible decision, emotional turn, refusal, acceptance, recognition, or consequence;
+- carry-forward: the image that sets up the next beat.
+
+The old rule still applies: one frame = one subject + one visible action/change + one context. A causal chain such as "subject acts -> other subject reacts -> subject chooses the next action" is three candidate frames unless the target is being compressed. Do not hide multiple beats in one summary beat and expect the frame worker to invent the missing middle.
+
+Use these auto hints as practical defaults: `1` for a bridge/insert/transition; `2` for setup -> payoff or action -> reaction; `3-4` for a normal story beat with establishment/action/reaction/choice; `5-6` for dialogue-heavy or action-heavy beats with several turns, transfers, reveals, or intermediate reactions; `7-12` only for dense source material under `auto`.
+
+When in doubt under `auto`, preserve source chronology, speaker turns, reactions, choices, and transitions. Under numeric budgets, reduce density by merging atmosphere with action or consequence with transition; never drop the ending or the subject/action/reaction/choice chain that makes the story legible.
 
 Do NOT include frame-level fields in beats (blocking, dialogue, props-in-hand, per-frame location, sounds, shot descriptions, lighting, emotion are authored by frame workers).
 

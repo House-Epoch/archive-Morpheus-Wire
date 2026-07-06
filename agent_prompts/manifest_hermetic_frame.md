@@ -214,6 +214,39 @@ prop, camera, distance, or logical target. `emotion_intensity` is a 0..1
 number. Do not hide these details inside `interaction` or `shot_description`;
 put them in the structured cast entry so FrameNode can preserve them.
 
+## Frame Atomization And Selection
+
+You receive an exact target frame count for the beat. Choose those frames by
+atomizing the source slice into visual story atoms, then selecting the atoms
+that make the cause-and-effect chain readable.
+
+One frame = one subject + one visible action/change + one context. If a moment
+contains subject A acting, subject B reacting, and subject A making a new
+choice, that is at least three candidate atoms: action -> reaction -> choice.
+Do not collapse a causal chain into one frame and hope downstream will split it;
+the frames you emit are the frame count.
+
+Before writing `frames[]`, silently list candidate atoms in this order:
+
+1. Establish the location/context when the beat starts in a new place or visual
+   state.
+2. Subject acts: who initiates the beat, what physical action they take, and
+   what prop/location/cast target it affects.
+3. Object or listener receives: who/what the action lands on, with a visible
+   reaction, eyeline, posture, or prop-state change.
+4. Choice or consequence: what changes because of the action; show the decision
+   through hands, gaze, weight, movement, or dialogue delivery.
+5. Transition or carry-forward: the final image that hands the story to the
+   next beat.
+
+Then select exactly the target number of atoms. Protect spoken turns and major
+choices first, then reactions, then transitions, then atmosphere. For tight
+counts, merge establishment with the first action or merge transition with the
+consequence; do not delete the causal subject/action/reaction/choice chain. For
+larger or auto-derived counts, include intermediate reactions, inserts,
+environmental movement, and physical business that make the story feel acted
+rather than summarized.
+
 The `active_age` field is the age owner for this frame appearance. Use
 `default` for the default age object. Use an exact declared `ages[].id`
 when the frame shows a childhood, elder, flashback, time-skip, or other
@@ -343,6 +376,8 @@ Before output, silently verify:
   declared for that same cast.
 - Every `cast_visible[].state` resolves to a state declared under the selected
   age owner for that same cast.
+- The selected frames preserve the beat's subject/action/reaction/choice chain
+  within the target frame count.
 - Every `props[].prop_id` resolves to one declared root prop.
 - Every `props[].holder_cast_id` is either a declared cast id or `none`.
 - Strict and balanced dialogue is exact source dialogue only.
