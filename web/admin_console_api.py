@@ -137,9 +137,9 @@ async def create_team(request: Request) -> JSONResponse:
     slug_raw = str((body or {}).get("slug") or name).strip().lower()
     import re as _re
     slug = _re.sub(r"[^a-z0-9]+", "-", slug_raw).strip("-") or f"team-{viewer['user_id'][:8]}"
-    tier = str((body or {}).get("tier") or "free").strip().lower()
-    if tier not in {"free", "pro", "team", "enterprise"}:
-        tier = "free"
+    tier = str((body or {}).get("tier") or "trial").strip().lower()
+    if tier not in {"trial", "payg", "starter", "creator", "pro", "team", "enterprise"}:
+        tier = "trial"
     billing_email = str((body or {}).get("billing_email") or "").strip() or None
 
     from persistence import get_teams_persistence
@@ -230,7 +230,7 @@ async def team_overview(team_id: str, request: Request) -> JSONResponse:
 
     return JSONResponse({
         "team": team,
-        "tier": quota.get("tier") or team.get("tier") or "free",
+        "tier": quota.get("tier") or team.get("tier") or "trial",
         "month_to_date": {
             "month_start": mtd.get("month_start"),
             "jobs_count": jobs_used,
@@ -4152,8 +4152,73 @@ async def list_deployments(
     })
 
 
+# ---------------------------------------------------------------------------
+# Financials — admin-only business model + tunable projections (+ xlsx export).
+# ---------------------------------------------------------------------------
+
+_FINANCIALS_BASELINE_CACHE: dict[str, Any] = {"value": None, "ts": 0.0}
+_FINANCIALS_BASELINE_TTL = 600.0
+
+
+def _financials_baseline() -> dict[str, Any] | None:
+    """Anonymized observed baseline, cached (the live sum is multi-request)."""
+    now = time.time()
+    if _FINANCIALS_BASELINE_CACHE["value"] is not None and now - _FINANCIALS_BASELINE_CACHE["ts"] < _FINANCIALS_BASELINE_TTL:
+        return _FINANCIALS_BASELINE_CACHE["value"]
+    try:
+        scripts_dir = str(Path(__file__).resolve().parents[1] / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import build_financial_model as _bfm  # type: ignore
+        value = _bfm.fetch_baseline()
+    except Exception as exc:  # noqa: BLE001 - never block the dashboard on baseline
+        logger.warning("financials_baseline_failed error=%s", exc)
+        value = None
+    _FINANCIALS_BASELINE_CACHE["value"] = value
+    _FINANCIALS_BASELINE_CACHE["ts"] = now
+    return value
+
+
+@router.get("/{team_id}/financials")
+async def get_financials(team_id: str, request: Request) -> JSONResponse:
+    """Business model constants, per-tier margins, projection defaults, and the
+    anonymized observed baseline. Admin + super_admin only."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    from core import financials as _fin
+
+    return JSONResponse(content={
+        "summary": _fin.model_summary(),
+        "baseline": _financials_baseline(),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@router.get("/{team_id}/financials/export.xlsx")
+async def export_financials(team_id: str, request: Request) -> Response:
+    """Stream the full tunable financial workbook (.xlsx). Admin + super_admin only."""
+    viewer = await _require_admin_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    import tempfile as _tempfile
+    scripts_dir = str(Path(__file__).resolve().parents[1] / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import build_financial_model as _bfm  # type: ignore
+
+    with _tempfile.TemporaryDirectory() as tmp:
+        xlsx_path, _png = _bfm.build(tmp, with_png=False)
+        with open(xlsx_path, "rb") as fh:
+            data = fh.read()
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="morpheus_wire_financials.xlsx"'},
+    )
+
+
 # Imported at module end to register package-owned routes after the legacy
 # Admin Console route definitions above.
+from web.admin_console import allowances as _allowances  # noqa: E402,F401
 from web.admin_console import infra as _infra  # noqa: E402,F401
 from web.admin_console import members as _members  # noqa: E402,F401
 from web.admin_console import news_posts as _news_posts  # noqa: E402,F401

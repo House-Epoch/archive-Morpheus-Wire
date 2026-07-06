@@ -256,6 +256,16 @@ class GraphStore:
             set_default_report_dir(self.project_dir / "logs")
         except Exception:  # noqa: BLE001 - observability never breaks the run
             pass
+        # Same choke point powers the default-on API prompt trace: land
+        # <project>/logs/prompts.jsonl so the pipeline reports' "API
+        # Operations" section is populated on deployed workers too (the env
+        # override MORPHEUSWIRE_PROMPT_TRACE_DIR still wins inside the tracer).
+        try:
+            from pipeline.llm._prompt_trace import set_default_trace_dir
+
+            set_default_trace_dir(self.project_dir / "logs")
+        except Exception:  # noqa: BLE001 - observability never breaks the run
+            pass
         # Fingerprint of the last successfully-saved graph JSON. Used by
         # checkpoint() to cheaply skip redundant writes when the graph is
         # unchanged since the last save — lets mutation sites call

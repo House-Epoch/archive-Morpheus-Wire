@@ -1,6 +1,7 @@
 """Runtime adapter for sidecar Morpheus chat wiring."""
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,6 +9,24 @@ from typing import Any
 
 from pipeline.llm.morpheus_agent import MorpheusAgent, MorpheusResult
 from web import sidecar_chat_context as _chat_context
+
+# One agent run per project at a time. Chat turns now execute on worker
+# threads (asyncio.to_thread in web/routes/chat.py) alongside gate edits
+# (asyncio.to_thread in web/routes/skeleton.py); without this lock two runs
+# could mutate the same project's manifest/graph/conversation files
+# concurrently — the old synchronous chat handler serialized them only by
+# accident of blocking the event loop.
+_AGENT_LOCKS: dict[str, threading.Lock] = {}
+_AGENT_LOCKS_GUARD = threading.Lock()
+
+
+def _agent_lock(project_root: Path) -> threading.Lock:
+    key = str(project_root)
+    with _AGENT_LOCKS_GUARD:
+        lock = _AGENT_LOCKS.get(key)
+        if lock is None:
+            lock = _AGENT_LOCKS[key] = threading.Lock()
+        return lock
 
 
 def _default_agent_factory(api_key: str, project_root: Path, repo_root: Path, skills_dir: Path) -> MorpheusAgent:
@@ -91,14 +110,15 @@ class SidecarChatRuntime:
         system_prompt += self.stage_context_summary()
         project_root = self.project_dir()
         agent = self.morpheus_agent_factory(api_key, project_root, self.app_dir, self.skills_dir)
-        return agent.run(
-            str(feedback or "").strip(),
-            system_prompt=system_prompt,
-            mode="execute",
-            cache_key=f"{project_root.name}-gate-edit-{gate_label}",
-            conversation_history=[],
-            preapproved=True,
-        )
+        with _agent_lock(project_root):
+            return agent.run(
+                str(feedback or "").strip(),
+                system_prompt=system_prompt,
+                mode="execute",
+                cache_key=f"{project_root.name}-gate-edit-{gate_label}",
+                conversation_history=[],
+                preapproved=True,
+            )
 
     def run_morpheus_chat(
         self,
@@ -134,11 +154,12 @@ class SidecarChatRuntime:
 
         project_root = self.project_dir()
         agent = self.morpheus_agent_factory(api_key, project_root, self.app_dir, self.skills_dir)
-        return agent.run(
-            content,
-            system_prompt=system_prompt,
-            mode=mode_normalized,
-            cache_key=f"{project_root.name}-ui-chat-{mode_normalized}",
-            max_tool_turns=16,
-            conversation_history=conversation_history or [],
-        )
+        with _agent_lock(project_root):
+            return agent.run(
+                content,
+                system_prompt=system_prompt,
+                mode=mode_normalized,
+                cache_key=f"{project_root.name}-ui-chat-{mode_normalized}",
+                max_tool_turns=16,
+                conversation_history=conversation_history or [],
+            )

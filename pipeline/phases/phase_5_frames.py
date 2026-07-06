@@ -97,7 +97,7 @@ def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -
 
     context.log(
         "Generating final frames from FramePromptNode packets in strict sequence "
-        "(directional camera view first; prior frame appended last as a continuity anchor)..."
+        "(location reference first; prior frame appended last as a stamped continuity anchor)..."
     )
     generated, skipped, failed = context.generate_final_frames(dry_run)
     context.log_ok(f"Final frame generation done: {generated} generated, {skipped} skipped, {failed} failed")
@@ -220,9 +220,17 @@ def _frame_qc_expected_summary(graph: Any, frame_id: str) -> str:
         return ""
     parts: list[str] = []
     cast_lines: list[str] = []
+    off_screen_ids: list[str] = []
     for cv in getattr(frame, "cast_visible", []) or []:
         cid = str(getattr(cv, "cast_id", "") or "").strip()
         if not cid:
+            continue
+        # Coverage-aware: cast staged off_screen (solos, OTS, inserts) are
+        # intentionally NOT in this shot — listing them as required made the
+        # QC "correct" legitimate selective coverage back into group shots.
+        position = str(getattr(cv, "position", "") or getattr(cv, "screen_position", "") or "").strip()
+        if position.lower() == "off_screen":
+            off_screen_ids.append(cid)
             continue
         state = str(getattr(cv, "state", "") or "").strip()
         label = cid
@@ -233,14 +241,13 @@ def _frame_qc_expected_summary(graph: Any, frame_id: str) -> str:
         # sitting/kneeling) — not just identity/outfit. These come from the
         # directional-engine blocking when room-intent drives the frame, else the
         # authored screen-space.
-        position = str(getattr(cv, "position", "") or getattr(cv, "screen_position", "") or "").strip()
         posture = str(getattr(cv, "posture", "") or getattr(cv, "action", "") or "").strip()
         if position:
             label += f", positioned at {position}"
         if posture:
             label += f", posture: {posture}"
         cast_lines.append(label)
-    if not cast_lines:
+    if not cast_lines and not off_screen_ids:
         cast_lines = [str(c) for c in (getattr(frame, "cast_ids", []) or [])]
     if cast_lines:
         parts.append(
@@ -250,6 +257,11 @@ def _frame_qc_expected_summary(graph: Any, frame_id: str) -> str:
         )
     else:
         parts.append("No specific named cast are required in this frame.")
+    if off_screen_ids:
+        parts.append(
+            "Intentionally OUT of this shot (selective coverage — their absence is "
+            "CORRECT, do NOT flag it or re-add them): " + ", ".join(off_screen_ids) + "."
+        )
 
     # Scene plan / story context FIRST, so the QC judges the frame against what
     # the beat is meant to depict — not only against the canonical location
@@ -722,10 +734,11 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
 
         # Continuity anchor: the immediately prior composed frame (scene-scoped)
         # is APPENDED as the LAST reference image — the reference pack ships the
-        # directional camera-view guide first and the prior frame last, so the
-        # canonical cast/location/directional refs own identity and positioning
-        # while the prior frame softly anchors background/lighting/time-of-day
+        # LOCATION reference first and the stamped "(prior frame)" copy last, so
+        # the canonical cast/location refs own identity and positioning while
+        # the prior frame softly anchors background/lighting/time-of-day
         # (on top of the data-level forward-fill in pipeline/graph/runtime_state.py).
+        # Gate: MORPHEUSWIRE_PRIOR_FRAME_REF=0 detaches the image (text-only ladder).
         direction = None
         location_changed = False
         camera_text = ""
@@ -766,9 +779,14 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 location_changed = bool(
                     prior_loc_id and current_loc_id and prior_loc_id != current_loc_id
                 )
-            camera_text = str(
-                getattr(graph.frames.get(frame_id), "shot_description", "") or ""
-            ).strip()
+            # Prefer the compact authored camera phrase over the flattened
+            # shot_description blob — a diluted camera EDIT line was the one
+            # mechanism meant to force a distinct setup per frame.
+            _frame_node = graph.frames.get(frame_id)
+            camera_text = (
+                str(getattr(_frame_node, "camera_setup", "") or "").strip()
+                or str(getattr(_frame_node, "shot_description", "") or "").strip()
+            )
             # Adaptive direction: ground the EDIT lines in the ACTUAL prior
             # composed image (visual ground truth), not just the stage-2 plan.
             # Best-effort — on any failure the mechanical EDIT lines ship alone.
@@ -818,6 +836,12 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 change_lines=change_lines,
                 keep_lines=keep_lines,
                 view_anchor=view_anchor,
+                match_cut=(
+                    str(getattr(graph.frames.get(frame_id), "prior_frame_relation", "") or "")
+                    .strip()
+                    .lower()
+                    == "match_cut"
+                ),
             )
 
         _write_frame_prompt_audit(

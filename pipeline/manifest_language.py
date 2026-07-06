@@ -374,6 +374,7 @@ MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
                     "primary_location": {"type": "string"},
                     "props_present": {"type": "array", "items": {"type": "string"}},
                     "source_anchor": {"type": "string"},
+                    "frame_count_hint": {"type": ["integer", "number", "string"]},
                 },
             },
         },
@@ -392,6 +393,13 @@ def _kv(value: Any) -> str:
     if isinstance(value, dict):
         return "; ".join(f"{k}={_kv(v)}" for k, v in value.items() if _kv(v))
     return str(value).strip()
+
+
+def _manifest_int(value: Any, default: int = 0) -> int:
+    try:
+        return int(float(str(value).strip()))
+    except (TypeError, ValueError):
+        return default
 
 
 def _emit_field(out: list[str], key: str, value: Any) -> None:
@@ -894,6 +902,7 @@ def manifest_skeleton_json_to_marker(
         else:
             out.append("/:props_present")
         _emit_field(out, "source_anchor", beat.get("source_anchor"))
+        _emit_field(out, "frame_count_hint", beat.get("frame_count_hint") or beat.get("estimated_frames"))
 
     return "\n".join(out).rstrip() + "\n"
 
@@ -907,6 +916,24 @@ def manifest_skeleton_json_to_marker(
 _MANIFEST_CAST_VISIBLE_SCHEMA = {
     "type": "object",
     "additionalProperties": True,
+    "required": [
+        "cast_id",
+        "screen_position",
+        "depth",
+        "head_facing",
+        "body_facing",
+        "state",
+        "interaction",
+        "frame_role",
+        "posture",
+        "eye_direction",
+        "looking_at",
+        "emotion",
+        "emotion_intensity",
+        "action",
+        "movement",
+        "acting_cue",
+    ],
     "properties": {
         "cast_id": {"type": "string"},
         "active_age": {"type": "string"},
@@ -916,8 +943,60 @@ _MANIFEST_CAST_VISIBLE_SCHEMA = {
         "body_facing": {"type": "string"},
         "state": {"type": "string"},
         "interaction": {"type": "string"},
+        "frame_role": {
+            "type": "string",
+            "enum": ["subject", "object", "background", "partial", "referenced"],
+        },
+        "posture": {
+            "type": "string",
+            "enum": [
+                "standing",
+                "sitting",
+                "crouching",
+                "kneeling",
+                "lying",
+                "walking",
+                "running",
+                "leaning",
+                "hunched",
+                "falling",
+                "striking",
+                "lunging",
+            ],
+        },
+        "eye_direction": {
+            "type": "string",
+            "enum": [
+                "forward",
+                "at_camera",
+                "closed",
+                "glancing_left",
+                "glancing_right",
+                "glancing_up",
+                "glancing_down",
+                "at_target",
+            ],
+        },
+        "looking_at": {"type": "string"},
+        "emotion": {"type": "string"},
+        "emotion_intensity": {"type": ["number", "string"]},
+        "action": {"type": "string"},
+        "movement": {"type": "string"},
+        "acting_cue": {"type": "string"},
     },
 }
+
+_MANIFEST_CAST_FRAME_STATE_FIELDS = (
+    "frame_role",
+    "posture",
+    "eye_direction",
+    "looking_at",
+    "emotion",
+    "emotion_intensity",
+    "action",
+    "movement",
+    "acting_cue",
+)
 
 _MANIFEST_PROP_VISIBLE_SCHEMA = {
     "type": "object",
@@ -1049,6 +1128,11 @@ def manifest_frame_batch_json_to_marker(data: dict[str, Any]) -> str:
             active_age = _kv(cv.get("active_age") or cv.get("age_id") or cv.get("age"))
             if active_age:
                 _emit_compound_tags(out, "cast_active_age", cv.get("cast_id"), active_age)
+            cast_id = _kv(cv.get("cast_id"))
+            for field in _MANIFEST_CAST_FRAME_STATE_FIELDS:
+                value = _kv(cv.get(field))
+                if cast_id and value:
+                    _emit_compound_tags(out, "cast_frame_state", cast_id, field, trailing_value=value)
 
         location = (frame.get("location") or "").strip()
         if location:
@@ -1477,8 +1561,10 @@ _MANIFEST_CANONICAL_FIELDS = {
     "cast_present": "cast_present",
     "primary_location": "primary_location",
     "props_present": "props_present",
+    "frame_count_hint": "frame_count_hint",
     "cast_visible": "cast_visible",
     "cast_active_age": "cast_active_age",
+    "cast_frame_state": "cast_frame_state",
     "active_age": "active_age",
     "parent_cast_id": "parent_cast_id",
     "parent_age_id": "parent_age_id",
@@ -1888,7 +1974,7 @@ def _manifest_contract_issues(text: str) -> list[str]:
         if key == "cast_present" and not tags:
             continue
 
-        if key in {"cast_present", "cast_visible", "dialogue"}:
+        if key in {"cast_present", "cast_visible", "cast_frame_state", "dialogue"}:
             if not tags:
                 issues.append(f"line {line_no}: /:{key} missing cast id tag")
                 continue
@@ -1918,6 +2004,12 @@ def _manifest_contract_issues(text: str) -> list[str]:
                     issues.append(
                         f"line {line_no}: /:cast_visible uses undeclared state '{state_id}' for '{cast_id}'"
                     )
+
+        if key == "cast_frame_state":
+            if len(tags) < 2:
+                issues.append(f"line {line_no}: /:cast_frame_state requires cast id and field tags")
+            elif _manifest_gate_norm_key(tags[1]) not in set(_MANIFEST_CAST_FRAME_STATE_FIELDS):
+                issues.append(f"line {line_no}: /:cast_frame_state field '{tags[1]}' is not supported")
 
         if key in {"primary_location", "location"}:
             if not tags:
@@ -2667,9 +2759,10 @@ def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
     start: int | None = None
     beat_id = ""
     anchor = ""
+    frame_count_hint = 0
 
     def finish(end: int) -> None:
-        nonlocal start, beat_id, anchor
+        nonlocal start, beat_id, anchor, frame_count_hint
         if start is None:
             return
         block_lines = lines[start:end]
@@ -2680,12 +2773,14 @@ def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
                 "source_anchor": anchor,
                 "start": start,
                 "end": end,
+                "frame_count_hint": frame_count_hint,
                 "header_text": "\n".join(block_lines).strip(),
             }
         )
         start = None
         beat_id = ""
         anchor = ""
+        frame_count_hint = 0
 
     for index, raw_line in enumerate(lines):
         line = raw_line.strip()
@@ -2720,6 +2815,8 @@ def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
             beat_id = _manifest_gate_norm_key(value)
         elif key == "source_anchor" and value and not anchor:
             anchor = value.strip()
+        elif key == "frame_count_hint" and value:
+            frame_count_hint = max(0, _manifest_int(value, frame_count_hint))
 
     finish(len(lines))
     return beats
@@ -3012,6 +3109,10 @@ def _manifest_allocate_frame_targets(
     if frame_budget is None:
         targets: dict[str, int] = {}
         for beat in beats:
+            hinted = _manifest_int(beat.get("frame_count_hint"), 0)
+            if hinted > 0:
+                targets[str(beat["id"])] = min(12, max(1, hinted))
+                continue
             length = len((slices.get(str(beat["id"])) or "").strip())
             if length >= 7000:
                 target = 6
@@ -3212,6 +3313,13 @@ def _manifest_rewrite_cast_field_line(
         rewritten[0] = _manifest_resolve_cast_reference(tags[0], declared_cast, cast_states) or tags[0]
         return "/:dialogue" + "".join(f"::{tag}" for tag in rewritten) + (f"={value}" if value else "")
 
+    if key == "cast_frame_state":
+        if not tags:
+            return f"/:cast_frame_state={value}" if value else "/:cast_frame_state"
+        rewritten = list(tags)
+        rewritten[0] = _manifest_resolve_cast_reference(tags[0], declared_cast, cast_states) or tags[0]
+        return "/:cast_frame_state" + "".join(f"::{tag}" for tag in rewritten) + (f"={value}" if value else "")
+
     if key != "cast_visible" or not tags:
         return "/:" + key + "".join(f"::{tag}" for tag in tags) + (f"={value}" if value else "")
 
@@ -3265,6 +3373,7 @@ def _manifest_sanitize_contextual_fields(text: str) -> str:
     declared_cast, cast_states = _manifest_cast_state_index(text)
     frame_only_fields = {
         "cast_visible",
+        "cast_frame_state",
         "dialogue",
         "location",
         "props",
@@ -3298,7 +3407,7 @@ def _manifest_sanitize_contextual_fields(text: str) -> str:
         key, tags, value = _manifest_gate_field(line)
         if not in_frame and key in frame_only_fields:
             continue
-        if key in {"cast_present", "cast_visible", "dialogue"}:
+        if key in {"cast_present", "cast_visible", "cast_frame_state", "dialogue"}:
             if key == "cast_visible" and not in_frame:
                 continue
             out.append(

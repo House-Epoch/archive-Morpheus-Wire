@@ -5,9 +5,7 @@ import { bridgeService } from '../services';
 import { errorMessageFromUnknown, showFullErrorToast } from '../lib/errorToast';
 import {
   AtSign,
-  BadgeDollarSign,
   ChevronLeft,
-  CreditCard,
   HelpCircle,
   Loader2,
   LogOut,
@@ -17,6 +15,7 @@ import {
   Shield,
   ToggleLeft,
   UserCircle,
+  Wallet,
 } from 'lucide-react';
 import { WorkerNavStrip } from './WorkerActivity';
 import { Wordmark } from './MorpheusLogo';
@@ -103,6 +102,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     reports,
     pipelineBlocked,
     workers,
+    openBilling,
   } = useMorpheusStore();
   // Suppress the "blocked" banner while a worker is actively running.
   // Reasoning: when the pipeline auto-heals (Phase 2 schema coerce,
@@ -389,23 +389,22 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     <span>Watermark off</span>
                     <em>Premium</em>
                   </button>
-                  <button type="button" className="nav-profile-row" role="menuitem">
-                    <CreditCard size={14} />
-                    <span>Billing</span>
-                  </button>
-                  <button type="button" className="nav-profile-row is-disabled" role="menuitem" disabled>
-                    <Shield size={14} />
-                    <span>Subscription manage</span>
-                    <em>Coming soon</em>
+                  <button
+                    type="button"
+                    className="nav-profile-row"
+                    role="menuitem"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      openBilling('wallet');
+                    }}
+                  >
+                    <Wallet size={14} />
+                    <span>Billing &amp; Credits</span>
                   </button>
                   <button type="button" className="nav-profile-row is-disabled" role="menuitem" disabled>
                     <Settings size={14} />
                     <span>Preferences</span>
                     <em>Coming soon</em>
-                  </button>
-                  <button type="button" className="nav-profile-row" role="menuitem">
-                    <BadgeDollarSign size={14} />
-                    <span>Balance</span>
                   </button>
                   <button
                     type="button"

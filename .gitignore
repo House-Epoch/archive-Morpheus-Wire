@@ -49,6 +49,7 @@ docs/*
 !docs/pipeline_redesign.md
 !docs/Pipeline_Quality_Finding.md
 !docs/ripple_protocol.md
+!docs/ECONOMY_INSTALL_PLAN.md
 !docs/CLEANUP_PLAN.md
 !docs/CLEANUP_AUDIT_*.md
 !docs/PIPELINE_AUDIT_*.md

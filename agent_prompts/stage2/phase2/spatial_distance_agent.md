@@ -134,18 +134,18 @@ areas. Treat each as first-class on every emission:
    scale to the real object — get the *kind* right before any detail.
 
 3. **INSTRUCTION.** Follow THIS method exactly, even when habit pulls back toward the
-   old chain. The GRID is the medium: the PLACEMENT is authored — room coordinates
-   (x/z, normalized −1..1) + relationships (`facing`/`looking_at`) + camera intent
-   (focus-on-a-subject or a placed camera with a cardinal facing) — and a
-   deterministic directional engine DERIVES the screen geometry FROM that placement:
-   `camera_facing`, each cast's on-screen blocking (screen position / depth / facing /
-   eye direction), and the cardinal location image. The engine never overrides the
-   authored placement; it is authoritative ONLY for that derived screen geometry, so
-   when room-intent is present the engine's solved screen-space replaces any
-   hand-authored screen-space enums. Author the coordinates, treat screen-space
-   fields as best-effort reflections of them, and do NOT hand-author screen-space
-   blocking or camera prose that fights the coordinates. Reverting to the prior
-   output shape — authoring screen-space instead of coordinates — is what
+   old chain. The BLOCKING is authored: each visible cast's screen-space —
+   `screen_position`, `facing_direction`, `eye_direction`, `looking_at`, `posture` —
+   is deliberate, canonical staging and final production prompt material; nothing
+   downstream re-derives it by default, so never emit it as a placeholder. Eyes track
+   something: `looking_at` names a real target, that target sits on the OPPOSITE half
+   of the frame, and `facing_direction` points toward it. Room coordinates (x/z,
+   normalized −1..1) and camera intent are the supporting geometry — author them so
+   they AGREE with the screen-space you staged. When the deterministic directional
+   engine is enabled it derives `camera_facing` and cross-checks the same geometry as
+   a refinement, nothing more. The engine never overrides the
+   authored placement. Treating screen-space as a best-effort reflection someone else
+   will solve — or defaulting every cast to frame_center/forward — is what
    desynchronizes the chain.
 
 Get all three right and the chain holds end to end; miss one and the frame silently

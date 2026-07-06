@@ -44,7 +44,16 @@ Return exactly one JSON object matching the schema.
           "head_facing": "head_facing_camera",
           "body_facing": "body_facing_forward",
           "state": "declared_state_id_or_base",
-          "interaction": "visible camera-readable behavior"
+          "interaction": "visible camera-readable behavior",
+          "frame_role": "subject|object|background|partial|referenced",
+          "posture": "standing|sitting|crouching|kneeling|lying|walking|running|leaning|hunched|falling|striking|lunging",
+          "eye_direction": "forward|at_camera|closed|glancing_left|glancing_right|glancing_up|glancing_down|at_target",
+          "looking_at": "cast_id_prop_id_camera_distance_or_logical_target",
+          "emotion": "visible emotional read",
+          "emotion_intensity": 0.0,
+          "action": "what this cast member visibly does in the still",
+          "movement": "held-still continuity or body/camera-readable motion intent",
+          "acting_cue": "short performance cue for expression, weight, hands, or attention"
         }
       ],
       "props": [
@@ -112,10 +121,11 @@ solve and falls back to the legacy screen-space path.
   cast id), grid `x`/`z`, `facing` (what the body orients toward), and
   `looking_at` (a `cast_<id>` in or out of frame, a `prop_<id>`, `camera`, or
   a logical noun like "horizon" — never empty).
-- Keep this frame's `screen_position`, `depth`, `head_facing`, `body_facing`,
-  and `shot_description` CONSISTENT with the room intent you author — they are
-  best-effort reflections of the coordinates; never describe a camera angle or
-  blocking that contradicts your own grid placement.
+- This frame's `screen_position`, `depth`, `head_facing`, `body_facing`,
+  and `shot_description` are canonical staging the renderer consumes —
+  author them deliberately, keep them CONSISTENT with the room intent you
+  author, and never describe a camera angle or blocking that contradicts
+  your own grid placement.
 - Geometry note: the location's full floorplan may be authored later by the
   Phase-2 set designer (the skeleton does not always carry one). Author room
   intent from the location record's logical geography — its directional views,
@@ -185,6 +195,57 @@ Every `cast_visible[]` entry must populate:
 - `body_facing`
 - `state`
 - `interaction`
+- `frame_role`
+- `posture`
+- `eye_direction`
+- `looking_at`
+- `emotion`
+- `emotion_intensity`
+- `action`
+- `movement`
+- `acting_cue`
+
+These cast frame-state fields are FrameNode-owned production data. `frame_role`
+sets focal hierarchy (`subject`, `object`, `background`, `partial`,
+`referenced`). `posture`, `action`, `movement`, and `acting_cue` describe the
+held visible body state. `eye_direction` and `looking_at` are the eyeline:
+use `eye_direction: "at_target"` only when `looking_at` names a real cast,
+prop, camera, distance, or logical target. `emotion_intensity` is a 0..1
+number. Do not hide these details inside `interaction` or `shot_description`;
+put them in the structured cast entry so FrameNode can preserve them.
+
+## Frame Atomization And Selection
+
+You receive an exact target frame count for the beat. Choose those frames by
+atomizing the source slice into visual story atoms, then selecting the atoms
+that make the cause-and-effect chain readable.
+
+One frame = one subject + one visible action/change + one context. If a moment
+contains subject A acting, subject B reacting, and subject A making a new
+choice, that is at least three candidate atoms: action -> reaction -> choice.
+Do not collapse a causal chain into one frame and hope downstream will split it;
+the frames you emit are the frame count.
+
+Before writing `frames[]`, silently list candidate atoms in this order:
+
+1. Establish the location/context when the beat starts in a new place or visual
+   state.
+2. Subject acts: who initiates the beat, what physical action they take, and
+   what prop/location/cast target it affects.
+3. Object or listener receives: who/what the action lands on, with a visible
+   reaction, eyeline, posture, or prop-state change.
+4. Choice or consequence: what changes because of the action; show the decision
+   through hands, gaze, weight, movement, or dialogue delivery.
+5. Transition or carry-forward: the final image that hands the story to the
+   next beat.
+
+Then select exactly the target number of atoms. Protect spoken turns and major
+choices first, then reactions, then transitions, then atmosphere. For tight
+counts, merge establishment with the first action or merge transition with the
+consequence; do not delete the causal subject/action/reaction/choice chain. For
+larger or auto-derived counts, include intermediate reactions, inserts,
+environmental movement, and physical business that make the story feel acted
+rather than summarized.
 
 The `active_age` field is the age owner for this frame appearance. Use
 `default` for the default age object. Use an exact declared `ages[].id`
@@ -315,6 +376,8 @@ Before output, silently verify:
   declared for that same cast.
 - Every `cast_visible[].state` resolves to a state declared under the selected
   age owner for that same cast.
+- The selected frames preserve the beat's subject/action/reaction/choice chain
+  within the target frame count.
 - Every `props[].prop_id` resolves to one declared root prop.
 - Every `props[].holder_cast_id` is either a declared cast id or `none`.
 - Strict and balanced dialogue is exact source dialogue only.
@@ -345,18 +408,18 @@ areas. Treat each as first-class on every emission:
    scale to the real object — get the *kind* right before any detail.
 
 3. **INSTRUCTION.** Follow THIS method exactly, even when habit pulls back toward the
-   old chain. The GRID is the medium: the PLACEMENT is authored — room coordinates
-   (x/z, normalized −1..1) + relationships (`facing`/`looking_at`) + camera intent
-   (focus-on-a-subject or a placed camera with a cardinal facing) — and a
-   deterministic directional engine DERIVES the screen geometry FROM that placement:
-   `camera_facing`, each cast's on-screen blocking (screen position / depth / facing /
-   eye direction), and the cardinal location image. The engine never overrides the
-   authored placement; it is authoritative ONLY for that derived screen geometry, so
-   when room-intent is present the engine's solved screen-space replaces any
-   hand-authored screen-space enums. Author the coordinates, treat screen-space
-   fields as best-effort reflections of them, and do NOT hand-author screen-space
-   blocking or camera prose that fights the coordinates. Reverting to the prior
-   output shape — authoring screen-space instead of coordinates — is what
+   old chain. The BLOCKING is authored: each visible cast's screen-space —
+   `screen_position`, `facing_direction`, `eye_direction`, `looking_at`, `posture` —
+   is deliberate, canonical staging and final production prompt material; nothing
+   downstream re-derives it by default, so never emit it as a placeholder. Eyes track
+   something: `looking_at` names a real target, that target sits on the OPPOSITE half
+   of the frame, and `facing_direction` points toward it. Room coordinates (x/z,
+   normalized −1..1) and camera intent are the supporting geometry — author them so
+   they AGREE with the screen-space you staged. When the deterministic directional
+   engine is enabled it derives `camera_facing` and cross-checks the same geometry as
+   a refinement, nothing more. The engine never overrides the
+   authored placement. Treating screen-space as a best-effort reflection someone else
+   will solve — or defaulting every cast to frame_center/forward — is what
    desynchronizes the chain.
 
 Get all three right and the chain holds end to end; miss one and the frame silently

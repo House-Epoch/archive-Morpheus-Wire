@@ -147,7 +147,10 @@ const MEDIA_STYLE_PREVIEWS: Record<MediaStyle, { gradient: string }> = {
   live_clear: { gradient: 'linear-gradient(135deg, #d9d9d9 0%, #f7f7f7 40%, #8a8a8a 100%)' },
 };
 
-export function OnboardingWizard() {
+const TRIAL_FRAME_CAP = 30;
+
+export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
+  const isTrialUser = viewerRole === 'trial';
   const { width, isMobile } = useWindowSize();
   const { 
     currentProject, 
@@ -742,7 +745,9 @@ export function OnboardingWizard() {
                       data-testid="onboarding-frame-auto-toggle"
                       role="switch"
                       aria-checked={useAutoFrameBudget}
-                      onClick={() => setUseAutoFrameBudget((value) => !value)}
+                      disabled={isTrialUser}
+                      title={isTrialUser ? 'Auto frame budget is not available for trial accounts' : undefined}
+                      onClick={() => { if (!isTrialUser) setUseAutoFrameBudget((value) => !value); }}
                     >
                       <span className="frame-auto-toggle-track" aria-hidden="true">
                         <span className="frame-auto-toggle-thumb" />
@@ -753,20 +758,21 @@ export function OnboardingWizard() {
                       </span>
                     </button>
                     <label className="frame-count-stepper">
-                      <span>Frames</span>
+                      <span>Frames{isTrialUser ? ` (max ${TRIAL_FRAME_CAP})` : ''}</span>
                       <input
                         type="number"
                         className="input-field frame-count-input"
                         data-testid="onboarding-frame-budget"
                         min={1}
-                        max={999}
+                        max={isTrialUser ? TRIAL_FRAME_CAP : 999}
                         step={1}
                         inputMode="numeric"
                         value={frameCount}
                         disabled={useAutoFrameBudget}
                         onChange={(e) => setFrameCount(e.target.value.replace(/[^\d]/g, ''))}
                         onBlur={() => {
-                          setFrameCount((value) => String(Math.max(1, Math.floor(Number(value) || 1))));
+                          const maxFrames = isTrialUser ? TRIAL_FRAME_CAP : 999;
+                          setFrameCount((value) => String(Math.min(maxFrames, Math.max(1, Math.floor(Number(value) || 1)))));
                         }}
                       />
                     </label>

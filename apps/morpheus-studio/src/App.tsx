@@ -22,6 +22,7 @@ const AdminConsoleWorkspace = lazy(() =>
 const VideoExportWizard = lazy(() =>
   import('./components/VideoExportWizard').then((m) => ({ default: m.VideoExportWizard })),
 );
+const BillingModal = lazy(() => import('./components/BillingModal'));
 const OnboardingWizard = lazy(() =>
   import('./components/OnboardingWizard').then((m) => ({ default: m.OnboardingWizard })),
 );
@@ -594,7 +595,7 @@ function StudioRuntime({
         {currentView === 'home' && <HomeScreen />}
         {currentView === 'onboarding' && (
           <Suspense fallback={<LoadingScreen message="Loading onboarding…" />}>
-            <OnboardingWizard />
+            <OnboardingWizard viewerRole={viewer.role} />
           </Suspense>
         )}
         {currentView === 'project' && (
@@ -605,6 +606,9 @@ function StudioRuntime({
       </main>
       <Suspense fallback={null}>
         <VideoExportWizard />
+      </Suspense>
+      <Suspense fallback={null}>
+        <BillingModal />
       </Suspense>
       {/* CONCURRENCY_ROADMAP E3 — minimal build-version footer.
           Reads the commit sha vite stamped at build time so "what's

@@ -8,6 +8,34 @@
 
 ---
 
+## 2026-07-06 — Scene construction defaults to text-only directional bypass
+
+### What changed
+`MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE` now defaults to `bypass` again. The
+shipping path is text/cardinal directional behavior: no Tier-0 scene-construction
+agents, no floorplan attachment, no engine geometry solve, no previs/blocking
+render, and no floorplan-conditioned location grid unless `full` is explicitly
+selected.
+
+### Current contract
+- Default / unset mode: `bypass`.
+- Explicit 3D opt-in: set `MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE=full`.
+- In bypass mode, `build_engine_inputs()` and `apply_frame_geometry()` return
+  `None`; parser floorplan attachment is skipped; location prompts use semantic
+  cardinal view descriptions instead of floorplan conditioning.
+- The directional system is still active as a text/dict route: normalized
+  `camera_facing` plus the deterministic parse-time fallback selects the matching
+  cardinal view/image.
+
+### Files
+- `pipeline/graph/directional.py` — canonical mode default and helper.
+- `pipeline/graph/directional_bridge.py` — engine entry points gated by bypass.
+- `pipeline/graph/parser/core.py` — floorplan attachment skipped in bypass.
+- `pipeline/handlers/location_grid.py` — floorplan conditioning skipped in bypass.
+- `tests/test_scene_construction_bypass.py` — mode contract.
+
+---
+
 ## 2026-07-02 — Project observer share links (view-only project sharing)
 
 ### What it is

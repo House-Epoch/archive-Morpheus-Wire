@@ -889,6 +889,49 @@ def _manifest_tags_or_value(entry: dict[str, Any]) -> list[str]:
     return [part.strip() for part in re.split(r"[,;]", value) if part.strip()]
 
 
+_MANIFEST_CAST_FRAME_STATE_FIELDS = frozenset({
+    "frame_role",
+    "posture",
+    "eye_direction",
+    "looking_at",
+    "emotion",
+    "emotion_intensity",
+    "action",
+    "movement",
+    "acting_cue",
+})
+
+
+def _manifest_cast_frame_state_maps(
+    frame: dict[str, Any],
+    name_map: dict[str, str],
+    warnings: list[str],
+) -> dict[str, dict[str, str]]:
+    maps: dict[str, dict[str, str]] = {
+        field: {} for field in _MANIFEST_CAST_FRAME_STATE_FIELDS
+    }
+    for entry in _manifest_entries(frame, "Cast_Frame_State", "Cast_Frame_Detail"):
+        tags = [str(tag).strip() for tag in entry.get("tags") or [] if str(tag).strip()]
+        if len(tags) < 2:
+            continue
+        cast_id = _manifest_resolve_entity(tags[0], "cast", name_map)
+        field = _manifest_norm_key(tags[1])
+        if not cast_id or field not in maps:
+            continue
+        value = str(entry.get("value") or "").strip()
+        if not value:
+            continue
+        if field == "looking_at":
+            value = _resolve_attention_target(value, name_map, warnings)
+        elif field in {"frame_role", "posture", "eye_direction"}:
+            value = _manifest_norm_key(value)
+        else:
+            value = _manifest_humanize_text(value)
+        if value:
+            maps[field][cast_id] = value
+    return maps
+
+
 def _manifest_resolve_entity(token: str, prefix: str, name_map: dict[str, str]) -> str:
     raw = str(token or "").strip()
     if not raw:
@@ -1944,6 +1987,7 @@ def _manifest_translate_beats(
             acting_cues: dict[str, str] = {}
             voice_quality: dict[str, str] = {}
             action_phrases: list[str] = []
+            authored_cast_frame_state = _manifest_cast_frame_state_maps(frame, name_map, warnings)
 
             for cast_index, entry in enumerate(cast_entries):
                 tags = [str(tag).strip() for tag in entry.get("tags") or []]
@@ -2070,6 +2114,30 @@ def _manifest_translate_beats(
                     emotions[cast_id] = tone or emotions.get(cast_id) or "focused"
 
             frame_cast_ids = list(dict.fromkeys(frame_cast_ids))
+            for cast_id in frame_cast_ids:
+                if authored_cast_frame_state["frame_role"].get(cast_id):
+                    frame_roles[cast_id] = authored_cast_frame_state["frame_role"][cast_id]
+                if authored_cast_frame_state["posture"].get(cast_id):
+                    postures[cast_id] = authored_cast_frame_state["posture"][cast_id]
+                if authored_cast_frame_state["eye_direction"].get(cast_id):
+                    eyes[cast_id] = authored_cast_frame_state["eye_direction"][cast_id]
+                if authored_cast_frame_state["looking_at"].get(cast_id):
+                    looking_at[cast_id] = authored_cast_frame_state["looking_at"][cast_id]
+                if authored_cast_frame_state["emotion"].get(cast_id):
+                    emotions[cast_id] = authored_cast_frame_state["emotion"][cast_id]
+                if authored_cast_frame_state["emotion_intensity"].get(cast_id):
+                    intensities[cast_id] = authored_cast_frame_state["emotion_intensity"][cast_id]
+                if authored_cast_frame_state["action"].get(cast_id):
+                    actions[cast_id] = authored_cast_frame_state["action"][cast_id]
+                if authored_cast_frame_state["movement"].get(cast_id):
+                    movements[cast_id] = authored_cast_frame_state["movement"][cast_id]
+                if authored_cast_frame_state["acting_cue"].get(cast_id):
+                    acting_cues[cast_id] = authored_cast_frame_state["acting_cue"][cast_id]
+            action_phrases = [
+                f"{cast_id} {actions.get(cast_id, '').strip()}".strip()
+                for cast_id in frame_cast_ids
+                if actions.get(cast_id, "").strip()
+            ]
             background_entry = (_manifest_entries(frame, "Background_Visual_Description", "Background") or [{}])[0]
             background_tags = [str(tag).strip() for tag in background_entry.get("tags") or []]
             background_visual = str(background_entry.get("value") or "").strip()
@@ -2204,7 +2272,24 @@ def _manifest_translate_beats(
                 "background_visual_description": _join_prompt_parts(
                     background_visual or shot_description,
                     atmosphere_sound,
-                    f"foreground subjects; midground {location_tag or frame_location_id}; background environment",
+                    # Three-plane depth line from REAL content (the May-era
+                    # camera-distance treatment): cast + action own the
+                    # foreground plane and the location owns the midground —
+                    # the old "foreground subjects" token line shipped raw
+                    # location ids and taught the model nothing about depth.
+                    "foreground "
+                    + (
+                        "; ".join(
+                            part
+                            for part in (
+                                f"{cid.removeprefix('cast_')} {str(actions.get(cid) or '').strip()}".strip()
+                                for cid in frame_cast_ids[:2]
+                            )
+                            if part
+                        )
+                        or "subjects"
+                    )
+                    + f"; midground {location_tag or frame_location_id}; background environment",
                 ),
                 "sfx_description": background_sound,
                 "atmospheric_sound_description": atmosphere_sound,
@@ -4766,6 +4851,7 @@ def _apply_frame_contracts(
                 "rationale",
                 "emotion",
                 "shot_description",
+                "camera_setup",
                 "lighting",
                 "background_visual_description",
                 "sfx_description",
@@ -4791,6 +4877,10 @@ def _apply_frame_contracts(
 
             if key.startswith("composition."):
                 field = key.split(".", 1)[1]
+                if field == "movement":
+                    # Typed capture: the movement token drives the video
+                    # prompt's CAMERA motion line (was hardcoded "as described").
+                    frame.camera_movement = value
                 _append_frame_text("shot_description", field.replace("_", " "), value)
                 continue
 
@@ -4862,7 +4952,7 @@ def _apply_frame_contracts(
                         state.emotion_intensity = float(value)
                     except ValueError:
                         warnings.append(f"WARN: frame {frame.frame_id}: invalid emotion_intensity '{value}'")
-                elif field in {"props_held", "props_interacted", "clothing_current"}:
+                elif field in {"props_held", "props_interacted", "clothing_current", "relational_position"}:
                     setattr(state, field, _parse_contract_value_list(value))
                 elif field == "prop_relations":
                     relations: dict[str, str] = {}
@@ -4933,7 +5023,12 @@ def _apply_frame_contracts(
                 continue
 
         if shot_variation_fields:
+            # Typed coverage capture: keep shot_type/target_focus/relation as
+            # structure on the frame node alongside the prose flattening above.
+            frame.shot_type = (shot_variation_fields.get("shot_type") or "").strip()
+            frame.target_focus = (shot_variation_fields.get("target_focus") or "").strip()
             relation = (shot_variation_fields.get("prior_frame_relation") or "").strip()
+            frame.prior_frame_relation = relation
             hint_kind_map = {
                 "angle_change": "angle_change",
                 "distance_change": "distance_change",
@@ -6173,16 +6268,54 @@ def _attach_frame_scene_intents(
                 f"{type(exc).__name__}: {exc}"
             )
 
-    # Path 1 — direct frame_id match (when the producer keys by the final id).
-    direct = [n for n in frames if isinstance(sidecar.get(getattr(n, "frame_id", None)), dict)]
-    if direct:
-        for node in direct:
-            _set(node, sidecar.get(getattr(node, "frame_id", None)))
-        return
+    # Path 1 — direct frame_id match (when the producer keys by the final id,
+    # e.g. the Phase-1 G1 sidecar). Attached FIRST so scene-local entries below
+    # (the Tier-2 AUTHORED geometry, persisted later) override them per frame.
+    direct_hit = False
+    for node in frames:
+        payload = sidecar.get(getattr(node, "frame_id", None))
+        if isinstance(payload, dict) and payload:
+            _set(node, payload)
+            direct_hit = True
 
-    # Path 2 — ORDER-BASED alignment. Phase-2 TIER-0 keys the sidecar by
-    # scene-local ids (scene_NN__fNNN) while FrameNodes carry global ids (f_NNN);
-    # both are emitted in scene-then-frame order, so the i-th sidecar entry
+    # Path 2 — SCENE-LOCAL keys (`<scene_id>__fNNN`, NNN 1-based within the
+    # scene): the Phase-2 producers (`_frame_id_for` — Tier-0 cold placement and
+    # the Tier-2 authored-intent persist) key by (scene_id, local_frame) because
+    # the graph's global f_NNN ids don't exist yet at Phase 2. The key itself
+    # carries the mapping, so attach positionally per scene: the frame ranked
+    # i-th (1-based, by sequence_index) within scene S gets `S__f{i:03d}`.
+    # Per-scene and per-frame partial coverage is fine — a beat whose intents
+    # were dropped upstream no longer discards every other scene's intents
+    # (the old all-or-nothing global order-align did exactly that: one dropped
+    # beat -> count mismatch -> 0 of N intents attached).
+    scene_local = re.compile(r"^(?P<scene>.+)__f(?P<local>\d+)$")
+    keyed_scenes = {
+        m.group("scene") for m in (scene_local.match(k) for k in sidecar) if m
+    }
+    attached = 0
+    if keyed_scenes:
+        by_scene: dict[str, list[Any]] = {}
+        for node in sorted(frames, key=lambda n: int(getattr(n, "sequence_index", 0) or 0)):
+            by_scene.setdefault(str(getattr(node, "scene_id", "") or ""), []).append(node)
+        for scene_id, scene_frames in by_scene.items():
+            for local, node in enumerate(scene_frames, start=1):
+                payload = sidecar.get(f"{scene_id}__f{local:03d}")
+                if isinstance(payload, dict) and payload:
+                    _set(node, payload)
+                    attached += 1
+        unmatched_scenes = keyed_scenes - set(by_scene)
+        if unmatched_scenes:
+            warnings.append(
+                "WARN: frame-intent sidecar names scene(s) absent from the graph: "
+                + ", ".join(sorted(unmatched_scenes)[:8])
+            )
+    if direct_hit or attached:
+        return
+    # Neither key shape resolved (e.g. every scene renamed) — fall through
+    # to the order-align fail-safe below rather than silently dropping all.
+
+    # Path 3 — ORDER-BASED alignment fail-safe for unknown key shapes: both
+    # sides are emitted in scene-then-frame order, so the i-th sidecar entry
     # (sorted by its zero-padded key) maps to the i-th frame (by sequence_index).
     # Only align when the counts match — otherwise alignment is unsafe and we
     # leave scene_intent None (legacy path), loudly.

@@ -313,6 +313,10 @@ export function setApiAccessToken(token: string | null): void {
   apiAccessToken = token && token.trim() ? token.trim() : null;
 }
 
+export function getApiAccessToken(): string | null {
+  return apiAccessToken;
+}
+
 export function setApiShareToken(token: string | null): void {
   apiShareToken = token && token.trim() ? token.trim() : null;
 }

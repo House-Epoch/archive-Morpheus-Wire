@@ -190,18 +190,28 @@ async def check_team_quota(
     if not team_id:
         # No team → apply the un-teamed default ceiling. Personal/trial
         # projects still get a hard cost cap so a runaway loop can't bill
-        # unbounded. Each ceiling is the tighter of the free-tier defaults row
+        # unbounded. Each ceiling is the tighter of the tier defaults row
         # (when it sets one) and the env-configurable floor above — so an
-        # un-teamed project is never unlimited (the pre-fix behavior) unless an
-        # operator explicitly opts out. We only fail OPEN when the defaults
-        # lookup itself errors, never by design.
+        # un-teamed project is never unlimited unless an operator explicitly
+        # opts out. We only fail OPEN when the defaults lookup itself errors,
+        # never by design. The economy model has no permanent free tier:
+        # un-teamed users resolve to 'trial' defaults first, falling back to
+        # the legacy 'free' row when no trial row is seeded.
+        _fallback_tier = "trial"
         lookup_failed = False
         try:
             rows = await persistence.select_rows(
                 "morpheuswire_tier_defaults",
-                filters={"tier": "eq.free"},
+                filters={"tier": f"eq.{_fallback_tier}"},
                 columns="jobs_limit_monthly,tokens_limit_monthly,cost_limit_monthly_usd,alert_threshold_percent,feature_flags",
             )
+            if not rows:
+                rows = await persistence.select_rows(
+                    "morpheuswire_tier_defaults",
+                    filters={"tier": "eq.free"},
+                    columns="jobs_limit_monthly,tokens_limit_monthly,cost_limit_monthly_usd,alert_threshold_percent,feature_flags",
+                )
+                _fallback_tier = "free"
         except Exception:
             lookup_failed = True
             rows = []
@@ -242,7 +252,7 @@ async def check_team_quota(
         return QuotaDecision(
             allowed=allowed,
             reason=reason,
-            tier="free",
+            tier=_fallback_tier,
             jobs_used=jobs_used,
             jobs_limit=int(jobs_limit) if jobs_limit is not None else None,
             tokens_used=tokens_used,

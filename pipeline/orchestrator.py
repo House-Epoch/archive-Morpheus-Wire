@@ -819,6 +819,18 @@ def main() -> None:
     LOGS_DIR = PROJECT_DIR / "logs"
     PIPELINE_LOGS_DIR = LOGS_DIR / "pipeline"
     log(f"Using project: {PROJECT_DIR}")
+    # Default-on observability from the very first LLM call: phases 1-2 author
+    # BEFORE any GraphStore exists (the store's __init__ is the other choke
+    # point), so arm the prompt trace + continuity contact log here where the
+    # project dir is first known. Env overrides still win inside each recorder.
+    try:
+        from pipeline.llm._prompt_trace import set_default_trace_dir
+        from observability.continuity_report import set_default_report_dir
+
+        set_default_trace_dir(LOGS_DIR)
+        set_default_report_dir(LOGS_DIR)
+    except Exception:  # noqa: BLE001 - observability never breaks the run
+        pass
 
     _manifest_runtime.setup_manifest_runtime(
         manifest_path=MANIFEST_PATH,

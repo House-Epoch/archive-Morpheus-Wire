@@ -180,7 +180,7 @@ belong on their dedicated nodes (`CastNode`, `CastStateVariant`,
 - **age** — concrete age or age band (`16`, `mid_30s`, `young_adult`, `elderly`). This is the **default age** the composite renders and the active age every frame inherits unless a variant overrides.
 - **age_variants** — `dict[tag → CastAgeVariant]`. The second tier of the cast→age→state ownership chain — every age period this cast steps through. The **cast owns the age**, the **age owns its states**, and every state is addressed by the composite ID `<cast_id>_<age_tag>_<state_tag>`. Declare a variant here whenever a flashback, time-skip, or parallel-lineage scene shows this cast at a non-default age; declare its `states` map so each age has its own wardrobe set. Phase 4 renders a CastIdentity image for each age first, then renders each age-owned CastStateVariant from that age identity lock.
 - **identity** — `CastIdentity` sub-node. The detailed physical fields (head, eyes, hair, face, build, etc.). `age_descriptor` here is the legacy field; the top-level `age` above wins when both are present.
-- **state_variants** — `dict[state_tag → CastStateVariant]`. The cast's default-age states (the synthetic age tag `default` in the composite id). Each entry is a **temporal slice of how the cast appears clothed** at a specific stretch of the story — wardrobe + condition + accessories at that moment. A cast at one age commonly has 1–5 states (base + work uniform + ceremony + injured + soaked, etc.). **The cast-state is the addressing primitive** — every frame's `cast_visible[*].state` references a tag here, and downstream context packs treat the composite `<cast_id>_<age_tag>_<state_tag>` as the unit, never a bare `cast_id`.
+- **state_variants** — `dict[state_tag → CastStateVariant]`. The cast's default-age states (the synthetic age tag `default` in the composite id). Each entry is a **temporal slice of how the cast appears clothed** at a specific stretch of the story — wardrobe + condition + accessories at that moment. A cast at one age carries a base (most-common appearance) plus one state per visibly distinct look (work uniform + ceremony + injured + soaked, etc.) — leads in event-driven stories commonly need 4–8; there is no upper cap, only story logic. **The cast-state is the addressing primitive** — every frame's `cast_visible[*].state` references a tag here, and downstream context packs treat the composite `<cast_id>_<age_tag>_<state_tag>` as the unit, never a bare `cast_id`.
 
 ## CastIdentity
 
@@ -209,11 +209,12 @@ The third tier in the cast→age→state ownership chain. Every state is
 addressed by the composite id `<cast_id>_<age_tag>_<state_tag>`; the
 synthetic age tag `default` holds the cast's default-age states.
 
-A cast at one age commonly has 1–5 states: a base (most-common
-appearance), plus one per visibly distinct look the cast takes through
-the story (work uniform during a shift, ceremony attire, injured,
-soaked, etc.). States are not personalities or moods — they are
-*outfit + condition + accessory at a specific time*.
+A cast at one age carries a base (most-common appearance) plus one
+state per visibly distinct look the cast takes through the story (work
+uniform during a shift, ceremony attire, injured, soaked, etc.) —
+leads in event-driven stories commonly need 4–8, and there is no
+upper cap, only story logic. States are not personalities or moods —
+they are *outfit + condition + accessory at a specific time*.
 
 - **parent_node_id** — cast_id this state belongs to.
 - **state_tag** — lower_snake tag uniquely identifying this state on the cast (`base`, `work_grill`, `injured`, `ceremony_dais`, `arrival_robe`).

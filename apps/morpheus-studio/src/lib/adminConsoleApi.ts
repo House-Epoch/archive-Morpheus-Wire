@@ -7,7 +7,7 @@ export interface TeamSummary {
   id: string;
   slug: string;
   name: string;
-  tier: 'free' | 'pro' | 'team' | 'enterprise' | string;
+  tier: 'free' | 'trial' | 'payg' | 'starter' | 'creator' | 'pro' | 'team' | 'enterprise' | string;
   owner_user_id: string | null;
   billing_email: string | null;
   created_at: string;
@@ -2359,5 +2359,135 @@ export async function deleteNewsPostV2(
 ): Promise<{ ok: boolean; deleted: boolean }> {
   return request(`/api/team/${encodeURIComponent(teamId)}/news-posts/${encodeURIComponent(postId)}`, opts, {
     method: 'DELETE',
+  });
+}
+
+// ---- Financials (admin-only business model + projections) ----
+
+export interface FinancialsUtilizationPoint {
+  utilization: number;
+  provider_cost: number;
+  gross_margin_usd: number;
+  gross_margin_pct: number;
+}
+
+export interface FinancialsTier {
+  name: string;
+  price: number;          // monthly subscription price
+  markup: number;
+  credit_price: number;   // tier $/credit (the subscription discount)
+  bundle_credits: number; // monthly included-credit bundle
+  job_margin: { margin_pct: number; credits_charged: number; revenue_usd: number; base_cost_usd: number; markup: number; credit_price: number };
+  per_user: { provider_cost: number; infra_cost: number; total_cost: number; revenue: number; gross_margin_usd: number; gross_margin_pct: number };
+  utilization_sensitivity: FinancialsUtilizationPoint[];
+}
+
+export interface FinancialsModelCredit {
+  raw_usd: number;
+  credits: number;
+  payg_price_usd: number;
+  pro_price_usd: number;
+}
+
+export interface FinancialsSummary {
+  usd_per_credit_payg: number;
+  credit_cost_basis: number;
+  representative_job_cost: { frames: number; cast_location: number; video: number; llm: number; total: number; credits: number };
+  tiers: Record<string, FinancialsTier>;
+  model_credit_costs: Record<string, FinancialsModelCredit>;
+  credit_packs: Record<string, { price: number; credits: number }>;
+  infra: { railway_compute_monthly: number; fixed_monthly: number; variable_per_user: number };
+  assumptions: Record<string, unknown>;
+  projection: Array<Record<string, number>>;
+}
+
+export interface FinancialsBaseline {
+  monthly_provider_cost_usd: number;
+  monthly_usage_units: number;
+  monthly_jobs: number;
+  months_active: number;
+  first: string;
+  last: string;
+}
+
+export interface FinancialsResponse {
+  summary: FinancialsSummary;
+  baseline: FinancialsBaseline | null;
+  generated_at: string;
+}
+
+export async function fetchFinancials(teamId: string, opts: AdminConsoleApiOptions): Promise<FinancialsResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/financials`, opts);
+}
+
+export async function downloadFinancialsXlsx(teamId: string, opts: AdminConsoleApiOptions): Promise<void> {
+  const res = await fetch(`/api/team/${encodeURIComponent(teamId)}/financials/export.xlsx`, {
+    headers: { Authorization: `Bearer ${opts.accessToken}` },
+    signal: opts.signal,
+  });
+  if (!res.ok) throw new Error(`Export failed (${res.status})`);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'morpheus_wire_financials.xlsx';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+// ── Credit / token allowances (admin-only) ─────────────────────────────
+
+export interface UserAllowance {
+  user_id: string;
+  email: string | null;
+  balance_credits: number;
+  lifetime_purchased: number;
+  lifetime_spent: number;
+  lifetime_granted: number;
+  tier_id: string | null;
+  last_sign_in_at: string | null;
+  updated_at: string;
+}
+
+export interface AllowanceTransaction {
+  id: string;
+  user_id: string;
+  kind: string;
+  credits: number;
+  balance_after: number;
+  description: string | null;
+  created_at: string;
+}
+
+export async function listAllowances(opts: AdminConsoleApiOptions): Promise<UserAllowance[]> {
+  const payload = await request<{ allowances: UserAllowance[] }>('/api/admin/allowances', opts);
+  return payload.allowances;
+}
+
+export async function listAllowanceTransactions(
+  userId: string,
+  opts: AdminConsoleApiOptions,
+): Promise<AllowanceTransaction[]> {
+  const payload = await request<{ transactions: AllowanceTransaction[] }>(
+    `/api/admin/allowances/${encodeURIComponent(userId)}/transactions`,
+    opts,
+  );
+  return payload.transactions;
+}
+
+export async function grantAllowance(
+  params: { userId?: string; email?: string; credits: number; description?: string },
+  opts: AdminConsoleApiOptions,
+): Promise<{ ok: boolean; wallet: UserAllowance | null }> {
+  return request('/api/admin/allowances/grant', opts, {
+    method: 'POST',
+    body: JSON.stringify({
+      user_id: params.userId ?? null,
+      email: params.email ?? null,
+      credits: params.credits,
+      description: params.description ?? null,
+    }),
   });
 }

@@ -23,6 +23,7 @@ def test_manifest_beat_extractor_splits_single_beats_section_with_multiple_ids()
             "/:id=scene_01",
             "/:title=Opening",
             "/:source_anchor=opening source",
+            "/:frame_count_hint=5",
             "/:cast_present::cast_a",
             "/:id=scene_02",
             "/:title=Second",
@@ -37,7 +38,30 @@ def test_manifest_beat_extractor_splits_single_beats_section_with_multiple_ids()
 
     assert [beat["id"] for beat in beats] == ["scene_01", "scene_02"]
     assert beats[0]["source_anchor"] == "opening source"
+    assert beats[0]["frame_count_hint"] == 5
     assert beats[1]["source_anchor"] == "second source"
+    assert beats[1]["frame_count_hint"] == 0
+
+
+def test_manifest_auto_frame_allocation_honors_beat_frame_count_hints():
+    beats = [
+        {"id": "scene_01", "frame_count_hint": 2},
+        {"id": "scene_02", "frame_count_hint": 20},
+        {"id": "scene_03", "frame_count_hint": 0},
+    ]
+    slices = {
+        "scene_01": "short",
+        "scene_02": "dense",
+        "scene_03": "x" * 1600,
+    }
+
+    targets = manifest_language._manifest_allocate_frame_targets(beats, slices, None)
+
+    assert targets == {
+        "scene_01": 2,
+        "scene_02": 12,
+        "scene_03": 4,
+    }
 
 
 def test_manifest_language_parses_without_legacy_outputs(tmp_path):
@@ -436,6 +460,7 @@ def test_manifest_skeleton_runtime_fields_come_from_onboarding(tmp_path):
         "media_style": "llm_visual_style",
         "style_prefix": "llm style prefix",
     }
+    data["beats"][0]["frame_count_hint"] = 4
 
     text = manifest_language.manifest_skeleton_json_to_marker(data, project_dir=tmp_path)
 
@@ -448,6 +473,7 @@ def test_manifest_skeleton_runtime_fields_come_from_onboarding(tmp_path):
     assert "/:media_style=new_digital_anime" in text
     assert "/:aspect_ratio=9:16" in text
     assert "/:style_prefix=anime prefix from onboarding" in text
+    assert "/:frame_count_hint=4" in text
     assert "llm_" not in text
 
 
@@ -551,6 +577,15 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
                             "body_facing": "body_facing_toward_camera",
                             "state": "school_uniform",
                             "interaction": "standing beside the fountain in memory",
+                            "frame_role": "subject",
+                            "posture": "standing",
+                            "eye_direction": "at_target",
+                            "looking_at": "prop_phone",
+                            "emotion": "softly startled",
+                            "emotion_intensity": 0.72,
+                            "action": "touches the phone as memory catches up",
+                            "movement": "holds still beside the fountain",
+                            "acting_cue": "let recognition arrive through the eyes",
                         }
                     ],
                     "props": [
@@ -573,6 +608,8 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
         {"scene_01": frame_text},
     )
     assert "/:cast_active_age::cast_sarah::child_8" in manifest_text
+    assert "/:cast_frame_state::cast_sarah::eye_direction=at_target" in manifest_text
+    assert "/:cast_frame_state::cast_sarah::looking_at=prop_phone" in manifest_text
     assert "/:lighting" not in manifest_text
     assert "/:emotion" not in manifest_text
 
@@ -596,6 +633,15 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
     assert visible.cast_id == "cast_sarah"
     assert visible.active_age == "child_8"
     assert visible.active_state_tag == "school_uniform"
+    assert visible.frame_role.value == "subject"
+    assert visible.posture.value == "standing"
+    assert visible.eye_direction == "at_target"
+    assert visible.looking_at == "prop_phone"
+    assert visible.emotion == "softly startled"
+    assert visible.emotion_intensity == 0.72
+    assert visible.action == "touches the phone as memory catches up"
+    assert visible.movement == "holds still beside the fountain"
+    assert visible.acting_cue == "let recognition arrive through the eyes"
     prop_visible = graph.frames["f_001"].prop_visible[0]
     assert prop_visible.prop_id == "prop_phone"
     assert prop_visible.active_state_tag == "in_hand"
@@ -753,6 +799,15 @@ def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
                                 "body_facing": "body_facing_forward",
                                 "state": "base",
                                 "interaction": "Sarah answers the phone.",
+                                "frame_role": "subject",
+                                "posture": "standing",
+                                "eye_direction": "at_target",
+                                "looking_at": "prop_phone",
+                                "emotion": "alert",
+                                "emotion_intensity": 0.6,
+                                "action": "answers the phone",
+                                "movement": "keeps the phone at her ear",
+                                "acting_cue": "stay alert but restrained",
                             }
                         ],
                         "props": [
@@ -794,6 +849,7 @@ def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
     assert "//:Frames" in text
     assert "/:cast_visible::cast_sarah" in text
     assert "/:cast_active_age::cast_sarah::default" in text
+    assert "/:cast_frame_state::cast_sarah::looking_at=prop_phone" in text
     assert "/:lighting" not in text
     assert "/:emotion" not in text
     # G1: the second element now carries per-frame room intents (one entry

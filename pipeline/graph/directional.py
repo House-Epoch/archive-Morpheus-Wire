@@ -24,16 +24,17 @@ from typing import Any
 def scene_construction_mode() -> str:
     """Operating mode of the 3D scene-construction / previs layer.
 
-    ``bypass`` (DEFAULT) — the in-process 3D layer is OFF while it is
-    extracted into a separate microservice: no Tier-0 scene-construction
-    agents, single text-only frame-authoring round, no previs renders, no
-    engine geometry solve, no floorplan conditioning of location images.
-    Locations are served by the prompt-driven per-cardinal semantic view
-    descriptions, and the deterministic ``cam_direction`` -> cardinal view /
-    image selection in THIS module still applies (it is a pure text/dict
-    lookup with no 3D dependency).
+    ``bypass`` (DEFAULT, restored 2026-07-06) — the 3D layer OFF: no Tier-0 agents,
+    single text-only frame-authoring round, no previs renders, no engine
+    solve, no floorplan conditioning. Locations are served by the
+    prompt-driven per-cardinal semantic view descriptions, and the
+    deterministic ``cam_direction`` -> cardinal view / image selection in
+    THIS module still applies (a pure text/dict lookup, no 3D dependency).
 
-    ``full`` — the pre-microservice in-process 3D path.
+    ``full`` — the in-process 3D path: Tier-0 scene-construction agents,
+    multi-round frame authoring grounded on previs renders, engine geometry
+    solve, parser floorplan attach, and floorplan conditioning of location
+    images. Set ``MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE=full`` to opt into it.
 
     Canonical helper — phase2_node_rep, directional_bridge, the prompt
     assembler, and the parser all read the mode from here.
