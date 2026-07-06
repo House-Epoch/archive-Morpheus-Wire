@@ -32,7 +32,7 @@ import argparse
 import json
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Optional
@@ -41,6 +41,10 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from pipeline.graph.schema import FrameNode, NarrativeGraph
+from pipeline.graph.subject_count import (
+    effective_rendered_cast_ids,
+    implied_subject_floor_from_text as _shared_implied_subject_floor_from_text,
+)
 
 
 # ─── Constants ─────────────────────────────────────────────────────────────────
@@ -103,35 +107,6 @@ _DECLARED_SUBJECT_RE = re.compile(
 # the guard "0.6 subject" matched as "6 subjects" -> a false SUBJECT_COUNT
 # contradiction that hard-failed Phase 3. Real counts ("three people",
 # "group of 8") are unaffected.
-_GROUP_COUNT_RE = re.compile(
-    rf"\b(?:group|ensemble|cluster|crowd)\s+of\s+(?<![\d.])({_NUMBER_PATTERN})\b",
-    re.IGNORECASE,
-)
-_PEOPLE_COUNT_RE = re.compile(
-    rf"(?<![\d.])\b({_NUMBER_PATTERN})\s+(?:person|people|subject|subjects|faces)\b",
-    re.IGNORECASE,
-)
-_COLLECTIVE_VISIBLE_TOKENS: tuple[str, ...] = (
-    "entire group",
-    "gathered group",
-    "surrounding group",
-    "tight gathering",
-    "forms a cluster",
-    "crowds around",
-    "in unison",
-    "all together",
-    "tightens into intimate cluster",
-)
-_EMPTY_TRANSITION_TOKENS: tuple[str, ...] = (
-    "empty room",
-    "empty hallway",
-    "empty frame",
-    "pure transition",
-    "pure black",
-    "loading wheel",
-    "title card",
-    "no one visible",
-)
 
 
 # ─── Enums ────────────────────────────────────────────────────────────────────
@@ -249,34 +224,6 @@ def _extract_declared_subject_limit(prompt_text: str) -> Optional[int]:
     return min(limits) if limits else None
 
 
-def _implied_subject_floor_from_text(text: str) -> int:
-    """Infer only explicit current-frame visible subject counts from prose.
-
-    Persisted graph visibility is the source of truth for ordinary cast count.
-    This text pass is deliberately narrow: it catches direct contradictions
-    such as "three people" in a one-subject prompt, but it does not count
-    hyphenated camera/transition adjectives such as "two-person supervision"
-    or "two-shot". Those phrases often describe prior staging or variation
-    intent, not the current visible cast contract.
-    """
-    lowered = (text or "").lower()
-    if any(token in lowered for token in _EMPTY_TRANSITION_TOKENS):
-        return 0
-
-    counts: list[int] = []
-    for regex in (_GROUP_COUNT_RE, _PEOPLE_COUNT_RE):
-        for match in regex.finditer(lowered):
-            value = _parse_number_token(match.group(1))
-            if value is not None:
-                counts.append(value)
-
-    if counts:
-        return max(counts)
-    if any(token in lowered for token in _COLLECTIVE_VISIBLE_TOKENS):
-        return 2
-    return 0
-
-
 def _extract_entering_cast_count(continuity_deltas: list[str]) -> int:
     count = 0
     for delta in continuity_deltas or []:
@@ -301,6 +248,7 @@ class FramePromptEvidence:
     shot_description: str
     continuity_deltas: list[str]
     dialogue_turn_count: int
+    on_screen_cast_ids: list[str] = field(default_factory=list)
 
 
 def _frame_beat_id(frame: FrameNode) -> str:
@@ -360,6 +308,53 @@ def _visible_cast_ids_from_frame(graph: NarrativeGraph, frame: FrameNode) -> lis
     ))
 
 
+def _cast_visible_field(frame: FrameNode, cast_id: str, field_name: str) -> str:
+    for item in getattr(frame, "cast_visible", []) or []:
+        item_cast_id = (
+            str(item.get("cast_id") or "")
+            if isinstance(item, dict)
+            else str(getattr(item, "cast_id", "") or "")
+        )
+        if item_cast_id != cast_id:
+            continue
+        raw = item.get(field_name) if isinstance(item, dict) else getattr(item, field_name, "")
+        raw = getattr(raw, "value", raw)
+        return str(raw or "").strip().lower()
+    return ""
+
+
+def _on_screen_cast_ids_from_frame(graph: NarrativeGraph, frame: FrameNode) -> list[str]:
+    """Cast ids expected to render as visible subjects in the current frame.
+
+    This mirrors prompt_assembler.core: VISIBLE CAST may carry off-screen cast
+    records for continuity/voice/OTS geography, but SUBJECT COUNT is the count
+    of cast actually rendered in the shot. The prompt-pair validator must use
+    the same definition or it rejects correct single/insert frames that still
+    preserve an off-screen cast record.
+    """
+    visible_cast_ids = _visible_cast_ids_from_frame(graph, frame)
+    position_on_screen_cast_ids = [
+        cast_id
+        for cast_id in visible_cast_ids
+        if _cast_visible_field(frame, cast_id, "position") != "off_screen"
+    ]
+    current_frame_text = "\n".join(
+        str(getattr(frame, attr, "") or "")
+        for attr in (
+            "shot_description",
+            "video_optimized_prompt_block",
+            "action_summary",
+            "narrative_beat",
+            "source_text",
+        )
+    )
+    return effective_rendered_cast_ids(
+        visible_cast_ids=visible_cast_ids,
+        position_on_screen_cast_ids=position_on_screen_cast_ids,
+        current_frame_text=current_frame_text,
+    )
+
+
 def _visible_prop_ids_from_frame(graph: NarrativeGraph, frame: FrameNode) -> list[str]:
     prompt_node = (getattr(graph, "frame_prompt_nodes", {}) or {}).get(frame.frame_id)
     ids: list[str] = []
@@ -400,11 +395,12 @@ def _build_frame_prompt_evidence(graph: NarrativeGraph, frame_id: str) -> FrameP
         ))
 
     visible_cast_ids = _visible_cast_ids_from_frame(graph, frame)
+    on_screen_cast_ids = _on_screen_cast_ids_from_frame(graph, frame)
     return FramePromptEvidence(
         frame_id=frame_id,
         scene_id=_frame_beat_id(frame),
         location_id=str(getattr(frame, "location_id", "") or ""),
-        subject_count=len(visible_cast_ids),
+        subject_count=len(on_screen_cast_ids),
         visible_cast_ids=visible_cast_ids,
         visible_prop_ids=_visible_prop_ids_from_frame(graph, frame),
         current_beat=getattr(frame, "shot_description", "") or getattr(frame, "narrative_beat", "") or getattr(frame, "source_text", ""),
@@ -412,6 +408,7 @@ def _build_frame_prompt_evidence(graph: NarrativeGraph, frame_id: str) -> FrameP
         shot_description=getattr(frame, "shot_description", ""),
         continuity_deltas=continuity_deltas,
         dialogue_turn_count=len(getattr(frame, "dialogue", []) or []),
+        on_screen_cast_ids=on_screen_cast_ids,
     )
 
 
@@ -564,7 +561,7 @@ class PromptPairValidator:
         # Focal cast (first subject_count visible cast ids) must
         # survive final video prompt assembly and appear in the video prompt text.
         vid_text = video_prompt.get("prompt", "")
-        cast_labels = list(frame_prompt.visible_cast_ids)
+        cast_labels = list(frame_prompt.on_screen_cast_ids or frame_prompt.visible_cast_ids)
         focal_count = min(frame_prompt.subject_count, len(cast_labels))
         for label in cast_labels[:focal_count]:
             if label and vid_text and not _token_present(label, vid_text):
@@ -874,8 +871,8 @@ class PromptPairValidator:
         joined_prompt_text = _subject_visibility_evidence(frame_prompt)
 
         implied_floor = max(
-            len(frame_prompt.visible_cast_ids or []),
-            _implied_subject_floor_from_text(joined_prompt_text),
+            frame_prompt.subject_count,
+            _shared_implied_subject_floor_from_text(joined_prompt_text),
             _extract_entering_cast_count(frame_prompt.continuity_deltas),
         )
         if implied_floor <= 0:

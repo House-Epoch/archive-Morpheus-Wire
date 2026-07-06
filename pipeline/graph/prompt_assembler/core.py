@@ -42,6 +42,7 @@ from pipeline.graph.reference_collector import (
     resolve_cast_state_reference_path,
 )
 from pipeline.graph.directional import resolve_directional_view
+from pipeline.graph.subject_count import effective_rendered_cast_ids
 
 from pipeline.graph.store import GraphStore
 from core.morpheuswire_contracts import normalize_creative_freedom_tier
@@ -3316,11 +3317,26 @@ def _assemble_image_prompt_from_frame_prompt_node(
         raw = getattr(raw, "value", raw)
         return str(raw or "").strip().lower()
 
-    on_screen_cast_ids = [
+    position_on_screen_cast_ids = [
         cid for cid in visible_cast_ids if _cv_field(cid, "position") != "off_screen"
     ]
+    subject_text = "\n".join(
+        _compact_text(str(getattr(frame, attr, "") or ""))
+        for attr in (
+            "shot_description",
+            "video_optimized_prompt_block",
+            "action_summary",
+            "narrative_beat",
+            "source_text",
+        )
+    )
+    on_screen_cast_ids = effective_rendered_cast_ids(
+        visible_cast_ids=visible_cast_ids,
+        position_on_screen_cast_ids=position_on_screen_cast_ids,
+        current_frame_text=subject_text,
+    )
     off_screen_cast_ids = [
-        cid for cid in visible_cast_ids if _cv_field(cid, "position") == "off_screen"
+        cid for cid in visible_cast_ids if cid not in set(on_screen_cast_ids)
     ]
     subject_count_lines = [f"Exactly {len(on_screen_cast_ids)} visible subject(s)."]
     if off_screen_cast_ids:
