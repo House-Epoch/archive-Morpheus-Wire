@@ -610,12 +610,9 @@ from the 2026-07-01 changes.
   retired 6-shape enum swept from all prompt copies; `.local/requeue.py`
   normalizes workerOrigin.
 - **3D SCENE-CONSTRUCTION BYPASS (owner directive, 2026-07-02; DEFAULT
-  REVERTED TO `full` 2026-07-03** after the frame-intent sidecar attach fix —
-  the bypass era shipped a north/south camera rut + 58% fallback location
-  refs while the engine, fed the recovered intents, solved 102/112 frames
-  with 4-wall coverage and a real depth axis on the same data)**:** the
-  in-process 3D layer was to be extracted into a separate microservice.
-  `MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE` = `full` (DEFAULT) | `bypass`
+  RESTORED TO `bypass` 2026-07-06)**: the in-process 3D layer is treated as an
+  explicit opt-in while the shipping directional path is text/cardinal based.
+  `MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE` = `bypass` (DEFAULT) | `full`
   (canonical helper: `pipeline/graph/directional.py`). Bypass = no Tier-0
   scene-construction agents, single text-only frame-authoring round (no
   previs renders, no Chromium DirectionalProvider), engine solve gated OFF
@@ -624,10 +621,10 @@ from the 2026-07-01 changes.
   location images are generated purely from the per-cardinal SEMANTIC view
   descriptions (`northfacing`/… → new `cardinal_views` panel source in the
   grid handler, threaded through assemble → skill → route → handler), and
-  the deterministic cam_direction → cardinal view/image selection stays
-  live. Phase-1 room-intent data is still authored + persisted (the future
-  microservice's input). Tests pin `full` in conftest for the 3D-machinery
-  suites; `tests/test_scene_construction_bypass.py` covers the mode.
+  the deterministic cam_direction → cardinal view/image selection stays live.
+  `full` remains available for retained 3D machinery and tests pin `full` in
+  conftest for those suites; `tests/test_scene_construction_bypass.py` covers
+  the default text-only mode.
 - **G-FIXES VALIDATED IN PRODUCTION (2026-07-02 03:42 UTC):** the exact
   job that hard-failed twice on "manifest declares 125 //:Frames but graph
   has 171 frame(s)" completed on the fixed worker: the stale graph was set

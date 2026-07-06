@@ -11,10 +11,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-# The 3D scene-construction layer defaults to FULL again (restored 2026-07-03
-# after the frame-intent sidecar attach fix; MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE,
-# see pipeline/graph/directional.py). The pin below is kept so the test default
-# stays explicit and stable even if the production default changes again.
+# The 3D scene-construction layer defaults to BYPASS in production; the text-only
+# path uses cardinal view descriptions and skips floorplan attachment / engine
+# solves unless MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE=full is explicitly set.
+# The pin below keeps broad unit suites in full mode so the retained 3D machinery
+# is still exercised deliberately.
 # Bypass-specific tests (tests/test_scene_construction_bypass.py)
 # monkeypatch.setenv/delenv per test, which overrides this default.
 os.environ.setdefault("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", "full")

@@ -24,29 +24,23 @@ from typing import Any
 def scene_construction_mode() -> str:
     """Operating mode of the 3D scene-construction / previs layer.
 
-    ``full`` (DEFAULT, restored 2026-07-03) — the in-process 3D path:
-    Tier-0 scene-construction agents, multi-round frame authoring grounded
-    on previs renders, engine geometry solve, parser floorplan attach, and
-    floorplan conditioning of location images. Re-enabled after the
-    frame-intent sidecar attach fix (scene-local keys) proved the engine
-    solves 102/112 frames on real July data with 4-wall camera coverage and
-    a real depth axis — the bypass era shipped a north/south rut and 58%
-    fallback location refs.
-
-    ``bypass`` — the 3D layer OFF (the 2026-07-01/02 owner directive while
-    extraction into a separate microservice was planned): no Tier-0 agents,
+    ``bypass`` (DEFAULT, restored 2026-07-06) — the 3D layer OFF: no Tier-0 agents,
     single text-only frame-authoring round, no previs renders, no engine
     solve, no floorplan conditioning. Locations are served by the
     prompt-driven per-cardinal semantic view descriptions, and the
     deterministic ``cam_direction`` -> cardinal view / image selection in
     THIS module still applies (a pure text/dict lookup, no 3D dependency).
-    Set ``MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE=bypass`` to restore it.
+
+    ``full`` — the in-process 3D path: Tier-0 scene-construction agents,
+    multi-round frame authoring grounded on previs renders, engine geometry
+    solve, parser floorplan attach, and floorplan conditioning of location
+    images. Set ``MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE=full`` to opt into it.
 
     Canonical helper — phase2_node_rep, directional_bridge, the prompt
     assembler, and the parser all read the mode from here.
     """
-    raw = (os.getenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE") or "full").strip().lower()
-    return raw if raw in ("bypass", "full") else "full"
+    raw = (os.getenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE") or "bypass").strip().lower()
+    return raw if raw in ("bypass", "full") else "bypass"
 
 
 def scene_construction_bypassed() -> bool:
