@@ -126,6 +126,13 @@ interface MorpheusState {
   currentView: 'home' | 'project' | 'onboarding';
   setCurrentView: (view: 'home' | 'project' | 'onboarding') => void;
 
+  // Observer mode: true when the workspace was opened through a view-only
+  // share link. Read by mutation surfaces (chat composer, checkpoint actions,
+  // timeline tools, detail-panel edits) to hide/disable themselves. The
+  // gateway enforces read-only server-side regardless of this flag.
+  isObserver: boolean;
+  setIsObserver: (observer: boolean) => void;
+
   // Projects
   projects: Project[];
   setProjects: (projects: Project[]) => void;
@@ -357,6 +364,10 @@ export const useMorpheusStore = create<MorpheusState>()(
       // Navigation
       currentView: 'home',
       setCurrentView: (view) => set({ currentView: view }),
+
+      // Observer mode
+      isObserver: false,
+      setIsObserver: (observer) => set({ isObserver: observer }),
 
       // Projects
       projects: [],
@@ -926,6 +937,19 @@ export const useMorpheusStore = create<MorpheusState>()(
         generationMode: state.generationMode,
         skeletonPlan: state.skeletonPlan,
         scriptText: state.scriptText,
+        // Observer sessions must not leak the shared project into the
+        // browser's persisted studio state — a later owner login on the same
+        // browser would otherwise try to reopen a project it doesn't own.
+        // Spread last so it overrides the keys above.
+        ...(state.isObserver
+          ? {
+              projects: [],
+              currentProject: null,
+              creativeConcept: null,
+              skeletonPlan: null,
+              scriptText: '',
+            }
+          : {}),
       }),
     }
   )

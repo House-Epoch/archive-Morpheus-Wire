@@ -350,6 +350,7 @@ export function TimelineBar() {
     isItemSelected,
     injectFocusToChat,
     timelineToolMode,
+    isObserver,
   } = useMorpheusStore();
   const { height: windowHeight } = useWindowSize();
 
@@ -900,6 +901,7 @@ export function TimelineBar() {
     event: React.MouseEvent,
     variantOverride?: ClipMenuVariant,
   ) => {
+    if (isObserver) return; // read-only shared view — no edit menu
     if (timelineToolMode === 'gap') return; // gap-tool uses plain click; right-click is select-tool only
     event.preventDefault();
     const variant = variantOverride ?? (mediaView === 'video' ? 'clip' : 'frame');

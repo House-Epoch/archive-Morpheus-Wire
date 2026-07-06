@@ -75,6 +75,7 @@ from web.workspace_api import (
 )
 from web import auth_middleware as _auth_middleware
 from web import gateway_project_summary as _gateway_project_summary
+from web import project_share_links as _project_share_links
 from web import proxy as _gateway_proxy
 from web import ws as _gateway_ws
 from web.gateway_write_leases import (
@@ -90,6 +91,7 @@ from web.gateway_write_leases import (
     writer_lease_conflict_response as _writer_lease_conflict_response,
 )
 from web.routes import gateway_auth as _gateway_auth
+from web.routes import gateway_privacy as _gateway_privacy
 from web.routes import gateway_bridge_covers as _gateway_bridge_covers
 from web.routes import gateway_bridge_jobs as _gateway_bridge_jobs
 from web.routes import gateway_bridge_leases as _gateway_bridge_leases
@@ -100,6 +102,7 @@ from web.routes import gateway_diagnostics as _gateway_diagnostics
 from web.routes import gateway_health as _gateway_health
 from web.routes import gateway_profile as _gateway_profile
 from web.routes import gateway_public as _gateway_public
+from web.routes import gateway_share_links as _gateway_share_links
 from web.routes import gateway_static as _gateway_static
 
 # Pillar 2.2B — application-level webhook alert dispatcher. All imports
@@ -399,6 +402,38 @@ async def supabase_rest_select(
             pass
 
     return rows
+
+
+async def supabase_admin_delete_user(user_id: str) -> None:
+    """Delete a Supabase auth user via the GoTrue admin API (service-role key).
+
+    A 404 (user already gone) is treated as success so the call is idempotent.
+    """
+    if not (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY):
+        raise HTTPException(status_code=503, detail="Supabase is not configured.")
+    if not user_id:
+        return
+    url = f"{SUPABASE_URL}/auth/v1/admin/users/{user_id}"
+    headers = {
+        "apikey": SUPABASE_SERVICE_ROLE_KEY,
+        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+    }
+    client = get_http_client()
+    response = await client.request("DELETE", url, headers=headers, timeout=10.0)
+    if response.status_code >= 400 and response.status_code != 404:
+        cid = current_correlation_id()
+        gateway_log(
+            logging.ERROR,
+            "supabase_admin_delete_user_failed",
+            status_code=response.status_code,
+            body=response.text[:2000],
+            correlation_id=cid,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="Upstream auth deletion error.",
+            headers={"x-correlation-id": cid},
+        )
 
 
 async def fetch_access_grants(email: str) -> list[dict[str, Any]]:
@@ -2055,6 +2090,9 @@ def _gateway_auth_dependencies() -> _gateway_auth.GatewayAuthDependencies:
         bearer_token_from_request=bearer_token_from_request,
         fetch_supabase_user=fetch_supabase_user,
         resolve_viewer_from_email=resolve_viewer_from_email,
+        fetch_consent_status=lambda user_id, email: _gateway_privacy.fetch_consent_status(
+            user_id, email, supabase_rest_select=supabase_rest_select
+        ),
         gateway_log=gateway_log,
         fetch_profile=_gateway_profile.fetch_profile_for_bootstrap,
     )
@@ -2261,12 +2299,63 @@ def _gateway_bridge_media_dependencies() -> _gateway_bridge_media.GatewayBridgeM
         media_mirror=media_mirror,
         current_correlation_id=current_correlation_id,
         gateway_log=gateway_log,
+        resolve_share_access=_resolve_share_access,
+    )
+
+
+async def _ensure_project_workspace_ready(
+    project_id: str,
+    project_dir: Path,
+    owner_user_id: str,
+) -> None:
+    await _gateway_bridge_projects.ensure_project_workspace_ready(
+        project_id,
+        project_dir,
+        owner_user_id,
+        deps=_gateway_bridge_project_dependencies(),
+    )
+
+
+def _gateway_share_link_dependencies() -> _gateway_share_links.GatewayShareLinkDependencies:
+    return _gateway_share_links.GatewayShareLinkDependencies(
+        require_authenticated_user=require_authenticated_user,
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        fetch_user_project_row=fetch_user_project_row,
+        project_summary_from_row=_summary_from_row,
+        ensure_project_workspace_ready=_ensure_project_workspace_ready,
+        supabase_rest_select=supabase_rest_select,
+        supabase_rest_write=supabase_rest_write,
+        now_utc=now_utc,
+        gateway_log=gateway_log,
+    )
+
+
+async def _resolve_share_access(
+    request: Request | WebSocket,
+    project_id: str,
+) -> _project_share_links.ShareAccess | None:
+    return await _gateway_share_links.resolve_share_access(
+        request,
+        project_id,
+        deps=_gateway_share_link_dependencies(),
     )
 
 
 def _alpha_access_dependencies() -> _alpha_access_routes.AlphaAccessRouteDependencies:
     return _alpha_access_routes.AlphaAccessRouteDependencies(
         supabase_rest_write=supabase_rest_write,
+        gateway_log=gateway_log,
+    )
+
+
+def _gateway_privacy_dependencies() -> _gateway_privacy.PrivacyRouteDependencies:
+    return _gateway_privacy.PrivacyRouteDependencies(
+        require_authenticated_user=require_authenticated_user,
+        supabase_rest_write=supabase_rest_write,
+        supabase_rest_select=supabase_rest_select,
+        delete_auth_user=supabase_admin_delete_user,
+        normalize_email=normalize_email,
+        now_utc=now_utc,
         gateway_log=gateway_log,
     )
 
@@ -2294,6 +2383,8 @@ _gateway_bridge_jobs.register_gateway_bridge_job_routes(app, _gateway_bridge_job
 _gateway_bridge_covers.register_gateway_bridge_cover_routes(app, _gateway_bridge_cover_dependencies)
 _gateway_bridge_media.register_gateway_bridge_media_routes(app, _gateway_bridge_media_dependencies)
 _gateway_bridge_projects.register_gateway_bridge_project_routes(app, _gateway_bridge_project_dependencies)
+_gateway_privacy.register_privacy_routes(app, _gateway_privacy_dependencies)
+_gateway_share_links.register_gateway_share_link_routes(app, _gateway_share_link_dependencies)
 from web.routes.media_tools import register_media_tools_routes as _register_media_tools_routes
 from pipeline.agent.operations.media_tools.sidecar import install_runtime_backend_resolver as _install_media_tools_runtime_backend_resolver
 _install_media_tools_runtime_backend_resolver(ensure_runtime_backend)
@@ -2578,6 +2669,7 @@ def _runtime_proxy_context() -> _gateway_proxy.RuntimeProxyContext:
         write_lease_headers=_write_lease_headers,
         gateway_log=gateway_log,
         hop_by_hop_headers=HOP_BY_HOP_HEADERS,
+        resolve_share_access=_resolve_share_access,
     )
 
 
@@ -2592,6 +2684,7 @@ def _runtime_ws_context() -> _gateway_ws.RuntimeWebSocketContext:
         reset_correlation_id=reset_correlation_id,
         gateway_log=gateway_log,
         runtime_ws_max_size_bytes=RUNTIME_WS_MAX_SIZE_BYTES,
+        resolve_share_access=_resolve_share_access,
     )
 
 

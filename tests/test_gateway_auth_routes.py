@@ -58,6 +58,9 @@ def _client_for(
     async def resolve_viewer_from_email(_email: str) -> dict[str, Any]:
         return viewer or {"allowed": True}
 
+    async def fetch_consent_status(_user_id: str, _email: str) -> dict[str, Any]:
+        return {"satisfied": True, "enforced": True, "outstanding": []}
+
     deps = GatewayAuthDependencies(
         auth_enabled=lambda: enabled,
         supabase_url="https://supabase.test",
@@ -77,6 +80,7 @@ def _client_for(
         bearer_token_from_request=lambda request: request.headers.get("authorization", "").replace("Bearer ", "") or None,
         fetch_supabase_user=fetch_supabase_user,
         resolve_viewer_from_email=resolve_viewer_from_email,
+        fetch_consent_status=fetch_consent_status,
         gateway_log=lambda *args, **kwargs: calls["logs"].append((args, kwargs)),
     )
     register_gateway_auth_routes(app, lambda: deps)
@@ -163,6 +167,7 @@ def test_auth_bootstrap_returns_authenticated_viewer() -> None:
     assert response.json() == {
         "authenticated": True,
         "viewer": {"allowed": True, "role": "admin"},
+        "consent": {"satisfied": True, "enforced": True, "outstanding": []},
         "supportEmail": "support@example.com",
     }
 

@@ -62,6 +62,7 @@ class GatewayAuthDependencies:
     bearer_token_from_request: Callable[[Request], str | None]
     fetch_supabase_user: Callable[[str | None], Awaitable[dict[str, Any] | None]]
     resolve_viewer_from_email: Callable[[str], Awaitable[dict[str, Any]]]
+    fetch_consent_status: Callable[[str, str], Awaitable[dict[str, Any]]]
     gateway_log: Callable[..., None]
     # Optional: when wired, /auth/bootstrap inlines the caller's user_profiles
     # row so the SPA can render the profile page without a follow-up fetch.
@@ -255,9 +256,13 @@ async def auth_bootstrap(request: Request, *, deps: GatewayAuthDependencies) -> 
         except Exception as _econ_exc:
             deps.gateway_log(logging.WARNING, "trial_credit_grant_failed", user_id=str(user.get("id")), error=str(_econ_exc))
 
+    consent = await deps.fetch_consent_status(
+        str(user.get("id") or ""), deps.normalize_email(str(user.get("email") or ""))
+    )
     response: dict[str, Any] = {
         "authenticated": True,
         "viewer": viewer,
+        "consent": consent,
         "supportEmail": deps.support_email,
     }
     fetch_profile = getattr(deps, "fetch_profile", None)
