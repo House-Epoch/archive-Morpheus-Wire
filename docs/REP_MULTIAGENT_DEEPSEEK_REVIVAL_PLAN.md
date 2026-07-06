@@ -41,7 +41,25 @@ What "done" looks like:
 
 ## 2. Archaeology: what we had vs. what we have
 
-### 2.1 The baseline Morpheus Swarm (screenwire-backend-baseline)
+### 2.1 The baseline Morpheus Swarm (screenwire-backend-baseline / ScreenWire-AI)
+
+The lineage spans two ancestor repos, and both inform this plan:
+
+- **`screenwire-backend-baseline`** holds the swarm-era prompt corpus (the
+  five specialists below, verifiers, craft references) driven as Claude-CLI
+  subprocesses.
+- **`ScreenWire-AI`** (github.com/houseepoch/ScreenWire-AI, `master`) is the
+  direct ancestor of morpheuse-wire: it moved the same swarm onto Grok API
+  agents via `llm/xai_client.py`, and it already had the machinery this plan
+  proposes to restore — a `task_hint`-aware `resolve_model_alias`
+  (stage-1 tasks → `grok-4.20-reasoning`, coordinator → the multi-agent
+  model, everything else → `grok-4-1-fast-reasoning`; legacy `haiku` model
+  ids alias to `grok-4-1-fast-reasoning`, `llm/xai_client.py:16-88`),
+  stable prompt-cache keys per agent family
+  (`build_prompt_cache_key`, `_agent_cache_family`), and the per-scene
+  parallel **prose workers on Grok 4.1** with locked CRITICAL-OVERRIDE
+  prefixes (`run_pipeline.py:2637-2680`). §3 layer 0 is a revival and
+  extension of that routing seam, not a new invention.
 
 Five sequential/parallel specialists over a Pydantic narrative graph, plus an
 upstream narrative architect and downstream verifiers:
@@ -51,7 +69,7 @@ upstream narrative architect and downstream verifiers:
 | `creative_coordinator.md` | Narrative architect; authors prose pre-marked with `/// cast \| cam \| dlg \| dur` frame markers | Atomization rule: "one subject + one action + one context = one frame; your `///` count IS the frame count" |
 | `morpheus_1_entity_seeder.md` | World/cast/location/prop seeding + relationship edges | Cardinal-direction location views, mandatory wardrobe inference, material palettes, kinship/conflict/authority edges |
 | `morpheus_2_frame_parser.md` | **Frame selection**: `///` markers → FrameNodes + absolute per-cast state snapshots | 30+ enumerated cast-state fields, prose-signal → field-mutation table, emotional-arc gradients, formula tagging (F01–F18) |
-| `morpheus_3_dialogue_wirer.md` | DialogueNodes, J-cut/L-cut spans, ENV tags | Verbatim rule, ENV-tag taxonomy → `env_location/distance/medium/intensity/atmosphere` |
+| `morpheus_3_dialogue_wirer.md` | DialogueNodes, ENV tags | Verbatim rule, ENV-tag taxonomy → `env_location/distance/medium/intensity/atmosphere` |
 | `morpheus_4_compositor.md` | **Shot selection**: composition, environment, background, directorial intent | formula → lens/shot/movement table (F04 → close_up/85mm T1.8/subtle_drift), camera_facing ↔ world-space mapping, "why the shot exists" directing block |
 | `morpheus_5_continuity_wirer.md` | Overlay merge, cross-domain edges, continuity + dialogue-coverage audit | Mandatory audit checklists; the swarm's consensus step |
 | `image/composition/video_verifier.md` | Review-and-fix loops over generated media | PASS-or-fix sentinel protocol |
@@ -125,7 +143,7 @@ Reliability machinery worth quoting because we are bringing all of it back:
 |---|---|
 | Morpheus Swarm 5-agent split | Phase 2 tier re-expansion: re-wire per-cast/per-prop bundle agents, add cast-state tracker, eyeline coordinator, pace shaper as LLM passes (§4) |
 | Creative Coordinator `///` frame markers + atomization | Phase 1 skeleton + scene-stager prompt enrichment with frame-density rules (§5) |
-| Parallel Haiku prose workers per scene | Phase 1/Tier-1 prose fan-out on DeepSeek v4 flash with per-scene locked overrides (§5.3) |
+| Parallel Grok 4.1 prose workers per scene | Phase 1/Tier-1 prose fan-out on DeepSeek v4 flash with per-scene locked overrides (§5.3) |
 | Shared cacheable context seed | Already exists as beat-scoped ledger projections; extend to a per-wave REP context seed with stable prefix ordering for provider prompt caching (§4.4) |
 | Overlay merge + Agent-5 audit | Upgrade the deterministic REP wave into a true consensus wave with an LLM adjudicator for unresolved sensitivities (§4.3) |
 | Pydantic-arbiter + error-message-as-repair-prompt | The Format Marshal repair ladder (§3, layers 4–5) |
@@ -242,7 +260,7 @@ sentinel grammars reproduce the PASS/`EDIT:` protocol for verifier agents.
 
 Where STRING_SLOT applies (fields where DeepSeek's prose is *better* when it
 isn't thinking about JSON):
-- Phase 1 per-scene prose bodies (the old Haiku-worker role).
+- Phase 1 per-scene prose bodies (the old Grok 4.1 prose-worker role).
 - Frame-contract long-text fields: `environment.description`,
   `directing_notes`, `background.visible_description` — authored as follow-up
   slot calls when the anchored-JSON pass returns `$unresolved` or when the
@@ -371,7 +389,8 @@ silently diverge.
 
 - Keep the hermetic skeleton pass (anchored JSON) — structure suits JSON.
 - Move per-beat/per-scene **prose bodies to STRING_SLOT calls** at temperature
-  ~0.8 on `story.prose` (the old parallel-Haiku-worker role, now DeepSeek),
+  ~0.8 on `story.prose` (the old parallel Grok 4.1 prose-worker role, now
+  DeepSeek),
   each with a locked override: scene ledger excerpt + density rules + quality
   bar + "output only prose". Prose quality goes up precisely because the call
   has no JSON obligations; structure is re-attached by call_id.
@@ -506,6 +525,11 @@ and are pure de-risking. M3+ are flag-gated with one-flag rollback.
   creative fields.
 - **DeepSeek model drift**: the repair-rate alarm per task_hint (§6.3) is the
   tripwire; routing table makes per-task fallback to xAI a one-row change.
+- **J-cut/L-cut dialogue spans are OUT OF SCOPE.** The ancestor graph schema
+  let a dialogue line span multiple visual frames (audio leading or trailing
+  the cut). The current video generation path cannot honor that, so the
+  restored dialogue-wiring role binds each dialogue line to a single frame —
+  no J/L-cut span fields in any revived schema or prompt.
 - **Do not revive** the xAI Responses `generate_multi_agent` transport
   (`xai_client.py:1321-1333`) — intentionally retired and test-pinned closed.
   All multi-agent behavior composes from `generate_json`/`generate_string_slot`
