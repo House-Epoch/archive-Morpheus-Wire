@@ -112,10 +112,11 @@ def test_manifest_frame_prompt_allows_generated_dialogue_only_for_creative_tiers
     assert "No legacy marker/DSL tokens appear anywhere in the response" in text
     assert '"active_age": "default_or_declared_age_id"' in text
     assert '"lighting"' not in text
-    assert '"emotion"' not in text
+    assert '"emotion": "visible emotional read"' in text
     assert "driving visual prompt" in text
     assert "where the camera is\nin relation to cast and action" in text
     assert "Each `cast_visible[]` entry is the frame-owned equivalent of legacy" in text
+    assert "`eye_direction` and `looking_at` are the eyeline" in text
     assert "age ids from the matching cast's `ages[].id`" in text
     assert "cast state ids from the selected age owner's `ages[].states[].id`" in text
     assert "Never shorten ids. All ids are the mandatory canonical format" in text

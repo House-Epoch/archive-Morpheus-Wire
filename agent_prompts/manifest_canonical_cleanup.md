@@ -107,7 +107,7 @@ Beat fields:
 
 Frame fields (`//:Frames`):
 
-`/:id`, `/:cast_visible`, `/:cast_active_age`, `/:location`, `/:props`, `/:dialogue`, `/:background_visual_description`, `/:sfx_description`, `/:atmospheric_sound_description`, `/:shot_description`
+`/:id`, `/:cast_visible`, `/:cast_active_age`, `/:cast_frame_state`, `/:location`, `/:props`, `/:dialogue`, `/:background_visual_description`, `/:sfx_description`, `/:atmospheric_sound_description`, `/:shot_description`
 
 ## Tag Formatting
 
@@ -137,6 +137,18 @@ A frame may also carry one `/:cast_active_age` line per visible cast pinning
 that cast's age owner — keep it verbatim:
 
 `/:cast_active_age::cast_mei::default`
+
+A frame may carry rich per-cast state lines. Keep one field per line:
+
+`/:cast_frame_state::cast_mei::frame_role=subject`
+
+`/:cast_frame_state::cast_mei::eye_direction=at_target`
+
+`/:cast_frame_state::cast_mei::looking_at=prop_letter`
+
+Supported `cast_frame_state` fields are `frame_role`, `posture`,
+`eye_direction`, `looking_at`, `emotion`, `emotion_intensity`, `action`,
+`movement`, and `acting_cue`.
 
 Dialogue:
 

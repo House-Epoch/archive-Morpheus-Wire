@@ -44,7 +44,16 @@ Return exactly one JSON object matching the schema.
           "head_facing": "head_facing_camera",
           "body_facing": "body_facing_forward",
           "state": "declared_state_id_or_base",
-          "interaction": "visible camera-readable behavior"
+          "interaction": "visible camera-readable behavior",
+          "frame_role": "subject|object|background|partial|referenced",
+          "posture": "standing|sitting|crouching|kneeling|lying|walking|running|leaning|hunched|falling|striking|lunging",
+          "eye_direction": "forward|at_camera|closed|glancing_left|glancing_right|glancing_up|glancing_down|at_target",
+          "looking_at": "cast_id_prop_id_camera_distance_or_logical_target",
+          "emotion": "visible emotional read",
+          "emotion_intensity": 0.0,
+          "action": "what this cast member visibly does in the still",
+          "movement": "held-still continuity or body/camera-readable motion intent",
+          "acting_cue": "short performance cue for expression, weight, hands, or attention"
         }
       ],
       "props": [
@@ -186,6 +195,24 @@ Every `cast_visible[]` entry must populate:
 - `body_facing`
 - `state`
 - `interaction`
+- `frame_role`
+- `posture`
+- `eye_direction`
+- `looking_at`
+- `emotion`
+- `emotion_intensity`
+- `action`
+- `movement`
+- `acting_cue`
+
+These cast frame-state fields are FrameNode-owned production data. `frame_role`
+sets focal hierarchy (`subject`, `object`, `background`, `partial`,
+`referenced`). `posture`, `action`, `movement`, and `acting_cue` describe the
+held visible body state. `eye_direction` and `looking_at` are the eyeline:
+use `eye_direction: "at_target"` only when `looking_at` names a real cast,
+prop, camera, distance, or logical target. `emotion_intensity` is a 0..1
+number. Do not hide these details inside `interaction` or `shot_description`;
+put them in the structured cast entry so FrameNode can preserve them.
 
 The `active_age` field is the age owner for this frame appearance. Use
 `default` for the default age object. Use an exact declared `ages[].id`

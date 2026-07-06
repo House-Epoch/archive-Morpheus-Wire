@@ -551,6 +551,15 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
                             "body_facing": "body_facing_toward_camera",
                             "state": "school_uniform",
                             "interaction": "standing beside the fountain in memory",
+                            "frame_role": "subject",
+                            "posture": "standing",
+                            "eye_direction": "at_target",
+                            "looking_at": "prop_phone",
+                            "emotion": "softly startled",
+                            "emotion_intensity": 0.72,
+                            "action": "touches the phone as memory catches up",
+                            "movement": "holds still beside the fountain",
+                            "acting_cue": "let recognition arrive through the eyes",
                         }
                     ],
                     "props": [
@@ -573,6 +582,8 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
         {"scene_01": frame_text},
     )
     assert "/:cast_active_age::cast_sarah::child_8" in manifest_text
+    assert "/:cast_frame_state::cast_sarah::eye_direction=at_target" in manifest_text
+    assert "/:cast_frame_state::cast_sarah::looking_at=prop_phone" in manifest_text
     assert "/:lighting" not in manifest_text
     assert "/:emotion" not in manifest_text
 
@@ -596,6 +607,15 @@ def test_manifest_json_owns_age_state_and_frame_active_age(tmp_path):
     assert visible.cast_id == "cast_sarah"
     assert visible.active_age == "child_8"
     assert visible.active_state_tag == "school_uniform"
+    assert visible.frame_role.value == "subject"
+    assert visible.posture.value == "standing"
+    assert visible.eye_direction == "at_target"
+    assert visible.looking_at == "prop_phone"
+    assert visible.emotion == "softly startled"
+    assert visible.emotion_intensity == 0.72
+    assert visible.action == "touches the phone as memory catches up"
+    assert visible.movement == "holds still beside the fountain"
+    assert visible.acting_cue == "let recognition arrive through the eyes"
     prop_visible = graph.frames["f_001"].prop_visible[0]
     assert prop_visible.prop_id == "prop_phone"
     assert prop_visible.active_state_tag == "in_hand"
@@ -753,6 +773,15 @@ def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
                                 "body_facing": "body_facing_forward",
                                 "state": "base",
                                 "interaction": "Sarah answers the phone.",
+                                "frame_role": "subject",
+                                "posture": "standing",
+                                "eye_direction": "at_target",
+                                "looking_at": "prop_phone",
+                                "emotion": "alert",
+                                "emotion_intensity": 0.6,
+                                "action": "answers the phone",
+                                "movement": "keeps the phone at her ear",
+                                "acting_cue": "stay alert but restrained",
                             }
                         ],
                         "props": [
@@ -794,6 +823,7 @@ def test_manifest_agent_generate_uses_frame_batch_schema_json(monkeypatch):
     assert "//:Frames" in text
     assert "/:cast_visible::cast_sarah" in text
     assert "/:cast_active_age::cast_sarah::default" in text
+    assert "/:cast_frame_state::cast_sarah::looking_at=prop_phone" in text
     assert "/:lighting" not in text
     assert "/:emotion" not in text
     # G1: the second element now carries per-frame room intents (one entry

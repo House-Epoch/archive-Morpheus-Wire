@@ -889,6 +889,49 @@ def _manifest_tags_or_value(entry: dict[str, Any]) -> list[str]:
     return [part.strip() for part in re.split(r"[,;]", value) if part.strip()]
 
 
+_MANIFEST_CAST_FRAME_STATE_FIELDS = frozenset({
+    "frame_role",
+    "posture",
+    "eye_direction",
+    "looking_at",
+    "emotion",
+    "emotion_intensity",
+    "action",
+    "movement",
+    "acting_cue",
+})
+
+
+def _manifest_cast_frame_state_maps(
+    frame: dict[str, Any],
+    name_map: dict[str, str],
+    warnings: list[str],
+) -> dict[str, dict[str, str]]:
+    maps: dict[str, dict[str, str]] = {
+        field: {} for field in _MANIFEST_CAST_FRAME_STATE_FIELDS
+    }
+    for entry in _manifest_entries(frame, "Cast_Frame_State", "Cast_Frame_Detail"):
+        tags = [str(tag).strip() for tag in entry.get("tags") or [] if str(tag).strip()]
+        if len(tags) < 2:
+            continue
+        cast_id = _manifest_resolve_entity(tags[0], "cast", name_map)
+        field = _manifest_norm_key(tags[1])
+        if not cast_id or field not in maps:
+            continue
+        value = str(entry.get("value") or "").strip()
+        if not value:
+            continue
+        if field == "looking_at":
+            value = _resolve_attention_target(value, name_map, warnings)
+        elif field in {"frame_role", "posture", "eye_direction"}:
+            value = _manifest_norm_key(value)
+        else:
+            value = _manifest_humanize_text(value)
+        if value:
+            maps[field][cast_id] = value
+    return maps
+
+
 def _manifest_resolve_entity(token: str, prefix: str, name_map: dict[str, str]) -> str:
     raw = str(token or "").strip()
     if not raw:
@@ -1944,6 +1987,7 @@ def _manifest_translate_beats(
             acting_cues: dict[str, str] = {}
             voice_quality: dict[str, str] = {}
             action_phrases: list[str] = []
+            authored_cast_frame_state = _manifest_cast_frame_state_maps(frame, name_map, warnings)
 
             for cast_index, entry in enumerate(cast_entries):
                 tags = [str(tag).strip() for tag in entry.get("tags") or []]
@@ -2070,6 +2114,30 @@ def _manifest_translate_beats(
                     emotions[cast_id] = tone or emotions.get(cast_id) or "focused"
 
             frame_cast_ids = list(dict.fromkeys(frame_cast_ids))
+            for cast_id in frame_cast_ids:
+                if authored_cast_frame_state["frame_role"].get(cast_id):
+                    frame_roles[cast_id] = authored_cast_frame_state["frame_role"][cast_id]
+                if authored_cast_frame_state["posture"].get(cast_id):
+                    postures[cast_id] = authored_cast_frame_state["posture"][cast_id]
+                if authored_cast_frame_state["eye_direction"].get(cast_id):
+                    eyes[cast_id] = authored_cast_frame_state["eye_direction"][cast_id]
+                if authored_cast_frame_state["looking_at"].get(cast_id):
+                    looking_at[cast_id] = authored_cast_frame_state["looking_at"][cast_id]
+                if authored_cast_frame_state["emotion"].get(cast_id):
+                    emotions[cast_id] = authored_cast_frame_state["emotion"][cast_id]
+                if authored_cast_frame_state["emotion_intensity"].get(cast_id):
+                    intensities[cast_id] = authored_cast_frame_state["emotion_intensity"][cast_id]
+                if authored_cast_frame_state["action"].get(cast_id):
+                    actions[cast_id] = authored_cast_frame_state["action"][cast_id]
+                if authored_cast_frame_state["movement"].get(cast_id):
+                    movements[cast_id] = authored_cast_frame_state["movement"][cast_id]
+                if authored_cast_frame_state["acting_cue"].get(cast_id):
+                    acting_cues[cast_id] = authored_cast_frame_state["acting_cue"][cast_id]
+            action_phrases = [
+                f"{cast_id} {actions.get(cast_id, '').strip()}".strip()
+                for cast_id in frame_cast_ids
+                if actions.get(cast_id, "").strip()
+            ]
             background_entry = (_manifest_entries(frame, "Background_Visual_Description", "Background") or [{}])[0]
             background_tags = [str(tag).strip() for tag in background_entry.get("tags") or []]
             background_visual = str(background_entry.get("value") or "").strip()
