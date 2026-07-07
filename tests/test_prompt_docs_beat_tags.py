@@ -65,7 +65,9 @@ def test_prompt_and_live_docs_use_beat_tags() -> None:
 def test_manifest_skeleton_prompt_separates_cast_identity_from_state_variants() -> None:
     text = (ROOT / "agent_prompts" / "manifest_hermetic_skeleton.md").read_text(encoding="utf-8")
 
-    assert "Cast identity describes permanent physiology and persona only" in text
+    assert "Cast are not limited to humans" in text
+    assert "Do not demote a named dog, horse, dragon, bird, creature, robot, or\nspirit to a prop" in text
+    assert "Cast identity describes permanent physiology, species anatomy, and persona only" in text
     assert "Mandatory minimum: every cast must declare at least one non-base state" in text
     assert "`base` is still a CastStateVariant" in text
     assert "do not treat the\nbase/identity image as a frame-render reference" in text

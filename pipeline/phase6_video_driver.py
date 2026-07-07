@@ -14,6 +14,15 @@ from pipeline import phase6_video_planning  # noqa: F401 — accessed via module
 from pipeline import phase6_video_queue
 
 
+_FALSEY_ENV_VALUES = {"0", "false", "no", "off"}
+REP_VIDEO_PROMPT_ENABLE_ENV = "MORPHEUSWIRE_REP_VIDEO_PROMPT_ENABLE"
+
+
+def rep_video_prompt_wave_enabled() -> bool:
+    """Return whether the Phase 6 REP video-prompt wave is enabled by config."""
+    return os.getenv(REP_VIDEO_PROMPT_ENABLE_ENV, "1").strip().lower() not in _FALSEY_ENV_VALUES
+
+
 @dataclass(frozen=True)
 class Phase6VideoDriverContext:
     project_dir: Path
@@ -87,8 +96,14 @@ def run_phase6_video_generation_pipeline(
     context.phase_timers["phase_6"] = timer
     base = context.project_dir
 
-    refine_enabled = not dry_run and bool(os.getenv("XAI_API_KEY"))
-    if not dry_run and not refine_enabled:
+    rep_prompt_wave_enabled = rep_video_prompt_wave_enabled()
+    xai_key_configured = bool(os.getenv("XAI_API_KEY"))
+    refine_enabled = not dry_run and rep_prompt_wave_enabled and xai_key_configured
+    if not dry_run and not rep_prompt_wave_enabled:
+        context.log_warn(
+            f"{REP_VIDEO_PROMPT_ENABLE_ENV}=0 -- skipping REP video prompt wave and using graph prompts as-is"
+        )
+    elif not dry_run and not xai_key_configured:
         context.log_warn("XAI_API_KEY not set -- skipping REP video prompt wave and using graph prompts as-is")
 
     graph = None

@@ -135,6 +135,74 @@ def test_phase6_driver_wires_worklist_queue_and_finalize(tmp_path: Path) -> None
     assert finalize["video_prompt_nodes_updated"] is True
 
 
+def test_phase6_driver_enables_rep_prompt_wave_by_default_with_xai_key(
+    tmp_path: Path, monkeypatch
+) -> None:
+    calls: list[Any] = []
+
+    def run_queue(*args, **kwargs):
+        calls.append(("refine_enabled", kwargs["context"].refine_enabled))
+        return Phase6VideoQueueResult(
+            stats={
+                "refined": 0,
+                "refine_skipped": 0,
+                "refine_failed": 0,
+                "generated": 0,
+                "gen_skipped": 0,
+                "gen_failed": 0,
+                "extended": 0,
+                "extension_failed": 0,
+            },
+            rep_prompt_updates={},
+            video_updates={},
+        )
+
+    monkeypatch.setenv("XAI_API_KEY", "test-key")
+    monkeypatch.delenv("MORPHEUSWIRE_REP_VIDEO_PROMPT_ENABLE", raising=False)
+    context = _context(tmp_path, calls, run_phase6_refine_generate_queue=run_queue)
+
+    run_phase6_video_generation_pipeline(dry_run=False, context=context)
+
+    assert ("refine_enabled", True) in calls
+
+
+def test_phase6_driver_allows_explicit_rep_prompt_wave_opt_out(
+    tmp_path: Path, monkeypatch
+) -> None:
+    calls: list[Any] = []
+
+    def run_queue(*args, **kwargs):
+        calls.append(("refine_enabled", kwargs["context"].refine_enabled))
+        return Phase6VideoQueueResult(
+            stats={
+                "refined": 0,
+                "refine_skipped": 0,
+                "refine_failed": 0,
+                "generated": 0,
+                "gen_skipped": 0,
+                "gen_failed": 0,
+                "extended": 0,
+                "extension_failed": 0,
+            },
+            rep_prompt_updates={},
+            video_updates={},
+        )
+
+    monkeypatch.setenv("XAI_API_KEY", "test-key")
+    monkeypatch.setenv("MORPHEUSWIRE_REP_VIDEO_PROMPT_ENABLE", "0")
+    context = _context(tmp_path, calls, run_phase6_refine_generate_queue=run_queue)
+
+    run_phase6_video_generation_pipeline(dry_run=False, context=context)
+
+    assert ("refine_enabled", False) in calls
+    assert any(
+        call[0] == "warn"
+        and "MORPHEUSWIRE_REP_VIDEO_PROMPT_ENABLE=0" in call[1]
+        and "skipping REP video prompt wave" in call[1]
+        for call in calls
+    )
+
+
 def test_phase6_driver_advances_when_graph_and_manifest_have_no_frames(tmp_path: Path) -> None:
     calls: list[Any] = []
     context = _context(

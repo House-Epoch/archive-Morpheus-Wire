@@ -146,18 +146,33 @@ World fields (`era`, `description`, `culture`, `technology_level`, `architecture
 
 ## Cast
 
-Cast are your strongest storytelling tool — treat them as first-class. The cast IDENTITY is permanent physical appearance — stature, build, hair color/length, eye color, skin color (in `/:description`, `/:head::...`, `/:build::...`). Ground identity in the world/era so descriptions are not generic.
+Cast are your strongest storytelling tool — treat them as first-class. Cast are
+not limited to humans: named, visible, speaking, acting, referenced, or
+continuity-relevant animals, creatures, robots, spirits, aliens, and other
+non-human beings are cast when the story treats them as character/body/voice
+tracks. The cast IDENTITY is permanent physical appearance — species anatomy,
+stature, build, fur/skin/scales/feathers, hair or mane, eye color, body plan,
+markings, and stable biological or constructed traits (in `/:description`,
+`/:head::...`, `/:build::...`). Ground identity in the world/era so descriptions
+are not generic.
 
 Cast Identity owns `//:Age`, and Age owns `//:State`. Every cast must declare at least one `//:Age` (use `/:id=default` when one age) and at least one `//:State`.
 
-- One `cast_` id per distinct character identity track — not per costume, alias, age, or scene role. If the same person appears as child/adult/elder/flashback, keep one cast id and use multiple `//:Age` records.
+- One `cast_` id per distinct character identity track — not per costume, alias,
+  age, or scene role. If the same person, animal, creature, robot, spirit, or
+  alien appears as child/adult/elder/flashback or lifecycle stage, keep one cast
+  id and use multiple `//:Age` records.
 - A **state** is any addressable change to the cast's visible appearance: wardrobe change, uniform/ceremony/disguise, removed/added layers, injury, dirt, wetness, hair condition, on-shift vs off-shift, story-event aftermath, weather/time-passage changes. Make states as numerous as the story's visible logic needs (a lead in a multi-day story commonly needs 3–6).
-- Clothing/wardrobe/jewelry/armor/wounds/dirt belong in `//:State` (`/:clothing::top=...::bottom=...`), NEVER on the top-level cast identity.
+- Clothing/wardrobe/tack/collars/harnesses/jewelry/armor/wounds/dirt belong in
+  `//:State` (`/:clothing::top=...::bottom=...`), NEVER on the top-level cast
+  identity.
 - **Mandatory minimum: every cast declares at least one non-base state** (`base` does not count). A one-outfit character still needs a concrete named state such as `servant_work_robes` or `shopkeeper_daywear`.
 - Alias/alter-ego is a STATE of the same cast (Batman is a state of Bruce Wayne), unless the source establishes a different body/voice track.
 - Do NOT create states for emotion, mood, camera angle, or lighting-only changes.
 - Any voice that delivers dialogue (narrator, voice-over, off-screen, PA, radio) must have a `///Cast` record.
-- Do not create grouped cast ids (`cast_guards`, `cast_crowd`); split named/acting/continuity-relevant people.
+- Do not create grouped cast ids (`cast_guards`, `cast_crowd`, `cast_dogs`,
+  `cast_horses`); split named/acting/continuity-relevant people, animals,
+  creatures, robots, spirits, aliens, and other beings.
 
 ## Locations
 
@@ -178,7 +193,7 @@ Declare the props the story actively stages — hand-carried, handled, or dramat
 
 One `///Beats` per natural event/action beat. A new beat is warranted by a location shift, time-of-day shift, major cast-roster shift, or a substantial action/conversation pivot. Prefer roughly 2–6 frames worth of content per beat. Each beat must include:
 - `/:id`, `/:title`, `/:time_of_day`
-- `/:cast_present::...` — declared cast ids (may be empty for establishing/transition beats; do not invent background people)
+- `/:cast_present::...` — declared cast ids (may be empty for establishing/transition beats; do not invent background people or animals)
 - `/:primary_location::...` — exactly one declared id; use the most specific declared sublocation that owns the action; never a free-form string
 - `/:props_present::...` — declared prop ids (may be empty)
 - `/:source_anchor=` — exactly one literal verbatim substring copied from the source (60–100 chars when possible), near the start of the span this beat covers, unique enough for deterministic slicing, preferably action/narration over dialogue.
