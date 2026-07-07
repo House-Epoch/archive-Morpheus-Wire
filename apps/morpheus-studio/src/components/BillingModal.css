@@ -6,7 +6,10 @@
   position: relative;
   width: 100%;
   max-width: 640px;
+  height: min(760px, calc(100vh - 36px));
+  height: min(760px, calc(100dvh - 36px));
   max-height: 86vh;
+  max-height: calc(100dvh - 36px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -67,6 +70,7 @@
 .billing-header {
   position: relative;
   z-index: 1;
+  flex: 0 0 auto;
   padding: 24px 26px 0;
 }
 
@@ -114,6 +118,7 @@
 .billing-tabs {
   position: relative;
   z-index: 1;
+  flex: 0 0 auto;
   display: flex;
   gap: 6px;
   padding: 16px 26px 4px;
@@ -151,6 +156,7 @@
   position: relative;
   z-index: 1;
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 16px 26px 26px;
 }
@@ -653,4 +659,13 @@
 
 @media (max-width: 540px) {
   .billing-usage-summary { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 768px) {
+  .billing-modal {
+    max-width: 100%;
+    height: min(760px, calc(100dvh - 24px));
+    max-height: calc(100dvh - 24px);
+    border-radius: 28px 28px 0 0;
+  }
 }

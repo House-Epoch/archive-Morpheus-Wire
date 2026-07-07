@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
-import { formatCredits, getEconomyBalance } from '../lib/economyApi';
+import { getEconomyBalance } from '../lib/economyApi';
 
 const REFRESH_VISIBLE_MS = 60_000;
 
-/** Small green "X,XXX credits" label rendered under the user avatar
- *  trigger. Hides itself when the economy endpoint isn't available so
- *  pre-economy deployments don't see a stale "0 credits" pill. */
-export function CreditsBadge() {
+interface CreditsBadgeProps {
+  onClick?(): void;
+}
+
+/** Tiny wallet balance shown in the topbar. Falls back to zero when the
+ *  economy endpoint is unavailable so the control keeps a stable footprint. */
+export function CreditsBadge({ onClick }: CreditsBadgeProps) {
   const [credits, setCredits] = useState<number | null>(null);
 
   useEffect(() => {
@@ -34,11 +37,34 @@ export function CreditsBadge() {
     };
   }, []);
 
-  if (credits == null) return null;
+  const value = credits ?? 0;
+  const shortLabel = `cr: ${value.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+  const title = `${value.toLocaleString('en-US', { maximumFractionDigits: 2 })} credits available`;
+  const content = <span>{shortLabel}</span>;
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        className="nav-credits-badge"
+        data-testid="nav-credits-badge"
+        title={title}
+        aria-label={`${title}. Open billing and credits.`}
+        onClick={onClick}
+      >
+        {content}
+      </button>
+    );
+  }
 
   return (
-    <span className="nav-credits-badge" data-testid="nav-credits-badge" title="Available credits">
-      {formatCredits(credits)}
+    <span
+      className="nav-credits-badge"
+      data-testid="nav-credits-badge"
+      title={title}
+      aria-label={title}
+    >
+      {content}
     </span>
   );
 }

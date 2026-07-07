@@ -309,11 +309,11 @@ export default function BillingModal() {
     if (!accessToken) {
       return <p className="billing-muted" style={{ padding: '24px 0' }}>Sign in to view billing and purchase credits.</p>;
     }
+    if (tab === 'usage') return renderUsage();
     if (loading) {
       return <div className="billing-loading"><Loader2 size={15} className="billing-spin" /> Loading…</div>;
     }
     if (tab === 'wallet') return renderWallet();
-    if (tab === 'usage') return renderUsage();
     if (tab === 'credits') return renderCredits();
     return renderPlan();
   };
@@ -378,7 +378,7 @@ export default function BillingModal() {
   );
 
   const renderUsage = () => {
-    if (usageLoading && !usage) {
+    if ((loading || usageLoading) && !usage) {
       return <div className="billing-loading"><Loader2 size={15} className="billing-spin" /> Loading usage…</div>;
     }
     const summary = usage?.summary;
