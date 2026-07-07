@@ -82,27 +82,10 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
     except Exception as exc:
         logger.warning("settle_hold_update_failed hold=%s err=%s", hold_id, exc)
 
-    # Write the settlement ledger row
-    try:
-        await persistence.debit_credits(
-            user_id,
-            0.01,  # nominal ledger marker
-            "job_settle",
-            reference_id=pipeline_job_id,
-            reference_kind="pipeline_job",
-            tier_id=tier_id,
-            markup_rate=markup_rate,
-            description=f"Settlement: actual=${actual_base_cost:.4f} markup={markup_rate} credits={actual_credits:.4f}",
-            metadata={
-                "hold_id": hold_id,
-                "held_credits": held_credits,
-                "actual_base_cost_usd": actual_base_cost,
-                "actual_credits": actual_credits,
-                "markup_rate": markup_rate,
-            },
-        )
-    except Exception as _ledger_exc:
-        logger.debug("settle_job_ledger_marker_failed hold=%s err=%s", hold_id, _ledger_exc)
+    # No separate "marker" ledger row: the job_hold debit plus the
+    # hold_release refund (or job_settle overage) already net out to the
+    # actual charge, and the settled hold row carries the actual figures
+    # (actual_cost_usd / settled_credits) that the Usage panel reads.
 
     logger.info(
         "economy_settle_job hold=%s job=%s held=%.4f actual=%.4f base_cost=%.4f",

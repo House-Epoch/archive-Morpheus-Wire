@@ -5,6 +5,7 @@ Mounted into gateway_app.py as an APIRouter at /api/economy.
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -133,6 +134,124 @@ async def list_transactions(
         return JSONResponse(content=[])
     rows = await persistence.list_transactions(user_id, limit=limit, offset=offset, kind=kind)
     return JSONResponse(content=rows)
+
+
+def _parse_iso(value: Any) -> datetime | None:
+    try:
+        text = str(value or "").strip()
+        if not text:
+            return None
+        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+
+
+@router.get("/usage")
+async def usage_history(
+    request: Request,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> JSONResponse:
+    """Per-job token usage + credit charges for the viewer's Usage panel.
+
+    Joins three sources: usage_jobs (one row per pipeline run the worker
+    opened), token_usage aggregates (calls/tokens/base cost per run), and
+    credit_holds (what was actually held/settled in credits). Holds are keyed
+    by "{project_id}:{job_key}" and usage_jobs carry run_id=job_key, which is
+    the same join settlement uses.
+    """
+    user_id = await _require_user(request)
+    tier_id, markup_rate = await resolve_user_tier(user_id)
+    persistence = get_economy_persistence()
+    empty_summary = {
+        "month_jobs": 0,
+        "month_credits": 0.0,
+        "month_cost_usd": 0.0,
+        "pending_credits": 0.0,
+    }
+    if persistence is None:
+        return JSONResponse(content={
+            "jobs": [], "summary": empty_summary,
+            "tier_id": tier_id, "markup_rate": markup_rate, "has_more": False,
+        })
+
+    jobs = await persistence.list_usage_jobs_for_user(user_id, limit=limit, offset=offset)
+    job_ids = [str(job.get("id")) for job in jobs if job.get("id")]
+    totals = await persistence.sum_token_usage_by_job(job_ids)
+    holds = await persistence.list_holds_for_user(user_id)
+    project_names = await persistence.get_project_names(
+        list({str(job.get("project_id")) for job in jobs if job.get("project_id")})
+    )
+
+    # Newest hold wins per composite key (re-runs place a fresh hold).
+    holds_by_key: dict[str, dict[str, Any]] = {}
+    for hold in holds:
+        key = str(hold.get("pipeline_job_id") or "")
+        if key and key not in holds_by_key:
+            holds_by_key[key] = hold
+
+    entries: list[dict[str, Any]] = []
+    for job in jobs:
+        job_id = str(job.get("id"))
+        project_id = str(job.get("project_id") or "")
+        run_id = str(job.get("run_id") or "")
+        agg = totals.get(job_id, {})
+        hold = holds_by_key.get(f"{project_id}:{run_id}")
+        hold_status = str(hold.get("status")) if hold else None
+        credits_charged: float | None = None
+        if hold_status == "settled":
+            credits_charged = float(hold.get("settled_credits") or 0)
+        elif hold_status == "held":
+            credits_charged = float(hold.get("hold_credits") or 0)
+        elif hold_status == "released":
+            credits_charged = 0.0
+        cost_usd = float(agg.get("cost_usd") or 0.0)
+        entries.append({
+            "usage_job_id": job_id,
+            "project_id": project_id,
+            "project_name": project_names.get(project_id) or None,
+            "job_key": run_id,
+            "phase": job.get("phase"),
+            "status": job.get("status"),
+            "started_at": job.get("started_at"),
+            "completed_at": job.get("completed_at"),
+            "duration_ms": job.get("duration_ms"),
+            "calls": int(agg.get("calls") or 0),
+            "media_calls": int(agg.get("media_calls") or 0),
+            "input_tokens": int(agg.get("input_tokens") or 0),
+            "output_tokens": int(agg.get("output_tokens") or 0),
+            "total_tokens": int(agg.get("total_tokens") or 0),
+            "cost_usd": round(cost_usd, 4),
+            "estimated_credits": round(cost_usd * (1.0 + (float(hold.get("api_markup_rate")) if hold and hold.get("api_markup_rate") is not None else markup_rate)), 4),
+            "credits_charged": round(credits_charged, 4) if credits_charged is not None else None,
+            "hold_status": hold_status,
+        })
+
+    now = datetime.now(timezone.utc)
+    summary = dict(empty_summary)
+    for hold in holds:
+        created = _parse_iso(hold.get("created_at"))
+        in_month = bool(created and created.year == now.year and created.month == now.month)
+        status = str(hold.get("status") or "")
+        if status == "held":
+            summary["pending_credits"] += float(hold.get("hold_credits") or 0)
+        if not in_month:
+            continue
+        summary["month_jobs"] += 1
+        if status == "settled":
+            summary["month_credits"] += float(hold.get("settled_credits") or 0)
+            summary["month_cost_usd"] += float(hold.get("actual_cost_usd") or 0)
+        elif status == "held":
+            summary["month_credits"] += float(hold.get("hold_credits") or 0)
+    summary = {key: round(value, 4) if isinstance(value, float) else value for key, value in summary.items()}
+
+    return JSONResponse(content={
+        "jobs": entries,
+        "summary": summary,
+        "tier_id": tier_id,
+        "markup_rate": markup_rate,
+        "has_more": len(jobs) >= limit,
+    })
 
 
 @router.get("/estimate")

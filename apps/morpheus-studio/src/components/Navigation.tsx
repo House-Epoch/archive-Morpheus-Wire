@@ -4,7 +4,7 @@ import API from '../services/api';
 import { bridgeService } from '../services';
 import { errorMessageFromUnknown, showFullErrorToast } from '../lib/errorToast';
 import {
-  AtSign,
+  Activity,
   ChevronLeft,
   HelpCircle,
   Loader2,
@@ -13,7 +13,6 @@ import {
   Plus,
   Settings,
   Shield,
-  ToggleLeft,
   UserCircle,
   Wallet,
 } from 'lucide-react';
@@ -21,6 +20,7 @@ import { WorkerNavStrip } from './WorkerActivity';
 import { Wordmark } from './MorpheusLogo';
 import { HelpMenu } from './HelpMenu';
 import { CreditsBadge } from './CreditsBadge';
+import { getEconomyBalance, type EconomyBalance } from '../lib/economyApi';
 import type { AuthViewerState, UserProfile } from '../types/auth';
 import {
   GENERATING_PROJECT_STATUSES,
@@ -120,7 +120,9 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   });
   const [isContinuing, setIsContinuing] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [watermarkOff, setWatermarkOff] = useState(false);
+  // Wallet snapshot shown at the top of the profile menu. null = economy
+  // unavailable (endpoint 404s / signed out) → the wallet card hides itself.
+  const [menuBalance, setMenuBalance] = useState<EconomyBalance | null>(null);
   const profileRef = useRef<HTMLDivElement | null>(null);
   // handleBackToProjects is now synchronous (no awaited backend), so
   // the transitional "Returning…" state is never visible. Keeping the
@@ -162,6 +164,19 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const handleStartCreating = () => {
     window.dispatchEvent(new CustomEvent('morpheus:new-project'));
   };
+
+  // Refresh the wallet snapshot every time the menu opens so the balance a
+  // user acts on (Add credits / Usage) is current, not the 60s badge poll.
+  useEffect(() => {
+    if (!profileOpen) return;
+    let cancelled = false;
+    void getEconomyBalance().then((value) => {
+      if (!cancelled) setMenuBalance(value);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [profileOpen]);
 
   useEffect(() => {
     if (!profileOpen) return;
@@ -321,7 +336,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
               </button>
               <CreditsBadge />
               {profileOpen ? (
-                <div className="nav-profile-dropdown" role="menu">
+                <div className="nav-profile-dropdown" role="menu" data-testid="nav-profile-dropdown">
                   <div className="nav-profile-card">
                     {profile?.avatar_url ? (
                       <img src={profile.avatar_url} alt="" className="nav-profile-card-avatar" />
@@ -330,9 +345,61 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     )}
                     <div>
                       <strong>{profile?.display_name || viewer.email}</strong>
-                      <span>{viewer.effectiveRole}</span>
+                      {profile?.display_name ? <span className="nav-profile-card-email">{viewer.email}</span> : null}
                     </div>
+                    <em className="nav-profile-role">{viewer.effectiveRole}</em>
                   </div>
+
+                  {menuBalance ? (
+                    <div className="nav-wallet-card" data-testid="nav-wallet-card">
+                      <div className="nav-wallet-balance">
+                        <Wallet size={15} />
+                        <strong>{menuBalance.credits.toLocaleString('en-US', { maximumFractionDigits: 2 })}</strong>
+                        <span>credits</span>
+                        {menuBalance.tier ? <em className="nav-wallet-tier">{menuBalance.tier}</em> : null}
+                      </div>
+                      <button
+                        type="button"
+                        className="nav-wallet-add"
+                        onClick={() => {
+                          setProfileOpen(false);
+                          openBilling('credits');
+                        }}
+                      >
+                        <Plus size={13} /> Add credits
+                      </button>
+                    </div>
+                  ) : null}
+
+                  <div className="nav-profile-section" aria-hidden="true">Credits &amp; Usage</div>
+                  <button
+                    type="button"
+                    className="nav-profile-row"
+                    role="menuitem"
+                    data-testid="nav-menu-usage"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      openBilling('usage');
+                    }}
+                  >
+                    <Activity size={14} />
+                    <span>Usage</span>
+                    <em>Per-job costs</em>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-profile-row"
+                    role="menuitem"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      openBilling('wallet');
+                    }}
+                  >
+                    <Wallet size={14} />
+                    <span>Billing &amp; Credits</span>
+                  </button>
+
+                  <div className="nav-profile-section" aria-hidden="true">Workspace</div>
                   <button
                     type="button"
                     className="nav-profile-row"
@@ -371,41 +438,9 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     >
                       <Shield size={14} />
                       <span>Admin Console</span>
+                      <em>Staff</em>
                     </button>
                   ) : null}
-                  <button type="button" className="nav-profile-row" role="menuitem">
-                    <AtSign size={14} />
-                    <span>Social handle</span>
-                    <em>Watermark</em>
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-profile-row"
-                    role="menuitemcheckbox"
-                    aria-checked={watermarkOff}
-                    onClick={() => setWatermarkOff((value) => !value)}
-                  >
-                    <ToggleLeft size={14} />
-                    <span>Watermark off</span>
-                    <em>Premium</em>
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-profile-row"
-                    role="menuitem"
-                    onClick={() => {
-                      setProfileOpen(false);
-                      openBilling('wallet');
-                    }}
-                  >
-                    <Wallet size={14} />
-                    <span>Billing &amp; Credits</span>
-                  </button>
-                  <button type="button" className="nav-profile-row is-disabled" role="menuitem" disabled>
-                    <Settings size={14} />
-                    <span>Preferences</span>
-                    <em>Coming soon</em>
-                  </button>
                   <button
                     type="button"
                     className="nav-profile-row"
@@ -416,21 +451,25 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     }}
                   >
                     <HelpCircle size={14} />
-                    <span>Help and Support</span>
+                    <span>Help &amp; Support</span>
                   </button>
+
                   {onSignOut ? (
-                    <button
-                      type="button"
-                      className="nav-profile-row is-danger"
-                      role="menuitem"
-                      onClick={() => {
-                        setProfileOpen(false);
-                        onSignOut();
-                      }}
-                    >
-                      <LogOut size={14} />
-                      <span>Sign Out</span>
-                    </button>
+                    <>
+                      <div className="nav-profile-divider" aria-hidden="true" />
+                      <button
+                        type="button"
+                        className="nav-profile-row is-danger"
+                        role="menuitem"
+                        onClick={() => {
+                          setProfileOpen(false);
+                          onSignOut();
+                        }}
+                      >
+                        <LogOut size={14} />
+                        <span>Sign Out</span>
+                      </button>
+                    </>
                   ) : null}
                 </div>
               ) : null}

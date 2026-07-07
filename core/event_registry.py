@@ -347,7 +347,6 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "featured_demo_scaffold_hydrate_timeout",
     "persistence_image_transform_unavailable_fallback_to_original",
     "project_dir_mtime_claim_failed",
-    "skeleton_edit_request_agent_failed",
 )
 
 KNOWN_EVENT_NAMES = frozenset(KNOWN_EVENT_NAMES_LIST)

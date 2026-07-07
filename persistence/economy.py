@@ -357,13 +357,48 @@ class Economy(Usage):
 
     # -- Sum job cost for settlement -------------------------------------------
 
+    async def resolve_usage_job_ids(self, pipeline_job_id: str) -> list[str]:
+        """Map a hold's composite pipeline job key to usage_jobs UUIDs.
+
+        Holds are keyed by ``"{project_id}:{job_key}"`` (sidecar preflight),
+        while token_usage rows carry a ``usage_job_id`` UUID pointing at the
+        usage_jobs row the worker opened via ``start_job(run_id=job_key)``.
+        The join is (project_id, run_id) — retries open a fresh usage_jobs
+        row per attempt with the same run_id, and all attempts' API spend is
+        billable, so every matching row is included.
+        """
+        composite = str(pipeline_job_id or "").strip()
+        if ":" not in composite:
+            return []
+        project_id, _, run_id = composite.partition(":")
+        if not project_id or not run_id:
+            return []
+        rows = await self.select_rows(
+            "morpheuswire_usage_jobs",
+            filters={
+                "project_id": f"eq.{project_id}",
+                "run_id": f"eq.{run_id}",
+            },
+            columns="id",
+        )
+        return [str(row.get("id")) for row in rows if row.get("id")]
+
     async def sum_job_cost(self, pipeline_job_id: str) -> float:
-        """Sum estimated_cost_usd from token_usage rows for a pipeline job."""
+        """Sum estimated_cost_usd from token_usage rows for a pipeline job.
+
+        Accepts either a composite ``"{project_id}:{job_key}"`` key (the hold
+        namespace) or a raw usage_jobs UUID. Composite keys are resolved to
+        the run's usage_jobs UUIDs first — token_usage.usage_job_id is a UUID
+        FK, so filtering it by the composite key would always match nothing
+        and settle every job at $0.
+        """
+        usage_job_ids = await self.resolve_usage_job_ids(pipeline_job_id)
+        if not usage_job_ids:
+            usage_job_ids = [str(pipeline_job_id or "").strip()]
         rows = await self.select_rows(
             "morpheuswire_token_usage",
             filters={
-                "usage_job_id": f"eq.{pipeline_job_id}",
-                "select": "estimated_cost_usd",
+                "usage_job_id": f"in.({','.join(usage_job_ids)})",
             },
             columns="estimated_cost_usd",
         )
@@ -374,3 +409,89 @@ class Economy(Usage):
             except (TypeError, ValueError):
                 pass
         return total
+
+    # -- Per-user usage (jobs + token totals for the Usage panel) ---------------
+
+    async def list_usage_jobs_for_user(
+        self,
+        user_id: str,
+        *,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        """Pipeline-run usage jobs for one user, newest first.
+
+        Only top-level ``pipeline_run`` rows — child media/LLM jobs roll up
+        under the parent via token_usage.usage_job_id.
+        """
+        return await self.select_rows(
+            "morpheuswire_usage_jobs",
+            filters={
+                "user_id": f"eq.{user_id}",
+                "job_type": "eq.pipeline_run",
+                "order": "started_at.desc",
+                "limit": str(min(max(1, limit), 100)),
+                "offset": str(max(0, offset)),
+            },
+            columns="id,project_id,run_id,job_type,phase,status,started_at,completed_at,duration_ms,estimated_cost_usd",
+        )
+
+    async def sum_token_usage_by_job(self, usage_job_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """Aggregate token_usage rows per usage_job_id: calls, tokens, cost."""
+        totals: dict[str, dict[str, Any]] = {}
+        clean_ids = [str(i).strip() for i in usage_job_ids if str(i or "").strip()]
+        if not clean_ids:
+            return totals
+        rows = await self.select_rows(
+            "morpheuswire_token_usage",
+            filters={"usage_job_id": f"in.({','.join(clean_ids)})"},
+            columns="usage_job_id,input_tokens,output_tokens,reasoning_tokens,total_tokens,estimated_cost_usd,request_kind",
+        )
+        for row in rows:
+            job_id = str(row.get("usage_job_id") or "")
+            if not job_id:
+                continue
+            bucket = totals.setdefault(job_id, {
+                "calls": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "reasoning_tokens": 0,
+                "total_tokens": 0,
+                "media_calls": 0,
+                "cost_usd": 0.0,
+            })
+            bucket["calls"] += 1
+            for key in ("input_tokens", "output_tokens", "reasoning_tokens", "total_tokens"):
+                try:
+                    bucket[key] += int(row.get(key) or 0)
+                except (TypeError, ValueError):
+                    pass
+            if str(row.get("request_kind") or "") in ("image", "video", "audio"):
+                bucket["media_calls"] += 1
+            try:
+                bucket["cost_usd"] += float(row.get("estimated_cost_usd") or 0)
+            except (TypeError, ValueError):
+                pass
+        return totals
+
+    async def list_holds_for_user(self, user_id: str, *, limit: int = 200) -> list[dict[str, Any]]:
+        return await self.select_rows(
+            CREDIT_HOLDS_TABLE,
+            filters={
+                "user_id": f"eq.{user_id}",
+                "order": "created_at.desc",
+                "limit": str(min(max(1, limit), 500)),
+            },
+            columns=HOLD_COLUMNS,
+        )
+
+    async def get_project_names(self, project_ids: list[str]) -> dict[str, str]:
+        clean_ids = [str(i).strip() for i in project_ids if str(i or "").strip()]
+        if not clean_ids:
+            return {}
+        rows = await self.select_rows(
+            "morpheuswire_projects",
+            filters={"id": f"in.({','.join(clean_ids)})"},
+            columns="id,name",
+        )
+        return {str(row.get("id")): str(row.get("name") or "") for row in rows if row.get("id")}

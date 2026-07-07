@@ -2198,13 +2198,13 @@ async def _spawn_pipeline_phase_job(
     # Economy credit gate: estimate cost, check wallet, place hold.
     _economy_hold_id: str | None = None
     try:
-        from core.economy import economy_preflight_gate
+        from core.economy import economy_preflight_gate, estimate_base_cost_for_phases
 
         if _owner_user_id:
             _econ_result = await economy_preflight_gate(
                 _owner_user_id,
                 f"{project_id}:{job_name}",
-                estimated_base_cost_usd=0.50,
+                estimated_base_cost_usd=estimate_base_cost_for_phases(phases),
                 project_profile=None,
             )
             if not _econ_result.allowed:
