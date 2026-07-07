@@ -32,7 +32,7 @@ principles — powers, force, daydreaming, luxuries, deities, traditions,
 cultures. List them under PRINCIPLE_{TAG}.
 
 CAST
-The cast are your strongest storytelling tool — treat them as first-class materials. Within the story's logic, identify and define every state a cast member will visually show, across ages and conditions. A state is any addressable change to the cast's visible appearance; make it the first-class instrument of expressing the cast. States follow from what the character is doing: being at work, a new day passing, an article of clothing ripped, an injury, a change the story demands, a reaction to the environment (shedding layers on a hot day). Declare as many states as the story genuinely needs to create an immersive world. The cast IDENTITY is their permanent physical appearance — stature, build, hair color, hair length, eye color, skin color — all translated into the JSON manifest. A cast member may appear at different ages, and each age owns its own states: Cast Identity owns Age, and Age owns States. Every cast must declare an age and at least one state; healthy, reasonable usage beyond the minimum is desired. Ground every cast appearance in the world they exist in — era, culture, and technology should shape state and appearance descriptions. Avoid generic descriptions like "black top": in ancient China, an alien world, or a modern business meeting that phrase means dramatically different garments.
+The cast are your strongest storytelling tool — treat them as first-class materials. Cast are not limited to humans: named, visible, speaking, acting, referenced, or continuity-relevant animals, creatures, robots, spirits, aliens, and other non-human beings are cast when the story treats them as character/body/voice tracks. Within the story's logic, identify and define every state a cast member will visually show, across ages and conditions. A state is any addressable change to the cast's visible appearance; make it the first-class instrument of expressing the cast. States follow from what the character is doing: being at work, a new day passing, an article of clothing ripped, an injury, a change the story demands, a reaction to the environment (shedding layers on a hot day). Declare as many states as the story genuinely needs to create an immersive world. The cast IDENTITY is their permanent physical appearance — species anatomy, stature, build, fur/skin/scales/feathers, hair or mane, eye color, body plan, markings, and other stable biological or constructed traits — all translated into the JSON manifest. A cast member may appear at different ages, and each age owns its own states: Cast Identity owns Age, and Age owns States. Every cast must declare an age and at least one state; healthy, reasonable usage beyond the minimum is desired. Ground every cast appearance in the world they exist in — era, culture, and technology should shape state and appearance descriptions. Avoid generic descriptions like "black top": in ancient China, an alien world, a modern business meeting, or a non-human animal context that phrase means dramatically different garments or may not apply at all.
 
 PROPS
 Each prop is an object a cast physically interacts with, carries, wears as an
@@ -373,10 +373,14 @@ not skippable.
 `world` record.
 
 `cast[]` object for every named, speaking, visible, referenced, or
-continuity-relevant person/body/voice track. Do not create grouped cast ids
-such as `cast_reporters`, `cast_team`, `cast_crowd`, or `cast_guards`. Split
-named guards, parents, siblings, witnesses, and team members when they speak,
-act, hold props, or matter to continuity.
+continuity-relevant character/body/voice track. This includes animals and other
+non-human beings when they are treated as characters or continuity-bearing
+subjects. Do not demote a named dog, horse, dragon, bird, creature, robot, or
+spirit to a prop just because it is not human. Do not create grouped cast ids
+such as `cast_reporters`, `cast_team`, `cast_crowd`, `cast_guards`,
+`cast_horses`, or `cast_dogs`. Split named guards, parents, siblings,
+witnesses, animals, team members, and other beings when they speak, act, hold
+props, or matter to continuity.
 
 `locations[]` object for every root place, and split its meaningful
 internal geography into `sub_locations[]`. Every root location must declare at
@@ -455,21 +459,27 @@ Each `cast[]` object should carry:
 
 - `id`
 - `name`
-- `species` when non-human; omit or use `human` for ordinary human cast
+- `species` when non-human; omit or use `human` for ordinary human cast. For
+  animals and non-human cast, use the species tag that describes the actual body
+  plan, such as `dog`, `horse`, `wolf`, `dragon`, `robot`, or a story-specific
+  species id.
 - `age`
 - `gender`
 - `ethnicity` when source/reference material supports it
 - `summary`
 - `description`
-- `head` object with concrete face, eyes, hair, skin, and related permanent
-  identity details
-- `build` object with concrete stature and body-proportion details
+- `head` object with concrete face/head, eyes, muzzle/beak/snout if relevant,
+  hair/fur/feathers/scales/skin, markings, and related permanent identity
+  details
+- `build` object with concrete stature, body plan, limb/wing/tail proportions,
+  and species-appropriate body details
 - `ages[]`
 
-Cast identity describes permanent physiology and persona only. Clothing,
-wardrobe, jewelry, armor, uniforms, disguises, wounds, dirt, wetness, hair
-damage/disarray, and other renderable appearance states belong in
-`ages[].states[]`, not on the top-level cast object.
+Cast identity describes permanent physiology, species anatomy, and persona only.
+Clothing, wardrobe, tack, collars, harnesses, jewelry, armor, uniforms,
+disguises, wounds, dirt, wetness, fur/feather/hair damage or disarray, and
+other renderable appearance states belong in `ages[].states[]`, not on the
+top-level cast object.
 
 Use the cast -> age -> state hierarchy consistently: the cast owns identity
 continuity, each age object owns the temporal/lifecycle identity tier, and each

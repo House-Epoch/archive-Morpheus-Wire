@@ -287,19 +287,18 @@ def _resolve_style_prefix(graph: NarrativeGraph) -> str:
     return MEDIA_STYLE_PREFIX.get(media_style, MEDIA_STYLE_PREFIX["live_clear"])
 
 
-# A photographic image model has no training data for live-action renders of
-# fantastical/non-human characters (e.g. a feline alien), so it silently falls
-# back to its anime prior — producing cel-shaded characters inside a project the
-# operator asked to be live-action. Because the cast *reference* comes out anime,
-# every composed frame inherits it. This lock forces the model to realize
-# non-human traits as practical effects on a real human performer. Validated
-# 2026-05-29: appending it flips nano-banana-2 from anime to photoreal.
+# A photographic image model can fall back to anime/illustration priors when a
+# live-action project contains fantastical or non-human cast. Keep the
+# photoreal lock, but do not force non-human cast into human performers: animal,
+# creature, and alien species records are first-class cast identities.
 _LIVE_ACTION_GROUNDING_CLAUSE = (
-    "LIVE-ACTION RENDER LOCK: depict as a real human being photographed on a film set — "
-    "real skin, real hair, real fabric, cinematic photorealism with natural lighting and lens depth. "
-    "Realize any non-human, alien, or fantastical traits as practical prosthetics, makeup, contact "
-    "lenses, and wardrobe worn by a human performer — never as a drawing. Absolutely not anime, not "
-    "manga, not cel-shaded, not illustrated, not a cartoon, not a stylized 3D or CGI character."
+    "LIVE-ACTION RENDER LOCK: depict as real photographed physical subjects in cinematic "
+    "photorealism with natural lighting and lens depth. Honor every cast member's declared "
+    "species and anatomy exactly; animal or non-human cast must remain species-accurate, not "
+    "converted into a person or mascot suit unless the source explicitly says so. Realize "
+    "fantastical traits as believable practical creature effects, makeup, prosthetics, fur, "
+    "scales, feathers, skin, or wardrobe appropriate to that species. Absolutely not anime, "
+    "not manga, not cel-shaded, not illustrated, not a cartoon, not a stylized 3D or CGI character."
 )
 
 
@@ -4052,9 +4051,10 @@ def assemble_cast_identity_prompt(graph: NarrativeGraph, cast_id: str, *, age_ta
         species = identity_species
     else:
         species = identity_species or cast_species or "human"
+    is_human_species = species.strip().lower() in ("", "human")
     # Species anatomy is part of identity, not state. Emit it for every
     # cast so downstream state renders inherit the same biology.
-    if species.lower() not in ("", "human"):
+    if not is_human_species:
         anatomy = ""
         for record in getattr(graph.world, "species_records", []) or []:
             if (record.tag or "").strip().lower() == species.lower():
@@ -4091,11 +4091,60 @@ def assemble_cast_identity_prompt(graph: NarrativeGraph, cast_id: str, *, age_ta
             "This age identity is authoritative over any default-age wording."
         )
 
+    if is_human_species:
+        identity_lead = (
+            "Portrait-format full-body studio identity reference of exactly one person, "
+            "centered and standing alone. Render one continuous body in one pose, "
+            "front-facing or slight natural angle, head to toe visible. Use a plain clean "
+            "background with no design panels and no layout divisions."
+        )
+        identity_state_rule = (
+            "Identity pass only: no authored wardrobe state, costume variant, injury, dirt, "
+            "wetness, blood, carried prop, held object, or scene action. Use an "
+            "undergarment-clothed, plain neutral coverage look only as needed to show the "
+            "full-body identity."
+        )
+        identity_pose_rule = (
+            "Neutral background, soft key light, natural standing pose, professional "
+            "full-body portrait framing."
+        )
+        identity_single_rule = (
+            "Output one person only. No companions, duplicate bodies, alternate versions, "
+            "front-back turnarounds, contact sheets, reference sheets, team lineups, split "
+            "panels, poster layout, before-and-after view, nameplate, caption, typography, "
+            "logo, watermark, readable text, UI, annotation panels, silhouettes, reflections "
+            "that look like extra bodies, or multiple versions of the character."
+        )
+    else:
+        identity_lead = (
+            "Portrait-format full-body studio identity reference of exactly one cast subject, "
+            "centered alone. Render one continuous species-accurate body in one neutral pose, "
+            "fully visible from head to tail, hoof, paw, wingtip, or other natural body extent. "
+            "Use a plain clean background with no design panels and no layout divisions."
+        )
+        identity_state_rule = (
+            "Identity pass only: no authored wardrobe state, costume variant, injury, dirt, "
+            "wetness, blood, carried prop, held object, or scene action. Do not add human "
+            "clothing, undergarments, or accessories unless the source or cast state explicitly "
+            "requires them; show the species-appropriate baseline body, coat, fur, feathers, "
+            "scales, hide, skin, shell, mane, tail, wings, horns, paws, hooves, or other declared "
+            "anatomy."
+        )
+        identity_pose_rule = (
+            "Neutral background, soft key light, natural species-appropriate pose, professional "
+            "full-body reference framing."
+        )
+        identity_single_rule = (
+            "Output one cast subject only. No companions, duplicate bodies, alternate versions, "
+            "front-back turnarounds, contact sheets, reference sheets, packs, herds, litters, "
+            "team lineups, split panels, poster layout, before-and-after view, nameplate, "
+            "caption, typography, logo, watermark, readable text, UI, annotation panels, "
+            "silhouettes, reflections that look like extra bodies, or multiple versions of the "
+            "character."
+        )
+
     parts = [
-        style_prefix
-        + "Portrait-format full-body studio identity reference of exactly one person, centered and standing alone. "
-        "Render one continuous body in one pose, front-facing or slight natural angle, head to toe visible. "
-        "Use a plain clean background with no design panels and no layout divisions."
+        style_prefix + identity_lead
     ]
 
     if canonical_parts:
@@ -4106,20 +4155,12 @@ def assemble_cast_identity_prompt(graph: NarrativeGraph, cast_id: str, *, age_ta
         parts.append(
             "Identity-era grounding: "
             + world_context
-            + ". Use this only for plausible grooming, body presentation, and neutral reference garment plausibility. Do not add world props, vehicles, signage, architecture, weapons, documents, or background locations."
+            + ". Use this only for plausible grooming, body presentation, and neutral reference garment plausibility when the species wears garments. Do not add world props, vehicles, signage, architecture, weapons, documents, or background locations."
         )
 
-    parts.append(
-        "Identity pass only: no authored wardrobe state, costume variant, injury, dirt, wetness, blood, carried prop, held object, or scene action. "
-        "Use an undergarment-clothed, plain neutral coverage look only as needed to show the full-body identity."
-    )
-    parts.append("Neutral background, soft key light, natural standing pose, professional full-body portrait framing.")
-    parts.append(
-        "Output one person only. No companions, duplicate bodies, alternate versions, front-back turnarounds, "
-        "contact sheets, reference sheets, team lineups, split panels, poster layout, before-and-after view, "
-        "nameplate, caption, typography, logo, watermark, readable text, UI, annotation panels, silhouettes, "
-        "reflections that look like extra bodies, or multiple versions of the character."
-    )
+    parts.append(identity_state_rule)
+    parts.append(identity_pose_rule)
+    parts.append(identity_single_rule)
 
     grounding = _live_action_grounding_clause(graph)
     if grounding:
