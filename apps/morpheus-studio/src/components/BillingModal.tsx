@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadStripe, type Stripe } from '@stripe/stripe-js';
 import { EmbeddedCheckoutProvider, EmbeddedCheckout } from '@stripe/react-stripe-js';
 import {
+  Activity,
   AlertTriangle,
   ArrowDownLeft,
   ArrowLeft,
   ArrowUpRight,
   Calendar,
   Check,
+  Clapperboard,
   CreditCard,
   Loader2,
   RefreshCw,
@@ -26,6 +28,7 @@ import {
   getBalance,
   getOrder,
   getSubscription,
+  getUsageHistory,
   listCreditPacks,
   listSubscriptionTiers,
   listTransactions,
@@ -33,11 +36,14 @@ import {
   type CreditPack,
   type CreditTransaction,
   type SubscriptionTier,
+  type UsageHistory,
+  type UsageJobEntry,
   type WalletBalance,
 } from '../lib/economyApi';
+import type { BillingTab } from '../store';
 import './BillingModal.css';
 
-type Tab = 'wallet' | 'credits' | 'plan';
+type Tab = BillingTab;
 type Phase = 'browse' | 'pay' | 'done';
 
 // Featured plan — gold "Most popular" treatment. Mirrors config.ts where
@@ -86,6 +92,28 @@ function formatPeriodDate(iso: string): string {
   }
 }
 
+// Mirrors the pipeline phase vocabulary used by the worker's usage_jobs rows
+// (phase = "phase_N"). Unknown phases fall back to the raw job key.
+const USAGE_PHASE_LABELS: Record<string, string> = {
+  phase_1: 'Script parsing',
+  phase_2: 'Frame enrichment',
+  phase_3: 'Prompt direction',
+  phase_4: 'Reference imagery',
+  phase_5: 'Frame composition',
+  phase_6: 'Video generation',
+};
+
+function usageJobLabel(job: UsageJobEntry): string {
+  const phase = String(job.phase || '');
+  return USAGE_PHASE_LABELS[phase] || job.job_key || phase || 'Pipeline run';
+}
+
+function formatTokens(count: number): string {
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
+  if (count >= 1_000) return `${(count / 1_000).toFixed(1)}k`;
+  return String(count);
+}
+
 export default function BillingModal() {
   const { billing, closeBilling } = useMorpheusStore();
   const open = billing.open;
@@ -98,6 +126,9 @@ export default function BillingModal() {
   const [transactions, setTransactions] = useState<CreditTransaction[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [usage, setUsage] = useState<UsageHistory | null>(null);
+  const [usageLoading, setUsageLoading] = useState(false);
+  const [usageLoadingMore, setUsageLoadingMore] = useState(false);
   const [packs, setPacks] = useState<CreditPack[]>([]);
   const [tiers, setTiers] = useState<SubscriptionTier[]>([]);
   const [subscription, setSubscription] = useState<ActiveSubscription | null>(null);
@@ -144,6 +175,7 @@ export default function BillingModal() {
     setError(null);
     setBusyId(null);
     setConfirmCancel(false);
+    setUsage(null);
     loadAll(token);
   }, [open, billing.tab, loadAll]);
 
@@ -174,6 +206,29 @@ export default function BillingModal() {
       .catch(() => undefined)
       .finally(() => setLoadingMore(false));
   }, [accessToken, opts, transactions.length, loadingMore, hasMore]);
+
+  // Usage loads lazily the first time the tab is shown (it joins three
+  // tables server-side — no reason to pay for it when the user only wants
+  // to buy credits).
+  useEffect(() => {
+    if (!open || tab !== 'usage' || !accessToken || usage || usageLoading) return;
+    setUsageLoading(true);
+    getUsageHistory(opts, { limit: 20 })
+      .then(setUsage)
+      .catch(() => setUsage(null))
+      .finally(() => setUsageLoading(false));
+  }, [open, tab, accessToken, usage, usageLoading, opts]);
+
+  const loadMoreUsage = useCallback(() => {
+    if (!accessToken || !usage?.has_more || usageLoadingMore) return;
+    setUsageLoadingMore(true);
+    getUsageHistory(opts, { limit: 20, offset: usage.jobs.length })
+      .then((next) => {
+        setUsage((prev) => prev ? { ...next, jobs: [...prev.jobs, ...next.jobs] } : next);
+      })
+      .catch(() => undefined)
+      .finally(() => setUsageLoadingMore(false));
+  }, [accessToken, opts, usage, usageLoadingMore]);
 
   const startCheckout = useCallback(
     async (kind: 'pack' | 'subscription', id: string) => {
@@ -258,6 +313,7 @@ export default function BillingModal() {
       return <div className="billing-loading"><Loader2 size={15} className="billing-spin" /> Loading…</div>;
     }
     if (tab === 'wallet') return renderWallet();
+    if (tab === 'usage') return renderUsage();
     if (tab === 'credits') return renderCredits();
     return renderPlan();
   };
@@ -320,6 +376,93 @@ export default function BillingModal() {
       )}
     </>
   );
+
+  const renderUsage = () => {
+    if (usageLoading && !usage) {
+      return <div className="billing-loading"><Loader2 size={15} className="billing-spin" /> Loading usage…</div>;
+    }
+    const summary = usage?.summary;
+    return (
+      <>
+        <div className="billing-usage-summary">
+          <div className="billing-usage-tile">
+            <span className="billing-stat-label">This month</span>
+            <span className="billing-usage-tile-value">{(summary?.month_credits ?? 0).toFixed(2)}</span>
+            <span className="billing-usage-tile-sub">credits · {summary?.month_jobs ?? 0} jobs</span>
+          </div>
+          <div className="billing-usage-tile">
+            <span className="billing-stat-label">API cost</span>
+            <span className="billing-usage-tile-value">${(summary?.month_cost_usd ?? 0).toFixed(2)}</span>
+            <span className="billing-usage-tile-sub">this month</span>
+          </div>
+          <div className="billing-usage-tile">
+            <span className="billing-stat-label">On hold</span>
+            <span className="billing-usage-tile-value">{(summary?.pending_credits ?? 0).toFixed(2)}</span>
+            <span className="billing-usage-tile-sub">running jobs</span>
+          </div>
+        </div>
+
+        <div className="billing-section-label">Per-job breakdown</div>
+        {!usage || usage.jobs.length === 0 ? (
+          <p className="billing-muted">
+            No jobs yet. Costs are tracked per pipeline run — token usage and
+            credits will appear here after your first generation.
+          </p>
+        ) : (
+          <div>
+            {usage.jobs.map((job) => {
+              const credits = job.credits_charged;
+              return (
+                <div key={job.usage_job_id} className="billing-txn billing-usage-row">
+                  <div className={`billing-txn-icon ${job.hold_status === 'released' ? 'is-credit' : 'is-debit'}`}>
+                    {job.media_calls > 0 ? <Clapperboard size={15} /> : <Activity size={15} />}
+                  </div>
+                  <div className="billing-txn-main">
+                    <div className="billing-txn-kind">
+                      {job.project_name || 'Untitled project'}
+                      <span className="billing-usage-phase">{usageJobLabel(job)}</span>
+                    </div>
+                    <div className="billing-txn-meta">
+                      {job.started_at ? formatTxnDate(job.started_at) : '—'}
+                      {' · '}{job.calls} calls
+                      {job.total_tokens > 0 ? ` · ${formatTokens(job.total_tokens)} tokens` : ''}
+                      {job.media_calls > 0 ? ` · ${job.media_calls} media` : ''}
+                    </div>
+                    <div className="billing-txn-desc">API cost ${job.cost_usd.toFixed(3)}</div>
+                  </div>
+                  <div className="billing-usage-charge">
+                    {job.hold_status === 'held' ? (
+                      <>
+                        <span className="billing-txn-amount is-debit">{(credits ?? 0).toFixed(2)}</span>
+                        <span className="billing-usage-badge is-pending">Held</span>
+                      </>
+                    ) : job.hold_status === 'released' ? (
+                      <>
+                        <span className="billing-txn-amount is-credit">0.00</span>
+                        <span className="billing-usage-badge is-refunded">Refunded</span>
+                      </>
+                    ) : credits != null ? (
+                      <span className="billing-txn-amount is-debit">-{credits.toFixed(2)}</span>
+                    ) : (
+                      <>
+                        <span className="billing-txn-amount">{job.estimated_credits.toFixed(2)}</span>
+                        <span className="billing-usage-badge">Est.</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+            {usage.has_more ? (
+              <button type="button" className="billing-btn billing-btn-ghost billing-btn-full" onClick={loadMoreUsage} disabled={usageLoadingMore}>
+                {usageLoadingMore ? <Loader2 size={13} className="billing-spin" /> : null} Load more
+              </button>
+            ) : null}
+          </div>
+        )}
+      </>
+    );
+  };
 
   const renderCredits = () => {
     if (packs.length === 0) {
@@ -532,6 +675,9 @@ export default function BillingModal() {
               <button type="button" className={`billing-tab ${tab === 'wallet' ? 'is-active' : ''}`} onClick={() => setTab('wallet')}>
                 <Wallet size={14} /> Wallet
               </button>
+              <button type="button" className={`billing-tab ${tab === 'usage' ? 'is-active' : ''}`} onClick={() => setTab('usage')}>
+                <Activity size={14} /> Usage
+              </button>
               <button type="button" className={`billing-tab ${tab === 'credits' ? 'is-active' : ''}`} onClick={() => setTab('credits')}>
                 <Zap size={14} /> Buy credits
               </button>
@@ -539,7 +685,7 @@ export default function BillingModal() {
                 <Sparkles size={14} /> Plan
               </button>
               {accessToken ? (
-                <button type="button" className="billing-tab" style={{ marginLeft: 'auto' }} onClick={() => loadAll(accessToken)} aria-label="Refresh">
+                <button type="button" className="billing-tab" style={{ marginLeft: 'auto' }} onClick={() => { setUsage(null); loadAll(accessToken); }} aria-label="Refresh">
                   <RefreshCw size={14} className={loading ? 'billing-spin' : ''} />
                 </button>
               ) : null}

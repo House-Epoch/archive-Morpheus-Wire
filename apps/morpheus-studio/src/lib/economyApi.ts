@@ -69,7 +69,11 @@ async function request<T>(
   if (accessToken) {
     headers.Authorization = `Bearer ${accessToken}`;
   }
-  const response = await fetch(path, { ...init, signal, headers });
+  // no-store: balances/orders/usage are live data, and a stale HTTP-cache
+  // entry here is worse than useless — a cached SPA-fallback HTML response
+  // for an /api path (seen after gateway restarts in local dev) makes every
+  // .json() parse fail and silently hides the whole billing UI.
+  const response = await fetch(path, { ...init, signal, headers, cache: 'no-store' });
   if (!response.ok) {
     let detail = `${response.status}`;
     try {
@@ -155,6 +159,60 @@ export function listTransactions(
 
 export function cancelSubscription(opts: EconomyApiOptions): Promise<{ cancelled: boolean; subscription_id: string }> {
   return request('/api/economy/cancel-subscription', opts, { method: 'POST' });
+}
+
+// Per-job usage — one entry per pipeline run, with token totals and the
+// credits actually held/settled for it. hold_status semantics:
+//   'settled'  → credits_charged is the final figure
+//   'held'     → job still running; credits_charged is the pending hold
+//   'released' → job failed/cancelled; nothing charged
+//   null       → run predates the economy (or it was disabled); only
+//                estimated_credits (cost × (1+markup)) is available.
+export interface UsageJobEntry {
+  usage_job_id: string;
+  project_id: string;
+  project_name: string | null;
+  job_key: string;
+  phase: string | null;
+  status: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  duration_ms: number | null;
+  calls: number;
+  media_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cost_usd: number;
+  estimated_credits: number;
+  credits_charged: number | null;
+  hold_status: 'held' | 'settled' | 'released' | null;
+}
+
+export interface UsageSummary {
+  month_jobs: number;
+  month_credits: number;
+  month_cost_usd: number;
+  pending_credits: number;
+}
+
+export interface UsageHistory {
+  jobs: UsageJobEntry[];
+  summary: UsageSummary;
+  tier_id: string;
+  markup_rate: number;
+  has_more: boolean;
+}
+
+export function getUsageHistory(
+  opts: EconomyApiOptions,
+  params?: { limit?: number; offset?: number },
+): Promise<UsageHistory> {
+  const query = new URLSearchParams();
+  if (params?.limit) query.set('limit', String(params.limit));
+  if (params?.offset) query.set('offset', String(params.offset));
+  const qs = query.toString();
+  return request(`/api/economy/usage${qs ? `?${qs}` : ''}`, opts);
 }
 
 export function getCostEstimate(

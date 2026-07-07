@@ -21,6 +21,8 @@ import type {
   WorkflowState,
 } from '../types';
 
+export type BillingTab = 'wallet' | 'usage' | 'credits' | 'plan';
+
 const ULID_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
 function createUlid(): string {
@@ -281,9 +283,9 @@ interface MorpheusState {
   setIsTimelineCollapsed: (collapsed: boolean) => void;
   isExportWizardOpen: boolean;
   setIsExportWizardOpen: (open: boolean) => void;
-  // Unified Billing & Credits modal — wallet, buy credits, plan management.
-  billing: { open: boolean; tab: 'wallet' | 'credits' | 'plan' };
-  openBilling: (tab?: 'wallet' | 'credits' | 'plan') => void;
+  // Unified Billing & Credits modal — wallet, usage, buy credits, plan management.
+  billing: { open: boolean; tab: BillingTab };
+  openBilling: (tab?: BillingTab) => void;
   closeBilling: () => void;
   mediaView: 'prompt' | 'image' | 'video';
   setMediaView: (view: 'prompt' | 'image' | 'video') => void;

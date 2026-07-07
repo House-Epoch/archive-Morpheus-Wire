@@ -572,3 +572,85 @@
   .billing-feature-action { align-items: stretch; }
   .billing-feature-action .billing-btn { width: 100%; }
 }
+
+/* ── Usage tab ─────────────────────────────────────────────────────── */
+
+.billing-usage-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.billing-usage-tile {
+  display: grid;
+  gap: 3px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.billing-usage-tile-value {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.billing-usage-tile-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.billing-usage-phase {
+  margin-left: 8px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 2px 8px;
+  vertical-align: 2px;
+  white-space: nowrap;
+}
+
+.billing-usage-charge {
+  display: grid;
+  gap: 4px;
+  justify-items: end;
+  flex-shrink: 0;
+}
+
+.billing-usage-badge {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+}
+
+.billing-usage-badge.is-pending {
+  border-color: rgba(243, 191, 116, 0.42);
+  color: var(--accent-warm);
+  background: rgba(243, 191, 116, 0.1);
+}
+
+.billing-usage-badge.is-refunded {
+  border-color: rgba(59, 212, 160, 0.35);
+  color: var(--success);
+  background: rgba(59, 212, 160, 0.08);
+}
+
+@media (max-width: 540px) {
+  .billing-usage-summary { grid-template-columns: 1fr; }
+}

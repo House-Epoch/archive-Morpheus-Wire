@@ -36,6 +36,52 @@ FALLBACK_MARKUP_RATES: dict[str, float] = {
     "pro": 0.25,
 }
 
+# Pre-flight base API cost estimates (USD) per pipeline phase. These size the
+# credit hold only — settlement reconciles against actual token_usage rows, so
+# an off estimate self-corrects (excess refunds via hold_release, overage
+# debits via job_settle). Phases 1-3 are text-model passes; phase 4 fans out
+# image generations per reference asset; phase 6 is per-second video billing.
+# Override with MORPHEUSWIRE_PHASE_COST_ESTIMATES="1:0.05,4:2.0,6:3.5".
+PHASE_COST_ESTIMATES_ENV = "MORPHEUSWIRE_PHASE_COST_ESTIMATES"
+PHASE_BASE_COST_ESTIMATES_USD: dict[int, float] = {
+    1: 0.05,
+    2: 0.20,
+    3: 0.40,
+    4: 1.50,
+    5: 0.25,
+    6: 2.50,
+}
+
+
+def _phase_cost_overrides() -> dict[int, float]:
+    raw = os.getenv(PHASE_COST_ESTIMATES_ENV, "").strip()
+    if not raw:
+        return {}
+    overrides: dict[int, float] = {}
+    for pair in raw.split(","):
+        phase_str, _, cost_str = pair.partition(":")
+        try:
+            overrides[int(phase_str.strip())] = max(0.0, float(cost_str.strip()))
+        except (TypeError, ValueError):
+            continue
+    return overrides
+
+
+def estimate_base_cost_for_phases(phases: Any, *, default: float = 0.50) -> float:
+    """Sum the per-phase base cost estimates for a pipeline run's phase list.
+
+    Falls back to `default` when the phase list is empty/unknown so the hold
+    is never zero for a run that will definitely spend API dollars.
+    """
+    table = {**PHASE_BASE_COST_ESTIMATES_USD, **_phase_cost_overrides()}
+    total = 0.0
+    for phase in phases or ():
+        try:
+            total += table.get(int(phase), 0.0)
+        except (TypeError, ValueError):
+            continue
+    return total if total > 0 else default
+
 
 def economy_enabled() -> bool:
     return os.getenv(ECONOMY_ENABLED_ENV, "false").strip().lower() in ("1", "true", "yes")
