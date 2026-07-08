@@ -88,6 +88,10 @@ function formatBlockedReason(reason: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function formatAccountTier(tier?: string | null): string {
+  return tier ? tier.replace(/_/g, ' ') : 'member';
+}
+
 export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding, onOpenNewsMore, onOpenProfile, onStartTour, onSignOut }: NavigationProps) {
   const {
     currentView,
@@ -120,9 +124,10 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   });
   const [isContinuing, setIsContinuing] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  // Wallet snapshot shown at the top of the profile menu. null = economy
-  // unavailable (endpoint 404s / signed out) → the wallet card hides itself.
+  // Wallet snapshot shown at the top of the profile menu. null means the
+  // economy endpoint is unavailable; the menu displays the empty balance state.
   const [menuBalance, setMenuBalance] = useState<EconomyBalance | null>(null);
+  const [menuBalanceLoading, setMenuBalanceLoading] = useState(false);
   const profileRef = useRef<HTMLDivElement | null>(null);
   // handleBackToProjects is now synchronous (no awaited backend), so
   // the transitional "Returning…" state is never visible. Keeping the
@@ -170,8 +175,11 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   useEffect(() => {
     if (!profileOpen) return;
     let cancelled = false;
+    setMenuBalanceLoading(true);
     void getEconomyBalance().then((value) => {
       if (!cancelled) setMenuBalance(value);
+    }).finally(() => {
+      if (!cancelled) setMenuBalanceLoading(false);
     });
     return () => {
       cancelled = true;
@@ -268,6 +276,12 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     setIsExportWizardOpen(true);
   };
 
+  const menuCreditCount = menuBalance?.credits ?? null;
+  const menuCreditsEmpty = menuCreditCount == null || menuCreditCount <= 0;
+  const menuCreditsLabel = menuCreditsEmpty
+    ? '000'
+    : menuCreditCount.toLocaleString('en-US', { maximumFractionDigits: 2 });
+
   return (
     <nav className="navigation">
       <div className="nav-side nav-side-left">
@@ -317,25 +331,79 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
 
       <div className="nav-actions">
         <div className="nav-actions-row">
+          {showCreateAction ? (
+            <button
+              className="btn-accent nav-create-btn"
+              type="button"
+              data-testid="home-start-creating"
+              aria-label="Create new film project"
+              title="Create new film project"
+              onClick={handleStartCreating}
+            >
+              <Plus size={16} />
+              <span className="nav-create-label">New Project</span>
+            </button>
+          ) : showProjectChrome && currentProject ? (
+            <>
+              <WorkerNavStrip />
+              {showContinueAction ? (
+                <button
+                  className={`btn-accent nav-continue-btn ${showExportAction ? 'nav-export-btn' : ''}`.trim()}
+                  type="button"
+                  data-testid="workflow-continue-button"
+                  disabled={continueDisabled}
+                  aria-busy={isContinuing}
+                  aria-label={showExportAction ? 'Export film' : 'Continue project'}
+                  title={
+                    showExportAction
+                      ? exportUrl
+                        ? 'Export the current film output'
+                        : 'Export becomes available once the render is ready'
+                      : continueGate
+                        ? continueTitleForGate(continueGate)
+                        : 'Continue becomes available when the next review gate is ready'
+                  }
+                  onClick={showExportAction ? handleExport : () => void handleContinue()}
+                >
+                  {showExportAction ? (
+                    'Export'
+                  ) : isContinuing ? (
+                    <>
+                      <Loader2 size={14} className="btn-spinner" />
+                      <span>Continuing...</span>
+                    </>
+                  ) : (
+                    continueGate ? continueButtonLabelForGate(continueGate) : 'Continue'
+                  )}
+                </button>
+              ) : null}
+            </>
+          ) : null}
           {viewer?.email ? (
-            <div className="nav-profile-menu" ref={profileRef}>
-              <button
-                className={`nav-profile-trigger ${profile?.avatar_url ? 'has-avatar' : ''}`.trim()}
-                type="button"
-                onClick={() => setProfileOpen((open) => !open)}
-                aria-haspopup="menu"
-                aria-expanded={profileOpen}
-                title={profile?.display_name || viewer.email}
-                data-testid="nav-profile-trigger"
-              >
-                {profile?.avatar_url ? (
-                  <img src={profile.avatar_url} alt="" className="nav-profile-avatar" />
-                ) : (
-                  <UserCircle size={20} />
-                )}
-              </button>
-              <CreditsBadge />
-              {profileOpen ? (
+            <>
+              <div className="nav-profile-menu" ref={profileRef}>
+                <button
+                  className={`nav-profile-trigger ${profile?.avatar_url ? 'has-avatar' : ''}`.trim()}
+                  type="button"
+                  onClick={() => setProfileOpen((open) => !open)}
+                  aria-haspopup="menu"
+                  aria-expanded={profileOpen}
+                  title={profile?.display_name || viewer.email}
+                  data-testid="nav-profile-trigger"
+                >
+                  {profile?.avatar_url ? (
+                    <img src={profile.avatar_url} alt="" className="nav-profile-avatar" />
+                  ) : (
+                    <UserCircle size={20} />
+                  )}
+                </button>
+                <CreditsBadge
+                  onClick={() => {
+                    setProfileOpen(false);
+                    openBilling('wallet');
+                  }}
+                />
+                {profileOpen ? (
                 <div className="nav-profile-dropdown" role="menu" data-testid="nav-profile-dropdown">
                   <div className="nav-profile-card">
                     {profile?.avatar_url ? (
@@ -344,19 +412,19 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                       <UserCircle size={28} />
                     )}
                     <div>
-                      <strong>{profile?.display_name || viewer.email}</strong>
-                      {profile?.display_name ? <span className="nav-profile-card-email">{viewer.email}</span> : null}
+                      <strong>{viewer.email}</strong>
+                      {profile?.display_name ? <span className="nav-profile-card-email">{profile.display_name}</span> : null}
                     </div>
-                    <em className="nav-profile-role">{viewer.effectiveRole}</em>
+                    <em className="nav-profile-role">{formatAccountTier(menuBalance?.tier || viewer.effectiveRole)}</em>
                   </div>
 
-                  {menuBalance ? (
-                    <div className="nav-wallet-card" data-testid="nav-wallet-card">
-                      <div className="nav-wallet-balance">
-                        <Wallet size={15} />
-                        <strong>{menuBalance.credits.toLocaleString('en-US', { maximumFractionDigits: 2 })}</strong>
+                  <div className="nav-wallet-card" data-testid="nav-wallet-card">
+                      <div
+                        className={`nav-wallet-balance ${menuBalanceLoading && !menuBalance ? 'is-loading' : ''} ${menuCreditsEmpty ? 'is-empty' : ''}`.trim()}
+                      >
+                        {menuBalanceLoading && !menuBalance ? <Loader2 size={15} className="btn-spinner" /> : <Wallet size={15} />}
+                        <strong>{menuCreditsLabel}</strong>
                         <span>credits</span>
-                        {menuBalance.tier ? <em className="nav-wallet-tier">{menuBalance.tier}</em> : null}
                       </div>
                       <button
                         type="button"
@@ -369,7 +437,6 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                         <Plus size={13} /> Add credits
                       </button>
                     </div>
-                  ) : null}
 
                   <div className="nav-profile-section" aria-hidden="true">Credits &amp; Usage</div>
                   <button
@@ -472,55 +539,8 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     </>
                   ) : null}
                 </div>
-              ) : null}
-            </div>
-          ) : null}
-          {showCreateAction ? (
-            <button
-              className="btn-accent nav-create-btn"
-              type="button"
-              data-testid="home-start-creating"
-              aria-label="Create new film project"
-              title="Create new film project"
-              onClick={handleStartCreating}
-            >
-              <Plus size={16} />
-              New Project
-            </button>
-          ) : showProjectChrome && currentProject ? (
-            <>
-              <WorkerNavStrip />
-              {showContinueAction ? (
-                <button
-                  className={`btn-accent nav-continue-btn ${showExportAction ? 'nav-export-btn' : ''}`.trim()}
-                  type="button"
-                  data-testid="workflow-continue-button"
-                  disabled={continueDisabled}
-                  aria-busy={isContinuing}
-                  aria-label={showExportAction ? 'Export film' : 'Continue project'}
-                  title={
-                    showExportAction
-                      ? exportUrl
-                        ? 'Export the current film output'
-                        : 'Export becomes available once the render is ready'
-                      : continueGate
-                        ? continueTitleForGate(continueGate)
-                        : 'Continue becomes available when the next review gate is ready'
-                  }
-                  onClick={showExportAction ? handleExport : () => void handleContinue()}
-                >
-                  {showExportAction ? (
-                    'Export'
-                  ) : isContinuing ? (
-                    <>
-                      <Loader2 size={14} className="btn-spinner" />
-                      <span>Continuing…</span>
-                    </>
-	                  ) : (
-	                    continueGate ? continueButtonLabelForGate(continueGate) : 'Continue'
-	                  )}
-	                </button>
-              ) : null}
+                ) : null}
+              </div>
             </>
           ) : null}
         </div>

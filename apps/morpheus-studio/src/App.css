@@ -5392,7 +5392,7 @@
 .nav-actions {
   justify-content: flex-end;
   flex-direction: row;
-  align-items: flex-end;
+  align-items: center;
   gap: 0;
   min-width: 0;
   position: relative;
@@ -5403,7 +5403,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   flex: 1 1 auto;
 }
@@ -5578,31 +5578,80 @@
   display: inline-flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 50px;
+  min-width: 50px;
+  height: 56px;
 }
 
 .nav-credits-badge {
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  color: #34d399;
-  text-shadow: 0 0 14px rgba(52, 211, 153, 0.45);
-  white-space: nowrap;
-  pointer-events: none;
-  user-select: none;
+  min-height: 16px;
+  max-width: 58px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(52, 211, 153, 0.24);
+  background: rgba(52, 211, 153, 0.055);
+  color: #86efac;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0;
   line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+button.nav-credits-badge {
+  cursor: pointer;
+}
+
+.nav-credits-badge span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+button.nav-credits-badge:hover {
+  border-color: rgba(52, 211, 153, 0.5);
+  background: rgba(52, 211, 153, 0.11);
+  color: #bbf7d0;
+}
+
+.nav-profile-menu .nav-credits-badge {
+  min-height: 15px;
+  max-width: 52px;
+  margin-top: -8px;
+  position: relative;
+  z-index: 2;
+  transform: translateY(6px);
+}
+
+.nav-credits-badge:focus-visible {
+  outline: 2px solid rgba(52, 211, 153, 0.55);
+  outline-offset: 3px;
 }
 
 .nav-profile-trigger {
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   display: grid;
   place-items: center;
+  flex: 0 0 auto;
   border-radius: 999px;
   border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.06);
   color: var(--text-primary);
   cursor: pointer;
+  position: relative;
+  z-index: 3;
+  transform: translateY(-5px);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.24);
   transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
 }
 
@@ -5610,6 +5659,7 @@
 .nav-profile-trigger[aria-expanded='true'] {
   background: rgba(101, 211, 255, 0.12);
   border-color: var(--accent-border);
+  transform: translateY(-6px);
 }
 
 .nav-profile-trigger.has-avatar {
@@ -5634,7 +5684,7 @@
 
 .nav-profile-dropdown {
   position: absolute;
-  top: calc(100% + 12px);
+  top: calc(100% + 8px);
   right: 0;
   z-index: 150;
   width: min(336px, calc(100vw - 40px));
@@ -5666,8 +5716,8 @@
   gap: 10px;
   min-width: 0;
   padding: 8px 8px 10px;
+  margin: 0 0 6px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  margin-bottom: 4px;
 }
 
 .nav-profile-card div {
@@ -5782,13 +5832,14 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin: 2px 0 4px;
-  padding: 10px 12px;
+  margin: 0 0 4px;
+  padding: 12px;
   border-radius: 12px;
-  border: 1px solid rgba(52, 211, 153, 0.22);
+  border: 1px solid rgba(52, 211, 153, 0.38);
   background:
-    radial-gradient(120% 140% at 0% 0%, rgba(52, 211, 153, 0.1), transparent 60%),
-    rgba(255, 255, 255, 0.03);
+    radial-gradient(120% 140% at 0% 0%, rgba(52, 211, 153, 0.16), transparent 62%),
+    rgba(52, 211, 153, 0.045);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .nav-wallet-balance {
@@ -5804,18 +5855,34 @@
   flex-shrink: 0;
 }
 
+.nav-wallet-balance.is-loading {
+  align-items: center;
+}
+
+.nav-wallet-balance.is-empty svg,
+.nav-wallet-balance.is-empty strong,
+.nav-wallet-balance.is-empty span {
+  color: #ff6f7d;
+  text-shadow: none;
+}
+
 .nav-wallet-balance strong {
   font-family: 'Space Grotesk', sans-serif;
-  font-size: 17px;
-  font-weight: 700;
-  color: var(--text-primary);
+  font-size: 18px;
+  font-weight: 800;
+  color: #34d399;
   font-variant-numeric: tabular-nums;
   line-height: 1;
+  text-shadow: 0 0 18px rgba(52, 211, 153, 0.34);
 }
 
 .nav-wallet-balance span {
-  font-size: 10.5px;
-  color: var(--text-muted);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #86efac;
+  text-transform: uppercase;
 }
 
 .nav-wallet-tier {
@@ -7281,8 +7348,8 @@
      which placed buttons over the name area. */
   align-content: start;
   justify-items: center;
-  gap: 8px;
-  padding: 14px;
+  gap: 7px;
+  padding: 12px;
   /* Scrim removed in manage mode so the cover image + the big name
      overlay both stay visible behind the action buttons. The buttons
      carry their own backdrop-blur for legibility. */
@@ -7293,18 +7360,22 @@
 .directory-project-card-manage-action {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-width: 72%;
-  padding: 8px 14px;
+  gap: 7px;
+  min-width: 63%;
+  padding: 7px 12px;
   background: rgba(20, 28, 40, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 999px;
   color: rgba(255, 255, 255, 0.94);
-  font-size: 12px;
+  font-size: 10.5px;
   font-weight: 500;
   cursor: pointer;
   justify-content: center;
   transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+.directory-project-card-manage-action svg {
+  width: 12px;
+  height: 12px;
 }
 .directory-project-card-manage-action:hover:not(:disabled) {
   background: rgba(34, 46, 64, 0.96);
@@ -7330,14 +7401,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-width: 72%;
-  padding: 8px 14px;
+  gap: 7px;
+  min-width: 63%;
+  padding: 7px 12px;
   background: rgba(20, 28, 40, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 999px;
   color: rgba(255, 255, 255, 0.94);
-  font-size: 12px;
+  font-size: 10.5px;
   font-weight: 500;
   cursor: pointer;
   transition: background 140ms ease, border-color 140ms ease;
@@ -7354,6 +7425,7 @@
 .directory-project-card-select input {
   accent-color: #ff6b6b;
   cursor: pointer;
+  transform: scale(0.88);
 }
 .directory-bulk-delete-btn {
   display: inline-flex;
@@ -15687,6 +15759,12 @@ button.outline-section-item {
     padding: 0 14px;
   }
 
+  .nav-credits-badge {
+    width: auto;
+    min-width: 42px;
+    padding: 0 6px;
+  }
+
   .nav-inline-error {
     max-width: min(300px, calc(100vw - 24px));
   }
@@ -15966,6 +16044,17 @@ button.outline-section-item {
 
   .wizard-actions > * {
     width: 100%;
+  }
+}
+
+@media (max-width: 520px) {
+  .nav-create-btn {
+    width: 42px;
+    padding: 0;
+  }
+
+  .nav-create-label {
+    display: none;
   }
 }
 
