@@ -41,6 +41,7 @@ from pipeline.runtime.log import (
     log_warn,
 )
 from pipeline.runtime.timer import Timer
+from pipeline.phases.stage1_flags import stage1_beat_only_enabled
 
 # Phase 1 model + worker constants — resolved at module import the same way
 # legacy_runner.py resolved them. Same env-var fallbacks preserved.
@@ -280,7 +281,13 @@ def _frame_ledger_skeleton_text(skeleton_text: str, beat: dict[str, Any]) -> str
 
 
 def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
-    """Phase 1 -- hermetic skeleton + per-beat frame waves -> manifest.md."""
+    """Phase 1 -- hermetic skeleton + per-beat frames/shells -> manifest.md.
+
+    When ``MORPHEUSWIRE_STAGE1_BEAT_ONLY=1`` (default, Q-H / O1b): skeleton owns
+    story topology (beats); camera shells are synthesized in code — no
+    story-inventing frame LLM wave.
+    When the flag is off: legacy per-beat frame LLM wave fills shot lists.
+    """
     cfg = _require_active()
     log_header("PHASE 1 -- Hermetic Manifest")
     emit_substage(phase=1, stage="1", label="Drafting the story outline")
@@ -290,6 +297,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
     base = cfg.project_dir
     creative_dir = base / "creative_output"
     manifest_path = _manifest_language._manifest_doc_path(base)
+    beat_only = stage1_beat_only_enabled()
     # Authoring format: DSL (tolerant marker the model writes directly) or JSON
     # (strict schema). Derived from provider capability (see manifest_language).
     _dsl_authoring = _manifest_language._manifest_authoring_format() == "dsl"
@@ -305,7 +313,9 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
     frame_prompt_path = cfg.prompts_dir / "manifest_hermetic_frame.md"
 
     if dry_run:
+        mode_label = "beat-only camera shells" if beat_only else "legacy frame wave"
         log(f"[DRY-RUN] Would run Hermetic Manifest pipeline on {PHASE_1_MANIFEST_MODEL}", YELLOW)
+        log(f"[DRY-RUN] Stage 1 mode: {mode_label} (MORPHEUSWIRE_STAGE1_BEAT_ONLY)", YELLOW)
         log(f"[DRY-RUN] Would write only {manifest_path.relative_to(base)}", YELLOW)
         advance_phase(1, 2, dry_run)
         return
@@ -321,7 +331,10 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         log_ok(f"Phase 1 Hermetic Manifest complete in {timer.elapsed_str()}")
         return
 
-    missing_prompts = [path for path in (skeleton_prompt_path, frame_prompt_path) if not path.exists()]
+    required_prompts = [skeleton_prompt_path]
+    if not beat_only:
+        required_prompts.append(frame_prompt_path)
+    missing_prompts = [path for path in required_prompts if not path.exists()]
     if missing_prompts:
         fail("Hermetic Manifest prompt missing: " + ", ".join(str(path) for path in missing_prompts))
 
@@ -330,13 +343,37 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         skeleton_prompt_path.read_text(encoding="utf-8"),
         skeleton_prompt_path.parent,
     )
-    frame_system_prompt = _expand_includes(
-        frame_prompt_path.read_text(encoding="utf-8"),
-        frame_prompt_path.parent,
+    frame_system_prompt = ""
+    if not beat_only:
+        frame_system_prompt = _expand_includes(
+            frame_prompt_path.read_text(encoding="utf-8"),
+            frame_prompt_path.parent,
+        )
+    log(
+        "Hermetic Stage 1 mode: "
+        + (
+            "BEAT_ONLY (skeleton owns story; code emits camera shells; no frame invent wave)"
+            if beat_only
+            else "LEGACY_FRAME_WAVE (per-beat frame LLM — set MORPHEUSWIRE_STAGE1_BEAT_ONLY=1 for Q-H default)"
+        )
     )
     source_inputs = _manifest_language._read_manifest_agent_source_inputs(base)
     if not source_inputs:
         fail("Hermetic Manifest has no readable source inputs in source_files/")
+    # O2: optional deterministic extract proposal (scenes/beats/dialogue/census).
+    # Default OFF so hermetic Stage 1 is unchanged; enable MORPHEUSWIRE_DET_EXTRACT=1
+    # to write creative_output/det_extract_proposal.json for claim-mode / inspection.
+    try:
+        from pipeline.graph.extract import det_extract_enabled, write_extract_proposal
+
+        if det_extract_enabled():
+            proposal_path = write_extract_proposal(base, source_inputs)
+            log_ok(
+                f"O2 det extract proposal written: {proposal_path.relative_to(base)} "
+                f"(set MORPHEUSWIRE_DET_EXTRACT=0 to skip)"
+            )
+    except Exception as exc:  # noqa: BLE001 — extract must never block Phase 1
+        log_warn(f"O2 det extract skipped ({type(exc).__name__}: {exc})")
     visual_references = _manifest_language._manifest_visual_reference_inputs(base)
     visual_reference_cache_key = _manifest_language._manifest_visual_reference_fingerprint(base, visual_references)
     if visual_references:
@@ -390,6 +427,30 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
                 + ", targeting the missing records, cast states, "
                 "sublocations, and declaration fields named above. Do not include frames.\n"
             )
+        beat_only_directive = ""
+        if beat_only:
+            beat_only_directive = (
+                "\nSTAGE 1 BEAT-ONLY (MORPHEUSWIRE_STAGE1_BEAT_ONLY=1):\n"
+                "- Story topology is BEATS, not frames. Atomize the source into beats "
+                "(who/what turns, kind_hint, line, dialogue hints).\n"
+                "- Do NOT invent a parallel frame story layer. Frame workers will not "
+                "author shot lists; the runtime emits empty camera shells.\n"
+                "- Prefer one atomic event per beat. Set frame_count_hint=1 (cameras "
+                "of the beat) unless a numeric frameBudget requires distributing more "
+                "camera shells later.\n"
+                "- Every beat needs kind_hint + line (or what_happens) describing the "
+                "story turn.\n"
+            )
+        narrative_mandate = (
+            "\nNARRATIVE MANDATE (Q1 — non-optional):\n"
+            "- Emit story_spine with non-empty logline, arc (3–7 movement sentences), "
+            "and throughline.\n"
+            "- Every beat MUST include: title, beat_intent, entry_state, exit_state, "
+            "arc_position (when knowable), kind_hint, line (or what_happens).\n"
+            "- entry_state of beat N+1 must be satisfiable from exit_state of beat N.\n"
+            "- Bare /:entry and /:exit are forbidden; use /:entry_state and /:exit_state.\n"
+            "- If any mandated field is empty, the skeleton is incomplete — fill it.\n"
+        )
         prompt = (
             f"SOURCE DOCUMENT -- emit only the Manifest {_skeleton_block_label}. Do not include frames.\n"
             f"GLOBAL FRAME BUDGET: {frame_budget_label}\n"
@@ -401,6 +462,8 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
             f"creativeFreedomPermission: {creative_freedom_permission}\n"
             f"creativeFreedomFailureModes: {creative_freedom_failure_modes}\n"
             "Each beat object must include one source_anchor copied verbatim from the source.\n"
+            + narrative_mandate
+            + beat_only_directive
             + correction
             + "\n---BEGIN PROJECT INPUTS---\n"
             + source_inputs
@@ -574,62 +637,93 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
             return "", ["Hermetic skeleton JSON construction block produced no beat records"], {}
 
         slices = _manifest_language._manifest_source_slices_for_beats(source_inputs, beats)
-        targets = _manifest_language._manifest_allocate_frame_targets(beats, slices, frame_budget)
+        if beat_only:
+            # Camera shells only: under auto budget, density from frame_count_hint
+            # (story-driven; Q-D clamps cameras/beat). Under numeric budget,
+            # distribute shells to match frameBudget so the document gate still
+            # passes.
+            if frame_budget is None:
+                from pipeline.runtime_budgets import clamp_cameras_per_beat
+
+                targets = {
+                    str(beat["id"]): max(
+                        1,
+                        clamp_cameras_per_beat(
+                            _manifest_language._manifest_int(beat.get("frame_count_hint"), 1) or 1
+                        ),
+                    )
+                    for beat in beats
+                }
+            else:
+                targets = _manifest_language._manifest_allocate_frame_targets(
+                    beats, slices, frame_budget
+                )
+        else:
+            targets = _manifest_language._manifest_allocate_frame_targets(
+                beats, slices, frame_budget
+            )
+        # Test/harness gen cap (auto budget only): trim shells so Stage 2/5 do
+        # not spend on unbounded auto density. Numeric frameBudget remains exact
+        # for document gates — do not fight the exact-count validator.
+        if frame_budget is None:
+            try:
+                from pipeline.runtime_budgets import (
+                    apply_frame_gen_cap_to_targets,
+                    resolve_frame_gen_cap,
+                )
+
+                gen_cap = resolve_frame_gen_cap(project_dir=base)
+                if gen_cap is not None:
+                    before = sum(targets.values())
+                    targets = apply_frame_gen_cap_to_targets(
+                        targets,
+                        gen_cap,
+                        beat_order=[str(b["id"]) for b in beats],
+                    )
+                    after = sum(targets.values())
+                    if after < before:
+                        log(
+                            f"Test frame-gen cap {gen_cap}: shell targets {before} → {after} "
+                            f"(creative frameBudget remains auto)"
+                        )
+            except Exception as cap_exc:  # noqa: BLE001 — cap must not break Stage 1
+                log_warn(f"frame gen cap skipped ({type(cap_exc).__name__}: {cap_exc})")
         target_total = sum(targets.values())
         log(
             "Hermetic manifest plan: "
-            f"{len(beats)} beat(s), {target_total} target frame(s), "
-            f"{PHASE_1_MANIFEST_FRAME_WORKERS} frame worker(s)"
+            f"{len(beats)} beat(s), {target_total} target "
+            f"{'camera shell' if beat_only else 'frame'}(s)"
+            + (
+                " (code-synthesized shells; no frame invent wave)"
+                if beat_only
+                else f", {PHASE_1_MANIFEST_FRAME_WORKERS} frame worker(s)"
+            )
         )
 
         frame_outputs: dict[str, str] = {}
         frame_room_intents: dict[str, list[dict[str, Any]] | None] = {}
         failures: list[str] = []
-        positive_beats = [beat for beat in beats if targets.get(str(beat["id"]), 0) > 0]
-        with ThreadPoolExecutor(max_workers=min(PHASE_1_MANIFEST_FRAME_WORKERS, max(1, len(positive_beats)))) as executor:
-            futures = {
-                executor.submit(
-                    _request_frames_for_beat,
-                    beat,
-                    skeleton_text=skeleton_text,
-                    source_slice=slices.get(str(beat["id"]), ""),
-                    target_count=targets.get(str(beat["id"]), 0),
-                    attempt=attempt,
-                ): beat
-                for beat in positive_beats
-            }
-            for future in as_completed(futures):
-                beat = futures[future]
+
+        if beat_only:
+            # O1b / G-C2: no LLM story frame wave — deterministic camera shells.
+            for beat in beats:
                 beat_id = str(beat["id"])
-                try:
-                    frame_outputs[beat_id], frame_room_intents[beat_id] = future.result()
-                except Exception as exc:  # noqa: bare-except-ok
-                    # One beat's bad/truncated JSON (DeepSeek json_object is not
-                    # schema-enforced) must not sink the whole attempt. Leave the
-                    # beat empty (count 0) so the repair wave below re-requests it
-                    # instead of hard-failing here.
-                    log_warn(f"{beat_id}: frame worker failed ({type(exc).__name__}: {exc}); queuing for repair")
-                    continue
-                count = _manifest_language._manifest_frame_block_count(frame_outputs[beat_id])
-                log(f"Frame layer complete for {beat_id}: {count}/{targets.get(beat_id, 0)} frame(s)")
-
-        for beat in beats:
-            beat_id = str(beat["id"])
-            frame_outputs.setdefault(beat_id, "")
-            frame_room_intents.setdefault(beat_id, None)
-
-        mismatches = [
-            beat
-            for beat in beats
-            if _manifest_language._manifest_frame_block_count(frame_outputs.get(str(beat["id"]), ""))
-            != targets.get(str(beat["id"]), 0)
-        ]
-        if mismatches:
-            log_warn(
-                "Frame repair wave (failed or count-mismatched beats); retrying "
-                + ", ".join(str(beat["id"]) for beat in mismatches[:8])
-            )
-            with ThreadPoolExecutor(max_workers=min(PHASE_1_MANIFEST_FRAME_WORKERS, max(1, len(mismatches)))) as executor:
+                count = targets.get(beat_id, 0)
+                frame_outputs[beat_id] = _manifest_language.synthesize_stage1_camera_shells(
+                    beat, target_count=count
+                )
+                frame_room_intents[beat_id] = None
+                shell_count = _manifest_language._manifest_frame_block_count(frame_outputs[beat_id])
+                log(f"Camera shells for {beat_id}: {shell_count}/{count}")
+                if shell_count != count:
+                    failures.append(
+                        f"{beat_id}: camera shell synthesis produced {shell_count}/{count}"
+                    )
+            if failures:
+                return "", failures, {}
+        else:
+            positive_beats = [beat for beat in beats if targets.get(str(beat["id"]), 0) > 0]
+            with ThreadPoolExecutor(max_workers=min(PHASE_1_MANIFEST_FRAME_WORKERS, max(1, len(positive_beats)))) as executor:
                 futures = {
                     executor.submit(
                         _request_frames_for_beat,
@@ -637,11 +731,9 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
                         skeleton_text=skeleton_text,
                         source_slice=slices.get(str(beat["id"]), ""),
                         target_count=targets.get(str(beat["id"]), 0),
-                        attempt=f"{attempt}-repair",
-                        previous_output=frame_outputs.get(str(beat["id"]), ""),
+                        attempt=attempt,
                     ): beat
-                    for beat in mismatches
-                    if targets.get(str(beat["id"]), 0) > 0
+                    for beat in positive_beats
                 }
                 for future in as_completed(futures):
                     beat = futures[future]
@@ -649,12 +741,57 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
                     try:
                         frame_outputs[beat_id], frame_room_intents[beat_id] = future.result()
                     except Exception as exc:  # noqa: bare-except-ok
-                        failures.append(f"{beat_id}: frame repair failed ({type(exc).__name__}: {exc})")
+                        # One beat's bad/truncated JSON (DeepSeek json_object is not
+                        # schema-enforced) must not sink the whole attempt. Leave the
+                        # beat empty (count 0) so the repair wave below re-requests it
+                        # instead of hard-failing here.
+                        log_warn(f"{beat_id}: frame worker failed ({type(exc).__name__}: {exc}); queuing for repair")
                         continue
                     count = _manifest_language._manifest_frame_block_count(frame_outputs[beat_id])
-                    log(f"Frame repair complete for {beat_id}: {count}/{targets.get(beat_id, 0)} frame(s)")
-        if failures:
-            return "", failures, {}
+                    log(f"Frame layer complete for {beat_id}: {count}/{targets.get(beat_id, 0)} frame(s)")
+
+            for beat in beats:
+                beat_id = str(beat["id"])
+                frame_outputs.setdefault(beat_id, "")
+                frame_room_intents.setdefault(beat_id, None)
+
+            mismatches = [
+                beat
+                for beat in beats
+                if _manifest_language._manifest_frame_block_count(frame_outputs.get(str(beat["id"]), ""))
+                != targets.get(str(beat["id"]), 0)
+            ]
+            if mismatches:
+                log_warn(
+                    "Frame repair wave (failed or count-mismatched beats); retrying "
+                    + ", ".join(str(beat["id"]) for beat in mismatches[:8])
+                )
+                with ThreadPoolExecutor(max_workers=min(PHASE_1_MANIFEST_FRAME_WORKERS, max(1, len(mismatches)))) as executor:
+                    futures = {
+                        executor.submit(
+                            _request_frames_for_beat,
+                            beat,
+                            skeleton_text=skeleton_text,
+                            source_slice=slices.get(str(beat["id"]), ""),
+                            target_count=targets.get(str(beat["id"]), 0),
+                            attempt=f"{attempt}-repair",
+                            previous_output=frame_outputs.get(str(beat["id"]), ""),
+                        ): beat
+                        for beat in mismatches
+                        if targets.get(str(beat["id"]), 0) > 0
+                    }
+                    for future in as_completed(futures):
+                        beat = futures[future]
+                        beat_id = str(beat["id"])
+                        try:
+                            frame_outputs[beat_id], frame_room_intents[beat_id] = future.result()
+                        except Exception as exc:  # noqa: bare-except-ok
+                            failures.append(f"{beat_id}: frame repair failed ({type(exc).__name__}: {exc})")
+                            continue
+                        count = _manifest_language._manifest_frame_block_count(frame_outputs[beat_id])
+                        log(f"Frame repair complete for {beat_id}: {count}/{targets.get(beat_id, 0)} frame(s)")
+            if failures:
+                return "", failures, {}
 
         manifest_text = _manifest_language._manifest_stitch_frame_outputs(skeleton_text, beats, frame_outputs)
         manifest_text = _manifest_language._manifest_renumber_frames(manifest_text)
@@ -681,6 +818,22 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         if len(skeleton_text.strip()) < 500:
             build_failures = [f"Hermetic skeleton returned incomplete output ({len(skeleton_text.strip())} chars)"]
             issues = []
+            continue
+        # Q1/Q2: mandate spine + per-beat entry/exit before spending stitch work.
+        # On first miss, feed issues into the correction attempt (750cf66a).
+        # Gated by MORPHEUSWIRE_STORY_SPINE (default ON after Q2).
+        from pipeline.phases.stage1_flags import story_spine_enabled as _story_spine_on
+
+        narrative_issues: list[str] = []
+        if _story_spine_on():
+            narrative_issues = _manifest_language._manifest_narrative_issues(skeleton_text)
+        if narrative_issues and attempt == "initial":
+            log_warn(
+                "Skeleton missing mandated narrative fields; correcting: "
+                + "; ".join(narrative_issues[:8])
+            )
+            issues = list(narrative_issues)
+            build_failures = []
             continue
         manifest_text, build_failures, intent_sidecar = _build_manifest_from_skeleton(skeleton_text, attempt=attempt)
         if build_failures:

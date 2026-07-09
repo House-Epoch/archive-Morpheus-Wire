@@ -113,8 +113,11 @@ Return exactly one JSON object matching the schema. Do not include markdown,
 fences, commentary, prose outside the object, YAML, screenplay text, or legacy
 manifest marker tokens such as `///`, `//:`, or `/:`.
 
-Do not include frame data. Per-beat frame workers author frames after this
-skeleton lands.
+Do not include frame data. Under Stage 1 beat-only (default:
+`MORPHEUSWIRE_STAGE1_BEAT_ONLY=1`), the runtime emits empty **camera shell**
+frames from your beats — there is no story-inventing frame wave. When that
+flag is off, a legacy per-beat frame worker may still author shot lists;
+either way, **story topology is owned here on beats**, not reinvented later.
 
 ## Full Skeleton Construction Shape
 
@@ -125,6 +128,16 @@ the source needs them.
 ```jsonc
 {
   "project": {},
+  "story_spine": {
+    "logline": "one sentence: the whole piece in a line",
+    "arc": [
+      "movement 1 (setup)",
+      "movement 2 (complication)",
+      "movement 3 (turn)",
+      "movement 4 (climax / resolution)"
+    ],
+    "throughline": "dramatic question / emotional engine that drives every beat"
+  },
   "world": {
     "era": "",
     "description": "",
@@ -284,7 +297,22 @@ the source needs them.
       "primary_location": "",
       "props_present": [],
       "source_anchor": "",
-      "frame_count_hint": 4
+      "beat_intent": "what this beat does to the story (1 sentence)",
+      "entry_state": "required open state at beat start (1 sentence)",
+      "exit_state": "guaranteed close state at beat end (1 sentence)",
+      "arc_position": "which story_spine.arc movement this beat serves",
+      "kind_hint": "establish|character|dialogue|action|reaction|weight|transition",
+      "line": "who + what turns (one line — the story atom)",
+      "what_happens": "2–3 sentences story-rich when denser than line",
+      "has_dialogue": false,
+      "dialogue_gist": "",
+      "visual_requirements": {
+        "environment_keywords": [],
+        "pacing": "measured|tense|frenetic|slow-burn"
+      },
+      "cast_hint": [],
+      "prop_hint": [],
+      "frame_count_hint": 1
     }
   ]
 }
@@ -363,6 +391,18 @@ Location floorplan (`floorplan`):
   for a primary orienting feature. Place only the structural objects the camera
   and cast will reference; movable hand props belong in `props[]`, not here.
 
+## Story Spine Mandate (Q1 — non-optional)
+
+`story_spine` is a first-class plan-level record. Every skeleton MUST include:
+
+- `story_spine.logline` — one sentence covering the whole piece
+- `story_spine.arc` — 3 to 7 movement sentences (setup → complication → turn → …)
+- `story_spine.throughline` — the dramatic question / emotional engine
+
+Empty spine fields are a **hard incompleteness**. If the prior attempt omitted
+them, rewrite the full skeleton with spine filled (same mandate pattern as cast
+states: declare completely here; downstream cannot invent the spine).
+
 ## Required Records
 
 Cast, locations, and props are mandatory plan-level records — every manifest
@@ -398,29 +438,52 @@ no props — do not invent accessories to fill the record. Add
 `states[]` entries for visible prop forms such as intact, broken, open, closed,
 on, off, clean, or damaged.
 
-`beats[]` object per natural event/action beat. A new beat is
-warranted by a location shift, time-of-day shift, major cast-roster shift, or a
-substantial action/conversation pivot. If `frame_budget` is numeric, choose a
-beat count that can reasonably support that exact total frame count. Prefer
-roughly 2-6 frames per beat.
+`beats[]` object per natural **story atom** (event/action/dialogue turn). A new
+beat is warranted by a location shift, time-of-day shift, major cast-roster
+shift, or a substantial action/conversation pivot. Under Stage 1 beat-only
+(default), **prefer one atomic event per beat** and set `frame_count_hint` to
+`1` (one primary camera shell). Do not hide multiple story turns in one beat
+expecting a frame worker to invent the missing middle — frame workers do not
+author story under beat-only.
 
-Each beat should include `frame_count_hint`. With `frameBudget=auto`, this is
-the beat's selected frame count. With a numeric budget, keep it as an honest
-density estimate; the orchestrator may rescale it to fit the hard total.
+Each beat **must** include (mandated narrative + story atom fields):
+
+- `title` — short beat label for gate / tree
+- `beat_intent` — what this beat **does** to the story (1 sentence)
+- `entry_state` — required open state at beat start (1 sentence)
+- `exit_state` — guaranteed close state at beat end (1 sentence)
+- `arc_position` — which `story_spine.arc[]` movement this beat serves
+- `kind_hint` — one of `establish|character|dialogue|action|reaction|weight|transition`
+- `line` (or `what_happens`) — who + what turns in one concrete line
+- `has_dialogue` / `dialogue_gist` when speech matters
+- `visual_requirements` optional: `pacing` + `environment_keywords`
+- `cast_hint` / `prop_hint` optional visibility hints (subset of present lists)
+- `frame_count_hint` — **camera shell density** for this beat (not a second story
+  layer). With `frameBudget=auto` under beat-only, prefer `1`. With a numeric
+  budget, keep it as an honest density estimate; the orchestrator may rescale
+  shell counts to fit the hard total.
+
+**Reciprocity:** beat N+1 `entry_state` must be satisfiable from beat N
+`exit_state`. Empty `entry_state` / `exit_state` / `beat_intent` is incomplete
+output — fill them on correction.
 
 ## Frame Budget Planning And Atomization
 
+**Primary atomization target = beats (story), not frames.**
+
 If `frameBudget` is numeric, choose a number of beats that can reasonably
-support that exact total frame count. Prefer fewer beats than frames so each
-beat can receive at least one frame. Numeric budgets are hard totals; the
-orchestrator distributes the exact count across beats after your skeleton lands.
+support that exact total **camera shell** count. Prefer fewer or equal shells
+than beats only when budget forces multi-camera coverage; otherwise one shell
+per beat. Numeric budgets are hard totals for shell count; the orchestrator
+distributes shells across beats after your skeleton lands.
 
 If `frameBudget=auto`, you DO decide each beat's initial frame density by
-writing `frame_count_hint` on every beat. The orchestrator uses that hint as the
-target frame count for that beat's frame worker. This is the current replacement
-for the old Creative Coordinator atomize pass.
+writing `frame_count_hint` on every beat (camera shells under beat-only;
+default prefer `1`). The orchestrator uses that hint as the target shell/frame
+count for that beat. This is the current replacement for the old Creative
+Coordinator atomize pass.
 
-Before choosing `frame_count_hint`, atomize the beat into visual story units:
+Before writing beats, atomize the source into story units (each becomes a beat):
 
 - establishment or reset: the environment/context the viewer needs before the
   action can read;
@@ -428,25 +491,24 @@ Before choosing `frame_count_hint`, atomize the beat into visual story units:
 - receiving subject/object: who or what the action lands on;
 - reaction or choice: the visible decision, emotional turn, refusal, acceptance,
   recognition, or consequence;
-- carry-forward: the image that sets up the next beat.
+- carry-forward: the beat that sets up the next beat.
 
-The old rule still applies: one frame = one subject + one visible action/change
-+ one context. A causal chain such as "subject acts -> other subject reacts ->
-subject chooses the next action" is three candidate frames unless the target is
+The old rule still applies as a **story** rule: one frame = one subject + one visible action/change
++ one context — under beat-only, that means **one beat** for each such atom
+(camera shells are empty placeholders). A causal chain such as "subject acts -> other subject reacts ->
+subject chooses the next action" is three candidate **beats** unless the target is
 being compressed. Do not hide multiple beats in one summary beat and expect the
 frame worker to invent the missing middle.
 
-Use these auto hints as practical defaults:
+Use these auto hints as practical defaults for `frame_count_hint` (**cameras**):
 
-- `1` frame: bridge, insert, pure transition, or one simple visual fact.
-- `2` frames: setup -> payoff, action -> reaction, or dialogue line -> listener
-  reaction.
-- `3-4` frames: normal story beat with establishment/action/reaction/choice.
+- `1` frame: default under beat-only — one primary camera shell per beat.
+- `2` frames: only when multi-camera coverage of the **same** beat is intended.
+- `3-4` frames: rare at Stage 1; prefer splitting into more beats instead.
 - `5-6` frames: dialogue-heavy or action-heavy beat with several speaker turns,
   prop transfers, reveals, or meaningful intermediate reactions.
-- `7-12` frames: only for dense source material under `auto`: full exchange,
-  choreography, multi-subject causality, or a major turning point where richness
-  matters more than thrift.
+- `7-12` frames: only for dense source material under `auto` when legacy
+  frame-wave mode is on; under beat-only, split into more beats instead.
 
 When in doubt under `auto`, preserve source chronology, speaker turns,
 reactions, choices, and transitions. Under numeric budgets, reduce density by
@@ -676,6 +738,12 @@ Each `beats[]` object must include:
 - `primary_location`
 - `props_present[]`
 - `source_anchor`
+- `beat_intent`
+- `entry_state`
+- `exit_state`
+- `arc_position` (when the arc movement is knowable)
+- `kind_hint`
+- `line` (or `what_happens`)
 
 `cast_present[]` is an array of declared cast ids. It may be empty for pure
 establishing, location-only, prop-only, or transition beats. Do not invent a
@@ -687,9 +755,9 @@ Never use a free-form location string.
 
 `props_present[]` is an array of declared root prop ids. It may be empty.
 
-Do not include frame-level fields in beats. Cast blocking, dialogue, props in
-hand, location per frame, sounds, shot descriptions, lighting, and emotion are
-authored by the frame workers.
+Do not include frame-level fields in beats. Cast blocking, full dialogue prose,
+props in hand, location per frame, sounds, shot descriptions, lighting, and
+emotion are owned later (camera shells / Stage 2). Story intent lives here.
 
 ## Source Anchors
 
@@ -727,8 +795,7 @@ public-address announcement, radio anchor, or unseen authority figure.
 
 Do not emit removed compatibility fields or media/storage fields anywhere:
 
-- `entry`
-- `exit`
+- bare `entry` / `exit` (use `entry_state` / `exit_state` instead)
 - per-entity `era`
 - `cultural_grounding`
 - `material_palette`
@@ -752,8 +819,12 @@ Do not emit removed compatibility fields or media/storage fields anywhere:
 Before output, silently verify:
 
 - Output is a single JSON object matching `MANIFEST_SKELETON_SCHEMA`.
+- `story_spine.logline`, `story_spine.arc` (3–7 items), and
+  `story_spine.throughline` are non-empty.
 - No frame array or frame object appears in the skeleton.
 - Every beat has exactly one source anchor.
+- Every beat has non-empty `title`, `beat_intent`, `entry_state`, `exit_state`,
+  `kind_hint`, and `line` (or `what_happens`).
 - Every cast, location, sublocation, prop, cast state, and prop state that a
   beat or future frame will reference is declared before the beats.
 - Every cast has at least one state, and every visible cast state the story
