@@ -83,6 +83,35 @@ def test_run_claim_mode_from_disk_fixtures(tmp_path: Path, monkeypatch) -> None:
     assert (proj / "creative_output" / "outline_skeleton.md").is_file()
 
 
+def test_claim_outline_and_manifest_honor_frame_budget(tmp_path: Path, monkeypatch) -> None:
+    """Worker contract: manifest.md //:Frame count must equal onboarding frameBudget."""
+    import re
+
+    monkeypatch.setenv("MORPHEUSWIRE_STAGE1_MODE", "claim")
+    monkeypatch.setenv("MORPHEUSWIRE_STAGE1_ENRICH_MOCK", "1")
+    proj = _seed_project(tmp_path)
+    (proj / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"frameBudget": 3, "mediaStyle": "live_clear"}),
+        encoding="utf-8",
+    )
+    result = run_claim_mode_phase1(
+        proj,
+        dry_run=False,
+        allow_llm=False,
+        run_enrichment=False,
+        project_id="claim_proj",
+    )
+    assert result["ok"] is True
+    outline = (proj / "creative_output" / "outline_skeleton.md").read_text(encoding="utf-8")
+    manifest = (proj / "creative_output" / "manifest.md").read_text(encoding="utf-8")
+    outline_frames = len(re.findall(r"^///FRAME:\s*", outline, flags=re.MULTILINE))
+    manifest_frames = len(re.findall(r"^//:Frames?\b", manifest, flags=re.MULTILINE))
+    assert outline_frames == 3, outline
+    assert manifest_frames == 3, manifest
+    for label in ("///World", "///Cast", "///Locations", "///Props", "///Beats"):
+        assert label in manifest
+
+
 def test_maybe_run_handles_when_flag_on(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("MORPHEUSWIRE_STAGE1_MODE", "claim")
     monkeypatch.setenv("MORPHEUSWIRE_STAGE1_ENRICH_MOCK", "1")

@@ -428,50 +428,64 @@ def run_claim_mode_phase1(
                     lines.append("")
 
         outline_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        # Also write a minimal marker-DSL manifest so single-manifest consumers pass
+        # Also write a minimal marker-DSL manifest so single-manifest consumers pass.
+        # Worker contract prefers manifest.md when present and requires exactly
+        # frameBudget //:Frame blocks — match the outline trim/pad above.
         manifest_path = creative / "manifest.md"
-        if not manifest_path.exists() or manifest_path.stat().st_size == 0:
-            m_lines = [
-                "///World",
-                f"/:era={getattr(getattr(graph, 'world', None), 'era', '') or 'unspecified'}",
-                "",
-                "///Cast",
-            ]
-            for cid, node in (graph.cast or {}).items():
-                m_lines.append(f"//:Cast {cid}")
-                m_lines.append(
-                    f"/:name={getattr(node, 'display_name', None) or getattr(node, 'name', None) or cid}"
-                )
-            m_lines.append("")
-            m_lines.append("///Locations")
-            for lid, node in (graph.locations or {}).items():
-                m_lines.append(f"//:Location {lid}")
-                m_lines.append(
-                    f"/:name={getattr(node, 'name', None) or getattr(node, 'display_name', None) or lid}"
-                )
-            m_lines.append("")
-            m_lines.append("///Props")
-            for prop_id, node in (graph.props or {}).items():
-                m_lines.append(f"//:Prop {prop_id}")
-                m_lines.append(
-                    f"/:name={getattr(node, 'name', None) or prop_id}"
-                )
-            m_lines.append("")
-            m_lines.append("///Beats")
-            for bid in graph.beat_order or list(graph.beats.keys()):
-                b = graph.beats.get(bid)
-                if not b:
-                    continue
-                m_lines.append(f"//:Beat {bid}")
-                m_lines.append(f"/:title={getattr(b, 'title', None) or bid}")
-                for fid in list(getattr(b, "frame_ids", None) or []):
-                    m_lines.append(f"//:Frame {fid}")
-                    m_lines.append(f"/:parent_beat={bid}")
-            # Ensure at least one //:Frame
-            if not any(x.startswith("//:Frame") for x in m_lines):
-                for fid in list(getattr(graph, "frame_order", None) or (graph.frames or {}).keys())[:12]:
-                    m_lines.append(f"//:Frame {fid}")
-            manifest_path.write_text("\n".join(m_lines) + "\n", encoding="utf-8")
+        m_lines = [
+            "///World",
+            f"/:era={getattr(getattr(graph, 'world', None), 'era', '') or 'unspecified'}",
+            "",
+            "///Cast",
+        ]
+        for cid, node in (graph.cast or {}).items():
+            m_lines.append(f"//:Cast {cid}")
+            m_lines.append(
+                f"/:name={getattr(node, 'display_name', None) or getattr(node, 'name', None) or cid}"
+            )
+        m_lines.append("")
+        m_lines.append("///Locations")
+        for lid, node in (graph.locations or {}).items():
+            m_lines.append(f"//:Location {lid}")
+            m_lines.append(
+                f"/:name={getattr(node, 'name', None) or getattr(node, 'display_name', None) or lid}"
+            )
+        m_lines.append("")
+        m_lines.append("///Props")
+        for prop_id, node in (graph.props or {}).items():
+            m_lines.append(f"//:Prop {prop_id}")
+            m_lines.append(
+                f"/:name={getattr(node, 'name', None) or prop_id}"
+            )
+        m_lines.append("")
+        m_lines.append("///Beats")
+        # Collect ordered (beat_id, frame_id) pairs, then apply budget.
+        frame_pairs: list[tuple[str, str]] = []
+        for bid in graph.beat_order or list(graph.beats.keys()):
+            b = graph.beats.get(bid)
+            if not b:
+                continue
+            m_lines.append(f"//:Beat {bid}")
+            m_lines.append(f"/:title={getattr(b, 'title', None) or bid}")
+            for fid in list(getattr(b, "frame_ids", None) or []):
+                frame_pairs.append((bid, str(fid)))
+        if not frame_pairs:
+            for fid in list(getattr(graph, "frame_order", None) or (graph.frames or {}).keys()):
+                frame_pairs.append(("", str(fid)))
+        if budget_n is not None and budget_n > 0:
+            if len(frame_pairs) > budget_n:
+                frame_pairs = frame_pairs[:budget_n]
+            elif len(frame_pairs) < budget_n:
+                for n in range(len(frame_pairs), budget_n):
+                    frame_pairs.append(("", f"claim_shell_{n + 1:03d}"))
+        for bid, fid in frame_pairs:
+            m_lines.append(f"//:Frame {fid}")
+            if bid:
+                m_lines.append(f"/:parent_beat={bid}")
+        # Ensure at least one //:Frame when no budget constraint
+        if not any(x.startswith("//:Frame") for x in m_lines):
+            m_lines.append("//:Frame claim_shell_001")
+        manifest_path.write_text("\n".join(m_lines) + "\n", encoding="utf-8")
     except Exception as exc:  # noqa: BLE001
         _log_warn(f"outline projection skipped: {exc}")
 
