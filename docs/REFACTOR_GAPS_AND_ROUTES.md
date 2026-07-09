@@ -434,7 +434,8 @@ O3 ─► G-M5 prior-frame policy
 | G-M8 | med | ☐ partial (health route; admin UI open) | |
 | D0 | Track D | DONE (baseline doc) | |
 | D1 | Track D | DONE (mapcog_client health soft-fail) | |
-| D2…D7 | Track D | ☐ | |
+| D2 | Track D | PARTIAL (backend selector + soft-skip; HTTP solve open) | |
+| D2b…D7 | Track D | ☐ | |
 | S1 census | Track S | DONE | |
 | S2 claim schemas | Track S | DONE | |
 | S3 claim builder | Track S | DONE | |
