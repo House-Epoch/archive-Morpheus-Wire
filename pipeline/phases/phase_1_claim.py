@@ -1,7 +1,11 @@
 """Phase 1 claim-mode path (opt-in ``MORPHEUSWIRE_STAGE1_MODE=claim``).
 
-Census → Bible/Story claims (LLM or on-disk fixtures) → claim_builder →
-field enrichment → ``graph/narrative_graph.json``.
+Diagram shape (Lucid Suite Engine)::
+
+  source → Lucid/O2 mechanical bootstrap → proposed ``narrative_graph.json``
+        → graph-edit agents (Bible/Story *edit the file*, not invent blank)
+        → outline projection for Stage 1 user approve
+        → (field enrich + MapCog only after Stage 1 topology freeze)
 
 Does **not** replace hermetic manifest unless the claim-mode flag is on.
 Parser healing is not used on this path.
@@ -246,12 +250,22 @@ def run_claim_mode_phase1(
     *,
     dry_run: bool = False,
     allow_llm: bool = True,
-    run_enrichment: bool = True,
+    run_enrichment: bool = False,
     enrichment_completer: Any = None,
     project_id: str = "",
     title: str = "",
+    use_graph_edit_agents: bool = True,
 ) -> dict[str, Any]:
     """Execute claim-mode Stage 1. Writes graph snapshot + claim artifacts.
+
+    Default path (Lucid Suite shape):
+      1. Mechanical lucid_bootstrap → proposed graph file
+      2. Graph-edit agents patch the file (Bible then Story roles)
+      3. Cast defaults for Phase 3 viability
+      4. Field enrichment deferred until Stage 1 approve (topology freeze)
+
+    Legacy invent path (disk bible+story fixtures without bootstrap) remains
+    available when ``use_graph_edit_agents=False`` or fixtures force claim_builder.
 
     Returns a package dict with graph path, metrics, and provenance tags.
     """
@@ -268,78 +282,177 @@ def run_claim_mode_phase1(
     onboarding = _onboarding(project_dir)
     creative = project_dir / "creative_output"
     creative.mkdir(parents=True, exist_ok=True)
+    freedom = str(onboarding.get("creativeFreedom") or onboarding.get("creative_freedom") or "balanced")
 
-    from pipeline.graph.census import run_census
-    from pipeline.graph.claim_pipeline import build_from_source_and_claims
-    from pipeline.graph.field_enrichment import mock_field_completer
     from pipeline.graph.store import GraphStore
 
-    census = run_census(source_text)
-    census_path = creative / "census_proposal.json"
-    write_claim_json(census_path, {"candidates": census.get("candidates"), "counts": census.get("counts")})
-    # Also write O2-shaped extract + DET_ACTIVE_SCHEMA for inspection / agents
-    try:
-        from pipeline.graph.extract import write_extract_proposal
+    edit_reports: list[dict[str, Any]] = []
+    claim_src = "lucid_bootstrap"
+    graph = None
+    pkg: dict[str, Any] = {}
 
-        write_extract_proposal(project_dir, source_text)
-    except Exception as exc:  # noqa: BLE001
-        _log_warn(f"det extract sidecar skipped: {exc}")
-    try:
-        from pipeline.graph.sketch_packet import build_det_active_schema
-
-        write_claim_json(
-            creative / "det_active_schema.json",
-            build_det_active_schema(census=census, extract=census.get("extract")),
-        )
-    except Exception as exc:  # noqa: BLE001
-        _log_warn(f"det_active_schema sidecar skipped: {exc}")
-
-    bible, story, claim_src = _resolve_claims(
-        project_dir,
-        source_text=source_text,
-        census=census,
-        onboarding=onboarding,
-        allow_llm=allow_llm,
+    claims_dir = claim_fixture_dir(project_dir)
+    has_disk_fixtures = (
+        (claims_dir / "bible_claim.json").is_file()
+        and (claims_dir / "story_claim.json").is_file()
     )
-    _log(f"Claim mode: claims source={claim_src}")
+    # Disk bible+story fixtures (tests / offline authoring) keep the legacy
+    # invent→claim_builder path. Live projects have no pre-seeded claims and
+    # take Lucid bootstrap → graph-edit (edit the proposed file).
+    use_legacy_invent = (not use_graph_edit_agents) or has_disk_fixtures
 
-    completer = enrichment_completer
-    if run_enrichment and completer is None:
+    # ── 1) Mechanical Lucid-style bootstrap → proposed graph file ─────────
+    if not use_legacy_invent:
         try:
-            from pipeline.graph.field_enrich_llm import resolve_enrich_completer
+            from pipeline.graph.lucid_bootstrap import materialize_proposed_graph
 
-            completer = resolve_enrich_completer()
-        except Exception:  # noqa: BLE001
-            from pipeline.graph.field_enrichment import mock_field_completer as _mock
+            boot = materialize_proposed_graph(
+                source_text,
+                project_id=pid,
+                title=title or pid,
+                creative_freedom=freedom,
+                project_dir=project_dir,
+            )
+            graph = boot["graph"]
+            pkg = {
+                "census": boot.get("census"),
+                "graph": graph,
+                "mode": "lucid_bootstrap",
+                "paths": boot.get("paths"),
+            }
+            _log_ok(
+                f"Lucid bootstrap: cast={len(graph.cast)} beats={len(graph.beats)} "
+                f"frames={len(graph.frames)}"
+            )
+        except Exception as exc:  # noqa: BLE001
+            _log_warn(f"lucid_bootstrap failed, falling back to claim invent path: {exc}")
+            use_legacy_invent = True
+            graph = None
+            pkg = {}
 
-            completer = _mock
+    # ── 2) Graph-edit agents (edit the file) OR legacy claim invent ───────
+    if not use_legacy_invent and graph is not None:
+        from pipeline.graph.graph_edit_agent import run_graph_edit_on_file
 
-    pkg = build_from_source_and_claims(
-        source_text,
-        bible,
-        story,
-        project_id=pid,
-        title=title or pid,
-        creative_freedom=str(onboarding.get("creativeFreedom") or "balanced"),
-        run_enrichment=run_enrichment,
-        enrichment_completer=completer,
-    )
-    graph = pkg["graph"]
-    # Refresh DET_ACTIVE_SCHEMA with projected graph shells + culled for correctors
+        for role in ("bible", "story"):
+            try:
+                rep = run_graph_edit_on_file(
+                    project_dir,
+                    source_text=source_text,
+                    role=role,  # type: ignore[arg-type]
+                    allow_llm=allow_llm,
+                    creative_freedom=freedom,
+                    actor="phase_1_claim",
+                )
+                edit_reports.append(rep)
+                _log(
+                    f"graph_edit[{role}]: ops={rep.get('ops_n')} "
+                    f"applied={len((rep.get('report') or {}).get('applied') or [])}"
+                )
+            except Exception as exc:  # noqa: BLE001
+                _log_warn(f"graph_edit[{role}] failed: {exc}")
+                edit_reports.append({"role": role, "ok": False, "error": str(exc)})
+        # Reload after edits
+        store = GraphStore(project_dir)
+        graph = store.load()
+        pkg["graph"] = graph
+        claim_src = "lucid_bootstrap+graph_edit" if allow_llm else "lucid_bootstrap"
+        # Audit stub so operators know this path did not invent claim JSON
+        if not (claims_dir / "bible_claim.json").is_file():
+            write_claim_json(
+                claims_dir / "bible_claim.json",
+                {
+                    "meta": {
+                        "note": "graph_edit path — ops in graph_edit_bible.json / graph_edit_story.json"
+                    },
+                    "entities": [],
+                    "arbitration": [],
+                    "world_rules": {},
+                },
+            )
+    else:
+        # Legacy: Bible/Story invent JSON → claim_builder (fixtures + fallback)
+        from pipeline.graph.census import run_census
+        from pipeline.graph.claim_pipeline import build_from_source_and_claims
+
+        census = run_census(source_text)
+        write_claim_json(
+            creative / "census_proposal.json",
+            {"candidates": census.get("candidates"), "counts": census.get("counts")},
+        )
+        try:
+            from pipeline.graph.extract import write_extract_proposal
+
+            write_extract_proposal(project_dir, source_text)
+        except Exception as exc:  # noqa: BLE001
+            _log_warn(f"det extract sidecar skipped: {exc}")
+
+        bible, story, claim_src = _resolve_claims(
+            project_dir,
+            source_text=source_text,
+            census=census,
+            onboarding=onboarding,
+            allow_llm=allow_llm,
+        )
+        _log(f"Claim mode: claims source={claim_src}")
+
+        completer = enrichment_completer
+        if run_enrichment and completer is None:
+            try:
+                from pipeline.graph.field_enrich_llm import resolve_enrich_completer
+
+                completer = resolve_enrich_completer()
+            except Exception:  # noqa: BLE001
+                from pipeline.graph.field_enrichment import mock_field_completer as _mock
+
+                completer = _mock
+
+        pkg = build_from_source_and_claims(
+            source_text,
+            bible,
+            story,
+            project_id=pid,
+            title=title or pid,
+            creative_freedom=freedom,
+            run_enrichment=run_enrichment,
+            enrichment_completer=completer,
+        )
+        graph = pkg["graph"]
+
+    # Refresh DET_ACTIVE_SCHEMA with projected graph shells + culled
     try:
         from pipeline.graph.sketch_packet import build_det_active_schema
 
         write_claim_json(
             creative / "det_active_schema.json",
             build_det_active_schema(
-                census=pkg.get("census") or census,
-                extract=(pkg.get("census") or census).get("extract"),
+                census=pkg.get("census"),
+                extract=(pkg.get("census") or {}).get("extract") if isinstance(pkg.get("census"), dict) else None,
                 graph=graph,
                 culled=getattr(graph, "culled_items", None),
             ),
         )
     except Exception as exc:  # noqa: BLE001
         _log_warn(f"det_active_schema post-graph skipped: {exc}")
+
+    # Deferred enrichment note: luxurious appearance/world fields run after
+    # Stage 1 approve (topology freeze) — see freeze_topology + preproduction.
+    if run_enrichment and graph is not None and claim_src.startswith("lucid"):
+        try:
+            from pipeline.graph.field_enrich_llm import resolve_enrich_completer
+            from pipeline.graph.field_enrichment import run_field_enrichment
+
+            completer = enrichment_completer or resolve_enrich_completer()
+            census_evidence = {}
+            for cand in (pkg.get("census") or {}).get("candidates") or []:
+                cid = str(cand.get("id") or "")
+                if cid:
+                    census_evidence[cid] = list(cand.get("evidence") or [])
+            run_field_enrichment(graph, completer=completer, census_evidence=census_evidence)
+            _log("field enrichment ran (explicit run_enrichment=True)")
+        except Exception as exc:  # noqa: BLE001
+            _log_warn(f"field enrichment skipped: {exc}")
+
     # Phase 3 structural contract hard-fails when every frame lacks
     # cast_visible/cast_ids (common when claim bullets omit cast_hint).
     # Propagate beat/cast registry defaults so graph + projected manifest
@@ -678,16 +791,26 @@ def run_claim_mode_phase1(
     except Exception as exc:  # noqa: BLE001
         _log_warn(f"outline projection skipped: {exc}")
 
+    census_path = creative / "census_proposal.json"
+    census_rel = (
+        str(census_path.relative_to(project_dir)).replace("\\", "/")
+        if census_path.is_file()
+        else "creative_output/census_proposal.json"
+    )
     return {
         "ok": True,
         "mode": "claim",
         "claimsSource": claim_src,
         "graphPath": str(graph_path.relative_to(project_dir)).replace("\\", "/"),
-        "censusPath": str(census_path.relative_to(project_dir)).replace("\\", "/"),
+        "censusPath": census_rel,
         "beats": len(graph.beats),
         "frames": len(graph.frames),
         "provisional": list(graph.provisional_entity_ids or []),
         "enrichment": (pkg.get("enrichment") or {}).get("metrics"),
+        "editReports": edit_reports,
+        "topologyFrozen": bool(
+            (getattr(graph, "claim_meta", None) or {}).get("topology_frozen")
+        ),
         "buildLog": list(graph.build_log or [])[-5:],
     }
 

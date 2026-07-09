@@ -27,6 +27,9 @@ TargetKind = Literal[
     "scene",
     "thread",
     "graph",
+    "spine",
+    "story_spine",
+    "world",
     "",
 ]
 
@@ -93,7 +96,7 @@ Do **not** rewrite the whole graph. Do **not** invent blank topology that ignore
 unless creative_freedom (when stated) explicitly allows it.
 
 Supported ops:
-- patch: set allowlisted thin fields on beat/frame/scene/cast/location/prop
+- patch: set allowlisted thin fields on beat/frame/scene/cast/location/prop/spine/world
 - confirm: mark entity/beat as confirmed
 - drop: soft-drop noisy entity (status dropped + culled memory)
 - merge: merge target_id into into_id (cast/loc/prop)
@@ -102,9 +105,12 @@ Supported ops:
 
 Prefer:
 - fill entry_state / exit_state / beat_intent / what_happens / narrative_beat strings
+- patch spine (logline/arc/throughline) and world (era/culture/…) when empty
 - confirm real cast/locations; drop obvious noise
 - merge alias duplicates
 - restore culled names only with source evidence
+
+You **edit the proposed graph file** — do not invent a second blank topology.
 
 Return JSON only: { "ops": [...], "notes": "...", "meta": {} }
 """

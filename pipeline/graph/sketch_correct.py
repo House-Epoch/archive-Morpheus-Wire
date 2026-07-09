@@ -39,6 +39,13 @@ _ENTITY_FIELDS = frozenset({
     "extract_confidence", "mention_count", "aliases", "evidence", "merged_from",
     "age", "role",
 })
+_SPINE_FIELDS = frozenset({
+    "logline", "arc", "throughline",
+})
+_WORLD_FIELDS = frozenset({
+    "era", "culture", "technology_level", "principles",
+    "architecture_style", "world_description", "visuals",
+})
 
 
 def _now_iso() -> str:
@@ -63,6 +70,10 @@ def _filter_fields(kind: str, fields: Mapping[str, Any]) -> dict[str, Any]:
         "cast": _ENTITY_FIELDS,
         "location": _ENTITY_FIELDS,
         "prop": _ENTITY_FIELDS,
+        "spine": _SPINE_FIELDS,
+        "story_spine": _SPINE_FIELDS,
+        "world": _WORLD_FIELDS,
+        "graph": _SPINE_FIELDS | _WORLD_FIELDS,
     }.get(kind, frozenset())
     return {k: v for k, v in fields.items() if k in allow}
 
@@ -129,14 +140,33 @@ def apply_correction_ops(
 
         try:
             if action == "patch":
-                if not kind or not tid:
+                if not kind:
                     report["skipped"].append({"op": action, "reason": "missing kind/id"})
                     continue
-                reg = _entity_registry(graph, kind)
-                if reg is None or tid not in reg:
+                # Graph-level targets: story_spine / world (coding-agent spine/world patches)
+                node = None
+                if kind in {"spine", "story_spine"} or (
+                    kind == "graph" and tid in {"story_spine", "spine", ""}
+                ):
+                    node = getattr(graph, "story_spine", None)
+                    kind = "spine"
+                    tid = tid or "story_spine"
+                elif kind == "world" or (kind == "graph" and tid == "world"):
+                    node = getattr(graph, "world", None)
+                    kind = "world"
+                    tid = tid or "world"
+                else:
+                    if not tid:
+                        report["skipped"].append({"op": action, "reason": "missing kind/id"})
+                        continue
+                    reg = _entity_registry(graph, kind)
+                    if reg is None or tid not in reg:
+                        report["errors"].append({"op": action, "id": tid, "reason": "target_not_found"})
+                        continue
+                    node = reg[tid]
+                if node is None:
                     report["errors"].append({"op": action, "id": tid, "reason": "target_not_found"})
                     continue
-                node = reg[tid]
                 fields = _filter_fields(kind, op.fields or {})
                 if not fields:
                     report["skipped"].append({"op": action, "id": tid, "reason": "no_allowlisted_fields"})

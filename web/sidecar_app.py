@@ -1967,6 +1967,24 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     if normalized_gate == "skeleton":
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
+        # Stage 1 approve freezes topology so enrich/MapCog/Stage 2 cannot
+        # restructure shells. Graph-edit agents may still patch narrative fields.
+        try:
+            from pipeline.graph.graph_edit_agent import freeze_topology
+
+            freeze_report = freeze_topology(PROJECT_DIR, by="stage1_skeleton_approve")
+            if freeze_report.get("ok"):
+                print(
+                    f"[sidecar] topology frozen for {project_id}: "
+                    f"{freeze_report.get('graph_path')}"
+                )
+            else:
+                print(
+                    f"[sidecar] topology freeze skipped for {project_id}: "
+                    f"{freeze_report.get('reason')}"
+                )
+        except Exception as freeze_exc:  # noqa: BLE001
+            print(f"[sidecar] topology freeze failed for {project_id}: {freeze_exc}")
         await _spawn_pipeline_phase_job(
             "preproduction_build",
             3,

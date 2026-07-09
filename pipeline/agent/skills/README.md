@@ -12,14 +12,18 @@ are delivered inside the structured `AUDIO:` section of each Grok video prompt.
 
 ## `graph_sketch_correct`
 
-Lucid-merge sketch corrector for agents: import Lucid bootstrap export, build
-`DET_ACTIVE_SCHEMA`, apply allowlisted correction ops, optionally call
-`grok-latest` structured corrector, save `graph/narrative_graph.json`.
+Lucid-merge sketch corrector for agents: **full mechanical bootstrap**, import
+Lucid export, build `DET_ACTIVE_SCHEMA`, **graph-edit** the proposed file
+(coding-agent style CorrectionBatch + field usage), apply allowlisted ops,
+optionally freeze Stage 1 topology.
 
 ```
+python pipeline/agent/skills/graph_sketch_correct --project-dir PATH --bootstrap
+python pipeline/agent/skills/graph_sketch_correct --project-dir PATH --bootstrap --graph-edit --edit-role story
+python pipeline/agent/skills/graph_sketch_correct --project-dir PATH --graph-edit --edit-role bible
+python pipeline/agent/skills/graph_sketch_correct --project-dir PATH --freeze-topology
 python pipeline/agent/skills/graph_sketch_correct --project-dir PATH --packet-only
 python pipeline/agent/skills/graph_sketch_correct --project-dir PATH --import-lucid EXPORT.json
-python pipeline/agent/skills/graph_sketch_correct --project-dir PATH --import-lucid EXPORT_DIR --apply-sketch
 python pipeline/agent/skills/graph_sketch_correct --project-dir PATH --ops-file ops.json
 python pipeline/agent/skills/graph_sketch_correct --project-dir PATH --llm --write-ops ops_out.json
 ```
@@ -28,12 +32,19 @@ Wrapper: `python scripts/sketch_correct_graph.py …`
 
 | Arg | Description |
 |---|---|
+| `--bootstrap` | Full Lucid-style mechanical bootstrap → proposed `narrative_graph.json` |
+| `--graph-edit` | Graph-edit agent: load graph file, emit CorrectionBatch, apply+save |
+| `--edit-role` | `bible` \| `story` \| `unified` (with `--graph-edit`) |
+| `--freeze-topology` | Stage 1 approve: set `claim_meta.topology_frozen` |
 | `--import-lucid` | Lucid export JSON file or directory (`sketch_raw.json` bundle) |
 | `--apply-sketch` | After import, run sketch layer on existing graph |
 | `--packet-only` | Write `creative_output/det_active_schema.json` and exit |
 | `--ops-file` | CorrectionBatch JSON or list of ops |
 | `--llm` | Call grok-latest structured corrector |
 | `--dry-run` | Apply ops without saving |
+
+Field usage catalog (agent contract): `pipeline/graph/field_usage.py`  
+System prompt: `agent_prompts/stage1/graph_edit_agent.md`
 
 ---
 

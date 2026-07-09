@@ -107,6 +107,32 @@ def main(argv: list[str] | None = None) -> int:
         default="",
         help="If set, write resulting CorrectionBatch JSON here",
     )
+    parser.add_argument(
+        "--bootstrap",
+        action="store_true",
+        help="Run full Lucid-style mechanical bootstrap → proposed narrative_graph.json",
+    )
+    parser.add_argument(
+        "--graph-edit",
+        action="store_true",
+        help="Run graph-edit agent on the graph file (coding-agent style CorrectionBatch)",
+    )
+    parser.add_argument(
+        "--edit-role",
+        default="unified",
+        choices=("bible", "story", "unified"),
+        help="graph-edit role focus (default unified)",
+    )
+    parser.add_argument(
+        "--freeze-topology",
+        action="store_true",
+        help="Stage 1 approve: set claim_meta.topology_frozen on the graph file",
+    )
+    parser.add_argument(
+        "--project-id",
+        default="",
+        help="Optional project id for --bootstrap",
+    )
     args = parser.parse_args(argv)
 
     project_dir = Path(args.project_dir).resolve()
@@ -116,6 +142,65 @@ def main(argv: list[str] | None = None) -> int:
 
     creative = project_dir / "creative_output"
     creative.mkdir(parents=True, exist_ok=True)
+
+    # ── 0. Full Lucid-style bootstrap (mechanical proposed graph) ────────
+    if args.bootstrap:
+        from pipeline.graph.lucid_bootstrap import materialize_proposed_graph
+
+        source = _read_source(project_dir)
+        if not source.strip():
+            print("ERROR: --bootstrap needs source text under source_files/")
+            return 1
+        boot = materialize_proposed_graph(
+            source,
+            project_id=(args.project_id or project_dir.name).strip(),
+            title=(args.project_id or project_dir.name).strip(),
+            creative_freedom=args.creative_freedom,
+            project_dir=project_dir,
+        )
+        g = boot["graph"]
+        print(
+            "SUCCESS: lucid_bootstrap "
+            f"cast={len(g.cast)} beats={len(g.beats)} frames={len(g.frames)} "
+            f"paths={boot.get('paths')}"
+        )
+        if not args.graph_edit and not args.ops_file and not args.llm and not args.freeze_topology:
+            return 0
+
+    # ── 0b. Graph-edit agent (edit the proposed file) ────────────────────
+    if args.graph_edit:
+        from pipeline.graph.graph_edit_agent import run_graph_edit_on_file
+
+        source = _read_source(project_dir)
+        try:
+            rep = run_graph_edit_on_file(
+                project_dir,
+                source_text=source,
+                role=args.edit_role,  # type: ignore[arg-type]
+                allow_llm=True,
+                model=args.model,
+                creative_freedom=args.creative_freedom,
+                dry_run=bool(args.dry_run),
+                actor="graph_sketch_correct",
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"ERROR: graph-edit failed: {exc}")
+            return 1
+        print("SUCCESS: graph_edit")
+        print(json.dumps({k: v for k, v in rep.items() if k != "report"}, indent=2))
+        if rep.get("report"):
+            print("report:", json.dumps(rep["report"], indent=2)[:1500])
+        if not args.ops_file and not args.llm and not args.freeze_topology and not args.packet_only:
+            return 0 if rep.get("ok") else 2
+
+    # ── 0c. Stage 1 topology freeze ──────────────────────────────────────
+    if args.freeze_topology:
+        from pipeline.graph.graph_edit_agent import freeze_topology
+
+        fr = freeze_topology(project_dir, by="cli_freeze_topology")
+        print("freeze_topology:", json.dumps(fr, indent=2))
+        if not args.ops_file and not args.llm and not args.packet_only and not args.import_lucid:
+            return 0 if fr.get("ok") else 1
 
     # ── 1. Lucid import ──────────────────────────────────────────────────
     if args.import_lucid:
