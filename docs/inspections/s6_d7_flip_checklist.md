@@ -2,15 +2,22 @@
 
 **Do not flip production defaults until every row is green.**
 
-Current code defaults (2026-07-09):
+Current code defaults (**S6 + D7 flipped**):
+
+```text
+MORPHEUSWIRE_STAGE1_MODE=claim
+MORPHEUSWIRE_SPATIAL_BACKEND=mapcog
+```
+
+**Rollback:**
 
 ```text
 MORPHEUSWIRE_STAGE1_MODE=manifest
 MORPHEUSWIRE_SPATIAL_BACKEND=leaf
 ```
 
-Worker may already have `MORPHEUSWIRE_MAPCOG_URL` + token; Gate A/B dial MapCog
-without D7. Claim mode and mapcog backend are **env opt-in** anytime.
+Worker needs `MORPHEUSWIRE_MAPCOG_URL` + `MORPHEUSWIRE_MAPCOG_TOKEN`. Soft-fail
+still skips spatial when MapCog is down (never hard-blocks).
 
 ## S6 — claim Stage 1 default
 
@@ -22,7 +29,7 @@ without D7. Claim mode and mapcog backend are **env opt-in** anytime.
 | 4 | Two benchmarks green (ablation table) | **open** |
 | 5 | G-C3 ship order checklist | process lock DONE |
 | 6 | Ops allow: `MORPHEUSWIRE_S6_ALLOW_CLAIM_DEFAULT=1` | only after 2–4 |
-| 7 | PR flips `stage1_flags.stage1_mode()` default string to `claim` | **not done** |
+| 7 | PR flips `stage1_flags.stage1_mode()` default string to `claim` | **DONE** |
 
 **Rollback:** `MORPHEUSWIRE_STAGE1_MODE=manifest`
 
@@ -37,7 +44,7 @@ Readiness API: `pipeline.phases.default_flip.s6_claim_default_readiness()`.
 | 3 | Live Gate A/B + place/camera soak | **open** |
 | 4 | Soft-fail matrix green with MapCog stopped | H8 DONE; re-verify on soak |
 | 5 | Ops allow: `MORPHEUSWIRE_D7_ALLOW_MAPCOG_DEFAULT=1` | only after 3–4 |
-| 6 | PR / env default `MORPHEUSWIRE_SPATIAL_BACKEND=mapcog` | **not done** |
+| 6 | PR / env default `MORPHEUSWIRE_SPATIAL_BACKEND=mapcog` | **DONE** (soft-fail retained) |
 
 **Rollback:** `MORPHEUSWIRE_SPATIAL_BACKEND=leaf`
 

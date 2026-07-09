@@ -137,16 +137,17 @@ def test_field_enrich_completer_resolver_defaults_mock() -> None:
     assert resolve_enrich_completer() is mock_field_completer
 
 
-def test_d2_spatial_backend_defaults_leaf() -> None:
+def test_d2_spatial_backend_defaults_mapcog() -> None:
     import os
 
     from pipeline.spatial.backend import resolve_spatial_backend, spatial_backend
 
     os.environ.pop("MORPHEUSWIRE_SPATIAL_BACKEND", None)
     os.environ.pop("SPATIAL_BACKEND", None)
-    assert spatial_backend() == "leaf"
+    # D7 default
+    assert spatial_backend() == "mapcog"
     resolved = resolve_spatial_backend(probe=False)
-    assert resolved["active"] == "leaf"
+    assert resolved["active"] == "mapcog"
     assert resolved["softSkipped"] is False
 
 

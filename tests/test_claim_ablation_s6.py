@@ -18,14 +18,14 @@ import json
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "claims"
 
 
-def test_default_mode_still_manifest(monkeypatch) -> None:
+def test_default_mode_is_claim_s6(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_STAGE1_MODE", raising=False)
-    assert stage1_mode() == "manifest"
-    assert stage1_claim_mode_enabled() is False
+    assert stage1_mode() == "claim"
+    assert stage1_claim_mode_enabled() is True
 
 
 def test_rollback_flag_to_manifest(monkeypatch) -> None:
-    monkeypatch.setenv("MORPHEUSWIRE_STAGE1_MODE", "claim")
+    monkeypatch.delenv("MORPHEUSWIRE_STAGE1_MODE", raising=False)
     assert stage1_claim_mode_enabled() is True
     monkeypatch.setenv("MORPHEUSWIRE_STAGE1_MODE", "manifest")
     assert stage1_mode() == "manifest"

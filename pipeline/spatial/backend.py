@@ -12,18 +12,22 @@ from typing import Any
 
 
 def spatial_backend() -> str:
+    """D7 default is ``mapcog`` (remote). Soft-fail to leaf when MapCog down.
+
+    Rollback: ``MORPHEUSWIRE_SPATIAL_BACKEND=leaf``.
+    """
     raw = (
         os.getenv("MORPHEUSWIRE_SPATIAL_BACKEND")
         or os.getenv("SPATIAL_BACKEND")
-        or "leaf"
+        or "mapcog"
     ).strip().lower()
     if raw in {"leaf", "inprocess", "local"}:
         return "leaf"
     if raw in {"leaf_http", "http_leaf", "mapcog_leaf"}:
         return "leaf_http"
-    if raw in {"mapcog", "mapcog_full", "remote"}:
+    if raw in {"mapcog", "mapcog_full", "remote", ""}:
         return "mapcog"
-    return "leaf"
+    return "mapcog"
 
 
 def resolve_spatial_backend(*, probe: bool = True) -> dict[str, Any]:

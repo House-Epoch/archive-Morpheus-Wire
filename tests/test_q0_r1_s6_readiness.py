@@ -105,17 +105,22 @@ def test_r1_claim_builder_uses_registry_writer() -> None:
     assert_no_dual_frame_mismatch(graph)
 
 
-def test_s6_d7_defaults_unchanged() -> None:
+def test_s6_d7_code_defaults_claim_and_mapcog(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MORPHEUSWIRE_STAGE1_MODE", raising=False)
+    monkeypatch.delenv("MORPHEUSWIRE_SPATIAL_BACKEND", raising=False)
+    monkeypatch.delenv("SPATIAL_BACKEND", raising=False)
+    assert stage1_mode() == "claim"
+    assert spatial_backend() == "mapcog"
+    report = flip_status_report()
+    assert report["codeDefaults"]["stage1Mode"] == "claim"
+    assert report["codeDefaults"]["spatialBackend"] == "mapcog"
+
+
+def test_s6_d7_rollback_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_STAGE1_MODE", "manifest")
+    monkeypatch.setenv("MORPHEUSWIRE_SPATIAL_BACKEND", "leaf")
     assert stage1_mode() == "manifest"
     assert spatial_backend() == "leaf"
-    s6 = s6_claim_default_readiness()
-    assert s6.ready is False
-    assert s6.default_today == "manifest"
-    d7 = d7_mapcog_default_readiness()
-    assert d7.ready is False
-    assert d7.default_today == "leaf"
-    report = flip_status_report()
-    assert report["productionDefaultsUnchanged"] is True
 
 
 def test_s6_ready_only_with_all_gates(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -127,5 +132,6 @@ def test_s6_ready_only_with_all_gates(monkeypatch: pytest.MonkeyPatch) -> None:
         g_c3_checklist=True,
     )
     assert ready.ready is True
-    # Default mode string still manifest in code
-    assert stage1_mode() == "manifest"
+    # Default mode string is claim after S6
+    monkeypatch.delenv("MORPHEUSWIRE_STAGE1_MODE", raising=False)
+    assert stage1_mode() == "claim"

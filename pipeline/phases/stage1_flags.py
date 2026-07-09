@@ -35,20 +35,22 @@ def story_spine_enabled() -> bool:
 
 
 def stage1_mode() -> str:
-    """Stage 1 authoring mode: ``manifest`` (default) | ``claim``.
+    """Stage 1 authoring mode: ``claim`` (S6 default) | ``manifest`` (rollback).
 
     ``MORPHEUSWIRE_STAGE1_MODE`` — claim path uses census + bible/story claims +
-    claim_builder (S1–S3). Default remains **manifest** until S6 flips after
-    ablation (G-C3). Claim mode is opt-in only.
+    claim_builder (S1–S5). **S6 default is claim.** Set ``manifest`` to roll back
+    to hermetic skeleton Stage 1 for one release.
     """
-    raw = (os.getenv("MORPHEUSWIRE_STAGE1_MODE") or "manifest").strip().lower()
-    if raw in {"claim", "claims", "graph_claim"}:
+    raw = (os.getenv("MORPHEUSWIRE_STAGE1_MODE") or "claim").strip().lower()
+    if raw in {"manifest", "hermetic", "skeleton"}:
+        return "manifest"
+    if raw in {"claim", "claims", "graph_claim", ""}:
         return "claim"
-    return "manifest"
+    return "claim"
 
 
 def stage1_claim_mode_enabled() -> bool:
-    """True when Stage 1 should use claim-mode graph genesis (not default)."""
+    """True when Stage 1 should use claim-mode graph genesis (S6 default ON)."""
     return stage1_mode() == "claim"
 
 

@@ -24,12 +24,12 @@ def _load(name: str) -> dict:
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
 
 
-def test_stage1_claim_mode_default_off(monkeypatch) -> None:
+def test_stage1_claim_mode_default_on_s6(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_STAGE1_MODE", raising=False)
-    assert stage1_mode() == "manifest"
-    assert stage1_claim_mode_enabled() is False
-    monkeypatch.setenv("MORPHEUSWIRE_STAGE1_MODE", "claim")
+    assert stage1_mode() == "claim"
     assert stage1_claim_mode_enabled() is True
+    monkeypatch.setenv("MORPHEUSWIRE_STAGE1_MODE", "manifest")
+    assert stage1_claim_mode_enabled() is False
 
 
 def test_canned_claims_validate() -> None:

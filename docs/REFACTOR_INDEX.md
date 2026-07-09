@@ -3,8 +3,9 @@
 **Status:** living index  
 **Date:** 2026-07-09  
 
-**Code tracks (Morpheus):** O*, Q0–Q4, S1–S5, D0–D6, R1–R3, G-H* (except H5/H6 MapCog-side) **landed** on branch `feat/g-h8-soft-fail-matrix`.  
-**Still blocked / deferred:** S6/D7 **code defaults** (live $ ablation + MapCog soak; readiness checklist in `docs/inspections/s6_d7_flip_checklist.md`), R4 arch report after merge, G-H5/H6 MapCog tenancy.  
+**Code tracks (Morpheus):** O*, Q0–Q4, S1–S6, D0–D8, R1–R3, G-H* **landed** on branch `feat/g-h8-soft-fail-matrix`.  
+**Code defaults:** `STAGE1_MODE=claim` (S6), `SPATIAL_BACKEND=mapcog` (D7); rollback via env. Soft-fail retained.  
+**Still open:** deploy/soak on production worker, live $ ablation cells, R4 arch report after merge, G-D* parked.
 
 
 

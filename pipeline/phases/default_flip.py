@@ -1,11 +1,14 @@
-"""S6 / D7 default flip readiness — does **not** change production defaults.
+"""S6 / D7 default flip status (post-flip).
 
-Production remains:
+Production code defaults (after S6/D7 land):
+  MORPHEUSWIRE_STAGE1_MODE=claim
+  MORPHEUSWIRE_SPATIAL_BACKEND=mapcog
+
+Rollback env:
   MORPHEUSWIRE_STAGE1_MODE=manifest
   MORPHEUSWIRE_SPATIAL_BACKEND=leaf
 
-Flip is only considered ready when structural checklists pass **and** operators
-explicitly set allow env vars. Code never auto-flips defaults in-process.
+Soft-fail remains mandatory for MapCog outages (never hard-block pipeline).
 """
 
 from __future__ import annotations
@@ -62,13 +65,13 @@ def s6_claim_default_readiness(
         )
 
     notes = [
-        "Code default in stage1_flags.stage1_mode() remains manifest until PR flips string default.",
-        "Ops can opt-in per env without code change: MORPHEUSWIRE_STAGE1_MODE=claim",
+        "Code default is claim (S6). Rollback: MORPHEUSWIRE_STAGE1_MODE=manifest",
+        "Live $ ablation cells still recommended for ops confidence.",
     ]
     return FlipReadiness(
         slice_id="S6",
         ready=len(blockers) == 0,
-        default_today="manifest",
+        default_today="claim",
         proposed_default="claim",
         blockers=blockers,
         notes=notes,
@@ -102,15 +105,14 @@ def d7_mapcog_default_readiness(
         )
 
     notes = [
-        "Code default in spatial.backend.spatial_backend() remains leaf.",
-        "Worker may already have URL+token; Gate A/B dial MapCog without D7.",
+        "Code default is mapcog (D7). Soft-skip to leaf when /health down.",
         "Rollback: MORPHEUSWIRE_SPATIAL_BACKEND=leaf",
-        "Soft-fail must stay on after D7 — MapCog outage ↛ hard-block.",
+        "Soft-fail must stay on — MapCog outage ↛ hard-block.",
     ]
     return FlipReadiness(
         slice_id="D7",
         ready=len(blockers) == 0,
-        default_today="leaf",
+        default_today="mapcog",
         proposed_default="mapcog",
         blockers=blockers,
         notes=notes,
@@ -137,10 +139,14 @@ def flip_status_report(
     return {
         "s6": s6.to_dict(),
         "d7": d7.to_dict(),
-        "productionDefaultsUnchanged": True,
-        "envOptIn": {
-            "claimMode": "MORPHEUSWIRE_STAGE1_MODE=claim",
-            "mapcogBackend": "MORPHEUSWIRE_SPATIAL_BACKEND=mapcog",
+        "productionDefaultsUnchanged": False,
+        "codeDefaults": {
+            "stage1Mode": "claim",
+            "spatialBackend": "mapcog",
+        },
+        "rollback": {
+            "stage1Mode": "MORPHEUSWIRE_STAGE1_MODE=manifest",
+            "spatialBackend": "MORPHEUSWIRE_SPATIAL_BACKEND=leaf",
         },
     }
 

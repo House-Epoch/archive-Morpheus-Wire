@@ -2289,10 +2289,10 @@ Track completion only when Confirm boxes are checked in the slice PR.
 | Q0 | | DONE structural; live $ open | |
 | Q1–Q4, Q2c | | DONE | |
 | S1–S5 + wire | | DONE | |
-| S6 claim default | | readiness + checklist; default still manifest | |
+| S6 claim default | | DONE (default claim; rollback=manifest) | |
 | D0–D6 | | DONE | |
-| D7 mapcog default | | readiness + checklist; default still leaf | |
-| D8 tools | | optional later | |
+| D7 mapcog default | | DONE (default mapcog; soft-fail; rollback=leaf) | |
+| D8 tools | | DONE (spatial_re_place / spatial_re_camera dual-approval) | |
 | R1 dual frame store | | DONE | |
 | R2 stamp prompts | | DONE | |
 | R3 phase order | | DONE | |
