@@ -1,0 +1,133 @@
+{
+  "story_spine": {
+    "logline": "A harbor clerk hides the customs ledger from an inspector as fog seals the quay.",
+    "arc": [
+      "Lin secures the ledger in the iron safe.",
+      "Brant arrives demanding the books.",
+      "Lin claims the tide already took them."
+    ],
+    "throughline": "Can duty outrun a system that never forgives missing numbers?"
+  },
+  "beats": [
+    {
+      "beat_id": "beat_001",
+      "title": "Safe at the desk",
+      "time_of_day": "night",
+      "cast_present": ["cast_lin"],
+      "primary_location": "loc_harbor_customs_desk",
+      "props_present": ["prop_ledger"],
+      "source_anchor": "INT. HARBOR CUSTOMS DESK",
+      "beat_intent": "Establish Lin's control of the books before pressure arrives.",
+      "entry_state": "Fog presses the windows; desk room empty of officers.",
+      "exit_state": "Ledger locked in the iron safe; Lin alone with the foghorn.",
+      "arc_position": "Lin secures the ledger in the iron safe.",
+      "what_happens": "Lin slides the leather ledger into the iron safe and locks it. The foghorn moans as if the harbor itself is watching.",
+      "dialogue_gist": [
+        {"cast_id": "cast_lin", "tone": "low", "gist": "They will ask for the books."}
+      ],
+      "visual_requirements": {
+        "environment_keywords": ["fog", "iron safe", "desk"],
+        "pacing": "measured",
+        "key_visual_moments": ["ledger into safe"]
+      },
+      "frame_bullets": [
+        {
+          "local_index": 1,
+          "kind_hint": "establish",
+          "line": "Fog on the customs windows; desk room holds its breath.",
+          "cast_hint": ["cast_lin"],
+          "prop_hint": [],
+          "has_dialogue": false
+        },
+        {
+          "local_index": 2,
+          "kind_hint": "action",
+          "line": "Lin locks the leather ledger into the iron safe.",
+          "cast_hint": ["cast_lin"],
+          "prop_hint": ["prop_ledger"],
+          "has_dialogue": true
+        }
+      ]
+    },
+    {
+      "beat_id": "beat_002",
+      "title": "Brant on the quay",
+      "time_of_day": "night",
+      "cast_present": ["cast_brant", "cast_lin"],
+      "primary_location": "loc_harbor_quay",
+      "props_present": [],
+      "source_anchor": "EXT. HARBOR QUAY",
+      "beat_intent": "Force the confrontation and the lie that buys time.",
+      "entry_state": "Ledger locked; Lin alone with the foghorn.",
+      "exit_state": "Brant unanswered; the tide story hangs between them.",
+      "arc_position": "Brant arrives demanding the books.",
+      "what_happens": "Inspector Brant climbs the wet stone steps and demands the books. Lin answers that the tide already took them.",
+      "dialogue_gist": [
+        {"cast_id": "cast_brant", "tone": "hard", "gist": "Open the books, clerk."},
+        {"cast_id": "cast_lin", "tone": "even", "gist": "The tide already took them."}
+      ],
+      "visual_requirements": {
+        "environment_keywords": ["wet stone", "quay", "fog"],
+        "pacing": "tense",
+        "key_visual_moments": ["Brant on the steps"]
+      },
+      "frame_bullets": [
+        {
+          "local_index": 1,
+          "kind_hint": "establish",
+          "line": "Brant climbs wet quay steps through fog.",
+          "cast_hint": ["cast_brant"],
+          "has_dialogue": false
+        },
+        {
+          "local_index": 2,
+          "kind_hint": "dialogue",
+          "line": "Brant demands the books; Lin refuses with the tide.",
+          "cast_hint": ["cast_brant", "cast_lin"],
+          "has_dialogue": true
+        }
+      ]
+    }
+  ],
+  "continuity_chain": {
+    "prop_tracks": [
+      {
+        "prop_id": "prop_ledger",
+        "introduced_beat": "beat_001",
+        "held_by": "cast_lin",
+        "resolved_beat": ""
+      }
+    ],
+    "cast_arc_lines": [
+      {
+        "cast_id": "cast_lin",
+        "per_beat": [
+          "beat_001: hides the books",
+          "beat_002: lies to buy time"
+        ]
+      }
+    ],
+    "knowledge_asymmetry": [
+      {
+        "beat_boundary": "beat_001→beat_002",
+        "note": "Brant does not know the ledger is in the safe."
+      }
+    ]
+  },
+  "narrative_threads": [
+    {
+      "thread_id": "thread_main",
+      "name": "The books",
+      "description": "Who controls the harbor ledger",
+      "narrative_type": "main_plot",
+      "is_main_plot": true,
+      "related_entity_ids": ["cast_lin", "cast_brant", "prop_ledger"],
+      "beat_tags": [
+        {"beat_id": "beat_001", "intensity": 0.8},
+        {"beat_id": "beat_002", "intensity": 0.9}
+      ]
+    }
+  ],
+  "invention_sensitivities": [],
+  "meta": {"fixture": "canned_story"}
+}

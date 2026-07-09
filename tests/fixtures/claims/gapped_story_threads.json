@@ -1,0 +1,68 @@
+{
+  "story_spine": {
+    "logline": "A three-beat gap test for thread_gap projection.",
+    "arc": ["Setup", "Gap middle", "Late return"],
+    "throughline": "Does the main thread drop?"
+  },
+  "beats": [
+    {
+      "beat_id": "beat_a",
+      "title": "A",
+      "cast_present": ["cast_lin"],
+      "primary_location": "loc_harbor_customs_desk",
+      "beat_intent": "setup",
+      "entry_state": "open night",
+      "exit_state": "lin leaves desk",
+      "what_happens": "Lin leaves the desk.",
+      "frame_bullets": [{"local_index": 1, "kind_hint": "action", "line": "Lin leaves."}]
+    },
+    {
+      "beat_id": "beat_b",
+      "title": "B",
+      "cast_present": ["cast_brant"],
+      "primary_location": "loc_harbor_quay",
+      "beat_intent": "digression",
+      "entry_state": "lin leaves desk",
+      "exit_state": "brant waits",
+      "what_happens": "Brant waits alone.",
+      "frame_bullets": [{"local_index": 1, "kind_hint": "character", "line": "Brant waits."}]
+    },
+    {
+      "beat_id": "beat_c",
+      "title": "C",
+      "cast_present": ["cast_brant"],
+      "primary_location": "loc_harbor_quay",
+      "beat_intent": "still off main",
+      "entry_state": "brant waits",
+      "exit_state": "fog thickens",
+      "what_happens": "Fog thickens; still no Lin.",
+      "frame_bullets": [{"local_index": 1, "kind_hint": "establish", "line": "Fog thickens."}]
+    },
+    {
+      "beat_id": "beat_d",
+      "title": "D",
+      "cast_present": ["cast_lin", "cast_brant"],
+      "primary_location": "loc_harbor_quay",
+      "beat_intent": "return",
+      "entry_state": "fog thickens",
+      "exit_state": "confrontation",
+      "what_happens": "Lin returns for the confrontation.",
+      "frame_bullets": [{"local_index": 1, "kind_hint": "dialogue", "line": "They face off.", "has_dialogue": true}]
+    }
+  ],
+  "continuity_chain": {},
+  "narrative_threads": [
+    {
+      "thread_id": "thread_main",
+      "name": "Main",
+      "narrative_type": "main_plot",
+      "is_main_plot": true,
+      "related_entity_ids": ["cast_lin"],
+      "beat_tags": [
+        {"beat_id": "beat_a", "intensity": 0.9},
+        {"beat_id": "beat_d", "intensity": 0.9}
+      ]
+    }
+  ],
+  "invention_sensitivities": []
+}
