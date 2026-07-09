@@ -14,7 +14,7 @@ Start here. Other redesign docs hang off this file. If two docs disagree, **this
 3. **Ontology:** `Scene → Beat → Frame(camera)`. Frames are generation instances (`act_frame.json` + image prompt), not a second story layer.  
 4. **MapCog** owns spatial ground: Gate A scene draft → Gate B world pin → place **per beat** → camera **per frame** → Morpheus stores act artifacts.  
 5. **Heavy model** = extract arbitration + spine. **Light model** = plain field strings. **Code** = graph build, dirty, projection, MapCog client.
-6. **Stage 1 mode** = `MORPHEUSWIRE_STAGE1_MODE=manifest` (default) | `claim` (S1–S3 opt-in; S6 flips default after ablation).
+6. **Stage 1 mode** = `MORPHEUSWIRE_STAGE1_MODE=manifest` (default) | `claim` (S1–S5 + Phase 1 wire opt-in; S6 flips default after ablation).
 
 ---
 

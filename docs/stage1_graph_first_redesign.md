@@ -1838,6 +1838,7 @@ agent_prompts/
 | **S4** | Field-contract enrichment (world-first) | **DONE** — `field_contracts.py` + `field_enrichment.py` |
 | **S5** | Beat-gate typed ops + dirty re-enrich | **DONE** — `gate_ops.py` |
 | **S6** | Claim default after ablation | **SCAFFOLD** — canned table + rollback tests; default still manifest |
+| **Wire** | Phase 1 claim path + gate-ops API | **DONE** — `phase_1_claim.py` under flag; `POST …/gate-ops/apply` |
 | **G-D1…D7** | Deferred parked | listed not forgotten |
 
 **Owner questions (defaults apply until answered):** gaps doc **§0 Q-A…Q-H**.

@@ -41,7 +41,7 @@ from pipeline.runtime.log import (
     log_warn,
 )
 from pipeline.runtime.timer import Timer
-from pipeline.phases.stage1_flags import stage1_beat_only_enabled
+from pipeline.phases.stage1_flags import stage1_beat_only_enabled, stage1_claim_mode_enabled
 
 # Phase 1 model + worker constants — resolved at module import the same way
 # legacy_runner.py resolved them. Same env-var fallbacks preserved.
@@ -109,6 +109,21 @@ class Phase1OutlineContext:
 
 def run_phase_1_outline(context: Phase1OutlineContext, *, dry_run: bool = False) -> None:
     """Run Phase 1 outline generation and its deterministic artifact builders."""
+    # Claim mode short-circuits both hermetic-manifest and legacy narrative
+    # outline drivers (opt-in MORPHEUSWIRE_STAGE1_MODE=claim).
+    if stage1_claim_mode_enabled():
+        from pipeline.phases.phase_1_claim import maybe_run_claim_mode_phase1
+
+        handled = maybe_run_claim_mode_phase1(
+            context.project_dir,
+            dry_run=dry_run,
+            advance_phase=context.advance_phase,
+            save_phase_report=context.save_phase_report,
+            phase_timers=context.phase_timers,
+        )
+        if handled:
+            return
+
     if context.single_manifest_mode_enabled():
         context.run_manifest_agent(dry_run, context.phase_timers)
         return
@@ -283,12 +298,29 @@ def _frame_ledger_skeleton_text(skeleton_text: str, beat: dict[str, Any]) -> str
 def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
     """Phase 1 -- hermetic skeleton + per-beat frames/shells -> manifest.md.
 
+    When ``MORPHEUSWIRE_STAGE1_MODE=claim`` (opt-in): census + Bible/Story claims
+    + claim_builder graph (no hermetic manifest / no parser heal).
+
     When ``MORPHEUSWIRE_STAGE1_BEAT_ONLY=1`` (default, Q-H / O1b): skeleton owns
     story topology (beats); camera shells are synthesized in code — no
     story-inventing frame LLM wave.
     When the flag is off: legacy per-beat frame LLM wave fills shot lists.
     """
     cfg = _require_active()
+    # Opt-in claim path (S1–S5); default remains hermetic manifest until S6.
+    if stage1_claim_mode_enabled():
+        from pipeline.phases.phase_1_claim import maybe_run_claim_mode_phase1
+
+        handled = maybe_run_claim_mode_phase1(
+            cfg.project_dir,
+            dry_run=dry_run,
+            advance_phase=advance_phase,
+            save_phase_report=cfg.save_phase_report_fn,
+            phase_timers=phase_timers,
+        )
+        if handled:
+            return
+
     log_header("PHASE 1 -- Hermetic Manifest")
     emit_substage(phase=1, stage="1", label="Drafting the story outline")
     timer = Timer()

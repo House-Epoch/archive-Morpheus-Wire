@@ -174,6 +174,10 @@ from web.routes.spatial_gates import (
     SpatialGatesRouteDependencies,
     create_spatial_gates_router,
 )
+from web.routes.gate_ops import (
+    GateOpsRouteDependencies,
+    create_gate_ops_router,
+)
 from web.routes.static import mount_static_web
 from web.routes.timeline import TimelineRouteDependencies, create_timeline_router
 from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
@@ -2891,6 +2895,14 @@ app.include_router(
             assert_project=_assert_project,
             workspace_snapshot=_workspace_snapshot,
             workspace_snapshot_async=_workspace_snapshot_async,
+            log_exception=log_exception_with_context,
+        )
+    )
+)
+app.include_router(
+    create_gate_ops_router(
+        GateOpsRouteDependencies(
+            assert_project=_assert_project,
             log_exception=log_exception_with_context,
         )
     )
