@@ -10,8 +10,8 @@
 // `skeletonPlan.outlineTree` (ontology tree). Flat scenes remain for
 // shot-list / chat consumers; the tree is the Gate A/B surface.
 
-import { useCallback, useMemo, useState } from 'react';
-import { API } from '../services/api';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { API, type SpatialDirtyBanner, type SpatialDirtyResponse } from '../services/api';
 import { useMorpheusStore } from '../store';
 import type {
   NarrativeFinding,
@@ -235,6 +235,7 @@ export function OutlineReview() {
   const { skeletonPlan, currentProject, setSkeletonPlan, hydrateWorkspace } = useMorpheusStore();
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [spatialDirty, setSpatialDirty] = useState<SpatialDirtyResponse | null>(null);
 
   const scenes = skeletonPlan?.scenes ?? [];
   const tree: OutlineTree | null = skeletonPlan?.outlineTree ?? null;
@@ -256,6 +257,24 @@ export function OutlineReview() {
   }, [hasTree, tree, treeScenes.length]);
 
   const projectId = currentProject?.id;
+
+  const refreshSpatialDirty = useCallback(async () => {
+    if (!projectId) {
+      setSpatialDirty(null);
+      return;
+    }
+    try {
+      const res = await API.spatialGates.getDirty(projectId);
+      setSpatialDirty(res);
+    } catch {
+      // Non-blocking: dirty panel is advisory
+      setSpatialDirty(null);
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    void refreshSpatialDirty();
+  }, [refreshSpatialDirty, gateB?.status, gateB?.worldVersion]);
 
   const mergeTreeIntoPlan = useCallback(
     (nextTree: OutlineTree | null | undefined) => {
@@ -320,12 +339,41 @@ export function OutlineReview() {
         const plan = await API.skeleton.get(projectId);
         setSkeletonPlan(plan);
       }
+      await refreshSpatialDirty();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gate B approve failed');
     } finally {
       setBusyKey(null);
     }
-  }, [projectId, mergeTreeIntoPlan, hydrateWorkspace, setSkeletonPlan]);
+  }, [projectId, mergeTreeIntoPlan, hydrateWorkspace, setSkeletonPlan, refreshSpatialDirty]);
+
+  const onResolveSpatialDirty = useCallback(
+    async (kind: 'place' | 'camera' | 'world') => {
+      if (!projectId) {
+        setError('No project selected');
+        return;
+      }
+      setError(null);
+      setBusyKey(`dirty:${kind}`);
+      try {
+        await API.spatialGates.resolveDirty(projectId, {
+          kind,
+          confirmWorld: kind === 'world',
+        });
+        await refreshSpatialDirty();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : `Spatial ${kind} resolve failed`);
+      } finally {
+        setBusyKey(null);
+      }
+    },
+    [projectId, refreshSpatialDirty],
+  );
+
+  const dirtyBanners: SpatialDirtyBanner[] = spatialDirty?.banners ?? [];
+  const placeDirtyN = spatialDirty?.state?.placeDirtyFrames?.length ?? 0;
+  const cameraDirtyN = spatialDirty?.state?.cameraDirtyFrames?.length ?? 0;
+  const worldStale = Boolean(spatialDirty?.state?.worldStale);
 
   if (scenes.length === 0 && !hasTree) {
     return null;
@@ -430,6 +478,53 @@ export function OutlineReview() {
           </button>
         </div>
       </div>
+
+      {/* D6 — place vs camera vs world dirty (resolve without world rebuild for place/camera) */}
+      {(dirtyBanners.length > 0 || placeDirtyN > 0 || cameraDirtyN > 0 || worldStale) ? (
+        <div className="outline-artifact-panel outline-spatial-dirty-panel" data-testid="outline-spatial-dirty">
+          <span className="outline-artifact-kicker">Spatial dirty</span>
+          <ul className="outline-tree-warnings" data-testid="outline-spatial-dirty-banners">
+            {dirtyBanners.slice(0, 5).map((b) => (
+              <li key={`${b.kind}-${b.message}`}>
+                <strong>{b.kind}</strong>
+                {b.message ? ` — ${b.message}` : ''}
+              </li>
+            ))}
+          </ul>
+          <div className="outline-artifact-counts" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
+            <button
+              type="button"
+              className="outline-gate-btn"
+              data-testid="outline-spatial-resolve-camera"
+              disabled={busyKey !== null || cameraDirtyN === 0}
+              onClick={() => void onResolveSpatialDirty('camera')}
+              title="Re-stamp cameras only — does not rebuild world"
+            >
+              {busyKey === 'dirty:camera' ? 'Resolving…' : `Resolve camera (${cameraDirtyN})`}
+            </button>
+            <button
+              type="button"
+              className="outline-gate-btn"
+              data-testid="outline-spatial-resolve-place"
+              disabled={busyKey !== null || placeDirtyN === 0}
+              onClick={() => void onResolveSpatialDirty('place')}
+              title="Re-run place+camera for dirty frames — does not rebuild world"
+            >
+              {busyKey === 'dirty:place' ? 'Resolving…' : `Resolve place (${placeDirtyN})`}
+            </button>
+            <button
+              type="button"
+              className="outline-gate-btn"
+              data-testid="outline-spatial-resolve-world"
+              disabled={busyKey !== null || !worldStale}
+              onClick={() => void onResolveSpatialDirty('world')}
+              title="Confirm world rebuild (Gate B BUILD)"
+            >
+              {busyKey === 'dirty:world' ? 'Rebuilding…' : 'Confirm world rebuild'}
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {error ? (
         <div className="outline-artifact-panel outline-gate-error" data-testid="outline-gate-error">

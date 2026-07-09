@@ -1,7 +1,11 @@
 # Refactor index — single entrypoint
 
 **Status:** living index  
-**Date:** 2026-07-08  
+**Date:** 2026-07-09  
+
+**Code tracks (Morpheus):** O*, Q1–Q4, S1–S5, D0–D6, R2–R3, G-H* (except H5/H6 MapCog-side) largely **landed** on branch `feat/g-h8-soft-fail-matrix`.  
+**Still blocked / deferred:** S6 claim default (live ablation), D7 mapcog default (ops soak), Q0 metrics capture, R1 dual-frame store, R4 arch report after merge, G-H5/H6 MapCog tenancy.  
+
 
 Start here. Other redesign docs hang off this file. If two docs disagree, **this index states which wins**, then open a PR to align the loser.
 

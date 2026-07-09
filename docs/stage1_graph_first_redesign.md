@@ -1899,9 +1899,9 @@ Ship **before** claim mode. Unblocks story without census.
 | **Ops** | none — additive fields with defaults; old graphs load |
 | **Refactor** | Replace BeatNode stub properties that return `""`/`None` with real fields; map lucid SceneNode names → `entry_state`/`exit_state` |
 | **Depends** | Q0 recommended |
-| **Confirm** | [x] Round-trip dump/load of spine + beat narrative fields [x] Old snapshots still parse [x] Hermetic JSON+DSL mandate spine + entry/exit + beat atoms [ ] Full threads/presence/findings (deferred → Q1b) |
-| **Status** | **DONE** (core narrative; Q1b tracking still open) |
-| **Field names landed (2026-07-08)** | **Graph:** `NarrativeGraph.story_spine` → `StorySpine{logline, arc[], throughline}` (optional mirror `ProjectNode.story_spine`). **Scene unit (v1 BeatNode scene-shaped + v2 SceneNode):** `title`, `scene_intent`/`beat_intent`, `entry_state`, `exit_state`, `arc_position`. **Beat story atoms:** `kind_hint`, `line`, `what_happens`, `dialogue_gist`, `has_dialogue`, `visual_requirements`. **Aliases:** `entry_conditions`↔`entry_state`, `exit_conditions`↔`exit_state`. **Hermetic:** `///StorySpine` + per-beat `/:beat_intent` `/:entry_state` `/:exit_state` (JSON+DSL); Phase 1 skeleton retry on missing (750cf66a). **Not in this slice:** narrative_threads, beat_entity_presence, temporal slots, auto v1→v2 on load. |
+| **Confirm** | [x] Round-trip dump/load of spine + beat narrative fields [x] Old snapshots still parse [x] Hermetic JSON+DSL mandate spine + entry/exit + beat atoms [x] Q1b threads/presence on graph via claim builder |
+| **Status** | **DONE** (core narrative + Q1b tracking fields) |
+| **Field names landed (2026-07-08)** | **Graph:** `NarrativeGraph.story_spine` → `StorySpine{logline, arc[], throughline}` (optional mirror `ProjectNode.story_spine`). **Scene unit (v1 BeatNode scene-shaped + v2 SceneNode):** `title`, `scene_intent`/`beat_intent`, `entry_state`, `exit_state`, `arc_position`. **Beat story atoms:** `kind_hint`, `line`, `what_happens`, `dialogue_gist`, `has_dialogue`, `visual_requirements`. **Aliases:** `entry_conditions`↔`entry_state`, `exit_conditions`↔`exit_state`. **Hermetic:** `///StorySpine` + per-beat `/:beat_intent` `/:entry_state` `/:exit_state` (JSON+DSL); Phase 1 skeleton retry on missing (750cf66a). **Q1b (S3):** `narrative_threads`, `beat_entity_presence`, `story_projection_findings` on `NarrativeGraph` via `claim_builder` + `thread_synthesis`. |
 
 #### Q2 — Hermetic prompts mandate narrative fields
 
@@ -2146,7 +2146,7 @@ Ship **before** claim mode. Unblocks story without census.
 | **Ops** | Optional block before Phase 5 when flag on; Studio panel can consume banners + resolve API |
 | **Depends** | D5 |
 | **Confirm** | [x] Camera-only dirty does not re-export world [x] Place dirty re-runs place+cam for affected frames only |
-| **Status** | **DONE** (API + resolve core; rich Studio previs panel optional polish) |
+| **Status** | **DONE** (API + resolve + OutlineReview dirty banners/buttons) |
 
 #### D7 — Default MapCog + retire Chromium path
 
