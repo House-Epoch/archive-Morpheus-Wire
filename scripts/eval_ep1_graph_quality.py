@@ -196,8 +196,70 @@ def score_graph(project_dir: Path) -> dict:
             "noise_clean": 1.0 if not noise_hits else max(0.0, 1.0 - 0.2 * len(noise_hits)),
             "multi_beat": 1.0 if len(g.beats or {}) >= 4 else 0.0,
             "spine_filled": 1.0 if (spine.logline or "").strip() else 0.0,
+            "canonical_cast": 1.0
+            if len(cast) <= 8 and not any("alsire" in _norm(c["name"]) and c["name"] != "Commander Lyron Alsire" for c in cast if "alsire" in _norm(c["name"]) or "lyron" in _norm(c["name"]))
+            else 0.5,
         },
+        "beat_roster_notes": _beat_roster_notes(g),
     }
+
+
+def _beat_roster_notes(g) -> list[dict]:
+    """Heuristic beat-level presence checks for ep1 chapter arcs."""
+    notes = []
+    # Expected rough presence by beat index (1-based heuristics)
+    expect = {
+        1: {"cast": {"watanabe"}, "loc": "mikasa", "forbid": {"lyra", "petey"}},
+        2: {"cast": {"watanabe"}, "loc": "mikasa", "forbid": {"lyra"}},  # first contact; petey only at ch1 end cutaway
+        3: {"cast": {"petey"}, "loc": "shop", "forbid": {"lyra", "watanabe"}},
+        4: {"cast": {"petey"}, "loc": "shop", "forbid": {"lyra"}},
+        5: {"cast": set(), "loc": "armada", "forbid": {"petey", "watanabe"}},
+        6: {"cast": {"lyra"}, "loc": "armada", "forbid": {"petey"}},
+        7: {"cast": {"masles", "ssiwo"}, "loc": "starlight", "forbid": {"petey"}},
+        8: {"cast": {"lyra", "lyron", "alsire"}, "loc": "starlight", "forbid": {"petey"}},
+        9: {"cast": {"lyra"}, "loc": "starlight", "forbid": {"petey"}},
+        10: {"cast": {"lyra"}, "loc": "starlight", "forbid": {"petey"}},
+        11: {"cast": {"lyra"}, "loc": {"earth", "tokyo", "starlight"}, "forbid": {"petey"}},
+        12: {"cast": {"lyra"}, "loc": {"earth", "tokyo", "shop"}, "forbid": set()},
+    }
+    order = list(g.beat_order or list((g.beats or {}).keys()))
+    for i, bid in enumerate(order, start=1):
+        b = (g.beats or {}).get(bid)
+        if b is None:
+            continue
+        cast_blob = " ".join(list(getattr(b, "cast_present", None) or [])).lower()
+        loc = str(getattr(b, "primary_location", "") or "").lower()
+        exp = expect.get(i) or {}
+        need = exp.get("cast") or set()
+        forbid = exp.get("forbid") or set()
+        loc_need = exp.get("loc")
+        ok_cast = all(any(tok in cast_blob for tok in ([need] if isinstance(need, str) else need)) for _ in [0]) if need else True
+        # simpler: each required token appears in cast_blob
+        if isinstance(need, set):
+            ok_cast = all(any(tok in cast_blob for tok in [n]) for n in need) if need else True
+            # empty need means empty cast preferred
+            if not need:
+                ok_cast = cast_blob.strip() == ""
+        ok_forbid = not any(f in cast_blob for f in forbid)
+        if isinstance(loc_need, set):
+            ok_loc = any(x in loc for x in loc_need)
+        elif loc_need:
+            ok_loc = loc_need in loc
+        else:
+            ok_loc = True
+        notes.append(
+            {
+                "beat": bid,
+                "index": i,
+                "cast": list(getattr(b, "cast_present", None) or []),
+                "loc": getattr(b, "primary_location", None),
+                "ok_required_cast": ok_cast,
+                "ok_forbid": ok_forbid,
+                "ok_loc": ok_loc,
+                "pass": bool(ok_cast and ok_forbid and ok_loc),
+            }
+        )
+    return notes
 
 
 def main() -> int:

@@ -83,6 +83,52 @@ def test_entity_gate_drops_noise_keeps_agency() -> None:
     assert any("starlight" in str(c["display_name"]).lower() for c in gated["candidates"])
 
 
+def test_cast_alias_merge_commander_alsire() -> None:
+    from pipeline.graph.graph_edit_agent import (
+        _dedupe_entity_aliases,
+        _should_merge_cast_names,
+        purge_dropped_entities,
+    )
+    from pipeline.graph.schema import CastNode, NarrativeGraph, ProjectNode, StorySpine
+    from pipeline.graph.schema_support import Provenance
+
+    assert _should_merge_cast_names("Commander Alsire", "Commander Lyron Alsire")
+    assert _should_merge_cast_names("Lyron", "Commander Lyron Alsire")
+    assert not _should_merge_cast_names("Lyra", "Lyron")
+
+    g = NarrativeGraph(
+        project=ProjectNode(project_id="t", title="t"),
+        story_spine=StorySpine(),
+    )
+    prov = Provenance(source_prose_chunk="x", generated_by="t")
+    g.cast["cast_commander_alsire"] = CastNode(
+        cast_id="cast_commander_alsire",
+        name="Commander Alsire",
+        display_name="Commander Alsire",
+        sketch_status="dropped",
+        provenance=prov,
+    )
+    g.cast["cast_commander_lyron_alsire"] = CastNode(
+        cast_id="cast_commander_lyron_alsire",
+        name="Commander Lyron Alsire",
+        display_name="Commander Lyron Alsire",
+        sketch_status="confirmed",
+        provenance=prov,
+    )
+    from pipeline.graph.schema import BeatNode
+
+    g.beats["beat_001"] = BeatNode(
+        beat_id="beat_001",
+        cast_present=["cast_commander_alsire", "cast_commander_lyron_alsire"],
+        frame_ids=[],
+    )
+    rep = _dedupe_entity_aliases(g)
+    assert rep["merged"] >= 1
+    assert "cast_commander_alsire" not in g.cast
+    assert "cast_commander_lyron_alsire" in g.cast
+    assert g.beats["beat_001"].cast_present == ["cast_commander_lyron_alsire"]
+
+
 def test_ep1_extract_multi_scene_and_gated_cast() -> None:
     if not EP1.is_file():
         return  # skip if Dropbox path unavailable

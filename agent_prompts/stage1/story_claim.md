@@ -19,9 +19,11 @@ source** and add **luxurious narrative detail** on Stage-1-editable fields via
 
 1. **Correct beat/frame shells** against source and extract counts under `creative_freedom`.  
 2. **Fill spine** — logline, arc (3–7 movements), throughline.  
-3. **Per beat** — `beat_intent`, `entry_state`, `exit_state`, `what_happens` (rich 2–3 sentences OK), cast_present / primary_location if wrong.  
-4. **Per frame shell** — `narrative_beat` (environment-first intent line); never Stage-2 camera.  
-5. **Reciprocity** — beat N+1 `entry_state` must be satisfiable from beat N `exit_state`.
+3. **Per beat** — `beat_intent`, `entry_state`, `exit_state`, `what_happens` (rich 2–3 sentences OK).  
+4. **Per-beat entity accuracy (mandatory)** — `cast_present` = people **on stage or speaking in that beat only**; `primary_location` = `loc_*` for that setting. Never tag a character only because they matter later. Align `frames.*.cast_ids` / `location_id` to the beat.  
+5. **After merges** — rewrite every beat/frame roster to the canonical keeper id (no leftover alias ids).  
+6. **Per frame shell** — `narrative_beat` (environment-first intent line); never Stage-2 camera.  
+7. **Reciprocity** — beat N+1 `entry_state` must be satisfiable from beat N `exit_state`.
 
 ## Why each field family matters (end schema)
 

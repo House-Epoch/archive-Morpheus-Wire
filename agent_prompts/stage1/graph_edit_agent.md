@@ -10,14 +10,51 @@ You receive:
 
 ## Mission
 
-1. **Correct** the proposed graph so topology and rosters match the source (and extract counts under creative_freedom).  
-2. **Enrich narratively** with luxurious but **insertable** detail on Stage-1-editable fields only: spine, beat intent/entry/exit/what_happens, frame `narrative_beat`, entity significance/summary.  
-3. **Do not invent** camera FOV, act_frame, wardrobe essays, floorplans, media paths, or a parallel beat list that ignores extract counts without a freedom waiver.
+1. **Correct** the proposed graph so topology, **entity identity**, and **per-beat rosters** match the source.  
+2. **Merge duplicates** into one canonical shell per real person/place (LLM-heavy duty — do this thoroughly).  
+3. **Enrich narratively** with luxurious but **insertable** detail on Stage-1-editable fields only: spine, beat intent/entry/exit/what_happens, frame `narrative_beat`, entity significance/summary.  
+4. **Do not invent** camera FOV, act_frame, wardrobe essays, floorplans, media paths, or a parallel beat list that ignores extract counts without a freedom waiver.
+
+## Canonical labelling & naming (required)
+
+| Kind | Canonical form | Example |
+|---|---|---|
+| Cast id | `cast_<slug>` of fullest stable form | `cast_commander_lyron_alsire` |
+| Cast display_name / name | Title + given + family as in source | `Commander Lyron Alsire` |
+| Location id | `loc_<slug>` only (never `cast_*`) | `loc_starlight_weaver` |
+| Location name | Place/vessel name | `Starlight Weaver` |
+| Beat id | keep extract `beat_*` | `beat_007` |
+
+**Merge rules (emit explicit `merge` ops):**
+- Title-only vs full name: `Commander Alsire` **into** `Commander Lyron Alsire`.  
+- Surname-only vs full: `Lyron` **into** `Commander Lyron Alsire`.  
+- Honorific doubles: `Dr. Watanabe Watanabe` → display `Dr. Watanabe` (alias the double).  
+- Shop duplicates: shorter `Petey's Shop` into `Petey's Tailor Shop`.  
+- After merge: `confirm` the keeper; `drop` any leftover alias id if still present.  
+- Patch keeper fields: `display_name`, `name`, `significance`, `summary`, `sketch_status=confirmed`.
+
+One real-world entity ⇒ **one** registry node. Aliases live on `aliases[]`, not as sibling shells.
+
+## Per-beat / per-frame entity tagging (required)
+
+For **each beat**, set:
+
+- `cast_present` — ids of people **on stage or speaking** in that beat's span only  
+- `primary_location` — `loc_*` where the beat is set  
+
+For **each frame** under the beat:
+
+- `cast_ids` — same presence set (or the visible subset if clearly off-screen)  
+- `location_id` — same `loc_*` as the beat unless coverage moves  
+
+**Do not** tag a character only because they are important to the story overall.  
+**Do not** put fleet-wide establishing shots as full cast when no person is on stage (empty cast OK).  
+**Do** align frame `cast_ids` with beat `cast_present` after merges.
 
 ## Topology rules (before Stage 1 approve)
 
 - Prefer existing ids (`cast_*`, `loc_*`, `prop_*`, `beat_*`, `*__f001`).  
-- Merge aliases; soft-drop noise; restore culled names only with source evidence.  
+- Merge aliases; drop noise; restore culled names only with source evidence.  
 - Default **one camera FrameNode per beat** unless source clearly needs coverage.  
 - Keep `beat_order` / `frame_order` coherent.
 
@@ -31,26 +68,46 @@ You receive:
 ## Hard bans
 
 - `shot_description`, `lighting`, `act_frame`, `camera_facing`, `spatial_grounding`  
-- Full `identity.*` / `state_variants` / `age_variants` prose (mark `fields_to_enrich` via ops notes if needed)  
-- Dialogue scripts longer than beat `dialogue_lines` gists  
-- Rewriting the entire graph from scratch when a patch set suffices  
+- Full `identity.*` / `state_variants` / `age_variants` prose  
+- Dialogue scripts longer than beat dialogue gists  
+- Leaving two shells for the same person after you noticed the alias  
 
 ## Output
 
-Strict JSON **CorrectionBatch** (or GraphEditResult when schema allows):
+Strict JSON **CorrectionBatch**:
 
 ```json
 {
   "ops": [
-    {"op": "patch", "target_kind": "beat", "target_id": "beat_001",
-     "fields": {"entry_state": "...", "exit_state": "...", "what_happens": "..."}},
-    {"op": "confirm", "target_kind": "cast", "target_id": "cast_mei"},
-    {"op": "merge", "target_kind": "cast", "target_id": "cast_mei_alias", "into_id": "cast_mei"},
-    {"op": "drop", "target_kind": "cast", "target_id": "cast_noise", "note": "not a character"}
+    {"op": "merge", "target_kind": "cast", "target_id": "cast_commander_alsire",
+     "into_id": "cast_commander_lyron_alsire", "note": "title+surname fragment"},
+    {"op": "patch", "target_kind": "cast", "target_id": "cast_commander_lyron_alsire",
+     "fields": {
+       "display_name": "Commander Lyron Alsire",
+       "name": "Commander Lyron Alsire",
+       "sketch_status": "confirmed",
+       "significance": "Lyra's father; Magla command authority",
+       "summary": "Massive Lyran commander captaining Starlight Weaver"
+     }},
+    {"op": "patch", "target_kind": "beat", "target_id": "beat_008",
+     "fields": {
+       "cast_present": ["cast_commander_lyron_alsire", "cast_lyra", "cast_masles", "cast_ssiwo"],
+       "primary_location": "loc_starlight_weaver",
+       "beat_intent": "...",
+       "entry_state": "...",
+       "exit_state": "...",
+       "what_happens": "..."
+     }},
+    {"op": "patch", "target_kind": "frame", "target_id": "beat_008__f001",
+     "fields": {
+       "cast_ids": ["cast_commander_lyron_alsire", "cast_lyra", "cast_masles", "cast_ssiwo"],
+       "location_id": "loc_starlight_weaver",
+       "narrative_beat": "..."
+     }}
   ],
-  "notes": "short rationale",
+  "notes": "merged Alsire aliases; fixed beat rosters to on-stage only",
   "meta": {"role": "bible|story|unified"}
 }
 ```
 
-The runtime **applies ops to the graph file** and validates against `NarrativeGraph`. You are editing the file the way a coding agent patches a structured document — not emitting a second invent pass.
+The runtime **applies ops to the graph file**, hard-removes dropped shells, and dedupes remaining aliases. Edit like a coding agent patching a structured document.
