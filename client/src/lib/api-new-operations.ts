@@ -74,23 +74,38 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (token) {
     headers['Authorization'] = `Bearer ${token}`
   }
-  let res = await fetch(`${BASE}${path}`, { ...options, headers })
+
+  let res: Response
+  try {
+    res = await fetch(`${BASE}${path}`, { ...options, headers })
+  } catch {
+    throw new Error('Network error — could not reach the server.')
+  }
 
   if (res.status === 401 && token) {
     const newToken = await tryRefreshToken()
     if (newToken) {
       headers['Authorization'] = `Bearer ${newToken}`
-      res = await fetch(`${BASE}${path}`, { ...options, headers })
+      try {
+        res = await fetch(`${BASE}${path}`, { ...options, headers })
+      } catch {
+        throw new Error('Network error — could not reach the server.')
+      }
     } else {
       localStorage.removeItem('token')
       localStorage.removeItem('refreshToken')
-      window.location.href = '/login'
-      throw new Error('Session expired')
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login'
+      }
+      throw new Error('Session expired — please sign in again.')
     }
   }
 
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
+    const body = await res.json().catch(() => ({} as { error?: string }))
+    if (res.status === 502 || res.status === 503 || res.status === 504) {
+      throw new Error('Service temporarily unavailable. Please try again in a moment.')
+    }
     throw new Error(body.error || `Request failed: ${res.status}`)
   }
   const body = await res.json()

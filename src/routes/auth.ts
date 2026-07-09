@@ -104,21 +104,37 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     });
 
     if (error) {
-      return reply.status(401).send({ success: false, error: 'Invalid credentials' });
+      // Do not leak whether email exists; keep message stable for UI
+      return reply.status(401).send({ success: false, error: 'Invalid email or password' });
+    }
+
+    if (!data.session?.access_token) {
+      return reply.status(401).send({
+        success: false,
+        error: 'Login succeeded but no session was returned. Check email confirmation settings in Supabase.',
+      });
     }
 
     // Sync local user record
     const name = data.user.user_metadata?.name as string | undefined;
-    const localUser = await upsertLocalUser(data.user.id, email, name);
+    try {
+      const localUser = await upsertLocalUser(data.user.id, email, name);
 
-    return reply.send({
-      success: true,
-      data: {
-        user: { id: localUser.id, email: localUser.email, name: localUser.name },
-        token: data.session.access_token,
-        refreshToken: data.session.refresh_token,
-      },
-    });
+      return reply.send({
+        success: true,
+        data: {
+          user: { id: localUser.id, email: localUser.email, name: localUser.name },
+          token: data.session.access_token,
+          refreshToken: data.session.refresh_token,
+        },
+      });
+    } catch (dbErr) {
+      request.log.error({ err: dbErr }, 'Failed to sync local user after login');
+      return reply.status(500).send({
+        success: false,
+        error: 'Signed in with auth provider but failed to sync account. Please try again.',
+      });
+    }
   });
 
   // POST /auth/refresh — exchange refresh token for new access token

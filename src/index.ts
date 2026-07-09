@@ -102,11 +102,22 @@ async function main() {
 
   await app.register(websocket);
 
-  await app.register(fastifyStatic, {
-    root: join(__dirname, '..', 'public'),
-    prefix: '/public/',
-    decorateReply: false,
-  });
+  // Optional static assets — tolerate missing dir in slim images
+  try {
+    const { existsSync } = await import('node:fs');
+    const publicRoot = join(__dirname, '..', 'public');
+    if (existsSync(publicRoot)) {
+      await app.register(fastifyStatic, {
+        root: publicRoot,
+        prefix: '/public/',
+        decorateReply: false,
+      });
+    } else {
+      app.log.warn('Static public directory missing — skipping /public/ mount');
+    }
+  } catch (err) {
+    app.log.warn('Could not mount static public directory: %s', err);
+  }
 
   // --- Health check ---
 

@@ -629,6 +629,8 @@ const FALSE_POSITIVE_NAMES = new Set([
   'Somebody', 'Anybody', 'Nobody', 'Somewhere', 'Anywhere', 'Elsewhere',
   'Way', 'Well', 'Though', 'Thus', 'Yet', 'Hence', 'Indeed',
   'Network', 'Wants', 'Factions', 'Technologies', 'Diver',
+  'Yeah', 'Yep', 'Okay', 'Anyways', 'Anyway', 'Sorry', 'Check', 'Cool',
+  'Gpt', 'Chatgpt', 'Options', 'Silence', 'Because', 'Stuff', 'Thing',
   // Ethnonyms (not personal names)
   'Japanese', 'Chinese', 'American', 'Korean', 'British', 'French', 'German',
   'Italian', 'Spanish', 'Russian', 'Indian', 'Mexican', 'Australian',

@@ -56,10 +56,24 @@ const PROSE_NOISE = new Set([
   'enough', 'nothing', 'something', 'everything', 'everyone', 'anyone',
   'somebody', 'anybody', 'nobody', 'somewhere', 'anywhere', 'elsewhere',
   'way', 'well', 'though', 'thus', 'yet', 'hence', 'indeed',
+  // Conversational / transcript fillers (not entities)
+  'yeah', 'yep', 'yup', 'okay', 'ok', 'alright', 'anyways', 'anyway',
+  'sorry', 'check', 'cool', 'gpt', 'chatgpt', 'um', 'uh', 'huh',
+  'right', 'like', 'kind', 'sort', 'stuff', 'thing', 'things',
   // Bare ranks / org nouns (not "Captain X" or "X Coalition")
   'commander', 'captain', 'doctor', 'officer', 'general',
   'coalition', 'armada', 'fleet', 'nations', 'government',
   'network', 'factions', 'technologies',
+  // Generic fragments often over-capitalized in action lines
+  'options', 'silence', 'because', 'reach', 'field',
+]);
+
+/** Single-token tech/object words that are props, not people (screenplay ALL-CAPS). */
+const PROP_OBJECT_WORDS = new Set([
+  'key', 'keys', 'wrench', 'carbine', 'rifle', 'pistol', 'blade', 'sword',
+  'photograph', 'photo', 'letter', 'note', 'ribbon', 'lantern', 'tablet',
+  'console', 'lattice', 'resonance', 'harness', 'scanner', 'drone',
+  'board', 'kimono', 'mat', 'mats', 'table',
 ]);
 
 /** Suffixes that form ethnonyms / adjectives / plurals of a stem. */
@@ -233,6 +247,29 @@ function isLikelyFaction(name: string): boolean {
   return FACTION_KEYWORDS.test(name);
 }
 
+function isLikelyProp(name: string): boolean {
+  const n = normalize(name);
+  if (PROP_OBJECT_WORDS.has(n)) return true;
+  // Multi-word object phrases: "Resonance Key", "Pulse Carbine", "Go Board"
+  if (
+    /\b(key|keys|wrench|carbine|rifle|pistol|blade|photograph|photo|letter|note|ribbon|lantern|tablet|console|lattice|harness|scanner|drone|board|kimono)\b/i.test(
+      name,
+    ) &&
+    !TITLE_PREFIX_RE.test(name)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/** Names like Underdeck / Bulkhead that are places, not people. */
+function isStructuralPlaceToken(name: string): boolean {
+  const n = normalize(name);
+  if (/(deck|hold|bay|bulkhead|corridor|terrace|armory|quarters|bridge)$/i.test(n)) return true;
+  if (/^(underdeck|middeck|overdeck|flight deck)$/i.test(n)) return true;
+  return false;
+}
+
 /**
  * Species / collective label (adjective or plural ethnonym) without personal agency.
  * Driven by context collocations, not a fixed species list.
@@ -312,16 +349,29 @@ function preferredType(
     return { type: 'faction', confidence: 0.92, reasoning: 'Organization keyword in name' };
   }
 
-  if (CELESTIAL_BODIES.has(n) || isLikelyLocation(name, text)) {
-    if (hasDialogueAttribution(text, name) || hasActionSubjectEvidence(text, name)) {
-      if (!CELESTIAL_BODIES.has(n)) {
+  // Props before character prior (ALL-CAPS object nouns in action lines)
+  if (
+    isLikelyProp(name) &&
+    !TITLE_PREFIX_RE.test(name) &&
+    !hasDialogueAttribution(text, name)
+  ) {
+    return { type: 'prop', confidence: 0.82, reasoning: 'Object/prop pattern without personal dialogue' };
+  }
+
+  if (isStructuralPlaceToken(name) || CELESTIAL_BODIES.has(n) || isLikelyLocation(name, text)) {
+    if (
+      hasDialogueAttribution(text, name) ||
+      hasActionSubjectEvidence(text, name)
+    ) {
+      // Personal agency beats weak place cues, except pure celestial / structural places
+      if (!CELESTIAL_BODIES.has(n) && !isStructuralPlaceToken(name) && !SETTING_IN_NAME.test(name)) {
         return { type: 'character', confidence: 0.88, reasoning: 'Action/dialogue subject outweighs weak location cues' };
       }
     }
     if (CELESTIAL_BODIES.has(n)) {
       return { type: 'location', confidence: 0.95, reasoning: 'Celestial body name' };
     }
-    return { type: 'location', confidence: 0.8, reasoning: 'Location pattern evidence' };
+    return { type: 'location', confidence: 0.85, reasoning: 'Location / place pattern evidence' };
   }
 
   if (isLikelySpeciesCollective(name, text) && !hasDialogueAttribution(text, name)) {

@@ -47,6 +47,8 @@ const STOPLIST = new Set([
   'Anybody', 'Nobody', 'Somewhere', 'Anywhere', 'Elsewhere', 'World',
   'Way', 'Well', 'Though', 'Thus', 'Yet', 'Hence', 'Indeed',
   'Network', 'Wants', 'Factions', 'Technologies', 'Diver',
+  'Yeah', 'Yep', 'Okay', 'Anyways', 'Anyway', 'Sorry', 'Check', 'Cool',
+  'Gpt', 'Chatgpt', 'Options', 'Silence', 'Because', 'Stuff', 'Thing',
   // Common ethnonym adjectives (language-level, not project-specific)
   'Japanese', 'Chinese', 'American', 'Korean', 'British', 'French', 'German',
   'Italian', 'Spanish', 'Russian', 'Indian', 'Mexican', 'Australian',

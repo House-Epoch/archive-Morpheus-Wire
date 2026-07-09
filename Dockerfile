@@ -21,6 +21,8 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 COPY --from=builder /app/dist ./dist
 COPY drizzle ./drizzle
+# Fastify static root (optional assets); empty dir is fine
+COPY public ./public
 
 RUN addgroup -g 1001 -S appgroup && \
     adduser -S appuser -u 1001 -G appgroup

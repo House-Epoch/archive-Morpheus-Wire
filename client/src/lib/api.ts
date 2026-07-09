@@ -27,6 +27,27 @@ async function tryRefreshToken(): Promise<string | null> {
   return null
 }
 
+function isAuthPath(path: string): boolean {
+  return (
+    path.startsWith('/auth/login') ||
+    path.startsWith('/auth/register') ||
+    path.startsWith('/auth/refresh')
+  )
+}
+
+async function readErrorMessage(res: Response, fallback: string): Promise<string> {
+  const body = await res.json().catch(() => ({} as { error?: string; message?: string }))
+  if (typeof body.error === 'string' && body.error.trim()) return body.error
+  if (typeof body.message === 'string' && body.message.trim()) return body.message
+  if (res.status === 502 || res.status === 503 || res.status === 504) {
+    return 'Service temporarily unavailable. Please try again in a moment.'
+  }
+  if (res.status === 0 || res.type === 'error') {
+    return 'Network error — could not reach the server.'
+  }
+  return fallback
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = localStorage.getItem('token')
   const headers: Record<string, string> = {
@@ -36,21 +57,37 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (token) {
     headers['Authorization'] = `Bearer ${token}`
   }
-  let res = await fetch(`${BASE}${path}`, { ...options, headers })
 
-  // If 401, try refreshing the token once
-  if (res.status === 401 && token) {
+  let res: Response
+  try {
+    res = await fetch(`${BASE}${path}`, { ...options, headers })
+  } catch {
+    throw new Error('Network error — could not reach the server. Check your connection and try again.')
+  }
+
+  // If 401 on a protected route, try refreshing the token once
+  if (res.status === 401 && token && !isAuthPath(path)) {
     const newToken = await tryRefreshToken()
     if (newToken) {
       headers['Authorization'] = `Bearer ${newToken}`
-      res = await fetch(`${BASE}${path}`, { ...options, headers })
+      try {
+        res = await fetch(`${BASE}${path}`, { ...options, headers })
+      } catch {
+        throw new Error('Network error — could not reach the server.')
+      }
     } else {
-      // Refresh failed — clear tokens and redirect to login
       localStorage.removeItem('token')
       localStorage.removeItem('refreshToken')
-      window.location.href = '/login'
-      throw new Error('Session expired')
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login'
+      }
+      throw new Error('Session expired — please sign in again.')
     }
+  }
+
+  // Auth endpoints (login/register): surface API error, do NOT rewrite as "Session expired"
+  if (res.status === 401 && isAuthPath(path)) {
+    throw new Error(await readErrorMessage(res, 'Invalid credentials'))
   }
 
   if (res.status === 401) {
@@ -59,12 +96,11 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     if (window.location.pathname !== '/login') {
       window.location.href = '/login'
     }
-    throw new Error('Session expired')
+    throw new Error(await readErrorMessage(res, 'Session expired — please sign in again.'))
   }
 
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw new Error(body.error || `Request failed: ${res.status}`)
+    throw new Error(await readErrorMessage(res, `Request failed: ${res.status}`))
   }
   const body = await res.json()
   // Backend wraps responses as { success: true, data: ... }
