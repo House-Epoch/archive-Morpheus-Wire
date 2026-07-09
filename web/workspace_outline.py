@@ -814,58 +814,115 @@ def _build_outline_sections(
                 "id": f"{scene_id}:summary" if scene_id else f"scene_{scene_number:02d}:summary",
                 "sceneId": scene_id,
                 "sceneNumber": scene_number,
-                "focusName": f"Beat {scene_number} Summary",
+                "focusName": f"Scene {scene_number} Summary",
                 "entry": entry,
                 "exit": exit_value,
-                "focusType": "beat",
+                "focusType": "scene",
                 "editSectionType": "scene_spec",
                 "editEntityId": scene_id,
-                "focusContext": f"Beat summary for {scene_title}. Entry: {_focus_sentence(entry)}. Exit: {_focus_sentence(exit_value)}.",
+                "focusContext": f"Scene summary for {scene_title}. Entry: {_focus_sentence(entry)}. Exit: {_focus_sentence(exit_value)}.",
             })
-        for frame in scene.get("frames") or []:
-            if not isinstance(frame, dict):
-                continue
-            local_frame = _safe_int(frame.get("localFrame"), len(beat_items) + 1)
-            frame_id = f"{scene_id}:frame_{local_frame}" if scene_id else f"scene_{scene_number:02d}:frame_{local_frame}"
-            cast_ids = frame.get("cast") if isinstance(frame.get("cast"), list) else []
-            prop_ids = frame.get("props") if isinstance(frame.get("props"), list) else []
-            dialogue = str(frame.get("dialogue") or "").strip()
-            dialogue_lines = frame.get("dialogueLines") if isinstance(frame.get("dialogueLines"), list) else []
-            beat_items.append({
-                "id": frame_id,
-                "sceneId": scene_id,
-                "sceneNumber": scene_number,
-                "beatId": scene_id,
-                "beatTimeOfDay": scene.get("timeOfDay") or "",
-                "beatPrimaryLocation": scene.get("location") or scene.get("locationId") or "",
-                "beatCastPresent": scene.get("characters") if isinstance(scene.get("characters"), list) else [],
-                "beatPropsPresent": scene.get("propsPresent") if isinstance(scene.get("propsPresent"), list) else [],
-                "name": f"Beat {scene_number} · Frame {local_frame}",
-                "localFrame": local_frame,
-                "description": frame.get("description") or "",
-                "camera": frame.get("camera") or "",
-                "shotTypeTag": frame.get("shotTypeTag") or "",
-                "shotDescription": frame.get("shotDescription") or "",
-                "actionSummary": frame.get("actionSummary") or "",
-                "narrativeBeat": frame.get("narrativeBeat") or "",
-                "locationId": frame.get("locationId") or "",
-                "cast": cast_ids,
-                "castVariants": frame.get("castVariants") if isinstance(frame.get("castVariants"), dict) else {},
-                "props": prop_ids,
-                "hasDialogue": bool(frame.get("hasDialogue")),
-                "dialogue": dialogue if dialogue.lower() not in {"none", "false", "0", "no"} else "",
-                "dialogueLines": dialogue_lines,
-                "blocking": frame.get("blocking") or "",
-                "focusType": "outline_frame",
-                "editSectionType": "scene_spec",
-                "editEntityId": scene_id,
-                "focusContext": (
-                    f"Stage 1 frame in {scene_title}: local_frame={local_frame}; "
-                    f"description={frame.get('description') or 'none'}; camera={frame.get('camera') or 'unspecified'}; "
-                    f"shot={frame.get('shotTypeTag') or 'unspecified'}; cast={', '.join(str(item) for item in cast_ids) or 'none'}; "
-                    f"props={', '.join(str(item) for item in prop_ids) or 'none'}; dialogue={dialogue or 'none'}."
-                ),
-            })
+        # Script / outline section: one item per narrative beat (not camera frame).
+        # Frame leaves stay on storyboard; script UI is Scene → Beats.
+        frames = [f for f in (scene.get("frames") or []) if isinstance(f, dict)]
+        what_happens = str(
+            scene.get("whatHappens") or scene.get("line") or ""
+        ).strip()
+        # Prefer true prose; ignore setting-only description shells.
+        desc = str(scene.get("description") or "").strip()
+        if not what_happens and desc and not desc.lower().startswith("location:"):
+            # Keep description if it isn't just "evening Location: X"
+            if "Location:" in desc and len(desc) < 48 and not any(
+                ch in desc for ch in (".", "!", "?")
+            ):
+                pass
+            else:
+                what_happens = desc
+        if not what_happens and frames:
+            head = frames[0]
+            what_happens = str(
+                head.get("actionSummary")
+                or head.get("narrativeBeat")
+                or head.get("description")
+                or ""
+            ).strip()
+        cast_ids = scene.get("characters") if isinstance(scene.get("characters"), list) else []
+        prop_ids = scene.get("propsPresent") if isinstance(scene.get("propsPresent"), list) else []
+        if not cast_ids and frames:
+            merged: list[str] = []
+            for frame in frames:
+                for cid in frame.get("cast") or []:
+                    token = str(cid).strip()
+                    if token and token not in merged:
+                        merged.append(token)
+            cast_ids = merged
+        if not prop_ids and frames:
+            merged_p: list[str] = []
+            for frame in frames:
+                for pid in frame.get("props") or []:
+                    token = str(pid).strip()
+                    if token and token not in merged_p:
+                        merged_p.append(token)
+            prop_ids = merged_p
+        dialogue_lines: list[Any] = []
+        if isinstance(scene.get("dialogueGist"), list):
+            for gist in scene.get("dialogueGist") or []:
+                if isinstance(gist, dict):
+                    dialogue_lines.append(
+                        {
+                            "speaker": gist.get("cast_id") or gist.get("speaker") or "",
+                            "line": gist.get("gist") or gist.get("line") or gist.get("text") or "",
+                            "tone": gist.get("tone") or "",
+                        }
+                    )
+        if not dialogue_lines:
+            for frame in frames:
+                for line in frame.get("dialogueLines") or []:
+                    if isinstance(line, dict):
+                        dialogue_lines.append(line)
+        dialogue = str(scene.get("dialogue") or "").strip()
+        if not dialogue:
+            # type: ignore[arg-type] — records may be loosely typed dicts
+            dialogue = _outline_frame_dialogue_text(
+                [line for line in dialogue_lines if isinstance(line, dict)]
+            )
+        beat_id = str(scene.get("beatId") or scene_id or f"beat_{scene_number:03d}")
+        beat_items.append({
+            "id": beat_id,
+            "sceneId": scene_id,
+            "sceneNumber": scene_number,
+            "beatId": beat_id,
+            "beatTimeOfDay": scene.get("timeOfDay") or "",
+            "beatPrimaryLocation": scene.get("location") or scene.get("locationId") or "",
+            "beatCastPresent": cast_ids,
+            "beatPropsPresent": prop_ids,
+            "name": f"Scene {scene_number} · {scene_title}" if scene_title else f"Scene {scene_number}",
+            "title": scene.get("title") or scene_title,
+            "beatIntent": scene.get("beatIntent") or "",
+            "entryState": scene.get("entryState") or entry,
+            "exitState": scene.get("exitState") or exit_value,
+            "whatHappens": what_happens,
+            "description": what_happens,
+            "narrativeBeat": what_happens,
+            "actionSummary": what_happens,
+            "locationId": scene.get("location") or scene.get("locationId") or "",
+            "cast": cast_ids,
+            "props": prop_ids,
+            "hasDialogue": bool(dialogue_lines) or bool(dialogue),
+            "dialogue": dialogue if dialogue.lower() not in {"none", "false", "0", "no"} else "",
+            "dialogueLines": dialogue_lines,
+            "cameraCount": len(frames) or _safe_int(scene.get("estimatedFrames"), 0),
+            "focusType": "outline_beat",
+            "editSectionType": "scene_spec",
+            "editEntityId": scene_id,
+            "focusContext": (
+                f"Scene {scene_number} narrative beat {scene_title}: "
+                f"intent={scene.get('beatIntent') or 'none'}; "
+                f"what_happens={what_happens or 'none'}; "
+                f"entry={_focus_sentence(entry)}; exit={_focus_sentence(exit_value)}; "
+                f"cast={', '.join(str(item) for item in cast_ids) or 'none'}."
+            ),
+        })
     return [
         {
             "title": "Summary",
@@ -873,8 +930,8 @@ def _build_outline_sections(
             "items": summary_items,
         },
         {
-            "title": "Beats",
-            "kind": "beats",
+            "title": "Scenes",
+            "kind": "beats",  # keep kind for API compat; items are scene/beat narrative shells
             "items": beat_items,
         },
         {"title": "Cast", "kind": "cast", "items": entity_cards.get("cast") or bible.get("cast") or []},
@@ -966,22 +1023,37 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                 or beat.get("exit_conditions")
                 or ""
             ).strip()
+            what_happens = str(
+                beat.get("what_happens") or beat.get("line") or beat.get("summary") or ""
+            ).strip()
+            if not what_happens and frames_for_beat:
+                head = frames_for_beat[0] if isinstance(frames_for_beat[0], dict) else {}
+                what_happens = str(
+                    head.get("actionSummary")
+                    or head.get("narrativeBeat")
+                    or head.get("description")
+                    or ""
+                ).strip()
+            setting_line = " ".join(
+                part
+                for part in [
+                    str(beat.get("time_of_day") or "").strip(),
+                    f"Location: {location_name}" if location_name else "",
+                ]
+                if part
+            )
             items.append(
                 {
                     "id": beat_id,
                     "beatId": beat_id,
-                    "sceneId": beat_id,
+                    # v1 dual-read: beat shell is scene-shaped until true SceneNodes exist
+                    "sceneId": str(beat.get("parent_scene_id") or beat.get("scene_id") or beat_id),
                     "number": len(items) + 1,
                     "heading": beat.get("title") or beat_id,
                     "title": beat.get("title") or "",
-                    "description": " ".join(
-                        part
-                        for part in [
-                            str(beat.get("time_of_day") or "").strip(),
-                            f"Location: {location_name}" if location_name else "",
-                        ]
-                        if part
-                    ),
+                    "description": what_happens or setting_line,
+                    "whatHappens": what_happens,
+                    "line": str(beat.get("line") or "").strip(),
                     "location": location_name,
                     "locationId": location_id,
                     "characters": list(beat.get("cast_present") or []),
@@ -996,6 +1068,7 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                     "beatIntent": str(
                         beat.get("beat_intent") or beat.get("scene_intent") or ""
                     ).strip(),
+                    "dialogueGist": list(beat.get("dialogue_gist") or []),
                     "continuityNotes": None,
                     "scenePack": scene_pack_by_id.get(str(beat_id)),
                     "frames": frames_for_beat,

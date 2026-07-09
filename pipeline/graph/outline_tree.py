@@ -189,6 +189,13 @@ def _beat_payload(
     ).strip()
     entry = str(_attr(node, "entry_state", "entry_conditions", default="") or "").strip()
     exit_s = str(_attr(node, "exit_state", "exit_conditions", default="") or "").strip()
+    what_happens = str(
+        _attr(node, "what_happens", "whatHappens", "line", "summary", default="") or ""
+    ).strip()
+    line = str(_attr(node, "line", "shorthand_line", "shorthandLine", default="") or "").strip()
+    # Dialogue gists for script UI (not camera leaves)
+    dialogue_raw = _attr(node, "dialogue_gist", "dialogue_lines", "dialogueGist", default=[])
+    dialogue_gist: list[Any] = list(dialogue_raw) if isinstance(dialogue_raw, list) else []
     return {
         "id": beat_id,
         "kind": "beat",
@@ -201,11 +208,15 @@ def _beat_payload(
         "beatIntent": intent,
         "entryState": entry,
         "exitState": exit_s,
+        "whatHappens": what_happens,
+        "line": line,
+        "dialogueGist": dialogue_gist,
         "timeOfDay": str(_attr(node, "time_of_day", "timeOfDay", default="") or "") or None,
         "locationId": str(
             _attr(node, "primary_location", "location_id", "locationId", default="") or ""
         ),
         "castPresent": _str_list(_attr(node, "cast_present", "castPresent", default=[])),
+        "propsPresent": _str_list(_attr(node, "props_present", "propsPresent", default=[])),
         "cameraCount": len(cameras),
         "cameras": cameras,
     }
@@ -236,11 +247,15 @@ def _scene_payload(
         "sceneIntent": intent,
         "entryState": entry,
         "exitState": exit_s,
+        "whatHappens": str(
+            _attr(node, "what_happens", "whatHappens", "line", "summary", default="") or ""
+        ).strip(),
         "timeOfDay": str(_attr(node, "time_of_day", "timeOfDay", default="") or "") or None,
         "locationId": str(
             _attr(node, "primary_location", "location_id", "locationId", default="") or ""
         ),
         "castPresent": _str_list(_attr(node, "cast_present", "castPresent", default=[])),
+        "propsPresent": _str_list(_attr(node, "props_present", "propsPresent", default=[])),
         "beatCount": len(beats),
         "cameraCount": camera_count,
         "gateA": gate_a

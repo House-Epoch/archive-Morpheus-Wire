@@ -10496,6 +10496,42 @@ button.outline-section-item {
   gap: 8px;
 }
 
+.shot-list-scene-meta {
+  margin: 0 0 10px;
+  padding: 0 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.shot-list-scene-intent,
+.shot-list-scene-states {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.shot-list-scene-states {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.shot-list-beat-intent {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-strong);
+}
+
+.shot-list-camera-count {
+  opacity: 0.75;
+  font-style: normal !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+}
+
 .shot-list-scene-title {
   color: var(--text-primary);
   font-size: 13px;

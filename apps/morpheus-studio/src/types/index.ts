@@ -237,9 +237,14 @@ export interface OutlineTreeBeat {
   beatIntent?: string;
   entryState?: string;
   exitState?: string;
+  /** Script-facing prose: best primary body for the beat card. */
+  whatHappens?: string;
+  line?: string;
+  dialogueGist?: Array<Record<string, unknown> | string>;
   timeOfDay?: string | null;
   locationId?: string;
   castPresent?: string[];
+  propsPresent?: string[];
   cameraCount?: number;
   cameras?: OutlineTreeCamera[];
 }
@@ -254,9 +259,11 @@ export interface OutlineTreeScene {
   sceneIntent?: string;
   entryState?: string;
   exitState?: string;
+  whatHappens?: string;
   timeOfDay?: string | null;
   locationId?: string;
   castPresent?: string[];
+  propsPresent?: string[];
   beatCount?: number;
   cameraCount?: number;
   gateA?: GateAStatus;

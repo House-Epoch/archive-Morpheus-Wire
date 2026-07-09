@@ -1,4 +1,11 @@
-import type { DialogueBlock, SkeletonPlan, StoryboardFrame, TimelineFrame } from '../types';
+import type {
+  DialogueBlock,
+  OutlineTreeBeat,
+  OutlineTreeScene,
+  SkeletonPlan,
+  StoryboardFrame,
+  TimelineFrame,
+} from '../types';
 import {
   dialogueCaptionEntriesForOutlineItem,
   hasDialogueLinkForOutlineItem,
@@ -44,6 +51,7 @@ function dialogueTurnsFromRecords(records: unknown): ScriptDialogueTurn[] {
         textValue(item.line) ||
         textValue(item.text) ||
         textValue(item.dialogue) ||
+        textValue(item.gist) ||
         textValue(item.rawLine);
       if (!text) return null;
       return {
@@ -56,6 +64,7 @@ function dialogueTurnsFromRecords(records: unknown): ScriptDialogueTurn[] {
         tone:
           textValue(item.performanceNote) ||
           textValue(item.tone_delivery) ||
+          textValue(item.tone) ||
           textValue(item.performanceDirection),
         text,
       };
@@ -108,6 +117,8 @@ function dialogueTurnsForItem(
     return [];
   }
 
+  const fromGist = dialogueTurnsFromRecords(item.dialogueGist);
+  if (fromGist.length > 0) return fromGist;
   const fromRecords = dialogueTurnsFromRecords(item.dialogueLines);
   if (fromRecords.length > 0) return fromRecords;
   const dialogue =
@@ -116,78 +127,288 @@ function dialogueTurnsForItem(
   return dialogueTurnsFromText(dialogue);
 }
 
-function sceneKey(item: Record<string, unknown>): string {
-  return textValue(item.sceneId) || `scene-${textValue(item.sceneNumber) || 'unknown'}`;
+/** Best narrative body for a beat card (script UI — not camera direction). */
+function beatActionText(item: Record<string, unknown>): string {
+  return (
+    textValue(item.whatHappens) ||
+    textValue(item.actionSummary) ||
+    textValue(item.beatIntent) ||
+    textValue(item.narrativeBeat) ||
+    textValue(item.line) ||
+    textValue(item.description) ||
+    textValue(item.title) ||
+    'Beat description pending.'
+  );
 }
 
-// The graph's `shot_description` is a machine-facing direction prompt: the
-// composition values and the directing contract's `key: value` pairs joined
-// with "; " (see pipeline/graph/parser/core.py, contract_lines). Rendering it
-// raw buries the one readable action line under a wall of duplicated tokens.
-// Detect that shape and pull out the structured pieces so the card can show
-// a human shot description with the full direction behind a toggle.
-const CONTRACT_KEY_RE = /^([a-z][a-z _]{1,30}):\s*(.+)$/;
+interface ScriptBeatCard {
+  key: string;
+  beatNumber: number;
+  title: string;
+  intent: string;
+  entryState: string;
+  exitState: string;
+  action: string;
+  location: string;
+  cast: string[];
+  props: string[];
+  cameraCount: number;
+  item: Record<string, unknown>;
+}
 
-function parseDirectionContract(value: string): Record<string, string> {
-  const fields: Record<string, string> = {};
-  for (const segment of value.split(';')) {
-    const match = segment.trim().match(CONTRACT_KEY_RE);
-    if (match) {
-      const key = match[1].trim().replace(/\s+/g, '_');
-      if (!(key in fields)) fields[key] = match[2].trim();
+interface ScriptSceneGroup {
+  key: string;
+  sceneNumber: number;
+  label: string;
+  intent: string;
+  entryState: string;
+  exitState: string;
+  location: string;
+  timeOfDay: string;
+  cast: string[];
+  beats: ScriptBeatCard[];
+}
+
+function sceneHeadingLabel(parts: {
+  number: number;
+  title?: string;
+  timeOfDay?: string;
+  location?: string;
+}): string {
+  const base = parts.number > 0 ? `Scene ${parts.number}` : 'Scene';
+  return [base, parts.title, parts.timeOfDay, parts.location].filter(Boolean).join(' · ');
+}
+
+function groupsFromOutlineTree(scenes: OutlineTreeScene[]): ScriptSceneGroup[] {
+  return scenes.map((scene, sceneIndex) => {
+    const sceneNumber = scene.number ?? sceneIndex + 1;
+    const location = textValue(scene.locationId);
+    const timeOfDay = textValue(scene.timeOfDay);
+    const beats = (scene.beats || []).map((beat: OutlineTreeBeat, beatIndex) => {
+      const beatNumber = beat.number ?? beatIndex + 1;
+      const item: Record<string, unknown> = {
+        ...beat,
+        sceneId: scene.sceneId || scene.id,
+        sceneNumber,
+        beatId: beat.beatId || beat.id,
+        whatHappens: (beat as OutlineTreeBeat & { whatHappens?: string }).whatHappens,
+        dialogueGist: (beat as OutlineTreeBeat & { dialogueGist?: unknown }).dialogueGist,
+        dialogueLines: (beat as OutlineTreeBeat & { dialogueLines?: unknown }).dialogueLines,
+        cast: beat.castPresent,
+        props: (beat as OutlineTreeBeat & { propsPresent?: string[] }).propsPresent,
+      };
+      return {
+        key: beat.id || beat.beatId || `${scene.id}-beat-${beatNumber}`,
+        beatNumber,
+        title: textValue(beat.title) || `Beat ${beatNumber}`,
+        intent: textValue(beat.beatIntent),
+        entryState: textValue(beat.entryState),
+        exitState: textValue(beat.exitState),
+        action: beatActionText(item),
+        location: textValue(beat.locationId) || location,
+        cast: listValue(beat.castPresent),
+        props: listValue((beat as OutlineTreeBeat & { propsPresent?: string[] }).propsPresent),
+        cameraCount: beat.cameraCount ?? beat.cameras?.length ?? 0,
+        item,
+      };
+    });
+
+    // Virtual-only tree with no beat bodies: synthesize one beat from scene narrative.
+    if (beats.length === 0) {
+      const item: Record<string, unknown> = {
+        sceneId: scene.sceneId || scene.id,
+        sceneNumber,
+        beatId: scene.sceneId || scene.id,
+        whatHappens: (scene as OutlineTreeScene & { whatHappens?: string }).whatHappens,
+        beatIntent: scene.sceneIntent,
+        entryState: scene.entryState,
+        exitState: scene.exitState,
+        cast: scene.castPresent,
+        props: (scene as OutlineTreeScene & { propsPresent?: string[] }).propsPresent,
+        locationId: scene.locationId,
+      };
+      beats.push({
+        key: `${scene.id}-primary`,
+        beatNumber: 1,
+        title: textValue(scene.title) || 'Primary beat',
+        intent: textValue(scene.sceneIntent),
+        entryState: textValue(scene.entryState),
+        exitState: textValue(scene.exitState),
+        action: beatActionText(item),
+        location,
+        cast: listValue(scene.castPresent),
+        props: listValue((scene as OutlineTreeScene & { propsPresent?: string[] }).propsPresent),
+        cameraCount: scene.cameraCount ?? 0,
+        item,
+      });
+    }
+
+    return {
+      key: scene.id || scene.sceneId || `scene-${sceneNumber}`,
+      sceneNumber,
+      label: sceneHeadingLabel({
+        number: sceneNumber,
+        title: textValue(scene.title),
+        timeOfDay,
+        location,
+      }),
+      intent: textValue(scene.sceneIntent),
+      entryState: textValue(scene.entryState),
+      exitState: textValue(scene.exitState),
+      location,
+      timeOfDay,
+      cast: listValue(scene.castPresent),
+      beats,
+    };
+  });
+}
+
+function groupsFromSkeletonScenes(plan: SkeletonPlan): ScriptSceneGroup[] {
+  const scenes = plan.scenes || [];
+  if (!scenes.length) return [];
+  return scenes.map((scene, index) => {
+    const raw = scene as unknown as Record<string, unknown>;
+    const sceneNumber = Number(raw.number || raw.sceneNumber || index + 1) || index + 1;
+    const sceneId = textValue(raw.id || raw.sceneId) || `scene-${sceneNumber}`;
+    const location = textValue(raw.location || raw.locationId);
+    const timeOfDay = textValue(raw.timeOfDay);
+    const title = textValue(raw.title || raw.heading);
+    const item: Record<string, unknown> = {
+      ...raw,
+      sceneId,
+      sceneNumber,
+      beatId: textValue(raw.beatId) || sceneId,
+      whatHappens: raw.whatHappens || raw.description,
+      cast: raw.characters || raw.cast,
+      props: raw.propsPresent || raw.props,
+    };
+    return {
+      key: sceneId,
+      sceneNumber,
+      label: sceneHeadingLabel({ number: sceneNumber, title, timeOfDay, location }),
+      intent: textValue(raw.beatIntent || raw.sceneIntent),
+      entryState: textValue(raw.entryState || raw.entryConditions),
+      exitState: textValue(raw.exitState || raw.exitConditions),
+      location,
+      timeOfDay,
+      cast: listValue(raw.characters || raw.cast),
+      beats: [
+        {
+          key: textValue(raw.beatId) || sceneId,
+          beatNumber: 1,
+          title: title || `Beat 1`,
+          intent: textValue(raw.beatIntent || raw.sceneIntent),
+          entryState: textValue(raw.entryState || raw.entryConditions),
+          exitState: textValue(raw.exitState || raw.exitConditions),
+          action: beatActionText(item),
+          location,
+          cast: listValue(raw.characters || raw.cast),
+          props: listValue(raw.propsPresent || raw.props),
+          cameraCount: Number(raw.estimatedFrames || (Array.isArray(raw.frames) ? raw.frames.length : 0) || 0),
+          item,
+        },
+      ],
+    };
+  });
+}
+
+/**
+ * Legacy outlineSections kind=beats used to be frame cards.
+ * Collapse by scene → one narrative beat (prefer beat-level fields; else merge).
+ */
+function groupsFromOutlineSectionItems(items: Record<string, unknown>[]): ScriptSceneGroup[] {
+  const groups: ScriptSceneGroup[] = [];
+  for (const item of items) {
+    const sceneId =
+      textValue(item.sceneId) ||
+      textValue(item.parentSceneId) ||
+      `scene-${textValue(item.sceneNumber) || groups.length + 1}`;
+    let group = groups.find((entry) => entry.key === sceneId);
+    const sceneNumber = Number(item.sceneNumber) || groups.length + 1;
+    if (!group) {
+      group = {
+        key: sceneId,
+        sceneNumber,
+        label: sceneHeadingLabel({
+          number: sceneNumber,
+          title: textValue(item.sceneTitle) || textValue(item.title),
+          timeOfDay: textValue(item.beatTimeOfDay),
+          location: textValue(item.beatPrimaryLocation) || textValue(item.locationId),
+        }),
+        intent: textValue(item.sceneIntent) || textValue(item.beatIntent),
+        entryState: textValue(item.entryState),
+        exitState: textValue(item.exitState),
+        location: textValue(item.beatPrimaryLocation) || textValue(item.locationId),
+        timeOfDay: textValue(item.beatTimeOfDay),
+        cast: listValue(item.beatCastPresent || item.cast),
+        beats: [],
+      };
+      groups.push(group);
+    }
+
+    const isFrameLeaf =
+      item.focusType === 'outline_frame' ||
+      item.localFrame != null ||
+      Boolean(textValue(item.frameId));
+    const beatId = textValue(item.beatId) || (isFrameLeaf ? sceneId : textValue(item.id)) || sceneId;
+
+    // Prefer one card per beatId; collapse multiple frame leaves into that beat.
+    let beat = group.beats.find((b) => b.key === beatId || b.item.beatId === beatId);
+    if (!beat) {
+      beat = {
+        key: beatId,
+        beatNumber: group.beats.length + 1,
+        title: textValue(item.title) || textValue(item.name) || `Beat ${group.beats.length + 1}`,
+        intent: textValue(item.beatIntent),
+        entryState: textValue(item.entryState),
+        exitState: textValue(item.exitState),
+        action: beatActionText(item),
+        location: textValue(item.locationId) || group.location,
+        cast: listValue(item.cast || item.beatCastPresent),
+        props: listValue(item.props || item.beatPropsPresent),
+        cameraCount: Number(item.cameraCount) || (isFrameLeaf ? 1 : 0),
+        item: { ...item, beatId, sceneId },
+      };
+      group.beats.push(beat);
+    } else if (isFrameLeaf) {
+      beat.cameraCount += 1;
+      // Keep first strong action; if still pending, upgrade from this frame's narrative.
+      if (beat.action === 'Beat description pending.' || beat.action.length < 12) {
+        const next = beatActionText(item);
+        if (next && next !== 'Beat description pending.') beat.action = next;
+      }
+      const cast = listValue(item.cast);
+      for (const name of cast) {
+        if (!beat.cast.includes(name)) beat.cast.push(name);
+      }
+      // Merge dialogue lines into the beat item for caption resolution
+      const existing = Array.isArray(beat.item.dialogueLines) ? [...(beat.item.dialogueLines as unknown[])] : [];
+      const more = Array.isArray(item.dialogueLines) ? (item.dialogueLines as unknown[]) : [];
+      beat.item = {
+        ...beat.item,
+        dialogueLines: [...existing, ...more],
+        dialogue: textValue(beat.item.dialogue) || textValue(item.dialogue),
+      };
     }
   }
-  return fields;
+  return groups;
 }
 
-function looksLikeDirectionContract(value: string): boolean {
-  return value.includes('; shot: ') || value.includes('shot type') || (value.length > 240 && value.split(';').length > 6);
-}
+function buildScriptGroups(skeletonPlan?: SkeletonPlan | null): ScriptSceneGroup[] {
+  const treeScenes = skeletonPlan?.outlineTree?.scenes;
+  if (Array.isArray(treeScenes) && treeScenes.length > 0) {
+    return groupsFromOutlineTree(treeScenes);
+  }
 
-interface ShotCardText {
-  action: string;
-  cameraTag: string;
-  blocking: string;
-  direction: string;
-}
+  const fromScenes = skeletonPlan ? groupsFromSkeletonScenes(skeletonPlan) : [];
+  if (fromScenes.length > 0) return fromScenes;
 
-function shotCardText(item: Record<string, unknown>): ShotCardText {
-  const rawDescription = textValue(item.description);
-  const rawShotDescription = textValue(item.shotDescription) || rawDescription;
-  const isContract = looksLikeDirectionContract(rawShotDescription);
-  const contract = isContract ? parseDirectionContract(rawShotDescription) : {};
-  const blocking = textValue(item.blocking) || contract.blocking || '';
-
-  const action =
-    textValue(item.actionSummary) ||
-    (!looksLikeDirectionContract(rawDescription) ? rawDescription : '') ||
-    blocking ||
-    textValue(item.narrativeBeat) ||
-    contract.blocking ||
-    'Frame direction pending.';
-
-  const cameraTag = [contract.shot, contract.angle, contract.movement]
-    .filter(Boolean)
-    .join(' · ')
-    || (isContract ? rawShotDescription.split(';')[0].trim() : textValue(item.camera) !== action ? textValue(item.camera) : '');
-
-  const blockingIsEcho = !blocking
-    || action.toLowerCase().includes(blocking.toLowerCase())
-    || blocking.toLowerCase().includes(action.toLowerCase());
-  return {
-    action,
-    cameraTag: cameraTag === action ? '' : cameraTag,
-    blocking: blockingIsEcho ? '' : blocking,
-    direction: isContract ? rawShotDescription : '',
-  };
-}
-
-function sceneLabel(item: Record<string, unknown>): string {
-  const number = textValue(item.sceneNumber);
-  const base = number ? `Beat ${number}` : textValue(item.sceneId) || 'Beat';
-  const timeOfDay = textValue(item.beatTimeOfDay);
-  const location = textValue(item.beatPrimaryLocation) || textValue(item.locationId);
-  return [base, timeOfDay, location].filter(Boolean).join(' · ');
+  const sectionItems =
+    skeletonPlan?.outlineSections
+      ?.find((section) => section.kind === 'beats' || section.kind === 'scenes')
+      ?.items
+      ?.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object')) ?? [];
+  return groupsFromOutlineSectionItems(sectionItems);
 }
 
 export function ShotListView({
@@ -197,28 +418,14 @@ export function ShotListView({
   storyboardFrames = [],
   timelineFrames = [],
 }: ShotListViewProps) {
-  const beatItems =
-    skeletonPlan?.outlineSections
-      ?.find((section) => section.kind === 'beats')
-      ?.items
-      ?.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object')) ?? [];
+  const groups = buildScriptGroups(skeletonPlan);
+  const beatCount = groups.reduce((sum, g) => sum + g.beats.length, 0);
 
-  const grouped = beatItems.reduce<Array<{ key: string; label: string; items: Record<string, unknown>[] }>>((acc, item) => {
-    const key = sceneKey(item);
-    let group = acc.find((entry) => entry.key === key);
-    if (!group) {
-      group = { key, label: sceneLabel(item), items: [] };
-      acc.push(group);
-    }
-    group.items.push(item);
-    return acc;
-  }, []);
-
-  if (grouped.length === 0 && scriptText) {
+  if (groups.length === 0 && scriptText) {
     return (
       <div className="shot-list-view">
         <div className="shot-list-toolbar">
-          <span>0 frames</span>
+          <span>0 scenes</span>
         </div>
         <div className="shot-list-empty">Script structure is being prepared.</div>
       </div>
@@ -228,31 +435,61 @@ export function ShotListView({
   return (
     <div className="shot-list-view">
       <div className="shot-list-toolbar">
-        <span>{beatItems.length} frame{beatItems.length === 1 ? '' : 's'}</span>
+        <span>
+          {groups.length} scene{groups.length === 1 ? '' : 's'}
+          {beatCount > 0 ? ` · ${beatCount} beat${beatCount === 1 ? '' : 's'}` : ''}
+        </span>
       </div>
-      {grouped.map((group) => (
+      {groups.map((group) => (
         <section key={group.key} className="shot-list-scene" aria-label={group.label}>
           <div className="shot-list-scene-title">{group.label}</div>
+          {(group.intent || group.entryState || group.exitState) ? (
+            <div className="shot-list-scene-meta">
+              {group.intent ? <p className="shot-list-scene-intent">{group.intent}</p> : null}
+              {(group.entryState || group.exitState) ? (
+                <p className="shot-list-scene-states">
+                  {group.entryState ? <span>In: {group.entryState}</span> : null}
+                  {group.entryState && group.exitState ? <span aria-hidden="true"> → </span> : null}
+                  {group.exitState ? <span>Out: {group.exitState}</span> : null}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           <div className="shot-list-cards">
-            {group.items.map((item, index) => {
-              const localFrame = textValue(item.localFrame) || String(index + 1);
-              const location = textValue(item.locationId);
-              const cast = listValue(item.cast);
-              const props = listValue(item.props);
-              const dialogueTurns = dialogueTurnsForItem(item, dialogueBlocks, storyboardFrames, timelineFrames);
-              const { action, cameraTag, blocking, direction } = shotCardText(item);
+            {group.beats.map((beat) => {
+              const dialogueTurns = dialogueTurnsForItem(
+                beat.item,
+                dialogueBlocks,
+                storyboardFrames,
+                timelineFrames,
+              );
               return (
-                <article key={`${group.key}-${localFrame}-${index}`} className="shot-list-card">
+                <article key={beat.key} className="shot-list-card">
                   <div className="shot-list-card-topline">
-                    <span>F{localFrame}</span>
-                    {cameraTag ? <strong>{cameraTag}</strong> : null}
-                    {location ? <em>{location}</em> : null}
+                    <span>B{beat.beatNumber}</span>
+                    <strong>{beat.title}</strong>
+                    {beat.location ? <em>{beat.location}</em> : null}
+                    {beat.cameraCount > 0 ? (
+                      <em className="shot-list-camera-count">
+                        {beat.cameraCount} camera{beat.cameraCount === 1 ? '' : 's'}
+                      </em>
+                    ) : null}
                   </div>
-                  <p className="shot-list-card-action">{action}</p>
+                  {beat.intent && beat.intent !== beat.action ? (
+                    <p className="shot-list-beat-intent">{beat.intent}</p>
+                  ) : null}
+                  <p className="shot-list-card-action">{beat.action}</p>
+                  {(beat.entryState || beat.exitState) ? (
+                    <p className="shot-list-blocking">
+                      {beat.entryState ? `Entry: ${beat.entryState}` : ''}
+                      {beat.entryState && beat.exitState ? ' · ' : ''}
+                      {beat.exitState ? `Exit: ${beat.exitState}` : ''}
+                    </p>
+                  ) : null}
                   {dialogueTurns.length > 0 ? (
-                    <div className="shot-list-dialogue-blocks" aria-label={`Dialogue for frame ${localFrame}`}>
+                    <div className="shot-list-dialogue-blocks" aria-label={`Dialogue for beat ${beat.beatNumber}`}>
                       {dialogueTurns.map((turn, turnIndex) => (
-                        <div key={`${group.key}-${localFrame}-dialogue-${turnIndex}`} className="shot-list-dialogue-turn">
+                        <div key={`${beat.key}-dialogue-${turnIndex}`} className="shot-list-dialogue-turn">
                           {turn.speaker ? <div className="shot-list-dialogue-speaker">{turn.speaker}</div> : null}
                           {turn.tone ? <div className="shot-list-dialogue-parenthetical">({turn.tone})</div> : null}
                           <p className="shot-list-dialogue-line">{turn.text}</p>
@@ -260,18 +497,15 @@ export function ShotListView({
                       ))}
                     </div>
                   ) : null}
-                  {blocking ? <p className="shot-list-blocking">{blocking}</p> : null}
-                  {(cast.length > 0 || props.length > 0) ? (
+                  {(beat.cast.length > 0 || beat.props.length > 0) ? (
                     <div className="shot-list-pills">
-                      {cast.slice(0, 5).map((name) => <span key={`cast-${name}`}>{name}</span>)}
-                      {props.slice(0, 4).map((name) => <span key={`prop-${name}`}>{name}</span>)}
+                      {beat.cast.slice(0, 5).map((name) => (
+                        <span key={`cast-${name}`}>{name}</span>
+                      ))}
+                      {beat.props.slice(0, 4).map((name) => (
+                        <span key={`prop-${name}`}>{name}</span>
+                      ))}
                     </div>
-                  ) : null}
-                  {direction ? (
-                    <details className="shot-list-direction">
-                      <summary>Full direction</summary>
-                      <p>{direction}</p>
-                    </details>
                   ) : null}
                 </article>
               );

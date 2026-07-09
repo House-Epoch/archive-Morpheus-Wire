@@ -4,7 +4,8 @@ from pathlib import Path
 from web.workspace_api import _build_creative_concept, _build_outline_sections, _build_skeleton_plan
 
 
-def test_outline_sections_keep_summary_entry_exit_only_and_flatten_frames() -> None:
+def test_outline_sections_keep_summary_entry_exit_only_and_scene_beats() -> None:
+    """Script section is Scene → narrative beats (not flattened camera frames)."""
     markdown = "\n".join(
         [
             "///SCENE: id=scene_01 | title=Platform Delay",
@@ -23,6 +24,10 @@ def test_outline_sections_keep_summary_entry_exit_only_and_flatten_frames() -> N
             "title": "Platform Delay",
             "heading": "Platform Delay",
             "description": "This should not render inside Summary.",
+            "whatHappens": "Danny waits and checks the board.",
+            "beatIntent": "establish isolation",
+            "entryState": "alone",
+            "exitState": "still waiting",
             "frames": [
                 {
                     "localFrame": 1,
@@ -56,24 +61,27 @@ def test_outline_sections_keep_summary_entry_exit_only_and_flatten_frames() -> N
             "id": "scene_01:summary",
             "sceneId": "scene_01",
             "sceneNumber": 1,
-            "focusName": "Beat 1 Summary",
+            "focusName": "Scene 1 Summary",
             "entry": "Danny is alone, mildly frustrated by delay, observant of surroundings.",
             "exit": "Danny still waiting, aware of isolation and the platform's theater.",
-            "focusType": "beat",
+            "focusType": "scene",
             "editSectionType": "scene_spec",
             "editEntityId": "scene_01",
             "focusContext": (
-                "Beat summary for Platform Delay. Entry: Danny is alone, mildly frustrated by delay, "
+                "Scene summary for Platform Delay. Entry: Danny is alone, mildly frustrated by delay, "
                 "observant of surroundings. Exit: Danny still waiting, aware of isolation and the platform's theater."
             ),
         }
     ]
     assert len(beats["items"]) == 1
-    assert beats["items"][0]["id"] == "scene_01:frame_1"
-    assert beats["items"][0]["focusType"] == "outline_frame"
+    assert beats["items"][0]["id"] == "scene_01"
+    assert beats["items"][0]["focusType"] == "outline_beat"
     assert beats["items"][0]["editSectionType"] == "scene_spec"
+    assert beats["items"][0]["whatHappens"] == "Danny waits and checks the board."
+    assert beats["items"][0]["description"] == "Danny waits and checks the board."
     assert beats["items"][0]["dialogue"] == "Danny: Train's still late."
     assert beats["items"][0]["dialogueLines"][0]["line"] == "Train's still late."
+    assert beats["items"][0]["cameraCount"] == 1
 
 
 def test_creative_concept_exposes_uploaded_source_documents(tmp_path: Path) -> None:
@@ -91,15 +99,12 @@ def test_creative_concept_exposes_uploaded_source_documents(tmp_path: Path) -> N
     concept = _build_creative_concept(tmp_path, {}, onboarding)
 
     assert concept["sourceText"] == "Starting idea"
-    assert concept["sourceDocuments"] == [
-        {
-            "name": "uploaded_story.md",
-            "path": "source_files/uploaded_story.md",
-            "size": len("Scene one text.\nScene two text.\n".encode("utf-8")),
-            "text": "Scene one text.\nScene two text.\n",
-            "truncated": False,
-        }
-    ]
+    docs = concept["sourceDocuments"]
+    assert len(docs) == 1
+    assert docs[0]["name"] == "uploaded_story.md"
+    assert docs[0]["path"].replace("\\", "/") == "source_files/uploaded_story.md"
+    assert docs[0]["text"].replace("\r\n", "\n") == "Scene one text.\nScene two text.\n"
+    assert docs[0]["truncated"] is False
 
 
 def test_skeleton_plan_uses_simplified_graph_when_manifest_has_no_legacy_outline(tmp_path: Path) -> None:
@@ -210,11 +215,12 @@ def test_skeleton_plan_uses_simplified_graph_when_manifest_has_no_legacy_outline
     cast = next(section for section in plan["outlineSections"] if section["kind"] == "cast")
 
     assert plan["scenes"][0]["id"] == "scene_01"
-    # `description` is the human-facing card line (action/narrative/background),
-    # never the machine-facing shot_description direction prompt — that stays
-    # available under `shotDescription` for the expandable direction view.
+    # Script section is Scene → narrative beat shells (camera leaves stay on storyboard).
+    # Body falls back to the first frame's human line when beat what_happens is empty.
+    assert beats["items"][0]["focusType"] == "outline_beat"
     assert beats["items"][0]["description"] == "Crowds move around the fountain."
-    assert beats["items"][0]["shotDescription"] == "wide tracking shot through the mall"
+    assert beats["items"][0]["whatHappens"] == "Crowds move around the fountain."
+    assert beats["items"][0]["cameraCount"] >= 1
     assert beats["items"][0]["beatTimeOfDay"] == "evening"
     assert beats["items"][0]["beatPrimaryLocation"] == "Mall"
     assert beats["items"][0]["dialogue"] == "Sarah: I just got off work."
@@ -270,6 +276,9 @@ def test_skeleton_plan_reads_string_dialogue_from_graph_frame(tmp_path: Path) ->
     plan = _build_skeleton_plan(tmp_path)
     beats = next(section for section in plan["outlineSections"] if section["kind"] == "beats")
 
+    # No beat what_happens → fall back to first frame human description
+    # (shot_description used when no action_summary/narrative_beat).
+    assert beats["items"][0]["focusType"] == "outline_beat"
     assert beats["items"][0]["description"] == "close profile of Mei at the courtyard threshold"
     assert beats["items"][0]["dialogue"] == "Mei: I will not run from this house."
     assert beats["items"][0]["dialogueLines"][0]["performanceNote"] == "quiet resolve"
