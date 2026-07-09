@@ -75,6 +75,16 @@ from pipeline.graph.schema_support import (
     canonical_edge_id,
     resolve_cast_state_tag,
 )
+from pipeline.graph.sketch_types import (
+    ActContainer,
+    BeatAttachment,
+    CompositionSeed,
+    CorrectionOp,
+    CulledItem,
+    EntityPresenceRecord,
+    SketchMeta,
+    TemporalStateSlot,
+)
 
 
 # Field-migration version for payload shape (legacy wrappers, dialogue registry, …).
@@ -382,6 +392,18 @@ class CastNode(BaseModel):
     # State variant tracking
     state_variants: dict[str, CastStateVariant] = Field(default_factory=dict)
 
+    # ── Sketch layer (Lucid-merge Tier A/B) — additive, empty on legacy ──
+    sketch_status: str = "proposed"  # proposed|confirmed|provisional|culled_restored|dropped
+    extract_confidence: float = 0.0
+    mention_count: int = 0
+    significance: str = ""
+    aliases: list[str] = Field(default_factory=list)
+    evidence: list[str] = Field(default_factory=list)
+    merged_from: list[str] = Field(default_factory=list)
+    version_hash: str = ""
+    breadcrumb: str = ""
+    sub_entry_categories: list[str] = Field(default_factory=list)
+
     provenance: Provenance = Field(default_factory=Provenance)
 
     # Per-field provenance — sidecar map keyed by dotted field path
@@ -498,6 +520,18 @@ class LocationNode(BaseModel):
     # ReferenceImageCollector._resolve_location prefers these over the ephemeral
     # grid-cut crops. See LocationDirectionVariant. Absent → grid-cut fallback.
     direction_variants: dict[str, LocationDirectionVariant] = Field(default_factory=dict)
+
+    # ── Sketch layer (Lucid-merge Tier A/B) ──
+    sketch_status: str = "proposed"
+    extract_confidence: float = 0.0
+    mention_count: int = 0
+    significance: str = ""
+    aliases: list[str] = Field(default_factory=list)
+    evidence: list[str] = Field(default_factory=list)
+    merged_from: list[str] = Field(default_factory=list)
+    version_hash: str = ""
+    breadcrumb: str = ""
+    sub_entry_categories: list[str] = Field(default_factory=list)
 
     provenance: Provenance = Field(default_factory=Provenance)
 
@@ -624,6 +658,18 @@ class PropNode(BaseModel):
     storage_object_path: Optional[str] = None  # e.g. "proj-abc/props/generated/prop_id.png"
     storage_bucket: Optional[str] = None        # e.g. "project-assets"
 
+    # ── Sketch layer (Lucid-merge Tier A/B) ──
+    sketch_status: str = "proposed"
+    extract_confidence: float = 0.0
+    mention_count: int = 0
+    significance: str = ""
+    aliases: list[str] = Field(default_factory=list)
+    evidence: list[str] = Field(default_factory=list)
+    merged_from: list[str] = Field(default_factory=list)
+    version_hash: str = ""
+    breadcrumb: str = ""
+    sub_entry_categories: list[str] = Field(default_factory=list)
+
     provenance: Provenance = Field(default_factory=Provenance)
 
     # Per-field provenance — sidecar map keyed by dotted field path
@@ -658,6 +704,13 @@ class SceneNode(BaseModel):
     entry_state: str = ""
     exit_state: str = ""
     arc_position: str = ""
+    # ── Sketch layer ──
+    boundary_reason: str = ""  # slug|markdown|prose_window|import|user|""
+    breadcrumb: str = ""
+    int_ext: str = ""
+    location_text: str = ""  # unresolved location text before entity match
+    presence: list[EntityPresenceRecord] = Field(default_factory=list)
+    explicit_time: str = ""  # freeform "Two days later" etc. (time_of_day is enum-ish)
     provenance: Provenance = Field(default_factory=Provenance)
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
@@ -751,6 +804,24 @@ class BeatNode(BaseModel):
     visual_requirements: dict[str, Any] = Field(default_factory=dict)
     cast_in_frame: list[str] = Field(default_factory=list)
     prop_in_frame: list[str] = Field(default_factory=list)
+    # ── Sketch layer: operator triple + attachments (Lucid beat role) ──
+    item_entity_id: str = ""
+    item_text: str = ""
+    verb_canonical: str = ""
+    verb_original: str = ""
+    object_entity_id: str = ""
+    object_text: str = ""
+    shorthand_line: str = ""
+    is_attempted: bool = False
+    extract_confidence: float = 0.0
+    confidence_tier: str = ""  # high|low|unknown|""
+    beat_origin: str = ""  # import|claim|user|corrector|tagger|outline
+    is_confirmed: bool = False
+    attachments: list[BeatAttachment] = Field(default_factory=list)
+    presence: list[EntityPresenceRecord] = Field(default_factory=list)
+    breadcrumb: str = ""
+    prose_offset_start: Optional[int] = None
+    prose_offset_end: Optional[int] = None
     provenance: Provenance = Field(default_factory=Provenance)
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
@@ -764,6 +835,17 @@ class BeatNode(BaseModel):
             migrated["beat_id"] = migrated.get("scene_id")
         if not migrated.get("primary_location") and migrated.get("location_id"):
             migrated["primary_location"] = migrated.get("location_id")
+        # Lucid beat table aliases
+        if not migrated.get("item_entity_id") and migrated.get("itemEntityId"):
+            migrated["item_entity_id"] = migrated.get("itemEntityId") or ""
+        if not migrated.get("object_entity_id") and migrated.get("objectEntityId"):
+            migrated["object_entity_id"] = migrated.get("objectEntityId") or ""
+        if not migrated.get("verb_canonical") and migrated.get("verbCanonical"):
+            migrated["verb_canonical"] = migrated.get("verbCanonical") or ""
+        if not migrated.get("shorthand_line") and migrated.get("shorthandLine"):
+            migrated["shorthand_line"] = migrated.get("shorthandLine") or ""
+        if not migrated.get("prose_span") and migrated.get("proseSpan"):
+            migrated["prose_span"] = migrated.get("proseSpan") or ""
         time_value = (
             migrated.get("time_of_day")
             or migrated.get("explicit_time")
@@ -1071,6 +1153,15 @@ class FrameNode(BaseModel):
     # Prose origin (preserved from decomposition)
     narrative_beat: str = ""                 # Environment-first visual description
     source_text: str = ""                   # Original prose excerpt this frame comes from
+
+    # ── Sketch layer: camera consumes beat attachments (not second story layer) ──
+    attachment_ids: list[str] = Field(default_factory=list)  # BeatAttachment.attachment_id refs
+    sketch_signals: list[str] = Field(default_factory=list)  # int_ext|loc|time|mood bags
+    source_offset_start: Optional[int] = None
+    source_offset_end: Optional[int] = None
+    breadcrumb: str = ""
+    composition_seed: Optional[CompositionSeed] = None
+    coverage_rank: int = 1  # alias surface for rank; primary=1
 
     # Entity wiring — keyed registries on NarrativeGraph are canonical
     location_id: Optional[str] = None       # Specific location variant for this frame

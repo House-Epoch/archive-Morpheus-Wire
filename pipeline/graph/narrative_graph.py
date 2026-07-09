@@ -36,6 +36,14 @@ from pipeline.graph.schema import (
     VisualDirection,
     WorldContext,
 )
+from pipeline.graph.sketch_types import (
+    ActContainer,
+    CorrectionOp,
+    CulledItem,
+    EntityPresenceRecord,
+    SketchMeta,
+    TemporalStateSlot,
+)
 
 
 class NarrativeGraph(BaseModel):
@@ -152,6 +160,18 @@ class NarrativeGraph(BaseModel):
     provisional_entity_ids: list[str] = Field(default_factory=list)
     enrichment_ledger: dict[str, str] = Field(default_factory=dict)
     claim_meta: dict[str, Any] = Field(default_factory=dict)
+
+    # ─── Sketch layer (Lucid-merge Tier A/B) — additive, empty on legacy ──
+    # Mechanical extract + resolve cull memory; correctors consume these.
+    sketch_meta: SketchMeta = Field(default_factory=SketchMeta)
+    culled_items: list[CulledItem] = Field(default_factory=list)
+    correction_ledger: list[CorrectionOp] = Field(default_factory=list)
+    temporal_slots: list[TemporalStateSlot] = Field(default_factory=list)
+    # Typed presence join (mirrors / extends beat_entity_presence dict list).
+    entity_presence: list[EntityPresenceRecord] = Field(default_factory=list)
+    # Coarse act/sequence containers (CP2 spirit, lightweight).
+    acts: list[ActContainer] = Field(default_factory=list)
+    act_order: list[str] = Field(default_factory=list)
 
     @property
     def scenes(self) -> dict[str, Any]:

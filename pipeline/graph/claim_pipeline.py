@@ -65,6 +65,37 @@ def build_from_source_and_claims(
         census_ids=census_ids,
         ontology_v2=ontology_v2,
     )
+    # Tier A/B sketch layer: entity evidence, beat triples/attachments,
+    # presence, co-occurrence edges, act containers, composition seeds.
+    sketch_report: dict[str, Any] = {}
+    try:
+        from pipeline.graph.sketch_project import (
+            apply_sketch_layer,
+            culled_from_census_noise,
+        )
+
+        kept_ids = set(census_ids) | set(graph.cast) | set(graph.locations) | set(graph.props)
+        # Candidates that never landed as nodes → culled context for correctors
+        culled = culled_from_census_noise(
+            list(census.get("candidates") or []),
+            kept_ids,
+            reason="not_materialized_in_claim_graph",
+        )
+        extract = census.get("extract") if isinstance(census.get("extract"), dict) else None
+        sketch_report = apply_sketch_layer(
+            graph,
+            census=census,
+            extract=extract,
+            culled=culled,
+            source="o2_extract+claim",
+        )
+    except Exception as exc:  # noqa: BLE001
+        sketch_report = {"error": str(exc)}
+        try:
+            graph.build_log.append(f"sketch_project_failed: {exc}")
+        except Exception:  # noqa: BLE001
+            pass
+
     enrich_result: dict[str, Any] = {}
     if run_enrichment:
         enrich_result = run_field_enrichment(
@@ -81,6 +112,7 @@ def build_from_source_and_claims(
         },
         "graph": graph,
         "enrichment": enrich_result,
+        "sketch": sketch_report,
         "mode": "claim",
         "claimModeEnabled": stage1_claim_mode_enabled(),
     }

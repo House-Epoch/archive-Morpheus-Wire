@@ -127,6 +127,9 @@ def build_graph_from_claims(
                 display_name=ent.display_name or ent.id,
                 age=ent.age or "",
                 summary=ent.narrative_function or ent.role or "",
+                significance=ent.narrative_function or ent.role or "",
+                sketch_status="provisional" if ent.provisional else "confirmed",
+                sub_entry_categories=list(ent.fields_to_enrich or ["appearance", "wardrobe"]),
                 provenance=_prov("claim:bible"),
             )
             for field in ent.fields_to_enrich or ["appearance", "wardrobe"]:
@@ -136,6 +139,9 @@ def build_graph_from_claims(
                 location_id=ent.id,
                 name=ent.display_name or ent.id,
                 summary=ent.narrative_function or "",
+                significance=ent.narrative_function or "",
+                sketch_status="provisional" if ent.provisional else "confirmed",
+                sub_entry_categories=list(ent.fields_to_enrich or ["description", "atmosphere"]),
                 provenance=_prov("claim:bible"),
             )
             for field in ent.fields_to_enrich or ["description", "atmosphere"]:
@@ -146,6 +152,9 @@ def build_graph_from_claims(
                 name=ent.display_name or ent.id,
                 summary=ent.narrative_function or "",
                 associated_cast=[ent.owner_cast_id] if ent.owner_cast_id else [],
+                significance=ent.narrative_function or "",
+                sketch_status="provisional" if ent.provisional else "confirmed",
+                sub_entry_categories=list(ent.fields_to_enrich or ["appearance", "use"]),
                 provenance=_prov("claim:bible"),
             )
             for field in ent.fields_to_enrich or ["appearance", "use"]:
@@ -295,6 +304,8 @@ def _add_v1_beat_frames(
         has_dialogue=bool(beat_claim.dialogue_gist) or any(b.has_dialogue for b in bullets),
         dialogue_gist=gist_text,
         visual_requirements=beat_claim.visual_requirements.model_dump(mode="json"),
+        beat_origin="claim",
+        breadcrumb=f"/story/{bid}",
         provenance=_prov("claim:story"),
     )
     # Structured dialogue lines for G-M1
@@ -311,6 +322,8 @@ def _add_v1_beat_frames(
                 for i, g in enumerate(beat_claim.dialogue_gist)
             ],
         )
+        # Sketch: mark beat origin for later attachment projection
+        beat.beat_origin = beat.beat_origin or "claim"
         # Attach first line ids to first dialogue-ish frame
         for fid in frame_ids:
             fr = graph.frames.get(fid)
@@ -397,6 +410,8 @@ def _add_v2_scene_beat_frames(
             line=bullet.line or "",
             kind_hint=bullet.kind_hint or "",
             has_dialogue=bool(bullet.has_dialogue),
+            beat_origin="claim",
+            breadcrumb=f"/story/{scene_id}/{true_bid}",
             provenance=_prov("claim:story"),
         )
     graph.scene_nodes[scene_id] = SceneNode(
@@ -411,6 +426,8 @@ def _add_v2_scene_beat_frames(
         entry_state=beat_claim.entry_state or "",
         exit_state=beat_claim.exit_state or "",
         arc_position=beat_claim.arc_position or "",
+        breadcrumb=f"/story/{scene_id}",
+        boundary_reason="claim",
         provenance=_prov("claim:story"),
     )
 
