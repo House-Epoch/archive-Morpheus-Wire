@@ -89,6 +89,19 @@ docs/Architecture/*
 # version-controlled; only the per-run PDF output is the disposable artifact.
 !docs/tests/
 docs/tests/*.pdf
+# Graph-first redesign / refactor planning (2026-07)
+!docs/REFACTOR_INDEX.md
+!docs/REFACTOR_GAPS_AND_ROUTES.md
+!docs/REFACTOR_END_STATE_DATA_FLOW_AND_SCHEMA.md
+!docs/stage1_graph_first_redesign.md
+!docs/stage1_stage2_prompt_pipeline_review.md
+!docs/inspections/
+docs/inspections/*
+!docs/inspections/*.md
+!docs/contracts/
+docs/contracts/*
+!docs/contracts/**/*.md
+!docs/contracts/**/*.json
 
 # IDE
 .idea/
