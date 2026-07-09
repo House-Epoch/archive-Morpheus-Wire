@@ -198,6 +198,8 @@ def configure_camera_rank(
         frame["rank"] = int(rank)
         frame["is_hero_camera"] = hero
         frame["include_in_video"] = inc
+    # Prefer write_frame when graph is attached later; this helper mutates the
+    # registry FrameNode in place (callers pass graph.frames[id]).
 
 
 __all__ = [

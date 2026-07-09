@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "benchmark_id": "stage1_benchmark_orchid",
+  "modes": {
+    "manifest": {
+      "mode": "manifest",
+      "beats": null,
+      "frames": null,
+      "pct_empty_entry": null,
+      "pct_empty_exit": null,
+      "pct_empty_title": null,
+      "spine_complete": null,
+      "llm_cost_usd_stage1": null,
+      "llm_cost_usd_stage2": null,
+      "wall_time_s": null,
+      "gate_violations": null,
+      "notes": "Fill after live hermetic Stage 1→2 dry run"
+    },
+    "claim_canned": {
+      "mode": "claim",
+      "source": "tests/fixtures/claims canned + mock enrich",
+      "notes": "Structural baseline without live LLM $"
+    }
+  }
+}

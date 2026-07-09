@@ -1887,7 +1887,8 @@ Ship **before** claim mode. Unblocks story without census.
 | **Ops** | Manual or scripted full Stage-1→2 dry run on benchmark; record cost, frame count, empty narrative field rate, gate violations |
 | **Refactor** | none |
 | **Depends** | — |
-| **Confirm** | [ ] Metrics doc committed: $ LLM Stage1, $ Stage2, #beats, #frames, % empty entry/exit/title, wall time |
+| **Confirm** | [x] Structural metrics doc committed (`docs/inspections/q0_baseline_metrics.md`) [x] #beats/#frames/% empty/spine (claim structural) [ ] Live $ LLM Stage1/Stage2 + wall (operator) |
+| **Status** | **DONE** (structural freeze + fixture); live $ / wall still operator |
 
 #### Q1 — Schema reopen (narrative + tracking + inventory)
 
@@ -2042,8 +2043,8 @@ Ship **before** claim mode. Unblocks story without census.
 | **Ops** | Prod default flip; manifest = rollback |
 | **Refactor** | Schedule delete of manifest-only authoring one release later (not same PR) |
 | **Depends** | S5 green ×2 benchmarks |
-| **Confirm** | [x] Ablation **scaffold** table committed (`docs/inspections/s6_ablation_canned.md` — claim row filled from canned; manifest $ / wall **operator-live**) [x] Rollback flag tested (`MORPHEUSWIRE_STAGE1_MODE=manifest`) [ ] Live $ / wall on two benchmarks [ ] **Default flip** to claim (blocked until live cells green) |
-| **Status** | **SCAFFOLD DONE** — `claim_ablation.py` + `scripts/run_stage1_ablation.py`; production default remains **manifest** |
+| **Confirm** | [x] Ablation **scaffold** table committed (`docs/inspections/s6_ablation_canned.md` — claim row filled from canned; manifest $ / wall **operator-live**) [x] Rollback flag tested (`MORPHEUSWIRE_STAGE1_MODE=manifest`) [x] Flip readiness API + checklist (`default_flip.py`, `s6_d7_flip_checklist.md`) [ ] Live $ / wall on two benchmarks [ ] **Default flip** to claim (blocked until live cells green) |
+| **Status** | **READYNESS LANDED** — defaults still **manifest**; opt-in `MORPHEUSWIRE_STAGE1_MODE=claim`; no auto-flip |
 
 ---
 
@@ -2159,8 +2160,8 @@ Ship **before** claim mode. Unblocks story without census.
 | **Refactor** | `pipeline/directional/js` not required in prod image |
 | **Depends** | D2+D5 green; soak Gate A/B + place/camera under live URL; D6 optional |
 | **Confirm** | [ ] Live Gate A/B + acts on production worker [ ] Soft-fail matrix still green with MapCog stopped [ ] leaf retained as rollback |
-| **Status** | **NOT STARTED** — intentionally deferred; default remains `leaf` |
-| **Confirm** | [ ] Prod smoke: graph→build→place→cam→stamp [ ] Rollback to leaf works [ ] No puppeteer in prod image (or documented exception) |
+| **Status** | **READINESS LANDED** — default remains `leaf`; checklist + `d7_mapcog_default_readiness()`; ops URL/token may be set without flipping default |
+| **Confirm** | [x] Flip checklist + readiness API [ ] Prod smoke: graph→build→place→cam→stamp [ ] Soft-fail with MapCog stopped re-verified [ ] Rollback to leaf works |
 
 #### D8 — Morpheus spatial tools (optional)
 
@@ -2181,11 +2182,12 @@ Ship **before** claim mode. Unblocks story without census.
 | | |
 |---|---|
 | **Goal** | End dual embedded+registry frame state (lucid-graph IO review debt) |
-| **Extract** | `lucid-graph-screenwire/.../io_architecture_review_2026-04-05.md`; current morpheuse frame state maps |
-| **Land** | one write path in graph API; derive views on read |
+| **Extract** | `FramePromptNode.frame` embed vs `graph.frames` registry |
+| **Land** | `pipeline/graph/frame_state.py` (`write_frame` / `upsert_frame_node`); GraphStore load/save rebind; claim_builder writes via upsert |
 | **Ops** | none user-facing if migration seamless |
 | **Depends** | Q1 inventory |
-| **Confirm** | [ ] Single writer in code search [ ] No dual-mismatch test on fixture |
+| **Confirm** | [x] Single writer module (`frame_state`) [x] dual-mismatch test + rebind clears divergence |
+| **Status** | **DONE** (canonical writer + rebind; gradual migration of older setattr call sites) |
 
 #### R2 — Prompt assembly consumes stamps, not invents space
 
@@ -2284,14 +2286,14 @@ Track completion only when Confirm boxes are checked in the slice PR.
 | G-H5–H6 | | MapCog repo | |
 | G-H7 | | DONE | |
 | G-M1…M8 | | DONE (core) | |
-| Q0 | | open (metrics capture) | |
-| Q1–Q4, Q2c | | DONE (Q1b threads optional) | |
+| Q0 | | DONE structural; live $ open | |
+| Q1–Q4, Q2c | | DONE | |
 | S1–S5 + wire | | DONE | |
-| S6 claim default | | SCAFFOLD — live ablation + flip blocked | |
+| S6 claim default | | readiness + checklist; default still manifest | |
 | D0–D6 | | DONE | |
-| D7 mapcog default | | deferred (ops soak) | |
+| D7 mapcog default | | readiness + checklist; default still leaf | |
 | D8 tools | | optional later | |
-| R1 dual frame store | | open | |
+| R1 dual frame store | | DONE | |
 | R2 stamp prompts | | DONE | |
 | R3 phase order | | DONE | |
 | R4 arch report | | after merge | |

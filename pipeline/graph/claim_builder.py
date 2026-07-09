@@ -250,21 +250,28 @@ def _add_v1_beat_frames(
         frame_order.append(fid)
         cast_ids = list(bullet.cast_hint or beat_claim.cast_present or [])
         prop_ids = list(bullet.prop_hint or beat_claim.props_present or [])
-        graph.frames[fid] = FrameNode(
-            frame_id=fid,
-            scene_id=bid,
-            parent_beat_id=bid,
-            sequence_index=len(frame_order) - 1,
-            cast_ids=cast_ids,
-            prop_ids=prop_ids,
-            location_id=beat_claim.primary_location or None,
-            narrative_beat=bullet.line or "",
-            visual_flow_element=bullet.kind_hint or None,
-            rank=1,
-            is_hero_camera=True,
-            include_in_video=True,
-            is_dialogue=bool(bullet.has_dialogue),
-            provenance=_prov("claim:story"),
+        from pipeline.graph.frame_state import upsert_frame_node
+
+        upsert_frame_node(
+            graph,
+            FrameNode(
+                frame_id=fid,
+                scene_id=bid,
+                parent_beat_id=bid,
+                sequence_index=len(frame_order) - 1,
+                cast_ids=cast_ids,
+                prop_ids=prop_ids,
+                location_id=beat_claim.primary_location or None,
+                narrative_beat=bullet.line or "",
+                visual_flow_element=bullet.kind_hint or None,
+                rank=1,
+                is_hero_camera=True,
+                include_in_video=True,
+                is_dialogue=bool(bullet.has_dialogue),
+                provenance=_prov("claim:story"),
+            ),
+            writer="claim_builder",
+            sync_prompt_view=False,
         )
 
     gist_text = _dialogue_gist_text(beat_claim)
@@ -350,20 +357,27 @@ def _add_v2_scene_beat_frames(
         beat_order.append(true_bid)
         fid = _frame_id(true_bid, 1)
         frame_order.append(fid)
-        graph.frames[fid] = FrameNode(
-            frame_id=fid,
-            scene_id=scene_id,
-            parent_beat_id=true_bid,
-            sequence_index=len(frame_order) - 1,
-            cast_ids=list(bullet.cast_hint or beat_claim.cast_present or []),
-            prop_ids=list(bullet.prop_hint or beat_claim.props_present or []),
-            location_id=beat_claim.primary_location or None,
-            narrative_beat=bullet.line or "",
-            visual_flow_element=bullet.kind_hint or None,
-            rank=1,
-            is_hero_camera=True,
-            include_in_video=True,
-            provenance=_prov("claim:story"),
+        from pipeline.graph.frame_state import upsert_frame_node
+
+        upsert_frame_node(
+            graph,
+            FrameNode(
+                frame_id=fid,
+                scene_id=scene_id,
+                parent_beat_id=true_bid,
+                sequence_index=len(frame_order) - 1,
+                cast_ids=list(bullet.cast_hint or beat_claim.cast_present or []),
+                prop_ids=list(bullet.prop_hint or beat_claim.props_present or []),
+                location_id=beat_claim.primary_location or None,
+                narrative_beat=bullet.line or "",
+                visual_flow_element=bullet.kind_hint or None,
+                rank=1,
+                is_hero_camera=True,
+                include_in_video=True,
+                provenance=_prov("claim:story"),
+            ),
+            writer="claim_builder",
+            sync_prompt_view=False,
         )
         graph.beats[true_bid] = BeatNode(
             beat_id=true_bid,

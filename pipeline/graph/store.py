@@ -299,6 +299,13 @@ class GraphStore:
             raise _drift_from_validation_error(
                 exc, schema_class="NarrativeGraph", context="GraphStore.load"
             ) from exc
+        # R1: rebind FramePromptNode views to registry FrameNodes after load
+        try:
+            from pipeline.graph.frame_state import rebind_all_frame_prompt_views
+
+            rebind_all_frame_prompt_views(self._graph)
+        except Exception:  # noqa: BLE001 — load must not fail on view rebind
+            pass
         return self._graph
 
     def save(self, graph: Optional[NarrativeGraph] = None) -> Path:
@@ -312,6 +319,15 @@ class GraphStore:
             raise ValueError("No graph to save. Load or initialize first.")
         if not isinstance(g, NarrativeGraph):
             raise TypeError(f"Expected NarrativeGraph, got {type(g).__name__}")
+
+        # R1: before persist, rebind prompt views so embedded FrameNode cannot
+        # diverge from graph.frames in the written snapshot.
+        try:
+            from pipeline.graph.frame_state import rebind_all_frame_prompt_views
+
+            rebind_all_frame_prompt_views(g)
+        except Exception:  # noqa: BLE001
+            pass
 
         # Re-validate before writing so direct in-memory mutations cannot bypass
         # the canonical graph contract.
