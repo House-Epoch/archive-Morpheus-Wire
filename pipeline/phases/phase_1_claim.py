@@ -276,14 +276,14 @@ def run_claim_mode_phase1(
 
     completer = enrichment_completer
     if run_enrichment and completer is None:
-        # Prefer mock when no DeepSeek wire; live enrich can be swapped later
-        use_mock = (os.getenv("MORPHEUSWIRE_STAGE1_ENRICH_MOCK") or "1").strip().lower() not in {
-            "0",
-            "false",
-            "no",
-            "off",
-        }
-        completer = mock_field_completer if use_mock else None
+        try:
+            from pipeline.graph.field_enrich_llm import resolve_enrich_completer
+
+            completer = resolve_enrich_completer()
+        except Exception:  # noqa: BLE001
+            from pipeline.graph.field_enrichment import mock_field_completer as _mock
+
+            completer = _mock
 
     pkg = build_from_source_and_claims(
         source_text,

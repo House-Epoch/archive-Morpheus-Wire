@@ -89,7 +89,9 @@ def create_gate_ops_router(deps: GateOpsRouteDependencies) -> APIRouter:
             if isinstance(graph, dict):
                 graph = NarrativeGraph.model_validate(graph)
 
-            result = apply_gate_op(graph, body.op, **(body.args or {}))
+            args = dict(body.args or {})
+            args.setdefault("project_dir", project_dir)
+            result = apply_gate_op(graph, body.op, **args)
             reenrich_metrics = None
             if body.reenrich and result.ok and result.dirty_ledger_keys:
                 reenrich_metrics = execute_dirty_reenrich(

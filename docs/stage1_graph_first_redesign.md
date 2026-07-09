@@ -1831,7 +1831,13 @@ agent_prompts/
 | **G-H5–H6** | MapCog multi-tenant + secret rotation | MapCog repo (M2 auth) — see gaps doc |
 | **G-M1** | Beat dialogue_lines; Frame dialogue_ids only | **DONE** — `dialogue_attachment.py` |
 | **G-M2** | Hero camera / include_in_video | **DONE** schema+filter; Studio badge optional |
-| **G-M3…M8** | subloc map, ref timing, prior-frame, dirty cascade, leases, admin | see gaps doc |
+| **G-M2** | Hero camera badge in Studio tree | **DONE** — OutlineReview hero/coverage chips |
+| **G-M4** | Phase order: acts before Phase 4 OK; Phase 5 needs refs | **DONE** — end-state table + orchestrator comment |
+| **G-M5** | Stamp geometry SoT vs prior-frame texture | **DONE** — `stamp_policy.py` |
+| **G-M6** | Spatial dirty cascade | **DONE** — `dirty.py` + gate cascade |
+| **G-M7** | Resource write leases scene/beat/frame | **DONE** — gateway helpers + 409 |
+| **G-M3 / M8** | subloc map; admin spatial widget | M3 needs D3; M8 health route only |
+| **D0 / D1** | Leaf baseline doc; MapCog health client | **DONE** — inspections + `mapcog_client.py` |
 | **S1** | Mechanical census (§2 proposal JSON) | **DONE** — `pipeline/graph/census.py` |
 | **S2** | Bible/Story claim schemas + prompts + merge | **DONE** — `claim_schemas.py` / stage1 prompts |
 | **S3** | Claim builder + threads/presence/projection | **DONE** — `claim_builder.py` (mode flag OFF) |
@@ -2051,7 +2057,8 @@ Ship **before** claim mode. Unblocks story without census.
 | **Extract** | existing `tests/test_directional_*`, room fixtures |
 | **Land** | baseline notes in PR or fixtures dir |
 | **Ops** | none |
-| **Confirm** | [ ] Golden room solve + render paths documented |
+| **Confirm** | [x] Golden room solve + render paths documented (`docs/inspections/d0_leaf_baseline.md`) |
+| **Status** | **DONE** |
 
 #### D1 — MapCog health + leaf HTTP
 
@@ -2062,7 +2069,8 @@ Ship **before** claim mode. Unblocks story without census.
 | **Land** | `pipeline/spatial/mapcog_client.py` (ping+solve); deploy env `MORPHEUSWIRE_MAPCOG_URL` |
 | **Ops** | Worker health check optional warn |
 | **Depends** | MapCog process runnable in env |
-| **Confirm** | [ ] Client ping OK in CI or local compose [ ] Solve returns same shape as local leaf on one fixture |
+| **Confirm** | [x] Client soft-fail when unconfigured / down (CI without MapCog) [ ] Live ping OK when MapCog up [ ] Solve parity fixture (D2) |
+| **Status** | **DONE** (health + soft-fail); live solve deferred to D2 |
 
 #### D2 — Bridge transport swap (flagged)
 

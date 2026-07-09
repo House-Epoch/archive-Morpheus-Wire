@@ -121,6 +121,17 @@ StorySpine
 
 *Orchestrator may keep numeric 0–7; Phase 1 grows substeps `1.outline`, `1.gate_a`, `1.world`, `1.acts` in status API (R3).*
 
+### G-M4 — Reference timing vs spatial (locked order)
+
+| Wave | When | Identity refs required? |
+|---|---|---|
+| **H7–H9 Spatial acts** (Gate B → place/cam) | After graph approve; **may run before Phase 4** | **No** — previs uses placeholder/no identity refs |
+| **Phase 2** contracts | After graph (and ideally after stamps) | No photoreal refs |
+| **Phase 4** reference images | After Phase 2/3 | Writes cast/loc/prop identity media |
+| **Phase 5** photoreal frames | **Requires Phase 4 refs** (existing hard contract) | **Yes** — missing cast ref → fail/retry |
+
+Acts are not blocked on Phase 4. Phase 5 still hard-requires identity refs (see `compose_frame` MISSING_CAST_REF).
+
 ---
 
 ## 1b. Pipeline-organized flow + schema usage (end-state)

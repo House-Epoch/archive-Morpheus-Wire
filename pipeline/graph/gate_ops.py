@@ -162,7 +162,14 @@ def reproject_story(graph: Any) -> list[dict[str, Any]]:
     return findings
 
 
-def edit_beat_field(graph: Any, beat_id: str, field: str, value: Any) -> GateOpResult:
+def edit_beat_field(
+    graph: Any,
+    beat_id: str,
+    field: str,
+    value: Any,
+    *,
+    project_dir: Any = None,
+) -> GateOpResult:
     """Edit one narrative field on a beat; dirty recipe-dependent enrich slots."""
     beats = getattr(graph, "beats", {}) or {}
     beat = beats.get(beat_id)
@@ -172,30 +179,57 @@ def edit_beat_field(graph: Any, beat_id: str, field: str, value: Any) -> GateOpR
     if not fname:
         return GateOpResult(op="edit_beat_field", ok=False, message="field required")
 
+    def _spatial_cascade(old_value: Any, new_value: Any) -> dict[str, Any]:
+        if project_dir is None:
+            return {}
+        try:
+            from pipeline.spatial.dirty import apply_graph_edit_cascade
+
+            world_v = ""
+            meta = getattr(graph, "claim_meta", None) or {}
+            if isinstance(meta, dict):
+                world_v = str(meta.get("mapcog_world_version") or meta.get("world_version") or "")
+            proj = getattr(graph, "project", None)
+            if not world_v and proj is not None:
+                world_v = str(getattr(proj, "mapcog_world_version", "") or "")
+            return apply_graph_edit_cascade(
+                project_dir,
+                beat_id=beat_id,
+                field=fname,
+                old_value=old_value,
+                new_value=new_value,
+                world_version=world_v,
+            )
+        except Exception:  # noqa: BLE001
+            return {}
+
     if fname in ("cast_present", "props_present"):
+        old = list(getattr(beat, fname, None) or [])
         setattr(beat, fname, list(value or []))
         _rebuild_presence(graph)
-        dirty: list[str] = []
-        # presence change may stale spatial scope — not ledger enrich
+        spatial = _spatial_cascade(old, list(value or [])) if fname == "cast_present" else {}
         result = GateOpResult(
             op="edit_beat_field",
             message=f"set {beat_id}.{fname}",
             dirty_beats=[beat_id],
             reproject=True,
-            details={"field": fname},
+            details={"field": fname, "spatialDirty": spatial},
         )
         reproject_story(graph)
         return result
 
     if fname == "primary_location":
+        old_loc = str(getattr(beat, "primary_location", "") or "")
         setattr(beat, fname, str(value or ""))
         _rebuild_presence(graph)
+        spatial = _spatial_cascade(old_loc, str(value or ""))
         reproject_story(graph)
         return GateOpResult(
             op="edit_beat_field",
             message=f"set {beat_id}.primary_location",
             dirty_beats=[beat_id],
             reproject=True,
+            details={"field": fname, "spatialDirty": spatial},
         )
 
     if not hasattr(beat, fname) and fname not in BEAT_NARRATIVE_FIELDS:
@@ -697,7 +731,11 @@ def raw_write(graph: Any, path: str, value: Any) -> GateOpResult:
 
 OPS = {
     "edit_beat_field": lambda g, **kw: edit_beat_field(
-        g, kw["beat_id"], kw["field"], kw.get("value")
+        g,
+        kw["beat_id"],
+        kw["field"],
+        kw.get("value"),
+        project_dir=kw.get("project_dir"),
     ),
     "edit_spine": lambda g, **kw: edit_spine(g, kw["field"], kw.get("value")),
     "edit_thread": lambda g, **kw: edit_thread(

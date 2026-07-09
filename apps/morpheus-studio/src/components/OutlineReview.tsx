@@ -106,10 +106,29 @@ function scopeChip(status?: string): string {
 function CameraLeaf({ camera }: { camera: OutlineTreeCamera }) {
   const act = camera.actFrame;
   const hasPov = Boolean(act?.hasPovPreview || act?.povPath);
+  const isHero =
+    camera.isHeroCamera === true ||
+    camera.rank === 1 ||
+    (camera.includeInVideo !== false && (camera.rank == null || Number(camera.rank) === 1));
   return (
     <li className="outline-tree-camera" data-testid={`outline-camera-${camera.id}`}>
       <span className="outline-tree-camera-rank">Cam {camera.localFrame ?? camera.rank ?? '·'}</span>
       <span className="outline-tree-camera-title">{camera.title || camera.id}</span>
+      {isHero ? (
+        <span
+          className="outline-tree-meta-chip outline-tree-hero-badge"
+          data-testid={`outline-camera-hero-${camera.id}`}
+        >
+          hero
+        </span>
+      ) : (
+        <span
+          className="outline-tree-meta-chip outline-tree-coverage-badge"
+          data-testid={`outline-camera-coverage-${camera.id}`}
+        >
+          coverage
+        </span>
+      )}
       {camera.shotType ? <span className="outline-tree-meta-chip">{camera.shotType}</span> : null}
       {hasPov ? (
         <span

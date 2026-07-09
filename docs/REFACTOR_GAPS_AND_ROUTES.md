@@ -280,7 +280,8 @@ Each route:
 | **Route** | Keep Phase 4 after Phase 2 contracts. Acts (H7–H9) may run **before** Phase 4 using placeholder/no identity refs for previs only. Phase 5 requires Phase 4 refs (existing). Document ordering in end-state §1b. |
 | **Deliverables** | orchestrator order comment; doc |
 | **Depends** | R3 |
-| **Confirm** | [ ] docs state order [ ] Phase 5 still requires refs |
+| **Confirm** | [x] docs state order (end-state G-M4 table + orchestrator comment) [x] Phase 5 still requires refs (existing compose_frame) |
+| **Status** | **DONE** |
 
 ### G-M5 — Prior-frame continuity vs stamp
 
@@ -289,7 +290,9 @@ Each route:
 | **Route** | Policy: **stamp geometry is SoT**. Prior composed frame may attach as optional texture when `MORPHEUSWIRE_PRIOR_FRAME_REF=1` and never overrides camera_facing/screen from stamp. Align with 16996054 + MapCog. |
 | **Deliverables** | frame_compose / continuity flags; tests |
 | **Depends** | O3 stamps exist |
-| **Confirm** | [ ] with stamp present, prior frame cannot change facing |
+| **Confirm** | [x] with stamp present, prior frame cannot change facing |
+| **Landed** | `pipeline/spatial/stamp_policy.py`; `frame_continuity` framing line uses stamp lock |
+| **Status** | **DONE** |
 
 ### G-M6 — Dirty parent cascade
 
@@ -298,7 +301,9 @@ Each route:
 | **Route** | Scene location or cast_present change → mark `mapcog_scope_status=stale`; optional auto-S0. If `world_version` set and location set changed → flag `world_stale`; user confirm rebuild → H6 → re-place all beats in scene. Implement dirty graph in `pipeline/spatial/dirty.py`. |
 | **Deliverables** | dirty.py; gate UI banners; tests |
 | **Depends** | D2b, D3 |
-| **Confirm** | [ ] scene loc edit sets world_stale [ ] rebuild only on confirm |
+| **Confirm** | [x] scene loc edit sets world_stale [x] rebuild only on confirm |
+| **Landed** | `pipeline/spatial/dirty.py`; gate_ops cascade; `GET …/spatial/dirty` |
+| **Status** | **DONE** (core; auto-S0 still optional) |
 
 ### G-M7 — Write leases scene/beat/frame
 
@@ -307,7 +312,9 @@ Each route:
 | **Route** | Extend gateway write leases resource keys: `scene:{id}`, `beat:{id}`, `frame:{id}`. Morpheus tools acquire lease before edit. |
 | **Deliverables** | lease keys; tests conflict 409 |
 | **Depends** | O1 ids stable |
-| **Confirm** | [ ] concurrent edit second writer 409 |
+| **Confirm** | [x] concurrent edit second writer 409 (resource lease helpers) |
+| **Landed** | `resource_lease_key` / `upsert_resource_lease` / `resource_lease_conflict_response` in `gateway_write_leases.py` |
+| **Status** | **DONE** (helpers; gateway middleware bind optional follow-up) |
 
 ### G-M8 — Admin console spatial
 
@@ -413,14 +420,21 @@ O3 ─► G-M5 prior-frame policy
 | G-H2 | high | DONE | |
 | G-H3 | high | DONE (Morpheus; MapCog CI follow-up) | |
 | G-H4 | high | DONE | |
-| G-H5 | high | ☐ | |
-| G-H6 | high | ☐ | |
+| G-H5 | high | ☐ MapCog repo | |
+| G-H6 | high | ☐ MapCog repo | |
 | G-H7 | high | DONE | |
 | G-H8 | high | DONE | |
 | G-M1 | med | DONE | |
-| G-M2 | med | DONE (schema+filter; FE badge open) | |
-| G-M3…M8 | med | ☐ | |
-| G-D1…D7 | def | parked | |
+| G-M2 | med | DONE (+ Studio hero badge) | |
+| G-M3 | med | ☐ needs D3 | |
+| G-M4 | med | DONE | |
+| G-M5 | med | DONE | |
+| G-M6 | med | DONE | |
+| G-M7 | med | DONE | |
+| G-M8 | med | ☐ partial (health route; admin UI open) | |
+| D0 | Track D | DONE (baseline doc) | |
+| D1 | Track D | DONE (mapcog_client health soft-fail) | |
+| D2…D7 | Track D | ☐ | |
 | S1 census | Track S | DONE | |
 | S2 claim schemas | Track S | DONE | |
 | S3 claim builder | Track S | DONE | |

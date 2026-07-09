@@ -198,6 +198,9 @@ export interface OutlineTreeCamera {
   frameId?: string;
   localFrame?: number;
   rank?: number;
+  /** G-M2: primary video camera for the beat */
+  isHeroCamera?: boolean;
+  includeInVideo?: boolean;
   title?: string;
   description?: string;
   shotType?: string;

@@ -24,6 +24,8 @@ from pipeline.spatial.soft_fail import (
     phase2_allowed_after_gate_b,
     soft_fail_matrix,
 )
+from pipeline.spatial.mapcog_client import probe_health as mapcog_probe_health
+from pipeline.spatial.dirty import banners_for_ui as spatial_dirty_banners
 
 __all__ = [
     "ActFramePayload",
@@ -40,6 +42,8 @@ __all__ = [
     "run_scope_s0",
     "soft_fail_decide",
     "soft_fail_matrix",
+    "mapcog_probe_health",
+    "spatial_dirty_banners",
     "upload_act_artifacts",
     "write_act_frame",
 ]

@@ -146,12 +146,20 @@ def _camera_node(
     rank = int(_attr(frame, "rank", "camera_rank", "local_frame", default=local_index) or local_index)
     if rank < 1:
         rank = local_index
+    is_hero = _attr(frame, "is_hero_camera", "isHeroCamera", default=None)
+    if is_hero is None:
+        is_hero = rank == 1
+    include_video = _attr(frame, "include_in_video", "includeInVideo", default=None)
+    if include_video is None:
+        include_video = bool(is_hero)
     return {
         "id": frame_id,
         "kind": "camera",
         "frameId": frame_id,
         "localFrame": local_index,
         "rank": rank,
+        "isHeroCamera": bool(is_hero),
+        "includeInVideo": bool(include_video),
         "title": description[:80] if description else f"Camera {local_index}",
         "description": description,
         "shotType": str(_attr(frame, "shot_type", "shotType", default="") or ""),

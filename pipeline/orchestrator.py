@@ -1175,6 +1175,11 @@ PHASE_DISPATCH: dict[int, str] = {
 }
 
 
+# G-M4 ordering (do not invert without updating end-state § hop map):
+#   Phase 1 graph (+ optional Gate A/B spatial acts H7–H9) may complete
+#   *before* Phase 4 identity refs — acts use placeholders for previs only.
+#   Phase 2 contracts → Phase 3 prompts → Phase 4 refs → Phase 5 stills.
+#   Phase 5 still hard-requires Phase 4 cast/loc/prop identity refs.
 def dispatch_phase(
     runner,
     phase_number: int,

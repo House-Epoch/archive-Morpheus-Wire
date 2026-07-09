@@ -48,6 +48,45 @@ def create_spatial_gates_router(deps: SpatialGatesRouteDependencies) -> APIRoute
         except Exception:  # noqa: BLE001
             return {}
 
+    @router.get("/api/projects/{project_id}/mapcog/health")
+    async def mapcog_health(project_id: str) -> dict[str, Any]:
+        """D1: MapCog /health probe (soft-fail; never blocks)."""
+        deps.assert_project(project_id)
+        try:
+            from pipeline.spatial.mapcog_client import probe_health
+
+            return {"ok": True, "health": probe_health().to_dict()}
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "ok": False,
+                "health": {
+                    "ok": False,
+                    "status": "error",
+                    "error": str(exc)[:200],
+                },
+            }
+
+    @router.get("/api/projects/{project_id}/spatial/dirty")
+    async def spatial_dirty_banners(project_id: str) -> dict[str, Any]:
+        """G-M6: spatial dirty banners for Studio."""
+        project_dir = deps.assert_project(project_id)
+        try:
+            from pipeline.spatial.dirty import banners_for_ui, load_spatial_dirty
+
+            state = load_spatial_dirty(project_dir)
+            return {
+                "ok": True,
+                "state": {
+                    "worldStale": bool(state.get("world_stale")),
+                    "pendingRebuild": bool(state.get("pending_rebuild")),
+                    "worldVersion": state.get("world_version") or "",
+                    "staleScopes": state.get("stale_scopes") or {},
+                },
+                "banners": banners_for_ui(project_dir),
+            }
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=500, detail=str(exc)[:300]) from exc
+
     @router.get("/api/projects/{project_id}/outline-tree")
     async def get_outline_tree(project_id: str) -> dict[str, Any]:
         """Read model: Scenes → Beats → Cameras + Gate A/B status."""

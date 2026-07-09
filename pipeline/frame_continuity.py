@@ -253,16 +253,27 @@ def apply_frame_continuity_ladder(
                 "image is attached — the LOCATION reference and the lines below are "
                 "the continuity contract)."
             )
-        framing_line = (
-            # A contract-declared match cut inverts the anti-copy rule: holding
-            # the prior framing IS the shot.
-            "This is a deliberate MATCH CUT: reproduce the prior frame's camera "
-            "framing and composition; the frame packet's stated action/expression "
-            "changes are the only deltas."
-            if match_cut
-            else
-            "Do NOT copy camera framing, subject screen positions, or blocking from the prior frame(s); the directional blocking guide and the current frame packet are authoritative for positioning."
+        # G-M5: when stamp_geometry_locked, prior frame is texture-only and
+        # must never override camera_facing / screen placement from the stamp.
+        geometry_locked = bool(
+            updated.get("stamp_geometry_locked")
+            or str(updated.get("geometry_source") or "").startswith("spatial:")
         )
+        try:
+            from pipeline.spatial.stamp_policy import continuity_framing_line
+
+            framing_line = continuity_framing_line(
+                match_cut=match_cut, geometry_locked=geometry_locked
+            )
+        except Exception:  # noqa: BLE001 — continuity must not fail import
+            framing_line = (
+                "This is a deliberate MATCH CUT: reproduce the prior frame's camera "
+                "framing and composition; the frame packet's stated action/expression "
+                "changes are the only deltas."
+                if match_cut
+                else
+                "Do NOT copy camera framing, subject screen positions, or blocking from the prior frame(s); the directional blocking guide and the current frame packet are authoritative for positioning."
+            )
         ladder_lines = [
             "",
             "CONTINUITY LADDER:",
