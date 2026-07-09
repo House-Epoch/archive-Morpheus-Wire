@@ -2044,7 +2044,7 @@ Ship **before** claim mode. Unblocks story without census.
 | **Refactor** | Schedule delete of manifest-only authoring one release later (not same PR) |
 | **Depends** | S5 green ×2 benchmarks |
 | **Confirm** | [x] Ablation **scaffold** table committed (`docs/inspections/s6_ablation_canned.md` — claim row filled from canned; manifest $ / wall **operator-live**) [x] Rollback flag tested (`MORPHEUSWIRE_STAGE1_MODE=manifest`) [x] Flip readiness API + checklist (`default_flip.py`, `s6_d7_flip_checklist.md`) [ ] Live $ / wall on two benchmarks [ ] **Default flip** to claim (blocked until live cells green) |
-| **Status** | **READYNESS LANDED** — defaults still **manifest**; opt-in `MORPHEUSWIRE_STAGE1_MODE=claim`; no auto-flip |
+| **Status** | **READINESS LANDED** — defaults still **manifest**; opt-in `MORPHEUSWIRE_STAGE1_MODE=claim`; no auto-flip |
 
 ---
 
