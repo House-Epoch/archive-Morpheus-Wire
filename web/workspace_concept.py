@@ -16,7 +16,22 @@ def _build_creative_concept(
 ) -> dict[str, Any]:
     project_name = manifest.get("projectName") or onboarding.get("projectName") or project_dir.name
     pitch_md = read_text(project_dir / "source_files" / "pitch.md")
-    source_summary = onboarding.get("extraDetails") or pitch_md.strip()
+    # Coerce to str: PowerShell ConvertTo-Json can persist Get-Content strings as
+    # objects with a "value" field (PSPath/PSChildName metadata), which used to
+    # crash workspace_snapshot via AttributeError on .splitlines().
+    raw_summary = onboarding.get("extraDetails")
+    if isinstance(raw_summary, dict):
+        raw_summary = (
+            raw_summary.get("value")
+            or raw_summary.get("sourceText")
+            or raw_summary.get("text")
+            or ""
+        )
+    if raw_summary is None:
+        raw_summary = ""
+    if not isinstance(raw_summary, str):
+        raw_summary = str(raw_summary)
+    source_summary = raw_summary.strip() or pitch_md.strip()
     first_line = next((line.strip() for line in source_summary.splitlines() if line.strip()), "")
     genres = onboarding.get("genre") or onboarding.get("genres") or []
     if isinstance(genres, str):
