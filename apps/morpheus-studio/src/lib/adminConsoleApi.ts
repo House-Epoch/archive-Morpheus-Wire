@@ -2684,10 +2684,32 @@ export interface DebugAssetRow {
   thumb_url: string | null;
 }
 
+export interface DebugFrameRow {
+  frame_id: string;
+  image_path: string | null;
+  image_url: string | null;
+  image_thumb_url: string | null;
+  video_path: string | null;
+  video_url: string | null;
+  agent_run_count: number;
+  failed_agent_runs: number;
+  generation: {
+    api_call_id: string | null;
+    model: string | null;
+    success: boolean;
+    latency_ms: number | null;
+    error_type: string | null;
+    prompt_recorded: boolean;
+    created_at: string | null;
+  } | null;
+  created_at: string | null;
+}
+
 export interface ProjectDebugStageDetail {
   stage: { index: number; key: string; label: string };
   ledger: LedgerRow[];
   processes: DebugProcessRow[];
+  frames: DebugFrameRow[] | null;
   io: { rows: DebugIoRow[]; total: number; limit: number; offset: number };
   assets: DebugAssetRow[];
   events: DebugEventRow[];

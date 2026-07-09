@@ -22,9 +22,10 @@ import {
   type ProjectDebugStageDetail,
 } from '../../lib/adminConsoleApi';
 
-type StageTabId = 'ledger' | 'processes' | 'media' | 'io' | 'errors' | 'graph';
+type StageTabId = 'frames' | 'ledger' | 'processes' | 'media' | 'io' | 'errors' | 'graph';
 
 const STAGE_TABS: { id: StageTabId; label: string }[] = [
+  { id: 'frames', label: 'Frames' },
   { id: 'ledger', label: 'Generation ledger' },
   { id: 'processes', label: 'Processes' },
   { id: 'media', label: 'Media browser' },
@@ -228,7 +229,12 @@ function StageDetailPanel({
   onLoadMoreIo: () => void;
   ioLoading: boolean;
 }) {
-  const visibleTabs = STAGE_TABS.filter((t) => t.id !== 'graph' || detail.graph != null);
+  const visibleTabs = STAGE_TABS.filter((t) => {
+    if (t.id === 'graph') return detail.graph != null;
+    if (t.id === 'frames') return detail.frames != null;
+    return true;
+  });
+  const activeTab = visibleTabs.some((t) => t.id === tab) ? tab : visibleTabs[0].id;
   return (
     <div className="admin-console-card admin-console-card-wide">
       <div className="admin-console-section-tabs">
@@ -236,10 +242,11 @@ function StageDetailPanel({
           <button
             key={t.id}
             type="button"
-            className={tab === t.id ? 'is-active' : ''}
+            className={activeTab === t.id ? 'is-active' : ''}
             onClick={() => onTab(t.id)}
           >
             {t.label}
+            {t.id === 'frames' ? ` (${detail.frames?.length ?? 0})` : ''}
             {t.id === 'ledger' ? ` (${detail.ledger.length})` : ''}
             {t.id === 'io' ? ` (${detail.io.total})` : ''}
             {t.id === 'errors' ? ` (${detail.events.length})` : ''}
@@ -248,9 +255,83 @@ function StageDetailPanel({
         ))}
       </div>
 
-      {tab === 'ledger' ? <LedgerTable rows={detail.ledger} /> : null}
+      {activeTab === 'frames' && detail.frames ? (
+        detail.frames.length ? (
+          <div className="admin-console-jobs-table-wrapper">
+            <table className="admin-console-jobs-table">
+              <thead>
+                <tr>
+                  <th>Output</th><th>Frame</th><th>Generation</th><th>Agent runs</th>
+                  <th>Video</th><th>Stored</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detail.frames.map((frame) => (
+                  <tr key={frame.frame_id}>
+                    <td>
+                      {frame.image_thumb_url ? (
+                        <button
+                          type="button"
+                          className="admin-console-ledger-output"
+                          onClick={() => {
+                            if (frame.image_url) window.open(frame.image_url, '_blank', 'noopener');
+                          }}
+                          title={frame.image_path || ''}
+                        >
+                          <img src={frame.image_thumb_url} alt={frame.frame_id} loading="lazy" />
+                        </button>
+                      ) : (
+                        <span className="admin-console-ledger-noinputs">no stored image</span>
+                      )}
+                    </td>
+                    <td>
+                      <strong>{frame.frame_id}</strong>
+                      <div className="admin-console-ledger-meta">{frame.image_path || '—'}</div>
+                    </td>
+                    <td>
+                      {frame.generation ? (
+                        <>
+                          <span className={`admin-console-status admin-console-status-${frame.generation.success ? 'succeeded' : 'failed'}`}>
+                            {frame.generation.success ? 'ok' : frame.generation.error_type || 'failed'}
+                          </span>
+                          <div className="admin-console-ledger-meta">
+                            {frame.generation.model || '—'} · {formatLatency(frame.generation.latency_ms)}
+                            {frame.generation.prompt_recorded ? ' · prompt recorded' : ''}
+                          </div>
+                        </>
+                      ) : (
+                        <span className="admin-console-ledger-noinputs">IO expired / not recorded</span>
+                      )}
+                    </td>
+                    <td>
+                      {frame.agent_run_count}
+                      {frame.failed_agent_runs ? (
+                        <span className="admin-console-ledger-error"> ({frame.failed_agent_runs} failed)</span>
+                      ) : null}
+                    </td>
+                    <td>
+                      {frame.video_url ? (
+                        <button
+                          type="button"
+                          className="admin-console-back"
+                          onClick={() => window.open(frame.video_url!, '_blank', 'noopener')}
+                        >
+                          play clip
+                        </button>
+                      ) : '—'}
+                    </td>
+                    <td>{formatWhen(frame.created_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <p className="admin-console-usage-empty">No stored frames for this project yet.</p>
+      ) : null}
 
-      {tab === 'processes' ? (
+      {activeTab === 'ledger' ? <LedgerTable rows={detail.ledger} /> : null}
+
+      {activeTab === 'processes' ? (
         detail.processes.length ? (
           <div className="admin-console-jobs-table-wrapper">
             <table className="admin-console-jobs-table">
@@ -287,7 +368,7 @@ function StageDetailPanel({
         ) : <p className="admin-console-usage-empty">No processes recorded for this stage.</p>
       ) : null}
 
-      {tab === 'media' ? (
+      {activeTab === 'media' ? (
         detail.assets.length ? (
           <div className="admin-console-media-grid">
             {detail.assets.map((asset) => (
@@ -312,7 +393,7 @@ function StageDetailPanel({
         ) : <p className="admin-console-usage-empty">No stored assets for this stage.</p>
       ) : null}
 
-      {tab === 'io' ? (
+      {activeTab === 'io' ? (
         <>
           {detail.io.rows.length ? (
             <div className="admin-console-jobs-table-wrapper">
@@ -351,7 +432,7 @@ function StageDetailPanel({
         </>
       ) : null}
 
-      {tab === 'errors' ? (
+      {activeTab === 'errors' ? (
         detail.events.length ? (
           <div className="admin-console-permission-table">
             {detail.events.map((event) => (
@@ -372,7 +453,7 @@ function StageDetailPanel({
         ) : <p className="admin-console-usage-empty">No events recorded for this stage.</p>
       ) : null}
 
-      {tab === 'graph' && detail.graph ? (
+      {activeTab === 'graph' && detail.graph ? (
         <div>
           <p className="admin-console-eyebrow">Snapshots</p>
           <JsonBlock value={detail.graph.snapshots} />
@@ -404,7 +485,7 @@ export function ProjectDebugView({
   const [stageDetail, setStageDetail] = useState<ProjectDebugStageDetail | null>(null);
   const [stageLoading, setStageLoading] = useState(false);
   const [ioLoading, setIoLoading] = useState(false);
-  const [stageTab, setStageTab] = useState<StageTabId>('ledger');
+  const [stageTab, setStageTab] = useState<StageTabId>('frames');
   const [reportBusy, setReportBusy] = useState(false);
   const [reportMessage, setReportMessage] = useState<string | null>(null);
   const [settingsBusy, setSettingsBusy] = useState(false);
@@ -617,7 +698,7 @@ export function ProjectDebugView({
             className={`admin-console-stage ${stageStatusClass(stage.status)} ${selectedStage === stage.index ? 'is-selected' : ''}`.trim()}
             onClick={() => {
               setSelectedStage(stage.index);
-              setStageTab('ledger');
+              setStageTab(stage.index === 5 || stage.index === 6 ? 'frames' : 'ledger');
             }}
           >
             <span className="admin-console-stage-n">{stage.index}</span>

@@ -1,5 +1,4 @@
 import { AnimatedLogo } from './MorpheusLogo';
-import { useTime } from '../hooks/useTime';
 
 interface BrandBackdropProps {
   /**
@@ -28,18 +27,17 @@ interface BrandBackdropProps {
  * brand motion in the background, so the user always sees Morpheus
  * Wire breathing around their work without it competing for attention.
  *
- * Performance: AnimatedLogo's path math runs once per frame on the
- * single rAF tick. SVG path string regenerates per frame; React
- * reconciles a single <path> element. Cheap enough to leave on
- * permanently. Surfaces that need to suppress it (e.g. video preview)
- * can override z-index or visibility from their own scope.
+ * Performance: AnimatedLogo self-animates by mutating its <path d>
+ * attribute inside its own throttled rAF loop — no React re-renders
+ * per frame, and it pauses when hidden or off-screen. Surfaces that
+ * need to suppress it (e.g. video preview) can override z-index or
+ * visibility from their own scope.
  */
 export function BrandBackdrop({
   opacity = 0.06,
   scale = 1.4,
   density = 'high',
 }: BrandBackdropProps) {
-  const t = useTime(true);
   return (
     <div
       className="mw-brand-backdrop"
@@ -65,7 +63,7 @@ export function BrandBackdrop({
           filter: 'blur(0.5px)',
         }}
       >
-        <AnimatedLogo time={t} density={density} glow perspective size="100%" />
+        <AnimatedLogo density={density} glow perspective size="100%" />
       </div>
     </div>
   );

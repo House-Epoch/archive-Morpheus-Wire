@@ -98,13 +98,33 @@ def _row_phase(row: dict[str, Any]) -> int | None:
 
 async def _fetch_rows(table: str, params: dict[str, Any]) -> list[dict[str, Any]]:
     """Service-role read that degrades to [] so one missing table never
-    blanks the whole Debug View (matches the reports-tab convention)."""
-    try:
-        rows = await _pgrest_service_get(table, params=params)
-        return rows if isinstance(rows, list) else []
-    except HTTPException as exc:
-        logger.warning("project_debug_fetch_failed table=%s status=%s", table, exc.status_code)
-        return []
+    blanks the whole Debug View (matches the reports-tab convention).
+
+    PostgREST clips every response at its configured max_rows (1000 for this
+    project) regardless of the requested limit, so requests above one page
+    are satisfied by paging on offset until the target or a short page."""
+    target = int(params.get("limit") or 1000)
+    page_size = min(target, 1000)
+    collected: list[dict[str, Any]] = []
+    offset = int(params.get("offset") or 0)
+    while len(collected) < target:
+        page_params = {
+            **params,
+            "limit": str(min(page_size, target - len(collected))),
+            "offset": str(offset),
+        }
+        try:
+            rows = await _pgrest_service_get(table, params=page_params)
+        except HTTPException as exc:
+            logger.warning("project_debug_fetch_failed table=%s status=%s", table, exc.status_code)
+            break
+        if not isinstance(rows, list) or not rows:
+            break
+        collected.extend(rows)
+        if len(rows) < page_size:
+            break
+        offset += len(rows)
+    return collected
 
 
 async def _load_project(project_id: str) -> dict[str, Any]:
@@ -383,8 +403,16 @@ async def _signed_asset_urls(
     thumb_width: int = 256,
     thumb_limit: int = 400,
 ) -> dict[str, dict[str, str]]:
-    """{logical_path: {url, thumb_url}} via storage signed URLs. Thumbs use
-    the image-transform render endpoint and degrade to the full asset."""
+    """{logical_path: {url, thumb_url}} via storage signed URLs.
+
+    Full URLs are bulk-signed per bucket (one POST per bucket). Thumbnails
+    use the image-transform render endpoint, signed CONCURRENTLY (bounded)
+    because a frame stage routinely has hundreds of images — the previous
+    sequential loop was what stalled the stage view and PDF export. If the
+    first thumbnail batch fails entirely (transform add-on disabled), the
+    rest are skipped and thumbs degrade to the full asset URL."""
+    import asyncio
+
     try:
         from persistence import get_assets_persistence
 
@@ -416,29 +444,50 @@ async def _signed_asset_urls(
             if logical and url:
                 urls[logical] = {"url": url, "thumb_url": url}
 
-    # Image-transform thumbnails (best-effort, capped).
     thumb_candidates = [
         row
         for bucket_rows in by_bucket.values()
         for row in bucket_rows
         if str(row.get("content_type") or "").startswith("image/")
+        and str(row.get("logical_path") or "") in urls
     ][:thumb_limit]
-    for row in thumb_candidates:
+    if not thumb_candidates:
+        return urls
+
+    semaphore = asyncio.Semaphore(16)
+
+    async def sign_thumb(row: dict[str, Any]) -> tuple[str, str | None]:
         logical = str(row.get("logical_path") or "")
-        if logical not in urls:
-            continue
-        try:
-            thumb = await persistence.create_signed_url(
-                str(row["storage_bucket"]),
-                str(row["storage_object_path"]),
-                width=thumb_width,
-                resize="contain",
-                quality=70,
-            )
+        async with semaphore:
+            try:
+                thumb = await persistence.create_signed_url(
+                    str(row["storage_bucket"]),
+                    str(row["storage_object_path"]),
+                    width=thumb_width,
+                    resize="contain",
+                    quality=70,
+                )
+                return logical, thumb or None
+            except Exception:  # noqa: BLE001
+                return logical, None
+
+    # Probe with the first batch. persistence.create_signed_url silently
+    # falls back to the ORIGINAL object when the image-transform add-on is
+    # disabled (each fallback costs a wasted /render/image round-trip), so a
+    # "real" thumbnail is recognized by its /render/image/ URL — if the probe
+    # yields none, skip the remaining candidates entirely.
+    probe, rest = thumb_candidates[:16], thumb_candidates[16:]
+    probe_results = await asyncio.gather(*(sign_thumb(row) for row in probe))
+    for logical, thumb in probe_results:
+        if thumb:
+            urls[logical]["thumb_url"] = thumb
+    transforms_available = any(
+        thumb and "/render/image/" in thumb for _, thumb in probe_results
+    )
+    if rest and transforms_available:
+        for logical, thumb in await asyncio.gather(*(sign_thumb(row) for row in rest)):
             if thumb:
                 urls[logical]["thumb_url"] = thumb
-        except Exception:  # noqa: BLE001
-            continue
     return urls
 
 
@@ -458,6 +507,92 @@ def _match_logical_path(source: str, logical_paths: list[str]) -> str | None:
             if name in logical.replace("\\", "/").lower():
                 return logical
     return None
+
+
+_FRAME_IMAGE_RE = re.compile(
+    r"frames/composed/(?P<fid>[^/]+?)(?:_gen)?\.(?:png|jpg|jpeg|webp)$", re.IGNORECASE
+)
+_FRAME_VIDEO_RE = re.compile(
+    r"video/clips/(?P<fid>[^/]+?)\.(?:mp4|webm|mov)$", re.IGNORECASE
+)
+
+
+def _build_frame_rollup(
+    bundle: dict[str, list[dict[str, Any]]],
+    urls: dict[str, dict[str, str]],
+) -> list[dict[str, Any]]:
+    """One row per generated frame, built from durable sources (stored assets
+    + agent runs + any surviving generation-ledger rows) so the table renders
+    even for projects whose recorded IO expired under the old 7-day window."""
+    frames: dict[str, dict[str, Any]] = {}
+
+    def entry(fid: str) -> dict[str, Any]:
+        return frames.setdefault(fid, {
+            "frame_id": fid,
+            "image_path": None,
+            "image_url": None,
+            "image_thumb_url": None,
+            "video_path": None,
+            "video_url": None,
+            "agent_run_count": 0,
+            "failed_agent_runs": 0,
+            "generation": None,
+            "created_at": None,
+        })
+
+    for asset in bundle["assets"]:
+        logical = str(asset.get("logical_path") or "").replace("\\", "/")
+        image_match = _FRAME_IMAGE_RE.search(logical)
+        video_match = None if image_match else _FRAME_VIDEO_RE.search(logical)
+        match = image_match or video_match
+        if not match:
+            continue
+        row = entry(match.group("fid"))
+        signed = urls.get(logical) or {}
+        if image_match:
+            row["image_path"] = logical
+            row["image_url"] = signed.get("url")
+            row["image_thumb_url"] = signed.get("thumb_url")
+        else:
+            row["video_path"] = logical
+            row["video_url"] = signed.get("url")
+        created = str(asset.get("created_at") or "")
+        if created and (row["created_at"] is None or created > row["created_at"]):
+            row["created_at"] = created
+
+    for run in bundle["agent_runs"]:
+        fid = str(run.get("frame_id") or "")
+        if not fid or fid not in frames:
+            continue
+        row = frames[fid]
+        row["agent_run_count"] += 1
+        if str(run.get("status") or "") == "failed":
+            row["failed_agent_runs"] += 1
+
+    # Attach the latest generation-ledger call per frame (model/latency/
+    # success + whether the full prompt survived) when IO rows still exist.
+    for api_row in bundle["api_logs"]:
+        if not _is_generation_row(api_row):
+            continue
+        _inputs, prompt_text, output_asset_path = _ledger_fields(api_row)
+        if not output_asset_path:
+            continue
+        normalized = str(output_asset_path).replace("\\", "/")
+        match = _FRAME_IMAGE_RE.search(normalized) or _FRAME_VIDEO_RE.search(normalized)
+        if not match or match.group("fid") not in frames:
+            continue
+        metadata = api_row.get("metadata") if isinstance(api_row.get("metadata"), dict) else {}
+        frames[match.group("fid")]["generation"] = {
+            "api_call_id": api_row.get("id"),
+            "model": metadata.get("model") or api_row.get("api_name"),
+            "success": bool(api_row.get("success")),
+            "latency_ms": api_row.get("latency_ms"),
+            "error_type": api_row.get("error_type"),
+            "prompt_recorded": bool(prompt_text),
+            "created_at": api_row.get("created_at"),
+        }
+
+    return sorted(frames.values(), key=lambda row: row["frame_id"])
 
 
 def _serialize_ledger_row(
@@ -600,6 +735,14 @@ async def project_debug_stage(
             match = _match_logical_path(output_asset_path, all_logical)
             if match:
                 referenced_logical.add(match)
+    # The frame stages also sign the composed-frame images (stage 6 needs
+    # them as clip posters, stage 5 IS them) so the per-frame table always
+    # has thumbnails.
+    if stage in (5, 6):
+        for asset in bundle["assets"]:
+            logical = str(asset.get("logical_path") or "").replace("\\", "/")
+            if _FRAME_IMAGE_RE.search(logical) or _FRAME_VIDEO_RE.search(logical):
+                referenced_logical.add(str(asset.get("logical_path")))
     sign_targets = [
         a for a in bundle["assets"] if str(a.get("logical_path") or "") in referenced_logical
     ]
@@ -704,11 +847,14 @@ async def project_debug_stage(
         for a in stage_assets
     ]
 
+    frames = _build_frame_rollup(bundle, urls) if stage in (5, 6) else None
+
     stage_def = PHASE_DEFS[stage]
     return JSONResponse({
         "stage": {"index": stage_def[0], "key": stage_def[1], "label": stage_def[2]},
         "ledger": ledger,
         "processes": processes,
+        "frames": frames,
         "io": {"rows": io_rows, "total": io_total, "limit": limit, "offset": offset},
         "assets": assets_payload,
         "events": events,
@@ -807,18 +953,76 @@ def _report_timestamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
 
 
-async def _embed_image(pdf: Any, url: str, *, width_mm: float = 42.0) -> bool:
-    """Fetch a signed thumbnail and place it at the cursor. Best-effort."""
+def _shrink_for_pdf(content: bytes, *, max_width: int = 640) -> bytes | None:
+    """Re-encode image bytes as a bounded JPEG for embedding.
+
+    This Supabase project has the image-transform add-on disabled, so signed
+    'thumbnails' fall back to full-resolution originals (multi-MB 4K PNGs) —
+    embedding those made ~60MB reports. Local downscale keeps each embedded
+    image ~50KB regardless of what the CDN returns."""
+    import io
+
     try:
-        import httpx
+        from PIL import Image
 
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.get(url)
-        if response.status_code != 200 or not response.content:
-            return False
-        import io
+        with Image.open(io.BytesIO(content)) as image:
+            converted = image.convert("RGB")
+            if converted.width > max_width:
+                height = max(1, round(converted.height * max_width / converted.width))
+                converted = converted.resize((max_width, height))
+            out = io.BytesIO()
+            converted.save(out, format="JPEG", quality=70, optimize=True)
+            return out.getvalue()
+    except Exception:  # noqa: BLE001
+        return None
 
-        pdf.image(io.BytesIO(response.content), w=width_mm)
+
+async def _prefetch_images(urls: list[tuple[str, str]], *, budget_seconds: float = 45.0) -> dict[str, bytes]:
+    """Concurrently download signed images for PDF embedding, re-encoded to
+    bounded JPEGs. Stops at the time budget so a slow CDN can never stall
+    report generation."""
+    import asyncio
+
+    import httpx
+
+    results: dict[str, bytes] = {}
+    if not urls:
+        return results
+    semaphore = asyncio.Semaphore(8)
+
+    async def fetch(client: httpx.AsyncClient, key: str, url: str) -> None:
+        async with semaphore:
+            try:
+                response = await client.get(
+                    url, headers={"Accept": "image/png,image/jpeg;q=0.9,*/*;q=0.5"}
+                )
+                if response.status_code == 200 and response.content:
+                    shrunk = _shrink_for_pdf(response.content)
+                    if shrunk:
+                        results[key] = shrunk
+            except Exception:  # noqa: BLE001
+                pass
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            await asyncio.wait_for(
+                asyncio.gather(*(fetch(client, key, url) for key, url in urls)),
+                timeout=budget_seconds,
+            )
+    except Exception:  # noqa: BLE001 - partial results are fine
+        pass
+    return results
+
+
+def _place_image(pdf: Any, content: bytes, *, width_mm: float = 42.0) -> bool:
+    """Place image bytes at the cursor, page-breaking first if it would
+    overflow the bottom margin. Best-effort."""
+    import io
+
+    try:
+        if pdf.get_y() > pdf.h - pdf.b_margin - 40:
+            pdf.add_page()
+        pdf.image(io.BytesIO(content), w=width_mm)
         return True
     except Exception:  # noqa: BLE001
         return False
@@ -861,16 +1065,27 @@ async def _render_project_report_pdf(
             f"errors={stage['error_count']:<3} cost=${stage['cost_usd']:.4f}"
         )
 
-    # Per-stage sections
+    # Per-stage sections. Thumbnails are signed and downloaded UP FRONT and
+    # concurrently — per-image round trips inside the render loop are what
+    # previously pushed generation past the request timeout.
     all_logical = [str(a.get("logical_path") or "") for a in bundle["assets"]]
-    images_embedded = 0
-    urls: dict[str, dict[str, str]] = {}
+    frame_rollup = _build_frame_rollup(bundle, {})
+    image_bytes: dict[str, bytes] = {}
     if embed_images:
-        image_assets = [
-            a for a in bundle["assets"]
-            if str(a.get("content_type") or "").startswith("image/")
-        ]
-        urls = await _signed_asset_urls(image_assets[: _MAX_REPORT_IMAGES * 4], thumb_width=192)
+        priority = {
+            row["image_path"] for row in frame_rollup if row.get("image_path")
+        }
+        image_assets = sorted(
+            (
+                a for a in bundle["assets"]
+                if str(a.get("content_type") or "").startswith("image/")
+            ),
+            key=lambda a: 0 if str(a.get("logical_path")) in priority else 1,
+        )[: _MAX_REPORT_IMAGES]
+        urls = await _signed_asset_urls(image_assets, thumb_width=192)
+        image_bytes = await _prefetch_images([
+            (logical, entry["thumb_url"]) for logical, entry in urls.items() if entry.get("thumb_url")
+        ])
 
     for stage in stages:
         index = stage["index"]
@@ -888,34 +1103,60 @@ async def _render_project_report_pdf(
             f"Cost: ${stage['cost_usd']:.4f}"
         )
 
+        if index == 5 and frame_rollup:
+            pdf.ln(2)
+            pdf.heading(f"Frames ({len(frame_rollup)})", size=11)
+            for frame in frame_rollup:
+                try:
+                    generation = frame.get("generation") or {}
+                    runs = (
+                        f"{frame['agent_run_count']} agent runs"
+                        + (f" ({frame['failed_agent_runs']} failed)" if frame["failed_agent_runs"] else "")
+                    )
+                    generation_note = (
+                        f"  model={generation.get('model')} latency={generation.get('latency_ms')}ms "
+                        f"{'ok' if generation.get('success') else generation.get('error_type') or ''}"
+                        if generation else "  (generation IO expired/not recorded)"
+                    )
+                    pdf.body(
+                        f"- {frame['frame_id']}  {frame.get('image_path') or '(no image)'}  {runs}{generation_note}"
+                    )
+                    content = image_bytes.get(str(frame.get("image_path")))
+                    if content:
+                        _place_image(pdf, content, width_mm=42.0)
+                except Exception:  # noqa: BLE001 - one bad frame never kills the report
+                    continue
+
         if ledger_rows:
             pdf.ln(2)
             pdf.heading("Generation ledger (inputs in request order -> prompt -> output)", size=11)
             for row in ledger_rows[:60]:
-                input_assets, prompt_text, output_asset_path = _ledger_fields(row)
-                metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
-                order = ", ".join(
-                    f"{item.get('position', '?')}:{item.get('label', '?')}({item.get('kind', '')})"
-                    + (" DROPPED" if item.get("dropped") else "")
-                    for item in input_assets
-                    if isinstance(item, dict)
-                ) or "(no input images)"
-                status = "ok" if row.get("success") else f"FAILED {row.get('error_type') or row.get('status_code')}"
-                pdf.body(
-                    f"- {row.get('created_at')}  {metadata.get('model') or row.get('api_name')}  "
-                    f"latency={row.get('latency_ms')}ms  {status}"
-                )
-                pdf.body(f"  inputs: {order}")
-                if prompt_text:
-                    pdf.body(f"  prompt: {safe_pdf_text(prompt_text, limit=1200)}")
-                if output_asset_path:
-                    pdf.body(f"  output: {output_asset_path}")
-                if embed_images and images_embedded < _MAX_REPORT_IMAGES and output_asset_path:
-                    logical = _match_logical_path(output_asset_path, all_logical)
-                    thumb = (urls.get(logical) or {}).get("thumb_url") if logical else None
-                    if thumb and await _embed_image(pdf, thumb):
-                        images_embedded += 1
-                pdf.ln(1)
+                try:
+                    input_assets, prompt_text, output_asset_path = _ledger_fields(row)
+                    metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+                    order = ", ".join(
+                        f"{item.get('position', '?')}:{item.get('label', '?')}({item.get('kind', '')})"
+                        + (" DROPPED" if item.get("dropped") else "")
+                        for item in input_assets
+                        if isinstance(item, dict)
+                    ) or "(no input images)"
+                    status = "ok" if row.get("success") else f"FAILED {row.get('error_type') or row.get('status_code')}"
+                    pdf.body(
+                        f"- {row.get('created_at')}  {metadata.get('model') or row.get('api_name')}  "
+                        f"latency={row.get('latency_ms')}ms  {status}"
+                    )
+                    pdf.body(f"  inputs: {order}")
+                    if prompt_text:
+                        pdf.body(f"  prompt: {safe_pdf_text(prompt_text, limit=1200)}")
+                    if output_asset_path:
+                        pdf.body(f"  output: {output_asset_path}")
+                        logical = _match_logical_path(output_asset_path, all_logical)
+                        content = image_bytes.get(logical or "")
+                        if content and index != 5:
+                            _place_image(pdf, content, width_mm=42.0)
+                    pdf.ln(1)
+                except Exception:  # noqa: BLE001 - one bad row never kills the report
+                    continue
 
         # Process table (agent runs + usage jobs)
         process_rows = [r for r in bundle["usage_jobs"] if _phase_index(r.get("phase")) == index]
@@ -1004,47 +1245,63 @@ async def generate_project_report(
     if persistence is None:
         raise HTTPException(status_code=503, detail="persistence_not_configured")
 
+    # Upload first, then record the row best-effort: a reports-table hiccup
+    # (constraint, RLS) must never 502 a report whose PDF already exists.
     with tempfile.TemporaryDirectory() as tmp_dir:
         local_pdf = Path(tmp_dir) / f"project_debug_{timestamp}.pdf"
         local_pdf.write_bytes(pdf_bytes)
-        report_row = await persistence.insert_pipeline_report(
+        storage = await persistence.upload_pipeline_report_pdf(
             project_id=canonical_id,
-            job_key=f"admin_debug_{timestamp}",
-            phase_completed=_active_phase(bundle["jobs"]),
             report_path=report_path,
-            report_kind="project_debug_report",
-            findings_summary={
-                "stages": [
-                    {
-                        "index": s["index"],
-                        "status": s["status"],
-                        "errors": s["error_count"],
-                        "cost_usd": s["cost_usd"],
-                    }
-                    for s in stages
-                ],
-                "generated_by": viewer.get("email"),
-            },
             local_pdf_path=local_pdf,
         )
+    if not storage:
+        raise HTTPException(status_code=502, detail="report_upload_failed")
 
+    report_row = await persistence.insert_pipeline_report(
+        project_id=canonical_id,
+        job_key=f"admin_debug_{timestamp}",
+        phase_completed=_active_phase(bundle["jobs"]),
+        report_path=report_path,
+        report_kind="project_debug_report",
+        findings_summary={
+            "stages": [
+                {
+                    "index": s["index"],
+                    "status": s["status"],
+                    "errors": s["error_count"],
+                    "cost_usd": s["cost_usd"],
+                }
+                for s in stages
+            ],
+            "generated_by": viewer.get("email"),
+        },
+        storage_bucket=str(storage.get("storage_bucket") or ""),
+        storage_object_path=str(storage.get("storage_object_path") or ""),
+        pdf_size_bytes=int(storage.get("pdf_size_bytes") or len(pdf_bytes)),
+    )
     if not report_row:
-        raise HTTPException(status_code=502, detail="report_store_failed")
+        logger.warning("project_debug_report_row_insert_failed project=%s", canonical_id)
+        report_row = {
+            "project_id": canonical_id,
+            "report_path": report_path,
+            "report_kind": "project_debug_report",
+            **storage,
+        }
 
     download_url: str | None = None
-    bucket = report_row.get("storage_bucket")
-    object_path = report_row.get("storage_object_path")
-    if bucket and object_path:
-        try:
-            from persistence import get_assets_persistence
+    try:
+        from persistence import get_assets_persistence
 
-            assets_persistence = get_assets_persistence(None)
-            if assets_persistence is not None:
-                download_url = await assets_persistence.create_signed_url(
-                    str(bucket), str(object_path), expires_in=3600
-                )
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("project_debug_report_sign_failed error=%s", str(exc)[:200])
+        assets_persistence = get_assets_persistence(None)
+        if assets_persistence is not None:
+            download_url = await assets_persistence.create_signed_url(
+                str(storage["storage_bucket"]),
+                str(storage["storage_object_path"]),
+                expires_in=3600,
+            )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("project_debug_report_sign_failed error=%s", str(exc)[:200])
 
     logger.info(
         "project_debug_report_generated project=%s bytes=%d elapsed=%.1fs by=%s",
