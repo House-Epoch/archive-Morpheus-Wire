@@ -37,6 +37,19 @@ const STOPLIST = new Set([
   'Someone', 'Nothing', 'Being', 'Every', 'More', 'Really', 'Our', 'Your',
   'Their', 'First', 'Next', 'Another', 'Better', 'Slowly', 'Quickly',
   'Halfway', 'Immediately', 'Throughout', 'Meanwhile',
+  // Prose sentence-start noise (capitalized mid-narrative)
+  'Tonight', 'Today', 'Tomorrow', 'Yesterday', 'Thirty', 'Twenty', 'Hundred',
+  'Wait', 'Six', 'Four', 'Five', 'Seven', 'Eight', 'Nine', 'Ten',
+  'Look', 'Stay', 'Listen', 'Seriously', 'Patience', 'Schedule', 'Destination',
+  'Confinement', 'Big', 'Deep', 'Small', 'Later', 'Soon', 'Perhaps', 'Maybe',
+  'Instead', 'Finally', 'Suddenly', 'Already', 'Still', 'Even', 'Only', 'Also',
+  'Enough', 'Something', 'Everything', 'Everyone', 'Anyone', 'Somebody',
+  'Anybody', 'Nobody', 'Somewhere', 'Anywhere', 'Elsewhere', 'World',
+  'Way', 'Well', 'Though', 'Thus', 'Yet', 'Hence', 'Indeed',
+  'Network', 'Wants', 'Factions', 'Technologies', 'Diver',
+  // Common ethnonym adjectives (language-level, not project-specific)
+  'Japanese', 'Chinese', 'American', 'Korean', 'British', 'French', 'German',
+  'Italian', 'Spanish', 'Russian', 'Indian', 'Mexican', 'Australian',
   // Action/state words
   'Birth', 'Growth', 'Fear', 'Repair', 'Show', 'Let', 'Use', 'Day', 'May', 'Son',
   // Common titles/ranks (used standalone = noise)
@@ -52,8 +65,6 @@ const STOPLIST = new Set([
   'Hand', 'Head', 'Eyes', 'Face', 'Heart', 'Mind', 'Body',
   // Other noise
   'Don', 'Grammar', 'Relay',
-  // Title fragment noise (Inter/Knotted, Aqua Topia)
-  'Inter', 'Knotted', 'Aqua', 'Topia',
 ]);
 
 const HEADING_WORDS = new Set([
@@ -167,17 +178,47 @@ function nameComponents(name: string): string[] {
 }
 
 /**
- * True if `shorter` is a fragment of `longer`.
- * "Petey" is a fragment of "Petey Sarutobi".
+ * Morphological / ethnonym relatives must NOT merge
+ * (stem + plural/adjective/ethnonym suffix are different entities).
+ */
+function isMorphologicalRelative(a: string, b: string): boolean {
+  const [shorter, longer] = a.length <= b.length
+    ? [normalizeForDedup(a), normalizeForDedup(b)]
+    : [normalizeForDedup(b), normalizeForDedup(a)];
+  if (!shorter || !longer || shorter === longer) return false;
+  if (!longer.startsWith(shorter)) return false;
+  const suffix = longer.slice(shorter.length);
+  if (!suffix) return false;
+  const morph = new Set([
+    's', 'es', 'ed', 'ing', 'er', 'est', 'ly', 'n', "'s",
+    'an', 'ian', 'ean', 'ese', 'ish', 'ite', 'ic',
+  ]);
+  if (morph.has(suffix)) return true;
+  // stem + morph + optional plural
+  if (suffix.endsWith('s') && morph.has(suffix.slice(0, -1))) return true;
+  if (suffix.length <= 4 && ['ese', 'ian', 'ean', 'ish', 'an'].some((s) => suffix.endsWith(s))) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * True if `shorter` is a whole-token fragment of `longer`
+ * (e.g. given name inside a full name). Not character-substring matches.
  */
 function isFragmentOf(shorter: string, longer: string): boolean {
   const s = normalizeForDedup(shorter);
   const l = normalizeForDedup(longer);
   if (s === l || s.length >= l.length) return false;
-  if (l.includes(s)) return true;
+  if (isMorphologicalRelative(shorter, longer)) return false;
+
+  const lTokens = l.split(/\s+/).filter(Boolean);
+  if (lTokens.includes(s)) return true;
+  if (l.startsWith(s + ' ') || l.endsWith(' ' + s) || l.includes(' ' + s + ' ')) return true;
+
   const sc = nameComponents(shorter);
   const lc = nameComponents(longer);
-  return sc.length > 0 && sc.every((c) => lc.some((lp) => lp === c || levenshtein(lp, c) <= 1));
+  return sc.length > 0 && sc.every((c) => lc.some((lp) => lp === c));
 }
 
 /** Significant components shared between two names (with 1-edit tolerance for >5-char words). */
@@ -262,8 +303,7 @@ function isNumericNoise(name: string): boolean {
 
 /**
  * Returns true if name B is a whole-word substring of name A (or vice versa).
- * "The Coalition" is NOT contained in "Magla Coalition" via this,
- * but "Magla" IS contained in "Magla Coalition".
+ * Short token "Acme" is contained in "Acme Coalition"; bare "The Coalition" is not.
  */
 function nameContains(outer: string, inner: string): boolean {
   if (outer === inner) return false;
@@ -276,7 +316,7 @@ function nameContains(outer: string, inner: string): boolean {
   return before && after;
 }
 
-/** Last word of a name. "Magla Coalition" → "Coalition" */
+/** Last word of a name. "Acme Coalition" → "Coalition" */
 function lastWord(name: string): string {
   const parts = name.split(/\s+/);
   return parts[parts.length - 1];
@@ -412,9 +452,17 @@ function shouldBlockAutoMerge(
 ): boolean {
   if (isHeadingLikeName(a.name) !== isHeadingLikeName(b.name)) return true;
   if (hasFactionKeyword(a.name) !== hasFactionKeyword(b.name)) return true;
+  if (isMorphologicalRelative(a.name, b.name)) return true;
 
   if (a.suggestedType === 'character' && b.suggestedType === 'character') {
     if (isSingleWordStemVariantPair(a.name, b.name)) return true;
+    // Block near-miss single tokens (1-edit) that are different entities
+    const na = normalizeForDedup(a.name);
+    const nb = normalizeForDedup(b.name);
+    if (!na.includes(' ') && !nb.includes(' ') && na !== nb) {
+      const dist = levenshtein(na, nb);
+      if (dist === 1 && Math.min(na.length, nb.length) >= 4) return true;
+    }
   }
 
   return false;
@@ -634,7 +682,7 @@ export function fastExtractEntities(
     return a.name < b.name ? a : b;
   }
 
-  // ── Pass 1: Fragment matches ─────────────────────────────────────────────────
+  // ── Pass 1: Fragment matches (given name → full name) ───────────────────────
   // Snapshot keys; check entityMap.has() before acting (entries may be absorbed mid-loop).
   for (const a of [...entityMap.keys()]) {
     if (!entityMap.has(a)) continue;

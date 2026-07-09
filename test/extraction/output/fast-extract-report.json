@@ -1,21 +1,70 @@
 {
-  "elapsed": 12,
-  "count": 16,
+  "elapsed": 11,
+  "count": 23,
   "entities": [
     {
-      "name": "Lyrans",
+      "name": "Saber",
       "suggestedType": "character",
-      "mentionCount": 348,
-      "confidence": 0.75,
+      "mentionCount": 34,
+      "confidence": 0.9,
+      "scenes": [
+        3,
+        4,
+        6
+      ]
+    },
+    {
+      "name": "Magla",
+      "suggestedType": "character",
+      "mentionCount": 33,
+      "confidence": 0.85,
       "scenes": [
         1,
         2,
-        5,
+        3
+      ],
+      "aliases": [
+        "The Magla"
+      ]
+    },
+    {
+      "name": "Lyron Alsire",
+      "suggestedType": "character",
+      "mentionCount": 56,
+      "confidence": 0.85,
+      "scenes": [
+        2,
+        3,
         6
       ],
       "aliases": [
-        "Lyra",
-        "Lyran"
+        "Alsire",
+        "Lyron",
+        "Captain Lyron"
+      ]
+    },
+    {
+      "name": "Niagara Falls",
+      "suggestedType": "character",
+      "mentionCount": 8,
+      "confidence": 0.75,
+      "scenes": [
+        3,
+        4,
+        5
+      ],
+      "aliases": [
+        "Niagara"
+      ]
+    },
+    {
+      "name": "Lyra",
+      "suggestedType": "character",
+      "mentionCount": 302,
+      "confidence": 0.9,
+      "scenes": [
+        5,
+        6
       ]
     },
     {
@@ -30,7 +79,7 @@
     {
       "name": "Earth",
       "suggestedType": "location",
-      "mentionCount": 94,
+      "mentionCount": 88,
       "confidence": 1,
       "scenes": [
         1,
@@ -50,53 +99,6 @@
       ]
     },
     {
-      "name": "Saber Industries",
-      "suggestedType": "faction",
-      "mentionCount": 56,
-      "confidence": 0.95,
-      "scenes": [
-        3,
-        4,
-        6
-      ],
-      "aliases": [
-        "Sabers",
-        "Saber"
-      ]
-    },
-    {
-      "name": "Captain Lyron",
-      "suggestedType": "character",
-      "mentionCount": 45,
-      "confidence": 0.75,
-      "scenes": [
-        2,
-        3,
-        6
-      ],
-      "aliases": [
-        "Lyron"
-      ]
-    },
-    {
-      "name": "Political Entities\r\nThe Magla Coalition",
-      "suggestedType": "faction",
-      "mentionCount": 45,
-      "confidence": 0.85,
-      "scenes": [
-        1,
-        2,
-        3
-      ],
-      "aliases": [
-        "Magla Coalition",
-        "Magla",
-        "The Magla Coalition",
-        "The Coalition",
-        "Joined Magla Coalition"
-      ]
-    },
-    {
       "name": "Masles",
       "suggestedType": "character",
       "mentionCount": 31,
@@ -108,23 +110,90 @@
     {
       "name": "Suzu",
       "suggestedType": "character",
-      "mentionCount": 30,
+      "mentionCount": 29,
       "confidence": 0.9,
       "scenes": [
         6
       ]
     },
     {
-      "name": "Hitoshi Industries",
-      "suggestedType": "faction",
-      "mentionCount": 26,
+      "name": "Hitoshi",
+      "suggestedType": "character",
+      "mentionCount": 23,
+      "confidence": 0.9,
+      "scenes": [
+        6
+      ]
+    },
+    {
+      "name": "Guillian",
+      "suggestedType": "character",
+      "mentionCount": 18,
       "confidence": 0.85,
       "scenes": [
-        1,
+        5,
         6
+      ]
+    },
+    {
+      "name": "Lyran",
+      "suggestedType": "character",
+      "mentionCount": 18,
+      "confidence": 0.85,
+      "scenes": [
+        6
+      ]
+    },
+    {
+      "name": "Sabers",
+      "suggestedType": "character",
+      "mentionCount": 7,
+      "confidence": 0.85,
+      "scenes": [
+        6
+      ]
+    },
+    {
+      "name": "Lyrans",
+      "suggestedType": "character",
+      "mentionCount": 3,
+      "confidence": 0.75,
+      "scenes": [
+        1,
+        2
+      ]
+    },
+    {
+      "name": "Lyre",
+      "suggestedType": "character",
+      "mentionCount": 3,
+      "confidence": 0.75,
+      "scenes": [
+        2
+      ]
+    },
+    {
+      "name": "Huan",
+      "suggestedType": "character",
+      "mentionCount": 3,
+      "confidence": 0.75,
+      "scenes": [
+        6
+      ]
+    },
+    {
+      "name": "Magla Coalition",
+      "suggestedType": "faction",
+      "mentionCount": 25,
+      "confidence": 0.95,
+      "scenes": [
+        1,
+        2,
+        3
       ],
       "aliases": [
-        "Hitoshi"
+        "The Coalition",
+        "The Magla Coalition"
       ]
     },
     {
@@ -141,19 +210,18 @@
       ]
     },
     {
-      "name": "Guillian",
+      "name": "Great Birth",
       "suggestedType": "character",
-      "mentionCount": 18,
-      "confidence": 0.85,
+      "mentionCount": 2,
+      "confidence": 0.75,
       "scenes": [
-        5,
-        6
+        2
       ]
     },
     {
       "name": "Japan",
       "suggestedType": "location",
-      "mentionCount": 14,
+      "mentionCount": 6,
       "confidence": 1,
       "scenes": [
         3,
@@ -161,33 +229,22 @@
       ]
     },
     {
-      "name": "Alsire",
-      "suggestedType": "character",
-      "mentionCount": 9,
-      "confidence": 0.85,
+      "name": "Saber Industries",
+      "suggestedType": "faction",
+      "mentionCount": 8,
+      "confidence": 0.95,
       "scenes": [
-        2,
+        3,
         6
       ]
     },
     {
-      "name": "Niagara",
-      "suggestedType": "character",
-      "mentionCount": 4,
-      "confidence": 0.75,
-      "scenes": [
-        3,
-        4,
-        5
-      ]
-    },
-    {
-      "name": "Lyre",
-      "suggestedType": "character",
+      "name": "Hitoshi Industries",
+      "suggestedType": "faction",
       "mentionCount": 3,
-      "confidence": 0.75,
+      "confidence": 0.85,
       "scenes": [
-        2
+        1
       ]
     }
   ]

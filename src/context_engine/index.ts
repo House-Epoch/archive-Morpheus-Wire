@@ -58,6 +58,18 @@ export {
   buildDialogueInfo,
   scoreBehavior,
 } from './extraction/resolve-pipeline.js';
+export {
+  gateEntitiesDeterministic,
+  verifyEntitiesDeterministic,
+  isMorphologicalRelative,
+  isEthnonymPair,
+} from './extraction/deterministic-entity-gate.js';
+export type {
+  EntityGateSeed,
+  EntityGateDecision,
+  EntityGateResult,
+  GatableEntityType,
+} from './extraction/deterministic-entity-gate.js';
 export { buildBehaviorEdges } from './extraction/behavior-graph.js';
 export { parseDialogue, buildDialogueEdges } from './extraction/dialogue-parser.js';
 

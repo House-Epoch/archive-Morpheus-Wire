@@ -231,6 +231,7 @@ export default function Workspace() {
   const [entities, setEntities] = useState<Entity[]>([])
   const [threads, setThreads] = useState<ChronoThread[]>([])
   const [cp2Containers, setCp2Containers] = useState<CP2Container[]>([])
+  const [chronographError, setChronographError] = useState<string | null>(null)
   const [job, setJob] = useState<Job | null>(null)
   const [bootstrapping, setBootstrapping] = useState(false)
   const [summarizing, setSummarizing] = useState(false)
@@ -724,9 +725,17 @@ export default function Workspace() {
       const { threads: t, cp2Containers: containers } = await getChronograph(sourceId)
       setThreads(t)
       setCp2Containers(containers)
-    } catch {
+      setChronographError(
+        t.length === 0
+          ? 'No narrative threads yet. Finish bootstrap (points + threading) or re-run the threads stage.'
+          : null,
+      )
+    } catch (err) {
       setThreads([])
       setCp2Containers([])
+      setChronographError(
+        err instanceof Error ? err.message : 'Failed to load chronograph',
+      )
     }
   }
 
@@ -1319,13 +1328,36 @@ export default function Workspace() {
                 {/* scenes, beats, and prose scope levels are handled by ScriptView above the scrollable div */}
                 {sources.length > 0 && centerTab === 'chronograph' && (
                   <div className="flex flex-col h-full">
+                    {chronographError && (
+                      <div className="mx-3 mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
+                        {chronographError}
+                      </div>
+                    )}
+                    {!chronographError && threads.length === 0 && (
+                      <div className="mx-3 mt-3 rounded-md border border-slate-600 bg-slate-800/60 px-3 py-2 text-sm text-slate-300">
+                        Chronograph is empty — waiting for threads from the bootstrap pipeline.
+                      </div>
+                    )}
                     <TensionGraph
                       threads={threads.map((t) => ({
                         id: t.threadId,
                         name: t.name,
                         color: t.color ?? '#888',
                       }))}
-                      episodes={cp2Containers.map((c) => ({
+                      episodes={(cp2Containers.length > 0
+                        ? cp2Containers
+                        : threads.flatMap((t) => t.data).reduce<CP2Container[]>((acc, p) => {
+                            if (!p.pointId || acc.some((c) => c.id === p.pointId)) return acc
+                            acc.push({
+                              id: p.pointId,
+                              label: p.label ?? `Beat ${p.position}`,
+                              ordinal: p.position,
+                              startPosition: p.position,
+                              endPosition: p.position,
+                            })
+                            return acc
+                          }, [])
+                      ).map((c) => ({
                         id: c.id,
                         title: c.label,
                         ordinal: c.ordinal,

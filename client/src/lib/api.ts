@@ -272,7 +272,7 @@ export async function getChronograph(
     scopeLevel?: 'cp2' | 'cp1'
     parentPointId?: string
   },
-): Promise<{ threads: ChronoThread[]; columns: ChronographColumn[] }> {
+): Promise<{ threads: ChronoThread[]; columns: ChronographColumn[]; cp2Containers: CP2Container[] }> {
   const params = new URLSearchParams()
   if (options?.narrativeType) params.set('narrativeType', options.narrativeType)
   if (options?.scopeLevel) params.set('scopeLevel', options.scopeLevel)
@@ -312,12 +312,13 @@ export async function getChronograph(
       id: string
       label: string
       ordinal: number
-      startPosition: number
-      endPosition: number
+      startPosition?: number
+      endPosition?: number
+      mediumLabel?: string
     }>
     pointCount: number
   }>(`/sources/${sourceId}/chronograph${query ? `?${query}` : ''}`)
-  const threads: ChronoThread[] = data.threadTracks.map((track) => ({
+  const threads: ChronoThread[] = (data.threadTracks ?? []).map((track) => ({
     threadId: track.threadId,
     name: track.threadName,
     color: track.color,
@@ -325,7 +326,7 @@ export async function getChronograph(
     description: track.description,
     narrativeType: track.narrativeType,
     isMainPlot: track.isMainPlot,
-    data: track.dataPoints.map((dp) => ({
+    data: (track.dataPoints ?? []).map((dp) => ({
       pointId: dp.pointId,
       position: dp.position,
       intensity: dp.intensity,
@@ -341,12 +342,31 @@ export async function getChronograph(
     id: column.id,
     label: column.label,
     ordinal: column.ordinal,
-    scopeLevel: 'scopeLevel' in column ? column.scopeLevel : 'cp2',
+    scopeLevel: 'scopeLevel' in column && column.scopeLevel ? column.scopeLevel : 'cp2',
     parentPointId: 'parentPointId' in column ? (column.parentPointId ?? null) : null,
     startPosition: 'startPosition' in column ? column.startPosition : undefined,
     endPosition: 'endPosition' in column ? column.endPosition : undefined,
   }))
-  return { threads, columns }
+  // TensionGraph episodes use cp2Containers; derive from explicit list or CP2 columns
+  const cp2Containers: CP2Container[] = (data.cp2Containers && data.cp2Containers.length > 0
+    ? data.cp2Containers
+    : columns
+        .filter((c) => c.scopeLevel === 'cp2')
+        .map((c) => ({
+          id: c.id,
+          label: c.label,
+          ordinal: c.ordinal,
+          startPosition: c.startPosition ?? c.ordinal,
+          endPosition: c.endPosition ?? c.ordinal,
+        }))
+  ).map((c) => ({
+    id: c.id,
+    label: c.label,
+    ordinal: c.ordinal,
+    startPosition: c.startPosition ?? 0,
+    endPosition: c.endPosition ?? c.startPosition ?? 0,
+  }))
+  return { threads, columns, cp2Containers }
 }
 
 // Source auto-save and versions

@@ -7,10 +7,23 @@ export async function stageThreading(
 ): Promise<void> {
   void scenes;
 
+  // Idempotent rebuild: wipe prior threads for this source (thread_points cascade)
+  const deletedThreads = await db
+    .delete(narrativeThreads)
+    .where(eq(narrativeThreads.sourceId, sourceId))
+    .returning({ id: narrativeThreads.id });
+  if (deletedThreads.length > 0) {
+    logger.info('threading', `Wiped ${deletedThreads.length} existing narrative threads before rebuild`);
+  }
+
+  // THREAD_REFINE_MODE: deterministic (default) | grok
+  const threadRefineMode = (process.env.THREAD_REFINE_MODE ?? 'deterministic').toLowerCase();
+
   logger.info('threading', 'Building narrative threads', {
     entityCount: entityRecords.length,
     pointCount: pointRecords.length,
     mode: 'story-evidence',
+    threadRefineMode,
   });
   logger.startTimer('threading');
 
@@ -26,7 +39,15 @@ export async function stageThreading(
   const scenePointIds = scenePoints.map((point) => point.id);
   const beatPointIds = beatPoints.map((point) => point.id);
   const entityById = new Map(entityRecords.map((record) => [record.id, record]));
-  const entityIdByName = new Map(entityRecords.map((record) => [record.name.toLowerCase(), record.id]));
+  // Include aliases so story-thread relatedEntityNames resolve to gated canon
+  const entityNameMap = await buildEntityNameMap(entityRecords);
+  const entityIdByName = new Map<string, string>();
+  for (const [name, id] of Object.entries(entityNameMap)) {
+    entityIdByName.set(name.toLowerCase(), id);
+  }
+  for (const record of entityRecords) {
+    entityIdByName.set(record.name.toLowerCase(), record.id);
+  }
 
   const sceneRows = await db
     .select({
@@ -220,8 +241,16 @@ export async function stageThreading(
     10,
   );
 
+  const refineStoryThreads = async () => {
+    if (threadRefineMode === 'grok') {
+      return refineStoryThreadsWithGrok(sceneEvidence, synthesisEntities, deterministicStoryCandidates);
+    }
+    // Default: pure deterministic fallback (no LLM) — chronograph still fills
+    return buildFallbackStoryThreads(deterministicStoryCandidates, 6);
+  };
+
   const [storyThreads, arcRun] = await Promise.all([
-    refineStoryThreadsWithGrok(sceneEvidence, synthesisEntities, deterministicStoryCandidates),
+    refineStoryThreads(),
     runEntityArcInference(sourceId).catch(() => ({
       sourceId,
       processed: 0,
@@ -594,6 +623,10 @@ import { normalizePronouns } from '../context_engine/extraction/pronoun-normaliz
 import type { BehaviorHints } from '../context_engine/types.js';
 import { fastExtractEntities } from '../context_engine/extraction/fast-extract.js';
 import { verifyEntitiesWithGrok } from '../context_engine/extraction/grok-entity-verifier.js';
+import {
+  gateEntitiesDeterministic,
+  type EntityGateSeed,
+} from '../context_engine/extraction/deterministic-entity-gate.js';
 import { runResolve } from '../context_engine/extraction/resolve-pipeline.js';
 
 // Context engine imports
@@ -649,6 +682,7 @@ import { fullSync } from '../services/enrichment-sync.js';
 import { runEntityArcInference } from '../services/entity-arc-inference.js';
 import {
   buildDeterministicStoryThreadCandidates,
+  buildFallbackStoryThreads,
   refineStoryThreadsWithGrok,
   type ThreadSynthesisScene,
 } from '../services/thread-synthesis.js';
@@ -1211,8 +1245,48 @@ async function stageExtractEntities(
     });
   }
 
+  // Entity validation mode:
+  //   deterministic (default) — pure TS gate, no LLM, reproducible
+  //   grok                    — optional Grok pass (ENTITY_VERIFY_MODE=grok)
+  //   off                     — skip gating, use resolve/fast seeds as-is
+  const verifyMode = (process.env.ENTITY_VERIFY_MODE ?? 'deterministic').toLowerCase();
   let finalSeeds = effectiveSeeds;
-  if (effectiveSeeds.length > 0) {
+
+  if (effectiveSeeds.length > 0 && verifyMode === 'deterministic') {
+    logger.info('extract_entities', 'Starting deterministic entity gate', {
+      candidateCount: effectiveSeeds.length,
+      mode: 'deterministic',
+    });
+
+    const gateInput: EntityGateSeed[] = effectiveSeeds.map((seed) => ({
+      name: seed.name,
+      entityType: seed.entityType,
+      mentionCount: seed.mentionCount,
+      confidence: seed.confidence,
+      aliases: seed.aliases,
+    }));
+    const gated = gateEntitiesDeterministic(rawText, gateInput);
+    finalSeeds = gated.seeds.map((seed) => ({
+      name: seed.name,
+      entityType: seed.entityType,
+      confidence: seed.confidence,
+      mentionCount: seed.mentionCount,
+      aliases: seed.aliases,
+    }));
+
+    logger.info('extract_entities', 'Completed deterministic entity gate', {
+      keptCount: finalSeeds.length,
+      droppedCount: Math.max(0, effectiveSeeds.length - finalSeeds.length),
+      entities: finalSeeds.map((seed) => ({
+        name: seed.name,
+        type: seed.entityType,
+        mentions: seed.mentionCount,
+      })),
+      rejections: gated.decisions
+        .filter((d) => !d.valid)
+        .map((d) => ({ name: d.name, reason: d.reasoning, confidence: d.confidence })),
+    });
+  } else if (effectiveSeeds.length > 0 && verifyMode === 'grok') {
     logger.info('extract_entities', 'Starting Grok entity validation pass', {
       candidateCount: effectiveSeeds.length,
       sampleWindowTokens: 20,
@@ -1272,6 +1346,8 @@ async function stageExtractEntities(
           sampledMentions: decision.sampledMentions,
         })),
     });
+  } else if (verifyMode === 'off') {
+    logger.info('extract_entities', 'Entity verification disabled (ENTITY_VERIFY_MODE=off)');
   }
 
   const entityRecords: EntityDbRecord[] = [];
@@ -1441,25 +1517,26 @@ async function stageExtractEntities(
     }
   }
 
-  logger.debug('extract_entities', 'Graph built', { edgeCount: graph.edges.length });
-  for (const edge of graph.edges) {
-    const srcId = findEntityId(entityNameToId, edge.source);
-    const tgtId = findEntityId(entityNameToId, edge.target);
-    if (srcId && tgtId) {
-      await db.insert(entityRelationships).values({
-        sourceEntityId: srcId,
-        targetEntityId: tgtId,
-        relationshipType: edge.edgeType,
-        edgeType: normalizeRelationshipEdgeType(edge.edgeType),
-        weight: edge.weight,
-      });
-    }
+  // Persist relationships only among gated entity IDs (chronograph-safe graph)
+  const gatedEdges = buildGatedGraphEdges(scenes, entityNameToId, entityRecords, graph.edges);
+  logger.debug('extract_entities', 'Gated graph built', {
+    rawEdgeCount: graph.edges.length,
+    gatedEdgeCount: gatedEdges.length,
+  });
+  for (const edge of gatedEdges) {
+    await db.insert(entityRelationships).values({
+      sourceEntityId: edge.sourceId,
+      targetEntityId: edge.targetId,
+      relationshipType: edge.edgeType,
+      edgeType: normalizeRelationshipEdgeType(edge.edgeType),
+      weight: edge.weight,
+    });
   }
 
   const durationMs = logger.endTimer('extract_entities');
   logger.info('extract_entities', 'Entities persisted to DB', {
     entityCount: entityRecords.length,
-    relationshipCount: graph.edges.length,
+    relationshipCount: gatedEdges.length,
     durationMs,
     entities: entityRecords.map((entity) => ({ name: entity.name, type: entity.entityType })),
   });
@@ -1468,19 +1545,80 @@ async function stageExtractEntities(
 }
 
 /**
- * Compute act/season boundaries for a source based on scene count and project type.
- * Returns an array of { label, startOrdinal, endOrdinal } for each container.
- *
- * Heuristics:
- *   series/feature  ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ 3 acts (25% / 50% / 25%)
- *   comic/short_film ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ 2 acts (50% / 50%)
- *   novel/book       ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ chapters of ~15 scenes each
+ * Prefer structural headings already on SceneFrames (Chapter/Act/Part/Episode).
+ * Source-agnostic: uses only heading patterns, not project-specific names.
+ */
+function inferBoundariesFromSceneHeadings(
+  scenes: SceneFrame[],
+): { label: string; startOrdinal: number; endOrdinal: number }[] | null {
+  if (scenes.length === 0) return null;
+
+  const STRUCTURAL =
+    /^(Chapter|Act|Part|Episode|Section|Book|Volume)\b[\s:.\-–—]*(.*)$/i;
+  const groups: { label: string; startOrdinal: number; endOrdinal: number }[] = [];
+
+  for (let i = 0; i < scenes.length; i++) {
+    const heading = (scenes[i].scene_heading || '').trim();
+    const match = heading.match(STRUCTURAL);
+    if (!match) continue;
+
+    const kind = match[1];
+    const rest = (match[2] || '').trim().replace(/^[:.\-–—]\s*/, '');
+    const label = rest ? `${kind} ${rest}`.replace(/\s+/g, ' ').slice(0, 120) : heading.slice(0, 120);
+
+    // Close previous open group
+    if (groups.length > 0) {
+      const prev = groups[groups.length - 1];
+      if (prev.endOrdinal < i - 1) prev.endOrdinal = i - 1;
+    }
+
+    // Start new group if label differs from last
+    const last = groups[groups.length - 1];
+    if (!last || last.label.toLowerCase() !== label.toLowerCase()) {
+      groups.push({ label, startOrdinal: i, endOrdinal: i });
+    } else {
+      last.endOrdinal = i;
+    }
+  }
+
+  if (groups.length === 0) return null;
+
+  // Extend last group through end
+  groups[groups.length - 1].endOrdinal = scenes.length - 1;
+  // Fill gaps: any scenes before first heading attach to first group
+  if (groups[0].startOrdinal > 0) {
+    groups[0].startOrdinal = 0;
+  }
+  // Ensure contiguous coverage
+  for (let g = 0; g < groups.length - 1; g++) {
+    if (groups[g].endOrdinal + 1 < groups[g + 1].startOrdinal) {
+      groups[g].endOrdinal = groups[g + 1].startOrdinal - 1;
+    }
+  }
+
+  // Need at least 2 structural units or 1 covering all scenes with a real chapter heading
+  if (groups.length === 1 && groups[0].startOrdinal === 0 && scenes.length > 1) {
+    // Single chapter spanning all — still useful as one CP2 column
+    return groups;
+  }
+  return groups.length >= 1 ? groups : null;
+}
+
+/**
+ * Compute act/season/chapter boundaries for chronograph CP2 columns.
+ * Prefer structural scene headings; fall back to project-type heuristics.
  */
 function computeActBoundaries(
   sceneCount: number,
   projectType: string,
+  scenes?: SceneFrame[],
 ): { label: string; startOrdinal: number; endOrdinal: number }[] {
   if (sceneCount === 0) return [];
+
+  if (scenes && scenes.length === sceneCount) {
+    const structural = inferBoundariesFromSceneHeadings(scenes);
+    if (structural && structural.length > 0) return structural;
+  }
 
   if (projectType === 'novel' || projectType === 'book') {
     const chapterSize = 15;
@@ -1499,19 +1637,113 @@ function computeActBoundaries(
   if (projectType === 'comic_book' || projectType === 'comic' || projectType === 'short_film') {
     const mid = Math.floor(sceneCount / 2) - 1;
     return [
-      { label: 'Part 1', startOrdinal: 0, endOrdinal: mid },
+      { label: 'Part 1', startOrdinal: 0, endOrdinal: Math.max(0, mid) },
       { label: 'Part 2', startOrdinal: mid + 1, endOrdinal: sceneCount - 1 },
     ];
   }
 
-  // Default: series / feature / unknown ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ 3-act (25/50/25)
-  const act1End = Math.floor(sceneCount * 0.25) - 1;
-  const act2End = Math.floor(sceneCount * 0.75) - 1;
+  // Default: series / feature / unknown → 3-act (25/50/25)
+  if (sceneCount === 1) {
+    return [{ label: 'Act I', startOrdinal: 0, endOrdinal: 0 }];
+  }
+  const act1End = Math.max(0, Math.floor(sceneCount * 0.25) - 1);
+  const act2End = Math.max(act1End + 1, Math.floor(sceneCount * 0.75) - 1);
   return [
-    { label: 'Act I', startOrdinal: 0, endOrdinal: Math.max(0, act1End) },
-    { label: 'Act II', startOrdinal: act1End + 1, endOrdinal: Math.max(act1End + 1, act2End) },
+    { label: 'Act I', startOrdinal: 0, endOrdinal: act1End },
+    { label: 'Act II', startOrdinal: act1End + 1, endOrdinal: act2End },
     { label: 'Act III', startOrdinal: act2End + 1, endOrdinal: sceneCount - 1 },
   ];
+}
+
+/**
+ * Build co-occurrence / containment edges only among gated entity IDs.
+ * Used for entityRelationships persistence and chronograph evidence quality.
+ */
+function buildGatedGraphEdges(
+  scenes: SceneFrame[],
+  entityNameToId: Record<string, string>,
+  entityRecords: EntityDbRecord[],
+  rawGraphEdges: Array<{ source: string; target: string; weight: number; edgeType: string }>,
+): Array<{ sourceId: string; targetId: string; edgeType: string; weight: number }> {
+  const out = new Map<string, { sourceId: string; targetId: string; edgeType: string; weight: number }>();
+  const idToType = new Map(entityRecords.map((e) => [e.id, e.entityType]));
+
+  // Index surface forms → entity id (names already in entityNameToId including aliases)
+  const surfaces = Object.entries(entityNameToId).map(([name, id]) => ({
+    name,
+    id,
+    lower: name.toLowerCase(),
+  }));
+
+  const entitiesInScene = (scene: SceneFrame): string[] => {
+    const hay = [
+      ...(scene.characters_present ?? []),
+      scene.location ?? '',
+      scene.action_description ?? '',
+      scene.raw_text ?? '',
+      scene.scene_heading ?? '',
+    ].join(' ').toLowerCase();
+
+    const present = new Set<string>();
+    for (const surface of surfaces) {
+      if (surface.lower.length < 2) continue;
+      // Word-boundary-ish check via simple includes for multi-word; for short names require boundary
+      if (hay.includes(surface.lower)) {
+        present.add(surface.id);
+      }
+    }
+    // Always include characters_present resolved via findEntityId
+    for (const charName of scene.characters_present ?? []) {
+      const id = findEntityId(entityNameToId, charName);
+      if (id) present.add(id);
+    }
+    if (scene.location) {
+      const locId = findEntityId(entityNameToId, scene.location);
+      if (locId) present.add(locId);
+    }
+    return [...present];
+  };
+
+  for (const scene of scenes) {
+    const ids = entitiesInScene(scene);
+    for (let i = 0; i < ids.length; i++) {
+      for (let j = i + 1; j < ids.length; j++) {
+        const a = ids[i];
+        const b = ids[j];
+        const [sourceId, targetId] = a < b ? [a, b] : [b, a];
+        const key = `co-occurrence|${sourceId}|${targetId}`;
+        const existing = out.get(key);
+        if (existing) existing.weight += 1;
+        else out.set(key, { sourceId, targetId, edgeType: 'co-occurrence', weight: 1 });
+      }
+      // containment: location contains others
+      const typeA = idToType.get(ids[i]);
+      if (typeA === 'location') {
+        for (let j = 0; j < ids.length; j++) {
+          if (i === j) continue;
+          if (idToType.get(ids[j]) === 'location') continue;
+          const key = `containment|${ids[i]}|${ids[j]}`;
+          const existing = out.get(key);
+          if (existing) existing.weight += 1;
+          else out.set(key, { sourceId: ids[i], targetId: ids[j], edgeType: 'containment', weight: 1 });
+        }
+      }
+    }
+  }
+
+  // Keep semantic edges from raw graph only when both ends resolve to gated entities
+  for (const edge of rawGraphEdges) {
+    const srcId = findEntityId(entityNameToId, edge.source);
+    const tgtId = findEntityId(entityNameToId, edge.target);
+    if (!srcId || !tgtId || srcId === tgtId) continue;
+    if (edge.edgeType === 'co-occurrence') continue; // already rebuilt cleanly
+    const key = `${edge.edgeType}|${srcId}|${tgtId}`;
+    const existing = out.get(key);
+    if (existing) existing.weight += edge.weight;
+    else out.set(key, { sourceId: srcId, targetId: tgtId, edgeType: edge.edgeType, weight: edge.weight });
+  }
+
+  return [...out.values()];
 }
 
 /**
@@ -1662,48 +1894,58 @@ export async function stageExtractPoints(
       prose: scene.raw_text?.slice(0, 2000) ?? null,
     });
 
-    // Link characters present in this scene to the scene point (case-insensitive)
+    // Link gated entities present in this scene (characters_present + text scan of canon names)
+    const sceneHaystack = [
+      ...(scene.characters_present ?? []),
+      scene.location ?? '',
+      scene.action_description ?? '',
+      scene.raw_text ?? '',
+      scene.scene_heading ?? '',
+    ].join(' ').toLowerCase();
+
+    const linkedEntityIds = new Set<string>();
+
+    const linkEntityToScene = async (
+      entId: string,
+      displayName: string,
+      role?: string,
+    ) => {
+      if (linkedEntityIds.has(entId)) return;
+      linkedEntityIds.add(entId);
+      const entityRecord = entityRecords.find((e) => e.id === entId);
+      const entityType = (entityRecord?.entityType ?? 'character') as V2EntityType;
+      await db.insert(sceneEntityPresence).values({
+        pointId: scenePoint.id,
+        entityId: entId,
+        entityType,
+        role: role ?? (entityType === 'character' ? 'supporting' : 'mentioned'),
+        characterName: entityType === 'character' ? displayName : undefined,
+        origin: 'pipeline',
+      }).onConflictDoNothing();
+      await db.insert(pointEntityPresence).values({
+        pointId: scenePoint.id,
+        entityId: entId,
+        entityType,
+        characterName: entityType === 'character' ? displayName : undefined,
+        origin: 'pipeline',
+      }).onConflictDoNothing();
+    };
+
     for (const charName of scene.characters_present) {
       const entId = findEntityId(entityNameToId, charName);
-      if (entId) {
-        const entityRecord = entityRecords.find(e => e.id === entId);
-        const entityType = (entityRecord?.entityType ?? 'character') as V2EntityType;
-        await db.insert(sceneEntityPresence).values({
-          pointId: scenePoint.id,
-          entityId: entId,
-          entityType,
-          role: entityType === 'character' ? 'supporting' : undefined,
-          characterName: charName,
-          origin: 'pipeline',
-        }).onConflictDoNothing();
-        await db.insert(pointEntityPresence).values({
-          pointId: scenePoint.id,
-          entityId: entId,
-          entityType,
-          characterName: charName,
-          origin: 'pipeline',
-        }).onConflictDoNothing();
-      }
+      if (entId) await linkEntityToScene(entId, charName);
     }
 
-    // Also link scene location to pointEntityPresence (case-insensitive lookup)
     if (scene.location) {
       const locId = findEntityId(entityNameToId, scene.location);
-      if (locId) {
-        await db.insert(sceneEntityPresence).values({
-          pointId: scenePoint.id,
-          entityId: locId,
-          entityType: 'location',
-          role: 'mentioned',
-          origin: 'pipeline',
-        }).onConflictDoNothing();
-        await db.insert(pointEntityPresence).values({
-          pointId: scenePoint.id,
-          entityId: locId,
-          entityType: 'location',
-          origin: 'pipeline',
-        }).onConflictDoNothing();
-      }
+      if (locId) await linkEntityToScene(locId, scene.location, 'mentioned');
+    }
+
+    // Canon scan: every gated entity name/alias that appears in scene text
+    for (const [surface, entId] of Object.entries(entityNameToId)) {
+      if (surface.length < 2) continue;
+      if (!sceneHaystack.includes(surface.toLowerCase())) continue;
+      await linkEntityToScene(entId, surface);
     }
 
     // Create beat-level grain points (G2) ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â extracted from raw_text paragraphs
@@ -1899,7 +2141,15 @@ export async function stageExtractPoints(
     .limit(1);
 
   const projectType = projectTypeRow[0]?.projectType ?? 'series';
-  const actBoundaries = computeActBoundaries(scenes.length, projectType);
+  const actBoundaries = computeActBoundaries(scenes.length, projectType, scenes);
+  logger.info('extract_points', 'CP2 boundaries resolved', {
+    projectType,
+    boundaryCount: actBoundaries.length,
+    labels: actBoundaries.map((b) => b.label),
+    source: actBoundaries.some((b) => /chapter|act|part|episode/i.test(b.label))
+      ? 'structural-or-heuristic'
+      : 'heuristic',
+  });
 
   // Track CP1 containers for GP1 reparenting after the loop
   const cp1Containers: { id: string; startOrdinal: number; endOrdinal: number }[] = [];

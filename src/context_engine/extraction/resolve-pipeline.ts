@@ -453,21 +453,30 @@ function deduceType(
   }
 
   // ── LOCATION detection (strong)
-  if (sceneHeader >= 0.2 && dialogue === 0) {
+  // In prose, high-frequency personal names often sit after prepositions
+  // ("to Name", "with Name") — do not promote those to locations.
+  // Also: document "headers" scoring can false-positive on character names.
+  const strongPersonPrior =
+    (normalizedTypeHint === "character" && mentionCount >= 5) ||
+    (mentionCount >= 15 && (structure["location_keyword"] ?? 0) === 0) ||
+    (structure["title_prefix"] ?? 0) > 0 ||
+    actionVerbs >= 0.15;
+
+  if (sceneHeader >= 0.2 && dialogue === 0 && !strongPersonPrior) {
     return {
       type: "location",
       confidence: 0.85,
       reasoning: "Appears in INT./EXT. headers, no dialogue",
     };
   }
-  if ((structure["location_keyword"] ?? 0) > 0 && dialogue === 0) {
+  if ((structure["location_keyword"] ?? 0) > 0 && dialogue === 0 && !strongPersonPrior) {
     return {
       type: "location",
       confidence: 0.85,
       reasoning: "Name contains location keyword, no dialogue",
     };
   }
-  if (prepositions >= 0.2 && dialogue === 0) {
+  if (prepositions >= 0.2 && dialogue === 0 && !strongPersonPrior) {
     return {
       type: "location",
       confidence: 0.8,
@@ -738,12 +747,32 @@ function nameComponents(name: string): string[] {
     .filter((w) => w.length >= 3 && !stopWords.has(w));
 }
 
-/** Check if shorter is a fragment/subset of longer. */
+/** Morphological/ethnonym relatives must not be treated as aliases. */
+function isMorphologicalRelative(a: string, b: string): boolean {
+  const [shorter, longer] = a.length <= b.length
+    ? [a.toLowerCase(), b.toLowerCase()]
+    : [b.toLowerCase(), a.toLowerCase()];
+  if (!shorter || !longer || shorter === longer) return false;
+  if (!longer.startsWith(shorter)) return false;
+  const suffix = longer.slice(shorter.length);
+  const morph = new Set([
+    's', 'es', 'ed', 'ing', 'er', 'est', 'ly', 'n', "'s",
+    'an', 'ian', 'ean', 'ese', 'ish', 'ite', 'ic',
+  ]);
+  return morph.has(suffix) || (suffix.length <= 4 && ['ese', 'ian', 'ean', 'ish', 'an'].some((s) => suffix.endsWith(s)));
+}
+
+/** Check if shorter is a fragment/subset of longer (token-level, not char substring). */
 function isFragmentOf(shorter: string, longer: string): boolean {
   if (shorter.length >= longer.length) return false;
+  if (isMorphologicalRelative(shorter, longer)) return false;
   const sLower = shorter.toLowerCase();
   const lLower = longer.toLowerCase();
-  if (lLower.includes(sLower)) return true;
+  const lTokens = lLower.split(/\s+/).filter(Boolean);
+  if (lTokens.includes(sLower)) return true;
+  if (lLower.startsWith(sLower + ' ') || lLower.endsWith(' ' + sLower) || lLower.includes(' ' + sLower + ' ')) {
+    return true;
+  }
   const sc = nameComponents(shorter);
   const lc = nameComponents(longer);
   return sc.length > 0 && sc.every((c) => lc.includes(c));
@@ -820,6 +849,7 @@ function shouldBlockAliasMerge(a: ScoredEntity, b: ScoredEntity): boolean {
   if (a.deducedType !== b.deducedType) return true;
   if (isHeadingLikeName(a.name) !== isHeadingLikeName(b.name)) return true;
   if (Boolean(FACTION_KEYWORDS.test(a.name)) !== Boolean(FACTION_KEYWORDS.test(b.name))) return true;
+  if (isMorphologicalRelative(a.name, b.name)) return true;
   if (a.deducedType === "character" && isSingleWordStemVariantPair(a.name, b.name)) return true;
   return false;
 }

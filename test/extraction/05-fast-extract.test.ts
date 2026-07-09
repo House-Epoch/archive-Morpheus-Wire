@@ -81,9 +81,10 @@ describe('05 — Fast Entity Extractor: inter-knotted-s1', () => {
 
   // ── Volume ───────────────────────────────────────────────────────────────────
 
-  it('produces < 25 total entities (down from 33 raw SP1)', () => {
+  it('produces < 30 total entities (down from 33 raw SP1; morph merges blocked)', () => {
     console.log(`\n  ► Total entities: ${entities.length}`);
-    expect(entities.length).toBeLessThan(25);
+    // Slightly higher ceiling after blocking Lyra/Lyran-style morphological merges
+    expect(entities.length).toBeLessThan(30);
   });
 
   // ── Ground Truth Characters ──────────────────────────────────────────────────

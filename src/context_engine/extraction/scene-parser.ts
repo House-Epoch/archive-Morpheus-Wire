@@ -618,6 +618,20 @@ const FALSE_POSITIVE_NAMES = new Set([
   'Humor', 'Image', 'Gothic', 'Gogh', 'Guide', 'Generate',
   'Frames', 'Prompt', 'Syntax', 'Type', 'Effect', 'Position',
   'Purpose', 'Result', 'Process', 'Method', 'Technique',
+  // Prose sentence-start / number words
+  'Tonight', 'Today', 'Tomorrow', 'Yesterday', 'Thirty', 'Twenty',
+  'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten',
+  'Hundred', 'Thousand', 'Wait', 'Look', 'Stay', 'Listen', 'Seriously',
+  'Patience', 'Schedule', 'Destination', 'Confinement', 'Hello', 'World',
+  'Thank', 'Yes', 'Can', 'Big', 'Later', 'Soon', 'Perhaps', 'Maybe',
+  'Instead', 'Finally', 'Suddenly', 'Already', 'Still', 'Even', 'Only',
+  'Also', 'Enough', 'Something', 'Everything', 'Everyone', 'Anyone',
+  'Somebody', 'Anybody', 'Nobody', 'Somewhere', 'Anywhere', 'Elsewhere',
+  'Way', 'Well', 'Though', 'Thus', 'Yet', 'Hence', 'Indeed',
+  'Network', 'Wants', 'Factions', 'Technologies', 'Diver',
+  // Ethnonyms (not personal names)
+  'Japanese', 'Chinese', 'American', 'Korean', 'British', 'French', 'German',
+  'Italian', 'Spanish', 'Russian', 'Indian', 'Mexican', 'Australian',
 ]);
 
 const SPEECH_VERBS = new Set([
@@ -646,13 +660,26 @@ const SETTING_WORDS_RE = new RegExp(
  * Returns names sorted by frequency (most common first).
  */
 function extractProperNames(text: string, minCount: number = 2): string[] {
-  const singleCaps = text.match(/\b([A-Z][a-z]{2,})\b/g) || [];
+  // Include Unicode letters via \p{L} (accented proper names, etc.)
+  const singleCaps = text.match(/\b([A-Z][\p{L}]{2,})\b/gu) || [];
   const multiCapsRe =
-    /\b((?:Dr\.|Mr\.|Mrs\.|Ms\.|Captain|Professor|King|Queen|Prince|Princess|Lord|Lady|Sir|Agent)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/g;
+    /\b((?:Dr\.|Mr\.|Mrs\.|Ms\.|Captain|Commander|Professor|King|Queen|Prince|Princess|Lord|Lady|Sir|Agent)\s+[A-Z][\p{L}]+(?:\s+[A-Z][\p{L}]+)?)\b/gu;
   const multiCaps: string[] = [];
   let mm: RegExpExecArray | null;
   while ((mm = multiCapsRe.exec(text)) !== null) {
     multiCaps.push(mm[1]);
+  }
+
+  // Multi-word proper names without titles (ships, orgs, full personal names)
+  const multiPlainRe = /\b([A-Z][\p{L}]+(?:\s+[A-Z][\p{L}]+){1,3})\b/gu;
+  while ((mm = multiPlainRe.exec(text)) !== null) {
+    const phrase = mm[1];
+    // Skip if every token is a known false positive
+    const tokens = phrase.split(/\s+/);
+    if (tokens.every((t) => FALSE_POSITIVE_NAMES.has(t) || NAME_STOPWORDS.has(t.toLowerCase()))) continue;
+    if (tokens.some((t) => !FALSE_POSITIVE_NAMES.has(t) && !NAME_STOPWORDS.has(t.toLowerCase()))) {
+      multiCaps.push(phrase);
+    }
   }
 
   const counts = new Map<string, number>();
@@ -667,7 +694,7 @@ function extractProperNames(text: string, minCount: number = 2): string[] {
     counts.set(name, (counts.get(name) || 0) + 1);
     const parts = name.split(/\s+/);
     const last = parts[parts.length - 1];
-    if (!FALSE_POSITIVE_NAMES.has(last)) {
+    if (!FALSE_POSITIVE_NAMES.has(last) && !NAME_STOPWORDS.has(last.toLowerCase())) {
       counts.set(last, (counts.get(last) || 0) + 1);
     }
   }
@@ -885,8 +912,10 @@ function parseProse(text: string): SceneFrame[] {
   //   - Chapter/Part markers: CHAPTER 1, Chapter One, PART I, Part 2:
   //   - Horizontal rules: ---, ***, ===  (3+ chars on their own line)
   //   - Numbered section lines at line-start: "1. Title" or "I. Title"
+  // Allow mid-paragraph chapter breaks ("…awaited. Chapter 5: The Long Journey")
+  // as well as line-start headers and markdown/HR markers.
   const STRUCTURAL_RE =
-    /(?:^|\n)([ \t]*(?:#{1,4} [^\n]+|(?:CHAPTER|Chapter|PART|Part) [\dIVXivxA-Za-z]+(?:[:\. ][^\n]*)?|[-*=]{3,}[ \t]*|[\dIVX]+[.)]\s+[A-Z][^\n]{0,80}))(?=\n|$)/gm;
+    /(?:^|\n|[.!?]\s+)([ \t]*(?:#{1,4} [^\n]+|(?:CHAPTER|Chapter|PART|Part) [\dIVXivxA-Za-z]+(?:[:\. ][^\n]*)?|[-*=]{3,}[ \t]*|[\dIVX]+[.)]\s+[A-Z][^\n]{0,80}))(?=\n|$)/gm;
 
   type BreakInfo = { index: number; header: string; endIndex: number };
   const breaks: BreakInfo[] = [];
