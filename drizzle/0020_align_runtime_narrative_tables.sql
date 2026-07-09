@@ -48,27 +48,31 @@ BEGIN
 END $$;
 --> statement-breakpoint
 
+ALTER TABLE "entities" ADD COLUMN IF NOT EXISTS "role_tag" varchar(255);--> statement-breakpoint
+ALTER TABLE "entities" ADD COLUMN IF NOT EXISTS "tag" varchar(255);--> statement-breakpoint
+
 UPDATE "entities"
-SET "role_tag" = COALESCE("role_tag", "detail_type")
+SET "role_tag" = COALESCE("role_tag", "detail_type"::text)
 WHERE "entity_type"::text = 'character'
   AND "detail_type" IS NOT NULL
   AND "role_tag" IS NULL;
 --> statement-breakpoint
 
 UPDATE "entities"
-SET "tag" = COALESCE("tag", "detail_type")
+SET "tag" = COALESCE("tag", "detail_type"::text)
 WHERE "entity_type"::text IN ('location', 'prop')
   AND "detail_type" IS NOT NULL
   AND "tag" IS NULL;
 --> statement-breakpoint
 
+-- detail_type is already world_detail_type after 0017 — cast CASE arms; never COALESCE(enum, '')
 UPDATE "entities"
 SET
   "entity_type" = 'world_detail',
   "detail_type" = CASE
-    WHEN lower(COALESCE("detail_type", '')) IN ('organization', 'corporation', 'company', 'agency', 'guild', 'family', 'team', 'alliance', 'coalition', 'enterprise', 'institution')
-      THEN 'organization'
-    ELSE 'faction'
+    WHEN lower(COALESCE("detail_type"::text, '')) IN ('organization', 'corporation', 'company', 'agency', 'guild', 'family', 'team', 'alliance', 'coalition', 'enterprise', 'institution')
+      THEN 'organization'::"public"."world_detail_type"
+    ELSE 'faction'::"public"."world_detail_type"
   END
 WHERE "entity_type"::text = 'faction';
 --> statement-breakpoint
@@ -93,9 +97,9 @@ BEGIN
       ALTER COLUMN "detail_type" TYPE "public"."world_detail_type"
       USING CASE
         WHEN "detail_type" IS NULL THEN NULL
-        WHEN lower("detail_type") IN ('faction', 'culture', 'technology', 'religion', 'magic_system', 'organization', 'economy', 'custom')
-          THEN lower("detail_type")::"public"."world_detail_type"
-        WHEN lower("detail_type") IN ('corporation', 'company', 'agency', 'guild', 'family', 'team', 'alliance', 'coalition', 'enterprise', 'institution')
+        WHEN lower("detail_type"::text) IN ('faction', 'culture', 'technology', 'religion', 'magic_system', 'organization', 'economy', 'custom')
+          THEN lower("detail_type"::text)::"public"."world_detail_type"
+        WHEN lower("detail_type"::text) IN ('corporation', 'company', 'agency', 'guild', 'family', 'team', 'alliance', 'coalition', 'enterprise', 'institution')
           THEN 'organization'::"public"."world_detail_type"
         ELSE NULL
       END;
@@ -128,12 +132,17 @@ ALTER TABLE "entities"
   END;
 --> statement-breakpoint
 
+-- Detach columns that still use the old entity_type enum before rename
+ALTER TABLE "point_entity_presence" DROP COLUMN IF EXISTS "entity_type";--> statement-breakpoint
+ALTER TABLE "scene_entity_presence" DROP COLUMN IF EXISTS "entity_type";--> statement-breakpoint
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_type WHERE typname = 'entity_type') THEN
     DROP TYPE "public"."entity_type";
   END IF;
-  ALTER TYPE "public"."entity_type_v2" RENAME TO "entity_type";
+  IF EXISTS (SELECT 1 FROM pg_type WHERE typname = 'entity_type_v2') THEN
+    ALTER TYPE "public"."entity_type_v2" RENAME TO "entity_type";
+  END IF;
 END $$;
 --> statement-breakpoint
 
@@ -180,7 +189,31 @@ END $$;
 --> statement-breakpoint
 --> statement-breakpoint
 
+-- Align 0017 column names (category/field_value) with runtime schema (field_category/value)
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'entity_sub_entries' AND column_name = 'category'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'entity_sub_entries' AND column_name = 'field_category'
+  ) THEN
+    ALTER TABLE "entity_sub_entries" RENAME COLUMN "category" TO "field_category";
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'entity_sub_entries' AND column_name = 'field_value'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'entity_sub_entries' AND column_name = 'value'
+  ) THEN
+    ALTER TABLE "entity_sub_entries" RENAME COLUMN "field_value" TO "value";
+  END IF;
+END $$;
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "entity_sub_entries_entity_id_idx" ON "entity_sub_entries" USING btree ("entity_id");--> statement-breakpoint
+DROP INDEX IF EXISTS "entity_sub_entries_category_idx";--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "entity_sub_entries_category_idx" ON "entity_sub_entries" USING btree ("entity_id", "field_category");--> statement-breakpoint
 ALTER TABLE "entity_sub_entries" DROP COLUMN IF EXISTS "source";--> statement-breakpoint
 ALTER TABLE "entity_sub_entries" DROP COLUMN IF EXISTS "sort_order";--> statement-breakpoint

@@ -122,9 +122,9 @@ CREATE TABLE "scene_tags" (
 	CONSTRAINT "scene_tags_unique" UNIQUE("point_id","thread_id")
 );
 --> statement-breakpoint
-ALTER TABLE "entities" DROP CONSTRAINT "entities_source_name_unique";--> statement-breakpoint
-ALTER TABLE "entities" DROP CONSTRAINT "entities_source_tag_unique";--> statement-breakpoint
-ALTER TABLE "entities" DROP CONSTRAINT "entities_source_id_sources_id_fk";
+ALTER TABLE "entities" DROP CONSTRAINT IF EXISTS "entities_source_name_unique";--> statement-breakpoint
+ALTER TABLE "entities" DROP CONSTRAINT IF EXISTS "entities_source_tag_unique";--> statement-breakpoint
+ALTER TABLE "entities" DROP CONSTRAINT IF EXISTS "entities_source_id_sources_id_fk";
 --> statement-breakpoint
 ALTER TABLE "action_videos" ALTER COLUMN "duration_sec" SET DATA TYPE varchar(20);--> statement-breakpoint
 ALTER TABLE "entities" ALTER COLUMN "source_id" DROP NOT NULL;--> statement-breakpoint
