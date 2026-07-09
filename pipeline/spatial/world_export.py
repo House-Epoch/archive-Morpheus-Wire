@@ -173,9 +173,11 @@ def run_world_build(
 
     project_dir = Path(project_dir)
     project_id = str(getattr(getattr(graph, "project", None), "project_id", None) or project_dir.name)
+    from pipeline.spatial.mapcog_client import project_token_for
+
     request = build_world_build_request(
         graph,
-        project_token=f"mw_{project_id}",
+        project_token=project_token_for(project_id),
         run_id=run_id or "gate_b",
     )
     # Persist request for audit
@@ -188,20 +190,36 @@ def run_world_build(
     soft: dict[str, Any] = {}
 
     if not force_mock and mapcog_base_url():
-        health = probe_health()
+        from pipeline.spatial.mapcog_client import (
+            MapCogClient,
+            MapCogError,
+            MapCogUnavailable,
+        )
+
+        client = MapCogClient(project_id=project_id, run_id=run_id or "gate_b")
+        health = client.health()
         if health.ok:
-            # Live HTTP BUILD deferred until MapCog route is production-ready;
-            # still soft-mock so Gate B is testable, but record health ok.
-            response = mock_world_build_response(request)
-            response["source"] = "mock_pending_live_build"
-            response["mapcog_health"] = health.to_dict()
-            used_mock = True
+            try:
+                response = client.worlds_build(request)
+                response["source"] = "mapcog_live"
+                response["mapcog_health"] = health.to_dict()
+                used_mock = False
+            except (MapCogError, MapCogUnavailable) as exc:
+                from pipeline.spatial.soft_fail import decide, SITUATION_GATE_B_BUILD_FAIL
+
+                soft = decide(SITUATION_GATE_B_BUILD_FAIL).to_public_dict()
+                soft["error"] = str(exc)[:300]
+                response = mock_world_build_response(request)
+                response["source"] = "mock_after_build_error"
+                response["live_error"] = str(exc)[:300]
+                used_mock = True
         else:
             from pipeline.spatial.soft_fail import decide, SITUATION_GATE_B_BUILD_FAIL
 
             soft = decide(SITUATION_GATE_B_BUILD_FAIL).to_public_dict()
             response = mock_world_build_response(request)
             response["source"] = "mock_mapcog_down"
+            response["mapcog_health"] = health.to_dict()
             used_mock = True
     else:
         from pipeline.spatial.soft_fail import decide, SITUATION_GATE_B_BUILD_FAIL

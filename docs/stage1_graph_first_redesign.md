@@ -2069,8 +2069,8 @@ Ship **before** claim mode. Unblocks story without census.
 | **Land** | `pipeline/spatial/mapcog_client.py` (ping+solve); deploy env `MORPHEUSWIRE_MAPCOG_URL` |
 | **Ops** | Worker health check optional warn |
 | **Depends** | MapCog process runnable in env |
-| **Confirm** | [x] Client soft-fail when unconfigured / down (CI without MapCog) [ ] Live ping OK when MapCog up [ ] Solve parity fixture (D2) |
-| **Status** | **DONE** (health + soft-fail); live solve deferred to D2 |
+| **Confirm** | [x] Client soft-fail when unconfigured / down (CI without MapCog) [x] Full route client (health/scope/build/place/camera/leaf) [ ] Live ping OK when MapCog token set on worker |
+| **Status** | **DONE** — live `MapCogClient` to mapcog-spatial (not delivery); mock transport in CI |
 
 #### D2 — Bridge transport swap (flagged)
 
@@ -2082,8 +2082,8 @@ Ship **before** claim mode. Unblocks story without census.
 | **Ops** | Soft-fail → in-process leaf |
 | **Refactor** | Stop growing Node/Chromium feature surface |
 | **Depends** | D1 |
-| **Confirm** | [x] `leaf` still default [x] `leaf_http` soft-skips to leaf when MapCog down [ ] Golden solve parity under live leaf_http |
-| **Status** | **PARTIAL** — `pipeline/spatial/backend.py` selector + soft-skip; full bridge HTTP solve deferred |
+| **Confirm** | [x] `leaf` still default [x] `leaf_http`/`mapcog` try `POST /v1/leaf/solve` [x] soft-fail to local leaf [ ] Golden solve parity under live leaf_http |
+| **Status** | **DONE** (remote leaf path + soft-fail; default remains `leaf`) |
 
 #### D2b — S0 scoped MapCog on beat/scene tree approve (Gate A)
 
@@ -2091,11 +2091,11 @@ Ship **before** claim mode. Unblocks story without census.
 |---|---|
 | **Goal** | On beat/scene node approve, launch small-scale MapCog so agents rewrite without full world pin |
 | **Extract** | this doc §8.3.0; MapCog plan `POST /v1/scope/beat` |
-| **Land** | gate hook + `spatial.scope_beat` job; `BeatNode.mapcog_scope_ref`; draft media paths |
+| **Land** | gate hook + `scope_export` → `POST /v1/scope/scene`; draft media paths |
 | **Ops** | Studio: approve node → draft previs; re-approve refreshes draft only |
 | **Depends** | D1, Q1 |
-| **Confirm** | [x] Single beat approve does not set `world_version` [x] Full graph approve supersedes scope [ ] Live draft PNG when MapCog scope route up |
-| **Status** | **PARTIAL** — auto S0 + supersede; live scope POST when MapCog up |
+| **Confirm** | [x] Single beat approve does not set `world_version` [x] Full graph approve supersedes scope [x] Live scope POST when healthy [ ] Live draft PNG keys when MapCog returns previs |
+| **Status** | **DONE** (live scope/scene + soft-skip; default unconfigured continues) |
 
 #### D3 — S-BUILD world from full approved graph (Gate B)
 
@@ -2107,8 +2107,8 @@ Ship **before** claim mode. Unblocks story without census.
 | **Ops** | Job only on Gate B; marks all beat scopes `superseded` |
 | **Refactor** | none to narrative graph |
 | **Depends** | D1, Q1 (stable loc ids); D2b optional but recommended |
-| **Confirm** | [x] construct_ref_map written (mock or live) [x] Version pin stored [x] Prior scopes → superseded |
-| **Status** | **DONE** (soft-mock when MapCog down; live HTTP BUILD deferred) |
+| **Confirm** | [x] construct_ref_map written (mock or live) [x] Version pin stored [x] Prior scopes → superseded [x] Live BUILD when MapCog healthy |
+| **Status** | **DONE** (live HTTP BUILD; soft-mock when MapCog down) |
 
 #### D4 — S-PLACE per FrameNode act form (no cameras)
 
@@ -2120,8 +2120,8 @@ Ship **before** claim mode. Unblocks story without census.
 | **Ops** | Wave after S-BUILD; mechanical form builder primary |
 | **Refactor** | Staging agents stop inventing µu when mapcog on |
 | **Depends** | D3 |
-| **Confirm** | [x] Schema validation fails if camera in place form [x] Multi-frame soft e2e on canned claim graph [x] Ids closed over construct catalog map |
-| **Status** | **DONE** (mechanical + mock resolve) |
+| **Confirm** | [x] Schema validation fails if camera in place form [x] Multi-frame soft e2e on canned claim graph [x] Ids closed over construct catalog map [x] Live `POST /v1/acts/place` in camera_wave |
+| **Status** | **DONE** (mechanical + live place; soft mock per-frame on error) |
 
 #### D5 — S-CAM + store act PNG/data
 
@@ -2129,12 +2129,12 @@ Ship **before** claim mode. Unblocks story without census.
 |---|---|
 | **Goal** | Sequence-aware cameras; MapCog returns stamps + PNGs; **Morpheus stores** act artifacts |
 | **Extract** | MapCog camera/render; this doc §8.3.3; Railway plan storage rules |
-| **Land** | `camera_wave.py`; `stamp.py`; media write under `spatial/acts/{frame_id}/` |
-| **Ops** | After S-PLACE on pinned world; download PNGs from MapCog URLs into project storage |
+| **Land** | `camera_wave.py`; act_frame write; media under `spatial/acts/{frame_id}/` |
+| **Ops** | After S-PLACE on pinned world; decode base64 PNGs into project storage (keys only) |
 | **Refactor** | FCW does not author final camera when stamp present |
 | **Depends** | D4 |
-| **Confirm** | [x] Cam form only uses cast already in place [x] POV+plan paths exist under project storage [x] Stamp on FrameNode + act_frame.json + world_version |
-| **Status** | **DONE** (mock stamp + PNG placeholders; live render when MapCog up) |
+| **Confirm** | [x] Cam form only uses cast already in place [x] POV+plan paths under project storage [x] Stamp on act_frame.json + world_version [x] Live `POST /v1/acts/camera` + base64 decode |
+| **Status** | **DONE** (live camera stamp; soft mock on fail; regen hooks call MapCog) |
 
 #### D6 — Spatial gate UI (place vs camera dirty)
 

@@ -60,11 +60,27 @@ Checks:
 |---|---|
 | `MORPHEUSWIRE_STAGE1_MODE` | `manifest` (default) |
 | `MORPHEUSWIRE_STAGE1_BEAT_ONLY` | `1` |
-| `MORPHEUSWIRE_MAPCOG_URL` | unset or real MapCog URL |
-| `MORPHEUSWIRE_SPATIAL_BACKEND` | `leaf` (default) |
+| `MORPHEUSWIRE_MAPCOG_URL` | unset (soft-mock) or `https://mapcog-spatial-production.up.railway.app` |
+| `MORPHEUSWIRE_MAPCOG_TOKEN` | same secret as MapCog `MAPCOG_SERVICE_TOKEN` (required for live /v1/*) |
+| `MORPHEUSWIRE_SPATIAL_BACKEND` | `leaf` (default until D7); `leaf_http` or `mapcog` for remote leaf/gates |
+| `MORPHEUSWIRE_MAPCOG_FORCE_MOCK` | `1` to force mock BUILD even when URL set |
 | `MORPHEUSWIRE_PRIOR_FRAME_REF` | `1` |
 
 Run a short project through Phase 1–2. Gate A/B UI should not block if MapCog down.
+
+### MapCog live smoke (worker host)
+
+Call **mapcog-spatial**, not delivery. Headers: `Authorization: Bearer $MORPHEUSWIRE_MAPCOG_TOKEN`, `X-MorpheusWire-Run-Id`, `X-MorpheusWire-Project-Id`.
+
+```bash
+curl -sS "$MORPHEUSWIRE_MAPCOG_URL/health"
+curl -sS -H "Authorization: Bearer $MORPHEUSWIRE_MAPCOG_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"project_token":"mw_smoke","graph":{"locations":[{"id":"loc_a","label":"A","kind_hint":"room"}]},"options":{"render_previs":false}}' \
+  "$MORPHEUSWIRE_MAPCOG_URL/v1/worlds/build"
+```
+
+Pipeline paths: Gate A → `POST /v1/scope/scene`; Gate B → `POST /v1/worlds/build` + place/camera wave; regen_act_* re-stamps when healthy.
 
 ---
 

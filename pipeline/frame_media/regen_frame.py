@@ -153,41 +153,87 @@ def build_frame_regen_plan(
     spatial_status = "not_required"
     if kind == "regen_act_camera":
         spatial_action = "camera"
-        spatial_status = "skipped_no_mapcog"
-        notes.append(
-            "regen_act_camera requested; MapCog client not invoked in this slice — "
-            "image regen proceeds from existing act_frame/FCW seed."
-        )
     elif kind == "regen_act_place":
         spatial_action = "place+camera"
-        spatial_status = "skipped_no_mapcog"
-        notes.append(
-            "regen_act_place requested; MapCog place+camera not invoked in this slice — "
-            "image regen proceeds from existing act_frame/FCW seed."
-        )
+
+    # Live MapCog re-stamp when dirty kind requests spatial re-run
+    if kind in {"regen_act_camera", "regen_act_place"} and graph is not None:
+        try:
+            from pipeline.spatial.mapcog_client import MapCogClient
+            from pipeline.spatial.camera_wave import (
+                run_place_and_camera_wave,
+                store_act_frame_for_frame,
+            )
+            from pipeline.spatial.world_export import load_world_pin
+
+            client = MapCogClient(project_id=project_dir.name)
+            if not client.configured() or not client.health().ok:
+                spatial_status = "skipped_no_mapcog"
+                notes.append(
+                    f"{kind}: MapCog unavailable — soft-skip spatial; "
+                    "image regen from existing act_frame/FCW (Q-A/G-H8)."
+                )
+                try:
+                    from pipeline.spatial.soft_fail import place_or_camera_failure
+
+                    sf = place_or_camera_failure(
+                        kind="camera" if kind == "regen_act_camera" else "place",
+                        frame_id=frame_id,
+                        reason="mapcog_unavailable",
+                    )
+                    notes.append(f"spatial_soft_fail={sf.action.value};no_fake_mu")
+                except Exception:  # noqa: BLE001
+                    pass
+            else:
+                pin = load_world_pin(project_dir)
+                if kind == "regen_act_place":
+                    # Re-run place+cam for whole project wave is heavy; re-stamp this frame
+                    summary = run_place_and_camera_wave(
+                        project_dir, graph, pin=pin, force_mock=False
+                    )
+                    spatial_status = "requested"
+                    notes.append(
+                        f"regen_act_place: MapCog place+camera wave live="
+                        f"{summary.get('live')} stamped={summary.get('stamped')}"
+                    )
+                else:
+                    # camera-only: re-store stamp via live camera if pin exists
+                    store_act_frame_for_frame(
+                        project_dir,
+                        graph,
+                        frame_id,
+                        world_version=(pin or {}).get("world_version") or 1,
+                    )
+                    # Prefer full wave for live camera stamp quality
+                    summary = run_place_and_camera_wave(
+                        project_dir, graph, pin=pin, force_mock=False
+                    )
+                    spatial_status = "requested"
+                    notes.append(
+                        f"regen_act_camera: MapCog camera wave live={summary.get('live')}"
+                    )
+                # Reload act_frame after re-stamp
+                act_load = load_act_frame_for_generation(
+                    project_dir,
+                    frame_id=frame_id,
+                    scene_id=scene_id,
+                    beat_id=beat_id,
+                    frame_node=frame_node,
+                )
+                mode = str(act_load.get("mode") or mode)
+                seed = dict(act_load.get("prompt_seed") or seed)
+                act_payload = act_load.get("act_frame") or act_payload
+        except Exception as exc:  # noqa: BLE001 — never block image regen
+            spatial_status = "skipped_error"
+            notes.append(f"{kind}: MapCog soft-fail ({type(exc).__name__}: {exc})")
 
     if mode == "fcw_only":
         notes.append("no act_frame.json — Q-E FCW-only gen allowed")
-        # G-H8: stamp soft-fail policy on regen notes
         try:
             from pipeline.spatial.soft_fail import phase5_without_act_frame
 
             sf = phase5_without_act_frame(frame_id=frame_id)
             notes.append(f"soft_fail={sf.action.value}")
-        except Exception:  # noqa: BLE001
-            pass
-
-    if kind in {"regen_act_camera", "regen_act_place"}:
-        try:
-            from pipeline.spatial.soft_fail import place_or_camera_failure
-
-            kind_leaf = "camera" if kind == "regen_act_camera" else "place"
-            sf = place_or_camera_failure(
-                kind=kind_leaf,
-                frame_id=frame_id,
-                reason="mapcog_client_not_invoked",
-            )
-            notes.append(f"spatial_soft_fail={sf.action.value};no_fake_mu")
         except Exception:  # noqa: BLE001
             pass
 

@@ -148,6 +148,7 @@ def run_scope_s0(
     warnings: list[str] = []
     status = (force_status or "").strip().lower()
 
+    mapcog_response: dict[str, Any] = {}
     if not status:
         if not mapcog_configured():
             status = SCOPE_SKIPPED
@@ -155,27 +156,70 @@ def run_scope_s0(
                 "MapCog not configured — S0 scope draft skipped (Gate A continues)."
             )
         else:
-            # D1: probe health; soft-skip when down (G-H8). Full scope POST
-            # lands with D2b when MapCog /v1/scope/scene is live.
+            # Live POST /v1/scope/scene when healthy; soft-skip when down (G-H8).
             try:
-                from pipeline.spatial.mapcog_client import probe_health
+                from pipeline.spatial.mapcog_client import (
+                    MapCogClient,
+                    MapCogError,
+                    MapCogUnavailable,
+                )
+                from pipeline.spatial.scope_export import build_scope_scene_request
 
-                health = probe_health()
+                client = MapCogClient(
+                    project_id=root.name,
+                    run_id=f"s0_{_safe_seg(sid) or 'scene'}",
+                )
+                health = client.health()
                 if not health.ok:
                     status = SCOPE_SKIPPED
                     warnings.append(
-                        f"MapCog health {health.status}: S0 skipped — {health.error or 'unavailable'} "
-                        "(soft-fail; Gate A continues)."
+                        f"MapCog health {health.status}: S0 skipped — "
+                        f"{health.error or 'unavailable'} (soft-fail; Gate A continues)."
                     )
                 else:
-                    status = SCOPE_DRAFT
-                    warnings.append(
-                        "MapCog healthy — S0 draft shell recorded (scope POST deferred until D2b)."
-                    )
+                    # Need graph for body — load if not in kwargs
+                    graph_for_scope = None
+                    try:
+                        from pipeline.graph.store import GraphStore
+
+                        gs = GraphStore(root)
+                        if gs.exists():
+                            graph_for_scope = gs.load()
+                    except Exception:  # noqa: BLE001
+                        graph_for_scope = None
+                    if graph_for_scope is None:
+                        status = SCOPE_SKIPPED
+                        warnings.append(
+                            "S0 skipped — graph not loadable for scope payload (soft-fail)."
+                        )
+                    else:
+                        body = build_scope_scene_request(
+                            graph_for_scope,
+                            sid,
+                            project_id=root.name,
+                            run_id=client.run_id,
+                            frame_ids=frame_ids,
+                        )
+                        try:
+                            mapcog_response = client.scope_scene(body)
+                            status = str(mapcog_response.get("status") or SCOPE_DRAFT).lower()
+                            if status not in {
+                                SCOPE_DRAFT,
+                                SCOPE_SKIPPED,
+                                SCOPE_STALE,
+                                SCOPE_SUPERSEDED,
+                            }:
+                                status = SCOPE_DRAFT
+                            warnings.append("MapCog S0 scope/scene OK.")
+                        except (MapCogError, MapCogUnavailable) as exc:
+                            status = SCOPE_SKIPPED
+                            warnings.append(
+                                f"MapCog scope/scene failed — S0 skipped ({exc}); soft-fail."
+                            )
             except Exception as exc:  # noqa: BLE001
                 status = SCOPE_SKIPPED
                 warnings.append(
-                    f"MapCog probe failed — S0 skipped ({exc}); soft-fail continue."
+                    f"MapCog S0 path failed — skipped ({exc}); soft-fail continue."
                 )
 
     if status not in {SCOPE_DRAFT, SCOPE_SKIPPED, SCOPE_STALE, SCOPE_SUPERSEDED, SCOPE_NONE}:
@@ -188,7 +232,11 @@ def run_scope_s0(
         ddir = draft_scope_dir(root, sid)
         ddir.mkdir(parents=True, exist_ok=True)
         rel_dir = f"spatial/draft/{_safe_seg(sid)}"
-        scope_ref = f"{rel_dir}/{SCOPE_FILENAME}"
+        scope_ref = str(
+            mapcog_response.get("scope_ref")
+            or mapcog_response.get("scopeRef")
+            or f"{rel_dir}/{SCOPE_FILENAME}"
+        )
         scope_payload = {
             "schemaVersion": 1,
             "sceneId": sid,
@@ -200,12 +248,25 @@ def run_scope_s0(
             "frameIds": list(frame_ids or []),
             "warnings": warnings,
             "mapcogConfigured": mapcog_configured(),
+            "mapcogResponse": {
+                k: mapcog_response.get(k)
+                for k in ("ok", "scope_ref", "scene_id", "status", "meta")
+                if k in mapcog_response
+            }
+            if mapcog_response
+            else {},
             "note": (
-                "S0 draft metadata. Full MapCog POST /v1/scope/scene lands with D2b."
+                "S0 soft-skipped (MapCog down/unconfigured/error)."
                 if status != SCOPE_DRAFT
-                else "S0 draft accepted (test/force or future client)."
+                else "S0 draft from MapCog POST /v1/scope/scene (or force)."
             ),
         }
+        # Persist full response for agent rewrite loop
+        if mapcog_response:
+            (ddir / "scope_response.json").write_text(
+                json.dumps(mapcog_response, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
         draft_scope_path(root, sid).write_text(
             json.dumps(scope_payload, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
@@ -374,9 +435,14 @@ def approve_graph_gate_b(
                 from pipeline.spatial.world_export import run_world_build
                 from pipeline.spatial.location_map import validate_construct_ref_map
 
-                build_result = run_world_build(
-                    root, graph, force_mock=(mode not in {"mapcog", "live"})
+                # Live BUILD when MapCog up; force_mock only if explicitly skipped mode
+                # or MORPHEUSWIRE_MAPCOG_FORCE_MOCK=1
+                force_mock = (
+                    mode in {"mock"}
+                    or (os.getenv("MORPHEUSWIRE_MAPCOG_FORCE_MOCK") or "").strip().lower()
+                    in {"1", "true", "yes", "on"}
                 )
+                build_result = run_world_build(root, graph, force_mock=force_mock)
                 pin = build_result.get("pin") or {}
                 world_version = pin.get("world_version")
                 # G-M3: validate locations (warn, don't hard-block unless forced)
