@@ -11,13 +11,15 @@ const typeColors: Record<string, { badge: string; border: string }> = {
   character: { badge: 'bg-green-500/15 text-green-400 border-green-500/30', border: 'border-green-600/50' },
   location: { badge: 'bg-orange-500/15 text-orange-400 border-orange-500/30', border: 'border-orange-600/50' },
   faction: { badge: 'bg-purple-500/15 text-purple-400 border-purple-500/30', border: 'border-purple-600/50' },
+  world_detail: { badge: 'bg-purple-500/15 text-purple-400 border-purple-500/30', border: 'border-purple-600/50' },
   prop: { badge: 'bg-yellow-500/15 text-yellow-400 border-yellow-500/30', border: 'border-yellow-600/50' },
   world: { badge: 'bg-blue-500/15 text-blue-400 border-blue-500/30', border: 'border-blue-600/50' },
 }
 
 interface EntityProfileModalProps {
   entities: ExtractedEntity[]
-  onConfirm: () => void
+  /** Must resolve on success; throw on failure so the modal can show the error. */
+  onConfirm: () => void | Promise<void>
 }
 
 interface CardState {
@@ -30,6 +32,7 @@ interface CardState {
 export default function EntityProfileModal({ entities, onConfirm }: EntityProfileModalProps) {
   const [cardStates, setCardStates] = useState<Record<string, CardState>>({})
   const [confirming, setConfirming] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const getCardState = (id: string): CardState =>
     cardStates[id] ?? { image: null, preview: null, uploading: false, analyzing: false }
@@ -56,14 +59,21 @@ export default function EntityProfileModal({ entities, onConfirm }: EntityProfil
         updateCard(entityId, { uploading: false, preview: null })
       }
     },
-    [cardStates],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- updateCard reads latest via functional setState pattern in getCardState
+    [],
   )
 
   const handleConfirm = async () => {
+    if (confirming) return
+    setError(null)
     setConfirming(true)
     try {
       await onConfirm()
-    } finally {
+      // Parent closes the modal on success; leave spinner on if parent is slow to unmount
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Confirmation failed'
+      console.error('[EntityProfileModal] confirm failed:', err)
+      setError(message)
       setConfirming(false)
     }
   }
@@ -77,44 +87,56 @@ export default function EntityProfileModal({ entities, onConfirm }: EntityProfil
           <p className="text-sm text-gray-500 mt-1">
             Add reference images to help the AI understand your characters
           </p>
+          {error && (
+            <div className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
+              {error}
+            </div>
+          )}
         </div>
 
         {/* Entity grid */}
         <div className="flex-1 overflow-y-auto px-8 pb-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {entities.map((entity) => {
-              const state = getCardState(entity.id)
-              const colors = typeColors[entity.entityType] ?? typeColors.prop
+          {entities.length === 0 ? (
+            <p className="text-sm text-gray-500 py-8 text-center">No entities to review.</p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {entities.map((entity) => {
+                const state = getCardState(entity.id)
+                const colors = typeColors[entity.entityType] ?? typeColors.prop
 
-              return (
-                <EntityCard
-                  key={entity.id}
-                  entity={entity}
-                  state={state}
-                  colors={colors}
-                  onDrop={(file) => handleDrop(entity.id, file)}
-                  onClear={() => updateCard(entity.id, { image: null, preview: null })}
-                />
-              )
-            })}
-          </div>
+                return (
+                  <EntityCard
+                    key={entity.id}
+                    entity={entity}
+                    state={state}
+                    colors={colors}
+                    onDrop={(file) => handleDrop(entity.id, file)}
+                    onClear={() => updateCard(entity.id, { image: null, preview: null })}
+                  />
+                )
+              })}
+            </div>
+          )}
         </div>
 
         {/* Footer */}
         <div className="px-8 py-5 border-t border-[#2a2a2a] flex items-center justify-between shrink-0">
           <button
+            type="button"
             onClick={handleConfirm}
-            className="text-sm text-gray-500 hover:text-gray-300 transition-colors"
+            disabled={confirming}
+            className="text-sm text-gray-500 hover:text-gray-300 transition-colors disabled:opacity-50"
           >
             Add More Later
           </button>
           <button
+            type="button"
             onClick={handleConfirm}
             disabled={confirming}
-            className="flex items-center gap-2 px-6 py-2.5 bg-green-600 hover:bg-green-500 disabled:opacity-50 rounded-lg text-sm font-medium text-white transition-colors"
+            className="flex items-center gap-2 px-6 py-2.5 bg-green-600 hover:bg-green-500 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg text-sm font-medium text-white transition-colors"
           >
             {confirming && <Loader2 className="w-4 h-4 animate-spin" />}
-            Confirm &amp; Continue
+            {confirming ? 'Confirming…' : 'Confirm & Continue'}
           </button>
         </div>
       </div>

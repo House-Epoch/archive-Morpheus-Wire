@@ -194,17 +194,34 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // POST /jobs/:id/confirm-entities — apply user edits and trigger phase2
+  // Accept both legacy 'faction' and runtime 'world_detail' (DB enum after entity_type v2).
   const confirmSchema = z.object({
     confirmed: z.array(
       z.object({
-        id: z.string().optional(),
+        id: z.string().min(1).optional(),
         name: z.string().min(1),
-        entityType: z.enum(['character', 'location', 'faction', 'prop', 'world']),
+        entityType: z.enum([
+          'character',
+          'location',
+          'faction',
+          'prop',
+          'world',
+          'world_detail',
+        ]),
         action: z.enum(['keep', 'remove', 'add', 'merge']),
         mergeIntoId: z.string().optional(),
       }),
     ),
   });
+
+  type ConfirmEntityType = z.infer<typeof confirmSchema>['confirmed'][number]['entityType'];
+  /** Map API/UI types onto the DB entity_type enum (no 'faction' in DB). */
+  function toDbEntityType(
+    t: ConfirmEntityType,
+  ): 'character' | 'location' | 'prop' | 'world' | 'world_detail' {
+    if (t === 'faction') return 'world_detail';
+    return t;
+  }
 
   app.post<{ Params: { id: string } }>('/jobs/:id/confirm-entities', async (request, reply) => {
     const { id } = request.params;
@@ -220,7 +237,10 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
     }
 
     if (job.status !== 'awaiting_confirmation') {
-      return reply.status(400).send({ success: false, error: 'Job is not awaiting confirmation' });
+      return reply.status(400).send({
+        success: false,
+        error: `Job is not awaiting confirmation (status: ${job.status})`,
+      });
     }
 
     // Verify ownership
@@ -238,12 +258,24 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
     if (!parsed.success) {
       return reply.status(400).send({
         success: false,
-        error: parsed.error.issues.map((i) => i.message).join(', '),
+        error: parsed.error.issues
+          .map((i) => `${i.path.join('.')}: ${i.message}`)
+          .join('; '),
       });
     }
 
-    const result = job.result as Record<string, unknown> | null;
-    const sourceId = result?.sourceId as string;
+    const result = (job.result as Record<string, unknown> | null) ?? {};
+    let sourceId = (result.sourceId as string | undefined) ?? undefined;
+
+    // Fallback: resolve source from project if job.result lost sourceId
+    if (!sourceId) {
+      const [src] = await db
+        .select({ id: sources.id })
+        .from(sources)
+        .where(eq(sources.projectId, job.projectId))
+        .limit(1);
+      sourceId = src?.id;
+    }
 
     if (!sourceId) {
       return reply.status(400).send({ success: false, error: 'No source associated with this job' });
@@ -252,6 +284,7 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
     const confirmedEntityIds: string[] = [];
 
     for (const edit of parsed.data.confirmed) {
+      const dbType = toDbEntityType(edit.entityType);
       if (edit.action === 'remove' && edit.id) {
         // Mark as noise (soft delete — preserves evidence)
         await db
@@ -262,7 +295,7 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
         // Update name/type if changed
         await db
           .update(entities)
-          .set({ name: edit.name, entityType: edit.entityType === 'faction' ? 'world_detail' : edit.entityType })
+          .set({ name: edit.name, entityType: dbType })
           .where(eq(entities.id, edit.id));
         confirmedEntityIds.push(edit.id);
       } else if (edit.action === 'merge' && edit.id && edit.mergeIntoId) {
@@ -292,7 +325,7 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
             projectId: job.projectId,
             sourceId,
             name: edit.name,
-            entityType: edit.entityType === 'faction' ? 'world_detail' : edit.entityType,
+            entityType: dbType,
             mentionCount: 0,
             confidence: 1.0,
             isNoise: false,
@@ -310,14 +343,19 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
       entityIds: confirmedEntityIds,
     });
 
-    // Set job back to running
+    // Set job back to running — preserve sourceId and prior result fields
     await db
       .update(jobs)
       .set({
         status: 'running',
         stage: 'extract_points',
         progress: 0,
-        result: { stage: 'extract_points', message: 'Phase 2 starting...' },
+        result: {
+          ...result,
+          sourceId,
+          stage: 'extract_points',
+          message: 'Phase 2 starting...',
+        },
         updatedAt: new Date(),
       })
       .where(eq(jobs.id, id));

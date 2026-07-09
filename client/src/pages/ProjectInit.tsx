@@ -385,14 +385,25 @@ export default function ProjectInit() {
   async function handleConfirm() {
     if (!jobId) return
     setConfirming(true)
+    setError('')
     try {
-      const edits: EntityEdit[] = reviewEntities.map((e) => ({
-        id: e.id,
-        name: e.name,
-        entityType: e.entityType,
-        action: e.action,
-        mergeIntoId: e.mergeIntoId,
-      }))
+      const edits: EntityEdit[] = reviewEntities.map((e) => {
+        const raw = e.entityType as string
+        const entityType = (
+          raw === 'faction'
+            ? 'world_detail'
+            : ['character', 'location', 'prop', 'world', 'world_detail'].includes(raw)
+              ? raw
+              : 'world_detail'
+        ) as EntityEdit['entityType']
+        return {
+          id: e.id,
+          name: e.name,
+          entityType,
+          action: e.action,
+          mergeIntoId: e.mergeIntoId,
+        }
+      })
       await confirmEntities(jobId, edits)
       startPhase2Poll()
     } catch (err) {

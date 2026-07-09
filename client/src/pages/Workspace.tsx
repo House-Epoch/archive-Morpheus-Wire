@@ -372,8 +372,31 @@ export default function Workspace() {
     })
   }, [selectedEntityId])
 
+  // Resume / open entity review when phase-1 job is waiting on the user
   useEffect(() => {
-    if (!job || !id || job.status === 'completed' || job.status === 'failed') return
+    if (!job || job.status !== 'awaiting_confirmation') return
+    let cancelled = false
+    ;(async () => {
+      try {
+        const ents = await getJobEntities(job.id)
+        if (cancelled) return
+        setExtractedEntities(ents)
+        setShowEntityProfileModal(true)
+      } catch (err) {
+        console.error('[Pipeline] getJobEntities failed:', err)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [job?.id, job?.status])
+
+  // Poll pipeline job while pending/running (not while waiting for entity confirm)
+  useEffect(() => {
+    if (!job || !id) return
+    if (job.status === 'completed' || job.status === 'failed' || job.status === 'awaiting_confirmation') {
+      return
+    }
+
+    const jobId = job.id
     let pollErrors = 0
     let cancelled = false
     let interval: ReturnType<typeof setInterval> | null = null
@@ -387,7 +410,7 @@ export default function Workspace() {
 
     const poll = async () => {
       try {
-        const updated = await getJobStatus(job.id)
+        const updated = await getJobStatus(jobId)
         if (cancelled) return
         pollErrors = 0
         setJob(updated)
@@ -397,14 +420,7 @@ export default function Workspace() {
         }
         if (updated.status === 'awaiting_confirmation') {
           stopPolling()
-          // Phase 1 done — load extracted entities and show profile modal
-          try {
-            const ents = await getJobEntities(updated.id)
-            setExtractedEntities(ents)
-            setShowEntityProfileModal(true)
-          } catch (err) {
-            console.error('[Pipeline] getJobEntities failed:', err)
-          }
+          // Modal open handled by dedicated effect on status change
         }
         if (updated.status === 'completed') {
           stopPolling()
@@ -437,7 +453,8 @@ export default function Workspace() {
       cancelled = true
       stopPolling()
     }
-  }, [job, id, sources])
+    // Depend on job id + status only — not the whole job object — to avoid restart loops
+  }, [job?.id, job?.status, id, sources])
 
   async function loadProject() {
     try {
@@ -917,16 +934,30 @@ export default function Workspace() {
   }
 
   async function handleEntityConfirm() {
-    if (!job) return
-    // Confirm all entities with 'keep' action to trigger Phase 2
-    const confirmed = extractedEntities.map((e) => ({
-      id: e.id,
-      name: e.name,
-      entityType: e.entityType,
-      action: 'keep' as const,
-    }))
+    if (!job) {
+      throw new Error('No active job to confirm — re-run the pipeline and try again.')
+    }
+    // Normalize types for confirm-entities (DB uses world_detail; legacy UI may send faction)
+    const confirmed = extractedEntities.map((e) => {
+      const raw = e.entityType as string
+      const entityType = (
+        raw === 'faction'
+          ? 'world_detail'
+          : ['character', 'location', 'prop', 'world', 'world_detail'].includes(raw)
+            ? raw
+            : 'world_detail'
+      ) as 'character' | 'location' | 'prop' | 'world' | 'world_detail'
+      return {
+        id: e.id,
+        name: e.name,
+        entityType,
+        action: 'keep' as const,
+      }
+    })
     await confirmEntities(job.id, confirmed)
     setShowEntityProfileModal(false)
+    setExtractedEntities([])
+    // Flip to running so the existing job poll effect resumes phase 2
     setJob((current) => current ? {
       ...current,
       status: 'running',
@@ -2875,12 +2906,22 @@ function WorldRightPanel({
           confirmedPhase1 = true
           setBuildProgress('Entities extracted — confirming…')
           const extracted = await getJobEntities(job.id)
-          await confirmEntities(job.id, extracted.map((entity) => ({
-            id: entity.id,
-            name: entity.name,
-            entityType: entity.entityType,
-            action: 'keep' as const,
-          })))
+          await confirmEntities(job.id, extracted.map((entity) => {
+            const raw = entity.entityType as string
+            const entityType = (
+              raw === 'faction'
+                ? 'world_detail'
+                : ['character', 'location', 'prop', 'world', 'world_detail'].includes(raw)
+                  ? raw
+                  : 'world_detail'
+            ) as 'character' | 'location' | 'prop' | 'world' | 'world_detail'
+            return {
+              id: entity.id,
+              name: entity.name,
+              entityType,
+              action: 'keep' as const,
+            }
+          }))
           setJob((current) => current ? {
             ...current,
             status: 'running',
