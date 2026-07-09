@@ -1337,7 +1337,9 @@ export const CreativeConceptAPI = {
   set: (projectId: string, data: {
     sourceText: string;
     mediaStyle: string;
-    frameCount: number | string;
+    /** @deprecated UI no longer collects frame budget; backend defaults to auto. */
+    frameCount?: number | string;
+    projectType?: string;
     creativityLevel: CreativityLevel;
     visualReferences?: VisualReferenceSeed[];
   }): Promise<CreativeConcept> =>

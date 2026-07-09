@@ -187,6 +187,42 @@ def test_concept_upload_writes_source_file_and_updates_onboarding(tmp_path: Path
     ]
 
 
+def test_concept_update_stores_project_type_and_defaults_frame_budget(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    onboarding_path = project_dir / "source_files" / "onboarding_config.json"
+    onboarding_path.parent.mkdir(parents=True)
+    onboarding_path.write_text(json.dumps({}), encoding="utf-8")
+    client = _client_for(_deps(project_dir))
+
+    response = client.post(
+        "/api/projects/project-a/concept",
+        json={
+            "sourceText": "A film about light.",
+            "projectType": "film",
+            "mediaStyle": "live_clear",
+            "creativityLevel": "balanced",
+        },
+    )
+    assert response.status_code == 200
+    onboarding = json.loads(onboarding_path.read_text(encoding="utf-8"))
+    assert onboarding["projectType"] == "film"
+    assert onboarding["pipeline"] == "story_upload"
+    assert onboarding["frameBudget"] == "auto"
+
+    # Disabled types are coerced to film until those features ship.
+    response2 = client.post(
+        "/api/projects/project-a/concept",
+        json={
+            "sourceText": "Would be a music video.",
+            "projectType": "music_video",
+        },
+    )
+    assert response2.status_code == 200
+    onboarding2 = json.loads(onboarding_path.read_text(encoding="utf-8"))
+    assert onboarding2["projectType"] == "film"
+    assert onboarding2["pipeline"] == "story_upload"
+
+
 def test_concept_update_persists_visual_references_manifest(tmp_path: Path) -> None:
     project_dir = tmp_path / "project-a"
     source_dir = project_dir / "source_files"

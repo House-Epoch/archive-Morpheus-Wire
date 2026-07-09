@@ -137,6 +137,32 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
                 if frame_count not in ("", None)
                 else onboarding.get("frameBudget", "auto")
             )
+        elif "frameBudget" not in onboarding:
+            # Frame target removed from onboarding UI; coverage is story-driven.
+            onboarding["frameBudget"] = "auto"
+
+        if payload.get("projectType") is not None:
+            project_type = str(payload.get("projectType") or "").strip().lower().replace("-", "_")
+            allowed_types = {"film", "music_video", "comic", "trailer"}
+            if project_type not in allowed_types:
+                project_type = "film"
+            # Only film is production-ready; coerce disabled types to film.
+            if project_type != "film":
+                project_type = "film"
+            onboarding["projectType"] = project_type
+            # Map UI project type → pipeline tag used by graph/project node.
+            pipeline_by_type = {
+                "film": "story_upload",
+                "music_video": "music_video",
+                "comic": "comic",
+                "trailer": "trailer",
+            }
+            onboarding["pipeline"] = pipeline_by_type.get(project_type, "story_upload")
+        elif not onboarding.get("projectType"):
+            onboarding["projectType"] = "film"
+            if not onboarding.get("pipeline"):
+                onboarding["pipeline"] = "story_upload"
+
         if payload.get("creativityLevel"):
             creativity = str(payload["creativityLevel"]).strip().lower()
             if creativity not in {"strict", "balanced", "creative", "unbounded"}:

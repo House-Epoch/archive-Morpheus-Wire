@@ -17,8 +17,15 @@ import {
   ChevronDown,
   Loader2
 } from 'lucide-react';
-import type { CreativityLevel, MediaStyle, SourceDocument, VisualReferenceSeed, VisualReferenceType } from '../types';
-import { MEDIA_STYLES } from '../types';
+import type {
+  CreativityLevel,
+  MediaStyle,
+  ProjectType,
+  SourceDocument,
+  VisualReferenceSeed,
+  VisualReferenceType,
+} from '../types';
+import { MEDIA_STYLES, PROJECT_TYPES } from '../types';
 import { PIPELINE_WORKER_NAMES } from '../lib/pipelineDisplay';
 
 const creativityLevels: { 
@@ -147,10 +154,7 @@ const MEDIA_STYLE_PREVIEWS: Record<MediaStyle, { gradient: string }> = {
   live_clear: { gradient: 'linear-gradient(135deg, #d9d9d9 0%, #f7f7f7 40%, #8a8a8a 100%)' },
 };
 
-const TRIAL_FRAME_CAP = 30;
-
-export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
-  const isTrialUser = viewerRole === 'trial';
+export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: string }) {
   const { width, isMobile } = useWindowSize();
   const { 
     currentProject, 
@@ -174,8 +178,7 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
   const [ideaText, setIdeaText] = useState(() => currentProject?.description ?? '');
   const [selectedMediaStyle, setSelectedMediaStyle] = useState<MediaStyle>('live_clear');
   const [showMediaStylePicker, setShowMediaStylePicker] = useState(false);
-  const [useAutoFrameBudget, setUseAutoFrameBudget] = useState(true);
-  const [frameCount, setFrameCount] = useState('60');
+  const [projectType, setProjectType] = useState<ProjectType>('film');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const selectedStyle = MEDIA_STYLES.find((style) => style.id === selectedMediaStyle) ?? MEDIA_STYLES[0];
@@ -373,9 +376,9 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
         const savedConcept = await API.concept.set(currentProject.id, {
           sourceText: sourceTextForSubmit,
           mediaStyle: selectedMediaStyle,
-          frameCount: useAutoFrameBudget
-            ? 'auto'
-            : Math.max(1, Math.floor(Number(frameCount) || 1)),
+          // Frame target removed from onboarding — story-driven coverage.
+          frameCount: 'auto',
+          projectType,
           creativityLevel,
           visualReferences,
         });
@@ -735,50 +738,42 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
                 </div>
 
                 <div className="wizard-field">
-                  <label className="wizard-field-label">
-                    Frame target
+                  <label className="wizard-field-label" htmlFor="onboarding-project-type">
+                    Project type
                   </label>
-                  <div className="frame-target-control">
-                    <button
-                      type="button"
-                      className={`frame-auto-toggle ${useAutoFrameBudget ? 'is-active' : ''}`}
-                      data-testid="onboarding-frame-auto-toggle"
-                      role="switch"
-                      aria-checked={useAutoFrameBudget}
-                      disabled={isTrialUser}
-                      title={isTrialUser ? 'Auto frame budget is not available for trial accounts' : undefined}
-                      onClick={() => { if (!isTrialUser) setUseAutoFrameBudget((value) => !value); }}
-                    >
-                      <span className="frame-auto-toggle-track" aria-hidden="true">
-                        <span className="frame-auto-toggle-thumb" />
-                      </span>
-                      <span className="frame-auto-toggle-copy">
-                        <span>Auto</span>
-                        <span>Recommended</span>
-                      </span>
-                    </button>
-                    <label className="frame-count-stepper">
-                      <span>Frames{isTrialUser ? ` (max ${TRIAL_FRAME_CAP})` : ''}</span>
-                      <input
-                        type="number"
-                        className="input-field frame-count-input"
-                        data-testid="onboarding-frame-budget"
-                        min={1}
-                        max={isTrialUser ? TRIAL_FRAME_CAP : 999}
-                        step={1}
-                        inputMode="numeric"
-                        value={frameCount}
-                        disabled={useAutoFrameBudget}
-                        onChange={(e) => setFrameCount(e.target.value.replace(/[^\d]/g, ''))}
-                        onBlur={() => {
-                          const maxFrames = isTrialUser ? TRIAL_FRAME_CAP : 999;
-                          setFrameCount((value) => String(Math.min(maxFrames, Math.max(1, Math.floor(Number(value) || 1)))));
+                  <div className="project-type-control">
+                    <div className="project-type-select-wrap">
+                      <select
+                        id="onboarding-project-type"
+                        className="input-field project-type-select"
+                        data-testid="onboarding-project-type"
+                        value={projectType}
+                        onChange={(e) => {
+                          const next = e.target.value as ProjectType;
+                          const option = PROJECT_TYPES.find((item) => item.id === next);
+                          if (option?.enabled) {
+                            setProjectType(next);
+                          }
                         }}
-                      />
-                    </label>
+                      >
+                        {PROJECT_TYPES.map((option) => (
+                          <option
+                            key={option.id}
+                            value={option.id}
+                            disabled={!option.enabled}
+                          >
+                            {option.enabled
+                              ? option.label
+                              : `${option.label} — Features coming soon`}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown size={16} className="project-type-select-chevron" aria-hidden="true" />
+                    </div>
                   </div>
                   <p className="wizard-note">
-                    Auto lets the story decide coverage. Turn it off to set an exact frame target.
+                    Film is available now. Music video, comic, and trailer formats are marked
+                    Features coming soon.
                   </p>
                 </div>
               </div>

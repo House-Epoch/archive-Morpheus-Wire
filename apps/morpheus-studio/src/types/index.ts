@@ -15,6 +15,21 @@ export type ProjectStatus =
 
 export type CreativityLevel = 'strict' | 'balanced' | 'creative' | 'unbounded';
 
+/** Onboarding project format. Only `film` is live; others are UI placeholders. */
+export type ProjectType = 'film' | 'music_video' | 'comic' | 'trailer';
+
+export const PROJECT_TYPES: {
+  id: ProjectType;
+  label: string;
+  enabled: boolean;
+  comingSoon?: boolean;
+}[] = [
+  { id: 'film', label: 'Film', enabled: true },
+  { id: 'music_video', label: 'Music video', enabled: false, comingSoon: true },
+  { id: 'comic', label: 'Comic', enabled: false, comingSoon: true },
+  { id: 'trailer', label: 'Trailer', enabled: false, comingSoon: true },
+];
+
 export type EntityType = 'cast' | 'cast_variant' | 'location' | 'prop';
 
 export type TabType = 'outline' | 'script' | 'cast' | 'locations' | 'props' | 'storyboard' | 'video';
