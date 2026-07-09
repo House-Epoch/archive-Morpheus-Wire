@@ -1,7 +1,8 @@
 """Beat proposals inside a scene (deterministic).
 
-A beat is a story atom: location/time shift (already scene), dialogue turn cluster,
-or paragraph action unit. Under freeform, one paragraph ≈ one beat candidate.
+A beat is a story atom: location/time shift, dialogue turn cluster, or action unit.
+Long prose chapters stay **one scene**; this module subdivides into a small set of
+beats (capped) so Stage 1 / Studio outline stays readable.
 """
 
 from __future__ import annotations
@@ -26,9 +27,66 @@ _LOCATION_CUE_RE = re.compile(
     re.MULTILINE,
 )
 
+# Stage 1 shells: few beats per scene so UI scene/beat counts stay human.
+MAX_BEATS_PER_SCENE = 6
+TARGET_BEAT_CHARS = 2800  # ~2–4k keeps chapter-scale beats, not micro-windows
+MIN_BEAT_CHARS = 400
 
-def _prose_beat_units(body: str, *, target_chars: int = 1200, max_chars: int = 1800) -> list[str]:
-    """Split long prose into beat-sized units (paragraph → location cue → sentence)."""
+CHAR_CUE_START = re.compile(
+    r"^([A-Z][A-Z0-9\s'\-\.]{0,40}[A-Z0-9.])(?:\s*\([^)]+\))?\s*$"
+)
+
+
+def _pack_units(units: list[str], *, max_n: int, target_chars: int) -> list[str]:
+    """Merge units into at most max_n spans of roughly target_chars."""
+    cleaned = [u.strip() for u in units if (u or "").strip()]
+    if not cleaned:
+        return []
+    if len(cleaned) <= max_n:
+        # Still merge tiny fragments
+        out: list[str] = []
+        buf = ""
+        for u in cleaned:
+            if buf and len(buf) + len(u) < MIN_BEAT_CHARS:
+                buf = f"{buf}\n\n{u}"
+            else:
+                if buf:
+                    out.append(buf)
+                buf = u
+        if buf:
+            out.append(buf)
+        if len(out) <= max_n:
+            return out
+        cleaned = out
+
+    # Greedy pack by target size, then force-merge down to max_n
+    packed: list[str] = []
+    buf = ""
+    for u in cleaned:
+        if buf and len(buf) + len(u) + 2 > target_chars and len(packed) + 1 < max_n:
+            packed.append(buf)
+            buf = u
+        else:
+            buf = f"{buf}\n\n{u}" if buf else u
+    if buf:
+        packed.append(buf)
+
+    while len(packed) > max_n:
+        # Merge the shortest adjacent pair
+        best_i = 0
+        best_len = len(packed[0]) + len(packed[1])
+        for i in range(len(packed) - 1):
+            pair = len(packed[i]) + len(packed[i + 1])
+            if pair < best_len:
+                best_len = pair
+                best_i = i
+        packed[best_i] = f"{packed[best_i]}\n\n{packed[best_i + 1]}"
+        del packed[best_i + 1]
+    return packed
+
+
+def _prose_beat_units(body: str, *, target_chars: int = TARGET_BEAT_CHARS) -> list[str]:
+    """Split long prose into coarse units (paragraph → location cue → sentence packs)."""
     text = (body or "").strip()
     if not text:
         return []
@@ -38,60 +96,69 @@ def _prose_beat_units(body: str, *, target_chars: int = 1200, max_chars: int = 1
 
     units: list[str] = []
     for para in paragraphs:
-        if len(para) <= max_chars:
+        if len(para) <= target_chars:
             units.append(para)
             continue
-        # Location-cue soft breaks inside a long paragraph
         cues = list(_LOCATION_CUE_RE.finditer(para))
         if len(cues) >= 1:
             cuts = [0]
             for m in cues:
-                # Don't cut at the very start
-                if m.start() > 80:
+                if m.start() > 120:
                     cuts.append(m.start())
             cuts.append(len(para))
             cuts = sorted(set(cuts))
             for i in range(len(cuts) - 1):
                 piece = para[cuts[i] : cuts[i + 1]].strip()
                 if piece:
-                    units.extend(_prose_beat_units(piece, target_chars=target_chars, max_chars=max_chars)
-                                 if len(piece) > max_chars else [piece])
+                    if len(piece) > target_chars * 1.5:
+                        units.extend(_sentence_pack(piece, target_chars=target_chars))
+                    else:
+                        units.append(piece)
             continue
-        # Sentence pack
-        sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z\"“])", para)
-        if len(sentences) <= 1:
-            sentences = re.split(r"(?<=[.!?])\s+", para)
-        batch: list[str] = []
-        size = 0
-        for sent in sentences:
-            s = sent.strip()
-            if not s:
-                continue
-            if size + len(s) > target_chars and batch:
-                units.append(" ".join(batch).strip())
-                batch, size = [s], len(s)
-            else:
-                batch.append(s)
-                size += len(s) + 1
-        if batch:
-            units.append(" ".join(batch).strip())
-    # Absolute safety: hard-window anything still oversized
-    final: list[str] = []
-    for u in units:
-        if len(u) <= max_chars * 2:
-            final.append(u)
+        units.extend(_sentence_pack(para, target_chars=target_chars))
+    return units or [text]
+
+
+def _sentence_pack(text: str, *, target_chars: int) -> list[str]:
+    sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z\"“])", text)
+    if len(sentences) <= 1:
+        sentences = re.split(r"(?<=[.!?])\s+", text)
+    out: list[str] = []
+    batch: list[str] = []
+    size = 0
+    for sent in sentences:
+        s = sent.strip()
+        if not s:
             continue
-        for i in range(0, len(u), target_chars):
-            piece = u[i : i + target_chars].strip()
-            if piece:
-                final.append(piece)
-    return final or [text[:max_chars]]
+        if size + len(s) > target_chars and batch:
+            out.append(" ".join(batch).strip())
+            batch, size = [s], len(s)
+        else:
+            batch.append(s)
+            size += len(s) + 1
+    if batch:
+        out.append(" ".join(batch).strip())
+    return out or [text[:target_chars]]
+
+
+def _beat_title(unit: str, scene_title: str, index: int, total: int) -> str:
+    """Readable title: first sentence or chapter + beat index."""
+    line = re.sub(r"\s+", " ", (unit or "").strip())
+    # Drop leading "Chapter N: …" noise for mid-chapter beats
+    line = re.sub(r"^(?:CHAPTER|Chapter|PART|Part)\s+[\dIVXivx]+[:.\s—-]*", "", line).strip()
+    first = re.split(r"(?<=[.!?])\s+", line, maxsplit=1)[0].strip()
+    if 12 <= len(first) <= 90:
+        return first
+    if scene_title and total > 1:
+        return f"{scene_title} · beat {index}"
+    return first[:80] if first else f"Beat {index}"
 
 
 def extract_beats_for_scene(scene: dict[str, Any]) -> list[dict[str, Any]]:
     """Propose ordered beats for one scene dict from :mod:`scene_parser`."""
     body = str(scene.get("source_span") or "").strip()
     scene_id = str(scene.get("scene_id") or "")
+    scene_title = str(scene.get("title") or "").strip()
     if not body:
         return []
 
@@ -109,11 +176,7 @@ def extract_beats_for_scene(scene: dict[str, Any]) -> list[dict[str, Any]]:
     beats: list[dict[str, Any]] = []
 
     if scene.get("source_format") == "screenplay" and dialogue:
-        # Group consecutive dialogue + surrounding action into beats
-        # Strategy: each dialogue turn is a beat; action paragraphs without
-        # dialogue become action beats.
-        used_offsets: set[int] = set()
-        for di, dlg in enumerate(dialogue):
+        for dlg in dialogue:
             speaker = dlg.get("speaker") or "Unknown"
             line = dlg.get("line") or ""
             beats.append(
@@ -123,14 +186,13 @@ def extract_beats_for_scene(scene: dict[str, Any]) -> list[dict[str, Any]]:
                     "scene_id": scene_id,
                     "kind_hint": "dialogue",
                     "line": f"{speaker}: {line}" if speaker else line,
+                    "title": f"{speaker}: {line}"[:80] if speaker else line[:80],
                     "has_dialogue": True,
                     "dialogue_gist": line[:200],
                     "speakers": [speaker] if speaker else [],
                     "source_span": line,
                 }
             )
-            used_offsets.add(int(dlg.get("offset") or -1))
-        # Action paragraphs that are not pure dialogue blocks
         for para in paragraphs:
             if CHAR_CUE_START.match(para.splitlines()[0].strip() if para else ""):
                 continue
@@ -138,7 +200,6 @@ def extract_beats_for_scene(scene: dict[str, Any]) -> list[dict[str, Any]]:
                 continue
             if len(para) < 20:
                 continue
-            # Skip pure slug
             if re.match(r"^(?:\d+\s+)?(?:INT\.|EXT\.)\b", para, re.I) and len(para) < 80:
                 continue
             beats.append(
@@ -148,46 +209,46 @@ def extract_beats_for_scene(scene: dict[str, Any]) -> list[dict[str, Any]]:
                     "scene_id": scene_id,
                     "kind_hint": "action",
                     "line": re.sub(r"\s+", " ", para)[:200],
+                    "title": re.sub(r"\s+", " ", para)[:80],
                     "has_dialogue": False,
                     "dialogue_gist": "",
                     "speakers": [],
-                    "source_span": para[:400],
+                    "source_span": para[:1200],
                 }
             )
+        # Cap screenplay density too
+        if len(beats) > MAX_BEATS_PER_SCENE * 2:
+            # Keep first + evenly sample
+            step = max(1, len(beats) // MAX_BEATS_PER_SCENE)
+            beats = beats[::step][:MAX_BEATS_PER_SCENE]
     else:
-        # Prose / freeform: paragraph beats; long paras → location-cue / sentence units
-        units = list(paragraphs or [body])
-        # If the scene is one long block, prefer location-shift soft breaks
-        if len(units) <= 2 and len(body) > 1800:
-            units = _prose_beat_units(body)
-        for para in units:
-            # Cap unit size so one 40k chapter never becomes one beat
-            sub_units = [para]
-            if len(para) > 1600:
-                sub_units = _prose_beat_units(para)
-            for unit in sub_units:
-                para_dlg = extract_dialogue(unit, scene_id=scene_id)
-                has_dlg = bool(para_dlg)
-                speakers = [d["speaker"] for d in para_dlg if d.get("speaker")]
-                gist = para_dlg[0]["line"] if para_dlg else ""
-                line = re.sub(r"\s+", " ", unit)[:200]
-                beats.append(
-                    {
-                        "beat_index": len(beats) + 1,
-                        "beat_id": (
-                            f"{scene_id}_b{len(beats) + 1:02d}"
-                            if scene_id
-                            else f"b{len(beats) + 1:02d}"
-                        ),
-                        "scene_id": scene_id,
-                        "kind_hint": "dialogue" if has_dlg else "action",
-                        "line": line,
-                        "has_dialogue": has_dlg,
-                        "dialogue_gist": gist[:200],
-                        "speakers": speakers,
-                        "source_span": unit[:900],
-                    }
-                )
+        # Prose: coarse units → pack to ≤ MAX_BEATS_PER_SCENE
+        if len(body) <= TARGET_BEAT_CHARS and len(paragraphs) <= 2:
+            units = [body]
+        else:
+            units = _prose_beat_units(body, target_chars=TARGET_BEAT_CHARS)
+        packed = _pack_units(units, max_n=MAX_BEATS_PER_SCENE, target_chars=TARGET_BEAT_CHARS)
+        for unit in packed:
+            para_dlg = extract_dialogue(unit, scene_id=scene_id)
+            has_dlg = bool(para_dlg)
+            speakers = [d["speaker"] for d in para_dlg if d.get("speaker")]
+            gist = para_dlg[0]["line"] if para_dlg else ""
+            line = re.sub(r"\s+", " ", unit)[:200]
+            idx = len(beats) + 1
+            beats.append(
+                {
+                    "beat_index": idx,
+                    "beat_id": f"{scene_id}_b{idx:02d}" if scene_id else f"b{idx:02d}",
+                    "scene_id": scene_id,
+                    "kind_hint": "dialogue" if has_dlg else "action",
+                    "line": line,
+                    "title": _beat_title(unit, scene_title, idx, len(packed)),
+                    "has_dialogue": has_dlg,
+                    "dialogue_gist": gist[:200],
+                    "speakers": speakers,
+                    "source_span": unit[:2500],
+                }
+            )
 
     if not beats:
         beats.append(
@@ -197,20 +258,16 @@ def extract_beats_for_scene(scene: dict[str, Any]) -> list[dict[str, Any]]:
                 "scene_id": scene_id,
                 "kind_hint": "action",
                 "line": re.sub(r"\s+", " ", body)[:200],
+                "title": scene_title or re.sub(r"\s+", " ", body)[:80],
                 "has_dialogue": bool(dialogue),
                 "dialogue_gist": dialogue[0]["line"] if dialogue else "",
                 "speakers": [d["speaker"] for d in dialogue if d.get("speaker")],
-                "source_span": body[:400],
+                "source_span": body[:2500],
             }
         )
 
-    # Re-index stably
     for i, beat in enumerate(beats, start=1):
         beat["beat_index"] = i
         beat["beat_id"] = f"{scene_id}_b{i:02d}" if scene_id else f"b{i:02d}"
+        beat.setdefault("title", beat.get("line") or f"Beat {i}")
     return beats
-
-
-CHAR_CUE_START = re.compile(
-    r"^([A-Z][A-Z0-9\s'\-\.]{0,40}[A-Z0-9.])(?:\s*\([^)]+\))?\s*$"
-)

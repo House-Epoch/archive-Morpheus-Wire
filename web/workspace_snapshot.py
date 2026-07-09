@@ -122,14 +122,23 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
                 "uiPhaseReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
             },
         }
-    except Exception:
+    except Exception as exc:
         logger.exception(
             "workspace_snapshot_failed project_id=%s dir=%s",
             project_id,
             project_dir,
         )
+        # Surface a compact diagnostic for Admin Console / Studio so failures
+        # are not silent empty shells. Do not include paths or secrets.
+        err_name = type(exc).__name__
+        err_msg = str(exc).replace("\\", "/").split("\n")[0][:240]
         return {
-            "project": {"id": project_id, "title": "", "status": "initializing"},
+            "project": {
+                "id": project_id,
+                "title": "",
+                "status": "initializing",
+                "error": f"{err_name}: {err_msg}",
+            },
             "creativeConcept": None,
             "skeletonPlan": None,
             "scriptText": None,
@@ -140,7 +149,12 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "workers": [],
             "messages": [],
             "workflow": None,
-            "pipelineBlocked": None,
+            "pipelineBlocked": {
+                "blocked": True,
+                "reason": f"workspace_snapshot_failed: {err_name}",
+                "detail": err_msg,
+                "phase": None,
+            },
             "schemaUpdate": {"stale": False},
             "reports": {
                 "projectReport": None,
@@ -153,6 +167,11 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
                 "uiPhaseReport": None,
             },
             "_incomplete": True,
+            "snapshotError": {
+                "code": "workspace_snapshot_failed",
+                "type": err_name,
+                "message": err_msg,
+            },
         }
 
 

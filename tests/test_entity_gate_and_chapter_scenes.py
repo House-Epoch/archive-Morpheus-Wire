@@ -150,9 +150,16 @@ def test_ep1_extract_multi_scene_and_gated_cast() -> None:
     if cut > 0:
         raw = raw[:cut]
     proposal = run_deterministic_extract(raw)
-    assert int(proposal["counts"]["scenes"]) >= 4, proposal["counts"]
-    # Long chapters must not collapse to a single beat
-    assert int(proposal["counts"]["beats"]) >= 10, proposal["counts"]
+    # Structural chapters ≈ scenes (not dozens of force-window shells)
+    n_scenes = int(proposal["counts"]["scenes"])
+    n_beats = int(proposal["counts"]["beats"])
+    assert 4 <= n_scenes <= 12, proposal["counts"]
+    # Beats subdivide chapters but stay human-scale for Stage 1 / Studio
+    assert n_scenes <= n_beats <= n_scenes * 6, proposal["counts"]
+    assert n_beats <= 40, proposal["counts"]
+    # Chapter titles present on scenes
+    titles = " ".join(str(s.get("title") or "") for s in proposal.get("scenes") or []).lower()
+    assert "chapter" in titles
     cast = [
         c for c in proposal["candidates"]
         if c.get("kind_guess") == "cast"
@@ -178,14 +185,19 @@ def test_ep1_extract_multi_scene_and_gated_cast() -> None:
         assert place in locs, (place, locs)
 
 
-def test_long_chapter_force_splits_scenes() -> None:
-    """Dense single-paragraph chapters must become multiple scene windows."""
+def test_long_chapter_stays_one_scene_beats_subdivide() -> None:
+    """Chapters stay one scene each; long bodies subdivide as beats only."""
+    from pipeline.graph.extract.beats import extract_beats_for_scene
+
     body = " ".join(
         f"Sentence number {i} about Petey walking through the market toward the hotel."
         for i in range(400)
     )
     text = f"Chapter 1: Dense\n{body}\n\nChapter 2: Next\nShort follow-up."
     scenes = parse_scenes(text)
-    # Ch1 alone must window into multiple scenes (not 1x40k shell)
-    assert len(scenes) >= 3, [(s.get("title"), len(s.get("source_span") or "")) for s in scenes]
-    assert all(len(s.get("source_span") or "") <= 3500 for s in scenes)
+    assert len(scenes) == 2, [(s.get("title"), len(s.get("source_span") or "")) for s in scenes]
+    titles = " ".join(str(s.get("title") or "") for s in scenes).lower()
+    assert "chapter 1" in titles and "chapter 2" in titles
+    # Long chapter produces multiple beats but stays capped
+    beats = extract_beats_for_scene(scenes[0])
+    assert 2 <= len(beats) <= 6, len(beats)

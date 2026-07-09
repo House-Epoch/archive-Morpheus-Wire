@@ -548,10 +548,14 @@ def run_claim_mode_phase1(
     graph_path = store.save(graph)
     _log_ok(f"Claim mode: graph saved {graph_path.relative_to(project_dir)}")
 
-    # Outline projection for legacy workers that still gate on ///SCENE/FRAME tags.
-    # Graph remains SoT; tags are mechanical shells from claim frames.
+    # Outline projection: Scene → Beat narrative (Script UI), plus FRAME shells
+    # for legacy workers that still gate on ///FRAME tags. Graph remains SoT.
     outline_path = creative / "outline_skeleton.md"
     try:
+        from pipeline.graph.ontology import iter_beats as _iter_true_beats
+        from pipeline.graph.ontology import iter_scenes as _iter_scenes
+        from pipeline.graph.outline_tree import _narrative_descriptor as _beat_desc
+
         lines = [
             "# Claim-mode outline (generated; graph is SoT)",
             "",
@@ -560,20 +564,33 @@ def run_claim_mode_phase1(
             f"/:throughline={graph.story_spine.throughline}",
             "",
         ]
-        # Prefer scene_nodes when v2; else each beat is scene-shaped (v1).
-        scene_ids: list[str] = []
-        scenes_reg = getattr(graph, "scenes", None) or {}
-        if isinstance(scenes_reg, dict) and scenes_reg:
-            scene_ids = list(getattr(graph, "scene_order", None) or scenes_reg.keys())
-        else:
-            scene_ids = list(graph.beat_order or list(graph.beats.keys()))
 
-        for sid in scene_ids:
-            scene = None
-            if isinstance(scenes_reg, dict):
-                scene = scenes_reg.get(sid)
-            if scene is None:
-                scene = (graph.beats or {}).get(sid)
+        # Group true beats under ontology scenes (chapter shells).
+        beats_by_scene: dict[str, list[tuple[str, Any]]] = {}
+        for bid, beat in _iter_true_beats(graph):
+            parent = str(
+                getattr(beat, "parent_scene_id", None)
+                or getattr(beat, "scene_id", None)
+                or ""
+            ).strip()
+            if not parent:
+                parent = bid
+            beats_by_scene.setdefault(parent, []).append((bid, beat))
+
+        scene_list = list(_iter_scenes(graph))
+        if not scene_list:
+            # v1: no ontology scenes — one card per beat parent key
+            if beats_by_scene:
+                scene_list = []
+                for sid, children in beats_by_scene.items():
+                    shell = (graph.beats or {}).get(sid)
+                    if shell is None and children:
+                        shell = children[0][1]
+                    scene_list.append((sid, shell))
+            else:
+                scene_list = list((graph.beats or {}).items())
+
+        for sid, scene in scene_list:
             title = str(
                 getattr(scene, "title", None)
                 or getattr(scene, "name", None)
@@ -594,39 +611,70 @@ def run_claim_mode_phase1(
                 lines.append(f"/:entry_state={entry}")
             if exit_s:
                 lines.append(f"/:exit_state={exit_s}")
+            scene_blurb = _beat_desc(scene, title=title)
+            if scene_blurb:
+                lines.append(f"/:what_happens={scene_blurb[:400]}")
             lines.append("")
 
-            # Frames under this scene/beat
-            frame_ids: list[str] = []
-            if scene is not None and getattr(scene, "frame_ids", None):
-                frame_ids = list(scene.frame_ids or [])
-            elif scene is not None and getattr(scene, "beat_ids", None):
-                for bid in scene.beat_ids or []:
-                    beat = (graph.beats or {}).get(bid)
-                    if beat and getattr(beat, "frame_ids", None):
-                        frame_ids.extend(list(beat.frame_ids or []))
-            # Fallback: all frames whose parent matches
-            if not frame_ids:
-                for fid, fr in (graph.frames or {}).items():
-                    parent = str(
-                        getattr(fr, "parent_beat_id", None)
-                        or getattr(fr, "scene_id", None)
-                        or ""
-                    )
-                    if parent == sid:
-                        frame_ids.append(fid)
-            for fid in frame_ids:
-                fr = (graph.frames or {}).get(fid)
-                lines.append(f"///FRAME: {fid}")
+            true_beats = beats_by_scene.get(sid) or []
+            if not true_beats:
+                # Scene-shaped node is itself the narrative beat (v1 dual-read)
+                true_beats = [(sid, scene)]
+
+            for bid, beat in true_beats:
+                btitle = str(getattr(beat, "title", None) or bid)
+                lines.append(f"///BEAT: {bid}")
                 lines.append(f"/:parent_scene={sid}")
-                if fr is not None:
-                    nb = str(getattr(fr, "narrative_beat", None) or getattr(fr, "shot_description", None) or "")
-                    if nb:
-                        lines.append(f"/:narrative_beat={nb}")
-                    facing = str(getattr(fr, "camera_facing", None) or "")
-                    if facing:
-                        lines.append(f"/:camera_facing={facing}")
+                lines.append(f"/:title={btitle}")
+                b_intent = str(
+                    getattr(beat, "beat_intent", None)
+                    or getattr(beat, "scene_intent", None)
+                    or ""
+                )
+                if b_intent:
+                    lines.append(f"/:beat_intent={b_intent}")
+                b_entry = str(getattr(beat, "entry_state", None) or "")
+                b_exit = str(getattr(beat, "exit_state", None) or "")
+                if b_entry:
+                    lines.append(f"/:entry_state={b_entry}")
+                if b_exit:
+                    lines.append(f"/:exit_state={b_exit}")
+                body = _beat_desc(beat, title=btitle)
+                if body:
+                    lines.append(f"/:what_happens={body[:500]}")
+                cast_present = list(getattr(beat, "cast_present", None) or [])
+                if cast_present:
+                    lines.append(f"/:cast_present={','.join(str(c) for c in cast_present)}")
+                loc = str(getattr(beat, "primary_location", None) or "")
+                if loc:
+                    lines.append(f"/:primary_location={loc}")
                 lines.append("")
+
+                # Camera shells under the beat (worker still counts ///FRAME)
+                frame_ids = list(getattr(beat, "frame_ids", None) or [])
+                if not frame_ids:
+                    for fid, fr in (graph.frames or {}).items():
+                        parent = str(
+                            getattr(fr, "parent_beat_id", None)
+                            or getattr(fr, "scene_id", None)
+                            or ""
+                        )
+                        if parent == bid or parent == sid:
+                            frame_ids.append(fid)
+                for fid in frame_ids:
+                    fr = (graph.frames or {}).get(fid)
+                    lines.append(f"///FRAME: {fid}")
+                    lines.append(f"/:parent_beat={bid}")
+                    lines.append(f"/:parent_scene={sid}")
+                    if fr is not None:
+                        nb = str(
+                            getattr(fr, "narrative_beat", None)
+                            or getattr(fr, "action_summary", None)
+                            or ""
+                        )
+                        if nb:
+                            lines.append(f"/:narrative_beat={nb[:240]}")
+                    lines.append("")
 
         # If still zero frames (shouldn't), emit shells from frame_order
         if not any(line.startswith("///FRAME:") for line in lines):

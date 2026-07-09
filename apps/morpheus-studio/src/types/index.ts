@@ -240,6 +240,8 @@ export interface OutlineTreeBeat {
   /** Script-facing prose: best primary body for the beat card. */
   whatHappens?: string;
   line?: string;
+  /** Longer source/prose span when whatHappens is a thin heading. */
+  proseSpan?: string;
   dialogueGist?: Array<Record<string, unknown> | string>;
   timeOfDay?: string | null;
   locationId?: string;

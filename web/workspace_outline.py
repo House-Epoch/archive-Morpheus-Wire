@@ -887,16 +887,22 @@ def _build_outline_sections(
                 [line for line in dialogue_lines if isinstance(line, dict)]
             )
         beat_id = str(scene.get("beatId") or scene_id or f"beat_{scene_number:03d}")
+        parent_scene_id = str(scene.get("sceneId") or scene_id or beat_id).strip()
+        chapter_title = str(scene.get("sceneTitle") or "").strip() or scene_title
+        # Prefer beat-level prose; never promote frame description as the lead when beat has body.
+        if not what_happens:
+            what_happens = str(scene.get("proseSpan") or scene.get("prose_span") or "").strip()
         beat_items.append({
             "id": beat_id,
-            "sceneId": scene_id,
+            "sceneId": parent_scene_id,
+            "sceneTitle": chapter_title,
             "sceneNumber": scene_number,
             "beatId": beat_id,
             "beatTimeOfDay": scene.get("timeOfDay") or "",
             "beatPrimaryLocation": scene.get("location") or scene.get("locationId") or "",
             "beatCastPresent": cast_ids,
             "beatPropsPresent": prop_ids,
-            "name": f"Scene {scene_number} · {scene_title}" if scene_title else f"Scene {scene_number}",
+            "name": f"Beat · {scene.get('title') or beat_id}",
             "title": scene.get("title") or scene_title,
             "beatIntent": scene.get("beatIntent") or "",
             "entryState": scene.get("entryState") or entry,
@@ -905,6 +911,7 @@ def _build_outline_sections(
             "description": what_happens,
             "narrativeBeat": what_happens,
             "actionSummary": what_happens,
+            "proseSpan": str(scene.get("proseSpan") or scene.get("prose_span") or "")[:800],
             "locationId": scene.get("location") or scene.get("locationId") or "",
             "cast": cast_ids,
             "props": prop_ids,
@@ -913,10 +920,11 @@ def _build_outline_sections(
             "dialogueLines": dialogue_lines,
             "cameraCount": len(frames) or _safe_int(scene.get("estimatedFrames"), 0),
             "focusType": "outline_beat",
+            # Keep scene_spec for Studio chat edit contracts; entity is the beat id.
             "editSectionType": "scene_spec",
-            "editEntityId": scene_id,
+            "editEntityId": beat_id,
             "focusContext": (
-                f"Scene {scene_number} narrative beat {scene_title}: "
+                f"Scene {chapter_title or parent_scene_id} beat {beat_id}: "
                 f"intent={scene.get('beatIntent') or 'none'}; "
                 f"what_happens={what_happens or 'none'}; "
                 f"entry={_focus_sentence(entry)}; exit={_focus_sentence(exit_value)}; "
@@ -984,6 +992,81 @@ def _scene_items_from_scene_packs(scene_packs: list[dict[str, Any]], bible: dict
     return items
 
 
+def _beat_narrative_text(beat: dict[str, Any], *, title: str = "") -> str:
+    """Script/outline card body: prefer real story prose over thin headings."""
+    title_s = (title or str(beat.get("title") or "")).strip()
+    what = str(beat.get("what_happens") or beat.get("line") or beat.get("summary") or "").strip()
+    prose = str(beat.get("prose_span") or beat.get("source_span") or "").strip()
+    line = str(beat.get("line") or "").strip()
+
+    def _clean(text: str) -> str:
+        return re.sub(r"\s+", " ", (text or "").replace("\n", " ")).strip()
+
+    what_c, prose_c, line_c = _clean(what), _clean(prose), _clean(line)
+    title_l = title_s.lower()
+
+    def _thin(text: str) -> bool:
+        if not text:
+            return True
+        t = text.lower()
+        if title_l and (t == title_l or (t.startswith(title_l) and len(text) < len(title_s) + 24)):
+            return True
+        if re.match(r"^chapter\s+\d+", t) and len(text) < 80:
+            return True
+        return len(text) < 36
+
+    def _strip_heading_prefix(text: str) -> str:
+        t = (text or "").strip()
+        if not t:
+            return t
+        m = re.match(
+            r"^(Chapter\s+\d+(?:\s*[:.—-]\s*[A-Za-z0-9][\w'’& -]{0,48})?)"
+            r"(?:\s{2,}|\s*[\n\r]+\s*)(.+)$",
+            t,
+            flags=re.I | re.S,
+        )
+        if m and len(m.group(1)) <= 64 and len(m.group(2).strip()) >= 36:
+            return m.group(2).strip()
+        m2 = re.match(
+            r"^(Chapter\s+\d+\s*[:.—-]\s*"
+            r"[A-Z][\w'’&-]*(?:\s+[A-Z][\w'’&-]*){0,3})\s+"
+            r"((?:The|A|An|Day|It|She|He|They|We|I|But|Then|[“\"‘']).+)$",
+            t,
+        )
+        if m2 and len(m2.group(1)) <= 64 and len(m2.group(2).strip()) >= 36:
+            return m2.group(2).strip()
+        core = re.sub(r"\s*[·•]\s*beat\s+\d+\s*$", "", title_s, flags=re.I).strip()
+        for prefix in (title_s, core):
+            if prefix and len(prefix) >= 4 and t.lower().startswith(prefix.lower()):
+                rest = t[len(prefix) :].lstrip(" :.—-\t")
+                if len(rest) >= 36:
+                    return rest
+        return t
+
+    if not _thin(what_c):
+        return what_c[:600]
+    if not _thin(line_c) and line_c != what_c:
+        return line_c[:600]
+    if prose_c:
+        return _strip_heading_prefix(prose_c)[:600]
+    return what_c or line_c or title_s
+
+
+def _is_scene_shell_beat(beat_id: str, beat: dict[str, Any]) -> bool:
+    """True for chapter/scene shells stored in the beats registry (not true beats)."""
+    kind = str(beat.get("node_kind") or "").strip().lower()
+    if kind == "scene":
+        return True
+    if kind in {"beat", "true_beat", "event"}:
+        return False
+    parent = str(beat.get("parent_scene_id") or "").strip()
+    if parent and parent != beat_id:
+        return False
+    if str(beat_id).startswith("scene_"):
+        return True
+    return False
+
+
 def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
     graph = _graph_data(project_dir)
     beats = graph.get("beats") if isinstance(graph.get("beats"), dict) else {}
@@ -1007,7 +1090,22 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
     items: list[dict[str, Any]] = []
     if beats:
         ordered_beat_ids = [str(item) for item in beat_order if str(item) in beats] or list(beats.keys())
-        for beat_id in ordered_beat_ids:
+        # Script/outline cards are true beats only — never scene shells or bare frames.
+        true_beat_ids = [
+            bid
+            for bid in ordered_beat_ids
+            if isinstance(beats.get(bid), dict) and not _is_scene_shell_beat(bid, beats[bid])
+        ]
+        if not true_beat_ids:
+            # v1 dual-read: every beat is scene-shaped; keep flat list.
+            true_beat_ids = ordered_beat_ids
+        # Stable chapter indices from shell order in beat_order
+        scene_number_by_id: dict[str, int] = {}
+        for bid in ordered_beat_ids:
+            node = beats.get(bid) if isinstance(beats.get(bid), dict) else {}
+            if node and _is_scene_shell_beat(bid, node) and bid not in scene_number_by_id:
+                scene_number_by_id[bid] = len(scene_number_by_id) + 1
+        for beat_id in true_beat_ids:
             beat = beats.get(beat_id) if isinstance(beats.get(beat_id), dict) else {}
             location_id = str(beat.get("primary_location") or "").strip()
             location_node = locations.get(location_id, {})
@@ -1023,10 +1121,10 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                 or beat.get("exit_conditions")
                 or ""
             ).strip()
-            what_happens = str(
-                beat.get("what_happens") or beat.get("line") or beat.get("summary") or ""
-            ).strip()
+            title = str(beat.get("title") or "").strip()
+            what_happens = _beat_narrative_text(beat, title=title)
             if not what_happens and frames_for_beat:
+                # Last resort only — script UI should not lead with camera shells.
                 head = frames_for_beat[0] if isinstance(frames_for_beat[0], dict) else {}
                 what_happens = str(
                     head.get("actionSummary")
@@ -1042,17 +1140,30 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                 ]
                 if part
             )
+            parent_scene = str(
+                beat.get("parent_scene_id") or beat.get("scene_id") or beat_id
+            ).strip()
+            shell = beats.get(parent_scene) if parent_scene in beats else {}
+            scene_title = ""
+            if isinstance(shell, dict) and _is_scene_shell_beat(parent_scene, shell):
+                scene_title = str(shell.get("title") or "").strip()
+            if parent_scene not in scene_number_by_id:
+                scene_number_by_id[parent_scene] = len(scene_number_by_id) + 1
+            scene_number = scene_number_by_id[parent_scene]
             items.append(
                 {
                     "id": beat_id,
                     "beatId": beat_id,
-                    # v1 dual-read: beat shell is scene-shaped until true SceneNodes exist
-                    "sceneId": str(beat.get("parent_scene_id") or beat.get("scene_id") or beat_id),
-                    "number": len(items) + 1,
-                    "heading": beat.get("title") or beat_id,
-                    "title": beat.get("title") or "",
+                    # Group under chapter/scene shell when present
+                    "sceneId": parent_scene,
+                    "sceneTitle": scene_title,
+                    "sceneNumber": scene_number,
+                    "number": scene_number,
+                    "heading": title or beat_id,
+                    "title": title,
                     "description": what_happens or setting_line,
                     "whatHappens": what_happens,
+                    "proseSpan": str(beat.get("prose_span") or "")[:800],
                     "line": str(beat.get("line") or "").strip(),
                     "location": location_name,
                     "locationId": location_id,
@@ -1072,6 +1183,7 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                     "continuityNotes": None,
                     "scenePack": scene_pack_by_id.get(str(beat_id)),
                     "frames": frames_for_beat,
+                    "focusType": "outline_beat",
                 }
             )
 

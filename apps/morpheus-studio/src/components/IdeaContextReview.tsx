@@ -190,7 +190,12 @@ function documentSizeLabel(size?: number): string {
   return `${(kb / 1024).toFixed(1)} MB`;
 }
 
-export function IdeaContextReview() {
+interface IdeaContextReviewProps {
+  /** `source` = documents + idea text only (Outline tab). `full` includes entity grid. */
+  variant?: 'source' | 'full';
+}
+
+export function IdeaContextReview({ variant = 'full' }: IdeaContextReviewProps) {
   const {
     currentProject,
     creativeConcept,
@@ -199,6 +204,7 @@ export function IdeaContextReview() {
     uploadEntityImage,
     injectFocusToChat,
   } = useMorpheusStore();
+  const sourceOnly = variant === 'source';
   const [forms, setForms] = useState<Record<string, EntityForm>>({});
   const [drafts, setDrafts] = useState<DraftEntityForm[]>([]);
   const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);
@@ -446,22 +452,24 @@ export function IdeaContextReview() {
   };
 
   return (
-    <div className="idea-context-review">
-      <section className="idea-context-summary" aria-label="Idea">
-        <div className="idea-context-head">
+    <div className={`idea-context-review${sourceOnly ? ' is-source-only' : ''}`}>
+      <details className="idea-context-summary" open={!sourceOnly} aria-label="Source materials">
+        <summary className="idea-context-head">
           <span className="idea-context-kicker">Source</span>
-          <h2>Idea</h2>
+          <h2>Source materials</h2>
           <p className="idea-context-hint">
-            Your prompt and uploaded documents steer how Morpheus reads this project.
+            {sourceOnly
+              ? 'Prompt and documents Morpheus can revise with you in chat.'
+              : 'Your prompt and uploaded documents steer how Morpheus reads this project.'}
           </p>
-        </div>
+        </summary>
 
         <div className="idea-context-input">
           <textarea
             value={ideaDraft}
             onChange={(event) => setIdeaDraft(event.target.value)}
             placeholder="Describe the starting idea, tone, or direction for this project"
-            rows={4}
+            rows={sourceOnly ? 3 : 4}
           />
           <button type="button" onClick={() => void saveIdea()} disabled={savingId === 'idea'}>
             Save idea
@@ -491,18 +499,22 @@ export function IdeaContextReview() {
             )}
           </div>
 
-          <div className="idea-source-card">
-            <div className="idea-source-card-head">
-              <span>Source images</span>
-              <span>Coming soon</span>
+          {!sourceOnly ? (
+            <div className="idea-source-card">
+              <div className="idea-source-card-head">
+                <span>Source images</span>
+                <span>Coming soon</span>
+              </div>
+              <p className="idea-source-empty">
+                Reference image uploads for source context are coming soon.
+              </p>
             </div>
-            <p className="idea-source-empty">
-              Reference image uploads for source context are coming soon.
-            </p>
-          </div>
+          ) : null}
         </div>
-      </section>
+      </details>
 
+      {sourceOnly ? null : (
+      <>
       <div className="idea-context-toolbar">
         <span>{baseEntities.length} story item{baseEntities.length === 1 ? '' : 's'}</span>
         <div className="idea-add-menu">
@@ -647,6 +659,8 @@ export function IdeaContextReview() {
           </article>
         ))}
       </div>
+      </>
+      )}
     </div>
   );
 }

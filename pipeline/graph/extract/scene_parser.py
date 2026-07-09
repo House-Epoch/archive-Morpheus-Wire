@@ -241,14 +241,15 @@ def _parse_prose_structural(source: str) -> list[dict[str, Any]]:
         if not raw_segments:
             raw_segments.append(("", cleaned.strip()))
 
+    # Structural chapters/parts stay ONE scene each — even when long.
+    # Subdividing long chapters is the job of beat extract, not scene count.
+    # (Force-windowing chapters into dozens of "Scene N" shells blew up Stage 1
+    # UI scene counters and made the outline unreadable.)
     chunks: list[tuple[str, str]] = []
     for header, body in raw_segments:
         if not body and not header:
             continue
-        if len(body) <= PROSE_MAX_CHARS:
-            chunks.append((header, body))
-        else:
-            chunks.extend(_split_body_into_paragraph_chunks(body, header))
+        chunks.append((header, body))
 
     if not chunks:
         chunks.append(("", cleaned.strip()))
@@ -256,10 +257,10 @@ def _parse_prose_structural(source: str) -> list[dict[str, Any]]:
     scenes: list[dict[str, Any]] = []
     cursor = 0
     for header, body in chunks:
-        if not (body or "").strip():
+        if not (body or "").strip() and not (header or "").strip():
             continue
         title = header or f"Scene {len(scenes) + 1}"
-        # Prefer chapter title as scene title
+        # Prefer chapter title as scene title; keep full chapter span on the scene
         scene = _scene_dict(
             len(scenes) + 1,
             body if not header else f"{header}\n\n{body}".strip(),

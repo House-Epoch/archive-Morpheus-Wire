@@ -36,8 +36,14 @@ FIELD_USAGE: list[dict[str, Any]] = [
         "path": "beats.*.beat_id / frame_ids / frame_order / beat_order",
         "layer": "topology",
         "writers": ["lucid_sketch", "graph_edit"],
-        "downstream": "Stage 2 stager, MapCog ACT, Phase 5 stills, Phase 6 video order.",
-        "consider": "Default 1 camera/beat. Do not invent parallel topology vs extract counts.",
+        "downstream": (
+            "Each TRUE BEAT is the MapCog input unit; MapCog returns multi-camera angles. "
+            "Stage 2/5 stills and Phase 6 video order consume those angles."
+        ),
+        "consider": (
+            "One hero FrameNode per true beat at Stage 1. Do not invent multi-cam ranks — "
+            "MapCog multiplies angles from the beat. No parallel topology vs extract counts."
+        ),
         "stage1_editable": True,
         "after_freeze": False,
     },
@@ -45,8 +51,8 @@ FIELD_USAGE: list[dict[str, Any]] = [
         "path": "beats.*.cast_present / frames.*.cast_ids",
         "layer": "topology",
         "writers": ["lucid_sketch", "graph_edit"],
-        "downstream": "Presence, MapCog place, ref collection, prompt assembly.",
-        "consider": "Roster must use confirmed cast ids only.",
+        "downstream": "Presence, MapCog place/roster, ref collection, prompt assembly.",
+        "consider": "On-stage only; confirmed cast ids; hero frame cast_ids match beat after fixes.",
         "stage1_editable": True,
         "after_freeze": False,
     },
@@ -55,17 +61,27 @@ FIELD_USAGE: list[dict[str, Any]] = [
         "path": "story_spine.logline|arc|throughline",
         "layer": "narrative",
         "writers": ["graph_edit"],
-        "downstream": "Stage 1 UI, spine packets, field enrich context.",
-        "consider": "One true logline; arc 3–7 movements; throughline = dramatic question.",
+        "downstream": "Stage 1 UI, spine packets, field enrich context, Story agent quality bar.",
+        "consider": (
+            "One true logline with stakes; arc 3–7 causal movements; throughline = dramatic question. "
+            "Thin/empty spine is an OPEN finding for Story."
+        ),
         "stage1_editable": True,
         "after_freeze": True,
     },
     {
-        "path": "beats.*.beat_intent|entry_state|exit_state|what_happens|line",
+        "path": "beats.*.beat_intent|entry_state|exit_state|what_happens|line|title",
         "layer": "narrative",
         "writers": ["graph_edit", "field_enrich"],
-        "downstream": "Stage 1 narrative checks, Stage 2 stager, continuity.",
-        "consider": "entry_N+1 must be satisfiable from exit_N. Luxury detail OK in what_happens.",
+        "downstream": (
+            "Stage 1 Script UI; continuity; MapCog beat input (what_happens + intent seed the "
+            "story unit MapCog fans into multi-cam)."
+        ),
+        "consider": (
+            "Craft every true beat: intent=why; entry/exit=hand-off chain; what_happens=2–4 stageable "
+            "sentences from SOURCE_SPAN (not chapter headings). entry_N+1 from exit_N. "
+            "Thin fields are OPEN findings for Story."
+        ),
         "stage1_editable": True,
         "after_freeze": True,
     },
@@ -82,8 +98,13 @@ FIELD_USAGE: list[dict[str, Any]] = [
         "path": "frames.*.narrative_beat|visual_flow_element",
         "layer": "narrative",
         "writers": ["graph_edit", "stage2"],
-        "downstream": "Stage 2 frame prompts; Phase 5 seed before shot_description.",
-        "consider": "Environment-first visual; no camera FOV/µu. One line of intent per shell.",
+        "downstream": (
+            "Hero-shell story seed; MapCog multi-angle expansion; Stage 2/Phase 5 before shot_description."
+        ),
+        "consider": (
+            "One imageable story moment per hero shell (environment + subject). "
+            "No FOV/lens/lighting language — MapCog owns multi-cam angles."
+        ),
         "stage1_editable": True,
         "after_freeze": True,
     },
@@ -92,8 +113,11 @@ FIELD_USAGE: list[dict[str, Any]] = [
         "path": "cast.*.name|display_name|age|summary|significance|sketch_status",
         "layer": "entity_shell",
         "writers": ["lucid_sketch", "graph_edit"],
-        "downstream": "Bible arbitration, UI entity cards, enrich focus.",
-        "consider": "Structural only at Stage 1; summary one short line, not wardrobe essay.",
+        "downstream": "Bible arbitration, UI entity cards, MapCog roster attach, enrich focus.",
+        "consider": (
+            "Bible: significance=dramatic function in THIS story; summary=one breath identity. "
+            "Not wardrobe. Thin significance/summary are OPEN findings for Bible."
+        ),
         "stage1_editable": True,
         "after_freeze": True,
     },

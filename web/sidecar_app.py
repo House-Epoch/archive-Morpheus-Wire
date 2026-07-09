@@ -1985,6 +1985,27 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 )
         except Exception as freeze_exc:  # noqa: BLE001
             print(f"[sidecar] topology freeze failed for {project_id}: {freeze_exc}")
+        # MapCog is optional. When unconfigured/down, auto Gate-B skip so the
+        # Outline spatial panel does not look like the script phase is blocked.
+        try:
+            from pipeline.spatial.gates import (
+                approve_graph_gate_b,
+                mapcog_configured,
+            )
+
+            if not mapcog_configured():
+                gate_b = approve_graph_gate_b(
+                    PROJECT_DIR,
+                    force_spatial_mode="skipped",
+                )
+                print(
+                    f"[sidecar] MapCog unconfigured — Gate B spatial skipped "
+                    f"for {project_id}: {gate_b.get('status')}"
+                )
+        except Exception as gate_b_exc:  # noqa: BLE001
+            print(
+                f"[sidecar] Gate B auto-skip failed for {project_id}: {gate_b_exc}"
+            )
         await _spawn_pipeline_phase_job(
             "preproduction_build",
             3,

@@ -8,6 +8,7 @@ grok-latest structured CorrectionBatch, applies ops, validates, saves.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Literal, Mapping, Optional
 
@@ -33,6 +34,10 @@ def _load_prompt(role: EditRole = "unified") -> str:
         story_path = base / "story_graph_edit_coding_agent.md"
         if story_path.is_file():
             return story_path.read_text(encoding="utf-8")
+    if role == "bible":
+        bible_path = base / "bible_graph_edit_coding_agent.md"
+        if bible_path.is_file():
+            return bible_path.read_text(encoding="utf-8")
     path = base / "graph_edit_agent.md"
     if path.is_file():
         return path.read_text(encoding="utf-8")
@@ -42,9 +47,12 @@ def _load_prompt(role: EditRole = "unified") -> str:
 def _role_focus(role: EditRole) -> str:
     if role == "bible":
         return (
-            "ROLE FOCUS: Bible / what EXISTS.\n"
-            "Prioritize entity arbitration (confirm/merge/drop/restore), world_rules via "
-            "patches on world if present, significance/summary shells.\n"
+            "ROLE FOCUS: Bible / what EXISTS (coding agent).\n"
+            "Prioritize entity arbitration (confirm/merge/drop/restore), world_rules, "
+            "and craft-grade significance/summary on every keeper shell.\n"
+            "PIPELINE: Story beats are what MapCog receives; MapCog emits multi-camera "
+            "angles per beat. Your clean entity bible is what those runs attach to — "
+            "do not invent multi-cam shells.\n"
             "CANONICAL NAMING (mandatory):\n"
             "- One shell per real person/place. Merge title/surname fragments into the fullest "
             "source-accurate display name (e.g. merge cast_commander_alsire → "
@@ -53,22 +61,26 @@ def _role_focus(role: EditRole) -> str:
             "- After merges, patch the keeper: display_name + name = canonical form; "
             "aliases hold shorter forms (Lyron, Commander Alsire).\n"
             "- Locations: loc_* only; never cast_* ids as places.\n"
+            "- Thin significance/summary (empty, 'supporting', id-only) are open work items — fill them.\n"
             "Do not invent beat topology; drop noise cast/loc/prop."
         )
     if role == "story":
         return (
-            "ROLE: coding agent editing narrative_graph.json via CorrectionBatch ops.\n"
-            "You are NOT writing a new story from scratch. You open each BEAT WORK ITEM, "
-            "read its SOURCE_SPAN, compare current cast/loc tags, and EMIT FIX OPS for every "
-            "OPEN finding. Do not leave known roster bugs unfixed.\n"
-            "You may freely patch beat narrative fields AND cast_present / primary_location / "
-            "frame cast_ids / location_id. Prefer precise patches over leaving defaults."
+            "ROLE: Story coding agent editing narrative_graph.json via CorrectionBatch ops.\n"
+            "PIPELINE: Each TRUE BEAT is the unit MapCog receives; MapCog returns multiple "
+            "camera angles for that beat. Stage 1 keeps one hero shell per beat — craft the "
+            "beat's story fields so MapCog has a strong story unit to expand.\n"
+            "You are NOT writing a new story from scratch. Open each BEAT WORK ITEM, "
+            "read SOURCE_SPAN, fix every OPEN finding (roster AND thin narrative).\n"
+            "Patch: cast_present, primary_location, beat_intent, entry_state, exit_state, "
+            "what_happens, title, frame cast_ids/location_id/narrative_beat, story_spine.\n"
+            "Prefer precise patches over leaving defaults or chapter-heading placeholders."
         )
     return (
         "ROLE FOCUS: Unified graph editor.\n"
         "Correct topology against source + extract counts, merge duplicate entity shells to "
         "canonical names, fix per-beat rosters, then add luxurious narrative detail "
-        "on Stage-1-editable fields only."
+        "on Stage-1-editable fields only. Beats are MapCog inputs; one hero shell per beat."
     )
 
 
@@ -275,6 +287,288 @@ def audit_beat_rosters(graph: NarrativeGraph) -> list[dict[str, Any]]:
     return findings
 
 
+def _is_true_beat_node(beat_id: str, beat: Any) -> bool:
+    """True beats are MapCog input units; scene shells are chapter containers."""
+    kind = str(getattr(beat, "node_kind", None) or "").strip().lower()
+    if kind in {"beat", "true_beat", "event"}:
+        return True
+    if kind == "scene":
+        return False
+    parent = str(getattr(beat, "parent_scene_id", None) or "").strip()
+    if parent and parent != beat_id:
+        return True
+    if str(beat_id).startswith("scene_"):
+        return False
+    return True
+
+
+def _text_thin(value: Any, *, min_len: int = 24) -> bool:
+    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    if len(text) < min_len:
+        return True
+    low = text.lower()
+    if low in {"supporting", "location", "prop", "character", "none", "n/a", "todo"}:
+        return True
+    if re.match(r"^chapter\s+\d+", low) and len(text) < 80:
+        return True
+    if re.search(r"·\s*beat\s+\d+", low) and len(text) < 40:
+        return True
+    return False
+
+
+def audit_narrative_quality(graph: NarrativeGraph) -> list[dict[str, Any]]:
+    """Thin storytelling fields the Story coding agent must craft/fix."""
+    findings: list[dict[str, Any]] = []
+    spine = getattr(graph, "story_spine", None)
+    if spine is not None:
+        logline = getattr(spine, "logline", None) or ""
+        throughline = getattr(spine, "throughline", None) or ""
+        arc = list(getattr(spine, "arc", None) or [])
+        if _text_thin(logline, min_len=40):
+            findings.append(
+                {
+                    "beat_id": "story_spine",
+                    "code": "THIN_SPINE_LOGLINE",
+                    "detail": "story_spine.logline missing or thin — write one sentence with stakes",
+                    "offender": "logline",
+                }
+            )
+        if _text_thin(throughline, min_len=20):
+            findings.append(
+                {
+                    "beat_id": "story_spine",
+                    "code": "THIN_SPINE_THROUGHLINE",
+                    "detail": "story_spine.throughline missing — dramatic question of the piece",
+                    "offender": "throughline",
+                }
+            )
+        if len([a for a in arc if str(a).strip()]) < 3:
+            findings.append(
+                {
+                    "beat_id": "story_spine",
+                    "code": "THIN_SPINE_ARC",
+                    "detail": "story_spine.arc needs 3–7 causal movements",
+                    "offender": "arc",
+                }
+            )
+
+    true_beats: list[tuple[str, Any]] = []
+    for bid in list(graph.beat_order or list((graph.beats or {}).keys())):
+        beat = (graph.beats or {}).get(bid)
+        if beat is None:
+            continue
+        if not _is_true_beat_node(bid, beat):
+            # Chapter shells still need a synopsis if empty
+            if _text_thin(getattr(beat, "what_happens", None), min_len=40) and _text_thin(
+                getattr(beat, "scene_intent", None) or getattr(beat, "beat_intent", None),
+                min_len=20,
+            ):
+                findings.append(
+                    {
+                        "beat_id": bid,
+                        "code": "THIN_SCENE_SHELL",
+                        "detail": (
+                            "scene shell missing chapter-level intent/synopsis — "
+                            "fill scene_intent + short what_happens"
+                        ),
+                        "offender": bid,
+                    }
+                )
+            continue
+        true_beats.append((bid, beat))
+
+    for bid, beat in true_beats:
+        span = str(
+            getattr(beat, "prose_span", None)
+            or getattr(beat, "what_happens", None)
+            or getattr(beat, "line", None)
+            or ""
+        )
+        has_span = len(span.strip()) >= 40
+        intent = getattr(beat, "beat_intent", None) or getattr(beat, "scene_intent", None)
+        entry = getattr(beat, "entry_state", None)
+        exit_s = getattr(beat, "exit_state", None)
+        what = getattr(beat, "what_happens", None) or getattr(beat, "line", None)
+        title = getattr(beat, "title", None)
+
+        if has_span and _text_thin(intent, min_len=20):
+            findings.append(
+                {
+                    "beat_id": bid,
+                    "code": "THIN_BEAT_INTENT",
+                    "detail": "beat_intent empty/thin — why this beat exists dramatically",
+                    "offender": "beat_intent",
+                }
+            )
+        if has_span and _text_thin(entry, min_len=16):
+            findings.append(
+                {
+                    "beat_id": bid,
+                    "code": "THIN_ENTRY_STATE",
+                    "detail": "entry_state empty/thin — concrete starting condition",
+                    "offender": "entry_state",
+                }
+            )
+        if has_span and _text_thin(exit_s, min_len=16):
+            findings.append(
+                {
+                    "beat_id": bid,
+                    "code": "THIN_EXIT_STATE",
+                    "detail": "exit_state empty/thin — concrete ending that hands off next beat",
+                    "offender": "exit_state",
+                }
+            )
+        if has_span and _text_thin(what, min_len=48):
+            findings.append(
+                {
+                    "beat_id": bid,
+                    "code": "THIN_WHAT_HAPPENS",
+                    "detail": (
+                        "what_happens empty/thin/chapter-heading — compress SOURCE_SPAN "
+                        "into 2–4 stageable story sentences (MapCog input unit)"
+                    ),
+                    "offender": "what_happens",
+                }
+            )
+        if _text_thin(title, min_len=4) or (
+            title and re.search(r"·\s*beat\s+\d+", str(title), flags=re.I)
+        ):
+            findings.append(
+                {
+                    "beat_id": bid,
+                    "code": "THIN_BEAT_TITLE",
+                    "detail": "title is generic or mechanical — short specific beat name",
+                    "offender": "title",
+                }
+            )
+
+        for fid in list(getattr(beat, "frame_ids", None) or []):
+            fr = (graph.frames or {}).get(fid)
+            if fr is None:
+                continue
+            nb = getattr(fr, "narrative_beat", None)
+            if has_span and _text_thin(nb, min_len=24):
+                findings.append(
+                    {
+                        "beat_id": bid,
+                        "frame_id": fid,
+                        "code": "THIN_NARRATIVE_BEAT",
+                        "detail": (
+                            f"frame {fid} narrative_beat empty/thin — one imageable story "
+                            "moment (MapCog expands multi-cam from this beat)"
+                        ),
+                        "offender": fid,
+                    }
+                )
+
+    # Reciprocity soft check on consecutive true beats
+    for i in range(len(true_beats) - 1):
+        bid_a, beat_a = true_beats[i]
+        bid_b, beat_b = true_beats[i + 1]
+        exit_a = str(getattr(beat_a, "exit_state", None) or "").strip()
+        entry_b = str(getattr(beat_b, "entry_state", None) or "").strip()
+        if exit_a and entry_b and exit_a == entry_b and len(exit_a) < 80:
+            findings.append(
+                {
+                    "beat_id": bid_b,
+                    "code": "ENTRY_EXIT_CLONE",
+                    "detail": (
+                        f"entry_state of {bid_b} clones exit_state of {bid_a} — "
+                        "differentiate handoff (state change, not copy-paste)"
+                    ),
+                    "offender": "entry_state",
+                    "suggest": bid_a,
+                }
+            )
+    return findings
+
+
+def audit_entity_shell_quality(graph: NarrativeGraph) -> list[dict[str, Any]]:
+    """Thin entity cards the Bible coding agent must craft/fix."""
+    findings: list[dict[str, Any]] = []
+    for cid, node in (graph.cast or {}).items():
+        st = str(getattr(node, "sketch_status", None) or "").lower()
+        if st == "dropped":
+            continue
+        name = str(
+            getattr(node, "display_name", None) or getattr(node, "name", None) or cid
+        ).strip()
+        sig = getattr(node, "significance", None)
+        summary = getattr(node, "summary", None)
+        if _text_thin(sig, min_len=12) or str(sig or "").strip().lower() in {
+            "supporting",
+            "protagonist",
+            "antagonist",
+        }:
+            findings.append(
+                {
+                    "entity_kind": "cast",
+                    "entity_id": cid,
+                    "code": "THIN_CAST_SIGNIFICANCE",
+                    "detail": (
+                        f"{cid} ({name}) needs story-function significance "
+                        "(why this person matters in THIS plot)"
+                    ),
+                    "offender": "significance",
+                }
+            )
+        if _text_thin(summary, min_len=12) or str(summary or "").strip().lower() in {
+            "supporting",
+            "character",
+        }:
+            findings.append(
+                {
+                    "entity_kind": "cast",
+                    "entity_id": cid,
+                    "code": "THIN_CAST_SUMMARY",
+                    "detail": f"{cid} ({name}) needs a short identity summary (not wardrobe)",
+                    "offender": "summary",
+                }
+            )
+    for lid, node in (graph.locations or {}).items():
+        st = str(getattr(node, "sketch_status", None) or "").lower()
+        if st == "dropped":
+            continue
+        name = str(getattr(node, "name", None) or lid).strip()
+        sig = getattr(node, "significance", None)
+        summary = getattr(node, "summary", None)
+        if _text_thin(sig, min_len=12):
+            findings.append(
+                {
+                    "entity_kind": "location",
+                    "entity_id": lid,
+                    "code": "THIN_LOC_SIGNIFICANCE",
+                    "detail": f"{lid} ({name}) needs dramatic-function significance",
+                    "offender": "significance",
+                }
+            )
+        if _text_thin(summary, min_len=12):
+            findings.append(
+                {
+                    "entity_kind": "location",
+                    "entity_id": lid,
+                    "code": "THIN_LOC_SUMMARY",
+                    "detail": f"{lid} ({name}) needs a short place summary",
+                    "offender": "summary",
+                }
+            )
+    world = getattr(graph, "world", None)
+    if world is not None:
+        for field in ("era", "culture", "technology_level", "principles"):
+            val = getattr(world, field, None)
+            if _text_thin(val, min_len=8):
+                findings.append(
+                    {
+                        "entity_kind": "world",
+                        "entity_id": "world",
+                        "code": "THIN_WORLD_FIELD",
+                        "detail": f"world.{field} empty/thin — structural rule from SOURCE",
+                        "offender": field,
+                    }
+                )
+    return findings
+
+
 def apply_deterministic_roster_fixes(graph: NarrativeGraph) -> dict[str, Any]:
     """Auto-strip false cast / fix locs / add clear span hits before LLM; return report."""
     findings = audit_beat_rosters(graph)
@@ -398,21 +692,49 @@ def apply_deterministic_roster_fixes(graph: NarrativeGraph) -> dict[str, Any]:
     }
 
 def _build_story_work_items(graph: NarrativeGraph, findings: list[dict[str, Any]]) -> str:
-    """Coding-agent work package: one file-like block per beat with span + bugs."""
+    """Coding-agent work package: one file-like block per true beat with span + bugs."""
     by_beat: dict[str, list[dict[str, Any]]] = {}
     for f in findings:
         by_beat.setdefault(str(f.get("beat_id") or ""), []).append(f)
 
     lines: list[str] = [
-        "=== BEAT WORK ITEMS (coding agent: fix every OPEN finding) ===",
-        "For each beat: read SOURCE_SPAN, fix cast_present/primary_location and matching frame tags.",
-        "Rules: on-stage only; mentions-without-presence → remove; empty cast OK for pure establish.",
+        "=== BEAT WORK ITEMS (MapCog input units — fix every OPEN finding) ===",
+        "Each TRUE BEAT is what MapCog receives; MapCog outputs multi-camera angles later.",
+        "Stage 1: one hero shell per beat. Craft story fields + roster truth.",
+        "For each beat: read SOURCE_SPAN; fix cast/loc; fill thin intent/entry/exit/what_happens;",
+        "seed frame narrative_beat (story moment, not lens language).",
+        "Rules: on-stage only; empty cast OK for pure establish; no multi-cam invent.",
         "",
     ]
     order = list(graph.beat_order or list((graph.beats or {}).keys()))
+    # Spine findings first
+    spine_findings = by_beat.get("story_spine") or []
+    if spine_findings:
+        lines.append("--- FILE story_spine.json ---")
+        spine = getattr(graph, "story_spine", None)
+        lines.append(
+            json.dumps(
+                {
+                    "logline": getattr(spine, "logline", None) if spine else "",
+                    "throughline": getattr(spine, "throughline", None) if spine else "",
+                    "arc": list(getattr(spine, "arc", None) or []) if spine else [],
+                },
+                ensure_ascii=False,
+            )
+        )
+        lines.append("OPEN_FINDINGS (must fix with spine patch ops):")
+        for f in spine_findings:
+            lines.append(f"  - [{f.get('code')}] {f.get('detail')}")
+        lines.append("")
+
     for bid in order:
         beat = (graph.beats or {}).get(bid)
         if beat is None:
+            continue
+        is_true = _is_true_beat_node(bid, beat)
+        open_f = by_beat.get(bid) or []
+        # Skip clean scene shells with no findings (Story still can patch them if thin flags exist)
+        if not is_true and not open_f:
             continue
         span = str(
             getattr(beat, "prose_span", None)
@@ -424,20 +746,38 @@ def _build_story_work_items(graph: NarrativeGraph, findings: list[dict[str, Any]
             span = span[:900] + "…"
         cast = list(getattr(beat, "cast_present", None) or [])
         loc = getattr(beat, "primary_location", None) or ""
-        open_f = by_beat.get(bid) or []
+        frame_seeds = []
+        for fid in list(getattr(beat, "frame_ids", None) or [])[:3]:
+            fr = (graph.frames or {}).get(fid)
+            if fr is None:
+                continue
+            frame_seeds.append(
+                {
+                    "frame_id": fid,
+                    "narrative_beat": (getattr(fr, "narrative_beat", None) or "")[:160],
+                    "cast_ids": list(getattr(fr, "cast_ids", None) or []),
+                    "location_id": getattr(fr, "location_id", None),
+                }
+            )
         lines.append(f"--- FILE beats/{bid}.json ---")
         lines.append(
             json.dumps(
                 {
                     "beat_id": bid,
+                    "node_kind": getattr(beat, "node_kind", None)
+                    or ("beat" if is_true else "scene"),
+                    "mapcog_input_unit": is_true,
+                    "parent_scene_id": getattr(beat, "parent_scene_id", None),
                     "title": getattr(beat, "title", None),
                     "cast_present": cast,
                     "primary_location": loc,
                     "frame_ids": list(getattr(beat, "frame_ids", None) or []),
-                    "beat_intent": getattr(beat, "beat_intent", None),
+                    "beat_intent": getattr(beat, "beat_intent", None)
+                    or getattr(beat, "scene_intent", None),
                     "entry_state": getattr(beat, "entry_state", None),
                     "exit_state": getattr(beat, "exit_state", None),
                     "what_happens": (getattr(beat, "what_happens", None) or "")[:280],
+                    "hero_frames": frame_seeds,
                 },
                 ensure_ascii=False,
             )
@@ -452,18 +792,83 @@ def _build_story_work_items(graph: NarrativeGraph, findings: list[dict[str, Any]
                     f"offender={f.get('offender')} suggest={f.get('suggest')}"
                 )
         else:
-            lines.append("OPEN_FINDINGS: none (still verify roster against SOURCE_SPAN)")
+            lines.append(
+                "OPEN_FINDINGS: none "
+                "(still verify roster + craft intent/entry/exit/what_happens if thin)"
+            )
         lines.append("")
     # Registry cheat sheet
     lines.append("=== CAST REGISTRY (canonical ids) ===")
     for cid, n in (graph.cast or {}).items():
         lines.append(
             f"  {cid}: display={getattr(n, 'display_name', None)!r} "
+            f"sig={str(getattr(n, 'significance', None) or '')[:60]!r} "
             f"aliases={list(getattr(n, 'aliases', None) or [])}"
         )
     lines.append("=== LOCATION REGISTRY ===")
     for lid, n in (graph.locations or {}).items():
-        lines.append(f"  {lid}: name={getattr(n, 'name', None)!r}")
+        lines.append(
+            f"  {lid}: name={getattr(n, 'name', None)!r} "
+            f"sig={str(getattr(n, 'significance', None) or '')[:60]!r}"
+        )
+    return "\n".join(lines)
+
+
+def _build_bible_work_items(graph: NarrativeGraph, findings: list[dict[str, Any]]) -> str:
+    """Coding-agent package for entity shells + world rules."""
+    lines: list[str] = [
+        "=== ENTITY WORK ITEMS (Bible coding agent — craft clean identity) ===",
+        "Beats are MapCog inputs later; your job is a clean cast/loc/prop bible those beats attach to.",
+        "Merge aliases, drop noise, fill thin significance/summary, set world rules from SOURCE.",
+        "",
+    ]
+    if findings:
+        lines.append("OPEN_FINDINGS (must close with ops):")
+        for f in findings:
+            lines.append(
+                f"  - [{f.get('code')}] {f.get('entity_kind')}:{f.get('entity_id')} "
+                f"{f.get('detail')} offender={f.get('offender')}"
+            )
+        lines.append("")
+    lines.append("--- FILE cast_registry.json ---")
+    for cid, n in (graph.cast or {}).items():
+        lines.append(
+            json.dumps(
+                {
+                    "id": cid,
+                    "display_name": getattr(n, "display_name", None),
+                    "name": getattr(n, "name", None),
+                    "aliases": list(getattr(n, "aliases", None) or []),
+                    "significance": getattr(n, "significance", None),
+                    "summary": getattr(n, "summary", None),
+                    "sketch_status": getattr(n, "sketch_status", None),
+                },
+                ensure_ascii=False,
+            )
+        )
+    lines.append("--- FILE location_registry.json ---")
+    for lid, n in (graph.locations or {}).items():
+        lines.append(
+            json.dumps(
+                {
+                    "id": lid,
+                    "name": getattr(n, "name", None),
+                    "significance": getattr(n, "significance", None),
+                    "summary": getattr(n, "summary", None),
+                    "sketch_status": getattr(n, "sketch_status", None),
+                },
+                ensure_ascii=False,
+            )
+        )
+    world = getattr(graph, "world", None)
+    lines.append("--- FILE world.json ---")
+    if world is not None:
+        if hasattr(world, "model_dump"):
+            lines.append(json.dumps(world.model_dump(mode="json"), ensure_ascii=False)[:2000])
+        else:
+            lines.append(json.dumps(world if isinstance(world, dict) else {}, ensure_ascii=False)[:2000])
+    else:
+        lines.append("{}")
     return "\n".join(lines)
 
 
@@ -558,26 +963,43 @@ def build_graph_edit_user_prompt(
         graph_json,
     ]
     if role in {"story", "unified"}:
-        findings = findings if findings is not None else audit_beat_rosters(graph)
+        # Prefer caller-supplied package when present (already roster + narrative);
+        # otherwise rebuild both audits.
+        if findings is not None:
+            merged = list(findings)
+        else:
+            merged = audit_beat_rosters(graph) + audit_narrative_quality(graph)
         parts.extend(
             [
                 "",
-                _build_story_work_items(graph, findings),
+                _build_story_work_items(graph, merged),
                 "",
                 "TASK:",
-                "1) Emit ops that close EVERY OPEN_FINDING (remove false cast, add missing on-stage, fix loc).",
-                "2) Verify remaining cast_present against each SOURCE_SPAN (on-stage only).",
-                "3) Sync each frame's cast_ids/location_id to its parent beat after fixes.",
-                "4) Fill/upgrade spine + beat intent/entry/exit/what_happens where thin.",
-                "5) Do not re-introduce cast names that fail the span check.",
+                "1) Close EVERY OPEN_FINDING (roster codes AND thin narrative codes).",
+                "2) Verify cast_present against each SOURCE_SPAN (on-stage only).",
+                "3) Sync each hero frame cast_ids/location_id to its parent beat.",
+                "4) Craft spine + every true beat's intent/entry/exit/what_happens + frame narrative_beat.",
+                "5) Remember: true beats are MapCog input units; do NOT invent multi-cam ranks.",
+                "6) Do not re-introduce cast names that fail the span check.",
             ]
         )
     else:
+        entity_findings = (
+            list(findings) if findings is not None else audit_entity_shell_quality(graph)
+        )
         parts.extend(
             [
                 "",
                 "SOURCE (full):",
                 (source_text or "")[:14000],
+                "",
+                _build_bible_work_items(graph, entity_findings),
+                "",
+                "TASK:",
+                "1) Merge duplicate cast/loc shells; drop noise; confirm keepers.",
+                "2) Close EVERY OPEN entity finding (thin significance/summary/world).",
+                "3) Canonical display_name/name + aliases; loc_* only for places.",
+                "4) Do not invent multi-cam or beat topology — Story owns beat narrative.",
             ]
         )
     parts.extend(
@@ -846,6 +1268,8 @@ def run_graph_edit_on_file(
         try:
             det_fix_report = apply_deterministic_roster_fixes(graph)
             open_findings = list(det_fix_report.get("findings") or [])
+            # Narrative quality is advisory for the LLM work package (not auto-rewritten).
+            open_findings = open_findings + audit_narrative_quality(graph)
             if not dry_run and (
                 int(det_fix_report.get("cast_removed") or 0)
                 or int(det_fix_report.get("cast_added") or 0)
@@ -863,9 +1287,11 @@ def run_graph_edit_on_file(
                 store.save(graph)
         except Exception as exc:  # noqa: BLE001
             det_fix_report = {"error": str(exc)}
-            open_findings = audit_beat_rosters(graph)
+            open_findings = audit_beat_rosters(graph) + audit_narrative_quality(graph)
     elif role in {"story", "unified"}:
-        open_findings = audit_beat_rosters(graph)
+        open_findings = audit_beat_rosters(graph) + audit_narrative_quality(graph)
+    elif role == "bible":
+        open_findings = audit_entity_shell_quality(graph)
 
     batch: CorrectionBatch
     if allow_llm:

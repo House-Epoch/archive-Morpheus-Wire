@@ -164,9 +164,19 @@ export function LeftPanel() {
   const renderContent = () => {
     switch (activeTab) {
       case 'outline': {
+        const tree = skeletonPlan?.outlineTree;
+        const sceneN = tree?.sceneCount ?? skeletonPlan?.scenes?.length ?? 0;
+        const beatN = tree?.beatCount ?? 0;
+        const spineLine = skeletonPlan?.storySpine?.logline || currentProject?.description || '';
         return (
           <div className="left-idea-summary">
-            <p>{currentProject?.description || 'Project idea will appear here.'}</p>
+            <span>Outline</span>
+            <strong>
+              {sceneN > 0
+                ? `${sceneN} scene${sceneN === 1 ? '' : 's'}${beatN ? ` · ${beatN} beats` : ''}`
+                : 'Preparing outline'}
+            </strong>
+            <p>{spineLine || 'Story outline will appear after Stage 1 bootstrap.'}</p>
             <div>
               <span>{cast.length} cast</span>
               <span>{locations.length} locations</span>

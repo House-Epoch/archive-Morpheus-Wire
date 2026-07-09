@@ -59,7 +59,7 @@ For **each frame** under the beat:
 
 - Prefer existing ids (`cast_*`, `loc_*`, `prop_*`, `beat_*`, `*__f001`).  
 - Merge aliases; drop noise; restore culled names only with source evidence.  
-- Default **one camera FrameNode per beat** unless source clearly needs coverage.  
+- **One hero FrameNode per beat** — each true beat is what MapCog receives; MapCog returns multiple camera angles. Do not invent multi-cam ranks at Stage 1.  
 - Keep `beat_order` / `frame_order` coherent.
 
 ## Luxury detail (allowed)

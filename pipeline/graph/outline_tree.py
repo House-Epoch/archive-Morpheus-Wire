@@ -10,6 +10,7 @@ is provided (see ``pipeline.spatial.gates``).
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
@@ -171,6 +172,79 @@ def _camera_node(
     }
 
 
+def _narrative_descriptor(node: Any, *, title: str = "") -> str:
+    """Prefer a readable story line for Script/Outline cards (beats, not frames).
+
+    ``what_happens`` is often just a chapter heading after extract packing;
+    fall back to ``prose_span`` / ``line`` when the primary field is thin.
+    """
+    title_s = (title or str(_attr(node, "title", default="") or "")).strip()
+    what = str(
+        _attr(node, "what_happens", "whatHappens", "line", "summary", default="") or ""
+    ).strip()
+    prose = str(_attr(node, "prose_span", "proseSpan", "source_span", default="") or "").strip()
+    line = str(_attr(node, "line", "shorthand_line", "shorthandLine", default="") or "").strip()
+
+    def _clean(text: str) -> str:
+        return re.sub(r"\s+", " ", (text or "").replace("\n", " ")).strip()
+
+    what_c = _clean(what)
+    prose_c = _clean(prose)
+    line_c = _clean(line)
+    title_l = title_s.lower()
+
+    def _too_thin(text: str) -> bool:
+        if not text:
+            return True
+        t = text.lower()
+        if title_l and (t == title_l or t.startswith(title_l) and len(text) < len(title_s) + 24):
+            return True
+        if re.match(r"^chapter\s+\d+", t) and len(text) < 80:
+            return True
+        if len(text) < 36:
+            return True
+        return False
+
+    def _strip_heading_prefix(text: str) -> str:
+        t = (text or "").strip()
+        if not t:
+            return t
+        # Prefer split after short chapter heading (double-space, newline, or
+        # title-case heading followed by a new sentence).
+        m = re.match(
+            r"^(Chapter\s+\d+(?:\s*[:.—-]\s*[A-Za-z0-9][\w'’& -]{0,48})?)"
+            r"(?:\s{2,}|\s*[\n\r]+\s*)(.+)$",
+            t,
+            flags=re.I | re.S,
+        )
+        if m and len(m.group(1)) <= 64 and len(m.group(2).strip()) >= 36:
+            return m.group(2).strip()
+        m2 = re.match(
+            r"^(Chapter\s+\d+\s*[:.—-]\s*"
+            r"[A-Z][\w'’&-]*(?:\s+[A-Z][\w'’&-]*){0,3})\s+"
+            r"((?:The|A|An|Day|It|She|He|They|We|I|But|Then|[“\"‘']).+)$",
+            t,
+        )
+        if m2 and len(m2.group(1)) <= 64 and len(m2.group(2).strip()) >= 36:
+            return m2.group(2).strip()
+        # Exact title / "Title · beat N" prefix only (never eat into the sentence).
+        core = re.sub(r"\s*[·•]\s*beat\s+\d+\s*$", "", title_s, flags=re.I).strip()
+        for prefix in (title_s, core):
+            if prefix and len(prefix) >= 4 and t.lower().startswith(prefix.lower()):
+                rest = t[len(prefix) :].lstrip(" :.—-\t")
+                if len(rest) >= 36:
+                    return rest
+        return t
+
+    if not _too_thin(what_c):
+        return what_c[:600]
+    if not _too_thin(line_c) and line_c != what_c:
+        return line_c[:600]
+    if prose_c:
+        return _strip_heading_prefix(prose_c)[:600]
+    return what_c or line_c or title_s
+
+
 def _beat_payload(
     beat_id: str,
     node: Any,
@@ -189,10 +263,9 @@ def _beat_payload(
     ).strip()
     entry = str(_attr(node, "entry_state", "entry_conditions", default="") or "").strip()
     exit_s = str(_attr(node, "exit_state", "exit_conditions", default="") or "").strip()
-    what_happens = str(
-        _attr(node, "what_happens", "whatHappens", "line", "summary", default="") or ""
-    ).strip()
+    what_happens = _narrative_descriptor(node, title=title)
     line = str(_attr(node, "line", "shorthand_line", "shorthandLine", default="") or "").strip()
+    prose_span = str(_attr(node, "prose_span", "proseSpan", default="") or "").strip()
     # Dialogue gists for script UI (not camera leaves)
     dialogue_raw = _attr(node, "dialogue_gist", "dialogue_lines", "dialogueGist", default=[])
     dialogue_gist: list[Any] = list(dialogue_raw) if isinstance(dialogue_raw, list) else []
@@ -210,6 +283,7 @@ def _beat_payload(
         "exitState": exit_s,
         "whatHappens": what_happens,
         "line": line,
+        "proseSpan": prose_span[:800] if prose_span else "",
         "dialogueGist": dialogue_gist,
         "timeOfDay": str(_attr(node, "time_of_day", "timeOfDay", default="") or "") or None,
         "locationId": str(
@@ -238,18 +312,17 @@ def _scene_payload(
     entry = str(_attr(node, "entry_state", "entry_conditions", default="") or "").strip()
     exit_s = str(_attr(node, "exit_state", "exit_conditions", default="") or "").strip()
     camera_count = sum(int(b.get("cameraCount") or 0) for b in beats)
+    scene_blurb = intent or _narrative_descriptor(node, title=title)
     return {
         "id": scene_id,
         "kind": "scene",
         "sceneId": scene_id,
         "number": number,
         "title": title,
-        "sceneIntent": intent,
+        "sceneIntent": intent or scene_blurb[:240],
         "entryState": entry,
         "exitState": exit_s,
-        "whatHappens": str(
-            _attr(node, "what_happens", "whatHappens", "line", "summary", default="") or ""
-        ).strip(),
+        "whatHappens": scene_blurb,
         "timeOfDay": str(_attr(node, "time_of_day", "timeOfDay", default="") or "") or None,
         "locationId": str(
             _attr(node, "primary_location", "location_id", "locationId", default="") or ""

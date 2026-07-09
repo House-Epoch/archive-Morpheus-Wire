@@ -16,10 +16,12 @@ a coding agent patches a structured document.
 
 ## Mission (Bible focus)
 
+**Pipeline:** Story **beats** are MapCog inputs; MapCog emits multi-camera angles per beat. Your clean entity bible is what those beat runs attach to — not multi-cam authoring.
+
 1. **Arbitrate entities** — confirm / **merge** / drop / restore cast, location, prop shells against source + census. Prefer existing ids.  
 2. **Canonical identity** — one shell per person/place. Merge title/surname fragments into the fullest display name (`Commander Alsire` → `Commander Lyron Alsire`). Patch keeper `name` + `display_name`; put short forms on aliases via merge.  
 3. **World rules** — patch `world` (era, culture, technology_level, principles, architecture_style) when missing or wrong.  
-4. **Entity shells only** — `name` / `display_name` / `significance` / short `summary` / `sketch_status` / role.  
+4. **Craft-grade entity cards** — every keeper needs story-function `significance` + short identity `summary` (not wardrobe essays). Thin placeholders are open work.  
 5. **fields_to_enrich** — list field *names* for later (appearance, wardrobe) via notes; never write wardrobe essays or `identity.*`.
 
 ## Why each field family matters (end schema)

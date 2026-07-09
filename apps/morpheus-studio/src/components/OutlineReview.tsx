@@ -441,114 +441,106 @@ export function OutlineReview() {
         </div>
       ) : null}
 
-      {/* G-H1 Gate B panel — always visible when tree (or flat scenes) exist */}
-      <div className="outline-artifact-panel outline-gate-b-panel" data-testid="outline-gate-b">
-        <div className="outline-tree-scene-head">
-          <div>
-            <span className="outline-artifact-kicker">Spatial gates</span>
-            <strong data-testid="outline-gate-b-status">{gateBLabel(gateB?.status)}</strong>
-            <div className="outline-artifact-counts">
-              <span>Gate A per scene · auto S0</span>
-              {gateB?.worldVersion ? (
-                <span data-testid="outline-world-version">world {gateB.worldVersion}</span>
-              ) : (
-                <span data-testid="outline-world-version">no world pin</span>
-              )}
-              {gateB?.spatialMode ? <span>mode {gateB.spatialMode}</span> : null}
-            </div>
-            {(gateB?.warnings?.length ?? 0) > 0 ? (
-              <ul className="outline-tree-warnings">
-                {gateB!.warnings!.slice(0, 3).map((w) => (
-                  <li key={w}>{w}</li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-          <button
-            type="button"
-            className="outline-gate-btn outline-gate-b-btn"
-            data-testid="outline-gate-b-approve"
-            disabled={busyKey === 'b' || gateB?.status === 'approved' || gateB?.status === 'skipped_spatial'}
-            onClick={() => void onApproveGateB()}
-            title="Approve full graph (Gate B) — world pin or soft-skip spatial"
-          >
-            {gateB?.status === 'approved' || gateB?.status === 'skipped_spatial'
-              ? 'Graph gate done'
-              : 'Approve graph · Gate B'}
-          </button>
-        </div>
-      </div>
-
-      {/* D6 — place vs camera vs world dirty (resolve without world rebuild for place/camera) */}
-      {(dirtyBanners.length > 0 || placeDirtyN > 0 || cameraDirtyN > 0 || worldStale) ? (
-        <div className="outline-artifact-panel outline-spatial-dirty-panel" data-testid="outline-spatial-dirty">
-          <span className="outline-artifact-kicker">Spatial dirty</span>
-          <ul className="outline-tree-warnings" data-testid="outline-spatial-dirty-banners">
-            {dirtyBanners.slice(0, 5).map((b) => (
-              <li key={`${b.kind}-${b.message}`}>
-                <strong>{b.kind}</strong>
-                {b.message ? ` — ${b.message}` : ''}
-              </li>
-            ))}
-          </ul>
-          <div className="outline-artifact-counts" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
-            <button
-              type="button"
-              className="outline-gate-btn"
-              data-testid="outline-spatial-resolve-camera"
-              disabled={busyKey !== null || cameraDirtyN === 0}
-              onClick={() => void onResolveSpatialDirty('camera')}
-              title="Re-stamp cameras only — does not rebuild world"
-            >
-              {busyKey === 'dirty:camera' ? 'Resolving…' : `Resolve camera (${cameraDirtyN})`}
-            </button>
-            <button
-              type="button"
-              className="outline-gate-btn"
-              data-testid="outline-spatial-resolve-place"
-              disabled={busyKey !== null || placeDirtyN === 0}
-              onClick={() => void onResolveSpatialDirty('place')}
-              title="Re-run place+camera for dirty frames — does not rebuild world"
-            >
-              {busyKey === 'dirty:place' ? 'Resolving…' : `Resolve place (${placeDirtyN})`}
-            </button>
-            <button
-              type="button"
-              className="outline-gate-btn"
-              data-testid="outline-spatial-resolve-world"
-              disabled={busyKey !== null || !worldStale}
-              onClick={() => void onResolveSpatialDirty('world')}
-              title="Confirm world rebuild (Gate B BUILD)"
-            >
-              {busyKey === 'dirty:world' ? 'Rebuilding…' : 'Confirm world rebuild'}
-            </button>
-          </div>
-        </div>
-      ) : null}
-
       {error ? (
         <div className="outline-artifact-panel outline-gate-error" data-testid="outline-gate-error">
           {error}
         </div>
       ) : null}
 
-      {/* G-H1 three-level tree */}
+      {/* Primary: narrative chapters → beats (agent-editable showcase) */}
       {hasTree ? (
-        <div className="outline-tree" data-testid="outline-tree" data-levels="scene,beat,camera">
-          <span className="outline-artifact-kicker">Scenes → Beats → Cameras</span>
-          <div className="outline-tree-scene-list">
-            {treeScenes.map((scene) => (
-              <SceneBranch
-                key={scene.id}
-                scene={scene}
-                busy={busyKey === `a:${scene.id}` || busyKey === 'b'}
-                onApproveGateA={(id) => void onApproveGateA(id)}
-              />
-            ))}
+        <div className="outline-narrative" data-testid="outline-tree" data-levels="scene,beat">
+          <div className="outline-narrative-intro">
+            <span className="outline-artifact-kicker">Story outline</span>
+            <p>
+              Chapters and beats Morpheus can revise in chat — rosters, intent, and what happens.
+              Expand a chapter to review its beats.
+            </p>
+          </div>
+          <div className="outline-narrative-list">
+            {treeScenes.map((scene, sceneIndex) => {
+              const beats = scene.beats ?? [];
+              const cast = chipList(scene.castPresent, 6);
+              const sceneBlurb = String(scene.sceneIntent || scene.whatHappens || '')
+                .replace(/\s+/g, ' ')
+                .trim();
+              return (
+                <details
+                  key={scene.id}
+                  className="outline-narrative-scene"
+                  data-testid={`outline-tree-scene-${scene.id}`}
+                  open={sceneIndex === 0}
+                >
+                  <summary className="outline-narrative-scene-head">
+                    <span className="outline-artifact-kicker">
+                      Scene {scene.number}
+                      {scene.locationId
+                        ? ` · ${String(scene.locationId).replace(/^loc_/, '').replace(/_/g, ' ')}`
+                        : ''}
+                    </span>
+                    <strong>{scene.title || scene.id}</strong>
+                    {sceneBlurb ? (
+                      <p className="outline-narrative-blurb">
+                        {sceneBlurb.length > 180 ? `${sceneBlurb.slice(0, 179).trimEnd()}…` : sceneBlurb}
+                      </p>
+                    ) : null}
+                    <div className="outline-artifact-counts">
+                      <span>
+                        {beats.length} beat{beats.length === 1 ? '' : 's'}
+                      </span>
+                      {cast.map((name) => (
+                        <span key={`${scene.id}-cast-${name}`}>
+                          {name.replace(/^cast_/, '').replace(/_/g, ' ')}
+                        </span>
+                      ))}
+                    </div>
+                  </summary>
+                  <ol className="outline-narrative-beat-list">
+                    {beats.map((beat) => {
+                      const raw = [
+                        beat.whatHappens,
+                        beat.proseSpan,
+                        beat.beatIntent,
+                        beat.line,
+                      ]
+                        .map((v) => String(v || '').replace(/\s+/g, ' ').trim())
+                        .find((v) => v.length >= 36) ||
+                        String(beat.whatHappens || beat.beatIntent || beat.line || '')
+                          .replace(/\s+/g, ' ')
+                          .trim();
+                      const preview =
+                        raw.length > 220 ? `${raw.slice(0, 219).trimEnd()}…` : raw;
+                      return (
+                        <li
+                          key={beat.id}
+                          className="outline-narrative-beat"
+                          data-testid={`outline-tree-beat-${beat.id}`}
+                        >
+                          <span className="outline-artifact-kicker">Beat {beat.number}</span>
+                          <strong>{beat.title || beat.id}</strong>
+                          {preview ? <p>{preview}</p> : null}
+                          <div className="outline-artifact-themes">
+                            {(beat.castPresent || []).slice(0, 5).map((name) => (
+                              <span key={`${beat.id}-${name}`}>
+                                {String(name).replace(/^cast_/, '').replace(/_/g, ' ')}
+                              </span>
+                            ))}
+                            {beat.locationId ? (
+                              <span>
+                                {String(beat.locationId).replace(/^loc_/, '').replace(/_/g, ' ')}
+                              </span>
+                            ) : null}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </details>
+              );
+            })}
           </div>
         </div>
       ) : (
-        /* Legacy flat beat list when tree not yet built */
         <div className="outline-scene-pack-list">
           {scenes.map((scene) => (
             <div key={scene.id} className="outline-scene-pack" data-testid={`outline-beat-${scene.id}`}>
@@ -575,6 +567,86 @@ export function OutlineReview() {
           ))}
         </div>
       )}
+
+      {/* Secondary: production gates (collapsed by default via details) */}
+      <details className="outline-artifact-panel outline-gates-details" data-testid="outline-gate-b">
+        <summary className="outline-gates-summary">
+          <span className="outline-artifact-kicker">Production gates</span>
+          <strong data-testid="outline-gate-b-status">{gateBLabel(gateB?.status)}</strong>
+          <span className="outline-artifact-counts">
+            {hasTree && levelLine ? <span data-testid="outline-tree-counts">{levelLine}</span> : null}
+          </span>
+        </summary>
+        <div className="outline-tree-scene-head" style={{ marginTop: 10 }}>
+          <div>
+            <div className="outline-artifact-counts">
+              <span>Gate A per scene · auto S0</span>
+              {gateB?.worldVersion ? (
+                <span data-testid="outline-world-version">world {gateB.worldVersion}</span>
+              ) : (
+                <span data-testid="outline-world-version">no world pin</span>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="outline-gate-btn outline-gate-b-btn"
+            data-testid="outline-gate-b-approve"
+            disabled={busyKey === 'b' || gateB?.status === 'approved' || gateB?.status === 'skipped_spatial'}
+            onClick={() => void onApproveGateB()}
+          >
+            {gateB?.status === 'approved' || gateB?.status === 'skipped_spatial'
+              ? 'Graph gate done'
+              : 'Approve graph · Gate B'}
+          </button>
+        </div>
+        {hasTree ? (
+          <div className="outline-tree-scene-list" style={{ marginTop: 12 }}>
+            {treeScenes.map((scene) => (
+              <SceneBranch
+                key={`gate-${scene.id}`}
+                scene={scene}
+                busy={busyKey === `a:${scene.id}` || busyKey === 'b'}
+                onApproveGateA={(id) => void onApproveGateA(id)}
+              />
+            ))}
+          </div>
+        ) : null}
+        {(dirtyBanners.length > 0 || placeDirtyN > 0 || cameraDirtyN > 0 || worldStale) ? (
+          <div className="outline-spatial-dirty-panel" data-testid="outline-spatial-dirty" style={{ marginTop: 12 }}>
+            <span className="outline-artifact-kicker">Spatial dirty</span>
+            <div className="outline-artifact-counts" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
+              <button
+                type="button"
+                className="outline-gate-btn"
+                data-testid="outline-spatial-resolve-camera"
+                disabled={busyKey !== null || cameraDirtyN === 0}
+                onClick={() => void onResolveSpatialDirty('camera')}
+              >
+                {busyKey === 'dirty:camera' ? 'Resolving…' : `Resolve camera (${cameraDirtyN})`}
+              </button>
+              <button
+                type="button"
+                className="outline-gate-btn"
+                data-testid="outline-spatial-resolve-place"
+                disabled={busyKey !== null || placeDirtyN === 0}
+                onClick={() => void onResolveSpatialDirty('place')}
+              >
+                {busyKey === 'dirty:place' ? 'Resolving…' : `Resolve place (${placeDirtyN})`}
+              </button>
+              <button
+                type="button"
+                className="outline-gate-btn"
+                data-testid="outline-spatial-resolve-world"
+                disabled={busyKey !== null || !worldStale}
+                onClick={() => void onResolveSpatialDirty('world')}
+              >
+                {busyKey === 'dirty:world' ? 'Rebuilding…' : 'Confirm world rebuild'}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </details>
     </div>
   );
 }

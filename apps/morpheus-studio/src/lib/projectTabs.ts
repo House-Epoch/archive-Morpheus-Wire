@@ -1,5 +1,5 @@
 // Shared project-tab definitions and population predicate. Both
-// LeftPanel and DetailPanel render the same Idea / Script / Cast /
+// LeftPanel and DetailPanel render the same Outline / Script / Cast /
 // Locations / Props / Frames / Video tab strip; centralizing the
 // list + the "is this tab populated yet" logic keeps the two surfaces
 // in lockstep so a tab that's clickable in one is clickable in the
@@ -35,7 +35,7 @@ export interface ProjectTabDef {
 }
 
 export const PROJECT_TABS: ProjectTabDef[] = [
-  { id: 'outline', label: 'Idea', icon: FileText },
+  { id: 'outline', label: 'Outline', icon: FileText },
   { id: 'script', label: 'Script', icon: Scroll },
   { id: 'cast', label: 'Cast', icon: Users },
   { id: 'locations', label: 'Locations', icon: MapPin },
@@ -120,9 +120,9 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
 export function tabUnlockHint(tabId: TabType): string {
   switch (tabId) {
     case 'outline':
-      return 'Idea is available as soon as the project opens.';
+      return 'Outline is available as soon as the project opens.';
     case 'script':
-      return 'Script unlocks once Phase 1 writes frame beats.';
+      return 'Script unlocks once Phase 1 writes story beats.';
     case 'cast':
       return 'Cast unlocks after the script setup, before reference assets are generated.';
     case 'locations':

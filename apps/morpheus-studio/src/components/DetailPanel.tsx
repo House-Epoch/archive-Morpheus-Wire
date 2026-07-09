@@ -22,6 +22,8 @@ import {
   AlertCircle,
   Upload,
   X,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import type {
   Entity,
@@ -38,6 +40,9 @@ import {
   isReferenceUploadCheckpoint,
   REFERENCE_UPLOAD_TAB_IDS,
 } from '../lib/projectTabs';
+
+/** Locations tab: 2×2 location tiles per page (4 cardinals each → 16 images). */
+const LOCATION_PAGE_SIZE = 4;
 
 const TAB_WAIT_TIPS: HeadlineItem[] = [
   { kind: 'snippet', kicker: 'Shift focus', text: 'Click a story card, then ask Morpheus for that exact change.' },
@@ -232,9 +237,18 @@ export function DetailPanel() {
     { ...EMPTY_VIDEO_PLAYER_SLOT },
     { ...EMPTY_VIDEO_PLAYER_SLOT },
   ]);
+  const [locationPageIndex, setLocationPageIndex] = useState(0);
   const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
+
+  // Clamp location pager when the root set shrinks.
+  useEffect(() => {
+    const rootCount = locations.filter((loc) => !isSublocationEntity(loc)).length;
+    const pages = Math.max(1, Math.ceil(rootCount / LOCATION_PAGE_SIZE));
+    setLocationPageIndex((p) => Math.min(p, pages - 1));
+  }, [locations]);
+
   // The script/entity-review checkpoint is the window where uploading your
   // own cast / location / prop references is the active, optional move
   // (before the pipeline generates the missing ones). Drives the green tab
@@ -1009,10 +1023,12 @@ export function DetailPanel() {
   const renderContent = () => {
     switch (activeTab) {
       case 'outline':
+        // Narrative outline first (chapters → beats). Source materials only —
+        // entity editing lives on Cast / Locations / Props tabs.
         return (
           <>
             <OutlineReview />
-            <IdeaContextReview />
+            <IdeaContextReview variant="source" />
           </>
         );
 
@@ -1110,11 +1126,16 @@ export function DetailPanel() {
           }
         });
 
-        // Render the DISSECTED cardinal cells ALONE — no composite 2x2 grid card.
-        // Each (sub)location surfaces only its four mechanically-dissected
-        // direction cells (the artifacts the frame pipeline actually consumes);
-        // the cells carry their own per-(sub)location click-to-lightbox list.
+        // Dissected cardinal cells only — each location is a 2×2 of N/E/W/S.
+        // Page holds 4 location tiles (2×2) → 16 images; chevrons page further.
         const groupedRoots: Location[] = [...rootLocations];
+        const pageCount = Math.max(1, Math.ceil(groupedRoots.length / LOCATION_PAGE_SIZE));
+        const safePage = Math.min(locationPageIndex, pageCount - 1);
+        const pageStart = safePage * LOCATION_PAGE_SIZE;
+        const pageRoots = groupedRoots.slice(pageStart, pageStart + LOCATION_PAGE_SIZE);
+        const showPager = groupedRoots.length > LOCATION_PAGE_SIZE;
+        // Orphans only on the last page so they don't steal a tile on page 1.
+        const showOrphans = orphanSublocations.length > 0 && safePage === pageCount - 1;
 
         const renderSublocationBlock = (sub: Location) => (
           <div
@@ -1133,37 +1154,69 @@ export function DetailPanel() {
         );
 
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-            {groupedRoots.map((location) => {
-              const subs = sublocationsByParent.get(location.id) ?? [];
-              return (
-                <div
-                  key={location.id}
-                  className="location-group"
-                  data-testid={`location-group-${location.id}`}
+          <div className="location-tab-panel" data-testid="location-tab-panel">
+            {showPager ? (
+              <div className="location-tab-pager" data-testid="location-tab-pager">
+                <button
+                  type="button"
+                  className="location-tab-pager-btn"
+                  data-testid="location-page-prev"
+                  aria-label="Previous locations"
+                  disabled={safePage <= 0}
+                  onClick={() => setLocationPageIndex((p) => Math.max(0, p - 1))}
                 >
-                  <div className="location-sublocation-header location-root-header">
-                    <MapPin size={14} />
-                    <span className="location-sublocation-name">{location.name}</span>
-                    <span className="location-sublocation-tag">Location</span>
-                    {getStatusIcon(location.status)}
-                  </div>
-                  {renderDirectionalGrid(location)}
-                  {subs.length > 0 ? (
-                    <div className="location-sublocation-list">
-                      {subs.map((sub) => renderSublocationBlock(sub))}
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })}
-            {orphanSublocations.length > 0 ? (
-              <div className="location-group" data-testid="location-group-orphan-sublocations">
-                <div className="location-sublocation-list">
-                  {orphanSublocations.map((sub) => renderSublocationBlock(sub))}
-                </div>
+                  <ChevronLeft size={18} />
+                </button>
+                <span className="location-tab-pager-label">
+                  {safePage + 1} / {pageCount}
+                  <span className="location-tab-pager-meta">
+                    {groupedRoots.length} location{groupedRoots.length === 1 ? '' : 's'}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className="location-tab-pager-btn"
+                  data-testid="location-page-next"
+                  aria-label="Next locations"
+                  disabled={safePage >= pageCount - 1}
+                  onClick={() => setLocationPageIndex((p) => Math.min(pageCount - 1, p + 1))}
+                >
+                  <ChevronRight size={18} />
+                </button>
               </div>
             ) : null}
+            <div className="location-tab-grid" data-testid="location-tab-grid">
+              {pageRoots.map((location) => {
+                const subs = sublocationsByParent.get(location.id) ?? [];
+                return (
+                  <div
+                    key={location.id}
+                    className="location-group"
+                    data-testid={`location-group-${location.id}`}
+                  >
+                    <div className="location-sublocation-header location-root-header">
+                      <MapPin size={12} />
+                      <span className="location-sublocation-name">{location.name}</span>
+                      <span className="location-sublocation-tag">Location</span>
+                      {getStatusIcon(location.status)}
+                    </div>
+                    {renderDirectionalGrid(location)}
+                    {subs.length > 0 ? (
+                      <div className="location-sublocation-list">
+                        {subs.map((sub) => renderSublocationBlock(sub))}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+              {showOrphans ? (
+                <div className="location-group" data-testid="location-group-orphan-sublocations">
+                  <div className="location-sublocation-list">
+                    {orphanSublocations.map((sub) => renderSublocationBlock(sub))}
+                  </div>
+                </div>
+              ) : null}
+            </div>
           </div>
         );
       }

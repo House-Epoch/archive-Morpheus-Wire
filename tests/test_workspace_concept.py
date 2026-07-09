@@ -47,5 +47,22 @@ def test_build_creative_concept_falls_back_to_pitch(tmp_path: Path) -> None:
     assert concept["sourceText"] == "Pitch logline."
 
 
+def test_build_creative_concept_coerces_powershell_dict_extra_details(tmp_path: Path) -> None:
+    """PowerShell ConvertTo-Json can store Get-Content strings as objects with value."""
+    concept = workspace_concept._build_creative_concept(
+        tmp_path,
+        {"projectName": "Orchid"},
+        {
+            "extraDetails": {
+                "value": "A stone waits under glass.\nSecond line.",
+                "PSPath": "C:\\fake\\pitch.md",
+                "PSChildName": "pitch.md",
+            }
+        },
+    )
+    assert concept["logline"] == "A stone waits under glass."
+    assert "stone waits" in concept["synopsis"]
+
+
 def test_workspace_api_reexports_creative_concept_helper() -> None:
     assert workspace_api._build_creative_concept is workspace_concept._build_creative_concept

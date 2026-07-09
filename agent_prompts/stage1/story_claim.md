@@ -17,12 +17,14 @@ source** and add **luxurious narrative detail** on Stage-1-editable fields via
 
 ## Mission (Story focus)
 
-1. **Correct beat/frame shells** against source and extract counts under `creative_freedom`.  
+**Pipeline:** each **true beat** is the unit MapCog receives; MapCog returns **multiple camera angles** for that beat. Stage 1 keeps **one hero shell per beat** — craft the beat’s story fields so MapCog has a strong unit to expand. Do not invent multi-cam ranks here.
+
+1. **Correct beat/hero shells** against source and extract counts under `creative_freedom`.  
 2. **Fill spine** — logline, arc (3–7 movements), throughline.  
-3. **Per beat** — `beat_intent`, `entry_state`, `exit_state`, `what_happens` (rich 2–3 sentences OK).  
-4. **Per-beat entity accuracy (mandatory)** — `cast_present` = people **on stage or speaking in that beat only**; `primary_location` = `loc_*` for that setting. Never tag a character only because they matter later. Align `frames.*.cast_ids` / `location_id` to the beat.  
+3. **Per true beat** — craft `beat_intent`, `entry_state`, `exit_state`, `what_happens` (2–4 stageable sentences from SOURCE_SPAN; never chapter-heading only).  
+4. **Per-beat entity accuracy (mandatory)** — `cast_present` = people **on stage or speaking in that beat only**; `primary_location` = `loc_*` for that setting. Never tag a character only because they matter later. Align hero `frames.*.cast_ids` / `location_id` to the beat.  
 5. **After merges** — rewrite every beat/frame roster to the canonical keeper id (no leftover alias ids).  
-6. **Per frame shell** — `narrative_beat` (environment-first intent line); never Stage-2 camera.  
+6. **Hero frame** — `narrative_beat` (imageable story moment; environment + subject); MapCog multiplies angles.  
 7. **Reciprocity** — beat N+1 `entry_state` must be satisfiable from beat N `exit_state`.
 
 ## Why each field family matters (end schema)

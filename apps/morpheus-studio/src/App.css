@@ -8568,41 +8568,114 @@ button.nav-credits-badge:hover {
 }
 
 /* ──────────────────────────────────────────────────────────────────────
-   Location cardinal-cell grid — the four dissected directional views
-   (north, east, west, south) surfaced per location AND per sub-location.
-   Mirrors the entity-card visual language (rounded, subtle border, dark
-   gradient) but lays the cells out as a fixed 2x2 spatial map:
+   Locations tab: 2×2 of location tiles; each tile is a 2×2 cardinal grid.
+   Goal: up to 4 locations × 4 directions = 16 images in the tab viewport.
      north = top-left,  east = top-right,
      west  = bottom-left, south = bottom-right.
    ────────────────────────────────────────────────────────────────────── */
+.location-tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.location-tab-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 2px 0 4px;
+}
+
+.location-tab-pager-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, opacity 150ms ease;
+}
+
+.location-tab-pager-btn:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.location-tab-pager-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.location-tab-pager-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 4.5rem;
+  justify-content: center;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-primary);
+}
+
+.location-tab-pager-meta {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.location-tab-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, auto);
+  gap: 12px;
+  align-items: start;
+}
+
 .location-group {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.025);
 }
 
 .location-cardinal-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: repeat(2, auto);
-  gap: 10px;
-  max-width: 720px;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  max-width: none;
 }
 
 .location-cardinal-cell {
   position: relative;
-  border-radius: 14px;
+  border-radius: 8px;
   overflow: hidden;
   aspect-ratio: 16 / 9;
+  min-height: 0;
   background: var(--bg-tertiary);
   border: 1px solid var(--border-subtle);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
   transition: border-color 180ms ease, transform 180ms ease;
 }
 
 .location-cardinal-cell.is-available:hover {
   border-color: var(--accent-border);
-  transform: translateY(-2px);
+  transform: translateY(-1px);
 }
 
 .location-cardinal-cell .overflow-media-slot,
@@ -8622,18 +8695,18 @@ button.nav-credits-badge:hover {
 
 .location-cardinal-cell-label {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: 4px;
+  left: 4px;
   z-index: 3;
-  padding: 3px 9px;
+  padding: 2px 6px;
   border-radius: 999px;
   background: rgba(7, 12, 18, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.14);
   color: var(--text-primary);
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   backdrop-filter: blur(10px);
 }
@@ -8649,47 +8722,98 @@ button.nav-credits-badge:hover {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   color: var(--text-muted);
   background: var(--bg-tertiary);
-  font-size: 11px;
+  font-size: 10px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
-/* Sub-location grouping — each sub sits under its parent root with a
-   labeled header, then its own 2x2 cardinal grid. */
+.location-cardinal-cell-pending svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Sub-location grouping under a root tile — compact nested 2×2s. */
 .location-sublocation-list {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding-left: 14px;
-  border-left: 2px solid var(--border-subtle);
+  gap: 10px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border-subtle);
 }
 
 .location-sublocation-block {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .location-sublocation-header {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
   color: var(--text-secondary);
 }
 
-/* Root-location header above its dissected-cell grid (cells-alone view). A touch
-   more prominent than a sub-location header + a divider so each location group
-   reads clearly without the old composite card. */
+.location-sublocation-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.location-sublocation-tag {
+  flex: 0 0 auto;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* Root-location header above its dissected-cell grid. */
 .location-root-header {
-  margin-bottom: 6px;
-  padding-bottom: 8px;
+  margin-bottom: 0;
+  padding-bottom: 6px;
   border-bottom: 1px solid var(--border-subtle);
 }
+
 .location-root-header .location-sublocation-name {
-  font-size: 15px;
+  font-size: 13px;
+}
+
+/* Tablet / narrow detail: still prefer 2×2 of location tiles when space allows. */
+@media (max-width: 1200px) {
+  .location-tab-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .location-group {
+    padding: 8px;
+    gap: 6px;
+  }
+
+  .location-cardinal-grid {
+    gap: 5px;
+  }
+
+  .location-cardinal-cell {
+    border-radius: 6px;
+  }
+}
+
+/* Very narrow: stack to 1 column of location tiles (still 4 images per tile). */
+@media (max-width: 720px) {
+  .location-tab-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .location-sublocation-name {
@@ -9482,6 +9606,129 @@ button.nav-credits-badge:hover {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+}
+
+/* Narrative outline (chapters → beats) — primary Outline tab surface */
+.outline-narrative {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.outline-narrative-intro p {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  max-width: 52rem;
+}
+
+.outline-narrative-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.outline-narrative-scene {
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  padding: 0;
+  overflow: hidden;
+}
+
+.outline-narrative-scene-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.outline-narrative-scene-head::-webkit-details-marker {
+  display: none;
+}
+
+.outline-narrative-scene-head strong {
+  font-size: 15px;
+  color: var(--text-primary);
+}
+
+.outline-narrative-blurb {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.outline-narrative-beat-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.outline-narrative-beat {
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.15);
+  padding: 10px 12px;
+}
+
+.outline-narrative-beat strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.outline-narrative-beat p {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.idea-context-review.is-source-only {
+  margin-top: 8px;
+}
+
+.idea-context-review.is-source-only .idea-context-summary {
+  padding: 12px 14px;
+}
+
+.idea-context-review.is-source-only .idea-context-head {
+  cursor: pointer;
+  list-style: none;
+}
+
+.idea-context-review.is-source-only .idea-context-head::-webkit-details-marker {
+  display: none;
+}
+
+.idea-context-review.is-source-only h2 {
+  font-size: 14px;
+}
+
+.outline-gates-details > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.outline-gates-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.outline-gates-summary {
+  user-select: none;
 }
 
 .outline-scene-pack strong {
@@ -10464,7 +10711,7 @@ button.outline-section-item {
 .shot-list-toolbar {
   min-height: 34px;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   padding: 0 2px;
@@ -10473,6 +10720,71 @@ button.outline-section-item {
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
+}
+
+.shot-list-toolbar-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-transform: none;
+  letter-spacing: normal;
+  font-family: inherit;
+  color: var(--text-secondary);
+}
+
+.shot-list-toolbar-copy strong {
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.shot-list-toolbar-copy p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  max-width: 42rem;
+  text-transform: none;
+}
+
+.shot-list-kicker {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.shot-list-scene-toggle {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.shot-list-scene-count {
+  font-size: 11px;
+  color: var(--text-muted);
+  text-transform: none;
+  letter-spacing: normal;
+  font-family: inherit;
+}
+
+.shot-list-scene.is-collapsed {
+  opacity: 0.94;
+}
+
+.shot-list-dialogue-more {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--text-muted);
 }
 
 .shot-list-toolbar button {

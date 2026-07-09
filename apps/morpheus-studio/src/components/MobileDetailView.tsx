@@ -60,7 +60,7 @@ function isMobileTabPopulated(tabId: TabType, ctx: TabPopCtx): boolean {
 }
 
 const tabs: { id: TabType; label: string; icon: React.ElementType }[] = [
-  { id: 'outline', label: 'Idea', icon: FileText },
+  { id: 'outline', label: 'Outline', icon: FileText },
   { id: 'script', label: 'Script', icon: Scroll },
   { id: 'cast', label: 'Cast', icon: Users },
   { id: 'locations', label: 'Locs', icon: MapPin },

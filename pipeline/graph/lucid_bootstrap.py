@@ -13,6 +13,7 @@ topology from a blank page.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
@@ -20,9 +21,127 @@ from pipeline.graph.census import run_census
 from pipeline.graph.claim_builder import build_graph_from_claims
 from pipeline.graph.claim_schemas import BibleClaim, StoryBeatClaim, StoryClaim, StorySpineClaim
 from pipeline.graph.extract.api import run_deterministic_extract, write_extract_proposal
+from pipeline.graph.schema import BeatNode
 from pipeline.graph.schema_support import Provenance
 from pipeline.graph.sketch_project import apply_sketch_layer, culled_from_census_noise
 from pipeline.graph.sketch_types import SketchMeta
+
+
+def _promote_chapter_scene_shells(graph: Any, extract: Mapping[str, Any]) -> dict[str, int]:
+    """Turn extract chapters into scene shells with true beats underneath.
+
+    Without this, every graph beat is scene-shaped (v1 beat-as-scene), so the
+    Studio outline shows 40–70 "scenes". After promotion: one scene per chapter
+    and a handful of true beats per chapter — readable Scene → Beat → Camera.
+    """
+    extract_beats = list(extract.get("beats") or [])
+    extract_scenes = list(extract.get("scenes") or [])
+    if not extract_scenes or not extract_beats:
+        return {"scenes": 0, "beats": 0}
+
+    ordered = list(graph.beat_order or list((graph.beats or {}).keys()))
+    groups: dict[str, list[str]] = {}
+    for i, bid in enumerate(ordered):
+        if bid not in (graph.beats or {}):
+            continue
+        sid = ""
+        if i < len(extract_beats):
+            sid = str(extract_beats[i].get("scene_id") or "").strip()
+        if not sid:
+            continue
+        groups.setdefault(sid, []).append(bid)
+
+    scene_by_id = {str(sc.get("scene_id") or ""): sc for sc in extract_scenes}
+    new_order: list[str] = []
+    promoted_scenes = 0
+    promoted_beats = 0
+
+    for sc in extract_scenes:
+        sid = str(sc.get("scene_id") or "").strip()
+        if not sid:
+            continue
+        members = list(groups.get(sid) or [])
+        if not members:
+            continue
+        title = str(sc.get("title") or sid).strip() or sid
+        scene_span = str(sc.get("source_span") or "")[:4000]
+        # Aggregate roster/location from member beats
+        cast_acc: list[str] = []
+        seen_c: set[str] = set()
+        loc = ""
+        for mid in members:
+            mb = graph.beats.get(mid)
+            if mb is None:
+                continue
+            for c in list(getattr(mb, "cast_present", None) or []):
+                if c not in seen_c:
+                    seen_c.add(c)
+                    cast_acc.append(c)
+            if not loc:
+                loc = str(getattr(mb, "primary_location", None) or "")
+
+        if sid not in graph.beats:
+            graph.beats[sid] = BeatNode(
+                beat_id=sid,
+                node_kind="scene",
+                parent_scene_id="",
+                title=title[:120],
+                cast_present=list(cast_acc),
+                primary_location=loc,
+                frame_ids=[],
+                what_happens=re.sub(r"\s+", " ", scene_span)[:400],
+                line=re.sub(r"\s+", " ", scene_span)[:200],
+                prose_span=scene_span,
+                scene_intent="",
+                beat_intent="",
+                beat_origin="lucid_bootstrap_scene",
+                provenance=Provenance(source_prose_chunk=scene_span[:200], generated_by="lucid_bootstrap"),
+            )
+            promoted_scenes += 1
+        else:
+            shell = graph.beats[sid]
+            try:
+                shell.node_kind = "scene"
+                shell.parent_scene_id = ""
+                shell.title = title[:120]
+                shell.cast_present = list(cast_acc) or list(getattr(shell, "cast_present", None) or [])
+                if loc:
+                    shell.primary_location = loc
+                if scene_span:
+                    shell.prose_span = scene_span
+            except Exception:  # noqa: BLE001
+                pass
+
+        new_order.append(sid)
+        for mid in members:
+            if mid == sid:
+                continue
+            mb = graph.beats.get(mid)
+            if mb is None:
+                continue
+            try:
+                mb.node_kind = "beat"
+                mb.parent_scene_id = sid
+            except Exception:  # noqa: BLE001
+                continue
+            promoted_beats += 1
+            new_order.append(mid)
+            for fid in list(getattr(mb, "frame_ids", None) or []):
+                fr = (graph.frames or {}).get(fid)
+                if fr is None:
+                    continue
+                try:
+                    fr.parent_beat_id = mid
+                    fr.scene_id = sid
+                except Exception:  # noqa: BLE001
+                    pass
+
+    # Keep any beats not covered (fallback)
+    for bid in ordered:
+        if bid not in new_order and bid in (graph.beats or {}):
+            new_order.append(bid)
+    graph.beat_order = new_order
+    return {"scenes": promoted_scenes, "beats": promoted_beats}
 
 
 def _slug_title(text: str, fallback: str = "story") -> str:
@@ -244,6 +363,16 @@ def _minimal_story_from_extract(
                             break
             loc_id = _loc_in_span(span, loc_id)
             line = str(eb.get("line") or eb.get("source_span") or bid)[:200]
+            # Prefer extract title (chapter-aware); fall back to first line
+            title = str(eb.get("title") or "").strip() or line[:80]
+            # Scene header for UI grouping (chapter title when available)
+            scene_title = ""
+            for sc in scenes:
+                if str(sc.get("scene_id")) == sid:
+                    scene_title = str(sc.get("title") or "")
+                    if not loc_name:
+                        loc_name = str(sc.get("location_name") or "")
+                    break
             kind = str(eb.get("kind_hint") or "action")
             dlg = []
             if eb.get("has_dialogue") and speakers:
@@ -254,10 +383,11 @@ def _minimal_story_from_extract(
                         "gist": str(eb.get("dialogue_gist") or line)[:160],
                     }
                 ]
+            what = re.sub(r"\s+", " ", span or line)[:600]
             beats_out.append(
                 {
                     "beat_id": bid,
-                    "title": line[:80],
+                    "title": title[:100],
                     "time_of_day": "",
                     "cast_present": cast_ids,
                     "primary_location": loc_id,
@@ -266,9 +396,12 @@ def _minimal_story_from_extract(
                     "entry_state": "",
                     "exit_state": "",
                     "arc_position": "",
-                    "what_happens": line,
+                    "what_happens": what,
                     "dialogue_gist": dlg,
                     "visual_requirements": {},
+                    # Carry scene grouping for outline UI (chapter = scene)
+                    "scene_id": sid,
+                    "scene_title": scene_title,
                     "frame_bullets": [
                         {
                             "local_index": 1,
@@ -487,6 +620,13 @@ def materialize_proposed_graph(
         except Exception:  # noqa: BLE001
             pass
 
+    # Chapter shells + true beats so Studio Outline shows ~N chapters, not N×windows
+    promote_report: dict[str, Any] = {}
+    try:
+        promote_report = _promote_chapter_scene_shells(graph, extract)
+    except Exception as exc:  # noqa: BLE001
+        promote_report = {"error": str(exc)[:200]}
+
     kept = set(graph.cast) | set(graph.locations) | set(graph.props)
     culled = culled_from_census_noise(
         list(census.get("candidates") or []),
@@ -515,6 +655,7 @@ def materialize_proposed_graph(
             "culled": len(culled),
             "entities": len(graph.cast) + len(graph.locations) + len(graph.props),
             "dedupe": dedupe_report,
+            "promote": promote_report,
         },
         notes=["mechanical proposal — graph_edit agents must correct/enrich"],
     )
@@ -524,10 +665,15 @@ def materialize_proposed_graph(
         "topology_frozen": False,
         "generator": "pipeline.graph.lucid_bootstrap",
     }
+    from pipeline.graph.ontology import iter_beats as _iter_beats
+    from pipeline.graph.ontology import iter_scenes as _iter_scenes
+
+    n_scenes = sum(1 for _ in _iter_scenes(graph))
+    n_true_beats = sum(1 for _ in _iter_beats(graph))
     graph.build_log.append(
         f"lucid_bootstrap: cast={len(graph.cast)} locs={len(graph.locations)} "
-        f"beats={len(graph.beats)} frames={len(graph.frames)} culled={len(culled)} "
-        f"dedupe={dedupe_report}"
+        f"scenes={n_scenes} true_beats={n_true_beats} frames={len(graph.frames)} "
+        f"culled={len(culled)} promote={promote_report} dedupe={dedupe_report}"
     )
 
     paths: dict[str, str] = {}
