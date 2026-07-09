@@ -3,19 +3,15 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
-    # Browser calls /api/* (same-origin). Strip /api and forward to backend.
-    # Prefer a stable public API_URL (https://…up.railway.app). Private
-    # railway.internal IPs change on redeploy and nginx caches them if resolved once.
+    # Browser calls /api/* (same-origin SPA). Strip the /api prefix and forward
+    # to the backend. API_URL must be a full origin with no trailing slash, e.g.:
+    #   https://lucid-lines-api-production.up.railway.app
+    # Prefer the public Railway URL over *.railway.internal — private IPs change
+    # on every API redeploy and nginx would otherwise cache a dead upstream.
     location /api/ {
-        # Re-resolve DNS periodically when API_URL is a hostname
-        resolver 8.8.8.8 1.1.1.1 ipv6=off valid=30s;
-
-        # Rewrite /api/foo -> /foo before proxying (required when proxy_pass uses a variable)
-        rewrite ^/api/(.*)$ /$1 break;
-        set $api_upstream ${API_URL};
-        proxy_pass $api_upstream;
-
+        proxy_pass ${API_URL}/;
         proxy_http_version 1.1;
+        # $proxy_host is the host from proxy_pass (API), not the browser Host
         proxy_set_header Host $proxy_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
