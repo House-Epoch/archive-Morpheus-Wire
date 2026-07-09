@@ -1385,6 +1385,54 @@ export const SkeletonAPI = {
     }),
 };
 
+// ============================================================================
+// G-H1 Spatial gates + outline tree (Scenes → Beats → Cameras)
+// ============================================================================
+
+export interface GateAApproveResponse {
+  ok: boolean;
+  gate: 'A' | string;
+  sceneId: string;
+  result?: Record<string, unknown>;
+  outlineTree?: import('../types').OutlineTree | null;
+  snapshot?: import('../types').WorkspaceSnapshot | null;
+}
+
+export interface GateBApproveResponse {
+  ok: boolean;
+  gate: 'B' | string;
+  result?: Record<string, unknown>;
+  outlineTree?: import('../types').OutlineTree | null;
+  snapshot?: import('../types').WorkspaceSnapshot | null;
+}
+
+export const SpatialGatesAPI = {
+  // GET /api/projects/:id/outline-tree
+  getTree: (projectId: string): Promise<import('../types').OutlineTree> =>
+    fetchApi(`/api/projects/${projectId}/outline-tree`),
+
+  // POST Gate A — approve scene + auto S0 (Q-F)
+  approveScene: (
+    projectId: string,
+    sceneId: string,
+    body?: { forceS0Status?: string },
+  ): Promise<GateAApproveResponse> =>
+    fetchApi(`/api/projects/${projectId}/gates/scenes/${encodeURIComponent(sceneId)}/approve`, {
+      method: 'POST',
+      body: JSON.stringify(body || {}),
+    }),
+
+  // POST Gate B — full graph approve (skip spatial when MapCog down)
+  approveGraph: (
+    projectId: string,
+    body?: { forceSpatialMode?: string },
+  ): Promise<GateBApproveResponse> =>
+    fetchApi(`/api/projects/${projectId}/gates/graph/approve`, {
+      method: 'POST',
+      body: JSON.stringify(body || {}),
+    }),
+};
+
 export const WorkflowAPI = {
   approve: (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'timeline' | 'video'): Promise<WorkspaceSnapshot> =>
     fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/approve`, {
@@ -2222,6 +2270,7 @@ export const API = {
   concept: CreativeConceptAPI,
   contextReview: ContextReviewAPI,
   skeleton: SkeletonAPI,
+  spatialGates: SpatialGatesAPI,
   entities: EntitiesAPI,
   graph: GraphAPI,
   storyboard: StoryboardAPI,

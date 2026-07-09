@@ -170,6 +170,10 @@ from web.routes.r2v import R2VRouteDependencies, create_r2v_router
 from web.routes.reports import ReportRouteDependencies, create_report_router
 from web.routes.schema import SchemaRouteDependencies, create_schema_router
 from web.routes.skeleton import SkeletonRouteDependencies, create_skeleton_router
+from web.routes.spatial_gates import (
+    SpatialGatesRouteDependencies,
+    create_spatial_gates_router,
+)
 from web.routes.static import mount_static_web
 from web.routes.timeline import TimelineRouteDependencies, create_timeline_router
 from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
@@ -2876,6 +2880,18 @@ app.include_router(
             log_exception=log_exception_with_context,
             log_event=log_event,
             run_checkpoint_change_request=_run_checkpoint_change_request,
+        )
+    )
+)
+
+# G-H1: outline tree + Gate A (auto S0) / Gate B spatial gates
+app.include_router(
+    create_spatial_gates_router(
+        SpatialGatesRouteDependencies(
+            assert_project=_assert_project,
+            workspace_snapshot=_workspace_snapshot,
+            workspace_snapshot_async=_workspace_snapshot_async,
+            log_exception=log_exception_with_context,
         )
     )
 )

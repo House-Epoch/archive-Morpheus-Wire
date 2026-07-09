@@ -9491,10 +9491,209 @@ button.nav-credits-badge:hover {
   color: var(--text-primary);
 }
 
+/* Q4 narrative gate */
+.outline-spine-arc {
+  margin: 8px 0 0 1.1rem;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.outline-findings-list {
+  margin: 8px 0 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.outline-finding-warning {
+  color: #f0c674;
+}
+
+.outline-finding-advisory {
+  color: var(--text-secondary);
+}
+
+.outline-finding-info {
+  color: var(--text-muted);
+}
+
+.outline-entry-exit,
+.outline-beat-intent {
+  font-size: 11px !important;
+  color: var(--text-muted) !important;
+}
+
+/* G-H1 Scenes → Beats → Cameras tree + Gate A/B */
+.outline-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.outline-tree-scene-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.outline-tree-scene,
+.outline-gate-b-panel {
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  padding: 14px;
+}
+
+.outline-tree-scene-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.outline-tree-scene-head strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.outline-gate-btn {
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(120, 160, 255, 0.12);
+  color: var(--text-primary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.outline-gate-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.outline-gate-b-btn {
+  background: rgba(160, 120, 255, 0.14);
+}
+
+.outline-tree-beat-list,
+.outline-tree-camera-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.outline-tree-beat {
+  border-left: 2px solid rgba(255, 255, 255, 0.08);
+  padding-left: 12px;
+}
+
+.outline-tree-beat-head strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.outline-tree-camera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.18);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.outline-tree-camera-rank {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.outline-tree-camera-title {
+  color: var(--text-primary);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.outline-tree-meta-chip {
+  display: inline-flex;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 10px;
+}
+
+.outline-tree-meta-chip.muted {
+  color: var(--text-muted);
+}
+
+.outline-tree-pov {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(120, 200, 140, 0.35);
+  background: rgba(80, 160, 100, 0.12);
+  color: #b6e2c1;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.outline-tree-pov-path {
+  font-weight: 400;
+  color: var(--text-muted);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outline-tree-warnings {
+  margin: 6px 0 0;
+  padding-left: 1.1rem;
+  font-size: 11px;
+  color: #f0c674;
+}
+
+.outline-tree-empty {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.outline-gate-error {
+  color: #f0a0a0;
+  font-size: 12px;
+}
+
 @media (max-width: 900px) {
   .outline-artifact-grid,
   .outline-scene-pack-list {
     grid-template-columns: 1fr;
+  }
+
+  .outline-tree-scene-head {
+    flex-direction: column;
   }
 }
 

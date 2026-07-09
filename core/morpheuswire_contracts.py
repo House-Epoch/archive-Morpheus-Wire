@@ -178,6 +178,92 @@ def creative_freedom_temperature(tier: Any) -> float:
     return _CREATIVE_FREEDOM_WARMTH[normalized]
 
 
+# ─── G-H2 step_type catalog (end-state §4 + phase substeps) ─────────────────
+#
+# Coarse phases remain 0–7. Fine-grained ``step_type`` labels ride on job
+# payloads and workspace status ``substeps`` so Studio/debug can pin failures
+# without replacing the phase ladder. Unknown values are allowed (forward
+# compatible); clients MUST ignore step_types they do not recognize.
+
+STEP_TYPE_CATALOG: tuple[dict[str, Any], ...] = (
+    # Phase 0
+    {"step_type": "stage0.onboard", "phase": 0, "label": "Onboarding"},
+    # Phase 1 — outline / gates / acts (R3 substeps)
+    {"step_type": "stage1.outline", "phase": 1, "label": "Hermetic skeleton / outline"},
+    {"step_type": "stage1.census", "phase": 1, "label": "Deterministic census (claim mode)"},
+    {"step_type": "stage1.bible_claim", "phase": 1, "label": "Bible claim"},
+    {"step_type": "stage1.story_claim", "phase": 1, "label": "Story claim"},
+    {"step_type": "stage1.claim_build", "phase": 1, "label": "Claim → graph build"},
+    {"step_type": "stage1.enrich_batch", "phase": 1, "label": "Field enrichment"},
+    {"step_type": "stage1.gate_a", "phase": 1, "label": "Gate A scene scope"},
+    {"step_type": "stage1.gate_b", "phase": 1, "label": "Gate B world pin"},
+    {"step_type": "stage1.world", "phase": 1, "label": "World / location structure"},
+    {"step_type": "stage1.acts", "phase": 1, "label": "Spatial acts prep"},
+    # Spatial (MapCog)
+    {"step_type": "spatial.scope_beat", "phase": 1, "label": "MapCog scene/beat scope"},
+    {"step_type": "spatial.world_build", "phase": 1, "label": "MapCog world build"},
+    {"step_type": "spatial.place_frames", "phase": 2, "label": "MapCog place per beat"},
+    {"step_type": "spatial.camera_frames", "phase": 2, "label": "MapCog camera per frame"},
+    # Phase 2 Stage 2
+    {"step_type": "stage2.scene_construction", "phase": 2, "label": "Tier-0 set design / spatial"},
+    {"step_type": "stage2.scene_stager", "phase": 2, "label": "Scene stager markers"},
+    {"step_type": "stage2.prose_writer", "phase": 2, "label": "Prose writer"},
+    {"step_type": "stage2.frame_contract", "phase": 2, "label": "Frame contract writer"},
+    # Phase 3–7
+    {"step_type": "stage3.graph_build", "phase": 3, "label": "Graph materialize"},
+    {"step_type": "stage3.prompt_nodes", "phase": 3, "label": "Prompt node assembly"},
+    {"step_type": "stage4.reference_images", "phase": 4, "label": "Reference image populate"},
+    {"step_type": "media.frame_compose", "phase": 5, "label": "Photoreal frame compose"},
+    {"step_type": "media.regen_frame", "phase": 5, "label": "Single-frame regenerate"},
+    {"step_type": "media.video_clip", "phase": 6, "label": "Video clip generate"},
+    {"step_type": "media.export", "phase": 7, "label": "Final export"},
+)
+
+STEP_TYPES: tuple[str, ...] = tuple(
+    str(item["step_type"]) for item in STEP_TYPE_CATALOG if item.get("step_type")
+)
+
+# Default substeps shown on workspace status for the live (hermetic) path.
+# Claim-mode and MapCog steps appear when their artifacts / flags indicate activity.
+DEFAULT_STATUS_SUBSTEPS_BY_PHASE: dict[int, tuple[str, ...]] = {
+    0: ("stage0.onboard",),
+    1: ("stage1.outline", "stage1.gate_a", "stage1.gate_b", "stage1.world", "stage1.acts"),
+    2: ("stage2.scene_construction", "stage2.scene_stager", "stage2.prose_writer", "stage2.frame_contract"),
+    3: ("stage3.graph_build", "stage3.prompt_nodes"),
+    4: ("stage4.reference_images",),
+    5: ("media.frame_compose",),
+    6: ("media.video_clip",),
+    7: ("media.export",),
+}
+
+_STEP_TYPE_SET = frozenset(STEP_TYPES)
+
+
+def is_known_step_type(value: Any) -> bool:
+    """True when *value* is in the frozen catalog (unknowns are still allowed on wire)."""
+    return str(value or "").strip() in _STEP_TYPE_SET
+
+
+def normalize_step_type(value: Any, *, default: str = "") -> str:
+    """Return stripped step_type string; empty → *default*. Does not reject unknowns."""
+    text = str(value or "").strip()
+    return text or str(default or "").strip()
+
+
+def step_type_meta(step_type: Any) -> dict[str, Any] | None:
+    """Catalog row for a known step_type, else None."""
+    key = str(step_type or "").strip()
+    for row in STEP_TYPE_CATALOG:
+        if row.get("step_type") == key:
+            return dict(row)
+    return None
+
+
+def step_types_for_phase(phase: int) -> list[str]:
+    """Default status substep types for a coarse phase 0–7."""
+    return list(DEFAULT_STATUS_SUBSTEPS_BY_PHASE.get(int(phase), ()))
+
+
 DEFAULT_DIALOGUE_WORKFLOW: dict = {
     "enabled": True,
     "version": "deterministic-dialogue-validation-v1",

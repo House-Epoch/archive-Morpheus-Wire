@@ -215,6 +215,9 @@ def guess_asset_kind(rel_path: str | Path) -> str:
         return "report_artifact"
     if rel.startswith("logs/"):
         return "log_artifact"
+    # G-H7: act_frame.json + MapCog act PNGs under spatial/acts/
+    if rel.startswith("spatial/"):
+        return "spatial_artifact"
     return "project_file"
 
 

@@ -643,6 +643,8 @@ class RegenerateFrameRequest(BaseModel):
     reuse_seed: bool = False
     seed: int | None = None
     reference_rel_paths: list[str] = Field(default_factory=list, max_length=12)
+    # G-C5 dirty kinds: regen_image | regen_act_camera | regen_act_place
+    dirty_kind: str = "regen_image"
 
 
 class RevertFrameRequest(BaseModel):
@@ -969,22 +971,38 @@ def register_media_tools_routes(app: FastAPI) -> None:
         request: Request,
         body: RegenerateFrameRequest,
     ) -> dict[str, Any]:
+        """G-C5: regenerate one frame from act_frame/FCW prompt — never Stage 1."""
         user = await require_authenticated_user(request)
         owner_user_id = str(user.get("id") or "")
         if not owner_user_id:
             raise HTTPException(status_code=401, detail="missing user id")
         project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
 
-        head_rel = frame_image_path(frame_id)
-        head_path = await _require_media_head(project_dir, head_rel, f"frame {frame_id} has no head image")
-        replacement_size = _media_size_for_image_path(head_path)
+        # Contract plan (act_frame + FramePrompt only; dirty kind logged).
+        from pipeline.frame_media.regen_frame import build_frame_regen_plan, plan_to_public_dict
 
-        prompt = body.prompt or _frame_prompt_from_timeline(project_id, project_dir, frame_id)
+        plan = build_frame_regen_plan(
+            project_dir,
+            frame_id,
+            dirty_kind=body.dirty_kind,
+            project_id=project_id,
+            override_prompt=str(body.prompt or "").strip(),
+        )
+        prompt = (plan.prompt or "").strip()
+        if not prompt:
+            prompt = body.prompt or _frame_prompt_from_timeline(project_id, project_dir, frame_id) or ""
         if not prompt:
             raise HTTPException(
                 status_code=400,
-                detail=f"frame {frame_id} has no prompt; pass prompt explicitly in the request body",
+                detail=(
+                    f"frame {frame_id} has no prompt seed "
+                    f"(mode={plan.mode}); pass prompt explicitly in the request body"
+                ),
             )
+
+        head_rel = frame_image_path(frame_id)
+        head_path = await _require_media_head(project_dir, head_rel, f"frame {frame_id} has no head image")
+        replacement_size = _media_size_for_image_path(head_path)
 
         sidecar_url = await _resolve_sidecar_url(project_id, project_dir)
         media_ref = MediaRef(
@@ -1029,7 +1047,7 @@ def register_media_tools_routes(app: FastAPI) -> None:
             manifest_commit_id=outcome.commit_id,
             origin="media_tools",
         )
-        return _frame_mutation_response(
+        response = _frame_mutation_response(
             project_dir=project_dir,
             frame_id=frame_id,
             head_rel=head_rel,
@@ -1039,6 +1057,10 @@ def register_media_tools_routes(app: FastAPI) -> None:
             manifest_commit_id=outcome.commit_id,
             prompt_used=prompt,
         )
+        response["regenPlan"] = plan_to_public_dict(plan)
+        response["dirtyKind"] = plan.dirty_kind
+        response["regenMode"] = plan.mode
+        return response
 
     @app.post("/bridge/projects/{project_id}/frames/{frame_id}/revert")
     async def bridge_revert_frame(

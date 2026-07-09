@@ -1,0 +1,191 @@
+"""G-H1 routes — Gate A scene approve (auto S0) + Gate B full graph."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+
+class GateAApproveBody(BaseModel):
+    """Optional overrides (tests / force draft). Product path leaves empty."""
+
+    forceS0Status: str | None = Field(default=None, description="draft|skipped — test only")
+
+
+class GateBApproveBody(BaseModel):
+    forceSpatialMode: str | None = Field(
+        default=None,
+        description="skipped|mapcog — test/override only",
+    )
+
+
+@dataclass(frozen=True)
+class SpatialGatesRouteDependencies:
+    assert_project: Callable[[str], Path]
+    workspace_snapshot: Callable[[str], dict[str, Any]]
+    workspace_snapshot_async: Callable[[str], Awaitable[dict[str, Any]]] | None = None
+    load_workspace_graph: Callable[[Path], dict[str, Any]] | None = None
+    log_exception: Callable[..., None] | None = None
+
+
+def create_spatial_gates_router(deps: SpatialGatesRouteDependencies) -> APIRouter:
+    router = APIRouter()
+
+    def _graph(project_dir: Path) -> Any:
+        if deps.load_workspace_graph is not None:
+            raw = deps.load_workspace_graph(project_dir)
+            if raw:
+                return raw
+        try:
+            from web.workspace_graph_data import load_workspace_graph_data
+
+            return load_workspace_graph_data(project_dir)
+        except Exception:  # noqa: BLE001
+            return {}
+
+    @router.get("/api/projects/{project_id}/outline-tree")
+    async def get_outline_tree(project_id: str) -> dict[str, Any]:
+        """Read model: Scenes → Beats → Cameras + Gate A/B status."""
+        project_dir = deps.assert_project(project_id)
+        try:
+            from pipeline.graph.outline_tree import build_outline_tree
+
+            graph = _graph(project_dir)
+            if not graph:
+                # Fall back to skeleton plan tree if present
+                snap = deps.workspace_snapshot(project_id)
+                plan = snap.get("skeletonPlan") if isinstance(snap, dict) else None
+                if isinstance(plan, dict) and isinstance(plan.get("outlineTree"), dict):
+                    return plan["outlineTree"]
+                return {
+                    "graphSchemaVersion": 1,
+                    "levels": ["scene", "beat", "camera"],
+                    "scenes": [],
+                    "sceneCount": 0,
+                    "beatCount": 0,
+                    "cameraCount": 0,
+                    "gateB": {"status": "pending", "label": "Gate B — full graph"},
+                    "hasThreeLevels": True,
+                }
+            return build_outline_tree(graph, project_dir=project_dir)
+        except Exception as exc:  # noqa: BLE001
+            if deps.log_exception:
+                deps.log_exception("SpatialGates", "outline_tree_failed", exc, project_id=project_id)
+            raise HTTPException(status_code=500, detail=f"outline tree failed: {exc}") from exc
+
+    @router.post("/api/projects/{project_id}/gates/scenes/{scene_id}/approve")
+    async def approve_scene_gate_a(
+        project_id: str,
+        scene_id: str,
+        body: GateAApproveBody | None = None,
+    ) -> dict[str, Any]:
+        """Gate A: approve scene + auto S0 (Q-F). Soft-fail never blocks."""
+        project_dir = deps.assert_project(project_id)
+        body = body or GateAApproveBody()
+        try:
+            from pipeline.spatial.gates import approve_scene_gate_a as _approve_a
+
+            graph = _graph(project_dir)
+            result = _approve_a(
+                project_dir,
+                scene_id,
+                graph=graph if graph else None,
+                force_s0_status=body.forceS0Status,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            if deps.log_exception:
+                deps.log_exception(
+                    "SpatialGates",
+                    "gate_a_failed",
+                    exc,
+                    project_id=project_id,
+                    scene_id=scene_id,
+                )
+            raise HTTPException(status_code=500, detail=f"Gate A failed: {exc}") from exc
+
+        tree = None
+        try:
+            from pipeline.graph.outline_tree import build_outline_tree
+
+            tree = build_outline_tree(
+                graph if graph else {},
+                project_dir=project_dir,
+                gate_state=result.get("gateState"),
+            )
+        except Exception:  # noqa: BLE001
+            tree = None
+
+        snapshot = None
+        if deps.workspace_snapshot_async is not None:
+            try:
+                snapshot = await deps.workspace_snapshot_async(project_id)
+            except Exception:  # noqa: BLE001
+                snapshot = None
+
+        return {
+            "ok": True,
+            "gate": "A",
+            "sceneId": scene_id,
+            "result": {
+                k: v for k, v in result.items() if k != "gateState"
+            },
+            "outlineTree": tree,
+            "snapshot": snapshot,
+        }
+
+    @router.post("/api/projects/{project_id}/gates/graph/approve")
+    async def approve_graph_gate_b(
+        project_id: str,
+        body: GateBApproveBody | None = None,
+    ) -> dict[str, Any]:
+        """Gate B: full graph approve; skip spatial when MapCog down (Q-A)."""
+        project_dir = deps.assert_project(project_id)
+        body = body or GateBApproveBody()
+        try:
+            from pipeline.spatial.gates import approve_graph_gate_b as _approve_b
+
+            result = _approve_b(
+                project_dir,
+                force_spatial_mode=body.forceSpatialMode,
+            )
+        except Exception as exc:  # noqa: BLE001
+            if deps.log_exception:
+                deps.log_exception("SpatialGates", "gate_b_failed", exc, project_id=project_id)
+            raise HTTPException(status_code=500, detail=f"Gate B failed: {exc}") from exc
+
+        tree = None
+        try:
+            from pipeline.graph.outline_tree import build_outline_tree
+
+            graph = _graph(project_dir)
+            tree = build_outline_tree(
+                graph if graph else {},
+                project_dir=project_dir,
+                gate_state=result.get("gateState"),
+            )
+        except Exception:  # noqa: BLE001
+            tree = None
+
+        snapshot = None
+        if deps.workspace_snapshot_async is not None:
+            try:
+                snapshot = await deps.workspace_snapshot_async(project_id)
+            except Exception:  # noqa: BLE001
+                snapshot = None
+
+        return {
+            "ok": True,
+            "gate": "B",
+            "result": {k: v for k, v in result.items() if k != "gateState"},
+            "outlineTree": tree,
+            "snapshot": snapshot,
+        }
+
+    return router

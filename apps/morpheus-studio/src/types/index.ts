@@ -46,6 +46,15 @@ export const MEDIA_STYLES: { id: MediaStyle; name: string; description: string; 
   { id: 'live_clear', name: 'Live Clear', description: 'Sharp modern live-action clarity with hard directional light and clean digital precision.', thumbnailUrl: '/media-styles/live_clear.jpg' },
 ];
 
+/** G-H2 fine-grained pipeline step (old clients ignore). */
+export interface PipelineSubstep {
+  step_type?: string;
+  stepType?: string;
+  status?: 'pending' | 'running' | 'complete' | 'skipped' | string;
+  phase?: number;
+  label?: string;
+}
+
 export interface Project {
   id: string;
   ulid?: string | null;
@@ -58,6 +67,8 @@ export interface Project {
   creativityLevel: CreativityLevel;
   generationMode: GenerationMode;
   progress: number;
+  /** G-H2: fine-grained step_type statuses (optional). */
+  substeps?: PipelineSubstep[];
   coverImageUrl?: string | null;
   coverSummary?: string | null;
 }
@@ -127,6 +138,129 @@ export interface ScenePack {
   artifactPaths?: Record<string, string>;
 }
 
+/** Q4 — whole-piece narrative spine on the outline gate. */
+export interface StorySpine {
+  logline?: string;
+  arc?: string[];
+  throughline?: string;
+}
+
+/** Q4 — advisory narrative / wardrobe finding (never blocks the pipeline). */
+export interface NarrativeFinding {
+  id?: string;
+  kind?: string;
+  severity?: 'info' | 'advisory' | 'warning' | string;
+  message?: string;
+  beatId?: string;
+  fromBeatId?: string;
+  toBeatId?: string;
+  exitState?: string;
+  entryState?: string;
+  castId?: string;
+  advisory?: boolean;
+  noop?: boolean;
+}
+
+/** G-H1 — act_frame POV/plan preview on a camera leaf. */
+export interface ActFramePreview {
+  status?: string;
+  povPath?: string;
+  planPath?: string;
+  actFramePath?: string;
+  storageKey?: string;
+  hasPovPreview?: boolean;
+}
+
+/** G-H1 Gate A status on a scene node. */
+export interface GateAStatus {
+  status?: 'pending' | 'approved' | string;
+  approvedAt?: string | null;
+  mapcogScopeStatus?: string;
+  mapcogScopeRef?: string;
+  warnings?: string[];
+  autoS0?: boolean;
+}
+
+/** G-H1 Gate B full-graph status. */
+export interface GateBStatus {
+  status?: 'pending' | 'approved' | 'skipped_spatial' | string;
+  approvedAt?: string | null;
+  worldVersion?: string | null;
+  spatialMode?: string;
+  warnings?: string[];
+  label?: string;
+}
+
+/** G-H1 camera (frame) leaf in outline tree. */
+export interface OutlineTreeCamera {
+  id: string;
+  kind?: 'camera' | string;
+  frameId?: string;
+  localFrame?: number;
+  rank?: number;
+  title?: string;
+  description?: string;
+  shotType?: string;
+  cameraFacing?: string;
+  sceneId?: string;
+  parentBeatId?: string;
+  actFrame?: ActFramePreview;
+}
+
+/** G-H1 beat under a scene (virtual on v1 dual-read). */
+export interface OutlineTreeBeat {
+  id: string;
+  kind?: 'beat' | string;
+  beatId?: string;
+  number?: number;
+  title?: string;
+  virtual?: boolean;
+  parentSceneId?: string;
+  beatIntent?: string;
+  entryState?: string;
+  exitState?: string;
+  timeOfDay?: string | null;
+  locationId?: string;
+  castPresent?: string[];
+  cameraCount?: number;
+  cameras?: OutlineTreeCamera[];
+}
+
+/** G-H1 scene node with Gate A control. */
+export interface OutlineTreeScene {
+  id: string;
+  kind?: 'scene' | string;
+  sceneId?: string;
+  number?: number;
+  title?: string;
+  sceneIntent?: string;
+  entryState?: string;
+  exitState?: string;
+  timeOfDay?: string | null;
+  locationId?: string;
+  castPresent?: string[];
+  beatCount?: number;
+  cameraCount?: number;
+  gateA?: GateAStatus;
+  beats?: OutlineTreeBeat[];
+}
+
+/**
+ * G-H1 Studio tree: Scenes → Beats → Cameras.
+ * Always three levels (v1 uses a virtual primary beat per scene).
+ */
+export interface OutlineTree {
+  graphSchemaVersion?: number;
+  levels?: string[];
+  sceneCount?: number;
+  beatCount?: number;
+  cameraCount?: number;
+  scenes?: OutlineTreeScene[];
+  gateB?: GateBStatus;
+  hasThreeLevels?: boolean;
+  error?: string;
+}
+
 export interface SkeletonPlan {
   scenes: Scene[];
   totalScenes: number;
@@ -136,6 +270,18 @@ export interface SkeletonPlan {
   summary?: CreativeOutlineSummary;
   bible?: CreativeOutlineBible;
   scenePacks?: ScenePack[];
+  /** Q4 outline gate: story spine + advisory findings */
+  storySpine?: StorySpine | null;
+  narrativeFindings?: NarrativeFinding[];
+  wardrobeFindings?: NarrativeFinding[];
+  narrativeAdvisoryCount?: number;
+  narrativeGateBlocking?: boolean;
+  /** G-H1 ontology tree + Gate A/B */
+  outlineTree?: OutlineTree | null;
+  spatialGates?: {
+    gateB?: GateBStatus;
+    levels?: string[];
+  };
 }
 
 export interface OutlineFrame {
@@ -186,6 +332,10 @@ export interface Scene {
   intExt?: string;
   entryConditions?: string | null;
   exitConditions?: string | null;
+  /** Q4 aliases for entry/exit narrative fields */
+  entryState?: string | null;
+  exitState?: string | null;
+  beatIntent?: string | null;
   continuityNotes?: string | null;
   scenePack?: ScenePack | null;
   frames?: OutlineFrame[];
