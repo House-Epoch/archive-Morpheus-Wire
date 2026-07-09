@@ -60,11 +60,13 @@ Checks:
 |---|---|
 | `MORPHEUSWIRE_STAGE1_MODE` | `manifest` (default) |
 | `MORPHEUSWIRE_STAGE1_BEAT_ONLY` | `1` |
-| `MORPHEUSWIRE_MAPCOG_URL` | unset (soft-mock) or `https://mapcog-spatial-production.up.railway.app` |
-| `MORPHEUSWIRE_MAPCOG_TOKEN` | same secret as MapCog `MAPCOG_SERVICE_TOKEN` (required for live /v1/*) |
-| `MORPHEUSWIRE_SPATIAL_BACKEND` | `leaf` (default until D7); `leaf_http` or `mapcog` for remote leaf/gates |
+| `MORPHEUSWIRE_MAPCOG_URL` | production worker: set → `https://mapcog-spatial-production.up.railway.app` (local CI: unset = soft-mock) |
+| `MORPHEUSWIRE_MAPCOG_TOKEN` | production worker: set (same as MapCog `MAPCOG_SERVICE_TOKEN`; never commit) |
+| `MORPHEUSWIRE_SPATIAL_BACKEND` | **leave unset/`leaf` until D7** — Gate A/B still dial MapCog when URL+token present; flag only flips global default spatial |
 | `MORPHEUSWIRE_MAPCOG_FORCE_MOCK` | `1` to force mock BUILD even when URL set |
 | `MORPHEUSWIRE_PRIOR_FRAME_REF` | `1` |
+
+**Ops checklist 1 (2026-07):** production worker has URL + token. D7 (`MORPHEUSWIRE_SPATIAL_BACKEND=mapcog`) still optional after soak confidence. Soft-fail stays on — MapCog outage must not hard-block Phase 2+.
 
 Run a short project through Phase 1–2. Gate A/B UI should not block if MapCog down.
 

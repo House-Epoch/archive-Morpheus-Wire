@@ -2154,9 +2154,11 @@ Ship **before** claim mode. Unblocks story without census.
 | **Goal** | Prod default spatial = mapcog; workers slim |
 | **Extract** | n/a |
 | **Land** | default env; Dockerfile/worker deps drop puppeteer when safe |
-| **Ops** | `MORPHEUSWIRE_SPATIAL_BACKEND=mapcog` |
+| **Ops** | `MORPHEUSWIRE_SPATIAL_BACKEND=mapcog` on worker (URL+token already set); keep soft-fail so outage ↛ hard-block |
 | **Refactor** | `pipeline/directional/js` not required in prod image |
-| **Depends** | D2+D5 green; D6 optional |
+| **Depends** | D2+D5 green; soak Gate A/B + place/camera under live URL; D6 optional |
+| **Confirm** | [ ] Live Gate A/B + acts on production worker [ ] Soft-fail matrix still green with MapCog stopped [ ] leaf retained as rollback |
+| **Status** | **NOT STARTED** — intentionally deferred; default remains `leaf` |
 | **Confirm** | [ ] Prod smoke: graph→build→place→cam→stamp [ ] Rollback to leaf works [ ] No puppeteer in prod image (or documented exception) |
 
 #### D8 — Morpheus spatial tools (optional)
