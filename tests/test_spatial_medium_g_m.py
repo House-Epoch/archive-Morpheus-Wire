@@ -135,3 +135,33 @@ def test_field_enrich_completer_resolver_defaults_mock() -> None:
     os.environ["MORPHEUSWIRE_STAGE1_ENRICH_MOCK"] = "1"
     assert enrich_llm_enabled() is False
     assert resolve_enrich_completer() is mock_field_completer
+
+
+def test_d2_spatial_backend_defaults_leaf() -> None:
+    import os
+
+    from pipeline.spatial.backend import resolve_spatial_backend, spatial_backend
+
+    os.environ.pop("MORPHEUSWIRE_SPATIAL_BACKEND", None)
+    os.environ.pop("SPATIAL_BACKEND", None)
+    assert spatial_backend() == "leaf"
+    resolved = resolve_spatial_backend(probe=False)
+    assert resolved["active"] == "leaf"
+    assert resolved["softSkipped"] is False
+
+
+def test_d2_leaf_http_soft_skips_without_mapcog() -> None:
+    import os
+
+    from pipeline.spatial.backend import resolve_spatial_backend
+
+    os.environ["MORPHEUSWIRE_SPATIAL_BACKEND"] = "leaf_http"
+    os.environ.pop("MORPHEUSWIRE_MAPCOG_URL", None)
+    os.environ.pop("MAPCOG_URL", None)
+    try:
+        resolved = resolve_spatial_backend(probe=True)
+        assert resolved["requested"] == "leaf_http"
+        assert resolved["active"] == "leaf"
+        assert resolved["softSkipped"] is True
+    finally:
+        os.environ.pop("MORPHEUSWIRE_SPATIAL_BACKEND", None)

@@ -155,12 +155,28 @@ def run_scope_s0(
                 "MapCog not configured — S0 scope draft skipped (Gate A continues)."
             )
         else:
-            # Client not wired (D0/D1). Soft-skip with explicit reason so UI
-            # still shows that auto-S0 ran (Q-F) without blocking.
-            status = SCOPE_SKIPPED
-            warnings.append(
-                "MapCog client not wired — S0 recorded as skipped (soft-fail; continue)."
-            )
+            # D1: probe health; soft-skip when down (G-H8). Full scope POST
+            # lands with D2b when MapCog /v1/scope/scene is live.
+            try:
+                from pipeline.spatial.mapcog_client import probe_health
+
+                health = probe_health()
+                if not health.ok:
+                    status = SCOPE_SKIPPED
+                    warnings.append(
+                        f"MapCog health {health.status}: S0 skipped — {health.error or 'unavailable'} "
+                        "(soft-fail; Gate A continues)."
+                    )
+                else:
+                    status = SCOPE_DRAFT
+                    warnings.append(
+                        "MapCog healthy — S0 draft shell recorded (scope POST deferred until D2b)."
+                    )
+            except Exception as exc:  # noqa: BLE001
+                status = SCOPE_SKIPPED
+                warnings.append(
+                    f"MapCog probe failed — S0 skipped ({exc}); soft-fail continue."
+                )
 
     if status not in {SCOPE_DRAFT, SCOPE_SKIPPED, SCOPE_STALE, SCOPE_SUPERSEDED, SCOPE_NONE}:
         status = SCOPE_SKIPPED

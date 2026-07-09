@@ -2082,7 +2082,8 @@ Ship **before** claim mode. Unblocks story without census.
 | **Ops** | Soft-fail → in-process leaf |
 | **Refactor** | Stop growing Node/Chromium feature surface |
 | **Depends** | D1 |
-| **Confirm** | [ ] Golden tests pass under `leaf_http` [ ] `leaf` still default |
+| **Confirm** | [x] `leaf` still default [x] `leaf_http` soft-skips to leaf when MapCog down [ ] Golden solve parity under live leaf_http |
+| **Status** | **PARTIAL** — `pipeline/spatial/backend.py` selector + soft-skip; full bridge HTTP solve deferred |
 
 #### D2b — S0 scoped MapCog on beat/scene tree approve (Gate A)
 
