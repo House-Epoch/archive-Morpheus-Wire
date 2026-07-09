@@ -1,6 +1,8 @@
 """Regression tests for the 2026-06-10 pipeline audit graph findings (G1-G17).
 
 Each test names the finding it guards. See docs/PIPELINE_AUDIT_2026-06-10.md.
+
+G-C4: builds v1 beat-as-scene graphs (BeatNode.frame_ids / primary_location).
 """
 
 from __future__ import annotations
@@ -10,6 +12,9 @@ import json
 from pathlib import Path
 
 import pytest
+
+# BeatNode is scene-shaped (frame_ids, primary_location) — dual-read period.
+pytestmark = pytest.mark.ontology_v1
 
 from pipeline.graph.schema import (
     BeatNode,

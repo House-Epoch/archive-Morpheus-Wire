@@ -21,6 +21,9 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+# G-C4: BeatNode registry as frame parent (v1 beat-as-scene).
+pytestmark = pytest.mark.ontology_v1
+
 from pipeline.graph.reference_collector import ReferenceImageCollector
 from pipeline.graph.schema import (
     BeatNode,

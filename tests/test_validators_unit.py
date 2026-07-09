@@ -5,6 +5,8 @@ Validators covered:
   - continuity_validator.validate_continuity
   - dialogue_validator.validate_dialogue_project
   - prompt_pair_validator.PromptPairValidator
+
+G-C4: graphs use BeatNode primary_location / beat_order (v1 scene shape).
 """
 
 from __future__ import annotations
@@ -12,6 +14,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+
+pytestmark = pytest.mark.ontology_v1
 
 from pipeline.graph.schema import (
     ProjectNode,

@@ -314,38 +314,134 @@ def normalize_base_url(value: str) -> str:
     return value.rstrip("/")
 
 
-# Base story for the local smoke / live pipeline run. Defaults to the Orchid
-# story; override with MORPHEUSWIRE_SMOKE_BASE_STORY=/path/to/story.md. If the
-# file is unreadable we fall back to the built-in diagnostic seed below so the
-# probe still runs.
-SMOKE_BASE_STORY_PATH = Path(
-    os.getenv("MORPHEUSWIRE_SMOKE_BASE_STORY")
-    or "/home/nikoles16/Documents/scripts/the_orchid_and_the_florist.md"
+# Base story for the local smoke / live pipeline run.
+# Priority:
+#   1. MORPHEUSWIRE_SMOKE_BASE_STORY=/path/to/story.md
+#   2. User Downloads STORY_DOCUMENT.md (Orchid and the Stone)
+#   3. In-repo fixture tests/fixtures/stories/the_orchid_and_the_stone.md
+#   4. Legacy Linux path
+# If none are readable, fall back to the built-in diagnostic seed so the probe still runs.
+_DEFAULT_SMOKE_STORY_CANDIDATES = (
+    Path(r"C:\Users\Nikoles\Downloads\STORY_DOCUMENT.md"),
+    REPO_ROOT / "tests" / "fixtures" / "stories" / "the_orchid_and_the_stone.md",
+    Path("/home/nikoles16/Documents/scripts/the_orchid_and_the_florist.md"),
 )
 
 
-def _load_smoke_base_story() -> str | None:
+def _resolve_smoke_base_story_path() -> Path | None:
+    env_path = str(os.getenv("MORPHEUSWIRE_SMOKE_BASE_STORY") or "").strip()
+    if env_path:
+        p = Path(env_path).expanduser()
+        if p.is_file():
+            return p
+    for candidate in _DEFAULT_SMOKE_STORY_CANDIDATES:
+        try:
+            if candidate.is_file():
+                return candidate
+        except OSError:
+            continue
+    return None
+
+
+SMOKE_BASE_STORY_PATH = _resolve_smoke_base_story_path()
+
+
+def _load_smoke_base_story(path: Path | None = None) -> str | None:
+    target = path if path is not None else SMOKE_BASE_STORY_PATH
+    if target is None:
+        return None
     try:
-        text = SMOKE_BASE_STORY_PATH.read_text(encoding="utf-8", errors="replace").strip()
+        text = Path(target).read_text(encoding="utf-8", errors="replace").strip()
     except Exception:  # noqa: bare-except-ok - fall back to the built-in diagnostic seed
         return None
     return text or None
 
 
-def create_seed_description(frame_budget: int) -> str:
-    story = _load_smoke_base_story()
+def create_seed_description(
+    frame_budget: int | str | None = "auto",
+    *,
+    story_path: Path | None = None,
+    max_frames: int | None = None,
+) -> str:
+    """Build the project description / seed for bridge create.
+
+    *frame_budget*:
+      - ``\"auto\"`` / None → story-driven density (preferred for quality).
+      - int → hard exact shell count for gates.
+    *max_frames*: harness-only gen stop (does not force Stage 1 topology).
+    Story defaults to the Orchid document when present.
+    """
+    story = _load_smoke_base_story(story_path)
+    is_auto = frame_budget is None or str(frame_budget).strip().lower() in {"", "auto"}
+    budget_label = "auto" if is_auto else str(frame_budget)
+    cap_note = ""
+    if max_frames is not None and int(max_frames) > 0:
+        cap_note = (
+            f"\n\nTEST HARNESS NOTE: creative frameBudget={budget_label}. "
+            f"The runner may stop image generation after {int(max_frames)} frames "
+            f"(MORPHEUSWIRE_TEST_MAX_FRAMES / testMaxFrames) without changing story "
+            f"density planning."
+        )
     if story:
+        if is_auto:
+            return (
+                "Adapt the following story at full cinematic density "
+                "(GLOBAL FRAME BUDGET: auto). "
+                "Choose beat count and per-beat camera density from the story — "
+                "do not force a fixed frame total. Prefer multiple cameras only where "
+                "coverage matters (establish + reaction, max ~3/beat). "
+                "Keep ids lower_snake_case. Preserve characters, locations, "
+                "wardrobe/state changes, and beat order; expand into distinct "
+                "renderable moments rather than summarizing.\n\n"
+                f"{story}"
+                f"{cap_note}"
+            )
         return (
-            f"Adapt the following story into about {frame_budget} cinematic frames. "
+            f"Adapt the following story into exactly {budget_label} cinematic frames "
+            f"(GLOBAL FRAME BUDGET: {budget_label}). "
+            "Emit exactly that many renderable frames — no more, no fewer. "
             "Keep ids lower_snake_case. Preserve the story's characters, locations, "
             "wardrobe/state changes, and beat order; expand it into distinct "
-            "renderable frames rather than summarizing.\n\n"
+            "renderable frames rather than summarizing. Cover the full arc across "
+            "the budget (setup → tension → climax → resolution).\n\n"
             f"{story}"
+            f"{cap_note}"
         )
+    if is_auto:
+        return f"""
+Build a compact diagnostic story for validating cast state, prop state, sublocation, and frame rendering fidelity.
+
+Use frameBudget=auto (story-driven density). Keep ids lower_snake_case.
+{cap_note}
+""".strip() + "\n\n" + """
+Project intent: every visible state change must become a distinct renderable state, not a note folded into a base cast identity.
+
+World aesthetic: late-1990s public transit mystery, rain-wet concrete, fluorescent maintenance rooms, brass station details, analog radios, no futuristic additions.
+
+Cast:
+- cast_mara, human, age 17. Identity is constant across the story. She must appear in three visible states: school_uniform (navy blazer, white shirt, muddy knee socks, wet satchel), rain_jacket (yellow rain jacket over the uniform, wet hair plastered to cheek), mechanic_coveralls (oversized gray coveralls over the uniform, oil on sleeves, hair tucked under cap).
+- cast_ion, synth person, species synth_human. Identity includes translucent ear seams and matte ceramic fingers. States: dry_formal (black station attendant coat, polished gloves), scorched_rescue (same coat torn at shoulder, one glove missing, soot on ceramic fingers).
+
+Props:
+- prop_brass_locket states closed, open_photo_visible, glowing_blue.
+- prop_field_radio states intact, cracked_sparking.
+
+Locations:
+- loc_central_station root location with sublocations loc_central_station_platform, loc_central_station_locker_room, loc_central_station_service_tunnel.
+- loc_greenhouse_terminal root location with sublocation loc_greenhouse_terminal_north_bench.
+
+Beat requirements:
+1. Platform: Mara in school_uniform holds prop_brass_locket closed while Ion is dry_formal near the tiled timetable wall.
+2. Locker room: Mara changes to rain_jacket, opens the locket, and Ion notices the photo.
+3. Service tunnel: Mara changes to mechanic_coveralls, field radio is cracked_sparking, Ion becomes scorched_rescue.
+4. Greenhouse terminal: locket becomes glowing_blue while both characters are visible, with the sublocation north bench clearly driving the background.
+""".strip()
     return f"""
 Build a compact diagnostic story for validating cast state, prop state, sublocation, and frame rendering fidelity.
 
-Use exactly about {frame_budget} frames. Keep ids lower_snake_case.
+Use exactly {budget_label} frames. Keep ids lower_snake_case.
+{cap_note}
+""".strip() + "\n\n" + """
 
 Project intent: every visible state change must become a distinct renderable state, not a note folded into a base cast identity.
 
@@ -1698,12 +1794,50 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--project-name", default="")
     parser.add_argument("--existing-project-id", default="")
     parser.add_argument("--analyze-only", action="store_true", help="Skip phase driving and report on an existing project state.")
-    parser.add_argument("--frame-budget", type=int, default=30)
-    parser.add_argument("--target-phase", type=int, choices=[1, 3, 4, 5], default=4)
-    parser.add_argument("--timeout-seconds", type=int, default=2400)
+    # Default: Orchid story + creative frameBudget=auto + test stop after 12
+    # composed frames (MORPHEUSWIRE_TEST_MAX_FRAMES). Override with flags/env.
+    parser.add_argument(
+        "--seed-file",
+        type=Path,
+        default=None,
+        help="Story markdown to use as source (default: STORY_DOCUMENT / orchid fixture).",
+    )
+    parser.add_argument(
+        "--frame-budget",
+        default="auto",
+        help="Creative frameBudget: 'auto' (default, story-driven density) or a positive int hard count.",
+    )
+    parser.add_argument(
+        "--max-frames",
+        type=int,
+        default=12,
+        help=(
+            "Test/harness generation stop (default 12). Sets MORPHEUSWIRE_TEST_MAX_FRAMES "
+            "and onboarding testMaxFrames. Does not force Stage 1 to author exactly N frames."
+        ),
+    )
+    parser.add_argument(
+        "--target-phase",
+        type=int,
+        choices=[1, 3, 4, 5],
+        default=5,
+        help="Drive pipeline through this phase (default 5 = composed frames).",
+    )
+    parser.add_argument(
+        "--timeout-seconds",
+        type=int,
+        default=7200,
+        help="Overall wall-clock budget for phase waits (default 2h).",
+    )
     parser.add_argument("--poll-interval", type=float, default=10.0)
     parser.add_argument("--skip-repbox", action="store_true")
     parser.add_argument("--cleanup", action="store_true")
+    parser.add_argument(
+        "--creativity-level",
+        default="balanced",
+        choices=["strict", "balanced", "creative", "unbounded"],
+        help="Onboarding creative freedom tier (default balanced).",
+    )
     parser.add_argument(
         "--redis-absent-degradation",
         action="store_true",
@@ -1713,11 +1847,27 @@ def main(argv: list[str] | None = None) -> int:
 
     contacts = ContactLog()
     http = ProbeHTTP(contacts)
+    # Normalize frame budget: "auto" or int
+    raw_budget = str(args.frame_budget).strip().lower()
+    if raw_budget in {"", "auto"}:
+        frame_budget_value: int | str = "auto"
+    else:
+        try:
+            frame_budget_value = int(raw_budget)
+        except ValueError as exc:
+            raise SystemExit(f"Invalid --frame-budget {args.frame_budget!r}") from exc
+        if frame_budget_value <= 0:
+            raise SystemExit("--frame-budget must be positive or 'auto'")
+    max_frames = int(args.max_frames) if args.max_frames and int(args.max_frames) > 0 else None
+    if max_frames is not None:
+        os.environ["MORPHEUSWIRE_TEST_MAX_FRAMES"] = str(max_frames)
+
     report: dict[str, Any] = {
         "run_id": args.run_id,
         "started_at": datetime.now(timezone.utc).isoformat(),
         "target_phase": args.target_phase,
-        "frame_budget": args.frame_budget,
+        "frame_budget": frame_budget_value,
+        "max_frames": max_frames,
         "degradation_profiles": {
             "redis": redis_degradation_profile(requested=args.redis_absent_degradation),
         },
@@ -1763,21 +1913,32 @@ def main(argv: list[str] | None = None) -> int:
             project_id = args.existing_project_id
             report["project_created"] = False
         else:
-            project_name = args.project_name or f"codex_state_probe_{args.run_id.lower()}"
-            seed_description = create_seed_description(args.frame_budget)
+            project_name = args.project_name or f"orchid_auto_{args.run_id.lower()}"
+            seed_path = Path(args.seed_file).expanduser() if args.seed_file else SMOKE_BASE_STORY_PATH
+            seed_description = create_seed_description(
+                frame_budget_value,
+                story_path=seed_path,
+                max_frames=max_frames,
+            )
             report["onboarding_input"] = summarize_onboarding_input({}, seed_description)
+            report["seed_file"] = str(seed_path) if seed_path else None
+            report["smoke_story_resolved"] = str(SMOKE_BASE_STORY_PATH) if SMOKE_BASE_STORY_PATH else None
+            create_body: dict[str, Any] = {
+                "name": project_name,
+                "description": seed_description,
+                "creativityLevel": args.creativity_level,
+                "frameBudget": frame_budget_value,
+                "mediaStyle": "live_clear",
+            }
+            if max_frames is not None:
+                # Bridge may ignore unknown fields; also written to onboarding after create.
+                create_body["testMaxFrames"] = max_frames
             status, summary, _ = http.request(
                 "POST",
                 f"{gateway_url}/bridge/projects",
                 label="gateway.bridge.create_project",
                 headers=auth_headers(token),
-                json_body={
-                    "name": project_name,
-                    "description": seed_description,
-                    "creativityLevel": "strict",
-                    "frameBudget": args.frame_budget,
-                    "mediaStyle": "live_clear",
-                },
+                json_body=create_body,
                 timeout=180,
                 store_response_sample=True,
             )
@@ -1805,6 +1966,27 @@ def main(argv: list[str] | None = None) -> int:
             projects_root = Path(os.environ.get("MORPHEUSWIRE_LOCAL_DATA_DIR", "/data")) / "projects"
         project_dir = find_project_dir(projects_root.expanduser(), owner_user_id, project_id, contacts)
         report["project_dir"] = str(project_dir) if project_dir else None
+
+        # Persist creative auto budget + harness gen stop on disk (bridge may ignore extras).
+        if project_dir is not None:
+            try:
+                onboard_path = project_dir / "source_files" / "onboarding_config.json"
+                if onboard_path.is_file():
+                    onboard = json.loads(onboard_path.read_text(encoding="utf-8"))
+                    if isinstance(onboard, dict):
+                        onboard["frameBudget"] = frame_budget_value
+                        if max_frames is not None:
+                            onboard["testMaxFrames"] = max_frames
+                        onboard_path.write_text(
+                            json.dumps(onboard, indent=2, ensure_ascii=False) + "\n",
+                            encoding="utf-8",
+                        )
+                        report["onboarding_patched"] = {
+                            "frameBudget": frame_budget_value,
+                            "testMaxFrames": max_frames,
+                        }
+            except Exception as patch_exc:  # noqa: BLE001
+                report["onboarding_patch_error"] = str(patch_exc)
 
         if not args.analyze_only:
             report["phase_results"] = drive_pipeline(

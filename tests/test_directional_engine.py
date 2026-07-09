@@ -2,6 +2,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
+# G-C4: uses BeatNode as scene container (v1 beat-as-scene).
+pytestmark = pytest.mark.ontology_v1
+
 from pipeline.graph.directional import (
     normalize_camera_facing,
     resolve_camera_facing,
