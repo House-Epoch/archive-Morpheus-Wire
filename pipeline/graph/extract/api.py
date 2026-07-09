@@ -64,6 +64,20 @@ def run_deterministic_extract(source_text: str) -> dict[str, Any]:
         dialogue=all_dialogue,
         full_text=text,
     )
+    # Lucid-lines deterministic entity gate (noise cull + retype + ship/faction)
+    gate_report: dict[str, Any] = {}
+    try:
+        from pipeline.graph.extract.entity_gate import gate_census_candidates
+
+        gated = gate_census_candidates(text, candidates)
+        candidates = list(gated.get("candidates") or candidates)
+        gate_report = {
+            "counts": gated.get("counts"),
+            "decisions_n": len(gated.get("decisions") or []),
+        }
+    except Exception:  # noqa: BLE001
+        gate_report = {"error": "entity_gate_failed"}
+
     source_format = "prose"
     if scenes:
         source_format = str(scenes[0].get("source_format") or "prose")
@@ -77,6 +91,7 @@ def run_deterministic_extract(source_text: str) -> dict[str, Any]:
         "beats": all_beats,
         "dialogue": all_dialogue,
         "candidates": candidates,
+        "gate": gate_report,
         "counts": {
             "scenes": len(scenes),
             "beats": len(all_beats),

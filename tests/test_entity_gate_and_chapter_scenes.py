@@ -1,0 +1,109 @@
+"""Lucid-lines ports: chapter-aware scenes + deterministic entity gate."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from pipeline.graph.extract.api import run_deterministic_extract
+from pipeline.graph.extract.entity_gate import (
+    gate_census_candidates,
+    is_ethnonym_pair,
+    is_morphological_relative,
+    is_prose_noise,
+)
+from pipeline.graph.extract.scene_parser import parse_scenes
+
+EP1 = Path(r"C:\Users\Nikoles\Dropbox\Inter_Knotted\ep1.txt")
+
+
+def test_morphological_and_noise_rules() -> None:
+    assert is_morphological_relative("Mira", "Miran")
+    assert is_ethnonym_pair("Valen", "Valenese")
+    assert is_prose_noise("Tonight")
+    assert is_prose_noise("Japanese")
+    assert not is_prose_noise("Watanabe")
+
+
+def test_chapter_markers_split_prose_scenes() -> None:
+    text = (
+        "Chapter 1: The Signal\n"
+        "Watanabe sat alone. The rain fell.\n\n"
+        "Chapter 2: Petey's World\n"
+        "Petey sewed a suit for Mr. Tanaka.\n\n"
+        "Chapter 3: Among the Stars\n"
+        "Lyra paced her quarters aboard the ship.\n"
+    )
+    scenes = parse_scenes(text)
+    assert len(scenes) >= 3
+    titles = " ".join(s.get("title") or "" for s in scenes).lower()
+    assert "chapter 1" in titles or "signal" in titles
+    assert "chapter 2" in titles or "petey" in titles
+
+
+def test_mid_paragraph_chapter_break() -> None:
+    text = (
+        "The universe could wait. For now. Chapter 2: Petey's World\n"
+        "The scent of raw silk filled the shop."
+    )
+    scenes = parse_scenes(text)
+    assert len(scenes) >= 2
+
+
+def test_entity_gate_drops_noise_keeps_agency() -> None:
+    text = (
+        "Tonight Thirty Wait. Dr. Watanabe Watanabe adjusted the dial. "
+        "Watanabe said, \"I shall now respond.\" "
+        "Petey turned off the television. "
+        "On Earth, the Magla Coalition prepared a way team. "
+        "The command ship, the Starlight Weaver, exited the hangar."
+    )
+    raw = [
+        {"id": "cast_tonight", "display_name": "Tonight", "kind_guess": "cast", "confidence": 0.7, "mention_count": 4},
+        {"id": "cast_japanese", "display_name": "Japanese", "kind_guess": "cast", "confidence": 0.7, "mention_count": 3},
+        {
+            "id": "cast_watanabe_watanabe",
+            "display_name": "Dr. Watanabe Watanabe",
+            "kind_guess": "cast",
+            "confidence": 0.8,
+            "mention_count": 5,
+        },
+        {"id": "cast_petey", "display_name": "Petey", "kind_guess": "cast", "confidence": 0.8, "mention_count": 4},
+        {"id": "cast_earth", "display_name": "Earth", "kind_guess": "cast", "confidence": 0.7, "mention_count": 3},
+    ]
+    gated = gate_census_candidates(text, raw)
+    names = {str(c["display_name"]).lower() for c in gated["candidates"]}
+    assert not any(n in names for n in ("tonight", "japanese"))
+    assert any("watanabe" in n for n in names)
+    assert any("petey" in n for n in names)
+    # Earth retyped or present as location
+    earth = [c for c in gated["candidates"] if "earth" in str(c["display_name"]).lower()]
+    assert earth
+    assert earth[0]["kind_guess"] == "location"
+    # Ship discovered
+    assert any("starlight" in str(c["display_name"]).lower() for c in gated["candidates"])
+
+
+def test_ep1_extract_multi_scene_and_gated_cast() -> None:
+    if not EP1.is_file():
+        return  # skip if Dropbox path unavailable
+    raw = EP1.read_text(encoding="utf-8", errors="replace")
+    # strip discord footer if present
+    cut = raw.find("Next Episode Hello World")
+    if cut > 0:
+        raw = raw[:cut]
+    proposal = run_deterministic_extract(raw)
+    assert int(proposal["counts"]["scenes"]) >= 4, proposal["counts"]
+    assert int(proposal["counts"]["beats"]) >= 4, proposal["counts"]
+    cast = [
+        c for c in proposal["candidates"]
+        if c.get("kind_guess") == "cast"
+    ]
+    cast_names = " ".join(str(c.get("display_name") or "") for c in cast).lower()
+    # Core cast present
+    for name in ("watanabe", "petey", "lyra"):
+        assert name in cast_names, cast_names
+    # Noise largely gone
+    assert len(cast) < 40, len(cast)
+    noise = {"tonight", "thirty", "wait", "japanese", "hello"}
+    surface = {str(c.get("display_name") or "").lower() for c in cast}
+    assert not (noise & surface), surface & noise
