@@ -190,9 +190,12 @@ def create_spatial_gates_router(deps: SpatialGatesRouteDependencies) -> APIRoute
         try:
             from pipeline.spatial.gates import approve_graph_gate_b as _approve_b
 
+            graph = _graph(project_dir)
             result = _approve_b(
                 project_dir,
                 force_spatial_mode=body.forceSpatialMode,
+                graph=graph if graph else None,
+                run_acts=True,
             )
         except Exception as exc:  # noqa: BLE001
             if deps.log_exception:

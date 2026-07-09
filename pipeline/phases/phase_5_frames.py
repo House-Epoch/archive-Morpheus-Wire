@@ -734,6 +734,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             )
 
         # O3: load act_frame.json when present; never hard-block (Q-E fcw_only).
+        act_load: dict[str, Any] = {"mode": "fcw_only", "act_frame": None, "blocking": False}
         try:
             from pipeline.spatial.act_frame import load_act_frame_for_generation
 
@@ -770,6 +771,36 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 )
                 legacy_image_prompt_warned = True
             prompt_data = assemble_image_prompt(graph, frame_id, project_dir=cfg.project_dir)
+
+        # G-M5: lock camera_facing / cast placement from act_frame stamp before
+        # prior-frame continuity can claim geometry (texture-only when locked).
+        try:
+            from pipeline.spatial.stamp_policy import apply_stamp_policy_to_continuity_prompt
+
+            act_payload = act_load.get("act_frame")
+            stamp_dict = None
+            if act_payload is not None:
+                if hasattr(act_payload, "model_dump"):
+                    stamp_dict = act_payload.model_dump(mode="json")
+                elif isinstance(act_payload, dict):
+                    stamp_dict = act_payload
+            seed = act_load.get("prompt_seed") if isinstance(act_load.get("prompt_seed"), dict) else {}
+            if seed.get("camera_facing") and not (stamp_dict or {}).get("camera_facing"):
+                stamp_dict = {**(stamp_dict or {}), "camera_facing": seed.get("camera_facing")}
+            stamp_summary = apply_stamp_policy_to_continuity_prompt(
+                prompt_data, act_frame=stamp_dict
+            )
+            if stamp_summary.get("geometryLocked"):
+                log(
+                    f"  [{i}/{total}] {frame_id}: stamp geometry locked "
+                    f"({', '.join(stamp_summary.get('lockedKeys') or [])})"
+                )
+        except Exception as stamp_exc:  # noqa: BLE001 — never block Phase 5
+            log_warn(
+                f"  [{i}/{total}] {frame_id}: stamp policy skipped "
+                f"({type(stamp_exc).__name__}: {stamp_exc})"
+            )
+
         if dry_run:
             log(
                 f"  [{i}/{total}] [DRY-RUN] Would generate {frame_id} "

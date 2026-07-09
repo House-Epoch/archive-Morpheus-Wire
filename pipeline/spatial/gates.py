@@ -332,39 +332,92 @@ def approve_graph_gate_b(
     project_dir: Path | str,
     *,
     force_spatial_mode: Optional[str] = None,
+    graph: Any = None,
+    run_acts: bool = True,
 ) -> dict[str, Any]:
-    """Gate B: approve full graph; attempt world pin or soft-skip spatial (Q-A)."""
+    """Gate B: approve full graph; S-BUILD pin + optional place/cam wave (D3–D5).
+
+    Soft-fail (Q-A / G-H8): when MapCog is down/unconfigured, still writes a
+    **mock** world pin + act_frame stamps so Phase 5 stamp lock is testable.
+    Never blocks Phase 2+.
+    """
     root = Path(project_dir)
     state = load_gate_state(root)
     warnings: list[str] = []
 
+    # Load graph if not provided
+    if graph is None:
+        try:
+            from pipeline.graph.store import GraphStore
+
+            store = GraphStore(root)
+            if store.exists():
+                graph = store.load()
+        except Exception as exc:  # noqa: BLE001
+            warnings.append(f"graph load for Gate B skipped: {exc}")
+
     mode = (force_spatial_mode or "").strip().lower()
-    if not mode:
-        if not mapcog_configured():
-            mode = "skipped"
-            warnings.append(
-                "MapCog not configured — Gate B spatial skipped; pipeline continues (Q-A)."
-            )
-        else:
-            # Client not wired — soft skip spatial, do not block Phase 2+
-            mode = "skipped"
-            warnings.append(
-                "MapCog client not wired — world pin skipped; Gate B recorded (soft-fail)."
-            )
+    build_result: dict[str, Any] = {}
+    acts_result: dict[str, Any] = {}
+    world_version: Any = None
+    spatial_mode = "skipped"
+    gate_status = GATE_B_SKIPPED_SPATIAL
 
     if mode in {"skip", "skipped", "skipped_spatial", "none"}:
         spatial_mode = "skipped"
         gate_status = GATE_B_SKIPPED_SPATIAL
-        world_version = None
-    elif mode in {"mapcog", "built", "approved"}:
-        spatial_mode = "mapcog"
-        gate_status = GATE_B_APPROVED
-        world_version = f"wv-local-{_now_iso()[:10]}"
+        warnings.append("Gate B spatial explicitly skipped.")
     else:
-        spatial_mode = "skipped"
-        gate_status = GATE_B_SKIPPED_SPATIAL
-        world_version = None
-        warnings.append(f"Unknown spatial mode {mode!r}; treated as skipped.")
+        # D3: always attempt world export (mock when MapCog down)
+        if graph is not None:
+            try:
+                from pipeline.spatial.world_export import run_world_build
+                from pipeline.spatial.location_map import validate_construct_ref_map
+
+                build_result = run_world_build(
+                    root, graph, force_mock=(mode not in {"mapcog", "live"})
+                )
+                pin = build_result.get("pin") or {}
+                world_version = pin.get("world_version")
+                # G-M3: validate locations (warn, don't hard-block unless forced)
+                try:
+                    validate_construct_ref_map(
+                        graph,
+                        pin.get("construct_ref_map") or {},
+                        unmapped=pin.get("unmapped_location_ids") or [],
+                        fail_closed=False,
+                    )
+                except Exception as vexc:  # noqa: BLE001
+                    warnings.append(f"construct_ref_map validation: {vexc}")
+
+                if pin.get("mock"):
+                    spatial_mode = "mock_pin"
+                    gate_status = GATE_B_SKIPPED_SPATIAL if not mapcog_configured() else GATE_B_APPROVED
+                    warnings.append(
+                        "World pin via mock soft path (MapCog soft-fail / offline) — Phase 2+ allowed."
+                    )
+                else:
+                    spatial_mode = "mapcog"
+                    gate_status = GATE_B_APPROVED
+
+                # D4+D5 place + camera wave
+                if run_acts:
+                    from pipeline.spatial.camera_wave import run_place_and_camera_wave
+                    from pipeline.graph.store import GraphStore
+
+                    acts_result = run_place_and_camera_wave(root, graph, pin=pin)
+                    try:
+                        GraphStore(root).save(graph)
+                    except Exception as save_exc:  # noqa: BLE001
+                        warnings.append(f"graph save after acts wave: {save_exc}")
+            except Exception as exc:  # noqa: BLE001 — never block Gate B
+                warnings.append(f"Gate B spatial pipeline soft-failed: {exc}")
+                spatial_mode = "skipped"
+                gate_status = GATE_B_SKIPPED_SPATIAL
+        else:
+            spatial_mode = "skipped"
+            gate_status = GATE_B_SKIPPED_SPATIAL
+            warnings.append("No graph available for S-BUILD; spatial skipped.")
 
     # Supersede all scene S0 drafts on Gate B (design §8.3.0)
     scenes = state.get("scenes") if isinstance(state.get("scenes"), dict) else {}
@@ -387,6 +440,10 @@ def approve_graph_gate_b(
         "worldVersion": world_version,
         "spatialMode": spatial_mode,
         "warnings": warnings,
+        "acts": {
+            "stamped": (acts_result or {}).get("stamped"),
+            "placeForms": (acts_result or {}).get("placeForms"),
+        },
     }
     save_gate_state(root, state)
 
@@ -404,6 +461,11 @@ def approve_graph_gate_b(
         "blocking": False,
         "stepType": "stage1.gate_b",
         "gateState": state,
+        "build": {
+            "mock": (build_result or {}).get("mock"),
+            "pin": (build_result or {}).get("pin"),
+        },
+        "acts": acts_result,
     }
     # G-H8: Gate B MapCog down / skip spatial must not block Phase 2+
     try:

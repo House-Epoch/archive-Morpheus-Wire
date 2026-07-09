@@ -376,11 +376,30 @@ def load_act_frame_for_generation(
             if not seed.get(key) and value:
                 seed[key] = value
 
+    stamp_lock: dict[str, Any] = {}
+    try:
+        from pipeline.spatial.stamp_policy import (
+            stamp_geometry_present,
+            prior_frame_may_override_geometry,
+        )
+
+        payload_dict = payload.model_dump(mode="json")
+        locked = stamp_geometry_present(act_frame=payload_dict)
+        stamp_lock = {
+            "geometryLocked": locked,
+            "priorFrameMayOverrideGeometry": (
+                False if locked else prior_frame_may_override_geometry({})
+            ),
+        }
+    except Exception:  # noqa: BLE001
+        stamp_lock = {}
+
     return {
         "mode": "act_frame",
         "act_frame": payload,
         "prompt_seed": seed,
         "blocking": False,
+        "stampLock": stamp_lock,
     }
 
 

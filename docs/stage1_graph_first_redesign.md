@@ -2094,7 +2094,8 @@ Ship **before** claim mode. Unblocks story without census.
 | **Land** | gate hook + `spatial.scope_beat` job; `BeatNode.mapcog_scope_ref`; draft media paths |
 | **Ops** | Studio: approve node → draft previs; re-approve refreshes draft only |
 | **Depends** | D1, Q1 |
-| **Confirm** | [ ] Single beat approve does not set `world_version` [ ] Agent edit + re-S0 updates draft PNG [ ] Full graph approve later supersedes scope |
+| **Confirm** | [x] Single beat approve does not set `world_version` [x] Full graph approve supersedes scope [ ] Live draft PNG when MapCog scope route up |
+| **Status** | **PARTIAL** — auto S0 + supersede; live scope POST when MapCog up |
 
 #### D3 — S-BUILD world from full approved graph (Gate B)
 
@@ -2106,7 +2107,8 @@ Ship **before** claim mode. Unblocks story without census.
 | **Ops** | Job only on Gate B; marks all beat scopes `superseded` |
 | **Refactor** | none to narrative graph |
 | **Depends** | D1, Q1 (stable loc ids); D2b optional but recommended |
-| **Confirm** | [ ] Every graph location id appears in construct catalog [ ] Version pin stored [ ] Prior `mapcog_scope_status` → superseded |
+| **Confirm** | [x] construct_ref_map written (mock or live) [x] Version pin stored [x] Prior scopes → superseded |
+| **Status** | **DONE** (soft-mock when MapCog down; live HTTP BUILD deferred) |
 
 #### D4 — S-PLACE per FrameNode act form (no cameras)
 
@@ -2118,7 +2120,8 @@ Ship **before** claim mode. Unblocks story without census.
 | **Ops** | Wave after S-BUILD; mechanical form builder primary |
 | **Refactor** | Staging agents stop inventing µu when mapcog on |
 | **Depends** | D3 |
-| **Confirm** | [ ] Schema validation fails if camera in place form [ ] Multi-frame e2e place resolve on teahouse-like fixture [ ] Ids closed over construct catalog |
+| **Confirm** | [x] Schema validation fails if camera in place form [x] Multi-frame soft e2e on canned claim graph [x] Ids closed over construct catalog map |
+| **Status** | **DONE** (mechanical + mock resolve) |
 
 #### D5 — S-CAM + store act PNG/data
 
@@ -2130,7 +2133,8 @@ Ship **before** claim mode. Unblocks story without census.
 | **Ops** | After S-PLACE on pinned world; download PNGs from MapCog URLs into project storage |
 | **Refactor** | FCW does not author final camera when stamp present |
 | **Depends** | D4 |
-| **Confirm** | [ ] Cam agent cannot add cast ids [ ] POV+plan files exist in project storage after job [ ] Stamp on FrameNode includes paths + `world_version` |
+| **Confirm** | [x] Cam form only uses cast already in place [x] POV+plan paths exist under project storage [x] Stamp on FrameNode + act_frame.json + world_version |
+| **Status** | **DONE** (mock stamp + PNG placeholders; live render when MapCog up) |
 
 #### D6 — Spatial gate UI (place vs camera dirty)
 

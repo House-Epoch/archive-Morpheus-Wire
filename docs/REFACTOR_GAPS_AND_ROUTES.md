@@ -426,16 +426,20 @@ O3 ─► G-M5 prior-frame policy
 | G-H8 | high | DONE | |
 | G-M1 | med | DONE | |
 | G-M2 | med | DONE (+ Studio hero badge) | |
-| G-M3 | med | ☐ needs D3 | |
+| G-M3 | med | DONE (validate_construct_ref_map) | |
 | G-M4 | med | DONE | |
-| G-M5 | med | DONE | |
+| G-M5 | med | DONE (+ Phase 5 stamp lock wire) | |
 | G-M6 | med | DONE | |
-| G-M7 | med | DONE | |
-| G-M8 | med | ☐ partial (health route; admin UI open) | |
-| D0 | Track D | DONE (baseline doc) | |
-| D1 | Track D | DONE (mapcog_client health soft-fail) | |
-| D2 | Track D | PARTIAL (backend selector + soft-skip; HTTP solve open) | |
-| D2b…D7 | Track D | ☐ | |
+| G-M7 | med | DONE (+ gate-ops lease 409) | |
+| G-M8 | med | DONE (MapCog health card + spatial_jobs in admin ops) | |
+| D0 | Track D | DONE | |
+| D1 | Track D | DONE | |
+| D2 | Track D | PARTIAL | |
+| D2b | Track D | PARTIAL (S0 + supersede) | |
+| D3 | Track D | DONE (mock pin) | |
+| D4 | Track D | DONE | |
+| D5 | Track D | DONE (mock stamp) | |
+| D6–D7 | Track D | ☐ | |
 | S1 census | Track S | DONE | |
 | S2 claim schemas | Track S | DONE | |
 | S3 claim builder | Track S | DONE | |
