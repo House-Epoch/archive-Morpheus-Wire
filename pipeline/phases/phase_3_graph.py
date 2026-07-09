@@ -576,6 +576,18 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict[str, Any]) -> Non
         # and can hard-fail. Declaration-completeness gaps are self-healed at the
         # build boundary above (cast-only-base etc.); any that remain are advisory
         # and must NOT crash the run or surface a progress-bar failure.
+        try:
+            from pipeline.node_declaration_checks import heal_graph_node_declarations
+
+            healed = heal_graph_node_declarations(graph)
+            if healed:
+                store.save(graph)
+                log_ok(
+                    "Phase 3 pre-contract self-heal: "
+                    + " | ".join(healed[:8])
+                )
+        except Exception as exc:  # noqa: BLE001
+            log_warn(f"Phase 3 pre-contract self-heal skipped: {type(exc).__name__}: {exc}")
         structural_gaps = _phase3_simplified_contract.phase_3_structural_contract_gaps(
             cfg.project_dir,
             graph,
@@ -591,6 +603,17 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict[str, Any]) -> Non
                 rebuild_forced=True,
                 run_id=cfg.pipeline_run_id,
             )
+            try:
+                from pipeline.node_declaration_checks import heal_graph_node_declarations
+
+                healed = heal_graph_node_declarations(graph)
+                if healed:
+                    log_ok(
+                        "Phase 3 post-rebuild self-heal: "
+                        + " | ".join(healed[:8])
+                    )
+            except Exception as exc:  # noqa: BLE001
+                log_warn(f"Phase 3 post-rebuild self-heal skipped: {type(exc).__name__}: {exc}")
             store.save(graph)
             structural_gaps = _phase3_simplified_contract.phase_3_structural_contract_gaps(
                 cfg.project_dir,

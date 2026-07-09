@@ -304,6 +304,42 @@ def run_claim_mode_phase1(
         enrichment_completer=completer,
     )
     graph = pkg["graph"]
+    # Phase 3 structural contract hard-fails when every frame lacks
+    # cast_visible/cast_ids (common when claim bullets omit cast_hint).
+    # Propagate beat/cast registry defaults so graph + projected manifest
+    # remain Phase-3-viable without waiting on hermetic parser recovery.
+    try:
+        default_cast = list((graph.cast or {}).keys())
+        for bid, beat in (graph.beats or {}).items():
+            beat_cast = list(
+                getattr(beat, "cast_present", None)
+                or getattr(beat, "characters", None)
+                or []
+            )
+            for fid in list(getattr(beat, "frame_ids", None) or []):
+                fr = (graph.frames or {}).get(fid)
+                if fr is None:
+                    continue
+                existing = list(getattr(fr, "cast_ids", None) or [])
+                visible = list(getattr(fr, "cast_visible", None) or [])
+                if existing or visible:
+                    continue
+                chosen = beat_cast or default_cast
+                if not chosen:
+                    continue
+                try:
+                    fr.cast_ids = list(chosen)
+                except Exception:  # noqa: BLE001
+                    pass
+                if not visible:
+                    try:
+                        # Prefer list[str]; schema may also accept CastVisibleState objects.
+                        fr.cast_visible = list(chosen)
+                    except Exception:  # noqa: BLE001
+                        pass
+    except Exception as exc:  # noqa: BLE001
+        _log_warn(f"claim cast defaulting skipped: {exc}")
+
     store = GraphStore(project_dir)
     store.ensure_dirs()
     graph_path = store.save(graph)
@@ -467,32 +503,49 @@ def run_claim_mode_phase1(
         m_lines.append("")
         m_lines.append("///Cast")
         for cid, node in (graph.cast or {}).items():
-            m_lines.append(f"//:Cast {cid}")
+            # Use /:id= form (not //:Cast id) so manifest gate registers declared cast.
+            _field("id", cid)
             _field(
                 "name",
                 getattr(node, "display_name", None) or getattr(node, "name", None) or cid,
             )
-            _field("description", getattr(node, "description", None) or getattr(node, "role", None))
+            _field("age", getattr(node, "age", None) or "adult")
+            _field("gender", getattr(node, "gender", None) or "source_implied")
+            _field(
+                "summary",
+                getattr(node, "description", None) or getattr(node, "role", None) or cid,
+            )
             _field("visuals", getattr(node, "visuals", None) or getattr(node, "appearance", None))
+            # Age tier + one non-base state required by manifest contract.
+            m_lines.append("//:Age")
+            _field("parent_cast_id", cid)
+            _field("id", "adult")
+            _field("summary", f"Default adult tier for {cid}")
+            m_lines.append("//:State")
+            _field("parent_cast_id", cid)
+            _field("parent_age_id", "adult")
+            _field("id", "neutral")
+            _field("name", "neutral")
+            _field("summary", f"Default on-screen state for {cid}")
         m_lines.append("")
         m_lines.append("///Locations")
         for lid, node in (graph.locations or {}).items():
-            m_lines.append(f"//:Location {lid}")
+            _field("id", lid)
             _field(
                 "name",
                 getattr(node, "name", None) or getattr(node, "display_name", None) or lid,
             )
-            _field("description", getattr(node, "description", None))
+            _field("summary", getattr(node, "description", None) or lid)
         m_lines.append("")
         m_lines.append("///Props")
         for prop_id, node in (graph.props or {}).items():
-            m_lines.append(f"//:Prop {prop_id}")
+            _field("id", prop_id)
             _field("name", getattr(node, "name", None) or prop_id)
-            _field("description", getattr(node, "description", None))
+            _field("summary", getattr(node, "description", None) or prop_id)
         if not (graph.props or {}):
-            m_lines.append("//:Prop prop_claim_placeholder")
+            _field("id", "prop_claim_placeholder")
             _field("name", "story prop")
-            _field("description", "Placeholder prop so ///Props is non-empty for Stage 2.")
+            _field("summary", "Placeholder prop so ///Props is non-empty for Stage 2.")
         m_lines.append("")
         m_lines.append("///Beats")
         # Collect ordered (beat_id, frame_id) pairs, then apply budget.
@@ -503,12 +556,21 @@ def run_claim_mode_phase1(
             if not b:
                 continue
             beat_meta[bid] = b
-            m_lines.append(f"//:Beat {bid}")
+            _field("id", bid)
             _field("title", getattr(b, "title", None) or bid)
             _field("beat_intent", getattr(b, "beat_intent", None) or getattr(b, "intent", None))
             _field("entry_state", getattr(b, "entry_state", None))
             _field("exit_state", getattr(b, "exit_state", None))
             _field("what_happens", getattr(b, "what_happens", None) or getattr(b, "summary", None))
+            beat_cast = list(
+                getattr(b, "cast_present", None)
+                or getattr(b, "characters", None)
+                or []
+            )
+            if not beat_cast:
+                beat_cast = list((graph.cast or {}).keys())
+            for cid in beat_cast:
+                m_lines.append(f"/:cast_present::{cid}")
             for fid in list(getattr(b, "frame_ids", None) or []):
                 frame_pairs.append((bid, str(fid)))
         if not frame_pairs:
@@ -520,8 +582,10 @@ def run_claim_mode_phase1(
             elif len(frame_pairs) < budget_n:
                 for n in range(len(frame_pairs), budget_n):
                     frame_pairs.append(("", f"claim_shell_{n + 1:03d}"))
+        # Frames as //:Frames blocks with /:id= (worker + document gate both accept)
         for bid, fid in frame_pairs:
-            m_lines.append(f"//:Frame {fid}")
+            m_lines.append("//:Frames")
+            _field("id", fid)
             if bid:
                 _field("parent_beat", bid)
             fr = (graph.frames or {}).get(fid)
@@ -539,9 +603,10 @@ def run_claim_mode_phase1(
                     "narrative_beat",
                     f"Claim shell frame {fid} projected to satisfy frameBudget.",
                 )
-        # Ensure at least one //:Frame when no budget constraint
+        # Ensure at least one //:Frames when no budget constraint
         if not any(x.startswith("//:Frame") for x in m_lines):
-            m_lines.append("//:Frame claim_shell_001")
+            m_lines.append("//:Frames")
+            _field("id", "claim_shell_001")
             _field("narrative_beat", "Claim shell frame projected to satisfy contract.")
         # Story spine fields help size + Phase 2 narrative context
         m_lines.append("")

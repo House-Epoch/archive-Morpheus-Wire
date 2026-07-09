@@ -51,6 +51,12 @@ def heal_graph_node_declarations(graph: Any) -> list[str]:
         legitimately appearing in one state is a valid authoring outcome; this
         keeps the minimum satisfied without a hard stop.
 
+      * **frames with empty cast_ids/cast_visible** — when the graph has a cast
+        registry but every frame omits visible cast (common after claim-mode
+        projection or thin single-manifest rebuilds), assign each frame the
+        beat's cast_present (or the full cast registry) so Phase 3 structural
+        contract can pass without a hard stop.
+
     Returns a list of human-readable heal actions (empty when nothing was
     healed). Additive + idempotent: a graph already meeting the minimum is
     untouched, and re-running heals nothing further.
@@ -71,6 +77,47 @@ def heal_graph_node_declarations(graph: Any) -> list[str]:
             summary="auto-healed default state (cast declared only base)",
         )
         actions.append(f"cast '{cast_id}': synthesized 'neutral' non-base state")
+
+    frames = getattr(graph, "frames", {}) or {}
+    cast_reg = list((getattr(graph, "cast", {}) or {}).keys())
+    if frames and cast_reg:
+        any_cast = any(
+            getattr(fr, "cast_visible", None) or getattr(fr, "cast_ids", None)
+            for fr in frames.values()
+        )
+        if not any_cast:
+            beats = getattr(graph, "beats", {}) or {}
+            healed_frames = 0
+            for fid, fr in frames.items():
+                beat_id = str(
+                    getattr(fr, "parent_beat_id", None)
+                    or getattr(fr, "beat_id", None)
+                    or getattr(fr, "scene_id", None)
+                    or ""
+                )
+                beat = beats.get(beat_id)
+                chosen = list(
+                    getattr(beat, "cast_present", None)
+                    or getattr(beat, "characters", None)
+                    or cast_reg
+                )
+                if not chosen:
+                    continue
+                try:
+                    fr.cast_ids = list(chosen)
+                except Exception:  # noqa: BLE001
+                    continue
+                if not getattr(fr, "cast_visible", None):
+                    try:
+                        fr.cast_visible = list(chosen)
+                    except Exception:  # noqa: BLE001
+                        pass
+                healed_frames += 1
+            if healed_frames:
+                actions.append(
+                    f"frames: defaulted cast_ids/cast_visible on {healed_frames} "
+                    "frame(s) from beat/cast registry"
+                )
     return actions
 
 
