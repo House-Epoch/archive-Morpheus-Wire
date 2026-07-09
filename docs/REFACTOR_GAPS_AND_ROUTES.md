@@ -426,7 +426,7 @@ O3 ─► G-M5 prior-frame policy
 | S3 claim builder | Track S | DONE | |
 | S4 field enrich | Track S | DONE | |
 | S5 gate dirty | Track S | DONE | |
-| S6 claim default | Track S | ☐ blocked (G-C3) | |
+| S6 claim default | Track S | SCAFFOLD (ablation harness; default still manifest) | |
 
 ---
 

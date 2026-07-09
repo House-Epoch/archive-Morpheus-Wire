@@ -1837,6 +1837,7 @@ agent_prompts/
 | **S3** | Claim builder + threads/presence/projection | **DONE** — `claim_builder.py` (mode flag OFF) |
 | **S4** | Field-contract enrichment (world-first) | **DONE** — `field_contracts.py` + `field_enrichment.py` |
 | **S5** | Beat-gate typed ops + dirty re-enrich | **DONE** — `gate_ops.py` |
+| **S6** | Claim default after ablation | **SCAFFOLD** — canned table + rollback tests; default still manifest |
 | **G-D1…D7** | Deferred parked | listed not forgotten |
 
 **Owner questions (defaults apply until answered):** gaps doc **§0 Q-A…Q-H**.
@@ -2034,7 +2035,8 @@ Ship **before** claim mode. Unblocks story without census.
 | **Ops** | Prod default flip; manifest = rollback |
 | **Refactor** | Schedule delete of manifest-only authoring one release later (not same PR) |
 | **Depends** | S5 green ×2 benchmarks |
-| **Confirm** | [ ] Ablation table committed (manifest vs claim: cost, drift, projection findings) [ ] Rollback flag tested |
+| **Confirm** | [x] Ablation **scaffold** table committed (`docs/inspections/s6_ablation_canned.md` — claim row filled from canned; manifest $ / wall **operator-live**) [x] Rollback flag tested (`MORPHEUSWIRE_STAGE1_MODE=manifest`) [ ] Live $ / wall on two benchmarks [ ] **Default flip** to claim (blocked until live cells green) |
+| **Status** | **SCAFFOLD DONE** — `claim_ablation.py` + `scripts/run_stage1_ablation.py`; production default remains **manifest** |
 
 ---
 
