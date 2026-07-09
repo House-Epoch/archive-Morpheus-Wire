@@ -8,6 +8,12 @@ import pytest
 from pipeline.phases.phase_1_outline import Phase1OutlineContext, run_phase_1_outline
 
 
+@pytest.fixture(autouse=True)
+def _manifest_stage1_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests exercise hermetic manifest Phase 1, not S6 claim default."""
+    monkeypatch.setenv("MORPHEUSWIRE_STAGE1_MODE", "manifest")
+
+
 class FakeTimer:
     def elapsed_str(self) -> str:
         return "0.1s"

@@ -347,6 +347,15 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "featured_demo_scaffold_hydrate_timeout",
     "persistence_image_transform_unavailable_fallback_to_original",
     "project_dir_mtime_claim_failed",
+    # Gate ops / spatial gates / graph version guard (Track S + D + O1)
+    "apply_failed",
+    "reenrich_failed",
+    "dirty_resolve_failed",
+    "outline_tree_failed",
+    "gate_a_failed",
+    "gate_b_failed",
+    "worker_graph_version_check_skipped",
+    "worker_graph_version_unsupported",
 )
 
 KNOWN_EVENT_NAMES = frozenset(KNOWN_EVENT_NAMES_LIST)

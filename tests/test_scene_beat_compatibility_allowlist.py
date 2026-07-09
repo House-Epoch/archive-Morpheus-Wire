@@ -33,6 +33,9 @@ SCAN_TARGETS = (
 ALLOWED_DIRECT_LEGACY_PATHS = {
     Path("pipeline/graph/materializer.py"),
     Path("pipeline/graph/schema.py"),
+    # O1 dual-read: SceneNode registry + v2 parent_scene_id / frame.scene_id
+    Path("pipeline/graph/narrative_graph.py"),
+    Path("pipeline/graph/ontology.py"),
 }
 
 

@@ -142,10 +142,23 @@ def test_gate_b_skips_spatial_when_mapcog_down(tmp_path: Path):
     assert tree["gateB"]["status"] == GATE_B_SKIPPED_SPATIAL
 
 
-def test_gate_b_force_mapcog_pin(tmp_path: Path):
-    result = approve_graph_gate_b(tmp_path, force_spatial_mode="mapcog")
+def test_gate_b_force_mapcog_pin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # URL set → mapcog_configured; health down → mock pin still gate-approved
+    monkeypatch.setenv("MORPHEUSWIRE_MAPCOG_URL", "https://mapcog.example.invalid")
+    monkeypatch.setenv("MORPHEUSWIRE_MAPCOG_FORCE_MOCK", "1")
+    from pipeline.graph.claim_builder import build_graph_from_claims
+    import json
+    from pathlib import Path as P
+
+    fixtures = P(__file__).resolve().parent / "fixtures" / "claims"
+    bible = json.loads((fixtures / "canned_bible.json").read_text(encoding="utf-8"))
+    story = json.loads((fixtures / "canned_story.json").read_text(encoding="utf-8"))
+    graph = build_graph_from_claims(bible, story, project_id=tmp_path.name)
+    result = approve_graph_gate_b(
+        tmp_path, force_spatial_mode="mapcog", graph=graph, run_acts=True
+    )
     assert result["status"] == "approved"
-    assert result["spatialMode"] == "mapcog"
+    assert result["spatialMode"] in {"mapcog", "mock_pin"}
     assert result["worldVersion"]
 
 

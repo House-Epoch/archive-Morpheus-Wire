@@ -29,8 +29,12 @@ def _seed_project(tmp_path: Path) -> Path:
     return proj
 
 
-def test_claim_mode_off_by_default(monkeypatch) -> None:
+def test_claim_mode_on_by_default_s6(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_STAGE1_MODE", raising=False)
+    assert stage1_claim_mode_enabled() is True
+    # Without project sources claim path raises / soft-fails — dry_run still True
+    # when enabled; empty project returns handled=False only when mode off
+    monkeypatch.setenv("MORPHEUSWIRE_STAGE1_MODE", "manifest")
     assert stage1_claim_mode_enabled() is False
     assert maybe_run_claim_mode_phase1(Path("."), dry_run=True) is False
 
