@@ -1,7 +1,7 @@
-"""DeepSeek / cheap plain-completion adapter for S4 field enrichment.
+"""DeepSeek field enrichment adapter (post Stage 1 topology freeze).
 
-Default Phase 1 claim enrich uses ``mock_field_completer`` unless
-``MORPHEUSWIRE_STAGE1_ENRICH_MOCK=0`` and a provider is configured.
+Graph-edit / claim invent use Grok (see ``pipeline.llm.task_routing``).
+Enrichment (appearance, wardrobe, world prose) uses **DeepSeek** only.
 """
 
 from __future__ import annotations
@@ -16,23 +16,17 @@ def enrich_llm_enabled() -> bool:
     mock = (os.getenv("MORPHEUSWIRE_STAGE1_ENRICH_MOCK") or "1").strip().lower()
     if mock not in {"0", "false", "no", "off"}:
         return False
-    return bool(
-        (os.getenv("DEEPSEEK_API_KEY") or os.getenv("MORPHEUSWIRE_DEEPSEEK_API_KEY") or "").strip()
-        or (os.getenv("XAI_API_KEY") or "").strip()
-    )
+    from pipeline.llm.task_routing import enrich_keys_configured
+
+    return enrich_keys_configured()
 
 
 def deepseek_field_completer(prompt: str, *, field_key: str, job: EnrichmentJob) -> str:
-    """Plain-string completion — no JSON response_format (S4 contract)."""
-    from pipeline.llm.xai_client import XAIClient
+    """Plain-string completion via DeepSeek — no JSON response_format (S4 contract)."""
+    from pipeline.llm.task_routing import enrich_model, get_sync_enrich_client
 
-    model = (
-        os.getenv("MORPHEUSWIRE_STAGE1_ENRICH_MODEL")
-        or os.getenv("MORPHEUSWIRE_DEEPSEEK_MODEL")
-        or "deepseek-chat"
-    ).strip()
-    client = XAIClient()
-    # generate_text path: plain completion
+    model = enrich_model()
+    client = get_sync_enrich_client()
     text = str(
         client.generate_text(
             prompt=prompt,
@@ -47,7 +41,6 @@ def deepseek_field_completer(prompt: str, *, field_key: str, job: EnrichmentJob)
         )
         or ""
     ).strip()
-    # Strip accidental fences
     if text.startswith("```"):
         lines = text.splitlines()
         text = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:]).strip()
@@ -55,7 +48,7 @@ def deepseek_field_completer(prompt: str, *, field_key: str, job: EnrichmentJob)
 
 
 def resolve_enrich_completer() -> Any:
-    """Return mock or live completer based on env."""
+    """Return mock or live DeepSeek completer based on env."""
     from pipeline.graph.field_enrichment import mock_field_completer
 
     if enrich_llm_enabled():

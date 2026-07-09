@@ -194,14 +194,15 @@ def _call_claim_llm(
     # Sync client required: claim fan-out runs inside ThreadPoolExecutor
     # workers (not an async event loop). Async XAIClient.generate_json
     # would return a bare coroutine → "non-object JSON".
-    from pipeline.llm.xai_client import SyncXAIClient
+    # Graph/claim invent is Grok (xAI), not DeepSeek enrichment.
+    from pipeline.llm.task_routing import get_sync_graph_edit_client, graph_edit_model
 
-    client = SyncXAIClient()
+    client = get_sync_graph_edit_client()
     result = client.generate_json(
         schema=schema,
         system_prompt=system_prompt,
         prompt=user_prompt,
-        model=model,
+        model=(model or "").strip() or graph_edit_model(),
         task_hint=schema_name,
         temperature=0.4,
         max_tokens=16384,

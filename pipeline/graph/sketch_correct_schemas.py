@@ -145,14 +145,12 @@ def run_graph_corrector_llm(
     *,
     source_text: str,
     det_active_schema: dict[str, Any] | str,
-    model: str = "grok-latest",
+    model: str = "",
     creative_freedom: str = "balanced",
     extra: str = "",
 ) -> CorrectionBatch:
-    """Call SyncXAIClient structured JSON → CorrectionBatch."""
-    import json
-
-    from pipeline.llm.xai_client import SyncXAIClient
+    """Call Grok (xAI) structured JSON → CorrectionBatch (graph-edit path)."""
+    from pipeline.llm.task_routing import get_sync_graph_edit_client, graph_edit_model
 
     if isinstance(det_active_schema, dict):
         from pipeline.graph.sketch_packet import render_det_active_schema_for_prompt
@@ -167,12 +165,12 @@ def run_graph_corrector_llm(
         creative_freedom=creative_freedom,
         extra=extra,
     )
-    client = SyncXAIClient()
+    client = get_sync_graph_edit_client()
     result = client.generate_json(
         schema=correction_batch_json_schema(),
         system_prompt=CORRECTOR_SYSTEM_PROMPT,
         prompt=user,
-        model=model,
+        model=(model or "").strip() or graph_edit_model(),
         task_hint="graph_correction_batch",
         temperature=0.3,
         max_tokens=8192,

@@ -227,9 +227,18 @@ class _ProviderProfile:
     min_max_tokens: int
 
 
-def _build_provider_profile(provider: str | None) -> "_ProviderProfile":
-    """Build a provider profile by name (defaults to the global LLM_PROVIDER)."""
+def _build_provider_profile(
+    provider: str | None,
+    *,
+    model: str | None = None,
+) -> "_ProviderProfile":
+    """Build a provider profile by name (defaults to the global LLM_PROVIDER).
+
+    Optional ``model`` overrides the provider's default model id (used by
+    task routing: graph-edit → Grok, enrichment → DeepSeek).
+    """
     name = (provider or LLM_PROVIDER or "xai").strip().lower()
+    model_override = (model or "").strip() or None
     if name == "deepseek":
         # deepseek-v4-flash is a reasoning model: it spends completion-token
         # budget on hidden reasoning before emitting `content`, so too small a
@@ -240,7 +249,8 @@ def _build_provider_profile(provider: str | None) -> "_ProviderProfile":
             name="deepseek",
             label="deepseek",
             base_url=os.getenv("MORPHEUSWIRE_DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
-            default_model=os.getenv("MORPHEUSWIRE_DEEPSEEK_MODEL", "deepseek-v4-flash"),
+            default_model=model_override
+            or os.getenv("MORPHEUSWIRE_DEEPSEEK_MODEL", "deepseek-v4-flash"),
             # DeepSeek exposes the key under DEEPSEEK_API in this repo's .env;
             # accept the more conventional names too so the swap is portable.
             api_key_envs=("DEEPSEEK_API", "DEEPSEEK_API_KEY", "DEEPSEEK_API_TOKEN"),
@@ -249,12 +259,13 @@ def _build_provider_profile(provider: str | None) -> "_ProviderProfile":
             min_max_tokens=int(os.getenv("MORPHEUSWIRE_DEEPSEEK_MIN_MAX_TOKENS", "16000")),
         )
     # Single xAI model surface. `grok-latest` always points at the current Grok
-    # release; it honours strict json_schema and is multimodal.
+    # release (e.g. Grok 4.5); it honours strict json_schema and is multimodal.
     return _ProviderProfile(
         name="xai",
         label="xai",
         base_url=XAI_BASE_URL,
-        default_model=os.getenv("MORPHEUSWIRE_GROK_MODEL", "grok-latest"),
+        default_model=model_override
+        or os.getenv("MORPHEUSWIRE_GROK_MODEL", "grok-latest"),
         api_key_envs=("XAI_API_KEY",),
         supports_json_schema=True,
         supports_vision=True,
@@ -950,11 +961,24 @@ def _sync_guarded_chat_create(create_call: Callable[[], Any]) -> Any:
 
 
 class _BaseXAIClient:
-    def __init__(self, api_key: str | None = None, *, provider: str | None = None):
+    def __init__(
+        self,
+        api_key: str | None = None,
+        *,
+        provider: str | None = None,
+        model: str | None = None,
+    ):
         # provider=None inherits the global default (MORPHEUSWIRE_LLM_PROVIDER);
         # provider="xai" pins this client to grok regardless of the default
-        # (required for vision QC, the Morpheus agent, and any multimodal call).
-        self.profile = _build_provider_profile(provider) if provider else _DEFAULT_PROFILE
+        # (required for vision QC, graph-edit, the Morpheus agent, multimodal).
+        # Optional model= sets the profile default (task routing: Grok vs DeepSeek).
+        if provider is not None or model is not None:
+            self.profile = _build_provider_profile(
+                provider if provider is not None else LLM_PROVIDER,
+                model=model,
+            )
+        else:
+            self.profile = _DEFAULT_PROFILE
         self.api_key = _resolve_provider_api_key(api_key, profile=self.profile)
         if not self.api_key:
             raise ValueError(
@@ -983,8 +1007,14 @@ class _BaseXAIClient:
 class XAIClient(_BaseXAIClient):
     """Async xAI client for runtime modules."""
 
-    def __init__(self, api_key: str | None = None, *, provider: str | None = None):
-        super().__init__(api_key=api_key, provider=provider)
+    def __init__(
+        self,
+        api_key: str | None = None,
+        *,
+        provider: str | None = None,
+        model: str | None = None,
+    ):
+        super().__init__(api_key=api_key, provider=provider, model=model)
         self.client = AsyncOpenAI(api_key=self.api_key, base_url=self.profile.base_url)
         from pipeline.llm._prompt_trace import install_xai_trace
         install_xai_trace(self.client, is_async=True)
@@ -1407,8 +1437,14 @@ class XAIClient(_BaseXAIClient):
 class SyncXAIClient(_BaseXAIClient):
     """Sync xAI client for subprocess-style agent runners."""
 
-    def __init__(self, api_key: str | None = None, *, provider: str | None = None):
-        super().__init__(api_key=api_key, provider=provider)
+    def __init__(
+        self,
+        api_key: str | None = None,
+        *,
+        provider: str | None = None,
+        model: str | None = None,
+    ):
+        super().__init__(api_key=api_key, provider=provider, model=model)
         self.client = OpenAI(api_key=self.api_key, base_url=self.profile.base_url)
         from pipeline.llm._prompt_trace import install_xai_trace
         install_xai_trace(self.client, is_async=False)

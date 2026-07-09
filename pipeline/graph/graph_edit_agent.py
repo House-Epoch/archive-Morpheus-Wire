@@ -212,7 +212,7 @@ def run_graph_edit_on_file(
 
     batch: CorrectionBatch
     if allow_llm:
-        from pipeline.llm.xai_client import SyncXAIClient
+        from pipeline.llm.task_routing import get_sync_graph_edit_client, graph_edit_model
 
         system = _load_prompt()
         user = build_graph_edit_user_prompt(
@@ -223,10 +223,9 @@ def run_graph_edit_on_file(
             creative_freedom=creative_freedom,
             graph_path=str(store.graph_path),
         )
-        client = SyncXAIClient()
-        model_name = (model or "").strip() or (
-            __import__("os").getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL") or "grok-latest"
-        ).strip()
+        # Always Grok (xAI) for graph-edit — never DeepSeek global default.
+        client = get_sync_graph_edit_client()
+        model_name = (model or "").strip() or graph_edit_model()
         result = client.generate_json(
             schema=correction_batch_json_schema(),
             system_prompt=system,

@@ -46,6 +46,11 @@ Wrapper: `python scripts/sketch_correct_graph.py …`
 Field usage catalog (agent contract): `pipeline/graph/field_usage.py`  
 System prompt: `agent_prompts/stage1/graph_edit_agent.md`
 
+**LLM routing:** graph-edit / corrector / claim invent always use **xAI Grok**
+(`MORPHEUSWIRE_GRAPH_EDIT_MODEL` or `MORPHEUSWIRE_GROK_MODEL` / `grok-latest`),
+even when `MORPHEUSWIRE_LLM_PROVIDER=deepseek`. Field enrichment uses **DeepSeek**
+(`MORPHEUSWIRE_ENRICH_PROVIDER`, key `DEEPSEEK_API`). See `pipeline/llm/task_routing.py`.
+
 ---
 
 ## `sw_read_manifest`
