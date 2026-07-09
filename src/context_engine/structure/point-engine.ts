@@ -23,6 +23,7 @@ import {
   NARRATIVE_BEAT_MAP,
 } from '../glyphs/auto-prompter.js';
 import { MEDIA_PRESET, PROMPT_SUFFIX } from '../glyphs/library.js';
+import { createLiteClient, getLiteApiKey, getLiteModel } from '../../api/lite-llm.js';
 import {
   getAncestorChain,
   getPointGlyphChainMerged,
@@ -62,11 +63,9 @@ export class PointEngine {
   }
 
   private getGrokClient(): OpenAI {
+    // Lite path: DeepSeek V4 Flash (legacy method name retained)
     if (!this.grokClient) {
-      this.grokClient = new OpenAI({
-        apiKey: this.apiKey ?? process.env.XAI_API_KEY ?? '',
-        baseURL: 'https://api.x.ai/v1',
-      });
+      this.grokClient = createLiteClient(this.apiKey ?? getLiteApiKey());
     }
     return this.grokClient;
   }
@@ -384,7 +383,7 @@ export class PointEngine {
 
         try {
           const response = await client.chat.completions.create({
-            model: 'grok-4-1-fast',
+            model: getLiteModel(),
             messages: [{ role: 'user', content: prompt }],
             max_tokens: 200,
           });

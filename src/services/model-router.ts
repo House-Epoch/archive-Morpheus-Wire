@@ -26,7 +26,7 @@ export type Operation = (typeof Operation)[keyof typeof Operation];
 // ── Routing result ─────────────────────────────────────────────────
 
 export interface ModelRoute {
-  provider: 'anthropic' | 'xai';
+  provider: 'anthropic' | 'deepseek' | 'xai';
   model: string;
 }
 
@@ -38,7 +38,8 @@ export interface RouteOptions {
 // ── Constants ──────────────────────────────────────────────────────
 
 const HEAVY: ModelRoute = { provider: 'anthropic', model: 'claude-opus-4-6' } as const;
-const LITE:  ModelRoute = { provider: 'xai',       model: 'grok-4-1-fast'  } as const;
+/** Lightweight tier — DeepSeek V4 Flash (replaces grok-4-1-fast). */
+const LITE: ModelRoute = { provider: 'deepseek', model: 'deepseek-v4-flash' } as const;
 
 // ── Router ─────────────────────────────────────────────────────────
 

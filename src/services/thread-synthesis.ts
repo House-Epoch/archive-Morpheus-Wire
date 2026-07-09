@@ -333,7 +333,8 @@ export async function refineStoryThreadsWithGrok(
   entities: ThreadSynthesisEntity[],
   candidates: DeterministicStoryThreadCandidate[],
 ): Promise<RefinedStoryThread[]> {
-  if (!process.env.XAI_API_KEY || candidates.length === 0 || scenes.length === 0) {
+  const { hasLiteApiKey } = await import('../api/lite-llm.js');
+  if (!hasLiteApiKey() || candidates.length === 0 || scenes.length === 0) {
     return buildFallbackStoryThreads(candidates);
   }
 

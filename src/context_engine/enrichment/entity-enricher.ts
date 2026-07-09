@@ -3,7 +3,7 @@
  *
  * 3-stage pipeline:
  * 1. EXTRACT (pure TS): Entity + evidence extraction with 20-token context windows
- * 2. SYNTHESIZE (Grok via xAI): World context generation + structured fields per entity
+ * 2. SYNTHESIZE (DeepSeek V4 Flash): World context + structured fields per entity
  * 3. MAP (pure TS): Field-to-glyph mapping using lookup tables
  *
  * Low-evidence entities get INFERRED descriptions from world context, never left blank.
@@ -24,6 +24,7 @@ import {
   CLOTHING_KEYWORDS, CLOTHING_STYLE, PROP_KEYWORDS, LOCATION_TYPE, ERA_KEYWORDS,
 } from '../extraction/entity-extractor.js';
 import { grabEntityContext } from '../extraction/context-grabber.js';
+import { createLiteClient, getLiteApiKey, getLiteModel } from '../../api/lite-llm.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -73,11 +74,9 @@ export class EntityEnricher {
   constructor(private apiKey?: string) {}
 
   private getGrokClient(): OpenAI {
+    // Lite path: DeepSeek V4 Flash (legacy method name retained)
     if (!this.grokClient) {
-      this.grokClient = new OpenAI({
-        apiKey: this.apiKey ?? process.env.XAI_API_KEY ?? '',
-        baseURL: 'https://api.x.ai/v1',
-      });
+      this.grokClient = createLiteClient(this.apiKey ?? getLiteApiKey());
     }
     return this.grokClient;
   }
@@ -441,7 +440,7 @@ export class EntityEnricher {
 
     try {
       const response = await client.chat.completions.create({
-        model: 'grok-4-1-fast',
+        model: getLiteModel(),
         messages: [{ role: 'user', content: prompt }],
         max_tokens: 1200,
       });
@@ -615,7 +614,7 @@ export class EntityEnricher {
 
     try {
       const response = await client.chat.completions.create({
-        model: 'grok-4-1-fast',
+        model: getLiteModel(),
         messages: [{ role: 'user', content: prompt }],
         max_tokens: 600,
       });
@@ -672,7 +671,7 @@ export class EntityEnricher {
 
     try {
       const response = await client.chat.completions.create({
-        model: 'grok-4-1-fast',
+        model: getLiteModel(),
         messages: [{ role: 'user', content: prompt }],
         max_tokens: 500,
       });
@@ -721,7 +720,7 @@ export class EntityEnricher {
 
     try {
       const response = await client.chat.completions.create({
-        model: 'grok-4-1-fast',
+        model: getLiteModel(),
         messages: [{ role: 'user', content: prompt }],
         max_tokens: 400,
       });
@@ -767,7 +766,7 @@ export class EntityEnricher {
 
     try {
       const response = await client.chat.completions.create({
-        model: 'grok-4-1-fast',
+        model: getLiteModel(),
         messages: [{ role: 'user', content: prompt }],
         max_tokens: 400,
       });
@@ -1533,7 +1532,7 @@ STYLE: ${field.rubric}`;
       const userPrompt = this.buildWaveUserPrompt(item.context, item.field);
 
       const response = await client.chat.completions.create({
-        model: 'grok-4-1-fast',
+        model: getLiteModel(),
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },

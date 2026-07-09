@@ -116,7 +116,7 @@ export const MODEL_ROUTING: Record<string, ModelTier> = {
   cp3_summary: 'heavy',
   single_enrichment: 'heavy',
 
-  // Lite by default (Grok 4-1 Fast)
+  // Lite by default (DeepSeek V4 Flash)
   gp1_summary: 'lite',
   cp1_summary: 'lite',
   continuity_report: 'lite',

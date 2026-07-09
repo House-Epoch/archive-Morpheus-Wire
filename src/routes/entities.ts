@@ -376,9 +376,10 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
       return reply.status(404).send({ success: false, error: 'Entity not found' });
     }
 
-    const apiKey = process.env.XAI_API_KEY;
+    const { getLiteApiKey, getLiteModel } = await import('../api/lite-llm.js');
+    const apiKey = getLiteApiKey();
     if (!apiKey) {
-      return reply.status(500).send({ success: false, error: 'XAI_API_KEY not configured' });
+      return reply.status(500).send({ success: false, error: 'DEEPSEEK_API not configured' });
     }
 
     try {
@@ -557,16 +558,16 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
         `Every field MUST have a complete, specific answer. Do NOT say "insufficient evidence".\n\n` +
         fieldSpec;
 
-      // ── Call Grok ──
+      // ── Call lite LLM (DeepSeek V4 Flash) ──
       const client = enricher['getGrokClient']();
       const response = await client.chat.completions.create({
-        model: 'grok-4-1-fast',
+        model: getLiteModel(),
         messages: [{ role: 'user', content: prompt }],
         max_tokens: 800,
       });
 
       let raw = response.choices[0]?.message?.content?.trim() ?? '{}';
-      request.log.info({ entityName: entity.name, grokRawLength: raw.length, grokRaw: raw.slice(0, 500) }, 'Grok enrich response');
+      request.log.info({ entityName: entity.name, liteRawLength: raw.length, liteRaw: raw.slice(0, 500) }, 'DeepSeek enrich response');
 
       if (raw.startsWith('```')) {
         raw = raw.replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '');
@@ -576,8 +577,8 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
       try {
         fields = JSON.parse(raw);
       } catch (parseErr) {
-        request.log.error({ raw: raw.slice(0, 500), parseErr }, 'Grok returned invalid JSON');
-        return reply.status(500).send({ success: false, error: 'Grok returned invalid JSON', raw: raw.slice(0, 300) });
+        request.log.error({ raw: raw.slice(0, 500), parseErr }, 'Lite LLM returned invalid JSON');
+        return reply.status(500).send({ success: false, error: 'Lite LLM returned invalid JSON', raw: raw.slice(0, 300) });
       }
 
       request.log.info({ entityName: entity.name, fieldKeys: Object.keys(fields), fieldCount: Object.keys(fields).length }, 'Parsed enrichment fields');

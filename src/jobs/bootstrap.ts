@@ -2661,13 +2661,14 @@ async function stageWorldContext(
   logger: PipelineLogger,
   onSubProgress?: (fraction: number) => Promise<void>,
 ): Promise<void> {
-  const apiKey = process.env.XAI_API_KEY;
+  const { getLiteApiKey } = await import('../api/lite-llm.js');
+  const apiKey = getLiteApiKey();
   if (!apiKey) {
-    logger.warn('world_context', 'XAI_API_KEY not set ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â skipping LLM enrichment');
+    logger.warn('world_context', 'DEEPSEEK_API not set — skipping LLM enrichment');
     return;
   }
 
-  logger.info('world_context', 'Starting entity enrichment via Grok', {
+  logger.info('world_context', 'Starting entity enrichment via DeepSeek V4 Flash', {
     entityCount: entityRecords.length,
     sceneCount: scenes.length,
   });

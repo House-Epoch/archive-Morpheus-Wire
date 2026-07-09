@@ -345,36 +345,28 @@ function parseSeedResponse(response: string): string | null {
 // ============================================================
 
 async function callLLM(
-  provider: 'anthropic' | 'xai',
+  provider: 'anthropic' | 'deepseek' | 'xai',
   model: string,
   prompt: string,
 ): Promise<string> {
-  if (provider === 'xai') {
+  if (provider === 'xai' || provider === 'deepseek') {
     return callGrok(model, prompt);
   }
   return callAnthropic(model, prompt);
 }
 
 async function callGrok(model: string, prompt: string): Promise<string> {
-  const apiKey = process.env.XAI_API_KEY || process.env.GROK_API_KEY;
-  if (!apiKey) throw new Error('XAI_API_KEY not configured');
-
-  const response = await fetch('https://api.x.ai/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model,
-      messages: [{ role: 'user', content: prompt }],
-      temperature: 0.5,
-      max_tokens: 500,
-    }),
+  // Lite path: DeepSeek V4 Flash (legacy name retained)
+  const { liteChatCompletionsFetch, getLiteModel } = await import('../api/lite-llm.js');
+  const response = await liteChatCompletionsFetch({
+    model: model || getLiteModel(),
+    messages: [{ role: 'user', content: prompt }],
+    temperature: 0.5,
+    max_tokens: 500,
   });
 
   if (!response.ok) {
-    throw new Error(`Grok API error: ${response.status} ${response.statusText}`);
+    throw new Error(`Lite LLM (DeepSeek) error: ${response.status} ${response.statusText}`);
   }
 
   const data = await response.json() as any;

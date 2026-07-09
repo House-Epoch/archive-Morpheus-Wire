@@ -67,7 +67,7 @@ export async function checkDrift(
     let similarityScore: number;
     let driftDetails: string;
 
-    if (provider === 'xai') {
+    if (provider === 'xai' || provider === 'deepseek') {
       // Use Grok for comparison (Lite path)
       const response = await callGrok(model, prompt);
       const parsed = parseComparisonResponse(response);
@@ -121,7 +121,7 @@ ${currentProse}
 OUTLINE:`;
 
   try {
-    if (provider === 'xai') {
+    if (provider === 'xai' || provider === 'deepseek') {
       return await callGrok(model, prompt);
     } else {
       return await callAnthropic(model, prompt);
@@ -189,25 +189,17 @@ function parseComparisonResponse(response: string): {
 // ============================================================
 
 async function callGrok(model: string, prompt: string): Promise<string> {
-  const apiKey = process.env.XAI_API_KEY || process.env.GROK_API_KEY;
-  if (!apiKey) throw new Error('XAI_API_KEY not configured');
-
-  const response = await fetch('https://api.x.ai/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model,
-      messages: [{ role: 'user', content: prompt }],
-      temperature: 0.2,
-      max_tokens: 500,
-    }),
+  // Lite path: DeepSeek V4 Flash (legacy name retained)
+  const { liteChatCompletionsFetch, getLiteModel } = await import('../api/lite-llm.js');
+  const response = await liteChatCompletionsFetch({
+    model: model || getLiteModel(),
+    messages: [{ role: 'user', content: prompt }],
+    temperature: 0.2,
+    max_tokens: 500,
   });
 
   if (!response.ok) {
-    throw new Error(`Grok API error: ${response.status} ${response.statusText}`);
+    throw new Error(`Lite LLM (DeepSeek) error: ${response.status} ${response.statusText}`);
   }
 
   const data = await response.json() as any;
