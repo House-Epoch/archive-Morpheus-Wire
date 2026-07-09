@@ -69,6 +69,62 @@ def write_claim_json(path: Path, data: dict[str, Any]) -> None:
 
 
 def _read_source_text(project_dir: Path) -> str:
+    """Load story/concept prose for Lucid bootstrap + graph-edit.
+
+    Prefer pure narrative files under ``source_files/``. Do **not** feed
+    ``onboarding_config.json`` into extract/census — that poisons topology with
+    config keys and file markers (observed live: 5 garbage beats, 197 cast).
+    """
+    source_dir = Path(project_dir) / "source_files"
+    skip_names = {
+        "onboarding_config.json",
+        "context_review.md",
+        "scene_map.json",
+        "visual_references.md",
+    }
+    story_suffixes = {".md", ".txt", ".fountain", ".docx"}
+    if source_dir.is_dir():
+        chunks: list[str] = []
+        # Prefer declared sourceFiles order when present
+        ordered: list[Path] = []
+        try:
+            from pipeline import project_runtime_config as prc
+
+            cfg = prc.read_onboarding_config(project_dir) or {}
+            for item in cfg.get("sourceFiles") or []:
+                rel = str(item).replace("source_files/", "").strip()
+                if not rel or rel in skip_names:
+                    continue
+                p = source_dir / rel
+                if p.is_file():
+                    ordered.append(p)
+        except Exception:  # noqa: BLE001
+            ordered = []
+        if not ordered:
+            ordered = sorted(
+                p
+                for p in source_dir.rglob("*")
+                if p.is_file()
+                and p.name not in skip_names
+                and p.suffix.lower() in story_suffixes
+            )
+        for path in ordered:
+            if path.name in skip_names:
+                continue
+            if path.suffix.lower() not in story_suffixes and path.suffix.lower() not in {".md", ".txt"}:
+                # skip non-prose even if declared
+                if path.suffix.lower() in {".json", ".yaml", ".yml"}:
+                    continue
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except Exception:  # noqa: BLE001
+                continue
+            if text.strip():
+                chunks.append(text)
+        if chunks:
+            return "\n\n".join(chunks)
+
+    # Fallback: manifest helper (includes onboarding) only if no story files
     try:
         from pipeline import manifest_language as ml
 
@@ -77,17 +133,6 @@ def _read_source_text(project_dir: Path) -> str:
             return str(text)
     except Exception:  # noqa: BLE001
         pass
-    source_dir = Path(project_dir) / "source_files"
-    if source_dir.is_dir():
-        chunks: list[str] = []
-        for path in sorted(source_dir.rglob("*")):
-            if path.is_file() and path.suffix.lower() in {".md", ".txt", ".fountain"}:
-                try:
-                    chunks.append(path.read_text(encoding="utf-8", errors="replace"))
-                except Exception:  # noqa: BLE001
-                    continue
-        if chunks:
-            return "\n\n".join(chunks)
     return ""
 
 
@@ -455,16 +500,24 @@ def run_claim_mode_phase1(
 
     # Phase 3 structural contract hard-fails when every frame lacks
     # cast_visible/cast_ids (common when claim bullets omit cast_hint).
-    # Propagate beat/cast registry defaults so graph + projected manifest
-    # remain Phase-3-viable without waiting on hermetic parser recovery.
+    # Prefer beat roster only — never dump the full cast registry (noisy census
+    # can be 100+ false candidates). cast_visible must be FrameCastVisible
+    # objects, not bare id strings.
     try:
-        default_cast = list((graph.cast or {}).keys())
+        from pipeline.graph.schema_support import FrameCastVisible
+
         for bid, beat in (graph.beats or {}).items():
-            beat_cast = list(
-                getattr(beat, "cast_present", None)
-                or getattr(beat, "characters", None)
-                or []
-            )
+            beat_cast = [
+                str(x).strip()
+                for x in (
+                    getattr(beat, "cast_present", None)
+                    or getattr(beat, "characters", None)
+                    or []
+                )
+                if str(x).strip()
+            ]
+            # Soft cap: a frame should not inherit an unbounded roster
+            beat_cast = beat_cast[:12]
             for fid in list(getattr(beat, "frame_ids", None) or []):
                 fr = (graph.frames or {}).get(fid)
                 if fr is None:
@@ -473,19 +526,19 @@ def run_claim_mode_phase1(
                 visible = list(getattr(fr, "cast_visible", None) or [])
                 if existing or visible:
                     continue
-                chosen = beat_cast or default_cast
-                if not chosen:
+                if not beat_cast:
                     continue
                 try:
-                    fr.cast_ids = list(chosen)
+                    fr.cast_ids = list(beat_cast)
                 except Exception:  # noqa: BLE001
                     pass
-                if not visible:
-                    try:
-                        # Prefer list[str]; schema may also accept CastVisibleState objects.
-                        fr.cast_visible = list(chosen)
-                    except Exception:  # noqa: BLE001
-                        pass
+                try:
+                    fr.cast_visible = [
+                        FrameCastVisible(cast_id=cid, frame_id=str(fid))
+                        for cid in beat_cast
+                    ]
+                except Exception:  # noqa: BLE001
+                    pass
     except Exception as exc:  # noqa: BLE001
         _log_warn(f"claim cast defaulting skipped: {exc}")
 
