@@ -534,13 +534,24 @@ def gate_census_candidates(
         out_by_key.values(),
         key=lambda c: (-int(c.get("mention_count") or 0), str(c.get("display_name") or "")),
     )
-    # Re-mint missing ids
+    # Re-mint ids so kind and prefix always agree (cast_/loc_/prop_)
     from pipeline.graph.extract.ids import mint_id
 
+    used_ids: set[str] = set()
     for c in cleaned:
-        if not c.get("id"):
-            kind = str(c.get("kind_guess") or "cast")
-            c["id"] = mint_id(kind if kind in {"cast", "location", "prop"} else "cast", str(c["display_name"]))
+        kind = str(c.get("kind_guess") or "cast")
+        if kind not in {"cast", "location", "prop"}:
+            kind = "cast"
+            c["kind_guess"] = kind
+        prefix = {"cast": "cast_", "location": "loc_", "prop": "prop_"}[kind]
+        cur = str(c.get("id") or "")
+        if not cur or not cur.startswith(prefix):
+            c["id"] = mint_id(kind, str(c["display_name"]), used=used_ids)
+        else:
+            if cur in used_ids:
+                c["id"] = mint_id(kind, str(c["display_name"]), used=used_ids)
+            else:
+                used_ids.add(cur)
         # Fold aliases into merged_from for census compatibility
         aliases = list(c.pop("aliases", None) or [])
         merged = list(c.get("merged_from") or [])

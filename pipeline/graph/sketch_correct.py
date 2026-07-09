@@ -219,8 +219,7 @@ def apply_correction_ops(
                 if not dry_run:
                     if hasattr(node, "sketch_status"):
                         node.sketch_status = "dropped"
-                    # Soft-drop entities; hard-remove only provisional sketch noise
-                    if kind in {"cast", "location", "prop"} and getattr(node, "sketch_status", "") == "dropped":
+                    if kind in {"cast", "location", "prop"}:
                         culled = list(getattr(graph, "culled_items", None) or [])
                         culled.append(
                             CulledItem(
@@ -233,13 +232,41 @@ def apply_correction_ops(
                             )
                         )
                         graph.culled_items = culled
-                        # Keep node but mark dropped (downstream may filter)
+                        # Hard-remove from registry so Stage 1 / script UI stay clean.
+                        # History is preserved on culled_items + correction_ledger.
+                        try:
+                            del reg[tid]
+                        except Exception:  # noqa: BLE001
+                            pass
+                        # Rewrite cast_present / cast_ids / location refs
+                        if kind == "cast":
+                            for beat in (graph.beats or {}).values():
+                                cp = list(getattr(beat, "cast_present", None) or [])
+                                if tid in cp:
+                                    beat.cast_present = [x for x in cp if x != tid]
+                            for fr in (graph.frames or {}).values():
+                                cids = list(getattr(fr, "cast_ids", None) or [])
+                                if tid in cids:
+                                    fr.cast_ids = [x for x in cids if x != tid]
+                        if kind == "location":
+                            for beat in (graph.beats or {}).values():
+                                if str(getattr(beat, "primary_location", "") or "") == tid:
+                                    try:
+                                        beat.primary_location = ""
+                                    except Exception:  # noqa: BLE001
+                                        pass
+                            for fr in (graph.frames or {}).values():
+                                if str(getattr(fr, "location_id", "") or "") == tid:
+                                    try:
+                                        fr.location_id = ""
+                                    except Exception:  # noqa: BLE001
+                                        pass
                     if kind == "beat" and tid in graph.beats:
                         # Soft: mark origin; do not hard-delete topology without care
                         beat = graph.beats[tid]
                         beat.beat_origin = "corrector"
                         beat.is_confirmed = False
-                report["applied"].append({"op": action, "kind": kind, "id": tid, "soft": True})
+                report["applied"].append({"op": action, "kind": kind, "id": tid, "soft": False})
                 if not dry_run:
                     ledger.append(op)
 

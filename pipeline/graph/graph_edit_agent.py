@@ -168,6 +168,110 @@ def build_graph_edit_user_prompt(
     )
 
 
+def _dedupe_entity_aliases(graph: NarrativeGraph) -> dict[str, Any]:
+    """Merge obvious duplicate cast/loc shells (substring / shared surname).
+
+    Examples: cast_lyron → cast_commander_lyron_alsire,
+    loc_petey_shop → loc_petey_tailor_shop.
+    """
+    merged = 0
+
+    def _norm(s: str) -> str:
+        return " ".join((s or "").lower().replace("_", " ").split())
+
+    # Cast: prefer longer, more specific id/name as keeper
+    cast = dict(graph.cast or {})
+    items = sorted(
+        cast.items(),
+        key=lambda kv: (-len(_norm(getattr(kv[1], "display_name", None) or getattr(kv[1], "name", None) or kv[0])), kv[0]),
+    )
+    used: set[str] = set()
+    for i, (cid, node) in enumerate(items):
+        if cid in used or cid not in graph.cast:
+            continue
+        name = _norm(getattr(node, "display_name", None) or getattr(node, "name", None) or cid)
+        if not name or len(name) < 3:
+            continue
+        for cid2, node2 in items[i + 1 :]:
+            if cid2 in used or cid2 not in graph.cast:
+                continue
+            name2 = _norm(getattr(node2, "display_name", None) or getattr(node2, "name", None) or cid2)
+            if not name2:
+                continue
+            # Substring alias: "lyron" ⊂ "commander lyron alsire"
+            if name == name2 or name in name2 or name2 in name:
+                # Keep longer name as into
+                into, drop = (cid, cid2) if len(name) >= len(name2) else (cid2, cid)
+                if drop not in graph.cast or into not in graph.cast:
+                    continue
+                into_node = graph.cast[into]
+                drop_node = graph.cast[drop]
+                aliases = list(getattr(into_node, "aliases", None) or [])
+                drop_name = str(getattr(drop_node, "display_name", None) or getattr(drop_node, "name", None) or drop)
+                if drop_name and drop_name not in aliases:
+                    aliases.append(drop_name)
+                try:
+                    into_node.aliases = aliases
+                except Exception:  # noqa: BLE001
+                    pass
+                for beat in (graph.beats or {}).values():
+                    cp = list(getattr(beat, "cast_present", None) or [])
+                    if drop in cp:
+                        beat.cast_present = [into if x == drop else x for x in cp]
+                for fr in (graph.frames or {}).values():
+                    cids = list(getattr(fr, "cast_ids", None) or [])
+                    if drop in cids:
+                        fr.cast_ids = [into if x == drop else x for x in cids]
+                del graph.cast[drop]
+                used.add(drop)
+                merged += 1
+                if drop == cid:
+                    break
+
+    # Locations: same substring merge
+    locs = dict(graph.locations or {})
+    litems = sorted(
+        locs.items(),
+        key=lambda kv: (-len(_norm(getattr(kv[1], "name", None) or kv[0])), kv[0]),
+    )
+    lused: set[str] = set()
+    for i, (lid, node) in enumerate(litems):
+        if lid in lused or lid not in graph.locations:
+            continue
+        name = _norm(getattr(node, "name", None) or lid)
+        if not name or len(name) < 4:
+            continue
+        for lid2, node2 in litems[i + 1 :]:
+            if lid2 in lused or lid2 not in graph.locations:
+                continue
+            name2 = _norm(getattr(node2, "name", None) or lid2)
+            if not name2:
+                continue
+            if name == name2 or name in name2 or name2 in name:
+                into, drop = (lid, lid2) if len(name) >= len(name2) else (lid2, lid)
+                if drop not in graph.locations or into not in graph.locations:
+                    continue
+                for beat in (graph.beats or {}).values():
+                    if str(getattr(beat, "primary_location", "") or "") == drop:
+                        try:
+                            beat.primary_location = into
+                        except Exception:  # noqa: BLE001
+                            pass
+                for fr in (graph.frames or {}).values():
+                    if str(getattr(fr, "location_id", "") or "") == drop:
+                        try:
+                            fr.location_id = into
+                        except Exception:  # noqa: BLE001
+                            pass
+                del graph.locations[drop]
+                lused.add(drop)
+                merged += 1
+                if drop == lid:
+                    break
+
+    return {"merged": merged}
+
+
 def run_graph_edit_on_file(
     project_dir: Path | str,
     *,
@@ -285,9 +389,15 @@ def run_graph_edit_on_file(
             "last_graph_edit_role": role,
             "mode": "lucid_bootstrap+graph_edit",
         }
+        # Collapse near-duplicate cast/loc shells left by extract (e.g. Lyron aliases)
+        try:
+            dedupe_report = _dedupe_entity_aliases(graph)
+        except Exception:  # noqa: BLE001
+            dedupe_report = {}
         graph.build_log.append(
             f"graph_edit_agent[{role}]: applied={len(report.get('applied') or [])} "
             f"skipped={len(report.get('skipped') or [])} errors={len(report.get('errors') or [])}"
+            + (f" dedupe={dedupe_report}" if dedupe_report else "")
         )
         store.save(graph)
         # Refresh det_active_schema

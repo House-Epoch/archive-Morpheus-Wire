@@ -141,7 +141,8 @@ def test_merge_and_drop_and_restore() -> None:
         actor="test",
     )
     assert any(a.get("op") == "merge" for a in r["applied"])
-    assert "cast_mei_alias" in (g.cast["cast_mei"].merged_from or []) or g.cast["cast_mei_alias"].sketch_status == "dropped"
+    # Drop hard-removes from registry; merge stamps aliases/merged_from on keeper
+    assert "cast_mei_alias" not in g.cast or "cast_mei_alias" in (g.cast["cast_mei"].merged_from or [])
 
     # Cull then restore
     g.culled_items = []
