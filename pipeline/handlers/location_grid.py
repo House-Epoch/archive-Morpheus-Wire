@@ -40,6 +40,15 @@ from .models import (
     LocationGridOutput,
 )
 
+try:
+    from observability.api_call_logger import generation_ledger
+except Exception:  # noqa: BLE001 - ledger capture is optional observability
+    from contextlib import contextmanager
+
+    @contextmanager
+    def generation_ledger(**_kwargs):  # type: ignore[misc]
+        yield
+
 logger = logging.getLogger("pipeline.handlers.location_grid")
 
 _DIRECTION_PANEL_ORDER: dict[str, tuple[int, int]] = {
@@ -820,12 +829,25 @@ class LocationGridHandler(BaseHandler):
         )
 
         # ── Call Replicate ────────────────────────────────────
+        ledger_assets: list[dict] = []
+        if rough_grid_path is not None and rough_grid_path.exists() and pred_input.get("image_input"):
+            ledger_assets.append({
+                "position": 1,
+                "label": rough_grid_path.stem,
+                "kind": "floorplan_grid",
+                "source": str(rough_grid_path),
+            })
         try:
-            prediction = await self._replicate_predict_with_safety_retries(
-                model,
-                adapted,
-                extra_headers=request_headers,
-            )
+            with generation_ledger(
+                input_assets=ledger_assets,
+                prompt_text=grid_prompt,
+                output_asset_path=str(output_path.relative_to(inp.output_dir)),
+            ):
+                prediction = await self._replicate_predict_with_safety_retries(
+                    model,
+                    adapted,
+                    extra_headers=request_headers,
+                )
         except Exception as exc:
             return LocationGridOutput(
                 success=False,

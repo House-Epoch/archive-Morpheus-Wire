@@ -37,7 +37,16 @@ from .models import (
     FrameInput,
     FrameOutput,
 )
-from .reference_pack import build_reference_pack, prompt_image_retry_threshold
+from .reference_pack import build_reference_pack, input_asset_manifest, prompt_image_retry_threshold
+
+try:
+    from observability.api_call_logger import generation_ledger
+except Exception:  # noqa: BLE001 - ledger capture is optional observability
+    from contextlib import contextmanager
+
+    @contextmanager
+    def generation_ledger(**_kwargs):  # type: ignore[misc]
+        yield
 
 logger = logging.getLogger("pipeline.handlers.frame")
 
@@ -292,19 +301,31 @@ class FrameHandler(BaseHandler):
         rescue_resolution: str | None = None
         model_used = ""
 
+        # Generation ledger for the admin Debug View: ordered input images
+        # exactly as packed/sent + the assembled prompt + the output path.
+        # Updated whenever a retry re-packs the references.
+        rel_output_path = str(output_path.relative_to(inp.output_dir))
+        ledger_assets = input_asset_manifest(packed_refs.provenance)
+        ledger_prompt = packed_refs.prompt_text
+
         try:
-            prediction, model_used = await self._run_model_chain(
-                self.handler_name,
-                pred_input,
-                extra_headers=request_headers,
-                generation_metadata={
-                    "asset_kind": "composed_frame",
-                    "output_asset_path": str(output_path.relative_to(inp.output_dir)),
-                    "raw_reference_image_count": len(ref_paths),
-                    "packed_reference_image_count": len(upload_paths),
-                    "prompt_sheet_nodes_chars": len(inp.prompt_sheet_nodes_text or ""),
-                },
-            )
+            with generation_ledger(
+                input_assets=ledger_assets,
+                prompt_text=ledger_prompt,
+                output_asset_path=rel_output_path,
+            ):
+                prediction, model_used = await self._run_model_chain(
+                    self.handler_name,
+                    pred_input,
+                    extra_headers=request_headers,
+                    generation_metadata={
+                        "asset_kind": "composed_frame",
+                        "output_asset_path": rel_output_path,
+                        "raw_reference_image_count": len(ref_paths),
+                        "packed_reference_image_count": len(upload_paths),
+                        "prompt_sheet_nodes_chars": len(inp.prompt_sheet_nodes_text or ""),
+                    },
+                )
         except Exception as exc:
             return FrameOutput(
                 success=False,
@@ -339,19 +360,26 @@ class FrameHandler(BaseHandler):
                 retry_input["prompt"] = retry_pack.prompt_text
                 if retry_image_uris:
                     retry_input["image_input"] = retry_image_uris
-                prediction, model_used = await self._run_model_chain(
-                    self.handler_name,
-                    retry_input,
-                    extra_headers=request_headers,
-                    generation_metadata={
-                        "asset_kind": "composed_frame",
-                        "generation_stage": "prompt_sheet_overflow_retry",
-                        "output_asset_path": str(output_path.relative_to(inp.output_dir)),
-                        "raw_reference_image_count": len(ref_paths),
-                        "packed_reference_image_count": len(retry_upload_paths),
-                        "prompt_sheet_nodes_chars": len(inp.prompt_sheet_nodes_text or ""),
-                    },
-                )
+                ledger_assets = input_asset_manifest(retry_pack.provenance)
+                ledger_prompt = retry_pack.prompt_text
+                with generation_ledger(
+                    input_assets=ledger_assets,
+                    prompt_text=ledger_prompt,
+                    output_asset_path=rel_output_path,
+                ):
+                    prediction, model_used = await self._run_model_chain(
+                        self.handler_name,
+                        retry_input,
+                        extra_headers=request_headers,
+                        generation_metadata={
+                            "asset_kind": "composed_frame",
+                            "generation_stage": "prompt_sheet_overflow_retry",
+                            "output_asset_path": rel_output_path,
+                            "raw_reference_image_count": len(ref_paths),
+                            "packed_reference_image_count": len(retry_upload_paths),
+                            "prompt_sheet_nodes_chars": len(inp.prompt_sheet_nodes_text or ""),
+                        },
+                    )
                 pred_input = retry_input
                 upload_paths = retry_upload_paths
                 error_msg = prediction.get("error", "")
@@ -368,18 +396,23 @@ class FrameHandler(BaseHandler):
                     inp.frame_id,
                     " + downshift" if has_downshift else "",
                 )
-                rescue = await self._try_capacity_rescue(
-                    pred_input,
-                    extra_headers=request_headers,
-                    generation_metadata={
-                        "asset_kind": "composed_frame",
-                        "generation_stage": "capacity_rescue",
-                        "output_asset_path": str(output_path.relative_to(inp.output_dir)),
-                        "raw_reference_image_count": len(ref_paths),
-                        "packed_reference_image_count": len(upload_paths),
-                        "prompt_sheet_nodes_chars": len(inp.prompt_sheet_nodes_text or ""),
-                    },
-                )
+                with generation_ledger(
+                    input_assets=ledger_assets,
+                    prompt_text=ledger_prompt,
+                    output_asset_path=rel_output_path,
+                ):
+                    rescue = await self._try_capacity_rescue(
+                        pred_input,
+                        extra_headers=request_headers,
+                        generation_metadata={
+                            "asset_kind": "composed_frame",
+                            "generation_stage": "capacity_rescue",
+                            "output_asset_path": rel_output_path,
+                            "raw_reference_image_count": len(ref_paths),
+                            "packed_reference_image_count": len(upload_paths),
+                            "prompt_sheet_nodes_chars": len(inp.prompt_sheet_nodes_text or ""),
+                        },
+                    )
                 if rescue:
                     prediction, model_used, rescue_resolution = rescue
                     downshifted = bool(rescue_resolution) and (

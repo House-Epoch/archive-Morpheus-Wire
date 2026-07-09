@@ -37,6 +37,15 @@ from .models import (
     is_live_action,
 )
 
+try:
+    from observability.api_call_logger import generation_ledger
+except Exception:  # noqa: BLE001 - ledger capture is optional observability
+    from contextlib import contextmanager
+
+    @contextmanager
+    def generation_ledger(**_kwargs):  # type: ignore[misc]
+        yield
+
 logger = logging.getLogger("pipeline.handlers.cast_image")
 
 
@@ -84,18 +93,26 @@ class CastImageHandler(BaseHandler):
         )
 
         try:
-            prediction, model_used = await self._run_model_chain(
-                self.handler_name,
-                pred_input,
-                extra_headers=request_headers,
-                generation_metadata={
-                    "asset_kind": "cast_reference",
-                    "generation_stage": "base",
-                    "cast_id": inp.cast_id,
-                    "output_asset_path": str(output_path.relative_to(inp.output_dir)),
-                    "media_style": inp.media_style,
-                },
-            )
+            # Cast composites are root assets (no input images) — the ledger
+            # records the assembled prompt + output path with an empty
+            # input-asset list.
+            with generation_ledger(
+                input_assets=[],
+                prompt_text=inp.prompt,
+                output_asset_path=str(output_path.relative_to(inp.output_dir)),
+            ):
+                prediction, model_used = await self._run_model_chain(
+                    self.handler_name,
+                    pred_input,
+                    extra_headers=request_headers,
+                    generation_metadata={
+                        "asset_kind": "cast_reference",
+                        "generation_stage": "base",
+                        "cast_id": inp.cast_id,
+                        "output_asset_path": str(output_path.relative_to(inp.output_dir)),
+                        "media_style": inp.media_style,
+                    },
+                )
         except Exception as exc:
             return CastImageOutput(
                 success=False,

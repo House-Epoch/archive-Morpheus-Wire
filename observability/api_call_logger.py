@@ -23,9 +23,27 @@ API_CALL_LOGS_TABLE = "morpheuswire_api_call_logs"
 _API_CALL_LOGS_DISABLED_UNTIL: float = 0.0
 _API_CALL_LOGS_COOLDOWN_SECONDS = 300
 _MAX_PAYLOAD_JSON_CHARS = 4096
+_MAX_PROMPT_TEXT_CHARS = 20000
+_DEFAULT_RETENTION_DAYS = 90
+
+# Generation-ledger fields promoted from `metadata` into dedicated columns
+# (migration 20260708090000_debug_io_recording.sql). When the columns are
+# missing on an older deployment the write is retried with these folded back
+# into `metadata`, and the fold sticks for the process lifetime.
+_LEDGER_COLUMNS = ("phase", "input_assets", "prompt_text", "output_asset_path")
+_LEDGER_COLUMNS_SUPPORTED = True
 
 _FULL_OBSERVABILITY_CONTEXT: ContextVar[dict[str, Any]] = ContextVar(
     "morpheuswire_full_pipeline_observability",
+    default={},
+)
+
+# Ambient generation-ledger context: media handlers set the ordered
+# input-image manifest + assembled prompt around their model calls so every
+# api_call_logs row written inside (including retries/rescues in the model
+# chain) carries the ledger without threading params through call chains.
+_GENERATION_LEDGER_CONTEXT: ContextVar[dict[str, Any]] = ContextVar(
+    "morpheuswire_generation_ledger",
     default={},
 )
 
@@ -84,6 +102,37 @@ def activate_full_pipeline_observability(
         yield current_observability_context()
     finally:
         _FULL_OBSERVABILITY_CONTEXT.reset(token)
+
+
+@contextmanager
+def generation_ledger(
+    *,
+    input_assets: list[dict[str, Any]] | None = None,
+    prompt_text: str | None = None,
+    output_asset_path: str | None = None,
+    phase: str | None = None,
+) -> Iterator[None]:
+    """Stamp the generation ledger (ordered input images exactly as sent,
+    final assembled prompt, produced asset path) onto every API call recorded
+    within the block. Values are observability-only and never raise."""
+    entry: dict[str, Any] = {}
+    if isinstance(input_assets, list) and input_assets:
+        entry["input_assets"] = input_assets
+    if _nonempty(prompt_text):
+        entry["prompt_text"] = str(prompt_text)
+    if _nonempty(output_asset_path):
+        entry["output_asset_path"] = str(output_asset_path)
+    if _nonempty(phase):
+        entry["phase"] = str(phase)
+    token = _GENERATION_LEDGER_CONTEXT.set(entry)
+    try:
+        yield
+    finally:
+        _GENERATION_LEDGER_CONTEXT.reset(token)
+
+
+def current_generation_ledger() -> dict[str, Any]:
+    return dict(_GENERATION_LEDGER_CONTEXT.get() or {})
 
 
 def _trace_fields() -> dict[str, str]:
@@ -152,8 +201,21 @@ def _safe_payload(value: Any, *, capture_raw: bool) -> dict[str, Any] | None:
     }
 
 
+def _fold_ledger_columns(row: dict[str, Any]) -> dict[str, Any]:
+    """Move the generation-ledger columns back into `metadata` for deployments
+    that predate the debug_io_recording migration."""
+    folded = dict(row)
+    metadata = dict(folded.get("metadata") or {})
+    for column in _LEDGER_COLUMNS:
+        value = folded.pop(column, None)
+        if value is not None and column not in metadata:
+            metadata[column] = value
+    folded["metadata"] = metadata
+    return folded
+
+
 async def _write_api_call(row: dict[str, Any], *, writer: Writer | None = None) -> None:
-    global _API_CALL_LOGS_DISABLED_UNTIL
+    global _API_CALL_LOGS_DISABLED_UNTIL, _LEDGER_COLUMNS_SUPPORTED
     if writer is not None:
         result = writer(row)
         if inspect.isawaitable(result):
@@ -161,6 +223,8 @@ async def _write_api_call(row: dict[str, Any], *, writer: Writer | None = None) 
         return
     if time.monotonic() < _API_CALL_LOGS_DISABLED_UNTIL:
         return
+    if not _LEDGER_COLUMNS_SUPPORTED:
+        row = _fold_ledger_columns(row)
     try:
         from persistence import get_pipeline_events_persistence
 
@@ -182,6 +246,15 @@ async def _write_api_call(row: dict[str, Any], *, writer: Writer | None = None) 
                 "morpheuswire_api_call_logs table missing; pausing API call logs for %ds.",
                 _API_CALL_LOGS_COOLDOWN_SECONDS,
             )
+            return
+        if _LEDGER_COLUMNS_SUPPORTED and (
+            "PGRST204" in text or "does not exist" in text
+        ) and any(column in text for column in _LEDGER_COLUMNS):
+            _LEDGER_COLUMNS_SUPPORTED = False
+            LOGGER.warning(
+                "morpheuswire_api_call_logs ledger columns missing; folding into metadata."
+            )
+            await _write_api_call(_fold_ledger_columns(row), writer=writer)
             return
         LOGGER.warning("api_call_log_write_failed: %s", text)
     except Exception as exc:  # noqa: BLE001
@@ -277,6 +350,30 @@ def _build_row(
     correlation_id = _nonempty(trace.get("correlation_id")) or _nonempty(
         os.getenv("MORPHEUSWIRE_CORRELATION_ID")
     )
+    meta = dict(metadata or {})
+    ledger = current_generation_ledger()
+    # Generation-ledger promotion: callers stamp phase / input_assets /
+    # prompt_text / output_asset_path into metadata (or the ambient
+    # generation_ledger() context); lift them into their dedicated columns so
+    # the admin Debug View can group by stage and render the input-images ->
+    # prompt -> output ledger without unpacking jsonb.
+    phase = (
+        _nonempty(meta.pop("phase", None))
+        or _nonempty(ledger.get("phase"))
+        or _nonempty(trace.get("phase"))
+        or _nonempty(os.getenv("MORPHEUSWIRE_CURRENT_PHASE"))
+    )
+    input_assets = meta.pop("input_assets", None) or ledger.get("input_assets")
+    prompt_text = _nonempty(meta.pop("prompt_text", None)) or _nonempty(ledger.get("prompt_text"))
+    if prompt_text and len(prompt_text) > _MAX_PROMPT_TEXT_CHARS:
+        prompt_text = prompt_text[:_MAX_PROMPT_TEXT_CHARS] + "...<truncated>"
+    output_asset_path = _nonempty(meta.pop("output_asset_path", None)) or _nonempty(
+        ledger.get("output_asset_path")
+    )
+    try:
+        retention_days = int(os.getenv("MORPHEUSWIRE_API_LOG_RETENTION_DAYS") or _DEFAULT_RETENTION_DAYS)
+    except ValueError:
+        retention_days = _DEFAULT_RETENTION_DAYS
     return {
         "id": str(uuid.uuid4()),
         "project_id": _nonempty(project_id) or _nonempty(context.get("project_id")) or context_project,
@@ -290,8 +387,12 @@ def _build_row(
         "method": (_nonempty(method) or "GET")[:20],
         "endpoint": _nonempty(endpoint),
         "success": False,
-        "metadata": dict(metadata or {}),
-        "expires_at": _iso(_utc_now() + timedelta(days=7)),
+        "metadata": meta,
+        "phase": phase,
+        "input_assets": input_assets if isinstance(input_assets, list) else None,
+        "prompt_text": prompt_text,
+        "output_asset_path": output_asset_path,
+        "expires_at": _iso(_utc_now() + timedelta(days=retention_days)),
         "created_at": _iso(_utc_now()),
     }
 
@@ -388,8 +489,10 @@ __all__ = [
     "API_CALL_LOGS_TABLE",
     "ApiCallHandle",
     "activate_full_pipeline_observability",
+    "current_generation_ledger",
     "current_observability_context",
     "full_pipeline_observability_enabled",
+    "generation_ledger",
     "record_api_call",
     "record_api_call_async",
 ]

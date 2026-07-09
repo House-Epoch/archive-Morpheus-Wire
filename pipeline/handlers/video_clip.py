@@ -37,6 +37,15 @@ from .models import (
 )
 from .reference_pack import prompt_sheet_image
 
+try:
+    from observability.api_call_logger import generation_ledger
+except Exception:  # noqa: BLE001 - ledger capture is optional observability
+    from contextlib import contextmanager
+
+    @contextmanager
+    def generation_ledger(**_kwargs):  # type: ignore[misc]
+        yield
+
 logger = logging.getLogger("pipeline.handlers.video_clip")
 
 # Duration constraints for Grok R2V.
@@ -417,16 +426,45 @@ class VideoClipHandler(BaseHandler):
         if audit_path:
             logger.info("Video API input audit wrote %s", audit_path)
 
+        # Generation ledger for the admin Debug View — the ordered reference
+        # slots exactly as sent: composed frame first, conditioning refs in
+        # the middle, prompt sheet in the reserved final slot.
+        ledger_assets: list[dict] = [{
+            "position": 1,
+            "label": inp.frame_image_path.stem,
+            "kind": "frame",
+            "source": str(inp.frame_image_path),
+        }]
+        for ref_path in conditioning_refs[:max(0, middle_limit)]:
+            ledger_assets.append({
+                "position": len(ledger_assets) + 1,
+                "label": ref_path.stem,
+                "kind": "conditioning",
+                "source": str(ref_path),
+            })
+        if prompt_sheet_path:
+            ledger_assets.append({
+                "position": len(ledger_assets) + 1,
+                "label": "prompt_sheet_video",
+                "kind": "prompt_sheet",
+                "source": "video/ref_packs/" + inp.frame_id + "/prompt_sheet_video.png",
+            })
+
         try:
-            prediction = await self._replicate_predict(
-                model,
-                pred_input,
-                extra_headers=request_headers,
-            )
-            prediction = await self._resolve_prediction(
-                prediction,
-                extra_headers=request_headers,
-            )
+            with generation_ledger(
+                input_assets=ledger_assets,
+                prompt_text=full_prompt,
+                output_asset_path=str(output_path.relative_to(inp.output_dir)),
+            ):
+                prediction = await self._replicate_predict(
+                    model,
+                    pred_input,
+                    extra_headers=request_headers,
+                )
+                prediction = await self._resolve_prediction(
+                    prediction,
+                    extra_headers=request_headers,
+                )
         except Exception as exc:
             return VideoClipOutput(
                 success=False,

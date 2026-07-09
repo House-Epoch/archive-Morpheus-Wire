@@ -44,6 +44,35 @@ class PackedReferenceSet:
     provenance: list[dict] = field(default_factory=list)
 
 
+def input_asset_manifest(provenance: list[dict]) -> list[dict]:
+    """Convert a pack provenance list into the ordered input-image manifest
+    recorded on ``morpheuswire_api_call_logs.input_assets``: one entry per
+    reference IN SEND ORDER — ``{position, label, kind, sha256, source}`` —
+    plus ``{dropped: true}`` entries for refs dropped by single-slot buckets,
+    so reference-usage faults (wrong/missing/misordered refs) are visible in
+    the admin Debug View exactly as the request shipped."""
+    manifest: list[dict] = []
+    position = 0
+    for entry in provenance or []:
+        packed = str(entry.get("packed") or "")
+        sources = [str(s) for s in (entry.get("sources") or []) if s]
+        label_source = sources[0] if sources else packed
+        label = Path(label_source).stem if label_source else "unknown"
+        item: dict = {
+            "label": label,
+            "kind": str(entry.get("bucket") or ""),
+            "sha256": str(entry.get("packed_sha256") or ""),
+            "source": sources[0] if sources else "",
+        }
+        if packed:
+            position += 1
+            item["position"] = position
+        else:
+            item["dropped"] = True
+        manifest.append(item)
+    return manifest
+
+
 def _sha256(path: Path) -> str:
     try:
         h = hashlib.sha256()
