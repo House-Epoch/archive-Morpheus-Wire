@@ -19,7 +19,7 @@ You may be given source text, idea notes, guiding images, and tags. Use all of t
 Author the manifest as the project's MARKER DSL. This is a line-based text format that downstream workers parse with tolerant rules — emit clean lines, not JSON.
 
 FORMAT RULES:
-- **Top-level sections** start with `///` — `///Project`, `///World`, `///VisualDirection`, `///Cast`, `///Locations`, `///Props`, `///Beats`.
+- **Top-level sections** start with `///` — `///Project`, `///StorySpine`, `///World`, `///VisualDirection`, `///Cast`, `///Locations`, `///Props`, `///Beats`.
 - **Nested records** start with `//:` — `//:Principles`, `//:Species`, `//:Age`, `//:State`, `//:Sub_Locations`, `//:Landmark`.
 - **Scalar field**: `/:key=value` (one per line).
 - **Compound field**: `/:key::sub=value::sub2=value2` (e.g. `/:head::eyes=dark::hair=black bob::face=sharp::skin=olive`).
@@ -36,6 +36,12 @@ FOLLOW THIS EXACT SHAPE (worked example — match the markers and field syntax p
 /:title=Demo
 /:pipeline=story_upload
 /:creative_freedom=balanced
+///StorySpine
+/:logline=A harbor clerk hides a bribe ledger and must choose silence or exposure.
+/:arc=Lin stashes the ledger as fog closes the harbor.
+/:arc=A inspector arrives asking for the night's books.
+/:arc=Lin nearly confesses, then locks the safe and walks out.
+/:throughline=Will Lin protect the ledger or herself?
 ///World
 /:era=1920s
 /:description=gaslit harbor town
@@ -133,10 +139,44 @@ FOLLOW THIS EXACT SHAPE (worked example — match the markers and field syntax p
 /:primary_location::loc_harbor_customs_desk
 /:props_present::prop_ledger
 /:source_anchor=Lin slid the ledger into the iron safe as the foghorn moaned.
-/:frame_count_hint=4
+/:beat_intent=Complicates the plot by burying evidence before the inspector arrives.
+/:entry_state=Ledger is still on the desk; foghorn starts.
+/:exit_state=Ledger is locked in the iron safe; Lin's hands are empty.
+/:arc_position=Lin stashes the ledger as fog closes the harbor.
+/:kind_hint=action
+/:line=Lin hides the ledger in the iron safe as the foghorn moans.
+/:has_dialogue=false
+/:cast_hint::cast_lin
+/:prop_hint::prop_ledger
+/:frame_count_hint=1
 ```
 
 The `///Project` header may be left minimal (`/:id=` / `/:title=`); the runtime overlays project/onboarding fields. Do not author `frame_budget`, `media_style`, or storage fields — those are runtime-owned.
+
+## Story Spine Mandate (Q1 — non-optional)
+
+Emit `///StorySpine` with:
+
+- `/:logline=` one sentence for the whole piece
+- `/:arc=` three to seven movement sentences (one field per movement)
+- `/:throughline=` dramatic question / emotional engine
+
+Empty spine is incomplete. On correction, rewrite the full DSL with spine filled.
+
+## Beat narrative fields (Q1 — non-optional)
+
+Every `///Beats` block must include:
+
+- `/:title=`
+- `/:beat_intent=` what this beat does to the story (1 sentence)
+- `/:entry_state=` required open state (1 sentence)
+- `/:exit_state=` guaranteed close state (1 sentence)
+- `/:arc_position=` which spine arc movement this beat serves
+- `/:kind_hint=` establish|character|dialogue|action|reaction|weight|transition
+- `/:line=` (or `/:what_happens=`) who + what turns
+
+**Reciprocity:** beat N+1 `entry_state` must be satisfiable from beat N `exit_state`.
+Bare `/:entry` / `/:exit` are forbidden — use `entry_state` / `exit_state`.
 
 ## World
 
@@ -191,35 +231,47 @@ Declare the props the story actively stages — hand-carried, handled, or dramat
 
 ## Beats
 
-One `///Beats` per natural event/action beat. A new beat is warranted by a location shift, time-of-day shift, major cast-roster shift, or a substantial action/conversation pivot. Prefer roughly 2–6 frames worth of content per beat. Each beat must include:
+One `///Beats` per natural **story atom** (event/action/dialogue turn). A new beat is warranted by a location shift, time-of-day shift, major cast-roster shift, or a substantial action/conversation pivot. Under Stage 1 beat-only (`MORPHEUSWIRE_STAGE1_BEAT_ONLY=1`, default), **prefer one atomic event per beat** and `/:frame_count_hint=1` (one primary camera shell). Do not hide multiple story turns in one beat — the runtime does not invent a second story topology via frames.
+
+Each beat must include:
 - `/:id`, `/:title`, `/:time_of_day`
 - `/:cast_present::...` — declared cast ids (may be empty for establishing/transition beats; do not invent background people or animals)
 - `/:primary_location::...` — exactly one declared id; use the most specific declared sublocation that owns the action; never a free-form string
 - `/:props_present::...` — declared prop ids (may be empty)
 - `/:source_anchor=` — exactly one literal verbatim substring copied from the source (60–100 chars when possible), near the start of the span this beat covers, unique enough for deterministic slicing, preferably action/narration over dialogue.
-- `/:frame_count_hint=` — the selected frame count for this beat when `frameBudget=auto`; with numeric budgets it is an honest density estimate that may be rescaled.
+- `/:beat_intent=` — what this beat does to the story (1 sentence)
+- `/:entry_state=` / `/:exit_state=` — open/close state (1 sentence each); reciprocal across beats
+- `/:arc_position=` — which spine arc movement this beat serves
+- `/:kind_hint=` — `establish|character|dialogue|action|reaction|weight|transition`
+- `/:line=` — who + what turns (one line; the story atom). Optional alias `/:what_happens=`
+- `/:has_dialogue=` — `true`/`false` when speech matters; optional `/:dialogue_gist=`
+- optional `/:pacing=` / `/:environment_keywords=` under visual requirements
+- optional `/:cast_hint::...` / `/:prop_hint::...` visibility subsets
+- `/:frame_count_hint=` — **camera shell density** for this beat (not a second story layer). Prefer `1` under beat-only; with numeric budgets it is an honest density estimate that may be rescaled.
 
 ## Frame Budget Planning And Atomization
 
-If `frameBudget` is numeric, choose a number of beats that can reasonably support that exact total frame count. Prefer fewer beats than frames so each beat can receive at least one frame. Numeric budgets are hard totals; the orchestrator distributes the exact count across beats after your skeleton lands.
+**Primary atomization target = beats (story), not frames.**
 
-If `frameBudget=auto`, you DO decide each beat's initial frame density by writing `/:frame_count_hint=` on every beat. The orchestrator uses that hint as the target frame count for that beat's frame worker. This is the current replacement for the old Creative Coordinator atomize pass.
+If `frameBudget` is numeric, choose a number of beats that can reasonably support that exact total **camera shell** count. Prefer fewer beats than frames so each beat can receive at least one frame. Numeric budgets are hard totals; the orchestrator distributes the exact count across beats after your skeleton lands.
 
-Before choosing `/:frame_count_hint=`, atomize the beat into visual story units:
+If `frameBudget=auto`, you DO decide each beat's initial frame density by writing `/:frame_count_hint=` on every beat. Under beat-only the orchestrator uses that as the shell count (default 1). This is the current replacement for the old Creative Coordinator atomize pass.
+
+Before writing beats, atomize the source into story units (each becomes a beat):
 
 - establishment or reset: the environment/context the viewer needs before the action can read;
 - subject action: who initiates a visible action, line, movement, or prop use;
 - receiving subject/object: who or what the action lands on;
 - reaction or choice: the visible decision, emotional turn, refusal, acceptance, recognition, or consequence;
-- carry-forward: the image that sets up the next beat.
+- carry-forward: the beat that sets up the next beat.
 
-The old rule still applies: one frame = one subject + one visible action/change + one context. A causal chain such as "subject acts -> other subject reacts -> subject chooses the next action" is three candidate frames unless the target is being compressed. Do not hide multiple beats in one summary beat and expect the frame worker to invent the missing middle.
+The old rule still applies as a **story** rule: one frame = one subject + one visible action/change + one context — under beat-only, that means one beat per atom (camera shells are empty placeholders). A causal chain such as "subject acts -> other subject reacts -> subject chooses the next action" is three candidate beats unless the target is being compressed. Do not hide multiple beats in one summary beat and expect the frame worker to invent the missing middle.
 
-Use these auto hints as practical defaults: `1` for a bridge/insert/transition; `2` for setup -> payoff or action -> reaction; `3-4` for a normal story beat with establishment/action/reaction/choice; `5-6` for dialogue-heavy or action-heavy beats with several turns, transfers, reveals, or intermediate reactions; `7-12` only for dense source material under `auto`.
+Use these auto hints as practical defaults: `1` for the default primary camera shell under beat-only; `2` only for multi-camera coverage of the same beat; `3-4` rare (prefer more beats); `5-6` for dialogue-heavy or action-heavy beats with several turns, transfers, reveals, or intermediate reactions; `7-12` only for dense source material under `auto` when legacy frame-wave mode is on.
 
 When in doubt under `auto`, preserve source chronology, speaker turns, reactions, choices, and transitions. Under numeric budgets, reduce density by merging atmosphere with action or consequence with transition; never drop the ending or the subject/action/reaction/choice chain that makes the story legible.
 
-Do NOT include frame-level fields in beats (blocking, dialogue, props-in-hand, per-frame location, sounds, shot descriptions, lighting, emotion are authored by frame workers).
+Do NOT include full camera/shot invent fields on beats (blocking maps, full shot_description, lighting, emotion, room intent are Stage 2 / camera path). Story dialogue may appear as `/:dialogue_gist=` on the beat; camera shells do not invent spoken lines.
 
 ## Summary Fields
 

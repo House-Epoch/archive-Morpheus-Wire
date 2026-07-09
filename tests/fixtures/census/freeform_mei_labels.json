@@ -1,0 +1,11 @@
+{
+  "id": "freeform_mei",
+  "source_kind": "prose",
+  "notes": "Hand labels for freeform brief (Mei + shopkeeper + flower shop + lanterns).",
+  "gold": [
+    {"display_name": "Mei", "kind": "cast", "id": "cast_mei"},
+    {"display_name": "Shopkeeper", "kind": "cast"},
+    {"display_name": "Flower Shop", "kind": "location"},
+    {"display_name": "lanterns", "kind": "prop"}
+  ]
+}

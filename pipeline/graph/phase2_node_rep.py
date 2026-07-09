@@ -683,16 +683,24 @@ def _stub_stager(scene: dict[str, Any]) -> dict[str, Any]:
     a scene's worth of frames, which keeps frame budget honored and
     Phase 3 graph structure correct. Per-frame contracts will be stubs
     too if Tier-2 also fails on these, which is fine — stubs are valid.
+
+    Q2c: markers are normalized to exact N with strong May-era maps and
+    story-bullet seeds (cast_hint / line / has_dialogue).
     """
+    from pipeline.graph.stager_contracts import normalize_stager_payload
+
     sid = scene.get("scene_id") or ""
     blueprint_markers = _markers_from_stage1_frame_blueprints(scene)
     if blueprint_markers:
-        return {
+        payload = {
             "scene_id": sid,
             "markers": blueprint_markers,
             "_stage1_frame_blueprints": True,
             "_stub": True,
         }
+        return normalize_stager_payload(
+            payload, scene=scene, fill_maps=_fill_stage1_frame_maps
+        )
 
     frame_count = int(scene.get("frame_count") or 1)
     cast_in_scene = list(scene.get("cast_in_scene") or [])
@@ -720,7 +728,11 @@ def _stub_stager(scene: dict[str, Any]) -> dict[str, Any]:
             ),
             "has_dialogue": (i == frame_count // 2),
         })
-    return {"scene_id": sid, "markers": markers, "_stub": True}
+    return normalize_stager_payload(
+        {"scene_id": sid, "markers": markers, "_stub": True},
+        scene=scene,
+        fill_maps=_fill_stage1_frame_maps,
+    )
 
 
 def _stub_prose(scene: dict[str, Any]) -> dict[str, Any]:
@@ -1017,7 +1029,10 @@ def _spawn_checkpoint_namespace(spawn: dict[str, Any]) -> str:
         # GLOBAL (the scoped text is a pure function of the full files + the
         # scene + the mode), and the scope mode participates in identity so
         # switching scene<->full never resumes cross-mode cached payloads.
-        "version": 13,
+        # v14: Q3 STORY SPINE PACKET inject — flag participates in identity so
+        # on/off never resumes cross-mode cached payloads; spine content itself
+        # is already covered by context_files (manifest) fingerprints.
+        "version": 14,
         "scenes": spawn.get("scenes") or [],
         "cast_roster": spawn.get("cast_roster") or [],
         "prop_roster": spawn.get("prop_roster") or [],
@@ -1025,6 +1040,7 @@ def _spawn_checkpoint_namespace(spawn: dict[str, Any]) -> str:
         "dialogue_policy": spawn.get("dialogue_policy") or {},
         "context_files": _context_file_fingerprints(spawn.get("context_files") or []),
         "context_scope": _stage2_context_scope_mode(),
+        "story_spine_packet": _story_spine_packet_flag_token(),
         "charter": hashlib.sha256(
             creative_freedom_charter_text().encode("utf-8")
         ).hexdigest()[:16],
@@ -1811,6 +1827,43 @@ def _stage2_context_scope_mode() -> str:
     return mode if mode in {"scene", "full"} else "scene"
 
 
+def _story_spine_packet_flag_token() -> str:
+    """Checkpoint-identity token for Q3 spine-packet flag (on|off)."""
+    try:
+        from pipeline.graph.spine_packet import story_spine_packet_enabled
+
+        return "on" if story_spine_packet_enabled() else "off"
+    except Exception:  # noqa: BLE001
+        return "unknown"
+
+
+def _spine_cache_suffix(context_files: list[dict[str, str]] | None) -> str:
+    """``:sp{token}`` for LLM cache keys when a STORY SPINE PACKET is in context."""
+    try:
+        from pipeline.graph.spine_packet import spine_packet_cache_suffix
+
+        return spine_packet_cache_suffix(context_files)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _fcw_stager_maps_block(marker: dict[str, Any] | None) -> str:
+    """Q2c: FCW user fragment must always carry stager routing maps."""
+    try:
+        from pipeline.graph.stager_contracts import fcw_stager_maps_fragment
+
+        return fcw_stager_maps_fragment(marker or {}) + "\n"
+    except Exception:  # noqa: BLE001 — never break FCW assembly
+        marker = marker or {}
+        return (
+            f"cam_direction: {marker.get('cam_direction', '')}\n"
+            f"stager_looking_at_map: {_json_excerpt(marker.get('looking_at_map'), 600)}\n"
+            f"stager_facing_towards_map: {_json_excerpt(marker.get('facing_towards_map'), 600)}\n"
+            f"stager_eye_direction_map: {_json_excerpt(marker.get('eye_direction_map'), 600)}\n"
+            f"stager_screen_position_map: {_json_excerpt(marker.get('screen_position_map'), 600)}\n"
+            f"stage1_description: {marker.get('description', '')}\n"
+        )
+
 def _context_scope_norm_id(value: Any) -> str:
     return re.sub(r"[^a-z0-9]+", "_", str(value or "").strip().lower()).strip("_")
 
@@ -2089,44 +2142,89 @@ def _scene_scoped_context_files(
     Scoped records are rebuilt via :func:`_context_file_record` so their
     sha256/chars fingerprints describe what is actually SENT.
     ``MORPHEUSWIRE_STAGE2_CONTEXT_SCOPE=full`` returns the records untouched.
+
+    Q3: when ``MORPHEUSWIRE_STORY_SPINE_PACKET`` is on (default), append a
+    compact STORY SPINE PACKET built from the *full* context files (not the
+    scoped projection) so every Stage 2 agent for this scene sees logline +
+    target entry/exit + prev/next intents without a full-manifest dump.
     """
     records = [item for item in (context_files or []) if isinstance(item, dict)]
-    if _stage2_context_scope_mode() != "scene":
-        return records
+    # Drop any pre-existing synthetic packet so we rebuild for this target beat.
+    records = [
+        item
+        for item in records
+        if str(item.get("source") or "").strip().lower() != "q3_spine_packet"
+        and str(item.get("path") or "").replace("\\", "/").rsplit("/", 1)[-1].lower()
+        != "story_spine_packet.md"
+    ]
     scene_id = str(scene.get("scene_id") or "").strip()
-    scoped: list[dict[str, str]] = []
-    stats: list[str] = []
-    for item in records:
-        path = str(item.get("path") or "")
-        text = str(item.get("text") or "")
-        name = path.replace("\\", "/").rsplit("/", 1)[-1].strip().lower()
-        try:
-            if name == "manifest.md":
-                label, new_text = "manifest", _scoped_manifest_marker_text(text, scene)
-            elif name == "manifest_frame_projection.md":
-                label, new_text = "projection", _scoped_projection_text(text, scene_id)
-            elif name in {"derived_outline_from_manifest.md", "outline_skeleton.md"}:
-                label, new_text = "outline", _scoped_outline_text(text, scene)
-            else:
+    if _stage2_context_scope_mode() != "scene":
+        scoped = list(records)
+    else:
+        scoped = []
+        stats: list[str] = []
+        for item in records:
+            path = str(item.get("path") or "")
+            text = str(item.get("text") or "")
+            name = path.replace("\\", "/").rsplit("/", 1)[-1].strip().lower()
+            try:
+                if name == "manifest.md":
+                    label, new_text = "manifest", _scoped_manifest_marker_text(text, scene)
+                elif name == "manifest_frame_projection.md":
+                    label, new_text = "projection", _scoped_projection_text(text, scene_id)
+                elif name in {"derived_outline_from_manifest.md", "outline_skeleton.md"}:
+                    label, new_text = "outline", _scoped_outline_text(text, scene)
+                else:
+                    scoped.append(item)
+                    continue
+            except Exception:  # noqa: BLE001 — scoping must never break authoring
+                logger.warning(
+                    "stage2 context scope: scoping %s failed for scene %s; passing file through unscoped",
+                    name or path, scene_id,
+                )
                 scoped.append(item)
                 continue
-        except Exception:  # noqa: BLE001 — scoping must never break authoring
-            logger.warning(
-                "stage2 context scope: scoping %s failed for scene %s; passing file through unscoped",
-                name or path, scene_id,
+            if not (new_text or "").strip() or new_text == text:
+                scoped.append(item)
+                continue
+            scoped.append(_context_file_record(path, new_text, source=str(item.get("source") or "")))
+            stats.append(f"{label} {len(text)}->{len(new_text)}")
+        if stats:
+            logger.info(
+                "stage2 context scope scene=%s: %s",
+                scene_id,
+                ", ".join([stats[0] + " chars", *stats[1:]]),
             )
-            scoped.append(item)
-            continue
-        if not (new_text or "").strip() or new_text == text:
-            scoped.append(item)
-            continue
-        scoped.append(_context_file_record(path, new_text, source=str(item.get("source") or "")))
-        stats.append(f"{label} {len(text)}->{len(new_text)}")
-    if stats:
-        logger.info(
-            "stage2 context scope scene=%s: %s",
+
+    # Q3 spine packet — built from FULL context_files (spine is global; prev/next
+    # need the full beat list). Fail-safe: never break scoping on packet errors.
+    try:
+        from pipeline.graph.spine_packet import (
+            STORY_SPINE_PACKET_PATH,
+            build_story_spine_packet_from_context_files,
+            story_spine_packet_enabled,
+        )
+
+        if story_spine_packet_enabled():
+            packet = build_story_spine_packet_from_context_files(
+                context_files,
+                target_beat_id=scene_id,
+            )
+            if packet.strip():
+                # Prepend so the compact spine is above large scoped manifests.
+                scoped.insert(
+                    0,
+                    _context_file_record(
+                        STORY_SPINE_PACKET_PATH,
+                        packet,
+                        source="q3_spine_packet",
+                    ),
+                )
+    except Exception:  # noqa: BLE001
+        logger.warning(
+            "stage2 spine packet: build failed for scene %s; continuing without packet",
             scene_id,
-            ", ".join([stats[0] + " chars", *stats[1:]]),
+            exc_info=True,
         )
     return scoped
 
@@ -2967,7 +3065,23 @@ def _parse_scene_blocks(
             for cid, tag in (blueprint.get("cast_states_map") or {}).items():
                 cast_states.setdefault(cid, tag)
 
-        scenes.append({
+        # Q2c story-atom fields on the beat/scene header (from skeleton translate).
+        kind_hint = (f.get("kind_hint") or "").strip()
+        line = (f.get("line") or f.get("what_happens") or "").strip()
+        dialogue_gist = (f.get("dialogue_gist") or "").strip()
+        has_dialogue_raw = (f.get("has_dialogue") or "").strip().lower()
+        has_dialogue = has_dialogue_raw in {"1", "true", "yes", "y"} or bool(dialogue_gist)
+        cast_hint = [
+            c.strip()
+            for c in (f.get("cast_hint") or "").split(",")
+            if c.strip()
+        ]
+        prop_hint = [
+            p.strip()
+            for p in (f.get("prop_hint") or "").split(",")
+            if p.strip()
+        ]
+        scene_dict: dict[str, Any] = {
             "scene_id": sid,
             "title": f.get("title") or "",
             "location": f.get("location") or "",
@@ -2980,7 +3094,25 @@ def _parse_scene_blocks(
             "prop_in_scene": prop_list,
             "frame_count": len(frame_blueprints) if frame_blueprints else per_scene.get(sid, max(1, total_budget // n_scenes)),
             "frame_blueprints": frame_blueprints,
-        })
+            # Beat story atom (Q1/Q2c) — seeds story_bullets when shells are empty
+            "kind_hint": kind_hint,
+            "line": line,
+            "what_happens": (f.get("what_happens") or "").strip(),
+            "has_dialogue": has_dialogue,
+            "dialogue_gist": dialogue_gist,
+            "cast_hint": cast_hint,
+            "prop_hint": prop_hint,
+            "beat_intent": (f.get("beat_intent") or f.get("scene_intent") or "").strip(),
+            "entry_state": (f.get("entry_state") or "").strip(),
+            "exit_state": (f.get("exit_state") or "").strip(),
+        }
+        try:
+            from pipeline.graph.stager_contracts import story_bullets_from_scene
+
+            scene_dict["story_bullets"] = story_bullets_from_scene(scene_dict)
+        except Exception:  # noqa: BLE001
+            scene_dict["story_bullets"] = []
+        scenes.append(scene_dict)
     return scenes
 
 
@@ -3676,20 +3808,35 @@ async def _run_scene_stager(
     dialogue_policy: dict[str, Any] | None = None,
     context_files: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """Phase 2 Tier 1 worker — stage one scene's frame markers under the active creative-freedom tier."""
+    """Phase 2 Tier 1 worker — stage one scene's frame markers under the active creative-freedom tier.
+
+    Q2c: return value is always normalized to exact ``frame_count`` markers with
+    strong looking_at / facing / eye / screen maps and story-bullet seeds.
+    """
+    from pipeline.graph.stager_contracts import normalize_stager_payload, story_bullets_from_scene
+
     dialogue_policy = dialogue_policy or {}
     sid = scene["scene_id"]
+    # Attach story bullets for normalize / truth-pass (idempotent).
+    if not scene.get("story_bullets"):
+        scene["story_bullets"] = story_bullets_from_scene(scene)
+
     blueprint_markers = _markers_from_stage1_frame_blueprints(scene)
     if blueprint_markers:
-        return {
-            "scene_id": sid,
-            "markers": blueprint_markers,
-            "_stage1_frame_blueprints": True,
-        }
+        return normalize_stager_payload(
+            {
+                "scene_id": sid,
+                "markers": blueprint_markers,
+                "_stage1_frame_blueprints": True,
+            },
+            scene=scene,
+            fill_maps=_fill_stage1_frame_maps,
+        )
 
     schema = _scene_stager_schema(cast_roster, prop_roster, scene["frame_count"])
     scene_pack = scene.get("scene_pack") or {}
     frame_blueprints = scene.get("frame_blueprints") or []
+    story_bullets = scene.get("story_bullets") or []
     context_block = _stage2_context_file_block(context_files)
     prompt = (
         (context_block + "\n\n" if context_block else "")
@@ -3704,22 +3851,32 @@ async def _run_scene_stager(
         f"frame_count: {scene['frame_count']}\n"
         f"cast_in_scene: {scene.get('cast_in_scene', [])}\n"
         f"prop_in_scene: {scene.get('prop_in_scene', [])}\n"
+        f"\n## Stage 1 Story Bullets (authoritative N + action intent)\n"
+        f"{_json_excerpt(story_bullets, 1200)}\n"
         f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:1800]}\n"
         f"\n## Stage 1 Staging Beats\n{_json_excerpt(scene_pack.get('staging_beats'), 1200)}\n"
         f"\n## Stage 1 Frame Blueprints\n{_json_excerpt(frame_blueprints, 1800)}\n"
         f"\n## World Lock\nera: {world_lock.get('era','')}\n"
         + _creative_freedom_prompt_block(dialogue_policy)
-        + f"\nReturn EXACTLY {scene['frame_count']} markers. If Stage 1 Frame Blueprints are present, "
-        f"preserve their local_frame order, cast, props, camera direction, dialogue intent, and action description; enrich only missing eyeline/facing details."
+        + f"\nReturn EXACTLY {scene['frame_count']} markers (1:1 with frame slots / bullets). "
+        f"If Stage 1 Story Bullets or Frame Blueprints are present, preserve local_frame order, "
+        f"cast_hint→cast_in_frame, prop_hint→prop_in_frame, has_dialogue, and description from "
+        f"bullet.line; author looking_at_map / facing_towards_map / eye_direction_map / "
+        f"cam_direction for every marker. Enrich only missing eyeline/facing details."
     )
     async with sem:
-        return await _phase2_generate_json(
+        result = await _phase2_generate_json(
             llm,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
             model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
-            cache_key=f"scene_stager:{sid}",
+            cache_key=f"scene_stager:{sid}{_spine_cache_suffix(context_files)}",
         )
+    return normalize_stager_payload(
+        result if isinstance(result, dict) else {"scene_id": sid, "markers": []},
+        scene=scene,
+        fill_maps=_fill_stage1_frame_maps,
+    )
 
 
 def _prose_writer_schema(cast_roster: list[str], frame_count: int) -> dict[str, Any]:
@@ -3813,7 +3970,7 @@ async def _run_prose_writer(
             schema=schema, prompt=prompt, system_prompt=system_prompt,
             model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
-            cache_key=f"prose_writer:{sid}",
+            cache_key=f"prose_writer:{sid}{_spine_cache_suffix(context_files)}",
         )
 
 
@@ -4382,17 +4539,12 @@ async def _run_frame_contract_writer(
         f"location: {scene.get('location','')}\n"
         f"time_of_day: {scene.get('time_of_day','')}\n"
         f"\n## Marker\n"
-        f"cam_direction: {marker.get('cam_direction','')}\n"
         + directional_block +
         f"cast_in_frame: {marker.get('cast_in_frame', [])}\n"
         f"prop_in_frame: {marker.get('prop_in_frame', [])}\n"
-        f"has_dialogue: {marker.get('has_dialogue')}\n"
-        f"stager_screen_position_map: {_json_excerpt(marker.get('screen_position_map'), 600)}\n"
-        f"stager_looking_at_map: {_json_excerpt(marker.get('looking_at_map'), 600)}\n"
-        f"stager_facing_towards_map: {_json_excerpt(marker.get('facing_towards_map'), 600)}\n"
-        f"stager_eye_direction_map: {_json_excerpt(marker.get('eye_direction_map'), 600)}\n"
-        f"stage1_description: {marker.get('description','')}\n"
-        f"stage1_shot_type_tag: {marker.get('shot_type_tag','')}\n"
+        # Q2c: strong stager maps fragment (truth-pass requires these labels)
+        + _fcw_stager_maps_block(marker)
+        + f"stage1_shot_type_tag: {marker.get('shot_type_tag','')}\n"
         f"stage1_location_override: {marker.get('location','')}\n"
         f"stage1_blocking: {marker.get('blocking','')}\n"
         f"stage1_dialogue_hint: {marker.get('dialogue','')}\n"
@@ -4425,10 +4577,12 @@ async def _run_frame_contract_writer(
     )
     # Distinct cache key per round so a caching/checkpointing layer doesn't serve
     # round-N-1's contract for round N. Single-pass keeps the legacy key.
+    # Q3: append spine-packet hash so spine edits never replay stale FCW cache.
+    spine_suffix = _spine_cache_suffix(context_files)
     cache_key = (
-        f"frame_contract:{frame_id}"
+        f"frame_contract:{frame_id}{spine_suffix}"
         if round_total <= 1
-        else f"frame_contract:{frame_id}:r{round_idx + 1}of{round_total}"
+        else f"frame_contract:{frame_id}:r{round_idx + 1}of{round_total}{spine_suffix}"
     )
     async with sem:
         return await _phase2_generate_json(

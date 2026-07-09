@@ -1042,6 +1042,49 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
         },
         {
             "type": "function",
+            "name": "spatial_re_place",
+            "description": (
+                "D8: Re-run MapCog place+camera for one or more frames (no world rebuild). "
+                "Requires approved=true (dual-approval). Soft-fails if MapCog is down."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Frame ids to re-place; omit for all place-dirty frames",
+                    },
+                    "approved": {
+                        "type": "boolean",
+                        "description": "Must be true after user dual-approval",
+                    },
+                },
+            },
+        },
+        {
+            "type": "function",
+            "name": "spatial_re_camera",
+            "description": (
+                "D8: Re-run MapCog camera stamp only for frames (no place, no world rebuild). "
+                "Requires approved=true (dual-approval). Soft-fails if MapCog is down."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                    },
+                    "approved": {
+                        "type": "boolean",
+                        "description": "Must be true after user dual-approval",
+                    },
+                },
+            },
+        },
+        {
+            "type": "function",
             "name": "regenerate_video_clip",
             "description": (
                 "Rebuild a frame video clip from the current graph-assembled video prompt, persist the prompt JSON, "
@@ -3598,6 +3641,72 @@ def make_project_tool_executor(
             payload["frame_id"] = frame_id
         return _post_internal_api("/internal/extend-video", payload, timeout=1800.0)
 
+    def _spatial_re_place(
+        frame_ids: list[str] | None = None,
+        approved: bool = False,
+    ) -> str:
+        """D8: re-place frames via MapCog (dual-approval)."""
+        import json as _json
+
+        try:
+            from pipeline.graph.store import GraphStore
+            from pipeline.spatial.tools import re_place_frames
+
+            store = GraphStore(project_root)
+            if not store.exists():
+                return _json.dumps({"ok": False, "error": "no_graph"})
+            graph = store.load()
+            result = re_place_frames(
+                project_root,
+                graph,
+                frame_ids=frame_ids,
+                dual_approval=True,
+                approved=approved,
+            )
+            if result.get("ok") and approved:
+                try:
+                    store.save(graph)
+                except Exception:  # noqa: BLE001
+                    pass
+            return _json.dumps(result, default=str)
+        except Exception as exc:  # noqa: BLE001
+            return _json.dumps(
+                {"ok": False, "error": type(exc).__name__, "message": str(exc)[:300]}
+            )
+
+    def _spatial_re_camera(
+        frame_ids: list[str] | None = None,
+        approved: bool = False,
+    ) -> str:
+        """D8: re-camera frames via MapCog (dual-approval; no world export)."""
+        import json as _json
+
+        try:
+            from pipeline.graph.store import GraphStore
+            from pipeline.spatial.tools import re_camera_frames
+
+            store = GraphStore(project_root)
+            if not store.exists():
+                return _json.dumps({"ok": False, "error": "no_graph"})
+            graph = store.load()
+            result = re_camera_frames(
+                project_root,
+                graph,
+                frame_ids=frame_ids,
+                dual_approval=True,
+                approved=approved,
+            )
+            if result.get("ok") and approved:
+                try:
+                    store.save(graph)
+                except Exception:  # noqa: BLE001
+                    pass
+            return _json.dumps(result, default=str)
+        except Exception as exc:  # noqa: BLE001
+            return _json.dumps(
+                {"ok": False, "error": type(exc).__name__, "message": str(exc)[:300]}
+            )
+
     def _regenerate_frame_image(frame_id: str, force: bool = False) -> str:
         graph = _load_graph_store()
         prompt_payload = assemble_image_prompt(graph, frame_id, project_dir=project_root)
@@ -4116,6 +4225,14 @@ def make_project_tool_executor(
         "regenerate_frame_image": lambda **kwargs: _regenerate_frame_image(
             kwargs["frame_id"],
             force=bool(kwargs.get("force", False)),
+        ),
+        "spatial_re_place": lambda **kwargs: _spatial_re_place(
+            frame_ids=kwargs.get("frame_ids"),
+            approved=bool(kwargs.get("approved", False)),
+        ),
+        "spatial_re_camera": lambda **kwargs: _spatial_re_camera(
+            frame_ids=kwargs.get("frame_ids"),
+            approved=bool(kwargs.get("approved", False)),
         ),
         "regenerate_video_clip": lambda **kwargs: _regenerate_video_clip(
             kwargs["frame_id"],

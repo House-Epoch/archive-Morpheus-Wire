@@ -3471,6 +3471,52 @@ def _assemble_image_prompt_from_frame_prompt_node(
     }
 
 
+def apply_spatial_stamp_lock(
+    prompt: dict,
+    graph: NarrativeGraph,
+    frame_id: str,
+    project_dir: str | Path | None = None,
+) -> dict:
+    """R2: when act_frame stamp exists, lock geometry so LLM/prompt fields cannot invent space.
+
+    Safe no-op when project_dir missing or no act_frame. Never raises.
+    """
+    if not project_dir or not isinstance(prompt, dict):
+        return prompt
+    try:
+        from pipeline.spatial.act_frame import load_act_frame
+        from pipeline.spatial.stamp_policy import apply_stamp_policy_to_continuity_prompt
+
+        frame = (graph.frames or {}).get(frame_id) if graph else None
+        if frame is None:
+            return prompt
+        beat_id = str(getattr(frame, "parent_beat_id", None) or "")
+        scene_id = str(getattr(frame, "scene_id", None) or beat_id)
+        payload = load_act_frame(
+            project_dir,
+            scene_id=scene_id or "scene",
+            beat_id=beat_id or scene_id or "beat",
+            frame_id=frame_id,
+        )
+        if payload is None:
+            return prompt
+        if hasattr(payload, "model_dump"):
+            act_dict = payload.model_dump(mode="json")
+        elif isinstance(payload, Mapping):
+            act_dict = dict(payload)
+        else:
+            act_dict = {
+                "camera_facing": getattr(payload, "camera_facing", None),
+                "camera": getattr(payload, "camera", None),
+                "cast_placement": getattr(payload, "cast_placement", None),
+            }
+        # If stamp has facing, force onto prompt before any LLM override path
+        apply_stamp_policy_to_continuity_prompt(prompt, act_frame=act_dict)
+    except Exception:  # noqa: BLE001 — assembler must never fail closed on stamp
+        logger.debug("spatial stamp lock skipped for %s", frame_id, exc_info=True)
+    return prompt
+
+
 def frame_prompt_node_to_handler_prompt(
     graph: NarrativeGraph,
     frame_id: str,
@@ -3485,7 +3531,7 @@ def frame_prompt_node_to_handler_prompt(
     prompt = _assemble_image_prompt_from_frame_prompt_node(graph, frame_id, project_dir)
     if prompt is None:
         raise KeyError(f"FrameNode missing for {frame_id}")
-    return prompt
+    return apply_spatial_stamp_lock(prompt, graph, frame_id, project_dir)
 
 
 def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
@@ -3495,7 +3541,7 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
     prompt = _assemble_image_prompt_from_frame_prompt_node(graph, frame_id, project_dir)
     if prompt is None:
         raise KeyError(f"FrameNode missing for {frame_id}")
-    return prompt
+    return apply_spatial_stamp_lock(prompt, graph, frame_id, project_dir)
 
 
 def assemble_frame_prompt(graph: NarrativeGraph, frame_id: str,

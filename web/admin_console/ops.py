@@ -375,8 +375,20 @@ def service_health_cards(
     error_tickets: dict[str, Any],
     agent_budget: dict[str, Any],
     trace_coverage: dict[str, Any],
+    mapcog: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     gateway_status = "degraded" if gateway.get("error") else ("healthy" if gateway else "unknown")
+    mapcog = mapcog or {}
+    mapcog_status = str(mapcog.get("status") or "unconfigured")
+    mapcog_card_status = (
+        "healthy"
+        if mapcog.get("ok")
+        else (
+            "unknown"
+            if mapcog_status in {"unconfigured", "unknown", ""}
+            else "degraded"
+        )
+    )
     return [
         {
             "id": "gateway",
@@ -444,6 +456,19 @@ def service_health_cards(
                         trace_coverage["token_usage"]["with_run_id"],
                     ),
                 ),
+            },
+        },
+        {
+            "id": "mapcog_spatial",
+            "label": "MapCog Spatial",
+            "status": mapcog_card_status,
+            "summary": {
+                "ok": bool(mapcog.get("ok")),
+                "status": mapcog_status,
+                "base_url": mapcog.get("baseUrl") or mapcog.get("base_url") or "",
+                "latency_ms": mapcog.get("latencyMs") or mapcog.get("latency_ms") or 0,
+                "soft_fail": mapcog.get("softFail") or mapcog.get("soft_fail") or {},
+                "error": mapcog.get("error") or "",
             },
         },
     ]
@@ -545,6 +570,33 @@ async def build_ops_overview(team_id: str, viewer: dict[str, Any]) -> dict[str, 
     )
     trace_coverage = summarize_trace_coverage(event_rows, token_rows)
 
+    # G-M8: MapCog health (soft-fail; never raises)
+    mapcog_health: dict[str, Any] = {"ok": False, "status": "unconfigured"}
+    try:
+        from pipeline.spatial.mapcog_client import probe_health
+
+        mapcog_health = probe_health().to_dict()
+    except Exception as exc:  # noqa: BLE001
+        mapcog_health = {"ok": False, "status": "error", "error": str(exc)[:200]}
+
+    # G-M8: spatial-ish jobs (step_type / job_key heuristics)
+    spatial_jobs = []
+    for row in job_rows or []:
+        if not isinstance(row, dict):
+            continue
+        key = str(row.get("job_key") or row.get("active_phase") or "").lower()
+        meta = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+        step = str(meta.get("step_type") or meta.get("stepType") or "").lower()
+        if (
+            step.startswith("spatial.")
+            or "spatial" in key
+            or "mapcog" in key
+            or "gate_a" in key
+            or "gate_b" in key
+            or "act_frame" in key
+        ):
+            spatial_jobs.append(row)
+
     return {
         "enabled": True,
         "scope": {"team_id": team_id, "mode": "global_admin_ops"},
@@ -562,9 +614,16 @@ async def build_ops_overview(team_id: str, viewer: dict[str, Any]) -> dict[str, 
             error_tickets=error_tickets,
             agent_budget=agent_budget,
             trace_coverage=trace_coverage,
+            mapcog=mapcog_health,
         ),
         "workers": workers,
         "queue": queue,
+        "spatial_jobs": {
+            "count": len(spatial_jobs),
+            "items": spatial_jobs[:50],
+            "filter": "step_type spatial.* | job_key mapcog|gate_a|gate_b|act_frame",
+        },
+        "mapcog_health": mapcog_health,
         "global_error_tickets": error_tickets,
         "ai_agent_shared_budget": agent_budget,
         "trace_coverage": trace_coverage,

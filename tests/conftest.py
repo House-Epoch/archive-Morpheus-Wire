@@ -11,6 +11,27 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+
+# ── G-C4 ontology dual-read fixtures ─────────────────────────────────────────
+# Golden snapshots + builders live in tests/helpers/ontology_fixtures.py.
+# Prefer these over hand-rolled beat-as-scene graphs when testing topology.
+
+
+@pytest.fixture
+def graph_v1_minimal():
+    """Live ontology v1 (beat-as-scene) golden NarrativeGraph."""
+    from tests.helpers.ontology_fixtures import load_v1_minimal
+
+    return load_v1_minimal()
+
+
+@pytest.fixture
+def graph_v2_minimal():
+    """Ontology v2 (Scene→Beat→Frame) golden NarrativeGraph."""
+    from tests.helpers.ontology_fixtures import load_v2_minimal
+
+    return load_v2_minimal()
+
 # The 3D scene-construction layer defaults to BYPASS in production; the text-only
 # path uses cardinal view descriptions and skips floorplan attachment / engine
 # solves unless MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE=full is explicitly set.

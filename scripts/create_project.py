@@ -152,6 +152,10 @@ def create_project(
         "extraDetails": "",
         "sourceFiles": source_files,
     }
+    # Optional harness gen stop (does not replace creative frameBudget=auto).
+    test_max = (os.getenv("MORPHEUSWIRE_TEST_MAX_FRAMES") or "").strip()
+    if test_max.isdigit() and int(test_max) > 0:
+        onboarding["testMaxFrames"] = int(test_max)
     onboarding_path = project_dir / "source_files" / "onboarding_config.json"
     onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
 

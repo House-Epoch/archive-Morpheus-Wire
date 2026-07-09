@@ -1,0 +1,50 @@
+{
+  "ok": true,
+  "meta": {
+    "run_id": "run_fixture_cam_001",
+    "project_id": "fixture_teahouse",
+    "service": "mapcog-spatial",
+    "version": "1.0.0-fixture"
+  },
+  "project_token": "mw_fixture_teahouse",
+  "world_version": 3,
+  "frames": [
+    {
+      "frame_id": "scene_001__f001",
+      "beat_id": "beat_001",
+      "camera_take_id": "take_primary",
+      "stamp": {
+        "mapcog_world_version": 3,
+        "act_place_ref": "acts/mw_fixture_teahouse/v3/beat_001/place",
+        "camera_take_id": "take_primary",
+        "camera_facing": "south",
+        "camera": {
+          "eye_uu": { "x": 2.0, "y": 1.6, "z": -1.2 },
+          "look_uu": { "x": 1.2, "y": 1.4, "z": -0.4 },
+          "fov": 40
+        },
+        "cast": {
+          "cast_mei": {
+            "world_pos": { "x": 1.2, "y": 0.0, "z": -0.4 },
+            "world_facing": 180,
+            "posture": "standing",
+            "screen": {
+              "position": "center",
+              "depth": "mid",
+              "body_facing": "towards_camera"
+            }
+          }
+        },
+        "props": {},
+        "provenance": "spatial:mapcog:place+cam"
+      },
+      "previs": {
+        "plan_png_base64": null,
+        "pov_png_base64": null,
+        "plan_png_url": "https://mapcog.example/v1/artifacts/act/plan.png",
+        "pov_png_url": "https://mapcog.example/v1/artifacts/act/pov.png",
+        "labels_json_url": "https://mapcog.example/v1/artifacts/act/labels.json"
+      }
+    }
+  ]
+}

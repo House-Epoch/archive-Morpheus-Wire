@@ -592,6 +592,142 @@ def _compute_active_phase_detail(
     return _phase_progress_value(7, 0.55), "Exporting your film...", None
 
 
+def build_pipeline_substeps(
+    project_dir: Path,
+    manifest: dict[str, Any],
+    *,
+    completion_state: dict[int, bool] | None = None,
+    active_phase: int | None = None,
+) -> list[dict[str, Any]]:
+    """G-H2: ``[{step_type, status, phase, label}]`` for workspace status.
+
+    Status values: ``pending`` | ``running`` | ``complete`` | ``skipped``.
+    Unknown future step_types are never invented here — catalog only.
+    Old clients ignore this list.
+    """
+    from pipeline.steps import (
+        DEFAULT_STATUS_SUBSTEPS_BY_PHASE,
+        step_type_meta,
+    )
+
+    completion_state = completion_state or phase_completion_state(project_dir, manifest)
+    dirty = set(dirty_pipeline_phases(project_dir))
+    phases_meta = manifest.get("phases") if isinstance(manifest.get("phases"), dict) else {}
+
+    # Artifact probes for fine status inside a phase
+    has_manifest = (project_dir / "creative_output" / "manifest.md").exists()
+    has_skeleton = has_manifest or (project_dir / "creative_output" / "outline_skeleton.md").exists()
+    graph_data = _graph_data(project_dir)
+    has_graph = bool(graph_data.get("frames") or graph_data.get("beats"))
+    has_det_extract = (project_dir / "creative_output" / "det_extract_proposal.json").exists()
+    acts_root = project_dir / "spatial" / "acts"
+    has_act_frame = any(acts_root.rglob("act_frame.json")) if acts_root.is_dir() else False
+    state = load_workspace_state(project_dir)
+    approvals = state.get("approvals") if isinstance(state.get("approvals"), dict) else {}
+    skeleton_approved = bool(approvals.get("skeletonApprovedAt") or approvals.get("outlineApprovedAt"))
+
+    def _phase_running(phase: int) -> bool:
+        row = phases_meta.get(f"phase_{phase}") if isinstance(phases_meta, dict) else None
+        if not isinstance(row, dict):
+            return False
+        return str(row.get("status") or "").strip().lower() in {
+            "running",
+            "in_progress",
+            "queued",
+        }
+
+    def _status_for(step_type: str, phase: int) -> str:
+        if completion_state.get(phase) and phase not in dirty:
+            return "complete"
+        if phase in dirty:
+            # Earlier complete phases stay complete; dirty phase resets to running/pending
+            if _phase_running(phase) or (active_phase is not None and phase == active_phase):
+                return "running"
+            return "pending"
+        if phase < (active_phase if active_phase is not None else 0):
+            return "complete"
+        if active_phase is not None and phase > active_phase:
+            return "pending"
+        # Inside active phase — refine by artifact
+        if step_type == "stage0.onboard":
+            return "complete" if (project_dir / "source_files" / "onboarding_config.json").exists() else "pending"
+        if step_type == "stage1.outline":
+            if has_skeleton:
+                return "complete"
+            return "running" if _phase_running(1) else "pending"
+        if step_type == "stage1.census":
+            return "complete" if has_det_extract else "skipped"
+        if step_type in {"stage1.bible_claim", "stage1.story_claim", "stage1.claim_build", "stage1.enrich_batch"}:
+            return "skipped"  # claim mode not default
+        if step_type == "stage1.gate_a":
+            return "complete" if skeleton_approved else ("pending" if has_skeleton else "pending")
+        if step_type == "stage1.gate_b":
+            return "complete" if skeleton_approved and has_graph else "pending"
+        if step_type == "stage1.world":
+            return "complete" if has_skeleton else "pending"
+        if step_type == "stage1.acts":
+            return "complete" if has_act_frame else ("skipped" if completion_state.get(1) else "pending")
+        if step_type.startswith("spatial."):
+            return "complete" if has_act_frame else "skipped"
+        if step_type.startswith("stage2."):
+            if completion_state.get(2):
+                return "complete"
+            return "running" if _phase_running(2) else "pending"
+        if step_type.startswith("stage3."):
+            if completion_state.get(3) or has_graph:
+                return "complete"
+            return "running" if _phase_running(3) else "pending"
+        if step_type == "stage4.reference_images":
+            if completion_state.get(4):
+                return "complete"
+            return "running" if _phase_running(4) else "pending"
+        if step_type == "media.frame_compose":
+            if completion_state.get(5):
+                return "complete"
+            return "running" if _phase_running(5) else "pending"
+        if step_type == "media.video_clip":
+            if completion_state.get(6):
+                return "complete"
+            return "running" if _phase_running(6) else "pending"
+        if step_type == "media.export":
+            if completion_state.get(7):
+                return "complete"
+            return "running" if _phase_running(7) else "pending"
+        if _phase_running(phase):
+            return "running"
+        return "pending"
+
+    # Resolve active phase if not provided
+    if active_phase is None:
+        active_phase = 0
+        for phase_number in range(0, 8):
+            if phase_number not in dirty and completion_state.get(phase_number):
+                continue
+            active_phase = phase_number
+            break
+        else:
+            active_phase = 7
+
+    substeps: list[dict[str, Any]] = []
+    for phase, step_types in sorted(DEFAULT_STATUS_SUBSTEPS_BY_PHASE.items()):
+        for step_type in step_types:
+            meta = step_type_meta(step_type) or {"step_type": step_type, "phase": phase, "label": step_type}
+            status = _status_for(step_type, int(phase))
+            # Optional claim/spatial steps: only include when not universally skipped
+            # once phase 1 is done without those artifacts — still list them as skipped
+            # so the catalog is visible.
+            substeps.append(
+                {
+                    "step_type": step_type,
+                    "stepType": step_type,  # camelCase alias for Studio
+                    "status": status,
+                    "phase": int(phase),
+                    "label": meta.get("label") or step_type,
+                }
+            )
+    return substeps
+
+
 def pipeline_runtime_progress(
     project_dir: Path,
     manifest: dict[str, Any],
@@ -612,6 +748,7 @@ def pipeline_runtime_progress(
       - Returns a structured `subProgress: {kind, done, expected}` so
         the UI can render "17/26 frames" without string-parsing the
         `message`.
+      - G-H2: also returns ``substeps: [{step_type, status, phase, label}]``.
 
     `pipeline_job_status` is the optional
     `morpheuswire_pipeline_jobs` row (or an equivalent dict shape) that
@@ -643,11 +780,18 @@ def pipeline_runtime_progress(
             # Pipeline's done end-to-end; expose a clean 100%.
             progress = 100
             message = message or "Pipeline complete."
+        substeps = build_pipeline_substeps(
+            project_dir,
+            manifest,
+            completion_state=completion_state,
+            active_phase=active_phase,
+        )
         return {
             "activePhase": active_phase,
             "progress": int(max(0, min(100, progress))),
             "message": message,
             "subProgress": sub_progress,
+            "substeps": substeps,
         }
 
     progress, message, sub_progress = _active_phase_detail(
@@ -656,11 +800,18 @@ def pipeline_runtime_progress(
         active_phase,
         pipeline_job_status=pipeline_job_status,
     )
+    substeps = build_pipeline_substeps(
+        project_dir,
+        manifest,
+        completion_state=completion_state,
+        active_phase=active_phase,
+    )
     return {
         "activePhase": active_phase,
         "progress": int(max(0, min(100, progress))),
         "message": message,
         "subProgress": sub_progress,
+        "substeps": substeps,
     }
 
 

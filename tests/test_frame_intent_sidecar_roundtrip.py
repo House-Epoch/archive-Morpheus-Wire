@@ -16,6 +16,9 @@ import json
 
 import pytest
 
+# G-C4: builds BeatNode registry as frame parent (v1 beat-as-scene).
+pytestmark = pytest.mark.ontology_v1
+
 from pipeline import manifest_language as ml
 from pipeline.graph.directional_bridge import apply_frame_geometry
 from pipeline.graph.parser.core import _attach_frame_scene_intents

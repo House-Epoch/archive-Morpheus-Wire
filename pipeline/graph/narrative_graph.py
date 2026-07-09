@@ -12,9 +12,11 @@ from pipeline.graph.schema_migrations import (
     migrate_dialogue_registry_to_frames,
     migrate_legacy_frame_sidecars,
     migrate_legacy_scenes_to_beats,
+    normalize_graph_schema_version,
 )
 from pipeline.graph.schema_support import GraphEdge, Provenance, canonical_edge_id
 from pipeline.graph.schema import (
+    GRAPH_ONTOLOGY_VERSION_V1,
     GRAPH_SCHEMA_VERSION,
     BeatNode,
     BeatPromptNode,
@@ -27,6 +29,8 @@ from pipeline.graph.schema import (
     ProjectNode,
     PropNode,
     PropPromptNode,
+    SceneNode,
+    StorySpine,
     SubLocationNode,
     VideoPromptNode,
     VisualDirection,
@@ -38,7 +42,16 @@ class NarrativeGraph(BaseModel):
     """The complete narrative graph for a project.
     Morpheus builds this incrementally. Downstream agents query it."""
 
+    # Field-migration version (legacy wrappers, dialogue fold-in, …).
     schema_version: int = GRAPH_SCHEMA_VERSION
+    # Ontology version: 1 = beat-as-scene (live); 2 = Scene→Beat→Frame(camera).
+    # Missing on load ⇒ treat as 1 (see normalize_graph_schema_version).
+    graph_schema_version: int = GRAPH_ONTOLOGY_VERSION_V1
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_graph_schema_version(cls, data: Any) -> Any:
+        return normalize_graph_schema_version(data)
 
     @model_validator(mode="before")
     @classmethod
@@ -52,6 +65,9 @@ class NarrativeGraph(BaseModel):
     world: WorldContext = Field(default_factory=WorldContext)
     visual: VisualDirection = Field(default_factory=VisualDirection)
 
+    # Whole-piece narrative spine (Q1). Additive; empty on legacy snapshots.
+    story_spine: StorySpine = Field(default_factory=StorySpine)
+
     # Entity registries (base identity — static or slowly evolving)
     cast: dict[str, CastNode] = Field(default_factory=dict)
     locations: dict[str, LocationNode] = Field(default_factory=dict)
@@ -59,6 +75,8 @@ class NarrativeGraph(BaseModel):
     props: dict[str, PropNode] = Field(default_factory=dict)
 
     # Story structure
+    # v2 SceneNode registry (empty on v1). Dual-read via .scenes property / ontology helpers.
+    scene_nodes: dict[str, SceneNode] = Field(default_factory=dict)
     beats: dict[str, BeatNode] = Field(default_factory=dict)
     frames: dict[str, FrameNode] = Field(default_factory=dict)
     # Legacy saved graphs may still carry top-level dialogue payloads. New
@@ -81,6 +99,8 @@ class NarrativeGraph(BaseModel):
     # Ordered sequences (for linear traversal)
     frame_order: list[str] = Field(default_factory=list)       # frame_ids in sequence
     beat_order: list[str] = Field(default_factory=list)        # beat_ids in sequence
+    # v2 scene id order (empty on v1 — scene_order property falls back to beat_order)
+    scene_order_ids: list[str] = Field(default_factory=list)
     dialogue_order: list[str] = Field(default_factory=list)    # dialogue_ids in sequence
 
     # ─── Graph metadata ──────────────────────────────────────────────────
@@ -89,6 +109,7 @@ class NarrativeGraph(BaseModel):
     seeded_domains: dict[str, bool] = Field(default_factory=lambda: {
         "world_context": False,
         "visual_direction": False,
+        "story_spine": False,
         "cast_identity": False,
         "cast_voice": False,
         "locations": False,
@@ -122,21 +143,45 @@ class NarrativeGraph(BaseModel):
     total_tokens_used: int = 0
     build_log: list[str] = Field(default_factory=list)
 
+    # ─── Claim-mode narrative tracking (S3 / Q1b) — additive, empty on legacy ──
+    narrative_threads: list[dict[str, Any]] = Field(default_factory=list)
+    beat_entity_presence: list[dict[str, Any]] = Field(default_factory=list)
+    story_projection_findings: list[dict[str, Any]] = Field(default_factory=list)
+    continuity_chain: dict[str, Any] = Field(default_factory=dict)
+    claim_tensions: list[dict[str, Any]] = Field(default_factory=list)
+    provisional_entity_ids: list[str] = Field(default_factory=list)
+    enrichment_ledger: dict[str, str] = Field(default_factory=dict)
+    claim_meta: dict[str, Any] = Field(default_factory=dict)
+
     @property
-    def scenes(self) -> dict[str, BeatNode]:
+    def scenes(self) -> dict[str, Any]:
+        """Dual-read: v2 SceneNode registry when present, else beat-as-scene (v1)."""
+        if int(self.graph_schema_version or 1) >= 2 and self.scene_nodes:
+            return self.scene_nodes
         return self.beats
 
     @scenes.setter
     def scenes(self, value: Any) -> None:
-        self.beats = _coerce_beat_registry(value, BeatNode)
+        if int(self.graph_schema_version or 1) >= 2:
+            self.scene_nodes = _coerce_scene_registry(value)
+        else:
+            self.beats = _coerce_beat_registry(value, BeatNode)
 
     @property
     def scene_order(self) -> list[str]:
+        if int(self.graph_schema_version or 1) >= 2 and self.scene_order_ids:
+            return self.scene_order_ids
+        if int(self.graph_schema_version or 1) >= 2 and self.scene_nodes:
+            return list(self.scene_nodes.keys())
         return self.beat_order
 
     @scene_order.setter
     def scene_order(self, value: Any) -> None:
-        self.beat_order = list(value or [])
+        ordered = list(value or [])
+        if int(self.graph_schema_version or 1) >= 2:
+            self.scene_order_ids = ordered
+        else:
+            self.beat_order = ordered
 
     @model_validator(mode="before")
     @classmethod
@@ -202,3 +247,23 @@ class NarrativeGraph(BaseModel):
             raise ValueError(f"Graph contract validation failed: {preview}")
 
         return self
+
+
+def _coerce_scene_registry(value: Any) -> dict[str, SceneNode]:
+    if isinstance(value, dict):
+        raw_items = value.items()
+    elif isinstance(value, list):
+        raw_items = ((None, item) for item in value)
+    else:
+        raw_items = []
+    scenes: dict[str, SceneNode] = {}
+    for raw_id, payload in raw_items:
+        if isinstance(payload, SceneNode):
+            scenes[payload.scene_id] = payload
+            continue
+        data = dict(payload) if isinstance(payload, dict) else {}
+        if raw_id and not data.get("scene_id") and not data.get("beat_id"):
+            data["scene_id"] = str(raw_id)
+        scene = SceneNode.model_validate(data)
+        scenes[scene.scene_id] = scene
+    return scenes

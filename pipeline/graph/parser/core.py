@@ -1960,11 +1960,76 @@ def _manifest_translate_beats(
                 break
         if not location_id and loc_meta:
             location_id = next(iter(loc_meta.keys()))
-        scene_line = (
-            f"///BEAT: id={scene_id} | title={title} | location={location_id} | "
-            f"time_of_day={time_of_day} | int_ext=INT | cast={','.join(dict.fromkeys(cast_ids))} | "
-            f"props={','.join(dict.fromkeys(prop_ids))}"
-        )
+        beat_intent = (
+            _manifest_first(beat, "beat_intent", "scene_intent") or ""
+        ).strip()
+        entry_state = (
+            _manifest_first(beat, "entry_state", "entry_conditions") or ""
+        ).strip()
+        exit_state = (
+            _manifest_first(beat, "exit_state", "exit_conditions") or ""
+        ).strip()
+        arc_position = (_manifest_first(beat, "arc_position") or "").strip()
+        kind_hint = (_manifest_first(beat, "kind_hint", "visual_flow_element") or "").strip()
+        line_text = (_manifest_first(beat, "line", "what_happens") or "").strip()
+        what_happens = (_manifest_first(beat, "what_happens", "line") or line_text).strip()
+        dialogue_gist = (_manifest_first(beat, "dialogue_gist") or "").strip()
+        pacing = (_manifest_first(beat, "pacing") or "").strip()
+        env_kw = (_manifest_first(beat, "environment_keywords") or "").strip()
+        # Pipe-safe values for legacy ///BEAT tag (no raw pipes)
+        def _pipe_safe(value: str) -> str:
+            return re.sub(r"\s*\|\s*", " / ", value or "").strip()
+
+        scene_parts = [
+            f"id={scene_id}",
+            f"title={_pipe_safe(title)}",
+            f"location={location_id}",
+            f"time_of_day={time_of_day}",
+            "int_ext=INT",
+            f"cast={','.join(dict.fromkeys(cast_ids))}",
+            f"props={','.join(dict.fromkeys(prop_ids))}",
+        ]
+        if beat_intent:
+            scene_parts.append(f"beat_intent={_pipe_safe(beat_intent)}")
+        if entry_state:
+            scene_parts.append(f"entry_state={_pipe_safe(entry_state)}")
+        if exit_state:
+            scene_parts.append(f"exit_state={_pipe_safe(exit_state)}")
+        if arc_position:
+            scene_parts.append(f"arc_position={_pipe_safe(arc_position)}")
+        if kind_hint:
+            scene_parts.append(f"kind_hint={_pipe_safe(kind_hint)}")
+        if line_text:
+            scene_parts.append(f"line={_pipe_safe(line_text)}")
+        if what_happens and what_happens != line_text:
+            scene_parts.append(f"what_happens={_pipe_safe(what_happens)}")
+        if dialogue_gist:
+            scene_parts.append(f"dialogue_gist={_pipe_safe(dialogue_gist)}")
+        has_dialogue = _manifest_first(beat, "has_dialogue") or ""
+        if has_dialogue:
+            scene_parts.append(f"has_dialogue={_pipe_safe(str(has_dialogue).strip())}")
+        # Q2c story-bullet hints (cast/prop subsets for stager visibility)
+        cast_hint_vals: list[str] = []
+        for entry in _manifest_entries(beat, "cast_hint", "Cast_Hint"):
+            for token in _manifest_tags_or_value(entry):
+                resolved = _manifest_resolve_entity(token, "cast", name_map)
+                if resolved and resolved not in cast_hint_vals:
+                    cast_hint_vals.append(resolved)
+        prop_hint_vals: list[str] = []
+        for entry in _manifest_entries(beat, "prop_hint", "Prop_Hint"):
+            for token in _manifest_tags_or_value(entry):
+                resolved = _manifest_resolve_entity(token, "prop", name_map)
+                if resolved and resolved not in prop_hint_vals:
+                    prop_hint_vals.append(resolved)
+        if cast_hint_vals:
+            scene_parts.append(f"cast_hint={','.join(cast_hint_vals)}")
+        if prop_hint_vals:
+            scene_parts.append(f"prop_hint={','.join(prop_hint_vals)}")
+        if pacing:
+            scene_parts.append(f"pacing={_pipe_safe(pacing)}")
+        if env_kw:
+            scene_parts.append(f"environment_keywords={_pipe_safe(env_kw)}")
+        scene_line = "///BEAT: " + " | ".join(scene_parts)
         skeleton_lines.append(scene_line)
         creative_lines.append(scene_line)
 
@@ -3296,15 +3361,60 @@ def _extract_scene_map(
 
         location_id = fields.get('location', '').strip()
         tod_str = (fields.get('time_of_day') or fields.get('time') or '').strip()
+        title = (fields.get('title') or '').strip()
+        beat_intent = (
+            fields.get('beat_intent')
+            or fields.get('scene_intent')
+            or ''
+        ).strip()
+        entry_state = (
+            fields.get('entry_state')
+            or fields.get('entry_conditions')
+            or ''
+        ).strip()
+        exit_state = (
+            fields.get('exit_state')
+            or fields.get('exit_conditions')
+            or ''
+        ).strip()
+        arc_position = (fields.get('arc_position') or '').strip()
+        kind_hint = (fields.get('kind_hint') or fields.get('visual_flow_element') or '').strip()
+        line_text = (fields.get('line') or '').strip()
+        what_happens = (fields.get('what_happens') or line_text or '').strip()
+        if not line_text:
+            line_text = what_happens
+        dialogue_gist = (fields.get('dialogue_gist') or '').strip()
+        visual_requirements: dict[str, Any] = {}
+        pacing = (fields.get('pacing') or '').strip()
+        if pacing:
+            visual_requirements['pacing'] = pacing
+        env_kw = (fields.get('environment_keywords') or fields.get('mood') or '').strip()
+        if env_kw:
+            visual_requirements['environment_keywords'] = _parse_csv(env_kw)
 
         # cast_states field → initial per-cast state defaults for the scene
         # Stored temporarily in provenance metadata; applied during frame extraction.
         node = BeatNode(
             beat_id=scene_id,
+            title=title,
             time_of_day=tod_str.lower(),
             primary_location=location_id,
             cast_present=_resolve_scene_cast(_parse_csv(fields.get('cast', ''))),
             props_present=_parse_csv(fields.get('props', '')),
+            beat_intent=beat_intent,
+            scene_intent=beat_intent,
+            entry_state=entry_state,
+            exit_state=exit_state,
+            arc_position=arc_position,
+            kind_hint=kind_hint,
+            line=line_text,
+            what_happens=what_happens,
+            dialogue_gist=dialogue_gist,
+            has_dialogue=bool(dialogue_gist) or str(fields.get('has_dialogue', '')).lower() in {
+                '1', 'true', 'yes', 'y',
+            },
+            visual_requirements=visual_requirements,
+            visual_flow_element=kind_hint or None,
             provenance=_make_provenance(raw),
         )
         # Stash cast_states for frame extraction (not a schema field)
@@ -6527,8 +6637,37 @@ def parse_cc_output(
     ]
 
     # ── Assemble graph ────────────────────────────────────────────────────────
+    from pipeline.graph.schema import StorySpine
+    from pipeline.manifest_language import _manifest_extract_story_spine
+
+    story_spine = StorySpine()
+    try:
+        # Prefer raw manifest.md (///StorySpine), then skeleton/creative text.
+        spine_candidates: list[str] = []
+        if manifest_path.exists():
+            try:
+                spine_candidates.append(manifest_path.read_text(encoding="utf-8"))
+            except OSError:
+                pass
+        spine_candidates.extend([skeleton_text or "", creative_text or ""])
+        for spine_source in spine_candidates:
+            if not spine_source or not re.search(
+                r"^///\s*StorySpine\b", spine_source, re.MULTILINE | re.IGNORECASE
+            ):
+                continue
+            spine_data = _manifest_extract_story_spine(spine_source)
+            story_spine = StorySpine(
+                logline=str(spine_data.get("logline") or ""),
+                arc=[str(a) for a in (spine_data.get("arc") or []) if str(a).strip()],
+                throughline=str(spine_data.get("throughline") or ""),
+            )
+            break
+    except Exception as exc:  # noqa: bare-except-ok
+        warnings.append(f"WARN: story_spine extract skipped: {type(exc).__name__}: {exc}")
+
     graph = NarrativeGraph(
         project=project_node,
+        story_spine=story_spine,
         cast={n.cast_id: n for n in cast_nodes},
         locations={n.location_id: n for n in location_nodes},
         sublocations={n.location_id: n for n in sublocation_nodes},
@@ -6562,6 +6701,9 @@ def parse_cc_output(
             )
         ),
         'visual_direction': bool(visual_direction.media_style or visual_direction.style_prefix),
+        'story_spine': bool(
+            story_spine.logline or story_spine.throughline or story_spine.arc
+        ),
         'beats':            bool(scenes),
         'scenes':           bool(scenes),
         'frames':           bool(frames),

@@ -1,0 +1,20 @@
+{
+  "ok": false,
+  "error_class": "validation",
+  "code": "CAMERA_IN_PLACE_FORM",
+  "message": "Place forms must not include camera items or camera fields.",
+  "where": {
+    "service": "mapcog-spatial",
+    "route": "/v1/acts/place",
+    "project_token": "mw_fixture_teahouse"
+  },
+  "details": {
+    "rejected_fields": ["beats[0].cameras"]
+  },
+  "meta": {
+    "run_id": "run_fixture_place_bad",
+    "project_id": "fixture_teahouse",
+    "service": "mapcog-spatial",
+    "version": "1.0.0-fixture"
+  }
+}

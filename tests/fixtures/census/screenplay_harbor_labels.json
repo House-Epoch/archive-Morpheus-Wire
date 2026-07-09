@@ -1,0 +1,12 @@
+{
+  "id": "screenplay_harbor",
+  "source_kind": "screenplay",
+  "notes": "Hand labels for S1 census recall/precision (LIN, BRANT, harbor locations).",
+  "gold": [
+    {"display_name": "Lin", "kind": "cast", "id": "cast_lin"},
+    {"display_name": "Brant", "kind": "cast", "id": "cast_brant"},
+    {"display_name": "Harbor Customs Desk", "kind": "location"},
+    {"display_name": "Harbor Quay", "kind": "location"},
+    {"display_name": "ledger", "kind": "prop"}
+  ]
+}

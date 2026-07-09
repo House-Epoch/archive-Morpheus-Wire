@@ -2,6 +2,11 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
+# G-C4: BeatNode used as scene parent for frames (v1 beat-as-scene).
+pytestmark = pytest.mark.ontology_v1
+
 from pipeline.graph.api import (
     check_dialogue_ordering,
     get_frame_context,

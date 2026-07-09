@@ -1,0 +1,10 @@
+{
+  "project_id": "stage1_benchmark_orchid",
+  "title": "The Orchid and the Stone",
+  "genre": "romantic_drama",
+  "target_duration_minutes": 22,
+  "frame_budget": "auto",
+  "stage1_mode_for_baseline": "manifest",
+  "source_file": "source.md",
+  "notes": "Q0 frozen benchmark — do not invent alternate sources for baseline rows."
+}

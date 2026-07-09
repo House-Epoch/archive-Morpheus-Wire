@@ -1,0 +1,28 @@
+{
+  "ok": true,
+  "meta": {
+    "run_id": "run_fixture_build_001",
+    "project_id": "fixture_teahouse",
+    "service": "mapcog-spatial",
+    "version": "1.0.0-fixture"
+  },
+  "project_token": "mw_fixture_teahouse",
+  "world_version": 3,
+  "world_url": "worlds/mw_fixture_teahouse?v=3",
+  "input_hash": "sha256:fixture_build_input",
+  "construct_ref_map": {
+    "loc_teahouse": "node://bld_teahouse",
+    "loc_teahouse_room": "room_tea"
+  },
+  "unmapped_location_ids": [],
+  "catalog_summary": {
+    "node_count": 12,
+    "room_ids": ["room_tea"]
+  },
+  "previs": {
+    "plan_png_base64": null,
+    "view3d_png_base64": null,
+    "plan_png_url": "https://mapcog.example/v1/artifacts/world/plan.png",
+    "view3d_png_url": "https://mapcog.example/v1/artifacts/world/3d.png"
+  }
+}

@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import pytest
+
+# G-C4: constructs BeatNode with frame_ids / primary_location (v1 scene shape).
+pytestmark = pytest.mark.ontology_v1
+
 from pipeline.graph.schema import BeatNode, CastNode, FrameNode, LocationNode
 from scripts.generate_phase_comparison_report import (
     audit_dialogue_preservation,

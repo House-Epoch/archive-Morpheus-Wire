@@ -1385,6 +1385,96 @@ export const SkeletonAPI = {
     }),
 };
 
+// ============================================================================
+// G-H1 Spatial gates + outline tree (Scenes → Beats → Cameras)
+// ============================================================================
+
+export interface GateAApproveResponse {
+  ok: boolean;
+  gate: 'A' | string;
+  sceneId: string;
+  result?: Record<string, unknown>;
+  outlineTree?: import('../types').OutlineTree | null;
+  snapshot?: import('../types').WorkspaceSnapshot | null;
+}
+
+export interface GateBApproveResponse {
+  ok: boolean;
+  gate: 'B' | string;
+  result?: Record<string, unknown>;
+  outlineTree?: import('../types').OutlineTree | null;
+  snapshot?: import('../types').WorkspaceSnapshot | null;
+}
+
+export interface SpatialDirtyBanner {
+  kind?: string;
+  severity?: string;
+  message?: string;
+  frameIds?: string[];
+  sceneIds?: string[];
+  pendingRebuild?: boolean;
+}
+
+export interface SpatialDirtyResponse {
+  ok: boolean;
+  state?: {
+    worldStale?: boolean;
+    pendingRebuild?: boolean;
+    worldVersion?: string;
+    staleScopes?: Record<string, unknown>;
+    placeDirtyFrames?: string[];
+    cameraDirtyFrames?: string[];
+  };
+  banners?: SpatialDirtyBanner[];
+}
+
+export interface SpatialDirtyResolveResponse {
+  ok: boolean;
+  worldExported?: boolean;
+  result?: Record<string, unknown>;
+}
+
+export const SpatialGatesAPI = {
+  // GET /api/projects/:id/outline-tree
+  getTree: (projectId: string): Promise<import('../types').OutlineTree> =>
+    fetchApi(`/api/projects/${projectId}/outline-tree`),
+
+  // GET spatial dirty banners (place vs camera vs world)
+  getDirty: (projectId: string): Promise<SpatialDirtyResponse> =>
+    fetchApi(`/api/projects/${projectId}/spatial/dirty`),
+
+  // POST resolve place|camera (no world) or world with confirm
+  resolveDirty: (
+    projectId: string,
+    body: { kind: 'place' | 'camera' | 'world' | string; frameIds?: string[]; confirmWorld?: boolean },
+  ): Promise<SpatialDirtyResolveResponse> =>
+    fetchApi(`/api/projects/${projectId}/spatial/dirty/resolve`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  // POST Gate A — approve scene + auto S0 (Q-F)
+  approveScene: (
+    projectId: string,
+    sceneId: string,
+    body?: { forceS0Status?: string },
+  ): Promise<GateAApproveResponse> =>
+    fetchApi(`/api/projects/${projectId}/gates/scenes/${encodeURIComponent(sceneId)}/approve`, {
+      method: 'POST',
+      body: JSON.stringify(body || {}),
+    }),
+
+  // POST Gate B — full graph approve (skip spatial when MapCog down)
+  approveGraph: (
+    projectId: string,
+    body?: { forceSpatialMode?: string },
+  ): Promise<GateBApproveResponse> =>
+    fetchApi(`/api/projects/${projectId}/gates/graph/approve`, {
+      method: 'POST',
+      body: JSON.stringify(body || {}),
+    }),
+};
+
 export const WorkflowAPI = {
   approve: (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'timeline' | 'video'): Promise<WorkspaceSnapshot> =>
     fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/approve`, {
@@ -2222,6 +2312,7 @@ export const API = {
   concept: CreativeConceptAPI,
   contextReview: ContextReviewAPI,
   skeleton: SkeletonAPI,
+  spatialGates: SpatialGatesAPI,
   entities: EntitiesAPI,
   graph: GraphAPI,
   storyboard: StoryboardAPI,

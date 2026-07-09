@@ -31,6 +31,11 @@ from pathlib import Path
 
 import pytest
 
+# G-C4: BeatNode registry as frame parent (v1 beat-as-scene).
+pytestmark = pytest.mark.ontology_v1
+
+import pytest
+
 from pipeline import manifest_language as ml
 from pipeline.graph.color_index import build_identity_registry, color_key_line
 from pipeline.graph.directional_bridge import apply_frame_geometry

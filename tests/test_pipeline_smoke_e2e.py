@@ -13,6 +13,8 @@ and requires a running gateway + sidecar.
 It intentionally exercises the current graph-driven path:
     graph -> materialize -> prompt assembly -> reference asset generation ->
     frame generation -> video generation
+
+G-C4: seeds BeatNode with frame_ids / primary_location (v1 beat-as-scene).
 """
 
 from __future__ import annotations
@@ -22,6 +24,10 @@ import os
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.ontology_v1
 
 import httpx
 from dotenv import load_dotenv

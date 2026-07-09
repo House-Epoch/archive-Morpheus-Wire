@@ -99,6 +99,89 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
     async def get_project_storyboard(project_id: str) -> Any:
         return deps.workspace_snapshot(project_id)["storyboardFrames"]
 
+    @router.post("/api/projects/{project_id}/frames/{frame_id}/regenerate")
+    async def regenerate_project_frame(
+        project_id: str,
+        frame_id: str,
+        body: dict[str, Any] | None = None,
+    ) -> Any:
+        """G-C5: plan (and mark dirty) single-frame regen from act_frame/FCW only.
+
+        Does **not** call Stage 1 story/bible/stager. Body fields:
+          - dirtyKind / dirty_kind: regen_image | regen_act_camera | regen_act_place
+          - prompt: optional override
+          - planOnly: when true (default), return plan without enqueueing image gen
+
+        Image execution continues via bridge
+        ``POST /bridge/projects/{id}/frames/{frame_id}/regenerate`` which uses
+        the same plan builder.
+        """
+        from pipeline.frame_media.regen_frame import build_frame_regen_plan, plan_to_public_dict
+
+        # Accept empty body {} for Studio one-click regen plan.
+        payload: dict[str, Any] = body if isinstance(body, dict) else {}
+        project_dir = deps.assert_project(project_id)
+        dirty_kind = (
+            payload.get("dirtyKind")
+            or payload.get("dirty_kind")
+            or "regen_image"
+        )
+        override = str(payload.get("prompt") or "").strip()
+        plan_only = payload.get("planOnly")
+        if plan_only is None:
+            plan_only = payload.get("plan_only", True)
+
+        plan = build_frame_regen_plan(
+            project_dir,
+            frame_id,
+            dirty_kind=dirty_kind,
+            project_id=project_id,
+            override_prompt=override,
+        )
+        public = plan_to_public_dict(plan)
+
+        # Record dirty marker for pipeline catch-up (kind logged in plan).
+        try:
+            await deps.mark_frame_regeneration_dirty(
+                f"g_c5_{plan.dirty_kind}",
+                source="api.frames.regenerate",
+                subject_id=frame_id,
+            )
+        except TypeError:
+            # Older dirty-marker signature (reason only).
+            try:
+                await deps.mark_frame_regeneration_dirty(f"g_c5_{plan.dirty_kind}")
+            except Exception as exc:  # noqa: BLE001
+                deps.log_exception(
+                    "FrameRegen",
+                    f"mark dirty failed for {frame_id}: {exc}",
+                )
+        except Exception as exc:  # noqa: BLE001
+            deps.log_exception(
+                "FrameRegen",
+                f"mark dirty failed for {frame_id}: {exc}",
+            )
+
+        return {
+            "ok": True,
+            "frameId": frame_id,
+            "projectId": project_id,
+            "dirtyKind": plan.dirty_kind,
+            "mode": plan.mode,
+            "blocking": False,
+            "forbidsStage1": True,
+            "planOnly": bool(plan_only),
+            "regenPlan": public,
+            "message": (
+                "regen plan ready (act_frame/FCW; Stage 1 not invoked). "
+                + (
+                    "planOnly=true — use bridge regenerate to execute image gen."
+                    if plan_only
+                    else "execute via worker media.regen_frame."
+                )
+            ),
+        }
+
     @router.get("/api/projects/{project_id}/storyboard/images.zip")
     async def download_project_frame_images(project_id: str) -> FileResponse:
         project_dir = deps.assert_project(project_id)

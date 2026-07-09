@@ -637,7 +637,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     generated = 0
     skipped = 0
     failed = 0
-    total = len(graph.frame_order)
+    total = 0  # set after optional test frame-gen cap
     graph_dirty = False
     legacy_image_prompt_warned = False
 
@@ -686,7 +686,28 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 f"(exit={rc}, no stderr/stdout)"
             )
 
-    for i, frame_id in enumerate(graph.frame_order, 1):
+    # G-H4 / test harness: optional gen cap (auto budget may plan more shells).
+    frame_order = list(graph.frame_order or [])
+    gen_cap = None
+    try:
+        from pipeline.runtime_budgets import (
+            FRAME_GEN_CAP_REACHED,
+            apply_frame_gen_cap_to_frame_order,
+            resolve_frame_gen_cap,
+        )
+
+        gen_cap = resolve_frame_gen_cap(project_dir=cfg.project_dir)
+        if gen_cap is not None and len(frame_order) > gen_cap:
+            log(
+                f"Test frame-gen cap {gen_cap}: Phase 5 will compose first {gen_cap} of "
+                f"{len(frame_order)} frames ({FRAME_GEN_CAP_REACHED})"
+            )
+            frame_order = apply_frame_gen_cap_to_frame_order(frame_order, gen_cap)
+    except Exception as cap_exc:  # noqa: BLE001
+        log_warn(f"frame gen cap skipped ({type(cap_exc).__name__}: {cap_exc})")
+
+    total = len(frame_order)
+    for i, frame_id in enumerate(frame_order, 1):
         out_rel = frame_image_path(frame_id)
         out_path = cfg.project_dir / out_rel
 
@@ -712,6 +733,33 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 f"  [{i}/{total}] {frame_id}: existing composed frame is stale for current graph state; regenerating"
             )
 
+        # O3: load act_frame.json when present; never hard-block (Q-E fcw_only).
+        act_load: dict[str, Any] = {"mode": "fcw_only", "act_frame": None, "blocking": False}
+        try:
+            from pipeline.spatial.act_frame import load_act_frame_for_generation
+
+            frame_node = (graph.frames or {}).get(frame_id)
+            act_load = load_act_frame_for_generation(
+                cfg.project_dir,
+                frame_id=frame_id,
+                scene_id=str(getattr(frame_node, "scene_id", "") or ""),
+                beat_id=str(
+                    getattr(frame_node, "parent_beat_id", None)
+                    or getattr(frame_node, "beat_id", None)
+                    or ""
+                ),
+                frame_node=frame_node,
+            )
+            if act_load.get("mode") == "act_frame":
+                log(f"  [{i}/{total}] {frame_id}: gen via act_frame.json")
+            else:
+                log(f"  [{i}/{total}] {frame_id}: gen via FCW-only (no act_frame; Q-E)")
+        except Exception as act_exc:  # noqa: BLE001 — act_frame must not block Phase 5
+            log_warn(
+                f"  [{i}/{total}] {frame_id}: act_frame load skipped "
+                f"({type(act_exc).__name__}: {act_exc}); continuing FCW-only"
+            )
+
         try:
             prompt_data = frame_prompt_node_to_handler_prompt(graph, frame_id, project_dir=cfg.project_dir)
         except KeyError:
@@ -723,6 +771,36 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 )
                 legacy_image_prompt_warned = True
             prompt_data = assemble_image_prompt(graph, frame_id, project_dir=cfg.project_dir)
+
+        # G-M5: lock camera_facing / cast placement from act_frame stamp before
+        # prior-frame continuity can claim geometry (texture-only when locked).
+        try:
+            from pipeline.spatial.stamp_policy import apply_stamp_policy_to_continuity_prompt
+
+            act_payload = act_load.get("act_frame")
+            stamp_dict = None
+            if act_payload is not None:
+                if hasattr(act_payload, "model_dump"):
+                    stamp_dict = act_payload.model_dump(mode="json")
+                elif isinstance(act_payload, dict):
+                    stamp_dict = act_payload
+            seed = act_load.get("prompt_seed") if isinstance(act_load.get("prompt_seed"), dict) else {}
+            if seed.get("camera_facing") and not (stamp_dict or {}).get("camera_facing"):
+                stamp_dict = {**(stamp_dict or {}), "camera_facing": seed.get("camera_facing")}
+            stamp_summary = apply_stamp_policy_to_continuity_prompt(
+                prompt_data, act_frame=stamp_dict
+            )
+            if stamp_summary.get("geometryLocked"):
+                log(
+                    f"  [{i}/{total}] {frame_id}: stamp geometry locked "
+                    f"({', '.join(stamp_summary.get('lockedKeys') or [])})"
+                )
+        except Exception as stamp_exc:  # noqa: BLE001 — never block Phase 5
+            log_warn(
+                f"  [{i}/{total}] {frame_id}: stamp policy skipped "
+                f"({type(stamp_exc).__name__}: {stamp_exc})"
+            )
+
         if dry_run:
             log(
                 f"  [{i}/{total}] [DRY-RUN] Would generate {frame_id} "

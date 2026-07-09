@@ -79,7 +79,8 @@ def test_manifest_skeleton_prompt_separates_cast_identity_from_state_variants() 
     assert "Mandatory minimum: every root location must declare at least one sublocation" in text
     assert "Do not use\nbare root locations for beat or frame placement" in text
     assert "Top-level cast identity contains no clothing" in text
-    assert '"frame_count_hint": 4' in text
+    # O1b beat-only: default density is one camera shell per beat
+    assert '"frame_count_hint": 1' in text
     assert "## Frame Budget Planning And Atomization" in text
     assert "If `frameBudget=auto`, you DO decide each beat's initial frame density" in text
     assert "one frame = one subject + one visible action/change\n+ one context" in text
@@ -151,7 +152,7 @@ def test_stage2_prose_prompt_authors_creative_dialogue_directly() -> None:
 def test_manifest_skeleton_dsl_prompt_carries_auto_atomization_contract() -> None:
     text = (ROOT / "agent_prompts" / "manifest_hermetic_skeleton_dsl.md").read_text(encoding="utf-8")
 
-    assert "/:frame_count_hint=4" in text
+    assert "/:frame_count_hint=1" in text
     assert "## Frame Budget Planning And Atomization" in text
     assert "If `frameBudget=auto`, you DO decide each beat's initial frame density" in text
     assert "one frame = one subject + one visible action/change + one context" in text

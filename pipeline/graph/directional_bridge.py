@@ -1013,11 +1013,45 @@ def solve_frame_geometry(
 
     An optional identity ``registry`` is threaded through so the solved entities
     carry ``color``/``label`` for the renderer. Fail-safe when ``registry`` is None.
+
+    When ``MORPHEUSWIRE_SPATIAL_BACKEND`` is ``leaf_http`` or ``mapcog`` and
+    MapCog is healthy, prefer ``POST /v1/leaf/solve``; soft-fail to in-process
+    leaf on any error (G-H8).
     """
     inputs = build_engine_inputs(location, frame, registry=registry)
     if inputs is None:
         return None
     env, entities, camera = inputs
+
+    # D2 leaf_http / mapcog: try remote leaf first
+    try:
+        from pipeline.spatial.backend import resolve_spatial_backend
+        from pipeline.spatial.mapcog_client import MapCogClient, MapCogError, MapCogUnavailable
+
+        backend = resolve_spatial_backend(probe=True)
+        if backend.get("active") in {"leaf_http", "mapcog"} or (
+            backend.get("requested") in {"leaf_http", "mapcog"} and not backend.get("softSkipped")
+        ):
+            # Only when requested remote and not soft-skipped to local leaf
+            if backend.get("requested") in {"leaf_http", "mapcog"} and not backend.get(
+                "softSkipped"
+            ):
+                client = MapCogClient()
+                if client.configured() and client.health().ok:
+                    try:
+                        remote = client.leaf_solve(
+                            {"env": env, "entities": entities, "camera": camera}
+                        )
+                        solve = remote.get("solve") if isinstance(remote, dict) else None
+                        if isinstance(solve, dict) and solve.get("entities") is not None:
+                            return solve
+                        if isinstance(remote, dict) and remote.get("entities") is not None:
+                            return remote
+                    except (MapCogError, MapCogUnavailable) as exc:
+                        logger.warning("MapCog leaf/solve soft-fail → local: %s", exc)
+    except Exception as exc:  # noqa: BLE001 — never block local leaf
+        logger.debug("spatial backend leaf_http path skipped: %s", exc)
+
     if provider is None:
         from pipeline.directional import DirectionalProvider
         provider = DirectionalProvider()

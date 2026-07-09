@@ -45,6 +45,8 @@ class WriteLeaseState:
 
 
 _write_leases: dict[str, WriteLeaseState] = {}
+# G-M7: resource-scoped leases (scene:{id}, beat:{id}, frame:{id})
+_resource_leases: dict[str, WriteLeaseState] = {}
 
 
 def _now_utc() -> datetime:
@@ -210,4 +212,113 @@ def runtime_workspace_request(project_id: str, full_path: str, method: str) -> b
 def runtime_mutation_request(method: str) -> bool:
     normalized = method.upper()
     return normalized not in {"GET", "HEAD", "OPTIONS"}
+
+
+def resource_lease_key(kind: str, resource_id: str) -> str:
+    """Build ``scene:{id}`` / ``beat:{id}`` / ``frame:{id}`` (G-M7)."""
+    k = str(kind or "").strip().lower()
+    rid = str(resource_id or "").strip()
+    if k not in {"scene", "beat", "frame"}:
+        raise ValueError(f"unsupported lease kind {kind!r}")
+    if not rid:
+        raise ValueError("resource_id required")
+    return f"{k}:{rid}"
+
+
+def active_resource_lease(lease_key: str) -> WriteLeaseState | None:
+    lease = _resource_leases.get(lease_key)
+    if lease is None:
+        return None
+    if lease.expires_monotonic > time.monotonic():
+        return lease
+    _resource_leases.pop(lease_key, None)
+    return None
+
+
+def upsert_resource_lease(
+    lease_key: str,
+    user_id: str,
+    email: str,
+    session_id: str,
+    *,
+    force: bool = False,
+    claim_if_missing: bool = True,
+    renew: bool = False,
+) -> WriteLeaseState | None:
+    """Acquire or renew a resource-scoped write lease.
+
+    Returns the held lease when this session owns it, the foreign lease when
+    another writer holds it (caller should 409), or None if not claimed.
+    """
+    normalized_session_id = session_id or implicit_session_id(user_id)
+    lease = active_resource_lease(lease_key)
+    if force:
+        lease = None
+    if lease is None:
+        if not (force or claim_if_missing or renew):
+            return None
+        now_iso = _now_utc().isoformat()
+        expires_in = WRITE_LEASE_TTL_SECONDS + random.uniform(0, WRITE_LEASE_JITTER_MAX_SECONDS)
+        next_lease = WriteLeaseState(
+            project_id=lease_key,
+            owner_user_id=user_id,
+            owner_email=email,
+            session_id=normalized_session_id,
+            claimed_at=now_iso,
+            renewed_at=now_iso,
+            expires_at=_isoformat_from_timestamp(time.time() + expires_in),
+            expires_monotonic=time.monotonic() + expires_in,
+        )
+        _resource_leases[lease_key] = next_lease
+        return next_lease
+    if lease.is_owned_by(user_id, normalized_session_id):
+        if renew:
+            expires_in = WRITE_LEASE_TTL_SECONDS + random.uniform(0, WRITE_LEASE_JITTER_MAX_SECONDS)
+            lease = WriteLeaseState(
+                project_id=lease.project_id,
+                owner_user_id=lease.owner_user_id,
+                owner_email=lease.owner_email,
+                session_id=lease.session_id,
+                claimed_at=lease.claimed_at,
+                renewed_at=_now_utc().isoformat(),
+                expires_at=_isoformat_from_timestamp(time.time() + expires_in),
+                expires_monotonic=time.monotonic() + expires_in,
+            )
+            _resource_leases[lease_key] = lease
+        return lease
+    return lease
+
+
+def release_resource_lease(lease_key: str, user_id: str, session_id: str) -> bool:
+    lease = active_resource_lease(lease_key)
+    if lease is None:
+        return True
+    if not lease.is_owned_by(user_id, session_id or implicit_session_id(user_id)):
+        return False
+    _resource_leases.pop(lease_key, None)
+    return True
+
+
+def resource_lease_conflict_response(
+    lease_key: str,
+    user_id: str,
+    session_id: str,
+    lease: WriteLeaseState,
+) -> JSONResponse:
+    holder = lease.owner_email or lease.owner_user_id or "another session"
+    return JSONResponse(
+        status_code=409,
+        content={
+            "detail": f"Read-only. {holder} holds the write lease for {lease_key}.",
+            "error": "resource_write_lease_held",
+            "leaseKey": lease_key,
+            "lease": {
+                "holderUserId": lease.owner_user_id,
+                "holderEmail": lease.owner_email,
+                "holderSessionId": lease.session_id,
+                "mine": lease.is_owned_by(user_id, session_id or implicit_session_id(user_id)),
+                "expiresAt": lease.expires_at,
+            },
+        },
+    )
 
