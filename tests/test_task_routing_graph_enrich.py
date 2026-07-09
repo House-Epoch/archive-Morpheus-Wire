@@ -11,7 +11,6 @@ def test_graph_edit_routing_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MORPHEUSWIRE_LLM_PROVIDER", "deepseek")
     monkeypatch.delenv("MORPHEUSWIRE_GRAPH_EDIT_PROVIDER", raising=False)
     monkeypatch.delenv("MORPHEUSWIRE_GRAPH_EDIT_MODEL", raising=False)
-    monkeypatch.setenv("MORPHEUSWIRE_GROK_MODEL", "grok-latest")
     monkeypatch.setenv("XAI_API_KEY", "test-xai-key-not-real")
 
     # Reload routing + client profile builders with env applied
@@ -24,10 +23,11 @@ def test_graph_edit_routing_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     importlib.reload(tr)
 
     assert tr.graph_edit_provider() == "xai"
-    assert tr.graph_edit_model() == "grok-latest"
+    assert tr.graph_edit_model() == "grok-4.5"
+    assert tr.DEFAULT_GRAPH_EDIT_MODEL == "grok-4.5"
     client = tr.get_sync_graph_edit_client()
     assert client.profile.label == "xai"
-    assert client.profile.default_model == "grok-latest"
+    assert client.profile.default_model == "grok-4.5"
     assert "x.ai" in client.profile.base_url
 
 

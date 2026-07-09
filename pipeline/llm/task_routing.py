@@ -1,15 +1,15 @@
 """Per-task LLM provider routing for Stage 1 graph work vs enrichment.
 
 Policy (product):
-  * **Graph edit / graph correct / claim invent** → xAI **Grok** (structured
-    CorrectionBatch / claim JSON). Default model: ``MORPHEUSWIRE_GRAPH_EDIT_MODEL``
-    or ``MORPHEUSWIRE_GROK_MODEL`` or ``grok-latest`` (current Grok surface,
-    e.g. Grok 4.5 when that is what ``grok-latest`` resolves to).
+  * **Graph edit / graph correct / claim invent** → xAI **Grok 4.5**
+    (structured CorrectionBatch / claim JSON). Model id: ``grok-4.5``
+    (docs.x.ai / API models list). Override with
+    ``MORPHEUSWIRE_GRAPH_EDIT_MODEL``.
   * **Field enrichment** (appearance, world prose after topology freeze) →
     **DeepSeek** (plain text completions).
 
 Global ``MORPHEUSWIRE_LLM_PROVIDER=deepseek`` must **not** steal graph-edit
-calls — those always pin ``provider="xai"``.
+calls — those always pin ``provider="xai"`` + ``grok-4.5``.
 """
 
 from __future__ import annotations
@@ -20,6 +20,9 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from pipeline.llm.xai_client import SyncXAIClient, XAIClient
 
+# Official xAI API model id (verified via GET /v1/models on 2026-07-09).
+DEFAULT_GRAPH_EDIT_MODEL = "grok-4.5"
+
 
 def graph_edit_provider() -> str:
     return (os.getenv("MORPHEUSWIRE_GRAPH_EDIT_PROVIDER") or "xai").strip().lower() or "xai"
@@ -28,9 +31,8 @@ def graph_edit_provider() -> str:
 def graph_edit_model() -> str:
     return (
         os.getenv("MORPHEUSWIRE_GRAPH_EDIT_MODEL")
-        or os.getenv("MORPHEUSWIRE_GROK_MODEL")
-        or "grok-latest"
-    ).strip() or "grok-latest"
+        or DEFAULT_GRAPH_EDIT_MODEL
+    ).strip() or DEFAULT_GRAPH_EDIT_MODEL
 
 
 def enrich_provider() -> str:
@@ -80,6 +82,7 @@ def enrich_keys_configured() -> bool:
 
 
 __all__ = [
+    "DEFAULT_GRAPH_EDIT_MODEL",
     "enrich_keys_configured",
     "enrich_model",
     "enrich_provider",
