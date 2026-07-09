@@ -24,6 +24,23 @@ class GateBApproveBody(BaseModel):
     )
 
 
+class SpatialDirtyResolveBody(BaseModel):
+    """D6: resolve place|camera dirty without world export; world only with confirm."""
+
+    kind: str = Field(
+        ...,
+        description="place | camera | world",
+    )
+    frameIds: list[str] | None = Field(
+        default=None,
+        description="Optional subset; default = all frames marked dirty for kind",
+    )
+    confirmWorld: bool = Field(
+        default=False,
+        description="Required true for kind=world rebuild",
+    )
+
+
 @dataclass(frozen=True)
 class SpatialGatesRouteDependencies:
     assert_project: Callable[[str], Path]
@@ -68,7 +85,7 @@ def create_spatial_gates_router(deps: SpatialGatesRouteDependencies) -> APIRoute
 
     @router.get("/api/projects/{project_id}/spatial/dirty")
     async def spatial_dirty_banners(project_id: str) -> dict[str, Any]:
-        """G-M6: spatial dirty banners for Studio."""
+        """G-M6 / D6: spatial dirty banners for Studio (place vs camera vs world)."""
         project_dir = deps.assert_project(project_id)
         try:
             from pipeline.spatial.dirty import banners_for_ui, load_spatial_dirty
@@ -81,10 +98,51 @@ def create_spatial_gates_router(deps: SpatialGatesRouteDependencies) -> APIRoute
                     "pendingRebuild": bool(state.get("pending_rebuild")),
                     "worldVersion": state.get("world_version") or "",
                     "staleScopes": state.get("stale_scopes") or {},
+                    "placeDirtyFrames": list(state.get("place_dirty_frames") or []),
+                    "cameraDirtyFrames": list(state.get("camera_dirty_frames") or []),
                 },
                 "banners": banners_for_ui(project_dir),
             }
         except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=500, detail=str(exc)[:300]) from exc
+
+    @router.post("/api/projects/{project_id}/spatial/dirty/resolve")
+    async def spatial_dirty_resolve(
+        project_id: str,
+        body: SpatialDirtyResolveBody,
+    ) -> dict[str, Any]:
+        """D6: re-run place and/or camera for dirty frames — never world unless kind=world."""
+        project_dir = deps.assert_project(project_id)
+        try:
+            from pipeline.spatial.dirty import resolve_spatial_dirty
+
+            graph = _graph(project_dir)
+            if not graph:
+                raise HTTPException(status_code=400, detail="graph not loadable")
+            result = resolve_spatial_dirty(
+                project_dir,
+                graph,
+                kind=body.kind,
+                frame_ids=body.frameIds,
+                confirm_world=bool(body.confirmWorld),
+            )
+            if not result.get("ok"):
+                raise HTTPException(
+                    status_code=400,
+                    detail=str(result.get("error") or "resolve failed")[:300],
+                )
+            return {
+                "ok": True,
+                "result": result,
+                "worldExported": bool(result.get("worldExported")),
+            }
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            if deps.log_exception:
+                deps.log_exception(
+                    "SpatialGates", "dirty_resolve_failed", exc, project_id=project_id
+                )
             raise HTTPException(status_code=500, detail=str(exc)[:300]) from exc
 
     @router.get("/api/projects/{project_id}/outline-tree")

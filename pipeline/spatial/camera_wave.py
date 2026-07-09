@@ -312,14 +312,45 @@ def _apply_live_camera_response(
     }
 
 
+def _existing_act_place_ref(project_dir: Path, graph: Any, frame_id: str) -> str:
+    """Prefer stored act_frame place ref when camera-only re-run."""
+    try:
+        from pipeline.spatial.act_frame import load_act_frame
+
+        frame = (getattr(graph, "frames", None) or {}).get(frame_id)
+        beat_id = str(getattr(frame, "parent_beat_id", None) or "") if frame else ""
+        scene_id = str(getattr(frame, "scene_id", None) or beat_id) if frame else ""
+        payload = load_act_frame(
+            project_dir,
+            scene_id=scene_id or "scene",
+            beat_id=beat_id or scene_id or "beat",
+            frame_id=frame_id,
+        )
+        if payload is not None:
+            ref = str(getattr(payload, "act_place_ref", None) or "")
+            if ref:
+                return ref
+            if isinstance(payload, Mapping):
+                return str(payload.get("act_place_ref") or "")
+    except Exception:  # noqa: BLE001
+        pass
+    return f"place:{frame_id}"
+
+
 def run_place_and_camera_wave(
     project_dir: Path | str,
     graph: Any,
     *,
     pin: Optional[Mapping[str, Any]] = None,
     force_mock: bool = False,
+    frame_ids: Optional[Sequence[str]] = None,
+    camera_only: bool = False,
 ) -> dict[str, Any]:
-    """D4+D5: place forms → MapCog place/camera when live → act_frame storage."""
+    """D4+D5: place forms → MapCog place/camera when live → act_frame storage.
+
+    D6: pass ``frame_ids`` to limit the wave; ``camera_only=True`` skips place
+    and never triggers world export (caller responsibility).
+    """
     from pipeline.spatial.frame_act_form import (
         build_place_form_for_frame,
         build_place_forms_for_project,
@@ -334,13 +365,43 @@ def run_place_and_camera_wave(
     cref = pin.get("construct_ref_map") or {}
     token = str(pin.get("project_token") or f"mw_{project_dir.name}")
 
-    forms = build_place_forms_for_project(
-        graph,
-        world_version=world_version,
-        construct_ref_map=cref,
-        project_token=token,
+    order_all = list(
+        getattr(graph, "frame_order", None) or (getattr(graph, "frames", None) or {}).keys()
     )
-    write_place_forms(project_dir, forms)
+    if frame_ids is not None:
+        want = {str(f) for f in frame_ids}
+        order = [fid for fid in order_all if str(fid) in want]
+        # include explicit ids even if not in order_all
+        for fid in frame_ids:
+            if str(fid) not in {str(x) for x in order} and str(fid) in (
+                getattr(graph, "frames", None) or {}
+            ):
+                order.append(str(fid))
+    else:
+        order = order_all
+
+    forms = []
+    if not camera_only:
+        if frame_ids is not None:
+            forms = [
+                build_place_form_for_frame(
+                    graph,
+                    fid,
+                    world_version=world_version,
+                    construct_ref_map=cref,
+                    project_token=token,
+                )
+                for fid in order
+            ]
+            write_place_forms(project_dir, forms)
+        else:
+            forms = build_place_forms_for_project(
+                graph,
+                world_version=world_version,
+                construct_ref_map=cref,
+                project_token=token,
+            )
+            write_place_forms(project_dir, forms)
 
     use_live = False
     client: Optional[MapCogClient] = None
@@ -351,88 +412,81 @@ def run_place_and_camera_wave(
             use_live = health.ok
 
     stamped: list[dict[str, Any]] = []
-    order = list(
-        getattr(graph, "frame_order", None) or (getattr(graph, "frames", None) or {}).keys()
-    )
     live_place_ok = 0
     live_cam_ok = 0
 
     for fid in order:
         try:
             if use_live and client is not None:
-                form = build_place_form_for_frame(
-                    graph,
-                    fid,
-                    world_version=world_version,
-                    construct_ref_map=cref,
-                    project_token=token,
-                )
-                # MapCog place expects beats[] at top level in contract fixtures
-                place_body = {
-                    "project_token": token,
-                    "world_version": world_version,
-                    "run_id": client.run_id,
-                    "beats": [
-                        {
-                            "beat_id": form.get("beat_id") or fid,
-                            "marker": form.get("marker") or fid,
-                            "location_id": form.get("location_id") or "",
-                            "event": (
-                                ((form.get("act") or {}).get("act_instance") or {})
-                                .get("beats")
-                                or [{}]
-                            )[0].get("event")
-                            or fid,
-                            "cast": [
-                                {"id": it["id"], "name": it.get("name") or it["id"]}
-                                for it in (
-                                    ((form.get("act") or {}).get("act_instance") or {}).get(
-                                        "items"
-                                    )
-                                    or []
-                                )
-                                if it.get("kind") == "person"
-                            ],
-                            "props": [
-                                {"id": it["id"], "name": it.get("name") or it["id"]}
-                                for it in (
-                                    ((form.get("act") or {}).get("act_instance") or {}).get(
-                                        "items"
-                                    )
-                                    or []
-                                )
-                                if it.get("kind") == "object"
-                            ],
-                        }
-                    ],
-                    "options": {"resolve": True, "reject_cameras": True},
-                }
-                try:
-                    place_resp = client.acts_place(place_body)
-                    live_place_ok += 1
-                    act_place_ref = ""
-                    for b in place_resp.get("beats") or []:
-                        if isinstance(b, Mapping):
-                            act_place_ref = str(b.get("act_place_ref") or "")
-                            break
-                except (MapCogError, MapCogUnavailable) as exc:
-                    stamped.append(
-                        {
-                            "frameId": fid,
-                            "error": f"place: {exc}"[:200],
-                            "status": "failed",
-                            "soft": True,
-                        }
+                act_place_ref = _existing_act_place_ref(project_dir, graph, fid)
+                if not camera_only:
+                    form = build_place_form_for_frame(
+                        graph,
+                        fid,
+                        world_version=world_version,
+                        construct_ref_map=cref,
+                        project_token=token,
                     )
-                    # soft continue with mock stamp for this frame
-                    stamped[-1] = {
-                        **store_act_frame_for_frame(
-                            project_dir, graph, fid, world_version=world_version
-                        ),
-                        "placeError": str(exc)[:200],
-                        "source": "mock_after_place_fail",
+                    # MapCog place expects beats[] at top level in contract fixtures
+                    place_body = {
+                        "project_token": token,
+                        "world_version": world_version,
+                        "run_id": client.run_id,
+                        "beats": [
+                            {
+                                "beat_id": form.get("beat_id") or fid,
+                                "marker": form.get("marker") or fid,
+                                "location_id": form.get("location_id") or "",
+                                "event": (
+                                    ((form.get("act") or {}).get("act_instance") or {})
+                                    .get("beats")
+                                    or [{}]
+                                )[0].get("event")
+                                or fid,
+                                "cast": [
+                                    {"id": it["id"], "name": it.get("name") or it["id"]}
+                                    for it in (
+                                        ((form.get("act") or {}).get("act_instance") or {}).get(
+                                            "items"
+                                        )
+                                        or []
+                                    )
+                                    if it.get("kind") == "person"
+                                ],
+                                "props": [
+                                    {"id": it["id"], "name": it.get("name") or it["id"]}
+                                    for it in (
+                                        ((form.get("act") or {}).get("act_instance") or {}).get(
+                                            "items"
+                                        )
+                                        or []
+                                    )
+                                    if it.get("kind") == "object"
+                                ],
+                            }
+                        ],
+                        "options": {"resolve": True, "reject_cameras": True},
                     }
-                    continue
+                    try:
+                        place_resp = client.acts_place(place_body)
+                        live_place_ok += 1
+                        act_place_ref = ""
+                        for b in place_resp.get("beats") or []:
+                            if isinstance(b, Mapping):
+                                act_place_ref = str(b.get("act_place_ref") or "")
+                                break
+                        act_place_ref = act_place_ref or f"place:{fid}"
+                    except (MapCogError, MapCogUnavailable) as exc:
+                        stamped.append(
+                            {
+                                **store_act_frame_for_frame(
+                                    project_dir, graph, fid, world_version=world_version
+                                ),
+                                "placeError": str(exc)[:200],
+                                "source": "mock_after_place_fail",
+                            }
+                        )
+                        continue
 
                 cam_body = build_camera_form_for_frame(
                     graph,
@@ -478,10 +532,14 @@ def run_place_and_camera_wave(
         "stamped": len([s for s in stamped if not s.get("error") or s.get("actFramePath")]),
         "failed": len([s for s in stamped if s.get("status") == "failed" and not s.get("actFramePath")]),
         "frames": stamped,
+        "frameIds": list(order),
+        "cameraOnly": bool(camera_only),
+        "worldExported": False,
         "worldVersion": world_version,
         "live": use_live,
         "livePlaceOk": live_place_ok,
         "liveCameraOk": live_cam_ok,
+        "stepType": "spatial.camera_frames" if camera_only else "spatial.place_frames",
     }
     out = project_dir / "spatial" / "acts_wave_summary.json"
     out.parent.mkdir(parents=True, exist_ok=True)

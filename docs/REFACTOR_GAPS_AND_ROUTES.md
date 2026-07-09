@@ -434,12 +434,13 @@ O3 ─► G-M5 prior-frame policy
 | G-M8 | med | DONE (MapCog health card + spatial_jobs in admin ops) | |
 | D0 | Track D | DONE | |
 | D1 | Track D | DONE | |
-| D2 | Track D | PARTIAL | |
-| D2b | Track D | PARTIAL (S0 + supersede) | |
-| D3 | Track D | DONE (mock pin) | |
+| D2 | Track D | DONE (leaf_http soft-fail) | |
+| D2b | Track D | DONE (live scope soft-skip) | |
+| D3 | Track D | DONE (live BUILD + mock soft-fail) | |
 | D4 | Track D | DONE | |
-| D5 | Track D | DONE (mock stamp) | |
-| D6–D7 | Track D | ☐ | |
+| D5 | Track D | DONE (live camera + mock soft-fail) | |
+| D6 | Track D | DONE (place/camera dirty resolve) | |
+| D7 | Track D | deferred (ops soak) | |
 | S1 census | Track S | DONE | |
 | S2 claim schemas | Track S | DONE | |
 | S3 claim builder | Track S | DONE | |

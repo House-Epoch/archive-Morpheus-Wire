@@ -2142,10 +2142,11 @@ Ship **before** claim mode. Unblocks story without census.
 |---|---|
 | **Goal** | Studio previs + dirty separation |
 | **Extract** | MapCog viewer/previs paths; this doc §8.8 |
-| **Land** | Studio spatial panel; dirty flags `place` vs `camera` vs `world` |
-| **Ops** | Optional block before Phase 5 when flag on |
+| **Land** | `dirty.py` place/camera sets; `POST …/spatial/dirty/resolve`; GET dirty banners; wave `frame_ids`/`camera_only` |
+| **Ops** | Optional block before Phase 5 when flag on; Studio panel can consume banners + resolve API |
 | **Depends** | D5 |
-| **Confirm** | [ ] Camera-only dirty does not re-export world [ ] Place dirty re-runs place+cam for affected frames only |
+| **Confirm** | [x] Camera-only dirty does not re-export world [x] Place dirty re-runs place+cam for affected frames only |
+| **Status** | **DONE** (API + resolve core; rich Studio previs panel optional polish) |
 
 #### D7 — Default MapCog + retire Chromium path
 
@@ -2192,9 +2193,10 @@ Ship **before** claim mode. Unblocks story without census.
 |---|---|
 | **Goal** | When spatial provenance present, assembler/FCW lock geometry |
 | **Extract** | lucid-graph prompt_assembler contracts; current `prompt_assembler` |
-| **Land** | `pipeline/graph/prompt_assembler/`; phase2 FCW assembly |
+| **Land** | `apply_spatial_stamp_lock` in prompt_assembler; Phase 5 `stamp_policy`; G-M5 |
 | **Depends** | D5 or leaf stamps |
-| **Confirm** | [ ] Unit test: stamped camera_facing not overwritten by LLM field |
+| **Confirm** | [x] Unit test: stamped camera_facing not overwritten by LLM field |
+| **Status** | **DONE** |
 
 #### R3 — Phase orchestration order (operational pipeline)
 
@@ -2202,10 +2204,11 @@ Ship **before** claim mode. Unblocks story without census.
 |---|---|
 | **Goal** | Document + implement job order: Phase1 graph → gate → **S-BUILD → S-PLACE → S-CAM** → Stage2 prose/FCW (prefer) → Phase4–7 |
 | **Extract** | this doc §1 diagram, §6.3, §8.0 |
-| **Land** | `pipeline/orchestrator.py` phase table / sidecar job dispatch; worker docs |
-| **Ops** | New phase names or substeps in status API; Studio progress labels |
+| **Land** | `DEFAULT_STATUS_SUBSTEPS_BY_PHASE` spatial steps; orchestrator G-M4/R3 comment |
+| **Ops** | Substeps in status API; Studio progress labels |
 | **Depends** | D3–D5 for spatial steps; Q4 for gate |
-| **Confirm** | [ ] Status API lists spatial substeps [ ] Prose phase can read stamps when present [ ] Order enforced or clearly optional with flag |
+| **Confirm** | [x] Status API lists spatial substeps [x] Phase 5 reads stamps when present [x] Order optional soft-fail (gates soft-skip MapCog) |
+| **Status** | **DONE** (soft-fail optional order; hard enforcement of MapCog not required per Q-A) |
 
 #### R4 — Architecture report refresh
 
@@ -2269,20 +2272,29 @@ Track completion only when Confirm boxes are checked in the slice PR.
 |---|---|---|---|
 | O1/G-C1 | | DONE | |
 | O1b/G-C2 | | DONE | |
-| G-C3 | | ☐ | |
+| G-C3 | | DONE | |
 | G-C4 | | DONE | |
-| O2 | | ☐ | |
-| O3/G-C5 | | ☐ | |
+| O2 | | DONE | |
+| O3/G-C5 | | DONE | |
 | G-H1 | | DONE | |
 | G-H2 | | DONE | |
 | G-H4 | | DONE | |
 | G-H8 | | DONE | |
-| G-H3/H5–H7 | | ☐ | |
-| G-M1…M8 | | ☐ | |
-| Q0–Q4, Q2c | | ☐ | |
-| S1–S6 | | ☐ | |
-| D0–D8 | | ☐ | |
-| R1–R4 | | ☐ | |
+| G-H3 | | DONE (Morpheus) | |
+| G-H5–H6 | | MapCog repo | |
+| G-H7 | | DONE | |
+| G-M1…M8 | | DONE (core) | |
+| Q0 | | open (metrics capture) | |
+| Q1–Q4, Q2c | | DONE (Q1b threads optional) | |
+| S1–S5 + wire | | DONE | |
+| S6 claim default | | SCAFFOLD — live ablation + flip blocked | |
+| D0–D6 | | DONE | |
+| D7 mapcog default | | deferred (ops soak) | |
+| D8 tools | | optional later | |
+| R1 dual frame store | | open | |
+| R2 stamp prompts | | DONE | |
+| R3 phase order | | DONE | |
+| R4 arch report | | after merge | |
 | G-D* deferred | parked | — | |
 
 Full gap routes: `docs/REFACTOR_GAPS_AND_ROUTES.md`.

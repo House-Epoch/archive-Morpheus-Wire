@@ -225,13 +225,33 @@ STEP_TYPES: tuple[str, ...] = tuple(
 
 # Default substeps shown on workspace status for the live (hermetic) path.
 # Claim-mode and MapCog steps appear when their artifacts / flags indicate activity.
+# R3 preferred order: Gate A scope → Gate B world BUILD → place → camera,
+# then Stage 2 prose/FCW (stamps available when present). Spatial steps stay
+# soft-fail optional; listed so status API / Studio can show them.
 DEFAULT_STATUS_SUBSTEPS_BY_PHASE: dict[int, tuple[str, ...]] = {
     0: ("stage0.onboard",),
-    1: ("stage1.outline", "stage1.gate_a", "stage1.gate_b", "stage1.world", "stage1.acts"),
-    2: ("stage2.scene_construction", "stage2.scene_stager", "stage2.prose_writer", "stage2.frame_contract"),
+    1: (
+        "stage1.outline",
+        "stage1.gate_a",
+        "spatial.scope_beat",
+        "stage1.gate_b",
+        "spatial.world_build",
+        "stage1.world",
+        "stage1.acts",
+        "spatial.place_frames",
+        "spatial.camera_frames",
+    ),
+    2: (
+        "spatial.place_frames",
+        "spatial.camera_frames",
+        "stage2.scene_construction",
+        "stage2.scene_stager",
+        "stage2.prose_writer",
+        "stage2.frame_contract",
+    ),
     3: ("stage3.graph_build", "stage3.prompt_nodes"),
     4: ("stage4.reference_images",),
-    5: ("media.frame_compose",),
+    5: ("media.frame_compose", "media.regen_frame"),
     6: ("media.video_clip",),
     7: ("media.export",),
 }

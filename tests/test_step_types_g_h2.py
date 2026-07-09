@@ -35,7 +35,13 @@ def test_is_known_and_normalize() -> None:
 def test_step_types_for_phase() -> None:
     p1 = step_types_for_phase(1)
     assert "stage1.outline" in p1
-    assert step_types_for_phase(5) == ["media.frame_compose"]
+    # R3: spatial substeps listed on phase 1 after gates
+    assert "spatial.world_build" in p1
+    assert "spatial.place_frames" in p1
+    assert "spatial.camera_frames" in p1
+    p5 = step_types_for_phase(5)
+    assert "media.frame_compose" in p5
+    assert "media.regen_frame" in p5
 
 
 def test_attach_require_step_type_on_payload() -> None:
