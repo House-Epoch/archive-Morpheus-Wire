@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  addMember,
   fetchRequests,
   listTeams,
   resolveRequest,
@@ -77,6 +78,7 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [resolving, setResolving] = useState<string | null>(null);
+  const [promoted, setPromoted] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (!accessToken) return;
@@ -120,6 +122,31 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
     setResolving(id);
     try {
       await resolveRequest(teamId, id, { status, request_type: requestType }, { accessToken });
+      await loadRequests();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setResolving(null);
+    }
+  }, [accessToken, teamId, loadRequests]);
+
+  // One-click waitlist conversion: grants beta_user access to the requester
+  // and approves the request, without retyping the email in Members.
+  const handlePromoteToBeta = useCallback(async (req: InboundRequest) => {
+    if (!accessToken || !teamId || !req.requester_email) return;
+    setResolving(req.id);
+    try {
+      await addMember(
+        teamId,
+        {
+          email: req.requester_email,
+          role: 'beta_user',
+          note: `Promoted from ${req.request_type} request${req.name ? ` (${req.name})` : ''}`,
+        },
+        { accessToken },
+      );
+      setPromoted((current) => new Set(current).add(req.id));
+      await resolveRequest(teamId, req.id, { status: 'approved', request_type: req.request_type }, { accessToken });
       await loadRequests();
     } catch (err) {
       setError((err as Error).message);
@@ -249,6 +276,22 @@ export function RequestsHub({ accessToken }: RequestsHubProps) {
                       </button>
                     ) : (
                       <>
+                        {req.requester_email ? (
+                          <button
+                            onClick={() => handlePromoteToBeta(req)}
+                            disabled={resolving === req.id || promoted.has(req.id)}
+                            title={`Grant beta_user access to ${req.requester_email} and approve this request`}
+                            style={{
+                              display: 'flex', alignItems: 'center', gap: 4,
+                              padding: '6px 12px', borderRadius: 6, border: 'none',
+                              background: 'rgba(139,92,246,0.14)', color: '#a78bfa',
+                              fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                            }}
+                          >
+                            <Sparkles size={12} />
+                            {promoted.has(req.id) ? 'Promoted' : 'Promote to beta'}
+                          </button>
+                        ) : null}
                         <button
                           onClick={() => handleResolve(req.id, req.request_type, 'approved')}
                           disabled={resolving === req.id}

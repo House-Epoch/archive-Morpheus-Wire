@@ -2491,3 +2491,357 @@ export async function grantAllowance(
     }),
   });
 }
+
+// ---------------------------------------------------------------------------
+// Project Debug View — stage-grouped recorded IO, debug settings, PDF report
+// ---------------------------------------------------------------------------
+
+export interface DebugStageSummary {
+  index: number;
+  key: string;
+  label: string;
+  status: 'pending' | 'active' | 'complete' | 'errored' | string;
+  api_call_count: number;
+  generation_count: number;
+  failed_api_calls: number;
+  process_count: number;
+  agent_run_count: number;
+  error_count: number;
+  unresolved_error_count: number;
+  asset_count: number;
+  cost_usd: number;
+  first_activity: string | null;
+  last_activity: string | null;
+}
+
+export interface DebugSettings {
+  debug_retention: boolean;
+  raw_capture: boolean;
+  raw_capture_expires_at: string | null;
+}
+
+export interface DebugProjectRow {
+  id: string;
+  ulid: string | null;
+  name: string;
+  description: string | null;
+  owner_user_id: string | null;
+  owner_email: string | null;
+  status: string;
+  progress: number;
+  current_gate: string | null;
+  cover_image_url: string | null;
+  created_at: string;
+  updated_at: string;
+  beta_observability_enabled?: boolean;
+  debug_retention?: boolean;
+}
+
+export interface DebugJobRow {
+  id: string;
+  job_key: string;
+  status: string;
+  target_phase: number | null;
+  active_phase: number | null;
+  progress: number | null;
+  message: string | null;
+  worker_name: string | null;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  updated_at: string;
+}
+
+export interface DebugEventRow {
+  id: string;
+  job_key: string | null;
+  phase: string | number | null;
+  stage?: string | null;
+  event: string;
+  level: string;
+  kind?: string | null;
+  item_id?: string | null;
+  message: string | null;
+  error_type: string | null;
+  details?: Record<string, unknown> | null;
+  resolved_at: string | null;
+  resolved_by?: string | null;
+  resolution_note?: string | null;
+  repeat_count: number | null;
+  last_seen_at?: string | null;
+  created_at: string;
+}
+
+export interface ProjectDebugOverview {
+  project: DebugProjectRow;
+  stages: DebugStageSummary[];
+  active_phase: number | null;
+  jobs: DebugJobRow[];
+  recent_errors: DebugEventRow[];
+  settings: DebugSettings;
+  totals: {
+    cost_usd: number;
+    api_calls: number;
+    failed_api_calls: number;
+    generations: number;
+    events: number;
+    unresolved_errors: number;
+    assets: number;
+    io_rows_truncated: boolean;
+  };
+  generated_at: string;
+}
+
+export interface LedgerInputAsset {
+  position: number;
+  label: string;
+  kind: string;
+  dropped: boolean;
+  source: string;
+  logical_path: string | null;
+  thumb_url: string | null;
+  url: string | null;
+}
+
+export interface LedgerRow {
+  id: string;
+  created_at: string;
+  provider: string;
+  api_name: string | null;
+  model: string | null;
+  handler: string | null;
+  generation_stage: string | null;
+  job_key: string | null;
+  correlation_id: string | null;
+  status_code: number | null;
+  success: boolean;
+  latency_ms: number | null;
+  error_type: string | null;
+  error_message: string | null;
+  prompt_text: string | null;
+  inputs: LedgerInputAsset[];
+  output_asset_path: string | null;
+  output_logical_path: string | null;
+  output_thumb_url: string | null;
+  output_url: string | null;
+  raw_payload_captured: boolean;
+  request_payload?: Record<string, unknown> | null;
+  response_payload?: Record<string, unknown> | null;
+}
+
+export interface DebugProcessRow {
+  kind: 'usage_job' | 'agent_run';
+  id: string;
+  label: string | null;
+  handler: string | null;
+  provider?: string | null;
+  model?: string | null;
+  frame_id?: string | null;
+  beat_id?: string | null;
+  asset_id?: string | null;
+  status: string | null;
+  error_type?: string | null;
+  error_message?: string | null;
+  duration_ms?: number | null;
+  latency_ms?: number | null;
+  prompt_chars?: number | null;
+  response_chars?: number | null;
+  parse_success?: boolean | null;
+  created_at: string;
+}
+
+export interface DebugIoRow {
+  id: string;
+  job_key: string | null;
+  run_id: string | null;
+  correlation_id: string | null;
+  provider: string;
+  api_name: string | null;
+  method: string | null;
+  endpoint: string | null;
+  status_code: number | null;
+  success: boolean;
+  latency_ms: number | null;
+  request_id: string | null;
+  error_type: string | null;
+  error_message: string | null;
+  raw_payload_captured: boolean;
+  created_at: string;
+  request_payload?: Record<string, unknown> | null;
+  response_payload?: Record<string, unknown> | null;
+}
+
+export interface DebugAssetRow {
+  id: string;
+  logical_path: string;
+  asset_kind: string;
+  file_name: string;
+  content_type: string | null;
+  byte_size: number | null;
+  created_at: string;
+  updated_at: string;
+  url: string | null;
+  thumb_url: string | null;
+}
+
+export interface ProjectDebugStageDetail {
+  stage: { index: number; key: string; label: string };
+  ledger: LedgerRow[];
+  processes: DebugProcessRow[];
+  io: { rows: DebugIoRow[]; total: number; limit: number; offset: number };
+  assets: DebugAssetRow[];
+  events: DebugEventRow[];
+  graph: {
+    snapshots: Record<string, unknown>[];
+    recent_ops: Record<string, unknown>[];
+  } | null;
+  payloads_included: boolean;
+  generated_at: string;
+}
+
+export async function fetchProjectDebug(
+  teamId: string,
+  projectId: string,
+  opts: AdminConsoleApiOptions,
+): Promise<ProjectDebugOverview> {
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/admin/projects/${encodeURIComponent(projectId)}/debug`,
+    opts,
+  );
+}
+
+export async function fetchProjectDebugStage(
+  teamId: string,
+  projectId: string,
+  stage: number,
+  opts: AdminConsoleApiOptions & { limit?: number; offset?: number },
+): Promise<ProjectDebugStageDetail> {
+  const params = new URLSearchParams();
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/admin/projects/${encodeURIComponent(projectId)}/debug/stage/${stage}${query}`,
+    opts,
+  );
+}
+
+export async function updateProjectDebugSettings(
+  teamId: string,
+  projectId: string,
+  payload: { debug_retention?: boolean; raw_capture?: boolean },
+  opts: AdminConsoleApiOptions,
+): Promise<{ settings: DebugSettings; project_id: string }> {
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/admin/projects/${encodeURIComponent(projectId)}/debug-settings`,
+    opts,
+    { method: 'PATCH', body: JSON.stringify(payload) },
+  );
+}
+
+export async function fetchProjectDebugMediaUrls(
+  teamId: string,
+  projectId: string,
+  paths: string[],
+  opts: AdminConsoleApiOptions,
+): Promise<{ urls: Record<string, { url: string; thumb_url: string }> }> {
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/admin/projects/${encodeURIComponent(projectId)}/debug/media-urls`,
+    opts,
+    { method: 'POST', body: JSON.stringify({ paths }) },
+  );
+}
+
+export interface ProjectReportResponse {
+  report: Record<string, unknown>;
+  download_url: string | null;
+  expires_in: number | null;
+  pdf_size_bytes: number;
+}
+
+export async function generateProjectReport(
+  teamId: string,
+  projectId: string,
+  opts: AdminConsoleApiOptions & { embedImages?: boolean },
+): Promise<ProjectReportResponse> {
+  const params = new URLSearchParams();
+  if (opts.embedImages === false) params.set('embed_images', 'false');
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/admin/projects/${encodeURIComponent(projectId)}/report${query}`,
+    opts,
+    { method: 'POST' },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Finance — margins + CSV exports
+// ---------------------------------------------------------------------------
+
+export interface MarginDay {
+  day: string;
+  revenue_usd: number;
+  orders: number;
+  api_cost_usd: number;
+  infra_cost_usd: number;
+  margin_usd: number;
+  margin_pct: number | null;
+}
+
+export interface FinanceMarginsResponse {
+  from: string;
+  to: string;
+  daily: MarginDay[];
+  totals: {
+    revenue_usd: number;
+    orders: number;
+    api_cost_usd: number;
+    infra_cost_usd: number;
+    margin_usd: number;
+    margin_pct: number | null;
+  };
+  projects: {
+    project_id: string;
+    jobs_count: number;
+    total_tokens: number;
+    api_cost_usd: number;
+  }[];
+  generated_at: string;
+}
+
+export async function fetchFinanceMargins(
+  teamId: string,
+  opts: AdminConsoleApiOptions & { from?: string; to?: string },
+): Promise<FinanceMarginsResponse> {
+  const params = new URLSearchParams();
+  if (opts.from) params.set('from', opts.from);
+  if (opts.to) params.set('to', opts.to);
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/finance/margins${query}`, opts);
+}
+
+export type FinanceReportKind = 'costs' | 'revenue' | 'margins' | 'usage';
+
+export async function downloadFinanceCsv(
+  teamId: string,
+  report: FinanceReportKind,
+  opts: AdminConsoleApiOptions & { from?: string; to?: string },
+): Promise<void> {
+  const params = new URLSearchParams({ report });
+  if (opts.from) params.set('from', opts.from);
+  if (opts.to) params.set('to', opts.to);
+  const res = await fetch(
+    `/api/team/${encodeURIComponent(teamId)}/admin/finance/export?${params.toString()}`,
+    { headers: { Authorization: `Bearer ${opts.accessToken}` }, signal: opts.signal },
+  );
+  if (!res.ok) throw new Error(`Finance export failed (${res.status})`);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `finance-${report}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
