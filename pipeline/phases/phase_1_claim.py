@@ -109,15 +109,27 @@ def _build_claim_user_prompt(
 ) -> str:
     freedom = str(onboarding.get("creativeFreedom") or onboarding.get("creative_freedom") or "balanced")
     budget = onboarding.get("frameBudget") or onboarding.get("frame_budget") or "auto"
-    candidates = census.get("candidates") or []
-    census_snip = json.dumps(candidates[:40], indent=2, ensure_ascii=False)
     source_snip = (source_text or "")[:12000]
+    # DET_ACTIVE_SCHEMA: mechanical extract topology + candidates + culled
+    # (when present). Correct/enrich this; do not invent blank topology.
+    try:
+        from pipeline.graph.sketch_packet import (
+            build_det_active_schema,
+            render_det_active_schema_for_prompt,
+        )
+
+        packet = build_det_active_schema(census=census, extract=census.get("extract"))
+        schema_snip = render_det_active_schema_for_prompt(packet, max_chars=10000)
+    except Exception:  # noqa: BLE001
+        candidates = census.get("candidates") or []
+        schema_snip = json.dumps(candidates[:40], indent=2, ensure_ascii=False)
     return (
         f"ROLE: {role} claim agent. Emit strict JSON only.\n"
         f"creative_freedom: {freedom}\n"
         f"frame_budget: {budget}\n\n"
-        f"CENSUS_CANDIDATES (proposal — arbitrate, do not re-mint confirmed ids):\n"
-        f"{census_snip}\n\n"
+        f"DET_ACTIVE_SCHEMA (mechanical proposal — correct/enrich; "
+        f"do not re-mint topology that ignores counts without freedom waiver):\n"
+        f"{schema_snip}\n\n"
         f"SOURCE:\n{source_snip}\n"
     )
 
@@ -265,13 +277,22 @@ def run_claim_mode_phase1(
     census = run_census(source_text)
     census_path = creative / "census_proposal.json"
     write_claim_json(census_path, {"candidates": census.get("candidates"), "counts": census.get("counts")})
-    # Also write O2-shaped extract for inspection
+    # Also write O2-shaped extract + DET_ACTIVE_SCHEMA for inspection / agents
     try:
         from pipeline.graph.extract import write_extract_proposal
 
         write_extract_proposal(project_dir, source_text)
     except Exception as exc:  # noqa: BLE001
         _log_warn(f"det extract sidecar skipped: {exc}")
+    try:
+        from pipeline.graph.sketch_packet import build_det_active_schema
+
+        write_claim_json(
+            creative / "det_active_schema.json",
+            build_det_active_schema(census=census, extract=census.get("extract")),
+        )
+    except Exception as exc:  # noqa: BLE001
+        _log_warn(f"det_active_schema sidecar skipped: {exc}")
 
     bible, story, claim_src = _resolve_claims(
         project_dir,
@@ -304,6 +325,21 @@ def run_claim_mode_phase1(
         enrichment_completer=completer,
     )
     graph = pkg["graph"]
+    # Refresh DET_ACTIVE_SCHEMA with projected graph shells + culled for correctors
+    try:
+        from pipeline.graph.sketch_packet import build_det_active_schema
+
+        write_claim_json(
+            creative / "det_active_schema.json",
+            build_det_active_schema(
+                census=pkg.get("census") or census,
+                extract=(pkg.get("census") or census).get("extract"),
+                graph=graph,
+                culled=getattr(graph, "culled_items", None),
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001
+        _log_warn(f"det_active_schema post-graph skipped: {exc}")
     # Phase 3 structural contract hard-fails when every frame lacks
     # cast_visible/cast_ids (common when claim bullets omit cast_hint).
     # Propagate beat/cast registry defaults so graph + projected manifest
