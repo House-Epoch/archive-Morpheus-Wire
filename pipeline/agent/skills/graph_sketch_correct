@@ -1,0 +1,269 @@
+#!/usr/bin/env python3
+"""graph_sketch_correct — Lucid import / DET packet / apply corrections / optional LLM.
+
+Agent workflow:
+  1. Import Lucid bootstrap export (optional)
+  2. Build DET_ACTIVE_SCHEMA packet from census/extract/graph
+  3. Apply CorrectionOps from file (or call grok-latest corrector)
+  4. Save narrative graph
+
+Usage:
+  python graph_sketch_correct --project-dir PATH --packet-only
+  python graph_sketch_correct --project-dir PATH --import-lucid PATH [--apply-sketch]
+  python graph_sketch_correct --project-dir PATH --ops-file corrections.json
+  python graph_sketch_correct --project-dir PATH --llm [--dry-run]
+  python graph_sketch_correct --project-dir PATH --ops-file ops.json --llm  # LLM then file
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+# Repo root on path (same pattern as graph_upsert)
+_ROOT = Path(__file__).resolve().parents[3]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+
+def _read_source(project_dir: Path) -> str:
+    try:
+        from pipeline import manifest_language as ml
+
+        text = ml._read_manifest_agent_source_inputs(project_dir)
+        if text and str(text).strip():
+            return str(text)
+    except Exception:  # noqa: BLE001
+        pass
+    source_dir = project_dir / "source_files"
+    chunks: list[str] = []
+    if source_dir.is_dir():
+        for path in sorted(source_dir.rglob("*")):
+            if path.is_file() and path.suffix.lower() in {".md", ".txt", ".fountain"}:
+                try:
+                    chunks.append(path.read_text(encoding="utf-8", errors="replace"))
+                except Exception:  # noqa: BLE001
+                    continue
+    if chunks:
+        return "\n\n".join(chunks)
+    # Lucid sidecar
+    for name in ("source_text.txt", "raw_text.txt"):
+        p = project_dir / "creative_output" / name
+        if p.is_file():
+            return p.read_text(encoding="utf-8", errors="replace")
+    return ""
+
+
+def _load_json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Sketch corrector: Lucid import, DET packet, apply ops, optional LLM"
+    )
+    parser.add_argument("--project-dir", default=os.getcwd(), help="Project root")
+    parser.add_argument(
+        "--import-lucid",
+        default="",
+        help="Path to Lucid export JSON file or directory (sketch_raw.json bundle)",
+    )
+    parser.add_argument(
+        "--apply-sketch",
+        action="store_true",
+        help="After Lucid import, apply sketch_layer onto existing graph",
+    )
+    parser.add_argument(
+        "--packet-only",
+        action="store_true",
+        help="Write det_active_schema.json from census/extract/graph and exit",
+    )
+    parser.add_argument(
+        "--ops-file",
+        default="",
+        help="JSON file: CorrectionBatch {ops:[...]} or bare list of ops",
+    )
+    parser.add_argument(
+        "--llm",
+        action="store_true",
+        help="Call grok-latest structured corrector before applying --ops-file",
+    )
+    parser.add_argument(
+        "--model",
+        default=os.getenv("MORPHEUSWIRE_MANIFEST_AGENT_MODEL") or "grok-latest",
+        help="Model for --llm",
+    )
+    parser.add_argument("--dry-run", action="store_true", help="Do not save graph mutations")
+    parser.add_argument(
+        "--creative-freedom",
+        default="balanced",
+        help="Passed to corrector prompt",
+    )
+    parser.add_argument(
+        "--write-ops",
+        default="",
+        help="If set, write resulting CorrectionBatch JSON here",
+    )
+    args = parser.parse_args(argv)
+
+    project_dir = Path(args.project_dir).resolve()
+    if not project_dir.is_dir():
+        print(f"ERROR: project dir not found: {project_dir}")
+        return 1
+
+    creative = project_dir / "creative_output"
+    creative.mkdir(parents=True, exist_ok=True)
+
+    # ── 1. Lucid import ──────────────────────────────────────────────────
+    if args.import_lucid:
+        from pipeline.graph.lucid_export import import_lucid_export_to_project
+
+        report = import_lucid_export_to_project(
+            project_dir,
+            args.import_lucid,
+            apply_to_graph=bool(args.apply_sketch),
+        )
+        print("SUCCESS: Lucid export adapted")
+        print(json.dumps({k: v for k, v in report.items() if k != "sketch_report"}, indent=2))
+        if report.get("sketch_report"):
+            print("sketch_report:", json.dumps(report["sketch_report"], indent=2)[:800])
+
+    # ── 2. Load graph (optional) ─────────────────────────────────────────
+    graph = None
+    store = None
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    if graph_path.is_file() or args.ops_file or args.llm or args.packet_only:
+        try:
+            from pipeline.graph.store import GraphStore
+
+            store = GraphStore(str(project_dir))
+            if graph_path.is_file():
+                graph = store.load()
+                print(f"Loaded graph: {store.graph_path}")
+        except Exception as exc:  # noqa: BLE001
+            if args.ops_file or args.llm:
+                print(f"ERROR: cannot load graph: {exc}")
+                return 1
+            print(f"WARN: graph not loaded: {exc}")
+
+    # ── 3. Build DET_ACTIVE_SCHEMA packet ────────────────────────────────
+    census: dict = {}
+    census_path = creative / "census_proposal.json"
+    extract_path = creative / "det_extract_proposal.json"
+    if census_path.is_file():
+        census = _load_json(census_path)
+        if extract_path.is_file() and "extract" not in census:
+            census["extract"] = _load_json(extract_path)
+    elif extract_path.is_file():
+        extract = _load_json(extract_path)
+        census = {"candidates": extract.get("candidates") or [], "counts": extract.get("counts") or {}, "extract": extract}
+
+    culled = None
+    culled_path = creative / "culled_items.json"
+    if culled_path.is_file():
+        culled = _load_json(culled_path)
+    elif graph is not None:
+        culled = getattr(graph, "culled_items", None)
+
+    from pipeline.graph.sketch_packet import build_det_active_schema, render_det_active_schema_for_prompt
+
+    packet = build_det_active_schema(
+        census=census,
+        extract=census.get("extract") if isinstance(census.get("extract"), dict) else None,
+        graph=graph,
+        culled=culled,
+    )
+    packet_path = creative / "det_active_schema.json"
+    packet_path.write_text(json.dumps(packet, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"Wrote {packet_path}")
+
+    if args.packet_only and not args.ops_file and not args.llm:
+        return 0
+
+    # ── 4. Collect ops (LLM and/or file) ─────────────────────────────────
+    from pipeline.graph.sketch_correct import apply_correction_ops
+    from pipeline.graph.sketch_correct_schemas import parse_correction_batch
+
+    all_ops: list = []
+
+    if args.llm:
+        if graph is None:
+            print("ERROR: --llm requires an existing narrative graph")
+            return 1
+        source = _read_source(project_dir)
+        if not source.strip():
+            print("ERROR: --llm needs source text under source_files/ or creative_output/")
+            return 1
+        try:
+            from pipeline.graph.sketch_correct_schemas import run_graph_corrector_llm
+
+            batch = run_graph_corrector_llm(
+                source_text=source,
+                det_active_schema=packet,
+                model=args.model,
+                creative_freedom=args.creative_freedom,
+            )
+            all_ops.extend(batch.to_ops())
+            print(f"LLM corrector returned {len(batch.ops)} ops")
+            if args.write_ops:
+                Path(args.write_ops).write_text(
+                    json.dumps(batch.model_dump(mode="json"), indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+                print(f"Wrote ops → {args.write_ops}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"ERROR: LLM corrector failed: {exc}")
+            return 1
+
+    if args.ops_file:
+        raw = _load_json(Path(args.ops_file))
+        if isinstance(raw, list):
+            batch = parse_correction_batch({"ops": raw})
+        else:
+            batch = parse_correction_batch(raw)
+        all_ops.extend(batch.to_ops())
+        print(f"Loaded {len(batch.ops)} ops from {args.ops_file}")
+
+    if not all_ops:
+        if args.packet_only or args.import_lucid:
+            return 0
+        print("ERROR: no ops to apply (pass --ops-file and/or --llm)")
+        return 1
+
+    if graph is None:
+        print("ERROR: no graph loaded to apply ops")
+        return 1
+
+    report = apply_correction_ops(
+        graph,
+        all_ops,
+        actor="agent" if not args.llm else "grok",
+        dry_run=bool(args.dry_run),
+    )
+    print("apply_report:", json.dumps(report, indent=2)[:2000])
+
+    if not args.dry_run and store is not None:
+        # Refresh packet with post-correction graph
+        packet2 = build_det_active_schema(
+            census=census,
+            extract=census.get("extract") if isinstance(census.get("extract"), dict) else None,
+            graph=graph,
+            culled=getattr(graph, "culled_items", None),
+        )
+        packet_path.write_text(json.dumps(packet2, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        store.save(graph)
+        print(f"SUCCESS: graph saved → {store.graph_path}")
+    else:
+        print("DRY-RUN: graph not saved")
+
+    return 0 if not report.get("errors") else 2
+
+
+if __name__ == "__main__":
+    # late import typing for py3.9+
+    from typing import Any  # noqa: F401
+
+    raise SystemExit(main())

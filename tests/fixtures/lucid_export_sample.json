@@ -1,0 +1,93 @@
+{
+  "format": "screenplay",
+  "source_text": "INT. CAFE - DAY\n\nMEI sits by the window.\n\nMEI\nI thought you left.\n\nJON enters.\n\nJON\nI came back.\n",
+  "entities": [
+    {
+      "id": "uuid-mei",
+      "name": "Mei",
+      "entityType": "character",
+      "confidence": 0.9,
+      "mentionCount": 4,
+      "evidence": ["Mei sits by the window"]
+    },
+    {
+      "id": "uuid-jon",
+      "name": "Jon",
+      "entityType": "character",
+      "confidence": 0.88,
+      "mentionCount": 3,
+      "aliases": ["JON"]
+    },
+    {
+      "id": "uuid-cafe",
+      "name": "Cafe",
+      "entityType": "location",
+      "confidence": 0.8,
+      "mentionCount": 1
+    }
+  ],
+  "noise": [
+    {
+      "name": "Rain",
+      "deducedType": "noise",
+      "confidence": 0.85,
+      "reasoning": "Common noun / weather",
+      "mentionCount": 1
+    }
+  ],
+  "scenes": [
+    {
+      "id": "uuid-scene-1",
+      "scene_number": 1,
+      "scene_heading": "INT. CAFE - DAY",
+      "location": "CAFE",
+      "time_of_day": "day",
+      "int_ext": "INT",
+      "characters_present": ["Mei", "Jon"],
+      "action_description": "Mei sits by the window. Jon enters.",
+      "raw_text": "INT. CAFE - DAY\n\nMei sits by the window. Jon enters.",
+      "dialogue_lines": [
+        {"character": "Mei", "text": "I thought you left.", "offset": 40},
+        {"character": "Jon", "text": "I came back.", "offset": 70}
+      ],
+      "mood_keywords": ["tense"]
+    }
+  ],
+  "beats": [
+    {
+      "id": "uuid-beat-1",
+      "parentId": "uuid-scene-1",
+      "beatType": "action",
+      "itemText": "Mei",
+      "verbCanonical": "sits",
+      "objectText": "by the window",
+      "shorthandLine": "Mei sits by the window",
+      "proseSpan": "Mei sits by the window.",
+      "ordinal": 0
+    },
+    {
+      "id": "uuid-beat-2",
+      "parentId": "uuid-scene-1",
+      "beatType": "dialogue",
+      "itemText": "Mei",
+      "verbCanonical": "speaks",
+      "shorthandLine": "Mei speaks",
+      "proseSpan": "I thought you left.",
+      "ordinal": 1
+    }
+  ],
+  "frame_components": [
+    {
+      "componentType": "dialogue",
+      "content": "I thought you left.",
+      "speaker": "Mei",
+      "ordinal": 0,
+      "framePointId": "uuid-scene-1"
+    },
+    {
+      "componentType": "action",
+      "content": "Jon enters.",
+      "ordinal": 1
+    }
+  ]
+}
