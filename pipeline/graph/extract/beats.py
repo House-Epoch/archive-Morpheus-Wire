@@ -11,6 +11,82 @@ from typing import Any
 
 from pipeline.graph.extract.dialogue import extract_dialogue
 
+# Soft location / setting transitions that should start a new beat in prose.
+_LOCATION_CUE_RE = re.compile(
+    r"(?:"
+    r"(?:^|\n|[.!?]\s+)"
+    r"(?:"
+    r"(?:Stepping|Walking|Arriving|Entering|Leaving|Crossing|Reached|Reaching)\s+(?:out\s+)?(?:into|to|toward|through|the)\b|"
+    r"(?:They|He|She|We)\s+(?:walked|drove|arrived|entered|left|reached|stepped)\b|"
+    r"(?:[Tt]he\s+(?:market|hotel|park|hangar|shop|observatory|convention\s+center|docking\s+ramp)\b)|"
+    r"(?:[Aa]\s+(?:market|hotel|park|hangar)\b)|"
+    r"(?:docking\s+ramp|hangar\s+floor|International\s+Convention\s+Center)"
+    r")"
+    r")",
+    re.MULTILINE,
+)
+
+
+def _prose_beat_units(body: str, *, target_chars: int = 1200, max_chars: int = 1800) -> list[str]:
+    """Split long prose into beat-sized units (paragraph → location cue → sentence)."""
+    text = (body or "").strip()
+    if not text:
+        return []
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n+", text) if p.strip()]
+    if not paragraphs:
+        paragraphs = [text]
+
+    units: list[str] = []
+    for para in paragraphs:
+        if len(para) <= max_chars:
+            units.append(para)
+            continue
+        # Location-cue soft breaks inside a long paragraph
+        cues = list(_LOCATION_CUE_RE.finditer(para))
+        if len(cues) >= 1:
+            cuts = [0]
+            for m in cues:
+                # Don't cut at the very start
+                if m.start() > 80:
+                    cuts.append(m.start())
+            cuts.append(len(para))
+            cuts = sorted(set(cuts))
+            for i in range(len(cuts) - 1):
+                piece = para[cuts[i] : cuts[i + 1]].strip()
+                if piece:
+                    units.extend(_prose_beat_units(piece, target_chars=target_chars, max_chars=max_chars)
+                                 if len(piece) > max_chars else [piece])
+            continue
+        # Sentence pack
+        sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z\"“])", para)
+        if len(sentences) <= 1:
+            sentences = re.split(r"(?<=[.!?])\s+", para)
+        batch: list[str] = []
+        size = 0
+        for sent in sentences:
+            s = sent.strip()
+            if not s:
+                continue
+            if size + len(s) > target_chars and batch:
+                units.append(" ".join(batch).strip())
+                batch, size = [s], len(s)
+            else:
+                batch.append(s)
+                size += len(s) + 1
+        if batch:
+            units.append(" ".join(batch).strip())
+    # Absolute safety: hard-window anything still oversized
+    final: list[str] = []
+    for u in units:
+        if len(u) <= max_chars * 2:
+            final.append(u)
+            continue
+        for i in range(0, len(u), target_chars):
+            piece = u[i : i + target_chars].strip()
+            if piece:
+                final.append(piece)
+    return final or [text[:max_chars]]
+
 
 def extract_beats_for_scene(scene: dict[str, Any]) -> list[dict[str, Any]]:
     """Propose ordered beats for one scene dict from :mod:`scene_parser`."""
@@ -79,26 +155,39 @@ def extract_beats_for_scene(scene: dict[str, Any]) -> list[dict[str, Any]]:
                 }
             )
     else:
-        # Prose / freeform: one beat per paragraph (or dialogue-rich split)
-        for para in paragraphs or [body]:
-            para_dlg = extract_dialogue(para, scene_id=scene_id)
-            has_dlg = bool(para_dlg)
-            speakers = [d["speaker"] for d in para_dlg if d.get("speaker")]
-            gist = para_dlg[0]["line"] if para_dlg else ""
-            line = re.sub(r"\s+", " ", para)[:200]
-            beats.append(
-                {
-                    "beat_index": len(beats) + 1,
-                    "beat_id": f"{scene_id}_b{len(beats) + 1:02d}" if scene_id else f"b{len(beats) + 1:02d}",
-                    "scene_id": scene_id,
-                    "kind_hint": "dialogue" if has_dlg else "action",
-                    "line": line,
-                    "has_dialogue": has_dlg,
-                    "dialogue_gist": gist[:200],
-                    "speakers": speakers,
-                    "source_span": para[:400],
-                }
-            )
+        # Prose / freeform: paragraph beats; long paras → location-cue / sentence units
+        units = list(paragraphs or [body])
+        # If the scene is one long block, prefer location-shift soft breaks
+        if len(units) <= 2 and len(body) > 1800:
+            units = _prose_beat_units(body)
+        for para in units:
+            # Cap unit size so one 40k chapter never becomes one beat
+            sub_units = [para]
+            if len(para) > 1600:
+                sub_units = _prose_beat_units(para)
+            for unit in sub_units:
+                para_dlg = extract_dialogue(unit, scene_id=scene_id)
+                has_dlg = bool(para_dlg)
+                speakers = [d["speaker"] for d in para_dlg if d.get("speaker")]
+                gist = para_dlg[0]["line"] if para_dlg else ""
+                line = re.sub(r"\s+", " ", unit)[:200]
+                beats.append(
+                    {
+                        "beat_index": len(beats) + 1,
+                        "beat_id": (
+                            f"{scene_id}_b{len(beats) + 1:02d}"
+                            if scene_id
+                            else f"b{len(beats) + 1:02d}"
+                        ),
+                        "scene_id": scene_id,
+                        "kind_hint": "dialogue" if has_dlg else "action",
+                        "line": line,
+                        "has_dialogue": has_dlg,
+                        "dialogue_gist": gist[:200],
+                        "speakers": speakers,
+                        "source_span": unit[:900],
+                    }
+                )
 
     if not beats:
         beats.append(

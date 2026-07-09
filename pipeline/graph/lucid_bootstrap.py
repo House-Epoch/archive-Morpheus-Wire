@@ -40,11 +40,15 @@ def _minimal_bible_from_census(census: Mapping[str, Any]) -> dict[str, Any]:
             continue
         kind = str(cand.get("kind_guess") or "cast")
         conf = float(cand.get("confidence") or 0)
-        # Soft filter: keep cast/loc always if conf>=0.45 or mentions>=2; props if conf>=0.5
+        # Entity gate already culled noise; still refuse weak props and low-signal cast.
         mentions = int(cand.get("mention_count") or 0)
-        keep = conf >= 0.45 or mentions >= 2 or kind == "location"
-        if kind == "prop" and conf < 0.5 and mentions < 2:
-            keep = False
+        if kind == "location":
+            keep = conf >= 0.55 or mentions >= 1
+        elif kind == "prop":
+            keep = conf >= 0.75 and mentions >= 3
+        else:
+            # cast: prefer dialogue/agency-backed shells (gate conf typically ≥0.78)
+            keep = conf >= 0.72 or mentions >= 3
         action = "confirm" if keep else "drop"
         arbitration.append(
             {
@@ -92,17 +96,40 @@ def _minimal_story_from_extract(
     *,
     census_ids: set[str],
     title: str = "",
+    candidates: Optional[list] = None,
 ) -> dict[str, Any]:
     """One Story beat per extract scene (or extract beat), 1 frame shell each."""
     scenes = list(extract.get("scenes") or [])
     extract_beats = list(extract.get("beats") or [])
     dialogue = list(extract.get("dialogue") or [])
 
-    # Map speakers → cast ids when possible
-    name_to_id: dict[str, str] = {}
+    # id → surface names for span matching (prefer census display_name + aliases)
+    cast_surfaces: dict[str, list[str]] = {}
+    loc_surfaces: dict[str, list[str]] = {}
     for cid in census_ids:
         if cid.startswith("cast_"):
-            name_to_id[cid.replace("cast_", "").replace("_", " ")] = cid
+            surface = cid.replace("cast_", "").replace("_", " ")
+            cast_surfaces[cid] = [surface, surface.title()]
+        elif cid.startswith("loc_"):
+            surface = cid.replace("loc_", "").replace("_", " ")
+            loc_surfaces[cid] = [surface, surface.title()]
+    for cand in candidates or []:
+        cid = str(cand.get("id") or "")
+        if not cid:
+            continue
+        names = [str(cand.get("display_name") or "")]
+        names.extend(str(x) for x in (cand.get("merged_from") or []) if x)
+        names.extend(str(x) for x in (cand.get("aliases") or []) if x)
+        if cid.startswith("cast_"):
+            bucket = cast_surfaces.setdefault(cid, [])
+            for n in names:
+                if n and n not in bucket:
+                    bucket.append(n)
+        elif cid.startswith("loc_"):
+            bucket = loc_surfaces.setdefault(cid, [])
+            for n in names:
+                if n and n not in bucket:
+                    bucket.append(n)
 
     def _cast_for_names(names: list[str]) -> list[str]:
         out: list[str] = []
@@ -119,7 +146,15 @@ def _minimal_story_from_extract(
                 out.append(slug)
                 continue
             for cid in census_ids:
-                if cid.startswith("cast_") and key in cid.replace("_", " "):
+                if not cid.startswith("cast_"):
+                    continue
+                surfaces = cast_surfaces.get(cid) or [cid]
+                if any(key == s.lower() or key in s.lower() or s.lower() in key for s in surfaces):
+                    out.append(cid)
+                    break
+                # surname match on multi-word registry name
+                parts = [p for p in (cast_surfaces.get(cid) or [""])[0].split() if len(p) > 2]
+                if parts and parts[-1].lower() in key.split():
                     out.append(cid)
                     break
         # unique
@@ -131,6 +166,43 @@ def _minimal_story_from_extract(
                 uniq.append(x)
         return uniq
 
+    def _cast_in_span(span: str) -> list[str]:
+        """Registry cast whose name/surname appears in the beat source span."""
+        s = (span or "").lower()
+        if not s:
+            return []
+        hits: list[str] = []
+        for cid, surfaces in cast_surfaces.items():
+            for surf in surfaces:
+                token = (surf or "").strip().lower()
+                if len(token) < 3:
+                    continue
+                if token in s:
+                    hits.append(cid)
+                    break
+                parts = [p for p in token.split() if len(p) > 2]
+                if parts and parts[-1] in s:
+                    hits.append(cid)
+                    break
+        # unique
+        seen: set[str] = set()
+        return [x for x in hits if not (x in seen or seen.add(x))]  # type: ignore[func-returns-value]
+
+    def _loc_in_span(span: str, fallback: str = "") -> str:
+        s = (span or "").lower()
+        best = ""
+        best_len = 0
+        for lid, surfaces in loc_surfaces.items():
+            for surf in surfaces:
+                token = (surf or "").strip().lower()
+                if len(token) < 3:
+                    continue
+                if token in s and len(token) > best_len:
+                    best, best_len = lid, len(token)
+        if best:
+            return best
+        return fallback
+
     beats_out: list[dict[str, Any]] = []
 
     if extract_beats:
@@ -138,7 +210,20 @@ def _minimal_story_from_extract(
         for i, eb in enumerate(extract_beats, start=1):
             bid = f"beat_{i:03d}"
             speakers = list(eb.get("speakers") or [])
+            span = str(eb.get("source_span") or eb.get("line") or "")
             cast_ids = _cast_for_names([str(s) for s in speakers])
+            # Prefer span-presence over speaker-only (avoids Petey on Ch.1 from noise speakers)
+            span_cast = _cast_in_span(span)
+            if span_cast:
+                # speakers first (order), then other on-stage names in span
+                ordered = list(cast_ids)
+                for c in span_cast:
+                    if c not in ordered:
+                        ordered.append(c)
+                # Drop anyone not evidenced in span when span is long enough to trust
+                if len(span) >= 40:
+                    ordered = [c for c in ordered if c in span_cast]
+                cast_ids = ordered
             loc_name = ""
             sid = str(eb.get("scene_id") or "")
             for sc in scenes:
@@ -157,6 +242,7 @@ def _minimal_story_from_extract(
                         if cid.startswith("loc_") and loc_name.lower().replace(" ", "_") in cid:
                             loc_id = cid
                             break
+            loc_id = _loc_in_span(span, loc_id)
             line = str(eb.get("line") or eb.get("source_span") or bid)[:200]
             kind = str(eb.get("kind_hint") or "action")
             dlg = []
@@ -222,9 +308,11 @@ def _minimal_story_from_extract(
                 }
             )
 
-    # Cap extreme density for Stage 1 shells (agents may merge later)
-    if len(beats_out) > 40:
-        beats_out = beats_out[:40]
+    # Cap extreme density for Stage 1 shells (agents may merge later).
+    # Multi-chapter novels need more headroom than short pitches.
+    max_beats = 80 if len(scenes) >= 4 else 40
+    if len(beats_out) > max_beats:
+        beats_out = beats_out[:max_beats]
 
     return {
         "story_spine": {
@@ -263,7 +351,44 @@ def materialize_proposed_graph(
     """
     text = source_text or ""
     extract = run_deterministic_extract(text)
-    census = run_census(text)
+    # Prefer already-gated extract candidates (avoid double-extract + noise path).
+    # Still run merge_name_variants via run_census only when extract empty.
+    if extract.get("candidates"):
+        from pipeline.graph.census import merge_name_variants, public_candidate
+
+        merged = merge_name_variants(list(extract.get("candidates") or []))
+        public = [public_candidate(c) for c in merged]
+        # Preserve mention_count for bible keep filter
+        by_id = {str(c.get("id")): c for c in merged}
+        for p in public:
+            src = by_id.get(str(p.get("id")) or "")
+            if src is not None:
+                p["mention_count"] = int(src.get("mention_count") or 0)
+        cast_n = sum(1 for c in public if c.get("kind_guess") == "cast")
+        loc_n = sum(1 for c in public if c.get("kind_guess") == "location")
+        prop_n = sum(1 for c in public if c.get("kind_guess") == "prop")
+        census = {
+            "candidates": public,
+            "counts": {
+                "candidates": len(public),
+                "cast_candidates": cast_n,
+                "loc_candidates": loc_n,
+                "prop_candidates": prop_n,
+                "scenes": int((extract.get("counts") or {}).get("scenes") or 0),
+                "beats": int((extract.get("counts") or {}).get("beats") or 0),
+                "dialogue": int((extract.get("counts") or {}).get("dialogue") or 0),
+            },
+            "source_format": str(extract.get("source_format") or "prose"),
+            "generator": "pipeline.graph.lucid_bootstrap.gated_extract",
+            "extract": {
+                "scenes": extract.get("scenes") or [],
+                "beats": extract.get("beats") or [],
+                "dialogue": extract.get("dialogue") or [],
+            },
+            "gate": extract.get("gate") or {},
+        }
+    else:
+        census = run_census(text)
     census_ids = {str(c.get("id")) for c in (census.get("candidates") or []) if c.get("id")}
 
     bible = _minimal_bible_from_census(census)
@@ -271,6 +396,7 @@ def materialize_proposed_graph(
         extract,
         census_ids=census_ids,
         title=title or project_id,
+        candidates=list(census.get("candidates") or []),
     )
 
     graph = build_graph_from_claims(
@@ -282,6 +408,84 @@ def materialize_proposed_graph(
         census_ids=census_ids,
         ontology_v2=False,
     )
+
+    # Attach extract source spans onto beats for coding-agent roster audit.
+    # Keep beat-level spans (do NOT expand to full chapter — that breaks roster audit).
+    extract_beats = list(extract.get("beats") or [])
+    scene_by_id = {
+        str(sc.get("scene_id") or ""): sc for sc in (extract.get("scenes") or [])
+    }
+    ordered = list(graph.beat_order or list(graph.beats.keys()))
+    for i, bid in enumerate(ordered):
+        beat = graph.beats.get(bid)
+        if beat is None:
+            continue
+        span = ""
+        if i < len(extract_beats):
+            eb = extract_beats[i]
+            span = str(eb.get("source_span") or eb.get("line") or "")
+            sid = str(eb.get("scene_id") or "")
+            sc = scene_by_id.get(sid) or {}
+            scene_span = str(sc.get("source_span") or "")
+            # Only fall back to scene when beat span is empty/tiny
+            if (not span or len(span) < 40) and scene_span:
+                span = scene_span[:4000]
+        if not span:
+            span = str(getattr(beat, "what_happens", None) or getattr(beat, "line", None) or "")
+        try:
+            beat.prose_span = (span or "")[:4000]
+        except Exception:  # noqa: BLE001
+            pass
+        # Reconcile roster to beat span (mechanical, before graph-edit agents)
+        try:
+            span_l = (span or "").lower()
+            if span_l and len(span_l) >= 40:
+                present: list[str] = []
+                for cid, node in (graph.cast or {}).items():
+                    names = [
+                        str(getattr(node, "display_name", None) or ""),
+                        str(getattr(node, "name", None) or ""),
+                        cid.replace("cast_", "").replace("_", " "),
+                    ]
+                    for a in list(getattr(node, "aliases", None) or []):
+                        names.append(str(a))
+                    hit = False
+                    for n in names:
+                        token = (n or "").strip().lower()
+                        if len(token) < 3:
+                            continue
+                        if token in span_l:
+                            hit = True
+                            break
+                        parts = [p for p in token.replace("_", " ").split() if len(p) > 2]
+                        if parts and parts[-1] in span_l:
+                            hit = True
+                            break
+                    if hit:
+                        present.append(cid)
+                beat.cast_present = present
+                for fid in list(getattr(beat, "frame_ids", None) or []):
+                    fr = (graph.frames or {}).get(fid)
+                    if fr is not None:
+                        fr.cast_ids = list(present)
+                # Location from span when possible
+                best_loc, best_n = "", 0
+                for lid, lnode in (graph.locations or {}).items():
+                    for n in (
+                        str(getattr(lnode, "name", None) or ""),
+                        lid.replace("loc_", "").replace("_", " "),
+                    ):
+                        token = (n or "").strip().lower()
+                        if len(token) >= 3 and token in span_l and len(token) > best_n:
+                            best_loc, best_n = lid, len(token)
+                if best_loc:
+                    beat.primary_location = best_loc
+                    for fid in list(getattr(beat, "frame_ids", None) or []):
+                        fr = (graph.frames or {}).get(fid)
+                        if fr is not None:
+                            fr.location_id = best_loc
+        except Exception:  # noqa: BLE001
+            pass
 
     kept = set(graph.cast) | set(graph.locations) | set(graph.props)
     culled = culled_from_census_noise(
@@ -296,11 +500,22 @@ def materialize_proposed_graph(
         culled=culled,
         source="lucid_bootstrap",
     )
+    # Hard-collapse alias shells + purge any soft-dropped leftovers
+    try:
+        from pipeline.graph.graph_edit_agent import _dedupe_entity_aliases
+
+        dedupe_report = _dedupe_entity_aliases(graph)
+    except Exception:  # noqa: BLE001
+        dedupe_report = {}
     graph.sketch_meta = SketchMeta(
         source="lucid_bootstrap",
         generator="pipeline.graph.lucid_bootstrap",
         extract_counts={k: int(v) for k, v in (extract.get("counts") or {}).items() if isinstance(v, (int, float))},
-        resolve_stats={"culled": len(culled), "entities": len(kept)},
+        resolve_stats={
+            "culled": len(culled),
+            "entities": len(graph.cast) + len(graph.locations) + len(graph.props),
+            "dedupe": dedupe_report,
+        },
         notes=["mechanical proposal — graph_edit agents must correct/enrich"],
     )
     graph.claim_meta = {
@@ -310,8 +525,9 @@ def materialize_proposed_graph(
         "generator": "pipeline.graph.lucid_bootstrap",
     }
     graph.build_log.append(
-        f"lucid_bootstrap: cast={len(graph.cast)} beats={len(graph.beats)} "
-        f"frames={len(graph.frames)} culled={len(culled)}"
+        f"lucid_bootstrap: cast={len(graph.cast)} locs={len(graph.locations)} "
+        f"beats={len(graph.beats)} frames={len(graph.frames)} culled={len(culled)} "
+        f"dedupe={dedupe_report}"
     )
 
     paths: dict[str, str] = {}

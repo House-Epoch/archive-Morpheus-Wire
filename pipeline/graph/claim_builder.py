@@ -300,6 +300,7 @@ def _add_v1_beat_frames(
         arc_position=beat_claim.arc_position or "",
         what_happens=beat_claim.what_happens or "",
         line=beat_claim.what_happens or beat_claim.title or "",
+        prose_span=(beat_claim.what_happens or beat_claim.title or "")[:4000],
         kind_hint=(bullets[0].kind_hint if bullets else ""),
         has_dialogue=bool(beat_claim.dialogue_gist) or any(b.has_dialogue for b in bullets),
         dialogue_gist=gist_text,

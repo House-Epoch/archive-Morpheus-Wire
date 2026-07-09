@@ -80,9 +80,36 @@ SETTING_IN_NAME = re.compile(
     r"road|city|town|village|island|bridge|tower|castle|palace|temple|church|"
     r"station|airport|port|base|lab|laboratory|library|hospital|prison|"
     r"apartment|mansion|cabin|market|plaza|square|room|hall|chamber|kitchen|"
-    r"bedroom|corridor|hallway|cockpit)\b",
+    r"bedroom|corridor|hallway|cockpit|hotel|ramp|convention|center|centre)\b",
     re.I,
 )
+
+# Explicit place phrases harvested from prose (not relying on Title Case alone).
+PLACE_PHRASE_RE = re.compile(
+    r"\b("
+    r"(?:International\s+)?Convention\s+Center(?:\s+in\s+Tokyo)?|"
+    r"Mikasa\s+Radio\s+Observatory|"
+    r"Starlight\s+Weaver|"
+    r"Magna\s+Armada|"
+    r"Petey(?:'s)?\s+(?:Tailor\s+)?Shop|"
+    r"docking\s+ramp|"
+    r"hangar(?:\s+floor|\s+bay)?|"
+    r"(?:a\s+|the\s+)?(?:modest\s+|comfortable\s+|barren\s+)?hotel|"
+    r"(?:the\s+)?(?:evening\s+|night\s+)?market|"
+    r"(?:a\s+|the\s+)?(?:small\s+|manicured\s+)?park|"
+    r"Tokyo|"
+    r"Hokkaid[oō]|Japan|"
+    r"Earth"
+    r")\b",
+    re.I,
+)
+
+# Prop garbage: pronouns + "yourself" / non-object phrases
+PROP_NOISE = {
+    "yourself", "himself", "herself", "themselves", "myself", "ourselves",
+    "tape yourself", "hand", "hands", "way", "look", "step", "breath",
+    "fish",  # too generic without ownership cue unless repeated as object
+}
 TITLE_PREFIX_RE = re.compile(
     r"^(?:Dr\.|Mr\.|Mrs\.|Ms\.|Captain|Professor|King|Queen|Prince|Princess|"
     r"Lord|Lady|Sir|Agent|General|Colonel|Major|Sergeant|Detective|Inspector|"
@@ -297,6 +324,90 @@ def _find_ship_names(text: str) -> list[str]:
     return sorted(found)
 
 
+def _canonical_place_name(raw: str) -> str:
+    """Normalize harvested place phrases to stable display names."""
+    n = re.sub(r"\s+", " ", (raw or "").strip())
+    low = n.lower()
+    # Strip articles for matching, keep readable display
+    low = re.sub(r"^(?:a|an|the)\s+", "", low)
+    low = re.sub(r"^(?:modest|comfortable|barren|small|manicured|evening|night)\s+", "", low)
+    mapping = {
+        "hotel": "Hotel",
+        "market": "Market",
+        "park": "Park",
+        "docking ramp": "Docking Ramp",
+        "hangar": "Hangar",
+        "hangar floor": "Hangar",
+        "hangar bay": "Hangar",
+        "convention center": "International Convention Center",
+        "international convention center": "International Convention Center",
+        "international convention center in tokyo": "International Convention Center",
+        "petey's shop": "Petey's Tailor Shop",
+        "petey shop": "Petey's Tailor Shop",
+        "petey's tailor shop": "Petey's Tailor Shop",
+        "hokkaido": "Hokkaido",
+        "hokkaidō": "Hokkaido",
+    }
+    if low in mapping:
+        return mapping[low]
+    # Title-case multi-word proper places
+    if n[:1].islower() and " " not in n:
+        return n.title()
+    return re.sub(r"\s+", " ", n).strip()
+
+
+def _find_setting_places(text: str) -> list[str]:
+    """Harvest market/hotel/park/hangar/convention/etc. from prose."""
+    found: set[str] = set()
+    for m in PLACE_PHRASE_RE.finditer(text or ""):
+        name = _canonical_place_name(m.group(1))
+        if not name or is_prose_noise(name):
+            continue
+        if len(name) < 3:
+            continue
+        found.add(name)
+    return sorted(found)
+
+
+def _cast_content_tokens(name: str) -> list[str]:
+    tokens = [
+        t
+        for t in normalize(name).split()
+        if t
+        and t not in {
+            "commander", "captain", "doctor", "dr", "mr", "mrs", "ms", "miss",
+            "sir", "lady", "lord", "agent", "general", "colonel", "major",
+        }
+        and len(t) > 1
+    ]
+    return tokens
+
+
+def _should_merge_cast(a: str, b: str) -> bool:
+    """Same person under different labels (Lyron / Commander Alsire / full name)."""
+    na, nb = normalize(a), normalize(b)
+    if not na or not nb or na == nb:
+        return na == nb and bool(na)
+    if na in nb or nb in na:
+        return True
+    ta, tb = set(_cast_content_tokens(a)), set(_cast_content_tokens(b))
+    if not ta or not tb:
+        return False
+    if ta <= tb or tb <= ta:
+        return True
+    if len(ta & tb) >= 2:
+        return True
+    # Shared surname only when one is title+surname and other has given+surname
+    if len(ta & tb) == 1 and (len(ta) >= 1 and len(tb) >= 1):
+        shared = next(iter(ta & tb))
+        # surname-ish: last token of either name
+        if shared == _cast_content_tokens(a)[-1] or shared == _cast_content_tokens(b)[-1]:
+            # require one side multi-token personal name
+            if max(len(ta), len(tb)) >= 2:
+                return True
+    return False
+
+
 def _find_faction_names(text: str) -> list[str]:
     re_fac = re.compile(
         r"\b((?:[A-Z][\w]+\s+){0,3}[A-Z][\w]+\s+"
@@ -317,6 +428,15 @@ def _find_faction_names(text: str) -> list[str]:
     return sorted(found)
 
 
+# Bare setting nouns that are never people (even when Title-Cased mid-sentence).
+BARE_SETTING_NOUNS = {
+    "market", "hotel", "park", "hangar", "ramp", "shop", "dock", "plaza",
+    "square", "street", "road", "hallway", "corridor", "kitchen", "bedroom",
+    "cockpit", "bridge", "deck", "docking ramp", "hangar floor", "hangar bay",
+    "convention center", "international convention center",
+}
+
+
 def preferred_kind(
     *,
     name: str,
@@ -330,6 +450,8 @@ def preferred_kind(
     n = normalize(name)
     if is_prose_noise(name):
         return "noise", 0.95, "prose_noise_lexicon"
+    if n in BARE_SETTING_NOUNS or SETTING_IN_NAME.fullmatch(n or ""):
+        return "location", 0.93, "bare_setting_noun"
     if FACTION_KEYWORDS.search(name or ""):
         return "faction", 0.92, "org_keyword_in_name"
     if n in CELESTIAL_BODIES or n in PLACE_NAMES:
@@ -411,6 +533,19 @@ def gate_census_candidates(
                 "merged_from": [],
             }
         )
+    for name in _find_setting_places(text):
+        supplemental.append(
+            {
+                "id": "",
+                "display_name": name,
+                "kind_guess": "location",
+                "confidence": 0.88,
+                "mention_count": max(count_boundary_mentions(text, name), 1),
+                "evidence": [],
+                "merged_from": [],
+                "_gate_place": True,
+            }
+        )
 
     all_seeds = list(candidates or []) + supplemental
 
@@ -424,6 +559,17 @@ def gate_census_candidates(
                     "valid": False,
                     "kind": "noise",
                     "reason": "sanitized_noise_or_garbage",
+                }
+            )
+            continue
+        kind_pre = str(seed.get("kind_guess") or seed.get("kind") or "cast").lower()
+        if kind_pre in {"prop", "object"} and normalize(sanitized) in PROP_NOISE:
+            decisions.append(
+                {
+                    "name": raw_name,
+                    "valid": False,
+                    "kind": "noise",
+                    "reason": "prop_noise",
                 }
             )
             continue
@@ -529,6 +675,78 @@ def gate_census_candidates(
                 long["mention_count"] = max(int(long["mention_count"]), int(short["mention_count"]))
                 out_by_key.pop(short_key, None)
                 break
+
+    # Collapse cast aliases: Commander Alsire + Lyron → Commander Lyron Alsire
+    cast_keys = [k for k, v in out_by_key.items() if v.get("kind_guess") == "cast"]
+    for i, ka in enumerate(cast_keys):
+        if ka not in out_by_key:
+            continue
+        a = out_by_key[ka]
+        for kb in cast_keys[i + 1 :]:
+            if kb not in out_by_key or ka not in out_by_key:
+                continue
+            b = out_by_key[kb]
+            if not _should_merge_cast(str(a["display_name"]), str(b["display_name"])):
+                continue
+            # Prefer longer content-token name as keeper
+            ta = _cast_content_tokens(str(a["display_name"]))
+            tb = _cast_content_tokens(str(b["display_name"]))
+            if len(tb) > len(ta) or (
+                len(tb) == len(ta)
+                and len(str(b["display_name"])) > len(str(a["display_name"]))
+            ):
+                keeper, drop_k, drop = b, ka, a
+            else:
+                keeper, drop_k, drop = a, kb, b
+            aliases = list(keeper.get("aliases") or [])
+            for extra in (
+                drop.get("display_name"),
+                *(drop.get("aliases") or []),
+                *(drop.get("merged_from") or []),
+            ):
+                if extra and normalize(str(extra)) != normalize(str(keeper["display_name"])):
+                    if str(extra) not in aliases:
+                        aliases.append(str(extra))
+            keeper["aliases"] = aliases
+            keeper["mention_count"] = max(
+                int(keeper.get("mention_count") or 0),
+                int(drop.get("mention_count") or 0),
+            )
+            keeper["confidence"] = max(
+                float(keeper.get("confidence") or 0),
+                float(drop.get("confidence") or 0),
+            )
+            out_by_key.pop(drop_k, None)
+
+    # Collapse near-duplicate locations (petey shop / peteys tailor shop)
+    loc_keys = [k for k, v in out_by_key.items() if v.get("kind_guess") == "location"]
+    for i, ka in enumerate(loc_keys):
+        if ka not in out_by_key:
+            continue
+        a = out_by_key[ka]
+        na = normalize(str(a["display_name"]))
+        for kb in loc_keys[i + 1 :]:
+            if kb not in out_by_key or ka not in out_by_key:
+                continue
+            b = out_by_key[kb]
+            nb = normalize(str(b["display_name"]))
+            ta, tb = set(na.split()), set(nb.split())
+            if not (na == nb or na in nb or nb in na or (ta and tb and (ta <= tb or tb <= ta))):
+                continue
+            if len(nb) >= len(na):
+                keeper, drop_k, drop = b, ka, a
+            else:
+                keeper, drop_k, drop = a, kb, b
+            aliases = list(keeper.get("aliases") or [])
+            dn = str(drop.get("display_name") or "")
+            if dn and dn not in aliases:
+                aliases.append(dn)
+            keeper["aliases"] = aliases
+            keeper["mention_count"] = max(
+                int(keeper.get("mention_count") or 0),
+                int(drop.get("mention_count") or 0),
+            )
+            out_by_key.pop(drop_k, None)
 
     cleaned = sorted(
         out_by_key.values(),

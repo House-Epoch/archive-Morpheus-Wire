@@ -100,15 +100,73 @@ def _scene_dict(
     }
 
 
+def _force_window_text(text: str, *, max_chars: int = PROSE_TARGET_CHARS) -> list[str]:
+    """Hard-split a long undivided block by sentence, then hard char windows."""
+    body = (text or "").strip()
+    if not body:
+        return []
+    if len(body) <= max_chars:
+        return [body]
+    # Prefer sentence boundaries
+    sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z\"“])", body)
+    if len(sentences) <= 1:
+        sentences = re.split(r"(?<=[.!?])\s+", body)
+    out: list[str] = []
+    batch: list[str] = []
+    size = 0
+    for sent in sentences:
+        s = sent.strip()
+        if not s:
+            continue
+        if size + len(s) > max_chars and batch:
+            out.append(" ".join(batch).strip())
+            batch, size = [s], len(s)
+        else:
+            batch.append(s)
+            size += len(s) + 1
+    if batch:
+        out.append(" ".join(batch).strip())
+    # Absolute floor: never leave a chunk larger than PROSE_MAX_CHARS
+    final: list[str] = []
+    for chunk in out:
+        if len(chunk) <= PROSE_MAX_CHARS:
+            final.append(chunk)
+            continue
+        for i in range(0, len(chunk), PROSE_TARGET_CHARS):
+            piece = chunk[i : i + PROSE_TARGET_CHARS].strip()
+            if piece:
+                final.append(piece)
+    return final or [body[:PROSE_MAX_CHARS]]
+
+
 def _split_body_into_paragraph_chunks(body: str, header: str) -> list[tuple[str, str]]:
-    """Split long body into ~PROSE_TARGET_CHARS paragraph batches."""
+    """Split long body into ~PROSE_TARGET_CHARS paragraph / sentence batches."""
     chunks: list[tuple[str, str]] = []
-    paragraphs = re.split(r"\n[ \t]*\n", body or "")
+    paragraphs = [p for p in re.split(r"\n[ \t]*\n", body or "") if p.strip()]
+    # Single giant paragraph (common in dense novel prose) → force sentence windows
+    if len(paragraphs) <= 1 and len((body or "").strip()) > PROSE_MAX_CHARS:
+        windows = _force_window_text(body, max_chars=PROSE_TARGET_CHARS)
+        first = True
+        for w in windows:
+            chunks.append((header if first else "", w))
+            first = False
+        return [(h, b) for h, b in chunks if b.strip()]
+
     batch: list[str] = []
     batch_len = 0
     first = True
-    for para in paragraphs:
+    for para in paragraphs or [body or ""]:
         p_len = len(para.strip())
+        # Oversized single paragraph: flush batch, then force-window the para
+        if p_len > PROSE_MAX_CHARS:
+            if batch:
+                chunks.append((header if first else "", "\n\n".join(batch).strip()))
+                first = False
+                batch, batch_len = [], 0
+            for w in _force_window_text(para, max_chars=PROSE_TARGET_CHARS):
+                chunks.append((header if first else "", w))
+                first = False
+            continue
         if batch_len + p_len > PROSE_TARGET_CHARS and batch_len > 0:
             chunks.append((header if first else "", "\n\n".join(batch).strip()))
             first = False

@@ -104,8 +104,8 @@ def test_graph_edit_user_prompt_includes_field_usage_and_graph() -> None:
     assert "FIELD USAGE" in prompt
     assert "PROPOSED_GRAPH" in prompt
     assert "DET_ACTIVE_SCHEMA" in prompt
-    assert "ROLE FOCUS: Story" in prompt
-    assert "SOURCE:" in prompt
+    assert "BEAT WORK ITEMS" in prompt or "coding agent" in prompt.lower()
+    assert "SOURCE_SPAN" in prompt or "OPEN_FINDINGS" in prompt
 
 
 def test_run_graph_edit_allow_llm_false(tmp_path: Path) -> None:

@@ -130,16 +130,29 @@ def test_cast_alias_merge_commander_alsire() -> None:
 
 
 def test_ep1_extract_multi_scene_and_gated_cast() -> None:
-    if not EP1.is_file():
-        return  # skip if Dropbox path unavailable
-    raw = EP1.read_text(encoding="utf-8", errors="replace")
+    # Prefer Dropbox gold path; fall back to local project source
+    paths = [
+        EP1,
+        Path(r"C:\Users\Nikoles\.morpheuswire-local-data\projects")
+        / "interknotted_ep1_20260709141848"
+        / "source_files"
+        / "ep1.txt",
+    ]
+    raw = ""
+    for p in paths:
+        if p.is_file():
+            raw = p.read_text(encoding="utf-8", errors="replace")
+            break
+    if not raw:
+        return  # skip if unavailable
     # strip discord footer if present
     cut = raw.find("Next Episode Hello World")
     if cut > 0:
         raw = raw[:cut]
     proposal = run_deterministic_extract(raw)
     assert int(proposal["counts"]["scenes"]) >= 4, proposal["counts"]
-    assert int(proposal["counts"]["beats"]) >= 4, proposal["counts"]
+    # Long chapters must not collapse to a single beat
+    assert int(proposal["counts"]["beats"]) >= 10, proposal["counts"]
     cast = [
         c for c in proposal["candidates"]
         if c.get("kind_guess") == "cast"
@@ -148,8 +161,31 @@ def test_ep1_extract_multi_scene_and_gated_cast() -> None:
     # Core cast present
     for name in ("watanabe", "petey", "lyra"):
         assert name in cast_names, cast_names
-    # Noise largely gone
-    assert len(cast) < 40, len(cast)
+    # Noise largely gone; aliases collapsed
+    assert len(cast) < 20, len(cast)
     noise = {"tonight", "thirty", "wait", "japanese", "hello"}
     surface = {str(c.get("display_name") or "").lower() for c in cast}
     assert not (noise & surface), surface & noise
+    # No double-surname Watanabe shell
+    assert not any("watanabe watanabe" in n for n in surface)
+    # Places harvested for later chapters
+    locs = " ".join(
+        str(c.get("display_name") or "").lower()
+        for c in proposal["candidates"]
+        if c.get("kind_guess") == "location"
+    )
+    for place in ("market", "hotel", "park", "hangar", "convention"):
+        assert place in locs, (place, locs)
+
+
+def test_long_chapter_force_splits_scenes() -> None:
+    """Dense single-paragraph chapters must become multiple scene windows."""
+    body = " ".join(
+        f"Sentence number {i} about Petey walking through the market toward the hotel."
+        for i in range(400)
+    )
+    text = f"Chapter 1: Dense\n{body}\n\nChapter 2: Next\nShort follow-up."
+    scenes = parse_scenes(text)
+    # Ch1 alone must window into multiple scenes (not 1x40k shell)
+    assert len(scenes) >= 3, [(s.get("title"), len(s.get("source_span") or "")) for s in scenes]
+    assert all(len(s.get("source_span") or "") <= 3500 for s in scenes)

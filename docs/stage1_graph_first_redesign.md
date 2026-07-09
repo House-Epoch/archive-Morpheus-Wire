@@ -335,12 +335,12 @@ This is the **Architect skeleton** role from ScreenWire, re-expressed as strict 
 
 #### 3.2.4 Creative freedom inside Story claim
 
-| Tier | Story agent may |
-|---|---|
-| `strict` | Rephrase and structure only; preserve source dialogue inventory; no new plot or speech |
-| `balanced` | Expand body language / micro-reactions; no new plot outcomes |
-| `creative` | Invent supporting connective moments and supporting dialogue per charter |
-| `unbounded` | Full invention within declared beats and world; still emit sensitivities for invented material |
+| Tier | Promise | Story agent may |
+|---|---|---|
+| `strict` | My script, unchanged — only make it shootable | Structure/correct only; preserve source dialogue inventory; no new plot or speech |
+| `balanced` | My story and dialogue, your craft and visuals | Craft enrich (body language, micro-reactions, atmosphere); exact dialogue; no new plot topology |
+| `creative` | My core story; you may thicken and support it | Supporting connective/expansion beats and short reaction dialogue per charter |
+| `unbounded` | My seed; you write the film | Full invention within declared arc/ending; still emit sensitivities for invented material |
 
 Always emit **invention sensitivities** when inventing (REP Wave 1 pattern): what source fact would force revision. These ride as claim metadata, not as graph pollution.
 

@@ -50,19 +50,6 @@ def _ratio(a: str, b: str) -> float:
     return SequenceMatcher(None, a, b).ratio()
 
 
-def _balanced_ok(raw_line: str, assigned_line: str) -> bool:
-    raw = _normalize_text(raw_line)
-    assigned = _normalize_text(assigned_line)
-    if raw == assigned:
-        return True
-    if not raw or not assigned:
-        return False
-    raw_tokens = raw.split()
-    assigned_tokens = assigned.split()
-    token_delta = abs(len(raw_tokens) - len(assigned_tokens))
-    return _ratio(raw, assigned) >= 0.92 and token_delta <= 2
-
-
 def _creative_ok(raw_line: str, assigned_line: str) -> bool:
     raw = _normalize_text(raw_line)
     assigned = _normalize_text(assigned_line)
@@ -76,13 +63,13 @@ def _creative_ok(raw_line: str, assigned_line: str) -> bool:
 def _tier_compliance(tier: str, raw_line: str, assigned_line: str) -> tuple[str, str | None]:
     raw = _normalize_text(raw_line)
     assigned = _normalize_text(assigned_line)
-    if tier == "strict":
+    # strict + balanced: product promise locks dialogue to exact source text
+    if tier in {"strict", "balanced"}:
         if raw != assigned:
-            return "fail", "Strict tier requires word-for-word dialogue."
-        return "pass", None
-    if tier == "balanced":
-        if not _balanced_ok(raw, assigned):
-            return "fail", "Balanced tier only permits very light delivery smoothing."
+            return (
+                "fail",
+                "Strict/balanced tiers require exact source dialogue (no rephrase or new lines).",
+            )
         return "pass", None
     if tier == "creative":
         if not _creative_ok(raw, assigned):

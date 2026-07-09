@@ -13,7 +13,11 @@ You receive:
 1. **Correct** the proposed graph so topology, **entity identity**, and **per-beat rosters** match the source.  
 2. **Merge duplicates** into one canonical shell per real person/place (LLM-heavy duty — do this thoroughly).  
 3. **Enrich narratively** with luxurious but **insertable** detail on Stage-1-editable fields only: spine, beat intent/entry/exit/what_happens, frame `narrative_beat`, entity significance/summary.  
-4. **Do not invent** camera FOV, act_frame, wardrobe essays, floorplans, media paths, or a parallel beat list that ignores extract counts without a freedom waiver.
+4. **Honor creative freedom** (promises):
+   - `strict` / `balanced` — no parallel beat list invent; extract topology is law; exact dialogue.
+   - `creative` — may thicken with supporting shells / ~+30% connective beats.
+   - `unbounded` — may invent from seed within arc/ending lock.
+5. **Do not invent** camera FOV, act_frame, wardrobe essays, floorplans, media paths.
 
 ## Canonical labelling & naming (required)
 

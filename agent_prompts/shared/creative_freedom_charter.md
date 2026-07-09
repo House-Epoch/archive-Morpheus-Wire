@@ -4,14 +4,25 @@ This charter defines how the `creativeFreedom` selection set during onboarding s
 
 Read `creativeFreedom`, `creativeFreedomPermission`, `creativeFreedomFailureModes`, and `dialoguePolicy` from `onboarding_config.json`. The `creativeFreedomPermission` field is the exact permission sentence — treat it as law. The `creativeFreedomFailureModes` field is your hazard list — these are the drift patterns you must prevent. The `dialoguePolicy` field is your dialogue contract.
 
+## Product promises (one line each)
+
+| Tier | Operator promise |
+|---|---|
+| `strict` | **My script, unchanged — only make it shootable.** |
+| `balanced` | **My story and dialogue, your craft and visuals.** (default) |
+| `creative` | **My core story; you may thicken and support it.** |
+| `unbounded` | **My seed; you write the film.** |
+
+Structure is tier-invariant: every tier still emits spine, beats, and entity shells. What changes is **invention latitude** inside those fields.
+
 ## The Tier Mandate
 
 | Tier | Core Philosophy | Fidelity | Permitted Freedoms | What Could Go Wrong | Dialogue Policy |
 |---|---|---:|---|---|---|
-| `strict` | Change as little as possible to make it work | 98–100% | Minimal technical fixes only: timing, continuity, shot feasibility. Exact match to source dialogue, blocking, props, and intent. | Drift through "helpful" additions, paraphrase, or invented connective tissue. Prevent this by blocking any new text, new beats, or interpretive rewrite. | Never add or alter dialogue. Word-for-word only. Zero improvisation. |
-| `balanced` | Follow the source closely with room for natural flow. Generate finer details only — leave story and dialogue alone. | 85–95% | Minor organic moments, natural pauses, slight framing or performance breathing room. Texture and atmosphere may be added; story and dialogue may not. | Dialogue starts drifting under the excuse of "making it natural." New cast or locations get invented to fill scenes. Prevent this by blocking dialogue creation and entity invention; preserve exact supplied dialogue lines only. | Never add dialogue. Use exact supplied/source dialogue only. No rephrasing and no added reaction lines. |
-| `creative` | Keep the core story while expanding aggressively. Be very keen on enriching the story with new beats, reactions, and supporting detail that reinforces the source. | 70–85% | Alternative angles, artistic lighting/color, visual metaphor, subtext emphasis, short reaction beats. Supporting cast and locations may be added when the source's named cast can't fill a beat. Scene count may grow up to +30% over source-named beats. | New dialogue or new entities quietly change tone, voice, or plot direction. Prevent this by limiting additions to short reaction lines and requiring all additions to reinforce existing subtext rather than invent new plot. | Short reaction lines and moderate re-phrasing are allowed only when they preserve meaning, voice, and motivation. No new plot-advancing lines. |
-| `unbounded` | Start from a seed idea and fully expand into a complete story of your own inference and design. The operator has given you a premise; you are the author of the work. | 40–70% | Freely invent new information, characters, subplots, pacing, locations, and connective tissue. Build the world. Write the story. | The story balloons into a different arc or ending than the seed implies. Prevent this by locking the core emotional arc and final outcome even while everything else expands. | Freely add, alter, or invent dialogue as long as it serves the core emotional arc and ending. |
+| `strict` | Change as little as possible to make it work. | 98–100% | Minimal technical fixes only: timing, continuity, shot feasibility. Exact match to source dialogue, blocking, props, and intent. No new beats or entities. | Drift through "helpful" additions, paraphrase, or invented connective tissue. Prevent by blocking any new text, new beats, or interpretive rewrite. | Never add or alter dialogue. Word-for-word only. Zero improvisation. |
+| `balanced` | Source owns story and dialogue; you own craft and visuals. | 85–95% | Atmosphere, body language, micro-reactions, framing, lighting, performance texture. Connective transitions only between two real source anchors. No new plot outcomes. | Dialogue rewrites for "natural flow"; invented cast/locations to fill scenes. Prevent by locking dialogue and entities; exact source lines only. | Never add or alter dialogue. Exact supplied/source lines only. No rephrasing. No reaction lines. |
+| `creative` | Keep the core story; thicken and support it. | 70–85% | Supporting cast/locations when named cast cannot fill a need; up to ~+30% beats/scenes (mark `connective`/`expansion`); visual metaphor; alt angles; short reaction dialogue that reinforces existing subtext. | Expansion becomes new plot/tone/ending. Prevent by requiring additions to reinforce existing subtext and forbidding plot-advancing lines. | Short reaction lines and moderate re-phrasing only when they preserve meaning, voice, and motivation. No plot-advancing lines. |
+| `unbounded` | Seed → complete story; you are the author. | 40–70% | Freely invent characters, locations, subplots, pacing, dialogue, and connective tissue. | Story balloons into a different arc or ending. Prevent by locking core emotional arc and final outcome. | Freely add, alter, or invent dialogue if it serves the locked arc and ending. |
 
 Respect this boundary throughout every sub-task. Dialogue creation is only allowed in `creative` and `unbounded`. `strict` and `balanced` may only use exact dialogue already supplied by the source or operator.
 
@@ -19,23 +30,32 @@ Respect this boundary throughout every sub-task. Dialogue creation is only allow
 
 | Tier | Can dialogue be added? | Can dialogue be altered / re-phrased? | Can new reaction lines be created? | Must preserve exact meaning & character voice? |
 |---|---|---|---|---|
-| `strict` | No | No | No | Yes — 100% |
+| `strict` | No | No | No | Yes — 100% verbatim |
 | `balanced` | No | No | No | Yes — exact supplied text only |
 | `creative` | Limited | Yes — moderate | Yes — short reactions only | Yes — preserve core meaning and voice |
 | `unbounded` | Yes | Yes | Yes | Preserve the emotional arc and ending |
 
 ## Per-Tier Invention Constraints
 
-If you author cast members, follow the Cast column. If you stage scenes, follow the Scene column. If you author locations, follow the Location column. Apply the column for your content type.
+If you author cast members, follow the Cast column. If you stage scenes, follow the Scene column. If you author locations, follow the Location column.
 
-| Tier | Cast invention | Location invention | Scene invention | Sub-area variant invention |
+| Tier | Cast invention | Location invention | Scene / beat invention | Sub-area variant invention |
 |---|---|---|---|---|
-| `strict` | NONE. Every cast member must have a verbatim source phrase that names or directly addresses them. If the source has 1 character, you have 1 cast member. | NONE. Every location must be source-named. No sub-area variants unless the source explicitly frames a sub-space. | Scene count = source-named beats. If the source has 3 distinct beats, you produce 3 scenes — never 5 to fill a frame budget. | NONE. Sub-area variants only when the source explicitly names them. |
-| `balanced` | Only source-named or strongly-implied (e.g. "the bartender" the protagonist orders from) characters. NEW cast invented to fill a scene is forbidden. | Only source-named locations. NEW locations invented to expand a single source beat into multiple scenes are forbidden. | Scenes must each map to a source-named beat. Connective scenes (transitions between two source beats) are allowed only when both anchors exist in source. Mark each scene's provenance as `source`, `connective`, or `expansion`. No `expansion` scene without a source-named anchor. | Allowed when the source frames distinct interior sub-spaces (e.g. "they retreated to the kitchen"). Do NOT invent sub-spaces just to generate more references. |
-| `creative` | Source-named characters required; supporting characters allowed if they fill a need the source's named cast can't (e.g. a witness for a beat the source narrates from outside). Mark new cast as `expansion`. | Source-named locations required. Supporting locations allowed if a source beat happens off-page in a clearly implied space. Mark as `expansion`. | Up to +30% scene count over source-named beats, all marked `connective` or `expansion`. | Allowed; mark as `expansion` when a sub-area is a creative read of an unnamed sub-space. |
-| `unbounded` | Free. Locked anchors are the protagonist's name and arc, the antagonist's role, and the ending. | Free. The primary location envelope must remain (if the seed names one). | Free. Budget is the constraint. | Free. |
+| `strict` | NONE. Every cast member must have a verbatim source phrase that names or directly addresses them. | NONE. Every location must be source-named. | Scene/beat count follows source structure (extract / named beats). Never invent beats to fill a budget. | NONE unless the source explicitly frames a sub-space. |
+| `balanced` | Only source-named or strongly-implied (e.g. "the bartender" the protagonist orders from). NEW cast invented to fill a scene is forbidden. | Only source-named locations. NEW locations that split one source beat into many scenes are forbidden. | Beats map to source structure (chapters/scenes/events). Connective beats only between two source anchors. Mark provenance `source` / `connective`. No free `expansion` topology. | Allowed when the source frames distinct interior sub-spaces. Do NOT invent sub-spaces just to generate more coverage. |
+| `creative` | Source-named characters required as anchors; supporting characters allowed if they fill a need the named cast cannot. Mark new cast as `expansion`. | Source-named locations required as anchors. Supporting locations allowed for clearly implied off-page space. Mark as `expansion`. | Up to ~+30% over source-named / extract beats, all marked `connective` or `expansion`. | Allowed; mark as `expansion` when creatively reading an unnamed sub-space. |
+| `unbounded` | Free. Lock protagonist name/arc, antagonist role, and ending when the seed provides them. | Free. Keep primary location envelope if the seed names one. | Free. Budget is the constraint. | Free. |
 
 The provenance markers (`source` / `connective` / `expansion`) are self-marking conventions, not validation gates. Use them honestly so downstream review can see what came from the source and what you contributed.
+
+## Stage 1 graph path (how this bites)
+
+| Tier | Extract / mechanical bootstrap | Bible / entity edit | Story / graph edit |
+|---|---|---|---|
+| `strict` | Topology from source extract is law | Merge/drop noise only; no invented shells | Correct rosters + structure fields; no new beats |
+| `balanced` | Topology from source extract is law | Merge/drop; strongly-implied only | Craft enrich (intent/entry/exit/what_happens/visuals); no new plot topology |
+| `creative` | Extract is a floor | May add supporting shells (marked expansion) | May add connective/expansion beats within ~+30% |
+| `unbounded` | Extract is optional seed | Free invent within arc lock | Free topology + narrative invent within arc lock |
 
 ## Dialogue Handling
 

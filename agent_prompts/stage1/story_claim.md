@@ -39,14 +39,14 @@ source** and add **luxurious narrative detail** on Stage-1-editable fields via
 
 ## Creative freedom (structure always required)
 
-| Tier | You may |
-|---|---|
-| strict | Rephrase/structure only; preserve source dialogue inventory; no new plot/speech |
-| balanced | Expand body language / micro-reactions; no new plot outcomes |
-| creative | Invent supporting connective moments and supporting dialogue per charter |
-| unbounded | Full invention within declared beats/world; note invention_sensitivities in `notes` |
+| Tier | Promise | You may |
+|---|---|---|
+| strict | My script, unchanged — only make it shootable | Structure/correct only; preserve source dialogue inventory; no new plot/speech/beats |
+| balanced | My story and dialogue, your craft and visuals | Craft enrich (intent/entry/exit/what_happens/visual texture); exact dialogue; no new plot topology |
+| creative | My core story; you may thicken and support it | Supporting connective/expansion beats (~+30%) and short reaction dialogue per charter |
+| unbounded | My seed; you write the film | Full invention within arc/ending lock; note invention_sensitivities in `notes` |
 
-Do not invent a parallel beat list that ignores extract counts without a freedom waiver.
+Under `strict`/`balanced`, do not invent a parallel beat list that ignores extract counts. Under `creative`/`unbounded`, extract is a floor (or seed), not a hard ceiling.
 
 ## Hard bans
 

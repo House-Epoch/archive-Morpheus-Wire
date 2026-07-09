@@ -7,47 +7,66 @@ from copy import deepcopy
 from typing import Any
 
 
+# Product promises (operator-facing one-liners; keep UI + agents aligned):
+#   strict    — "My script, unchanged — only make it shootable."
+#   balanced  — "My story and dialogue, your craft and visuals."  (default)
+#   creative  — "My core story; you may thicken and support it."
+#   unbounded — "My seed; you write the film."
 CREATIVE_FREEDOM_CONTRACTS: dict[str, dict[str, str]] = {
     "strict": {
+        "promise": "My script, unchanged — only make it shootable.",
         "philosophy": "Change as little as possible to make it work.",
         "fidelity": "98-100%",
         "permission": (
-            "Only minimal technical fixes are allowed. Preserve source dialogue, blocking, props, "
-            "intent, and scene progression exactly."
+            "Only minimal technical fixes are allowed to make the source shootable. Preserve source "
+            "dialogue, blocking, props, intent, and scene progression exactly. Do not invent beats, "
+            "cast, locations, or connective story."
         ),
         "failure_modes": (
-            "Helpful additions, paraphrase, or invented connective tissue can drift the work away "
-            "from the source. Prevent this by blocking any new text, new beats, or interpretive rewrite."
+            "Helpful additions, paraphrase, or invented connective tissue drift the work away from the "
+            "source. Prevent this by blocking any new text, new beats, new entities, or interpretive rewrite."
         ),
         "dialogue_policy": "Never add or alter dialogue. Word-for-word only. Zero improvisation.",
     },
     "balanced": {
-        "philosophy": "Follow the source closely with room for natural flow.",
+        "promise": "My story and dialogue, your craft and visuals.",
+        "philosophy": (
+            "Follow the source story and dialogue exactly; own craft, visuals, and atmospheric texture."
+        ),
         "fidelity": "85-95%",
         "permission": (
-            "Minor organic moments, natural pauses, slight framing tweaks, and delivery smoothing are "
-            "allowed, but the source meaning and intent must stay intact."
+            "Story events, plot outcomes, and dialogue stay locked to the source. You may enrich craft "
+            "and visuals: atmosphere, body language, micro-reactions, framing, lighting, and performance "
+            "texture. Connective transitions only between two real source anchors. No new cast or "
+            "locations invented to fill a scene."
         ),
         "failure_modes": (
-            "Dialogue can drift into sounding more natural and quietly change meaning. Prevent this by "
-            "allowing only light delivery smoothing and forbidding new lines or new plot material."
+            "Dialogue or plot quietly rewrites under the excuse of natural flow; new cast or places "
+            "appear to pad scenes. Prevent this by forbidding dialogue changes, new plot material, and "
+            "entity invention; preserve exact supplied dialogue lines only."
         ),
         "dialogue_policy": (
-            "Minor re-phrasing for natural delivery only. No new lines. No added reactions. "
-            "Changes must preserve exact meaning and intent."
+            "Never add or alter dialogue. Use exact supplied/source dialogue only. No rephrasing and "
+            "no added reaction lines."
         ),
     },
     "creative": {
-        "philosophy": "Keep the core story while allowing artistic reframes.",
+        "promise": "My core story; you may thicken and support it.",
+        "philosophy": (
+            "Keep the core story while expanding aggressively with supporting detail that reinforces "
+            "the source."
+        ),
         "fidelity": "70-85%",
         "permission": (
-            "Alternative angles, lighting, color, visual metaphor, and subtext emphasis are allowed. "
-            "Short reaction lines may be added when they reinforce existing subtext."
+            "Preserve the core plot arc, motivations, and ending. You may thicken coverage: supporting "
+            "cast/locations when source-named cast cannot fill a need, up to about +30% beats/scenes "
+            "(mark connective/expansion), visual metaphor, alternative angles, and short reaction "
+            "dialogue that reinforces existing subtext — not new plot."
         ),
         "failure_modes": (
-            "Invented dialogue or new entities can quietly alter tone, voice, or plot direction. "
-            "Prevent this by limiting additions to short reaction lines and keeping all changes aligned "
-            "with existing subtext, character voice, and motivation."
+            "Expansion invents a new plot, tone, or ending; new entities or dialogue hijack voice. "
+            "Prevent this by limiting additions to support of existing subtext, marking expansions, and "
+            "forbidding plot-advancing dialogue or arc changes."
         ),
         "dialogue_policy": (
             "Short reaction lines and moderate re-phrasing are allowed only when they preserve meaning, "
@@ -55,15 +74,20 @@ CREATIVE_FREEDOM_CONTRACTS: dict[str, dict[str, str]] = {
         ),
     },
     "unbounded": {
-        "philosophy": "Start from a seed idea and fully expand into a complete story.",
+        "promise": "My seed; you write the film.",
+        "philosophy": (
+            "Start from a seed idea and fully expand into a complete story of your own design. "
+            "The operator gave a premise; you are the author."
+        ),
         "fidelity": "40-70%",
         "permission": (
-            "Freely invent new information, characters, subplots, pacing, and connective tissue while "
-            "preserving the core emotional arc and final outcome."
+            "Freely invent characters, locations, subplots, pacing, dialogue, and connective tissue "
+            "while locking the core emotional arc and final outcome implied by the seed (and named "
+            "protagonist/antagonist roles when present)."
         ),
         "failure_modes": (
-            "The story can balloon into a different arc or ending. Prevent this by locking the core "
-            "emotional arc and final outcome even while everything else can expand."
+            "The piece balloons into a different arc or ending than the seed implies. Prevent this by "
+            "locking the core emotional arc and final outcome even while everything else expands."
         ),
         "dialogue_policy": (
             "Freely add, alter, or invent dialogue as long as it serves the core emotional arc and ending."
@@ -308,7 +332,7 @@ DEFAULT_DIALOGUE_WORKFLOW: dict = {
         },
         "balanced": {
             "addDialogue": False,
-            "alterDialogue": "light",
+            "alterDialogue": "none",
             "reactionLines": False,
             "mustPreserveMeaningAndVoice": True,
         },

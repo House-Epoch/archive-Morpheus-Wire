@@ -27,8 +27,13 @@ from pipeline.graph.sketch_packet import (
 EditRole = Literal["bible", "story", "unified"]
 
 
-def _load_prompt() -> str:
-    path = Path(__file__).resolve().parents[2] / "agent_prompts" / "stage1" / "graph_edit_agent.md"
+def _load_prompt(role: EditRole = "unified") -> str:
+    base = Path(__file__).resolve().parents[2] / "agent_prompts" / "stage1"
+    if role == "story":
+        story_path = base / "story_graph_edit_coding_agent.md"
+        if story_path.is_file():
+            return story_path.read_text(encoding="utf-8")
+    path = base / "graph_edit_agent.md"
     if path.is_file():
         return path.read_text(encoding="utf-8")
     return "You edit the proposed NarrativeGraph via CorrectionBatch ops only."
@@ -52,17 +57,12 @@ def _role_focus(role: EditRole) -> str:
         )
     if role == "story":
         return (
-            "ROLE FOCUS: Story / what HAPPENS.\n"
-            "Prioritize story_spine, beat entry/exit/intent/what_happens, frame narrative_beat, "
-            "dialogue_gist quality, reciprocity of entry/exit.\n"
-            "BEAT / FRAME ROSTERS (mandatory accuracy):\n"
-            "- beats.*.cast_present and frames.*.cast_ids = only people physically present or "
-            "speaking in that beat's source span (not the whole story).\n"
-            "- beats.*.primary_location / frames.*.location_id = where the beat is set "
-            "(must be a loc_* id that exists).\n"
-            "- If a person is only mentioned (not on stage), do NOT put them on cast_present.\n"
-            "- After any cast merge, rewrite every beat/frame roster to the keeper id.\n"
-            "Do not re-mint cast/loc ids; use roster already on the graph."
+            "ROLE: coding agent editing narrative_graph.json via CorrectionBatch ops.\n"
+            "You are NOT writing a new story from scratch. You open each BEAT WORK ITEM, "
+            "read its SOURCE_SPAN, compare current cast/loc tags, and EMIT FIX OPS for every "
+            "OPEN finding. Do not leave known roster bugs unfixed.\n"
+            "You may freely patch beat narrative fields AND cast_present / primary_location / "
+            "frame cast_ids / location_id. Prefer precise patches over leaving defaults."
         )
     return (
         "ROLE FOCUS: Unified graph editor.\n"
@@ -70,6 +70,401 @@ def _role_focus(role: EditRole) -> str:
         "canonical names, fix per-beat rosters, then add luxurious narrative detail "
         "on Stage-1-editable fields only."
     )
+
+
+def _entity_names(graph: NarrativeGraph, cid: str) -> list[str]:
+    node = (graph.cast or {}).get(cid)
+    if node is None:
+        return [cid]
+    names = [
+        str(getattr(node, "display_name", None) or ""),
+        str(getattr(node, "name", None) or ""),
+        cid,
+        cid.replace("cast_", "").replace("_", " "),
+    ]
+    for a in list(getattr(node, "aliases", None) or []):
+        names.append(str(a))
+    # de-dupe
+    out: list[str] = []
+    seen: set[str] = set()
+    for n in names:
+        k = n.strip().lower()
+        if not k or k in seen:
+            continue
+        seen.add(k)
+        out.append(n.strip())
+    return out
+
+
+def _name_in_span(names: list[str], span: str) -> bool:
+    s = (span or "").lower()
+    if not s:
+        return False
+    for n in names:
+        token = (n or "").strip().lower()
+        if len(token) < 2:
+            continue
+        if token in s:
+            return True
+        # last content word (surname)
+        parts = [p for p in token.replace("_", " ").split() if len(p) > 2]
+        if parts and parts[-1] in s:
+            return True
+    return False
+
+
+def audit_beat_rosters(graph: NarrativeGraph) -> list[dict[str, Any]]:
+    """Deterministic roster findings a coding agent must fix."""
+    findings: list[dict[str, Any]] = []
+    loc_ids = set((graph.locations or {}).keys())
+    cast_ids = set((graph.cast or {}).keys())
+    for bid in list(graph.beat_order or list((graph.beats or {}).keys())):
+        beat = (graph.beats or {}).get(bid)
+        if beat is None:
+            continue
+        span = str(
+            getattr(beat, "prose_span", None)
+            or getattr(beat, "what_happens", None)
+            or getattr(beat, "line", None)
+            or ""
+        )
+        cast_present = list(getattr(beat, "cast_present", None) or [])
+        present_set = set(cast_present)
+        loc = str(getattr(beat, "primary_location", None) or "")
+        for cid in cast_present:
+            if cid not in cast_ids:
+                findings.append(
+                    {
+                        "beat_id": bid,
+                        "code": "UNKNOWN_CAST_ID",
+                        "detail": f"{cid} not in cast registry",
+                        "severity": cid,
+                    }
+                )
+                continue
+            names = _entity_names(graph, cid)
+            if span and not _name_in_span(names, span):
+                findings.append(
+                    {
+                        "beat_id": bid,
+                        "code": "CAST_NOT_IN_SPAN",
+                        "detail": (
+                            f"{cid} ({names[0] if names else cid}) tagged on beat but "
+                            "name/surname not found in beat SOURCE_SPAN — remove unless "
+                            "they speak/act in this span"
+                        ),
+                        "severity": cid,
+                    }
+                )
+        # Missing on-stage: registry names that appear in span but not tagged
+        if span:
+            for cid in cast_ids:
+                if cid in present_set:
+                    continue
+                names = _entity_names(graph, cid)
+                strong = [n for n in names if len((n or "").strip()) >= 3]
+                if strong and _name_in_span(strong, span):
+                    findings.append(
+                        {
+                            "beat_id": bid,
+                            "code": "CAST_MISSING_FROM_ROSTER",
+                            "detail": (
+                                f"{cid} ({strong[0]}) appears in SOURCE_SPAN but is not "
+                                "in cast_present — add if they act/speak on stage"
+                            ),
+                            "offender": cid,
+                            "suggest": cid,
+                        }
+                    )
+
+        if loc:
+            if not loc.startswith("loc_"):
+                findings.append(
+                    {
+                        "beat_id": bid,
+                        "code": "LOC_BAD_PREFIX",
+                        "detail": f"primary_location={loc!r} must be loc_*",
+                        "severity": loc,
+                    }
+                )
+            elif loc not in loc_ids:
+                findings.append(
+                    {
+                        "beat_id": bid,
+                        "code": "UNKNOWN_LOC_ID",
+                        "detail": f"{loc} not in locations registry",
+                        "offender": loc,
+                    }
+                )
+            else:
+                loc_node = graph.locations[loc]
+                loc_names = [
+                    str(getattr(loc_node, "name", None) or ""),
+                    loc.replace("loc_", "").replace("_", " "),
+                ]
+                if span and not _name_in_span(loc_names, span):
+                    # Soft: only flag if another location name clearly appears
+                    other_hits = []
+                    for lid, lnode in (graph.locations or {}).items():
+                        if lid == loc:
+                            continue
+                        onames = [str(getattr(lnode, "name", None) or ""), lid]
+                        if _name_in_span(onames, span):
+                            other_hits.append(lid)
+                    if other_hits:
+                        findings.append(
+                            {
+                                "beat_id": bid,
+                                "code": "LOC_MISMATCH_SPAN",
+                                "detail": (
+                                    f"primary_location={loc} name missing from span; "
+                                    f"span suggests {other_hits}"
+                                ),
+                                "offender": loc,
+                                "suggest": other_hits[0],
+                            }
+                        )
+        # Frame alignment
+        for fid in list(getattr(beat, "frame_ids", None) or []):
+            fr = (graph.frames or {}).get(fid)
+            if fr is None:
+                continue
+            fcast = list(getattr(fr, "cast_ids", None) or [])
+            floc = str(getattr(fr, "location_id", None) or "")
+            for cid in fcast:
+                if cid not in cast_present and cid in cast_ids:
+                    names = _entity_names(graph, cid)
+                    if span and not _name_in_span(names, span):
+                        findings.append(
+                            {
+                                "beat_id": bid,
+                                "frame_id": fid,
+                                "code": "FRAME_CAST_NOT_IN_SPAN",
+                                "detail": f"frame {fid} has {cid} not in span",
+                                "offender": cid,
+                            }
+                        )
+            for cid in cast_present:
+                if cid in fcast or cid not in cast_ids:
+                    continue
+                names = _entity_names(graph, cid)
+                if not span or _name_in_span(names, span):
+                    findings.append(
+                        {
+                            "beat_id": bid,
+                            "frame_id": fid,
+                            "code": "FRAME_CAST_MISSING",
+                            "detail": (
+                                f"frame {fid} missing beat cast_present member {cid}"
+                            ),
+                            "offender": cid,
+                            "suggest": cid,
+                        }
+                    )
+            if loc and floc and floc != loc:
+                findings.append(
+                    {
+                        "beat_id": bid,
+                        "frame_id": fid,
+                        "code": "FRAME_LOC_MISMATCH",
+                        "detail": f"frame loc {floc} != beat loc {loc}",
+                        "offender": floc,
+                        "suggest": loc,
+                    }
+                )
+    return findings
+
+
+def apply_deterministic_roster_fixes(graph: NarrativeGraph) -> dict[str, Any]:
+    """Auto-strip false cast / fix locs / add clear span hits before LLM; return report."""
+    findings = audit_beat_rosters(graph)
+    removed = 0
+    added = 0
+    loc_fixed = 0
+    frames_synced = 0
+    by_beat_remove: dict[str, list[str]] = {}
+    by_beat_add: dict[str, list[str]] = {}
+    for f in findings:
+        code = f.get("code")
+        bid = str(f.get("beat_id") or "")
+        offender = str(f.get("offender") or "")
+        if code in {"CAST_NOT_IN_SPAN", "UNKNOWN_CAST_ID"} and offender:
+            by_beat_remove.setdefault(bid, []).append(offender)
+        if code == "CAST_MISSING_FROM_ROSTER" and offender:
+            by_beat_add.setdefault(bid, []).append(offender)
+        if code == "LOC_MISMATCH_SPAN" and f.get("suggest"):
+            beat = (graph.beats or {}).get(bid)
+            if beat is not None:
+                try:
+                    beat.primary_location = str(f["suggest"])
+                    loc_fixed += 1
+                    for fid in list(getattr(beat, "frame_ids", None) or []):
+                        fr = (graph.frames or {}).get(fid)
+                        if fr is not None:
+                            fr.location_id = str(f["suggest"])
+                except Exception:  # noqa: BLE001
+                    pass
+        if code == "FRAME_LOC_MISMATCH" and f.get("suggest"):
+            fr = (graph.frames or {}).get(str(f.get("frame_id") or ""))
+            if fr is not None:
+                try:
+                    fr.location_id = str(f["suggest"])
+                    loc_fixed += 1
+                except Exception:  # noqa: BLE001
+                    pass
+
+    for bid, offenders in by_beat_remove.items():
+        beat = (graph.beats or {}).get(bid)
+        if beat is None:
+            continue
+        bad = {o for o in offenders if o}
+        if not bad:
+            continue
+        cp = list(getattr(beat, "cast_present", None) or [])
+        new_cp = [c for c in cp if c not in bad]
+        if new_cp != cp:
+            beat.cast_present = new_cp
+            removed += len(cp) - len(new_cp)
+        for fid in list(getattr(beat, "frame_ids", None) or []):
+            fr = (graph.frames or {}).get(fid)
+            if fr is None:
+                continue
+            fcast = list(getattr(fr, "cast_ids", None) or [])
+            nf = [c for c in fcast if c not in bad]
+            if nf != fcast:
+                fr.cast_ids = nf
+                frames_synced += 1
+
+    for bid, adds in by_beat_add.items():
+        beat = (graph.beats or {}).get(bid)
+        if beat is None:
+            continue
+        banned = set(by_beat_remove.get(bid) or [])
+        cp = list(getattr(beat, "cast_present", None) or [])
+        for cid in adds:
+            if not cid or cid in banned or cid in cp:
+                continue
+            if cid not in (graph.cast or {}):
+                continue
+            cp.append(cid)
+            added += 1
+        if cp != list(getattr(beat, "cast_present", None) or []):
+            beat.cast_present = cp
+        for fid in list(getattr(beat, "frame_ids", None) or []):
+            fr = (graph.frames or {}).get(fid)
+            if fr is None:
+                continue
+            if list(getattr(fr, "cast_ids", None) or []) != list(cp):
+                fr.cast_ids = list(cp)
+                frames_synced += 1
+            bloc = str(getattr(beat, "primary_location", None) or "")
+            if bloc and str(getattr(fr, "location_id", None) or "") != bloc:
+                try:
+                    fr.location_id = bloc
+                    frames_synced += 1
+                except Exception:  # noqa: BLE001
+                    pass
+
+    for bid in list(graph.beat_order or list((graph.beats or {}).keys())):
+        beat = (graph.beats or {}).get(bid)
+        if beat is None:
+            continue
+        cp = list(getattr(beat, "cast_present", None) or [])
+        bloc = str(getattr(beat, "primary_location", None) or "")
+        for fid in list(getattr(beat, "frame_ids", None) or []):
+            fr = (graph.frames or {}).get(fid)
+            if fr is None:
+                continue
+            if list(getattr(fr, "cast_ids", None) or []) != cp:
+                fr.cast_ids = list(cp)
+                frames_synced += 1
+            if bloc and str(getattr(fr, "location_id", None) or "") != bloc:
+                try:
+                    fr.location_id = bloc
+                    frames_synced += 1
+                except Exception:  # noqa: BLE001
+                    pass
+
+    remaining = audit_beat_rosters(graph)
+    return {
+        "findings_n": len(findings),
+        "cast_removed": removed,
+        "cast_added": added,
+        "loc_fixed": loc_fixed,
+        "frames_synced": frames_synced,
+        "findings_before": findings,
+        "findings_after": remaining,
+        "findings": remaining,
+    }
+
+def _build_story_work_items(graph: NarrativeGraph, findings: list[dict[str, Any]]) -> str:
+    """Coding-agent work package: one file-like block per beat with span + bugs."""
+    by_beat: dict[str, list[dict[str, Any]]] = {}
+    for f in findings:
+        by_beat.setdefault(str(f.get("beat_id") or ""), []).append(f)
+
+    lines: list[str] = [
+        "=== BEAT WORK ITEMS (coding agent: fix every OPEN finding) ===",
+        "For each beat: read SOURCE_SPAN, fix cast_present/primary_location and matching frame tags.",
+        "Rules: on-stage only; mentions-without-presence → remove; empty cast OK for pure establish.",
+        "",
+    ]
+    order = list(graph.beat_order or list((graph.beats or {}).keys()))
+    for bid in order:
+        beat = (graph.beats or {}).get(bid)
+        if beat is None:
+            continue
+        span = str(
+            getattr(beat, "prose_span", None)
+            or getattr(beat, "what_happens", None)
+            or getattr(beat, "line", None)
+            or ""
+        )
+        if len(span) > 900:
+            span = span[:900] + "…"
+        cast = list(getattr(beat, "cast_present", None) or [])
+        loc = getattr(beat, "primary_location", None) or ""
+        open_f = by_beat.get(bid) or []
+        lines.append(f"--- FILE beats/{bid}.json ---")
+        lines.append(
+            json.dumps(
+                {
+                    "beat_id": bid,
+                    "title": getattr(beat, "title", None),
+                    "cast_present": cast,
+                    "primary_location": loc,
+                    "frame_ids": list(getattr(beat, "frame_ids", None) or []),
+                    "beat_intent": getattr(beat, "beat_intent", None),
+                    "entry_state": getattr(beat, "entry_state", None),
+                    "exit_state": getattr(beat, "exit_state", None),
+                    "what_happens": (getattr(beat, "what_happens", None) or "")[:280],
+                },
+                ensure_ascii=False,
+            )
+        )
+        lines.append("SOURCE_SPAN:")
+        lines.append(span or "(empty — use what_happens + adjacent beats)")
+        if open_f:
+            lines.append("OPEN_FINDINGS (must fix with ops):")
+            for f in open_f:
+                lines.append(
+                    f"  - [{f.get('code')}] {f.get('detail')} "
+                    f"offender={f.get('offender')} suggest={f.get('suggest')}"
+                )
+        else:
+            lines.append("OPEN_FINDINGS: none (still verify roster against SOURCE_SPAN)")
+        lines.append("")
+    # Registry cheat sheet
+    lines.append("=== CAST REGISTRY (canonical ids) ===")
+    for cid, n in (graph.cast or {}).items():
+        lines.append(
+            f"  {cid}: display={getattr(n, 'display_name', None)!r} "
+            f"aliases={list(getattr(n, 'aliases', None) or [])}"
+        )
+    lines.append("=== LOCATION REGISTRY ===")
+    for lid, n in (graph.locations or {}).items():
+        lines.append(f"  {lid}: name={getattr(n, 'name', None)!r}")
+    return "\n".join(lines)
 
 
 def build_graph_edit_user_prompt(
@@ -80,6 +475,7 @@ def build_graph_edit_user_prompt(
     role: EditRole = "unified",
     creative_freedom: str = "balanced",
     graph_path: str = "",
+    findings: Optional[list[dict[str, Any]]] = None,
 ) -> str:
     packet = build_det_active_schema(
         census=census,
@@ -87,13 +483,10 @@ def build_graph_edit_user_prompt(
         graph=graph,
         culled=getattr(graph, "culled_items", None),
     )
-    schema_text = render_det_active_schema_for_prompt(packet, max_chars=9000)
-    # Compact graph file view for the agent (coding-agent style)
+    schema_text = render_det_active_schema_for_prompt(packet, max_chars=6000)
     graph_dump = graph.model_dump(mode="json")
-    # Prefer shells: drop huge empty media fields
     compact = {
         "claim_meta": graph_dump.get("claim_meta"),
-        "sketch_meta": graph_dump.get("sketch_meta"),
         "story_spine": graph_dump.get("story_spine"),
         "world": {
             k: graph_dump.get("world", {}).get(k)
@@ -106,7 +499,7 @@ def build_graph_edit_user_prompt(
                 "summary": n.get("summary"),
                 "significance": n.get("significance"),
                 "sketch_status": n.get("sketch_status"),
-                "age": n.get("age"),
+                "aliases": n.get("aliases"),
             }
             for cid, n in (graph_dump.get("cast") or {}).items()
         },
@@ -119,14 +512,6 @@ def build_graph_edit_user_prompt(
             }
             for lid, n in (graph_dump.get("locations") or {}).items()
         },
-        "props": {
-            pid: {
-                "name": n.get("name"),
-                "summary": n.get("summary"),
-                "sketch_status": n.get("sketch_status"),
-            }
-            for pid, n in (graph_dump.get("props") or {}).items()
-        },
         "beats": {
             bid: {
                 "title": b.get("title"),
@@ -135,11 +520,10 @@ def build_graph_edit_user_prompt(
                 "exit_state": b.get("exit_state"),
                 "what_happens": b.get("what_happens"),
                 "line": b.get("line"),
+                "prose_span": (b.get("prose_span") or "")[:400],
                 "cast_present": b.get("cast_present"),
                 "primary_location": b.get("primary_location"),
                 "frame_ids": b.get("frame_ids"),
-                "shorthand_line": b.get("shorthand_line"),
-                "has_dialogue": b.get("has_dialogue"),
             }
             for bid, b in (graph_dump.get("beats") or {}).items()
         },
@@ -149,39 +533,60 @@ def build_graph_edit_user_prompt(
                 "narrative_beat": f.get("narrative_beat"),
                 "cast_ids": f.get("cast_ids"),
                 "location_id": f.get("location_id"),
-                "visual_flow_element": f.get("visual_flow_element"),
             }
             for fid, f in (graph_dump.get("frames") or {}).items()
         },
         "beat_order": graph_dump.get("beat_order"),
         "frame_order": graph_dump.get("frame_order"),
-        "culled_items": graph_dump.get("culled_items"),
     }
     graph_json = json.dumps(compact, indent=2, ensure_ascii=False)
-    if len(graph_json) > 14000:
-        graph_json = graph_json[:13980] + "\n… [truncated]\n"
+    if len(graph_json) > 16000:
+        graph_json = graph_json[:15980] + "\n… [truncated]\n"
 
-    usage = field_usage_for_prompt(stage1_only=True, max_chars=5000)
-    return "\n".join(
+    usage = field_usage_for_prompt(stage1_only=True, max_chars=3500)
+    parts = [
+        f"GRAPH_FILE: {graph_path or 'graph/narrative_graph.json'}",
+        f"creative_freedom: {creative_freedom}",
+        _role_focus(role),
+        "",
+        usage,
+        "",
+        "DET_ACTIVE_SCHEMA:",
+        schema_text,
+        "",
+        "PROPOSED_GRAPH (structured document — patch via ops):",
+        graph_json,
+    ]
+    if role in {"story", "unified"}:
+        findings = findings if findings is not None else audit_beat_rosters(graph)
+        parts.extend(
+            [
+                "",
+                _build_story_work_items(graph, findings),
+                "",
+                "TASK:",
+                "1) Emit ops that close EVERY OPEN_FINDING (remove false cast, add missing on-stage, fix loc).",
+                "2) Verify remaining cast_present against each SOURCE_SPAN (on-stage only).",
+                "3) Sync each frame's cast_ids/location_id to its parent beat after fixes.",
+                "4) Fill/upgrade spine + beat intent/entry/exit/what_happens where thin.",
+                "5) Do not re-introduce cast names that fail the span check.",
+            ]
+        )
+    else:
+        parts.extend(
+            [
+                "",
+                "SOURCE (full):",
+                (source_text or "")[:14000],
+            ]
+        )
+    parts.extend(
         [
-            f"GRAPH_FILE: {graph_path or 'graph/narrative_graph.json'}",
-            f"creative_freedom: {creative_freedom}",
-            _role_focus(role),
             "",
-            usage,
-            "",
-            "DET_ACTIVE_SCHEMA:",
-            schema_text,
-            "",
-            "PROPOSED_GRAPH (edit this document via ops):",
-            graph_json,
-            "",
-            "SOURCE:",
-            (source_text or "")[:12000],
-            "",
-            "Emit CorrectionBatch JSON only — ops applied to the graph file.",
+            "Emit CorrectionBatch JSON only — ops applied to the graph file like a coding agent PR.",
         ]
     )
+    return "\n".join(parts)
 
 
 _TITLE_TOKENS = {
@@ -432,11 +837,41 @@ def run_graph_edit_on_file(
         if pitch.is_file():
             source_text = pitch.read_text(encoding="utf-8", errors="replace")
 
+    topology_frozen = bool(meta.get("topology_frozen"))
+    det_fix_report: dict[str, Any] = {}
+    open_findings: list[dict[str, Any]] = []
+
+    # Coding-agent pre-pass: deterministic roster audit + auto-fix before LLM.
+    if role in {"story", "unified"} and not topology_frozen:
+        try:
+            det_fix_report = apply_deterministic_roster_fixes(graph)
+            open_findings = list(det_fix_report.get("findings") or [])
+            if not dry_run and (
+                int(det_fix_report.get("cast_removed") or 0)
+                or int(det_fix_report.get("cast_added") or 0)
+                or int(det_fix_report.get("loc_fixed") or 0)
+                or int(det_fix_report.get("frames_synced") or 0)
+            ):
+                graph.build_log.append(
+                    f"graph_edit_agent[{role}]: det_roster_fix "
+                    f"removed={det_fix_report.get('cast_removed')} "
+                    f"added={det_fix_report.get('cast_added')} "
+                    f"loc={det_fix_report.get('loc_fixed')} "
+                    f"frames={det_fix_report.get('frames_synced')} "
+                    f"open_after={len(open_findings)}"
+                )
+                store.save(graph)
+        except Exception as exc:  # noqa: BLE001
+            det_fix_report = {"error": str(exc)}
+            open_findings = audit_beat_rosters(graph)
+    elif role in {"story", "unified"}:
+        open_findings = audit_beat_rosters(graph)
+
     batch: CorrectionBatch
     if allow_llm:
         from pipeline.llm.task_routing import get_sync_graph_edit_client, graph_edit_model
 
-        system = _load_prompt()
+        system = _load_prompt(role)
         user = build_graph_edit_user_prompt(
             source_text=source_text,
             graph=graph,
@@ -444,25 +879,39 @@ def run_graph_edit_on_file(
             role=role,
             creative_freedom=creative_freedom,
             graph_path=str(store.graph_path),
+            findings=open_findings if role in {"story", "unified"} else None,
         )
         # Always Grok (xAI) for graph-edit — never DeepSeek global default.
         client = get_sync_graph_edit_client()
         model_name = (model or "").strip() or graph_edit_model()
+        if role == "story":
+            temperature = 0.2
+            max_tokens = 16384
+        elif role == "bible":
+            temperature = 0.3
+            max_tokens = 12288
+        else:
+            temperature = 0.25
+            max_tokens = 16384
         result = client.generate_json(
             schema=correction_batch_json_schema(),
             system_prompt=system,
             prompt=user,
             model=model_name,
             task_hint=f"graph_edit_{role}",
-            temperature=0.35,
-            max_tokens=12288,
+            temperature=temperature,
+            max_tokens=max_tokens,
             schema_name="correction_batch",
         )
         if not isinstance(result, dict):
             raise RuntimeError(f"graph_edit LLM returned {type(result).__name__}")
         batch = parse_correction_batch(result)
     else:
-        batch = CorrectionBatch(ops=[], notes="allow_llm=False", meta={"role": role})
+        batch = CorrectionBatch(
+            ops=[],
+            notes="allow_llm=False; deterministic roster pre-pass only",
+            meta={"role": role, "det_fix": det_fix_report},
+        )
 
     # Persist raw batch for audit
     claims_dir = project_dir / "creative_output" / "claims"
@@ -512,10 +961,31 @@ def run_graph_edit_on_file(
             dedupe_report = _dedupe_entity_aliases(graph)
         except Exception:  # noqa: BLE001
             dedupe_report = {}
+        post_fix: dict[str, Any] = {}
+        if role in {"story", "unified"} and not topology_frozen:
+            try:
+                post_fix = apply_deterministic_roster_fixes(graph)
+                det_fix_report = {
+                    **(det_fix_report or {}),
+                    "post_llm": {
+                        "cast_removed": post_fix.get("cast_removed"),
+                        "cast_added": post_fix.get("cast_added"),
+                        "loc_fixed": post_fix.get("loc_fixed"),
+                        "frames_synced": post_fix.get("frames_synced"),
+                        "open_after": len(post_fix.get("findings") or []),
+                    },
+                }
+            except Exception as exc:  # noqa: BLE001
+                post_fix = {"error": str(exc)}
         graph.build_log.append(
             f"graph_edit_agent[{role}]: applied={len(report.get('applied') or [])} "
             f"skipped={len(report.get('skipped') or [])} errors={len(report.get('errors') or [])}"
             + (f" dedupe={dedupe_report}" if dedupe_report else "")
+            + (
+                f" post_det={post_fix.get('cast_removed')}/{post_fix.get('cast_added')}"
+                if post_fix and "error" not in post_fix
+                else ""
+            )
         )
         store.save(graph)
         # Refresh det_active_schema
@@ -543,6 +1013,10 @@ def run_graph_edit_on_file(
         "graph_path": str(store.graph_path),
         "batch_path": str(claims_dir / f"graph_edit_{role}.json"),
         "dry_run": dry_run,
+        "det_fix": det_fix_report,
+        "open_findings_n": len(
+            (det_fix_report or {}).get("findings") or open_findings or []
+        ),
     }
 
 
@@ -564,6 +1038,8 @@ def freeze_topology(project_dir: Path | str, *, by: str = "stage1_approve") -> d
 
 
 __all__ = [
+    "apply_deterministic_roster_fixes",
+    "audit_beat_rosters",
     "build_graph_edit_user_prompt",
     "freeze_topology",
     "run_graph_edit_on_file",

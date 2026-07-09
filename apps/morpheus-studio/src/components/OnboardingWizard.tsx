@@ -28,9 +28,9 @@ import type {
 import { MEDIA_STYLES, PROJECT_TYPES } from '../types';
 import { PIPELINE_WORKER_NAMES } from '../lib/pipelineDisplay';
 
-const creativityLevels: { 
-  level: CreativityLevel; 
-  name: string; 
+const creativityLevels: {
+  level: CreativityLevel;
+  name: string;
   description: string;
   icon: React.ElementType;
   freedoms: string[];
@@ -39,65 +39,65 @@ const creativityLevels: {
   {
     level: 'strict',
     name: 'Strict',
-    description: 'Follow the plan exactly. Maximum fidelity to your creative vision.',
+    description: 'My script, unchanged — only make it shootable.',
     icon: Lock,
     freedoms: [
-      'Exact shot composition matching the frame plan',
-      'Precise color grading per scene',
-      'Character continuity enforced',
+      'Arrange and structure the source for production',
+      'Minimal technical fixes for continuity and feasibility',
+      'Exact dialogue and story progression preserved',
     ],
     constraints: [
-      'No creative deviations from plan',
-      'Limited improvisation on set',
-      'Strict adherence to script',
+      'No new beats, cast, or locations',
+      'No paraphrase or interpretive rewrite',
+      'Word-for-word dialogue only',
     ],
   },
   {
     level: 'balanced',
     name: 'Balanced',
-    description: 'Follow the story with room for organic moments.',
+    description: 'My story and dialogue, your craft and visuals.',
     icon: Scale,
     freedoms: [
-      'Minor framing adjustments allowed',
-      'Natural lighting variations',
-      'Subtle character expression freedom',
+      'Atmosphere, framing, lighting, and performance texture',
+      'Body language and micro-reactions without new plot',
+      'Cinematic craft around locked story events',
     ],
     constraints: [
-      'Core story beats preserved',
-      'Location integrity maintained',
-      'Dialogue timing respected',
+      'Story events and outcomes stay source-true',
+      'Exact source dialogue only — no new lines',
+      'No invented cast or places to fill scenes',
     ],
   },
   {
     level: 'creative',
     name: 'Creative',
-    description: 'Keep the story, but allow creative reframes and interpretations.',
+    description: 'My core story; you may thicken and support it.',
     icon: Zap,
     freedoms: [
-      'Alternative shot angles explored',
-      'Creative color interpretations',
-      'Emphasis on mood over precision',
+      'Supporting cast and locations when the source needs them',
+      'Extra connective beats (about +30% coverage)',
+      'Short reaction dialogue that reinforces existing subtext',
+      'Visual metaphor and alternative angles',
     ],
     constraints: [
-      'Narrative arc preserved',
-      'Character motivations intact',
-      'Scene transitions maintained',
+      'Core plot arc, motivations, and ending preserved',
+      'No plot-advancing invented dialogue',
+      'Expansions must support the source, not replace it',
     ],
   },
   {
     level: 'unbounded',
     name: 'Unbounded',
-    description: 'Explore new angles and pacing while staying true to the arc.',
+    description: 'My seed; you write the film.',
     icon: Circle,
     freedoms: [
-      'Full creative interpretation',
-      'Experimental compositions',
-      'Dynamic pacing adjustments',
-      'Artistic license maximized',
+      'Invent characters, places, subplots, and pacing',
+      'Full dialogue authorship from the premise',
+      'Build a complete story from a thin seed',
     ],
     constraints: [
-      'Core story arc honored',
-      'Thematic consistency',
+      'Core emotional arc and final outcome stay locked',
+      'Named protagonist / antagonist roles honored when given',
     ],
   },
 ];

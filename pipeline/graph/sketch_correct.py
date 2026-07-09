@@ -295,16 +295,45 @@ def apply_correction_ops(
                         dst.merged_from = merged_from
                     if hasattr(src, "sketch_status"):
                         src.sketch_status = "dropped"
-                    # Rewrite cast_present / cast_ids refs on beats/frames
+                    # Rewrite cast_present / cast_ids / location refs on beats/frames
                     if kind == "cast":
                         for beat in (graph.beats or {}).values():
                             cp = list(getattr(beat, "cast_present", None) or [])
                             if tid in cp:
                                 beat.cast_present = [into if x == tid else x for x in cp]
+                                # de-dupe
+                                seen: set[str] = set()
+                                beat.cast_present = [
+                                    x for x in beat.cast_present
+                                    if not (x in seen or seen.add(x))  # type: ignore[func-returns-value]
+                                ]
                         for fr in (graph.frames or {}).values():
                             cids = list(getattr(fr, "cast_ids", None) or [])
                             if tid in cids:
                                 fr.cast_ids = [into if x == tid else x for x in cids]
+                                seen2: set[str] = set()
+                                fr.cast_ids = [
+                                    x for x in fr.cast_ids
+                                    if not (x in seen2 or seen2.add(x))  # type: ignore[func-returns-value]
+                                ]
+                    if kind == "location":
+                        for beat in (graph.beats or {}).values():
+                            if str(getattr(beat, "primary_location", "") or "") == tid:
+                                try:
+                                    beat.primary_location = into
+                                except Exception:  # noqa: BLE001
+                                    pass
+                        for fr in (graph.frames or {}).values():
+                            if str(getattr(fr, "location_id", "") or "") == tid:
+                                try:
+                                    fr.location_id = into
+                                except Exception:  # noqa: BLE001
+                                    pass
+                    # Hard-delete source shell (aliases live on keeper)
+                    try:
+                        del reg[tid]
+                    except Exception:  # noqa: BLE001
+                        pass
                 report["applied"].append({"op": action, "kind": kind, "from": tid, "into": into})
                 if not dry_run:
                     ledger.append(op)
