@@ -1,0 +1,75 @@
+{
+  "project_token": "mw_fixture_teahouse",
+  "run_id": "run_fixture_scope_001",
+  "scene_id": "scene_001",
+  "mode": "draft",
+  "world_slice": {
+    "era": "late imperial",
+    "culture": "coastal tea trade",
+    "architecture_style": "timber courtyard",
+    "technology_level": "pre-industrial",
+    "principles": "no magic; gravity normal",
+    "style_tags": ["intimate", "fog"]
+  },
+  "locations": [
+    {
+      "id": "loc_teahouse",
+      "label": "Tea House",
+      "kind_hint": "building",
+      "parent_id": null,
+      "description": "Two-story timber tea house on the harbor edge.",
+      "atmosphere": "damp wood, steam, lantern smoke",
+      "floorplan_seed": null,
+      "sublocations": [
+        {
+          "id": "loc_teahouse_room",
+          "label": "Tea Room",
+          "kind_hint": "room",
+          "description": "Low table room facing the courtyard."
+        }
+      ]
+    }
+  ],
+  "beats": [
+    {
+      "beat_id": "beat_001",
+      "ordinal": 1,
+      "kind_hint": "action",
+      "line": "Mei sets the lantern on the table.",
+      "event": "Mei places the brass lantern carefully on the low tea table.",
+      "location_id": "loc_teahouse_room",
+      "cast": [
+        {
+          "id": "cast_mei",
+          "name": "Mei",
+          "posture": "standing",
+          "facing_intent": "south",
+          "anchor_hint": "table",
+          "role": "subject"
+        }
+      ],
+      "props": [
+        {
+          "id": "prop_lantern",
+          "name": "Lantern",
+          "anchor_hint": "table"
+        }
+      ],
+      "has_dialogue": false,
+      "cam_direction_hint": "north"
+    }
+  ],
+  "frames": [
+    {
+      "frame_id": "scene_001__f001",
+      "beat_id": "beat_001",
+      "rank": 1,
+      "shot_kind_hint": "medium"
+    }
+  ],
+  "options": {
+    "render_draft": true,
+    "include_cameras": "optional_draft",
+    "max_frames": 24
+  }
+}

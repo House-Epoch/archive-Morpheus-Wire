@@ -1,0 +1,36 @@
+{
+  "project_token": "mw_fixture_teahouse",
+  "world_version": 3,
+  "run_id": "run_fixture_place_001",
+  "beats": [
+    {
+      "beat_id": "beat_001",
+      "marker": "beat_001",
+      "location_id": "loc_teahouse_room",
+      "event": "Mei sets the lantern on the table.",
+      "kind_hint": "action",
+      "cast": [
+        {
+          "id": "cast_mei",
+          "name": "Mei",
+          "posture": "standing",
+          "facing_intent": "south",
+          "anchor_hint": "table",
+          "role": "subject"
+        }
+      ],
+      "props": [
+        {
+          "id": "prop_lantern",
+          "name": "Lantern",
+          "anchor_hint": "table",
+          "attach": null
+        }
+      ]
+    }
+  ],
+  "options": {
+    "resolve": true,
+    "reject_cameras": true
+  }
+}

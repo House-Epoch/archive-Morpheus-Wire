@@ -1,0 +1,50 @@
+{
+  "ok": true,
+  "meta": {
+    "run_id": "run_fixture_scope_001",
+    "project_id": "fixture_teahouse",
+    "service": "mapcog-spatial",
+    "version": "1.0.0-fixture"
+  },
+  "project_token": "mw_fixture_teahouse",
+  "scope_ref": "scope/mw_fixture_teahouse/scene_001/draft-1",
+  "scene_id": "scene_001",
+  "status": "draft",
+  "beats": [
+    {
+      "beat_id": "beat_001",
+      "draft_place": {
+        "cast": {
+          "cast_mei": {
+            "world_pos": { "x": 1.2, "y": 0.0, "z": -0.4 },
+            "world_facing": 180,
+            "posture": "standing"
+          }
+        },
+        "props": {
+          "prop_lantern": {
+            "world_pos": { "x": 1.0, "y": 0.75, "z": -0.2 }
+          }
+        }
+      }
+    }
+  ],
+  "frames": [
+    {
+      "frame_id": "scene_001__f001",
+      "beat_id": "beat_001",
+      "draft_stamp": {
+        "camera_facing": "south",
+        "camera": { "fov": 50 },
+        "cast": {},
+        "props": {}
+      },
+      "previs": {
+        "plan_png_base64": null,
+        "pov_png_base64": null,
+        "plan_png_url": "https://mapcog.example/v1/artifacts/draft/plan.png",
+        "pov_png_url": "https://mapcog.example/v1/artifacts/draft/pov.png"
+      }
+    }
+  ]
+}

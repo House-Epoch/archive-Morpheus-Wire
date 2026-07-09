@@ -99,9 +99,7 @@ docs/tests/*.pdf
 docs/inspections/*
 !docs/inspections/*.md
 !docs/contracts/
-docs/contracts/*
-!docs/contracts/**/*.md
-!docs/contracts/**/*.json
+!docs/contracts/**
 
 # IDE
 .idea/
