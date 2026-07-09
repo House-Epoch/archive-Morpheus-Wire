@@ -110,6 +110,12 @@ def test_claim_outline_and_manifest_honor_frame_budget(tmp_path: Path, monkeypat
     assert manifest_frames == 3, manifest
     for label in ("///World", "///Cast", "///Locations", "///Props", "///Beats"):
         assert label in manifest
+    # Phase 2 single-manifest gate rejects docs under 1000 bytes.
+    assert len(manifest.encode("utf-8")) >= 1000, len(manifest)
+    from pipeline.manifest_language import _manifest_document_issues
+
+    blocking = _manifest_document_issues(proj)
+    assert blocking == [], blocking
 
 
 def test_maybe_run_handles_when_flag_on(tmp_path: Path, monkeypatch) -> None:
