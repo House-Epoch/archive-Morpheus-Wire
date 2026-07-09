@@ -1,19 +1,32 @@
 # Canonical Rebuild Architecture
 
+> **Refactor target (2026-07):** See `docs/REFACTOR_INDEX.md` and `docs/stage1_graph_first_redesign.md` §4.6.  
+> **Ontology end-state:** `Scene → Beat → Frame(camera)` with deterministic extract then LLM correct; MapCog spatial gates; `act_frame.json` for Phase 5.  
+> **Live code may still be beat-as-scene (graph_schema_version 1)** until O1 migrator ships.
+
 ## Core Rule
 
 Morpheus Wire is being rebuilt around direct graph nodes. The graph is not an enrichment scratchpad and prompt assembly is not allowed to construct legacy packet objects.
 
-Required flow:
+Required flow (target):
 
 ```text
-Phase 1 grok-latest JSON construction blocks
--> deterministic compatibility projection
--> parser
--> canonical graph nodes
--> prompt nodes
+Phase 0 onboard
+-> Phase 1 deterministic extract + LLM correct -> Scene/Beat/Frame shells
+-> Gate A (scene) MapCog draft / Gate B world pin / acts -> act_frame storage
+-> Phase 2 contracts on beats (stager/FCW); frames = camera prompts
+-> Phase 3 prompt nodes (no legacy packet invent)
 -> Phase 4 reference pack + project cover art
--> frame/video generation
+-> Phase 5 load act_frame.json + refs -> stills
+-> Phase 6–7 video / export
+```
+
+Legacy transitional flow (until claim path default):
+
+```text
+Phase 1 hermetic/manifest construction
+-> projection/parser -> graph nodes
+-> Phase 2+ as today
 ```
 
 Disallowed flow:
@@ -24,29 +37,24 @@ FrameNode
 -> prompt assembly
 ```
 
-## Canonical Phase 3 Node Set
+## Canonical node set
 
-The active graph shape is the schema described in the redesign document:
+### Live (v1)
 
-- `ProjectNode`
-- `WorldContext`
-- `VisualDirection`
-- `CastNode`
-- `CastStateVariant`
-- `LocationNode`
-- `SubLocationNode`
-- `PropNode`
-- `PropStateVariant`
-- `BeatNode`
-- `FrameNode`
-- `CastPromptNode`
-- `LocationPromptNode`
-- `PropPromptNode`
-- `BeatPromptNode`
-- `FramePromptNode`
-- `VideoPromptNode`
+- `ProjectNode`, `WorldContext`, `VisualDirection`
+- `CastNode`, `CastStateVariant`, `LocationNode`, `SubLocationNode`, `PropNode`, `PropStateVariant`
+- `BeatNode` (**currently scene-like**), `FrameNode` (mixed)
+- Prompt nodes: Cast/Location/Prop/Beat/Frame/Video
 
-Anything outside this list is a deletion candidate unless it is runtime state, persistence infrastructure, or a narrow validator/helper around these nodes.
+### Target (v2 — O1)
+
+- Same entities + `StorySpine`, `NarrativeThread`, tracking helpers
+- **`SceneNode`** (promoted from v1 BeatNode role)
+- **`BeatNode`** (atomic event; stager maps; dialogue home)
+- **`FrameNode`** = **camera / gen instance only** + `act_frame` ref
+- Prompt nodes unchanged in spirit; FramePrompt driven by act_frame + contract
+
+Anything outside these lists is a deletion candidate unless it is runtime state, persistence infrastructure, or a narrow validator/helper around these nodes.
 
 ## Phase Boundary Rules
 

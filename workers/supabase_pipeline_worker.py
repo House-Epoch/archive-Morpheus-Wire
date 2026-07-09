@@ -3052,6 +3052,17 @@ async def _run_claimed_job_body(
     usage_handle = None
     if tracker is not None:
         try:
+            # G-H2: stamp step_type on usage/job metadata (catalog in pipeline.steps).
+            try:
+                from pipeline.steps import step_types_for_phase
+
+                _phase_steps = step_types_for_phase(int(target_phase))
+                _step_type = (
+                    str((job.get("payload") or {}).get("step_type") or "").strip()
+                    or (_phase_steps[0] if _phase_steps else f"phase_{target_phase}")
+                )
+            except Exception:
+                _step_type = f"phase_{target_phase}"
             usage_handle = await tracker.start_job(
                 project_id=project_id,
                 user_id=owner_user_id,
@@ -3064,6 +3075,7 @@ async def _run_claimed_job_body(
                     "worker_name": WORKER_NAME,
                     "target_phase": target_phase,
                     "source": "supabase_pipeline_worker",
+                    "step_type": _step_type,
                 },
             )
         except Exception as exc:  # pragma: no cover - best-effort
@@ -3108,6 +3120,83 @@ async def _run_claimed_job_body(
             project_id,
             project_dir,
             force=True,
+        )
+    # Ontology guard (O1 / G-C1): refuse graphs newer than this worker understands.
+    # Fail closed with GRAPH_VERSION_UNSUPPORTED — never half-run a foreign schema.
+    try:
+        from pipeline.graph.ontology import (
+            GRAPH_VERSION_UNSUPPORTED,
+            WORKER_MAX_GRAPH_SCHEMA_VERSION,
+            assert_graph_schema_supported,
+            peek_graph_schema_version,
+        )
+
+        graph_path = project_dir / "graph" / "narrative_graph.json"
+        graph_version = peek_graph_schema_version(graph_path)
+        assert_graph_schema_supported(graph_version)
+    except Exception as version_exc:
+        from pipeline.graph.ontology import (
+            GRAPH_VERSION_UNSUPPORTED,
+            WORKER_MAX_GRAPH_SCHEMA_VERSION,
+            GraphVersionUnsupportedError,
+        )
+
+        if isinstance(version_exc, GraphVersionUnsupportedError):
+            unsupported_version = int(version_exc.version)
+            fail_payload = dict(job.get("payload") or {})
+            fail_payload["failure_cause"] = GRAPH_VERSION_UNSUPPORTED
+            fail_payload["graph_schema_version"] = unsupported_version
+            fail_payload["worker_max_graph_schema_version"] = WORKER_MAX_GRAPH_SCHEMA_VERSION
+            await persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status="error",
+                progress=100,
+                message=(
+                    f"{GRAPH_VERSION_UNSUPPORTED}: graph_schema_version="
+                    f"{unsupported_version} exceeds worker max "
+                    f"{WORKER_MAX_GRAPH_SCHEMA_VERSION}. "
+                    "Deploy a newer worker before processing this project."
+                ),
+                active_phase=target_phase,
+                target_phase=target_phase,
+                payload=fail_payload,
+                worker_name=WORKER_NAME,
+            )
+            log_event(
+                LOGGER,
+                logging.ERROR,
+                "worker_graph_version_unsupported",
+                project_id=project_id,
+                job_key=job_key,
+                graph_schema_version=unsupported_version,
+                worker_max_graph_schema_version=WORKER_MAX_GRAPH_SCHEMA_VERSION,
+            )
+            with suppress(Exception):
+                await persistence.append_pipeline_event(
+                    project_id=project_id,
+                    event="graph_version_unsupported",
+                    level="error",
+                    job_key=job_key,
+                    phase=f"phase_{target_phase}",
+                    error_type=GRAPH_VERSION_UNSUPPORTED,
+                    message=str(version_exc),
+                    details={
+                        "graph_schema_version": unsupported_version,
+                        "worker_max_graph_schema_version": WORKER_MAX_GRAPH_SCHEMA_VERSION,
+                        "worker_name": WORKER_NAME,
+                    },
+                )
+            return
+        # Import / unexpected errors must not block jobs that have no graph yet.
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_graph_version_check_skipped",
+            project_id=project_id,
+            job_key=job_key,
+            error_type=type(version_exc).__name__,
+            error=str(version_exc)[:200],
         )
     required_paths = (
         project_dir / "project_manifest.json",

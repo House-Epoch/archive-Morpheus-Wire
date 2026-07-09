@@ -1,0 +1,117 @@
+{
+  "schema_version": 3,
+  "project": {
+    "project_id": "fixture-v1-minimal",
+    "title": "V1 Minimal Fixture",
+    "pipeline": "story_upload",
+    "creative_freedom": "balanced",
+    "frame_budget": 2,
+    "provenance": {
+      "source_prose_chunk": "fixture project",
+      "generated_by": "test"
+    }
+  },
+  "world": {
+    "era": "modern",
+    "provenance": {
+      "source_prose_chunk": "fixture world",
+      "generated_by": "test"
+    }
+  },
+  "visual": {
+    "media_style": "live_clear",
+    "provenance": {
+      "source_prose_chunk": "fixture visual",
+      "generated_by": "test"
+    }
+  },
+  "cast": {
+    "cast_nova": {
+      "cast_id": "cast_nova",
+      "name": "Nova",
+      "provenance": {
+        "source_prose_chunk": "fixture cast",
+        "generated_by": "test"
+      }
+    }
+  },
+  "locations": {
+    "loc_alley": {
+      "location_id": "loc_alley",
+      "name": "Alley",
+      "provenance": {
+        "source_prose_chunk": "fixture location",
+        "generated_by": "test"
+      }
+    }
+  },
+  "beats": {
+    "beat_001": {
+      "beat_id": "beat_001",
+      "time_of_day": "night",
+      "cast_present": ["cast_nova"],
+      "primary_location": "loc_alley",
+      "props_present": [],
+      "frame_ids": ["f_001", "f_002"],
+      "provenance": {
+        "source_prose_chunk": "Nova enters the alley.",
+        "generated_by": "test"
+      }
+    }
+  },
+  "frames": {
+    "f_001": {
+      "frame_id": "f_001",
+      "scene_id": "beat_001",
+      "parent_beat_id": "beat_001",
+      "sequence_index": 0,
+      "cast_ids": ["cast_nova"],
+      "narrative_beat": "Nova steps into the alley",
+      "source_text": "Nova steps into the dark alley.",
+      "shot_description": "wide shot of alley entrance",
+      "lighting": "low-key sodium",
+      "emotion": "wary",
+      "is_dialogue": false,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "frame 1 prose",
+        "generated_by": "test"
+      }
+    },
+    "f_002": {
+      "frame_id": "f_002",
+      "scene_id": "beat_001",
+      "parent_beat_id": "beat_001",
+      "sequence_index": 1,
+      "cast_ids": ["cast_nova"],
+      "narrative_beat": "Nova whispers a warning",
+      "source_text": "\"They're early,\" she whispers.",
+      "shot_description": "close-up on Nova",
+      "lighting": "rim light",
+      "emotion": "tense",
+      "is_dialogue": true,
+      "dialogue": [
+        {
+          "speaker_tag": "cast_nova",
+          "text": "They're early.",
+          "text_coordinate": "dlg_1"
+        }
+      ],
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "frame 2 prose",
+        "generated_by": "test"
+      }
+    }
+  },
+  "frame_order": ["f_001", "f_002"],
+  "beat_order": ["beat_001"],
+  "seeded_domains": {
+    "world_context": true,
+    "visual_direction": true,
+    "cast_identity": true,
+    "locations": true,
+    "scenes": true,
+    "frames": true
+  }
+}

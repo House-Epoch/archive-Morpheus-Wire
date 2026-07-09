@@ -442,10 +442,48 @@ def backfill_frame_cast_roles(data: Any) -> Any:
     return data
 
 
+def normalize_graph_schema_version(data: Any) -> Any:
+    """Ensure graph_schema_version is present; missing ⇒ ontology v1."""
+    if not isinstance(data, dict):
+        return data
+    migrated = dict(data)
+    raw = migrated.get("graph_schema_version", None)
+    if raw is None or raw == "":
+        migrated["graph_schema_version"] = 1
+    else:
+        try:
+            migrated["graph_schema_version"] = int(raw)
+        except (TypeError, ValueError):
+            migrated["graph_schema_version"] = 1
+    return migrated
+
+
 def migrate_legacy_scenes_to_beats(data: Any, beat_model_cls: Any) -> Any:
     if not isinstance(data, dict):
         return data
     migrated = dict(data)
+    try:
+        ontology_version = int(migrated.get("graph_schema_version") or 1)
+    except (TypeError, ValueError):
+        ontology_version = 1
+
+    # Ontology v2: `scenes` / `scene_nodes` is a first-class SceneNode registry.
+    # Do not fold it into beats. Accept either JSON key and normalize to scene_nodes.
+    if ontology_version >= 2:
+        scenes_payload = migrated.get("scene_nodes")
+        if not scenes_payload:
+            scenes_payload = migrated.get("scenes")
+        if scenes_payload:
+            migrated["scene_nodes"] = scenes_payload
+        # Drop the dual-read alias key so it does not collide with the v1 property path.
+        if "scenes" in migrated and migrated.get("scene_nodes") is not None:
+            migrated.pop("scenes", None)
+        scene_order = migrated.get("scene_order")
+        if scene_order and not migrated.get("scene_order_ids"):
+            migrated["scene_order_ids"] = list(scene_order)
+        # Do not pop scene_order into beat_order on v2.
+        return migrated
+
     scenes = migrated.pop("scenes", None)
     if scenes and not migrated.get("beats"):
         migrated["beats"] = {
