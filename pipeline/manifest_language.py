@@ -247,6 +247,20 @@ MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
                 "aspect_ratio": {"type": "string"},
             },
         },
+        # Q1 whole-piece narrative spine (mandated by hermetic skeleton prompts)
+        "story_spine": {
+            "type": "object",
+            "additionalProperties": True,
+            "properties": {
+                "logline": {"type": "string"},
+                "arc": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "minItems": 0,
+                },
+                "throughline": {"type": "string"},
+            },
+        },
         "world": {
             "type": "object",
             "additionalProperties": True,
@@ -374,6 +388,27 @@ MANIFEST_SKELETON_SCHEMA: dict[str, Any] = {
                     "primary_location": {"type": "string"},
                     "props_present": {"type": "array", "items": {"type": "string"}},
                     "source_anchor": {"type": "string"},
+                    # Q1 mandated narrative fields (scene-unit under dual-read v1)
+                    "beat_intent": {"type": "string"},
+                    "scene_intent": {"type": "string"},
+                    "entry_state": {"type": "string"},
+                    "exit_state": {"type": "string"},
+                    "arc_position": {"type": "string"},
+                    # Story atom fields (O1b / G-C2 — was frame-bullet content)
+                    "kind_hint": {"type": "string"},
+                    "line": {"type": "string"},
+                    "what_happens": {"type": "string"},
+                    "has_dialogue": {"type": ["boolean", "string"]},
+                    "dialogue_gist": {"type": "string"},
+                    "visual_requirements": {
+                        "type": "object",
+                        "additionalProperties": True,
+                    },
+                    "cast_hint": {"type": "array", "items": {"type": "string"}},
+                    "prop_hint": {"type": "array", "items": {"type": "string"}},
+                    # Camera density for shells / legacy frame wave (not story atoms)
+                    "frame_count_hint": {"type": ["integer", "number", "string"]},
+                    "camera_count_hint": {"type": ["integer", "number", "string"]},
                 },
             },
         },
@@ -392,6 +427,13 @@ def _kv(value: Any) -> str:
     if isinstance(value, dict):
         return "; ".join(f"{k}={_kv(v)}" for k, v in value.items() if _kv(v))
     return str(value).strip()
+
+
+def _manifest_int(value: Any, default: int = 0) -> int:
+    try:
+        return int(float(str(value).strip()))
+    except (TypeError, ValueError):
+        return default
 
 
 def _emit_field(out: list[str], key: str, value: Any) -> None:
@@ -768,6 +810,22 @@ def manifest_skeleton_json_to_marker(
                 "frame_budget", "output_size", "media_style", "aspect_ratio"):
         _emit_field(out, key, project.get(key))
 
+    # ── Story spine (Q1) ────────────────────────────────────────────
+    spine = data.get("story_spine") or {}
+    if isinstance(spine, dict) and any(
+        str(spine.get(k) or "").strip() or (k == "arc" and spine.get("arc"))
+        for k in ("logline", "arc", "throughline")
+    ):
+        out.append("///StorySpine")
+        _emit_field(out, "logline", spine.get("logline"))
+        arc_items = spine.get("arc") or []
+        if isinstance(arc_items, str) and arc_items.strip():
+            arc_items = [arc_items]
+        if isinstance(arc_items, list):
+            for item in arc_items:
+                _emit_field(out, "arc", item)
+        _emit_field(out, "throughline", spine.get("throughline"))
+
     # ── World ──────────────────────────────────────────────────────
     world = data.get("world") or {}
     out.append("///World")
@@ -894,6 +952,49 @@ def manifest_skeleton_json_to_marker(
         else:
             out.append("/:props_present")
         _emit_field(out, "source_anchor", beat.get("source_anchor"))
+        # Q1 narrative fields (scene-unit + beat event under dual-read)
+        intent = beat.get("beat_intent") or beat.get("scene_intent")
+        _emit_field(out, "beat_intent", intent)
+        _emit_field(out, "entry_state", beat.get("entry_state"))
+        _emit_field(out, "exit_state", beat.get("exit_state"))
+        _emit_field(out, "arc_position", beat.get("arc_position"))
+        # O1b story-atom fields (kind/line/dialogue) — skeleton owns topology
+        _emit_field(out, "kind_hint", beat.get("kind_hint"))
+        _emit_field(out, "line", beat.get("line") or beat.get("what_happens"))
+        _emit_field(
+            out,
+            "what_happens",
+            beat.get("what_happens")
+            if beat.get("what_happens") and beat.get("what_happens") != beat.get("line")
+            else None,
+        )
+        has_dialogue = beat.get("has_dialogue")
+        if has_dialogue is not None and str(has_dialogue).strip() != "":
+            if isinstance(has_dialogue, bool):
+                _emit_field(out, "has_dialogue", "true" if has_dialogue else "false")
+            else:
+                _emit_field(out, "has_dialogue", has_dialogue)
+        _emit_field(out, "dialogue_gist", beat.get("dialogue_gist"))
+        vr = beat.get("visual_requirements")
+        if isinstance(vr, dict) and vr:
+            pacing = vr.get("pacing")
+            env_kw = vr.get("environment_keywords") or vr.get("mood_keywords")
+            if pacing:
+                _emit_field(out, "pacing", pacing)
+            if env_kw:
+                _emit_field(out, "environment_keywords", env_kw)
+        cast_hint = beat.get("cast_hint") or []
+        if isinstance(cast_hint, list) and cast_hint:
+            out.append("/:cast_hint" + "".join(f"::{cid}" for cid in cast_hint if cid))
+        prop_hint = beat.get("prop_hint") or []
+        if isinstance(prop_hint, list) and prop_hint:
+            out.append("/:prop_hint" + "".join(f"::{pid}" for pid in prop_hint if pid))
+        camera_hint = (
+            beat.get("camera_count_hint")
+            or beat.get("frame_count_hint")
+            or beat.get("estimated_frames")
+        )
+        _emit_field(out, "frame_count_hint", camera_hint)
 
     return "\n".join(out).rstrip() + "\n"
 
@@ -907,6 +1008,24 @@ def manifest_skeleton_json_to_marker(
 _MANIFEST_CAST_VISIBLE_SCHEMA = {
     "type": "object",
     "additionalProperties": True,
+    "required": [
+        "cast_id",
+        "screen_position",
+        "depth",
+        "head_facing",
+        "body_facing",
+        "state",
+        "interaction",
+        "frame_role",
+        "posture",
+        "eye_direction",
+        "looking_at",
+        "emotion",
+        "emotion_intensity",
+        "action",
+        "movement",
+        "acting_cue",
+    ],
     "properties": {
         "cast_id": {"type": "string"},
         "active_age": {"type": "string"},
@@ -916,8 +1035,60 @@ _MANIFEST_CAST_VISIBLE_SCHEMA = {
         "body_facing": {"type": "string"},
         "state": {"type": "string"},
         "interaction": {"type": "string"},
+        "frame_role": {
+            "type": "string",
+            "enum": ["subject", "object", "background", "partial", "referenced"],
+        },
+        "posture": {
+            "type": "string",
+            "enum": [
+                "standing",
+                "sitting",
+                "crouching",
+                "kneeling",
+                "lying",
+                "walking",
+                "running",
+                "leaning",
+                "hunched",
+                "falling",
+                "striking",
+                "lunging",
+            ],
+        },
+        "eye_direction": {
+            "type": "string",
+            "enum": [
+                "forward",
+                "at_camera",
+                "closed",
+                "glancing_left",
+                "glancing_right",
+                "glancing_up",
+                "glancing_down",
+                "at_target",
+            ],
+        },
+        "looking_at": {"type": "string"},
+        "emotion": {"type": "string"},
+        "emotion_intensity": {"type": ["number", "string"]},
+        "action": {"type": "string"},
+        "movement": {"type": "string"},
+        "acting_cue": {"type": "string"},
     },
 }
+
+_MANIFEST_CAST_FRAME_STATE_FIELDS = (
+    "frame_role",
+    "posture",
+    "eye_direction",
+    "looking_at",
+    "emotion",
+    "emotion_intensity",
+    "action",
+    "movement",
+    "acting_cue",
+)
 
 _MANIFEST_PROP_VISIBLE_SCHEMA = {
     "type": "object",
@@ -1049,6 +1220,11 @@ def manifest_frame_batch_json_to_marker(data: dict[str, Any]) -> str:
             active_age = _kv(cv.get("active_age") or cv.get("age_id") or cv.get("age"))
             if active_age:
                 _emit_compound_tags(out, "cast_active_age", cv.get("cast_id"), active_age)
+            cast_id = _kv(cv.get("cast_id"))
+            for field in _MANIFEST_CAST_FRAME_STATE_FIELDS:
+                value = _kv(cv.get(field))
+                if cast_id and value:
+                    _emit_compound_tags(out, "cast_frame_state", cast_id, field, trailing_value=value)
 
         location = (frame.get("location") or "").strip()
         if location:
@@ -1477,8 +1653,10 @@ _MANIFEST_CANONICAL_FIELDS = {
     "cast_present": "cast_present",
     "primary_location": "primary_location",
     "props_present": "props_present",
+    "frame_count_hint": "frame_count_hint",
     "cast_visible": "cast_visible",
     "cast_active_age": "cast_active_age",
+    "cast_frame_state": "cast_frame_state",
     "active_age": "active_age",
     "parent_cast_id": "parent_cast_id",
     "parent_age_id": "parent_age_id",
@@ -1888,7 +2066,7 @@ def _manifest_contract_issues(text: str) -> list[str]:
         if key == "cast_present" and not tags:
             continue
 
-        if key in {"cast_present", "cast_visible", "dialogue"}:
+        if key in {"cast_present", "cast_visible", "cast_frame_state", "dialogue"}:
             if not tags:
                 issues.append(f"line {line_no}: /:{key} missing cast id tag")
                 continue
@@ -1918,6 +2096,12 @@ def _manifest_contract_issues(text: str) -> list[str]:
                     issues.append(
                         f"line {line_no}: /:cast_visible uses undeclared state '{state_id}' for '{cast_id}'"
                     )
+
+        if key == "cast_frame_state":
+            if len(tags) < 2:
+                issues.append(f"line {line_no}: /:cast_frame_state requires cast id and field tags")
+            elif _manifest_gate_norm_key(tags[1]) not in set(_MANIFEST_CAST_FRAME_STATE_FIELDS):
+                issues.append(f"line {line_no}: /:cast_frame_state field '{tags[1]}' is not supported")
 
         if key in {"primary_location", "location"}:
             if not tags:
@@ -2068,6 +2252,16 @@ def _manifest_document_issues(project_dir: Path) -> list[str]:
             f"line {line_no}: non-manifest prose is not allowed; write a complete //:Frames block instead"
         )
     issues.extend(_manifest_contract_issues(_canonicalize_manifest_language(text)))
+    # Q1 narrative mandate is enforced on the hermetic skeleton correction loop
+    # (phase_1_outline via _manifest_narrative_issues), not as a hard structural
+    # gate here — incomplete legacy/fixture manifests still parse. Advisory log:
+    narrative_advisory = _manifest_narrative_issues(text)
+    if narrative_advisory:
+        _MANIFEST_LOGGER.info(
+            "manifest narrative completeness advisory (%d): %s",
+            len(narrative_advisory),
+            "; ".join(narrative_advisory[:6]),
+        )
     deduped = _dedupe_issues(issues)
     # Tolerance restore: demote completeness/descriptive gaps (missing summaries,
     # single-state cast, no sublocations) from blocking to advisory at the source
@@ -2658,6 +2852,73 @@ def _manifest_remove_frame_blocks(text: str) -> str:
     return output + ("\n" if output else "")
 
 
+def _manifest_extract_story_spine(text: str) -> dict[str, Any]:
+    """Extract ``///StorySpine`` logline / arc[] / throughline from marker text."""
+    lines = (text or "").splitlines()
+    in_spine = False
+    logline = ""
+    throughline = ""
+    arc: list[str] = []
+    for raw_line in lines:
+        line = raw_line.strip()
+        if re.match(r"^///\s*StorySpine\b", line, flags=re.IGNORECASE):
+            in_spine = True
+            continue
+        if line.startswith("///") and in_spine:
+            break
+        if not in_spine or not line.startswith("/:"):
+            continue
+        key, _tags, value = _manifest_gate_field(line)
+        if key == "logline" and value:
+            logline = value.strip()
+        elif key == "throughline" and value:
+            throughline = value.strip()
+        elif key == "arc" and value:
+            arc.append(value.strip())
+    return {"logline": logline, "arc": arc, "throughline": throughline}
+
+
+def _manifest_narrative_issues(text: str) -> list[str]:
+    """Q1: require non-empty story_spine + per-beat intent/entry/exit/story atom.
+
+    Used by the Phase 1 correction loop (pattern 750cf66a). Issues are
+    structural narrative gaps — demoted to advisory only when the story is
+    still empty of beats (incomplete skeleton); once beats exist, spine and
+    entry/exit are blocking so the retry path can fill them.
+    """
+    issues: list[str] = []
+    spine = _manifest_extract_story_spine(text)
+    if not str(spine.get("logline") or "").strip():
+        issues.append("story_spine missing non-empty logline")
+    arc = spine.get("arc") or []
+    if not isinstance(arc, list) or len([a for a in arc if str(a).strip()]) < 3:
+        issues.append("story_spine.arc must have at least 3 non-empty movements")
+    if not str(spine.get("throughline") or "").strip():
+        issues.append("story_spine missing non-empty throughline")
+
+    beats = _manifest_extract_beat_blocks(text)
+    if not beats:
+        # No beats yet — spine issues still surface; skip per-beat noise.
+        return issues
+    for beat in beats:
+        bid = str(beat.get("id") or "?")
+        if not str(beat.get("title") or "").strip():
+            issues.append(f"beat '{bid}' missing title")
+        intent = str(beat.get("beat_intent") or beat.get("scene_intent") or "").strip()
+        if not intent:
+            issues.append(f"beat '{bid}' missing beat_intent")
+        if not str(beat.get("entry_state") or "").strip():
+            issues.append(f"beat '{bid}' missing entry_state")
+        if not str(beat.get("exit_state") or "").strip():
+            issues.append(f"beat '{bid}' missing exit_state")
+        atom = str(beat.get("line") or beat.get("what_happens") or "").strip()
+        if not atom:
+            issues.append(f"beat '{bid}' missing line/what_happens story atom")
+        if not str(beat.get("kind_hint") or "").strip():
+            issues.append(f"beat '{bid}' missing kind_hint")
+    return issues
+
+
 def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
     """Extract hermetic skeleton beat spans for source slicing and stitching."""
     lines = (skeleton_text or "").splitlines()
@@ -2667,25 +2928,98 @@ def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
     start: int | None = None
     beat_id = ""
     anchor = ""
+    frame_count_hint = 0
+    kind_hint = ""
+    line_text = ""
+    what_happens = ""
+    has_dialogue = False
+    dialogue_gist = ""
+    primary_location = ""
+    cast_present: list[str] = []
+    props_present: list[str] = []
+    cast_hint: list[str] = []
+    prop_hint: list[str] = []
+    title = ""
+    time_of_day = ""
+    beat_intent = ""
+    entry_state = ""
+    exit_state = ""
+    arc_position = ""
+    pacing = ""
+    environment_keywords = ""
+
+    def _reset_fields() -> None:
+        nonlocal beat_id, anchor, frame_count_hint, kind_hint, line_text, what_happens
+        nonlocal has_dialogue, dialogue_gist, primary_location, cast_present, props_present
+        nonlocal cast_hint, prop_hint, title, time_of_day
+        nonlocal beat_intent, entry_state, exit_state, arc_position, pacing, environment_keywords
+        beat_id = ""
+        anchor = ""
+        frame_count_hint = 0
+        kind_hint = ""
+        line_text = ""
+        what_happens = ""
+        has_dialogue = False
+        dialogue_gist = ""
+        primary_location = ""
+        cast_present = []
+        props_present = []
+        cast_hint = []
+        prop_hint = []
+        title = ""
+        time_of_day = ""
+        beat_intent = ""
+        entry_state = ""
+        exit_state = ""
+        arc_position = ""
+        pacing = ""
+        environment_keywords = ""
 
     def finish(end: int) -> None:
-        nonlocal start, beat_id, anchor
+        nonlocal start
         if start is None:
             return
         block_lines = lines[start:end]
         resolved_id = beat_id or f"scene_{len(beats) + 1:02d}"
+        visual_requirements: dict[str, Any] = {}
+        if pacing:
+            visual_requirements["pacing"] = pacing
+        if environment_keywords:
+            visual_requirements["environment_keywords"] = [
+                part.strip()
+                for part in re.split(r"[,;]", environment_keywords)
+                if part.strip()
+            ]
         beats.append(
             {
                 "id": resolved_id,
                 "source_anchor": anchor,
                 "start": start,
                 "end": end,
+                "frame_count_hint": frame_count_hint,
+                "kind_hint": kind_hint,
+                "line": line_text or what_happens,
+                "what_happens": what_happens or line_text,
+                "has_dialogue": has_dialogue,
+                "dialogue_gist": dialogue_gist,
+                "primary_location": primary_location,
+                "cast_present": list(cast_present),
+                "props_present": list(props_present),
+                "cast_hint": list(cast_hint),
+                "prop_hint": list(prop_hint),
+                "title": title,
+                "time_of_day": time_of_day,
+                "beat_intent": beat_intent,
+                "scene_intent": beat_intent,
+                "entry_state": entry_state,
+                "exit_state": exit_state,
+                "arc_position": arc_position,
+                "visual_requirements": visual_requirements,
                 "header_text": "\n".join(block_lines).strip(),
             }
         )
         start = None
-        beat_id = ""
-        anchor = ""
+        _reset_fields()
 
     for index, raw_line in enumerate(lines):
         line = raw_line.strip()
@@ -2710,7 +3044,7 @@ def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
         if not in_beat_region or not line.startswith("/:"):
             continue
 
-        key, _tags, value = _manifest_gate_field(line)
+        key, tags, value = _manifest_gate_field(line)
         if key == "id" and value:
             if start is not None and beat_id:
                 finish(index)
@@ -2720,9 +3054,144 @@ def _manifest_extract_beat_blocks(skeleton_text: str) -> list[dict[str, Any]]:
             beat_id = _manifest_gate_norm_key(value)
         elif key == "source_anchor" and value and not anchor:
             anchor = value.strip()
+        elif key in {"frame_count_hint", "camera_count_hint"} and value:
+            frame_count_hint = max(0, _manifest_int(value, frame_count_hint))
+        elif key == "kind_hint" and value:
+            kind_hint = value.strip()
+        elif key == "line" and value:
+            line_text = value.strip()
+        elif key == "what_happens" and value:
+            what_happens = value.strip()
+        elif key == "has_dialogue" and value:
+            has_dialogue = str(value).strip().lower() in {"1", "true", "yes", "y"}
+        elif key == "dialogue_gist" and value:
+            dialogue_gist = value.strip()
+        elif key == "title" and value:
+            title = value.strip()
+        elif key == "time_of_day" and value:
+            time_of_day = value.strip()
+        elif key in {"beat_intent", "scene_intent"} and value:
+            beat_intent = value.strip()
+        elif key == "entry_state" and value:
+            entry_state = value.strip()
+        elif key == "exit_state" and value:
+            exit_state = value.strip()
+        elif key == "arc_position" and value:
+            arc_position = value.strip()
+        elif key == "pacing" and value:
+            pacing = value.strip()
+        elif key == "environment_keywords" and value:
+            environment_keywords = value.strip()
+        elif key == "primary_location":
+            if tags:
+                primary_location = _manifest_gate_norm_key(tags[0]) if tags[0] else primary_location
+            elif value:
+                primary_location = _manifest_gate_norm_key(value)
+        elif key == "cast_present" and tags:
+            cast_present = [_manifest_gate_entity_id(t, "cast") for t in tags if t]
+        elif key == "props_present" and tags:
+            props_present = [_manifest_gate_entity_id(t, "prop") for t in tags if t]
+        elif key == "cast_hint" and tags:
+            cast_hint = [_manifest_gate_entity_id(t, "cast") for t in tags if t]
+        elif key == "prop_hint" and tags:
+            prop_hint = [_manifest_gate_entity_id(t, "prop") for t in tags if t]
 
     finish(len(lines))
     return beats
+
+
+def synthesize_stage1_camera_shells(
+    beat: dict[str, Any],
+    *,
+    target_count: int,
+) -> str:
+    """Build empty camera-shell ``//:Frames`` markers for STAGE1_BEAT_ONLY.
+
+    Story lives on the beat (kind_hint/line/dialogue). Shells are generation
+    placeholders (rank=1 primary + optional coverage ranks) with empty
+    ``shot_description`` — Stage 2 / FCW / MapCog fill camera detail later.
+    """
+    count = max(0, int(target_count or 0))
+    if count <= 0:
+        return ""
+
+    location = str(beat.get("primary_location") or "").strip()
+    cast_ids = list(beat.get("cast_present") or beat.get("cast_hint") or [])
+    cast_ids = [str(c).strip() for c in cast_ids if str(c).strip()]
+    prop_ids = list(beat.get("props_present") or beat.get("prop_hint") or [])
+    prop_ids = [str(p).strip() for p in prop_ids if str(p).strip()]
+
+    # Fall back to header parse when structured fields were not extracted.
+    header = str(beat.get("header_text") or "")
+    if (not location or not cast_ids) and header:
+        for raw_line in header.splitlines():
+            line = raw_line.strip()
+            if not line.startswith("/:"):
+                continue
+            key, tags, value = _manifest_gate_field(line)
+            if key == "primary_location" and not location:
+                if tags:
+                    location = _manifest_gate_norm_key(tags[0])
+                elif value:
+                    location = _manifest_gate_norm_key(value)
+            elif key == "cast_present" and not cast_ids and tags:
+                cast_ids = [_manifest_gate_entity_id(t, "cast") for t in tags if t]
+            elif key == "props_present" and not prop_ids and tags:
+                prop_ids = [_manifest_gate_entity_id(t, "prop") for t in tags if t]
+
+    frames: list[dict[str, Any]] = []
+    for index in range(count):
+        rank = index + 1
+        cast_visible: list[dict[str, Any]] = []
+        for cast_rank, cast_id in enumerate(cast_ids):
+            cast_visible.append(
+                {
+                    "cast_id": cast_id,
+                    "active_age": "default",
+                    "screen_position": "center" if cast_rank == 0 else "frame_right",
+                    "depth": "midground",
+                    "head_facing": "head_facing_camera",
+                    "body_facing": "body_facing_forward",
+                    "state": "base",
+                    "interaction": "",
+                    "frame_role": "subject" if cast_rank == 0 else "background",
+                    "posture": "standing",
+                    "eye_direction": "forward",
+                    "looking_at": "camera",
+                    "emotion": "",
+                    "emotion_intensity": 0.0,
+                    "action": "",
+                    "movement": "static",
+                    "acting_cue": "",
+                }
+            )
+        props: list[dict[str, Any]] = []
+        for prop_id in prop_ids:
+            props.append(
+                {
+                    "prop_id": prop_id,
+                    "holder_cast_id": "none",
+                    "state": "base",
+                    "condition_or_action": "",
+                }
+            )
+        frames.append(
+            {
+                "id": f"frame_shell_{rank:03d}",
+                "location": location,
+                "cast_visible": cast_visible,
+                "props": props,
+                # No dialogue on shells — dialogue lives on the beat under beat-only.
+                "dialogue": [],
+                "background_visual_description": "",
+                "sfx_description": "",
+                "atmospheric_sound_description": "",
+                # Intentionally empty: Stage 1 camera shell, not story invent.
+                "shot_description": "",
+                "camera_rank": rank,
+            }
+        )
+    return manifest_frame_batch_json_to_marker({"frames": frames})
 
 
 # ─── Beat-scoped skeleton ledger (frame-wave token reduction) ────────────────
@@ -3012,6 +3481,10 @@ def _manifest_allocate_frame_targets(
     if frame_budget is None:
         targets: dict[str, int] = {}
         for beat in beats:
+            hinted = _manifest_int(beat.get("frame_count_hint"), 0)
+            if hinted > 0:
+                targets[str(beat["id"])] = min(12, max(1, hinted))
+                continue
             length = len((slices.get(str(beat["id"])) or "").strip())
             if length >= 7000:
                 target = 6
@@ -3212,6 +3685,13 @@ def _manifest_rewrite_cast_field_line(
         rewritten[0] = _manifest_resolve_cast_reference(tags[0], declared_cast, cast_states) or tags[0]
         return "/:dialogue" + "".join(f"::{tag}" for tag in rewritten) + (f"={value}" if value else "")
 
+    if key == "cast_frame_state":
+        if not tags:
+            return f"/:cast_frame_state={value}" if value else "/:cast_frame_state"
+        rewritten = list(tags)
+        rewritten[0] = _manifest_resolve_cast_reference(tags[0], declared_cast, cast_states) or tags[0]
+        return "/:cast_frame_state" + "".join(f"::{tag}" for tag in rewritten) + (f"={value}" if value else "")
+
     if key != "cast_visible" or not tags:
         return "/:" + key + "".join(f"::{tag}" for tag in tags) + (f"={value}" if value else "")
 
@@ -3265,6 +3745,7 @@ def _manifest_sanitize_contextual_fields(text: str) -> str:
     declared_cast, cast_states = _manifest_cast_state_index(text)
     frame_only_fields = {
         "cast_visible",
+        "cast_frame_state",
         "dialogue",
         "location",
         "props",
@@ -3298,7 +3779,7 @@ def _manifest_sanitize_contextual_fields(text: str) -> str:
         key, tags, value = _manifest_gate_field(line)
         if not in_frame and key in frame_only_fields:
             continue
-        if key in {"cast_present", "cast_visible", "dialogue"}:
+        if key in {"cast_present", "cast_visible", "cast_frame_state", "dialogue"}:
             if key == "cast_visible" and not in_frame:
                 continue
             out.append(

@@ -4,8 +4,11 @@ Surfaces every media-tool operation, skill, and read primitive as a
 function-calling tool the chat agent can invoke via natural language.
 Read tools are pure synchronous calls into the persistence-backed
 context layer. Mutating tools wrap the async skill / operation
-entrypoints with ``asyncio.run`` — the executor is sync (the chat
-agent loop is not inside an event loop), so this is safe.
+entrypoints with ``_run_sync`` — plain ``asyncio.run`` when no loop is
+running (the normal case: agent runs execute on worker threads), and a
+dedicated thread's loop when a caller invokes a tool from an event-loop
+thread (the pre-2026-07 chat handler did exactly that, and bare
+``asyncio.run`` turned every edit into a TOOL_ERROR).
 
 Surface, in the same grouping the spec defines:
 
@@ -37,6 +40,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import threading
 from pathlib import Path
 from typing import Any, Callable
 
@@ -46,6 +50,34 @@ from pipeline.agent.operations.edit_ledger import append_ledger_entry, find_entr
 
 
 logger = logging.getLogger("pipeline.llm.media_tools_agent")
+
+
+def _run_sync(coro: Any) -> Any:
+    """Run an async tool body to completion from sync code, loop or no loop.
+
+    Same defensive shape as xai_client's _sync_breaker_guard: when the caller
+    is already on an event-loop thread, asyncio.run() raises — run the
+    coroutine on a private thread's fresh loop instead so the tool still
+    executes rather than surfacing a RuntimeError as a TOOL_ERROR.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    outcome: dict[str, Any] = {}
+
+    def _target() -> None:
+        try:
+            outcome["value"] = asyncio.run(coro)
+        except BaseException as exc:  # noqa: BLE001 - re-raised on the caller thread
+            outcome["error"] = exc
+
+    worker = threading.Thread(target=_target, name="media-tools-run-sync", daemon=True)
+    worker.start()
+    worker.join()
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome.get("value")
 
 
 # Mutating media tools that accept an optional idempotency_key: passing the same
@@ -351,7 +383,7 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
         env_url = os.environ.get("SW_SERVER_URL")
         if env_url:
             return env_url.rstrip("/")
-        return asyncio.run(resolve_sidecar_url(project_id, project_dir))
+        return _run_sync(resolve_sidecar_url(project_id, project_dir))
 
     # ---- Read tools (pure sync where possible) ----
 
@@ -362,7 +394,7 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
         return read_creative_brief(project_id, project_dir).body
 
     def _read_frame_media(*, frame_id: str) -> dict[str, Any]:
-        snap = asyncio.run(read_media_metadata(project_id, project_dir, frame_id))
+        snap = _run_sync(read_media_metadata(project_id, project_dir, frame_id))
         return snap.body
 
     def _list_frame_revisions(*, frame_id: str) -> dict[str, Any]:
@@ -424,7 +456,7 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
                 "committed": not outcome.failed_pairs,
                 "failure": outcome.failed_pairs[0][1] if outcome.failed_pairs else None,
             }
-        return asyncio.run(go())
+        return _run_sync(go())
 
     def _regenerate_frame(
         *, frame_id: str, prompt: str | None = None,
@@ -469,7 +501,7 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
                 "prompt_used": effective_prompt,
                 "committed": not outcome.failed_pairs,
             }
-        return asyncio.run(go())
+        return _run_sync(go())
 
     def _extend_clip(*, frame_id: str, extend_seconds: float, prompt: str = "") -> dict[str, Any]:
         head_rel = frame_video_path(frame_id)
@@ -500,7 +532,7 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
                 "manifest_commit_id": outcome.commit_id,
                 "committed": not outcome.failed_pairs,
             }
-        return asyncio.run(go())
+        return _run_sync(go())
 
     def _revert_frame(*, frame_id: str) -> dict[str, Any]:
         result = run_revert_media(
@@ -547,7 +579,7 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
                 "left_duration_seconds": result.left_duration_seconds,
                 "right_duration_seconds": result.right_duration_seconds,
             }
-        return asyncio.run(go())
+        return _run_sync(go())
 
     def _add_frame(
         *, prompt: str, after_frame_id: str | None = None,
@@ -594,7 +626,7 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
                 "prediction_id": result.prediction_id,
                 "model": result.model,
             }
-        return asyncio.run(go())
+        return _run_sync(go())
 
     def _transform_media(
         *, frame_id: str, kind: str, media_kind: str = "image", **opts: Any,
@@ -687,7 +719,7 @@ def make_media_tools_agent_handlers(*, project_root: Path) -> dict[str, Callable
                     xai_client=xai, http_client=http,
                 )
             return _summarize(result)
-        return asyncio.run(go())
+        return _run_sync(go())
 
     def _ledgered(
         tool_name: str,

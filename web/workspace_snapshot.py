@@ -103,6 +103,8 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             # derive_pipeline_blocked so the gateway, sidecar, and any future
             # consumer agree on the shape — see also CONCURRENCY_ROADMAP B3.
             "pipelineBlocked": derive_pipeline_blocked(manifest, artifact_progress),
+            # G-H2: fine-grained step_type substeps (also on project.substeps).
+            "pipelineSubsteps": (project.get("substeps") if isinstance(project, dict) else None) or [],
             # AUDIT-2 follow-up: surface stale-schema notification so the
             # Morpheus chat / studio can render an "Update" callout. Empty
             # when the project is fully on-spec; carries counts + summary

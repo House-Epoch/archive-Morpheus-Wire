@@ -1,108 +1,82 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   ArrowLeft,
   BriefcaseBusiness,
   ChevronDown,
-  ClipboardList,
   DollarSign,
-  Eye,
-  Film,
-  FileText,
-  Heart,
-  Inbox,
+  LayoutDashboard,
   LogOut,
   Newspaper,
-  Palette,
   ShieldCheck,
   Users,
 } from 'lucide-react';
 import type { AuthViewerState } from '../types/auth';
-import { SystemHealthHub } from './admin-console/SystemHealthHub';
-import { OperationsHub } from './admin-console/OperationsHub';
+import { OverviewHub } from './admin-console/OverviewHub';
+import { ProjectsSection } from './admin-console/ProjectsSection';
+import { LiveOpsHub } from './admin-console/LiveOpsHub';
 import { ObservabilityHub } from './admin-console/ObservabilityHub';
-import { UsageHub } from './admin-console/UsageHub';
-import { ProjectsHub } from './admin-console/ProjectsHub';
-import { StaffTab } from './admin-console/StaffTab';
-import { MembersHub } from './admin-console/MembersHub';
-import { RequestsHub } from './admin-console/RequestsHub';
-import { ReportsHub } from './admin-console/ReportsHub';
-import { TrialsHub } from './admin-console/TrialsHub';
-import { NewsPostsTab } from './admin-console/NewsPostsTab';
-import { WalkthroughMediaTab } from './admin-console/WalkthroughMediaTab';
-import { BrandingTab } from './admin-console/BrandingTab';
+import { UsersWalletsHub } from './admin-console/UsersWalletsHub';
+import { FinanceHub } from './admin-console/FinanceHub';
+import { ContentHub } from './admin-console/ContentHub';
 import { listTeams } from '../lib/adminConsoleApi';
 
+// Admin console redesign: 15 tabs -> 7 sections (plan §2).
 type ConsoleTabId =
-  | 'operations'
-  | 'system_health'
-  | 'observability'
-  | 'requests'
-  | 'usage'
-  | 'reports'
-  | 'trials'
-  | 'members'
-  | 'staff'
+  | 'overview'
   | 'projects'
-  | 'news_more'
-  | 'walkthrough_media'
-  | 'branding';
+  | 'live_ops'
+  | 'errors'
+  | 'users'
+  | 'finance'
+  | 'content';
 
 interface ConsoleTabDef {
   id: ConsoleTabId;
   label: string;
   icon: typeof Activity;
+  /** Restrict to admin / super-admin viewers (hidden from promoter sessions). */
+  adminOnly?: boolean;
 }
 
 interface ConsoleGroupDef {
-  id: 'live_ops' | 'business' | 'people' | 'content';
+  id: 'operate' | 'business' | 'content';
   label: string;
   tabs: ConsoleTabDef[];
 }
 
 const GROUPS: ConsoleGroupDef[] = [
   {
-    id: 'live_ops',
-    label: 'Live ops',
+    id: 'operate',
+    label: 'Operate',
     tabs: [
-      { id: 'operations', label: 'Operations', icon: Activity },
-      { id: 'system_health', label: 'System Health', icon: Heart },
-      { id: 'observability', label: 'Observability', icon: Eye },
-      { id: 'requests', label: 'Requests', icon: Inbox },
+      { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+      { id: 'projects', label: 'Projects', icon: BriefcaseBusiness },
+      { id: 'live_ops', label: 'Live Ops', icon: Activity },
+      { id: 'errors', label: 'Errors', icon: AlertTriangle },
     ],
   },
   {
     id: 'business',
     label: 'Business',
     tabs: [
-      { id: 'usage', label: 'Usage & Costs', icon: DollarSign },
-      { id: 'reports', label: 'Reports', icon: FileText },
-      { id: 'trials', label: 'Trial Invites', icon: ClipboardList },
-    ],
-  },
-  {
-    id: 'people',
-    label: 'People',
-    tabs: [
-      { id: 'members', label: 'Members', icon: Users },
-      { id: 'staff', label: 'Staff', icon: ShieldCheck },
-      { id: 'projects', label: 'Projects', icon: BriefcaseBusiness },
+      { id: 'users', label: 'Users & Wallets', icon: Users },
+      { id: 'finance', label: 'Finance', icon: DollarSign },
     ],
   },
   {
     id: 'content',
     label: 'Content',
     tabs: [
-      { id: 'news_more', label: 'News & More', icon: Newspaper },
-      { id: 'walkthrough_media', label: 'Walkthrough Media', icon: Film },
-      { id: 'branding', label: 'Branding', icon: Palette },
+      { id: 'content', label: 'Content', icon: Newspaper },
     ],
   },
 ];
 
 const ALL_TABS: ConsoleTabDef[] = GROUPS.flatMap((group) => group.tabs);
 
-const GROUP_COLLAPSE_KEY = 'morpheus.admin.collapsed-groups.v1';
+const GROUP_COLLAPSE_KEY = 'morpheus.admin.collapsed-groups.v2';
 
 function loadCollapsedGroups(): Set<ConsoleGroupDef['id']> {
   if (typeof window === 'undefined') return new Set();
@@ -145,7 +119,7 @@ export function AdminConsoleWorkspace({
   onOpenLanding,
   onSignOut,
 }: AdminConsoleWorkspaceProps) {
-  const [activeTab, setActiveTab] = useState<ConsoleTabId>('operations');
+  const [activeTab, setActiveTab] = useState<ConsoleTabId>('overview');
   const [teamId, setTeamId] = useState<string | null>(null);
   const [teamError, setTeamError] = useState<string | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<ConsoleGroupDef['id']>>(() =>
@@ -167,9 +141,19 @@ export function AdminConsoleWorkspace({
     };
   }, [accessToken]);
 
+  const canSeeAdminOnly = viewer.isSuperAdmin || viewer.isAdmin;
+  const visibleGroups = useMemo(
+    () =>
+      GROUPS.map((group) => ({
+        ...group,
+        tabs: group.tabs.filter((tab) => !tab.adminOnly || canSeeAdminOnly),
+      })).filter((group) => group.tabs.length > 0),
+    [canSeeAdminOnly],
+  );
+  const visibleTabs = useMemo(() => visibleGroups.flatMap((group) => group.tabs), [visibleGroups]);
   const currentTab = useMemo(
-    () => ALL_TABS.find((tab) => tab.id === activeTab) ?? ALL_TABS[0],
-    [activeTab],
+    () => visibleTabs.find((tab) => tab.id === activeTab) ?? visibleTabs[0] ?? ALL_TABS[0],
+    [activeTab, visibleTabs],
   );
 
   const toggleGroup = (groupId: ConsoleGroupDef['id']) => {
@@ -208,7 +192,7 @@ export function AdminConsoleWorkspace({
         </div>
 
         <nav className="admin-console-nav" aria-label="Admin console sections">
-          {GROUPS.map((group) => {
+          {visibleGroups.map((group) => {
             const isCollapsed = collapsedGroups.has(group.id);
             const hasActive = group.tabs.some((tab) => tab.id === activeTab);
             return (
@@ -282,14 +266,14 @@ export function AdminConsoleWorkspace({
               {teamError}
             </div>
           )}
-          {!teamId && !teamError && activeTab !== 'branding' ? (
+          {!teamId && !teamError ? (
             <div className="admin-console-card">Loading team context…</div>
           ) : (
             <TabContent
-              tab={activeTab}
+              tab={currentTab.id}
               teamId={teamId}
               accessToken={accessToken}
-              isSuperAdmin={viewer.isSuperAdmin}
+              canSeeAdminOnly={canSeeAdminOnly}
               viewer={viewer}
               supportEmail={supportEmail}
               onNavigate={setActiveTab}
@@ -301,11 +285,30 @@ export function AdminConsoleWorkspace({
   );
 }
 
+/** Map legacy cross-tab destinations (still emitted by ObservabilityHub's
+ * command center) onto the new 7-section layout. */
+function mapLegacyDestination(destination: string): ConsoleTabId {
+  switch (destination) {
+    case 'operations':
+    case 'system_health':
+    case 'reports':
+      return 'live_ops';
+    case 'usage':
+      return 'finance';
+    case 'members':
+      return 'users';
+    case 'projects':
+      return 'projects';
+    default:
+      return 'overview';
+  }
+}
+
 function TabContent({
   tab,
   teamId,
   accessToken,
-  isSuperAdmin,
+  canSeeAdminOnly,
   viewer,
   supportEmail,
   onNavigate,
@@ -313,13 +316,13 @@ function TabContent({
   tab: ConsoleTabId;
   teamId: string | null;
   accessToken: string | null;
-  isSuperAdmin: boolean;
+  canSeeAdminOnly: boolean;
   viewer: AuthViewerState;
   supportEmail: string;
   onNavigate: (tabId: ConsoleTabId) => void;
 }) {
-  if (tab === 'branding') {
-    return <BrandingTab supportEmail={supportEmail} />;
+  if (tab === 'content') {
+    return <ContentHub teamId={teamId} accessToken={accessToken} supportEmail={supportEmail} />;
   }
 
   if (!teamId || !accessToken) {
@@ -327,35 +330,50 @@ function TabContent({
   }
 
   switch (tab) {
-    case 'operations':
-      return <OperationsHub accessToken={accessToken} />;
-    case 'system_health':
-      return <SystemHealthHub accessToken={accessToken} />;
-    case 'observability':
-      return <ObservabilityHub accessToken={accessToken} onNavigate={onNavigate} />;
-    case 'usage':
-      return <UsageHub accessToken={accessToken} />;
-    case 'projects':
-      return <ProjectsHub accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
-    case 'requests':
-      return <RequestsHub accessToken={accessToken} />;
-    case 'reports':
-      return <ReportsHub accessToken={accessToken} />;
-    case 'trials':
+    case 'overview':
       return (
-        <TrialsHub
+        <OverviewHub
+          teamId={teamId}
           accessToken={accessToken}
+          canSeeAdminOnly={canSeeAdminOnly}
+          onNavigate={onNavigate}
+        />
+      );
+    case 'projects':
+      return (
+        <ProjectsSection
+          teamId={teamId}
+          accessToken={accessToken}
+          isSuperAdmin={viewer.isSuperAdmin}
+        />
+      );
+    case 'live_ops':
+      return <LiveOpsHub accessToken={accessToken} />;
+    case 'errors':
+      return (
+        <ObservabilityHub
+          accessToken={accessToken}
+          onNavigate={(destination) => onNavigate(mapLegacyDestination(destination))}
+        />
+      );
+    case 'users':
+      return (
+        <UsersWalletsHub
+          teamId={teamId}
+          accessToken={accessToken}
+          isSuperAdmin={viewer.isSuperAdmin}
+          canSeeAdminOnly={canSeeAdminOnly}
           canReviewTrials={viewer.canGrantTrialAccess || viewer.permissions.includes('advertising_trials')}
         />
       );
-    case 'members':
-      return <MembersHub accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
-    case 'walkthrough_media':
-      return <WalkthroughMediaTab teamId={teamId} accessToken={accessToken} />;
-    case 'news_more':
-      return <NewsPostsTab teamId={teamId} accessToken={accessToken} />;
-    case 'staff':
-      return <StaffTab teamId={teamId} accessToken={accessToken} isSuperAdmin={isSuperAdmin} />;
+    case 'finance':
+      return (
+        <FinanceHub
+          teamId={teamId}
+          accessToken={accessToken}
+          canSeeAdminOnly={canSeeAdminOnly}
+        />
+      );
     default:
       return null;
   }

@@ -2,9 +2,17 @@
 
 This directory holds the system-prompt and craft-rule files pipeline
 agents load at runtime. The active Phase 1 runtime is the hermetic
-manifest writer: a skeleton pass plus per-beat frame passes that produce
-only `creative_output/manifest.md`. Prompt iteration is decoupled from
-code deploys because those active prompts live in markdown files.
+manifest writer that produces only `creative_output/manifest.md`.
+
+**Default (O1b / Q-H):** `MORPHEUSWIRE_STAGE1_BEAT_ONLY=1` — skeleton owns
+story topology (beats); the runtime synthesizes empty **camera shells** in
+code. The per-beat frame prompt is **not** invoked.
+
+**Legacy rollback:** `MORPHEUSWIRE_STAGE1_BEAT_ONLY=0` — skeleton plus
+per-beat LLM frame waves via `manifest_hermetic_frame.md`.
+
+Prompt iteration is decoupled from code deploys because those active prompts
+live in markdown files.
 
 ## Layout
 
@@ -15,9 +23,14 @@ agent_prompts/
 ├── manifest_hermetic_skeleton_dsl.md    ACTIVE (conditional) — Phase 1 skeleton prompt when the marker-DSL
 │                                        authoring path is selected (non-json_schema provider, e.g. DeepSeek,
 │                                        or MORPHEUSWIRE_MANIFEST_AUTHORING_FORMAT=dsl)
-├── manifest_hermetic_frame.md           ACTIVE — Phase 1 per-beat frame prompt (JSON in both authoring modes)
+├── manifest_hermetic_frame.md           LEGACY / flag-off — per-beat frame invent wave (JSON). Skipped when STAGE1_BEAT_ONLY=1 (default)
 ├── manifest_canonical_cleanup.md        ACTIVE — manifest cleanup pass prompt
 ├── manifest_agent_prompt.md             Retired monolithic manifest prompt; pending deletion if no compatibility validator needs it
+│
+├── stage1/                              Claim-mode Stage 1 (opt-in MORPHEUSWIRE_STAGE1_MODE=claim)
+│   ├── bible_claim.md                   S2 — what EXISTS (arbitration + entity shells; no prose)
+│   ├── story_claim.md                   S2 — what HAPPENS (spine + beats + bullets + continuity)
+│   └── fields/                          S4 — one plain-string field prompt per enrichable slot
 │
 ├── shared/                              Craft modules inlined via #include
 │   ├── world_grounding.md               Era / cultural / consistency-directive discipline
@@ -78,26 +91,30 @@ capability: a json_schema provider (xAI) authors JSON via
 `manifest_hermetic_skeleton.md`; a json_object-only provider (DeepSeek)
 authors the tolerant marker DSL via `manifest_hermetic_skeleton_dsl.md`.
 An explicit `MORPHEUSWIRE_MANIFEST_AUTHORING_FORMAT` env value overrides the
-derivation. Per-beat frame waves use `manifest_hermetic_frame.md` (JSON) in
-BOTH modes. When editing skeleton behavior, edit BOTH skeleton prompts or the
+derivation. When editing skeleton behavior, edit BOTH skeleton prompts or the
 two paths drift.
 
-The active Phase 1 pipeline loads the skeleton prompt selected above for
-the graph skeleton pass and `manifest_hermetic_frame.md` for per-beat
-frame waves. The active Phase 2 pipeline loads exactly FIVE Stage 2
-node-REP prompts under `stage2/phase2/` — `prose_writer.md`,
-`scene_stager.md`, `frame_contract_writer.md`,
-`spatial_distance_agent.md`, `set_designer_agent.md` — plus any
-`#include <shared/X.md>` craft files they reference. The other six
-`stage2/phase2/` files are NOT loaded (see the layout above). The
-retired prose REP prompt was removed; Phase 2 no longer falls back to
-scene-draft prose workers.
+**Phase 1 load path**
+
+| Mode | Skeleton | Frames |
+|---|---|---|
+| **Default** `STAGE1_BEAT_ONLY=1` | `manifest_hermetic_skeleton.md` or `_dsl.md` | Code-synthesized camera shells (`synthesize_stage1_camera_shells`) — **no** frame LLM |
+| Legacy `STAGE1_BEAT_ONLY=0` | same | `manifest_hermetic_frame.md` (JSON) per beat |
+
+The active Phase 2 pipeline loads exactly FIVE Stage 2 node-REP prompts under
+`stage2/phase2/` — `prose_writer.md`, `scene_stager.md`,
+`frame_contract_writer.md`, `spatial_distance_agent.md`,
+`set_designer_agent.md` — plus any `#include <shared/X.md>` craft files they
+reference. The other six `stage2/phase2/` files are NOT loaded (see the layout
+above). The retired prose REP prompt was removed; Phase 2 no longer falls back
+to scene-draft prose workers.
 
 This means:
-- **Editing `manifest_hermetic_skeleton.md` changes node and field
-  declaration behavior.**
-- **Editing `manifest_hermetic_frame.md` changes per-frame authored
-  graph data.**
+- **Editing `manifest_hermetic_skeleton.md` (+ DSL twin) changes Stage 1
+  entity + beat/story-atom declaration behavior.**
+- **Editing `manifest_hermetic_frame.md` only affects the legacy frame invent
+  wave** (flag off). Under default beat-only it is not loaded; Stage 2 / FCW
+  owns full camera prompt fields after shells land.
 - **Editing `stage2/phase2/` changes mandatory Stage 2 node-REP frame
   contract authoring.**
 - **Editing `shared/` affects only prompt modules that explicitly include
@@ -118,7 +135,9 @@ configuration, not a prompt. Move it to the project's
 | change concerns                        | edit                                  |
 |----------------------------------------|---------------------------------------|
 | project/world/cast/location/prop/beat schema language | `manifest_hermetic_skeleton.md` + `graph/schema.py` + `pipeline/graph/parser/core.py` |
-| per-frame visible cast, dialogue, props, sound, and driving shot-description language | `manifest_hermetic_frame.md` + `pipeline/manifest_language.py` + `pipeline/graph/parser/core.py` |
+| Stage 1 beat story atoms / camera-shell policy | `manifest_hermetic_skeleton.md` (+ DSL) + `pipeline/phases/stage1_flags.py` + `synthesize_stage1_camera_shells` |
+| legacy per-beat frame invent wave (flag off only) | `manifest_hermetic_frame.md` + `pipeline/phases/phase_1_outline.py` + `pipeline/manifest_language.py` |
+| per-frame visible cast, dialogue, props, sound, and driving shot-description (Stage 2) | `stage2/phase2/frame_contract_writer.md` + `pipeline/graph/phase2_node_rep.py` + parser |
 | parser canonical spelling or rejected retired fields | `pipeline/orchestrator.py` manifest gate + `pipeline/graph/parser/core.py` |
 | prompt nodes used by asset/frame generation | `pipeline/graph/prompt_assembler/core.py` and prompt-node materialization in `pipeline/graph/parser/core.py` |
 | Stage 2 node-REP frame-contract behavior | `stage2/phase2/<name>.md` + `pipeline/graph/phase2_node_rep.py` |
@@ -134,7 +153,8 @@ actually applies. When changing agent behavior, check all three:
 |---|---|
 | Frame-contract user fragment (camera system, pose, grid-scale, tier rules) | `pipeline/graph/phase2_node_rep.py` (`_run_frame_contract_writer` prompt assembly) |
 | Camera-facing LOCKED-view block | `pipeline/graph/phase2_node_rep.py` (frame-contract prompt assembly) |
-| Phase-1 skeleton/frame user prompts (charter, tier values, corrections) | `pipeline/phases/phase_1_outline.py` (`_request_skeleton`, `_request_frames_for_beat`) |
+| Phase-1 skeleton user prompts (charter, tier values, beat-only directive) | `pipeline/phases/phase_1_outline.py` (`_request_skeleton`) |
+| Phase-1 legacy frame wave user prompts (flag off only) | `pipeline/phases/phase_1_outline.py` (`_request_frames_for_beat`) |
 | Strict writer schemas (the arbiter) | `pipeline/graph/phase2_node_rep.py` (`_frame_contract_schema` et al.), `pipeline/manifest_language.py` (`MANIFEST_*_SCHEMA`) |
 | Inline system prompts (scene map, frame QC, frame director, refiners, Morpheus, storyboard audit, cover summary) | `pipeline/graph/scene_map/mapper.py`, `pipeline/frame_qc.py`, `pipeline/frame_director.py`, `pipeline/graph/prompt_assembler/refiner.py`, `pipeline/llm/morpheus_agent.py`, `pipeline/llm/project_tools.py`, `pipeline/project_cover.py` |
 

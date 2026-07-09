@@ -16,6 +16,9 @@ import json
 
 import pytest
 
+# G-C4: builds BeatNode registry as frame parent (v1 beat-as-scene).
+pytestmark = pytest.mark.ontology_v1
+
 from pipeline import manifest_language as ml
 from pipeline.graph.directional_bridge import apply_frame_geometry
 from pipeline.graph.parser.core import _attach_frame_scene_intents
@@ -204,3 +207,120 @@ def test_no_frame_intents_writes_no_sidecar(tmp_path) -> None:
     (project_dir / "creative_output").mkdir(parents=True, exist_ok=True)
     ml._persist_frame_intent_sidecar(project_dir, {})
     assert not (project_dir / ml.FRAME_INTENT_SIDECAR_REL).exists()
+
+
+def _scene_frame(frame_id: str, scene_id: str, seq: int) -> FrameNode:
+    prov = Provenance(source_prose_chunk="frame-intent chunk", generated_by="test")
+    return FrameNode(
+        frame_id=frame_id,
+        scene_id=scene_id,
+        parent_beat_id=scene_id,
+        sequence_index=seq,
+        location_id=_LOCATION_ID,
+        shot_description=f"{frame_id} shot",
+        cast_ids=["cast_nova"],
+        cast_visible=[FrameCastVisible(cast_id="cast_nova", state="base", active_state_tag="base")],
+        camera_facing="",
+        provenance=prov,
+    )
+
+
+def test_scene_local_keys_attach_positionally(tmp_path) -> None:
+    """Phase-2 producers key by `<scene_id>__fNNN` (local, 1-based); the parser
+    maps each key to the i-th frame of that scene by sequence order."""
+    project_dir = tmp_path
+    (project_dir / "creative_output").mkdir(parents=True, exist_ok=True)
+    payload = _frame_intent_payload()["f_001"]
+    east = dict(payload, camera=dict(payload["camera"], facing="east"))
+    ml._persist_frame_intent_sidecar(
+        project_dir,
+        {"beat_1__f001": payload, "beat_1__f002": east, "beat_2__f001": east},
+    )
+
+    frames = [
+        _scene_frame("f_001", "beat_1", 0),
+        _scene_frame("f_002", "beat_1", 1),
+        _scene_frame("f_003", "beat_2", 2),
+    ]
+    warnings: list[str] = []
+    _attach_frame_scene_intents(project_dir, frames, warnings)
+
+    assert frames[0].scene_intent is not None and frames[0].scene_intent.camera.facing == "north"
+    assert frames[1].scene_intent is not None and frames[1].scene_intent.camera.facing == "east"
+    assert frames[2].scene_intent is not None and frames[2].scene_intent.camera.facing == "east"
+    assert warnings == []
+
+
+def test_scene_local_partial_coverage_attaches_what_matches(tmp_path) -> None:
+    """REGRESSION (not_a_cult 2026-07-03): a beat whose intents were dropped
+    upstream must not discard every other scene's intents. The old global
+    order-align was all-or-nothing (102 keys vs 112 frames -> 0 attached)."""
+    project_dir = tmp_path
+    (project_dir / "creative_output").mkdir(parents=True, exist_ok=True)
+    payload = _frame_intent_payload()["f_001"]
+    # beat_1 has NO intents (dropped upstream); beat_2's survive.
+    ml._persist_frame_intent_sidecar(project_dir, {"beat_2__f001": payload})
+
+    frames = [
+        _scene_frame("f_001", "beat_1", 0),
+        _scene_frame("f_002", "beat_1", 1),
+        _scene_frame("f_003", "beat_2", 2),
+    ]
+    warnings: list[str] = []
+    _attach_frame_scene_intents(project_dir, frames, warnings)
+
+    assert frames[0].scene_intent is None
+    assert frames[1].scene_intent is None
+    assert frames[2].scene_intent is not None, (
+        "scene-local intents must attach even when other scenes have none"
+    )
+
+
+def test_mixed_keys_scene_local_overrides_direct(tmp_path) -> None:
+    """Phase-1 keys by final id (f_NNN); the Tier-2 authored persist keys the
+    SAME frame scene-locally. The authored (scene-local) geometry wins."""
+    project_dir = tmp_path
+    (project_dir / "creative_output").mkdir(parents=True, exist_ok=True)
+    payload = _frame_intent_payload()["f_001"]
+    authored = dict(payload, camera=dict(payload["camera"], facing="west"))
+    ml._persist_frame_intent_sidecar(
+        project_dir, {"f_001": payload, "beat_1__f001": authored}
+    )
+
+    frame = _scene_frame("f_001", "beat_1", 0)
+    warnings: list[str] = []
+    _attach_frame_scene_intents(project_dir, [frame], warnings)
+
+    assert frame.scene_intent is not None
+    assert frame.scene_intent.camera.facing == "west", "authored intent should override Phase-1"
+
+
+def test_t2_authored_persist_merges_over_disk_sidecar(tmp_path, monkeypatch) -> None:
+    """REGRESSION: in scene-construction bypass mode the t0 result is empty, and
+    the Tier-2 persist previously REPLACED the on-disk (Phase-1 G1) sidecar with
+    only the frames the wave authored — orphaning every other frame's intent."""
+    from pipeline.graph import phase2_node_rep as p2
+
+    project_dir = tmp_path
+    (project_dir / "creative_output").mkdir(parents=True, exist_ok=True)
+    phase1_payload = _frame_intent_payload()["f_001"]
+    ml._persist_frame_intent_sidecar(project_dir, {"f_001": phase1_payload})
+
+    authored = dict(phase1_payload, camera=dict(phase1_payload["camera"], facing="west"))
+    monkeypatch.setattr(p2, "_contract_to_skeleton", lambda c, m: {"camera_intent": {"mode": "global"}})
+    monkeypatch.setattr(p2, "_cold_place_from_contract", lambda c, m, s, t0: authored)
+
+    scene = {"scene_id": "beat_1"}
+    marker: dict = {}
+    updated = p2._persist_authored_frame_intents(
+        project_dir,
+        [(scene, marker, "beat_1__f001")],
+        {"beat_1__f001": {"frame_id": "beat_1__f001"}},
+        {"frame_intents": {}},  # bypass mode: t0 contributes nothing
+    )
+    assert updated == 1
+
+    merged = ml.load_frame_intent_sidecar(project_dir)
+    assert "f_001" in merged, "Phase-1 sidecar entries must survive the t2 persist"
+    assert "beat_1__f001" in merged
+    assert merged["beat_1__f001"]["camera"]["facing"] == "west"

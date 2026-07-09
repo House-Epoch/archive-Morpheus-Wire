@@ -5,15 +5,19 @@ It replaces the prior accumulated notes with the current rebuild contract.
 
 ## Read Order
 
-1. `CANONICAL_REBUILD_ARCHITECTURE.md`
+1. `CANONICAL_REBUILD_ARCHITECTURE.md` (includes target Scene→Beat→Frame note)
 2. `REP_COORDINATION_PROTOCOL.md`
 3. `AGENT_OPERATING_RULES.md`
+4. For the active large refactor: `docs/REFACTOR_INDEX.md` → `docs/REFACTOR_GAPS_AND_ROUTES.md`
 
 ## Source Of Truth
 
-- Rebuild design: `$MORPHEUS_DOCS_ROOT/morpheus_redesign.md`
-- REP definition: `$MORPHEUS_DOCS_ROOT/REP.pdf`
-- Stable repo snapshot: `docs/Architectural_Report.md`
+- Refactor index: `docs/REFACTOR_INDEX.md`
+- Gaps & routes: `docs/REFACTOR_GAPS_AND_ROUTES.md`
+- End-state data/schema: `docs/REFACTOR_END_STATE_DATA_FLOW_AND_SCHEMA.md`
+- Stage 1 redesign: `docs/stage1_graph_first_redesign.md`
+- REP definition: `$MORPHEUS_DOCS_ROOT/REP.pdf` (if set)
+- Architecture snapshot: `docs/Architecture/` (via report scripts)
 
 ## Required Architecture Refresh
 

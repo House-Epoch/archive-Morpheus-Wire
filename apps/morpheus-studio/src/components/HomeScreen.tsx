@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { HowItWorksModal } from './HowItWorksModal';
+import { ProjectShareModal } from './ProjectShareModal';
 import { HomeNewsStrip } from './HomeNewsStrip';
 import { LoadingScreen } from './LoadingScreen';
 import { MediaImage } from './MediaImage';
@@ -156,7 +157,8 @@ export function HomeScreen() {
   const [coverDragOverId, setCoverDragOverId] = useState<string | null>(null);
   const [coverCacheBusters, setCoverCacheBusters] = useState<Record<string, number>>({});
   const [coverImageFailedIds, setCoverImageFailedIds] = useState<Record<string, boolean>>({});
-  const [shareToastId, setShareToastId] = useState<string | null>(null);
+  // Project whose share modal (observer view links) is open.
+  const [shareTarget, setShareTarget] = useState<Project | null>(null);
 
   const handleRenameProject = useCallback(
     async (projectId: string) => {
@@ -206,20 +208,10 @@ export function HomeScreen() {
   }, [regeneratingCoverId, uploadingCoverId]);
 
   const handleShareProject = useCallback((project: Project) => {
-    // Create a deterministic deep link the user can paste anywhere.
-    // Honors the current origin so it works on local dev, dev Railway,
-    // and production without configuration.
-    const link = `${window.location.origin}/?project=${encodeURIComponent(project.id)}`;
-    void navigator.clipboard
-      .writeText(link)
-      .then(() => {
-        setShareToastId(project.id);
-        window.setTimeout(() => setShareToastId(null), 1800);
-      })
-      .catch((err) => {
-        console.error('clipboard write failed:', err);
-        setActionError('Could not copy share link.');
-      });
+    // Opens the share modal: mint/copy/revoke observer view links. The old
+    // behaviour (copying a bare /?project=<id> deep link) is gone — that URL
+    // only worked for the owner; view links work for anyone.
+    setShareTarget(project);
   }, []);
 
   const handleCoverUpload = useCallback(
@@ -706,7 +698,6 @@ export function HomeScreen() {
     const isCoverBusy = isUploading || isRegeneratingCover;
     const isDragOver = coverDragOverId === project.id;
     const isRenaming = renamingProjectId === project.id;
-    const showShareToast = shareToastId === project.id;
     const isSelected = selectedProjectIds.has(project.id);
     return (
       <div
@@ -858,14 +849,15 @@ export function HomeScreen() {
             <button
               type="button"
               className="directory-project-card-manage-action"
+              data-testid={`project-card-share-${project.id}`}
               onClick={(e) => {
                 e.stopPropagation();
                 handleShareProject(project);
               }}
-              title="Copy share link to clipboard"
+              title="Share a view-only link to this project"
             >
               <LinkIcon size={14} />
-              <span>{showShareToast ? 'Link copied' : 'Share link'}</span>
+              <span>Share</span>
             </button>
 
             <button
@@ -1207,6 +1199,10 @@ export function HomeScreen() {
       ) : null}
 
       <HowItWorksModal isOpen={showHowItWorks} onClose={() => setShowHowItWorks(false)} />
+
+      {shareTarget ? (
+        <ProjectShareModal project={shareTarget} onClose={() => setShareTarget(null)} />
+      ) : null}
 
       {deleteTarget ? (
         <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="delete-project-title">

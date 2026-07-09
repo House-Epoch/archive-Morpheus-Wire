@@ -77,7 +77,15 @@ from pipeline.graph.schema_support import (
 )
 
 
+# Field-migration version for payload shape (legacy wrappers, dialogue registry, …).
+# Distinct from ontology version `NarrativeGraph.graph_schema_version` (Scene→Beat→Frame).
+# See docs/REFACTOR_END_STATE_DATA_FLOW_AND_SCHEMA.md §13.
 GRAPH_SCHEMA_VERSION = 3
+
+# Ontology versions (graph_schema_version on NarrativeGraph root).
+# 1 = live beat-as-scene; 2 = Scene → Beat → Frame(camera).
+GRAPH_ONTOLOGY_VERSION_V1 = 1
+GRAPH_ONTOLOGY_VERSION_V2 = 2
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -201,6 +209,18 @@ class VisualDirection(BaseModel):
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
+class StorySpine(BaseModel):
+    """Whole-piece narrative spine (Q1).
+
+    Authored by hermetic Stage 1 skeleton (and later story claim). Lives on
+    ``NarrativeGraph.story_spine`` so old snapshots load with empty defaults.
+    """
+
+    logline: str = ""
+    arc: list[str] = Field(default_factory=list)  # 3–7 movement sentences
+    throughline: str = ""
+
+
 class ProjectNode(BaseModel):
     """Root node of the graph. One per project.
     Contains ONLY onboarding-supplied details. World context and visual
@@ -226,6 +246,9 @@ class ProjectNode(BaseModel):
     mood: list[str] = Field(default_factory=list, exclude=True)
     extra_details: str = ""
     source_files: list[str] = Field(default_factory=list)
+    # Optional mirror of graph.story_spine for project-scoped reads; prefer
+    # NarrativeGraph.story_spine as the canonical store (Q1).
+    story_spine: Optional[StorySpine] = None
     provenance: Provenance = Field(default_factory=Provenance)
 
     # Per-field provenance — sidecar map keyed by dotted field path
@@ -611,20 +634,123 @@ class PropNode(BaseModel):
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
 
-class BeatNode(BaseModel):
-    """Simplified story beat authored by Manifest Agent.
+class SceneNode(BaseModel):
+    """Continuous place/time block (ontology v2).
 
-    A beat is the natural event/action point. Frames are the camera-level
-    breakdowns inside this beat.
+    In live v1 graphs this role was filled by scene-shaped ``BeatNode`` entries
+    (``graph_schema_version`` 1). After v1→v2 migration, those keep their string
+    ids under this type; type/kind distinguishes them — no mass ``scene_*`` rename.
+
+    Narrative fields (Q1): ``scene_intent``, ``entry_state``, ``exit_state``,
+    ``arc_position`` — same semantics as scene-shaped BeatNode fields under
+    dual-read.
+    """
+
+    scene_id: str
+    title: str = ""
+    time_of_day: str = ""
+    primary_location: str = ""
+    cast_present: list[str] = Field(default_factory=list)
+    props_present: list[str] = Field(default_factory=list)
+    beat_ids: list[str] = Field(default_factory=list)
+    # Scene-level narrative (Q1 — real fields, empty default for old snapshots)
+    scene_intent: str = ""
+    entry_state: str = ""
+    exit_state: str = ""
+    arc_position: str = ""
+    provenance: Provenance = Field(default_factory=Provenance)
+    field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_aliases(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        migrated = dict(data)
+        if not migrated.get("scene_id"):
+            migrated["scene_id"] = (
+                migrated.get("beat_id")
+                or migrated.get("id")
+                or ""
+            )
+        if not migrated.get("primary_location") and migrated.get("location_id"):
+            migrated["primary_location"] = migrated.get("location_id")
+        time_value = (
+            migrated.get("time_of_day")
+            or migrated.get("explicit_time")
+            or ""
+        )
+        if hasattr(time_value, "value"):
+            time_value = time_value.value
+        migrated["time_of_day"] = str(time_value or "")
+        # Legacy beat-as-scene listed frames; v2 scenes list true beats.
+        if not migrated.get("beat_ids") and migrated.get("frame_ids"):
+            # Leave empty — migrator fills true beat ids; dual-read still works.
+            migrated.setdefault("beat_ids", [])
+        return migrated
+
+    @property
+    def location_id(self) -> str:
+        return self.primary_location
+
+    @location_id.setter
+    def location_id(self, value: str) -> None:
+        self.primary_location = value or ""
+
+    @property
+    def beat_count(self) -> int:
+        return len(self.beat_ids)
+
+
+class BeatNode(BaseModel):
+    """Story beat — dual-role during ontology dual-read.
+
+    **v1 (graph_schema_version=1):** scene-shaped (location block + frame_ids).
+    ``node_kind`` defaults to ``\"scene\"``; ``scene_id`` aliases ``beat_id``.
+
+    **v2 (graph_schema_version=2):** atomic event under a SceneNode.
+    ``node_kind=\"beat\"``; ``parent_scene_id`` holds the scene; ``frame_ids``
+    are camera FrameNodes of this beat.
     """
 
     beat_id: str
+    # "scene" = legacy beat-as-scene (v1); "beat" = true event under a scene (v2).
+    node_kind: str = "scene"
+    # Parent scene for true beats. Empty on scene-shaped (v1) nodes.
+    parent_scene_id: str = ""
+    title: str = ""
     time_of_day: str = ""
     cast_present: list[str] = Field(default_factory=list)
     primary_location: str = ""
     props_present: list[str] = Field(default_factory=list)
     frame_ids: list[str] = Field(default_factory=list)
     staging_plan: dict[str, dict[str, Any]] = Field(default_factory=dict, exclude=True)
+    # ── Narrative fields (Q1) ─────────────────────────────────────────────
+    # Scene-shaped (v1 / dual-read scene unit) and true-beat (v2) share these
+    # names. Hermetic Stage 1 writes them on BeatNode; v1→v2 migrator copies
+    # scene-level intent/entry/exit onto SceneNode.
+    beat_intent: str = ""
+    scene_intent: str = ""  # alias surface for scene-shaped dual-read
+    entry_state: str = ""
+    exit_state: str = ""
+    arc_position: str = ""
+    # Story atom fields (O1b + Q1)
+    ordinal: int = 0
+    beat_type: str = ""  # action|dialogue|setting|relation|state
+    what_happens: str = ""
+    line: str = ""
+    prose_span: str = ""
+    kind_hint: str = ""  # establish|character|dialogue|action|reaction|weight|transition
+    visual_flow_element: Optional[str] = None
+    has_dialogue: bool = False
+    dialogue_gist: str = ""
+    # G-M1: beat owns dialogue inventory (lines + ids). Frames only list
+    # dialogue_ids for audible span — not required for Phase 5 stills.
+    # Each entry: {dialogue_id, cast_id?, speaker?, text, tone?}
+    dialogue_lines: list[dict[str, Any]] = Field(default_factory=list)
+    visual_requirements: dict[str, Any] = Field(default_factory=dict)
+    cast_in_frame: list[str] = Field(default_factory=list)
+    prop_in_frame: list[str] = Field(default_factory=list)
     provenance: Provenance = Field(default_factory=Provenance)
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
 
@@ -646,15 +772,57 @@ class BeatNode(BaseModel):
         if hasattr(time_value, "value"):
             time_value = time_value.value
         migrated["time_of_day"] = str(time_value or "")
+        # Lucid-graph / marriage schema aliases → Q1 names
+        if not migrated.get("entry_state") and migrated.get("entry_conditions"):
+            migrated["entry_state"] = migrated.get("entry_conditions") or ""
+        if not migrated.get("exit_state") and migrated.get("exit_conditions"):
+            migrated["exit_state"] = migrated.get("exit_conditions") or ""
+        if not migrated.get("beat_intent") and migrated.get("scene_intent"):
+            migrated["beat_intent"] = migrated.get("scene_intent") or ""
+        if not migrated.get("scene_intent") and migrated.get("beat_intent"):
+            migrated["scene_intent"] = migrated.get("beat_intent") or ""
+        if not migrated.get("kind_hint") and migrated.get("visual_flow_element"):
+            migrated["kind_hint"] = str(migrated.get("visual_flow_element") or "")
+        if not migrated.get("line") and migrated.get("what_happens"):
+            migrated["line"] = migrated.get("what_happens") or ""
+        if not migrated.get("what_happens") and migrated.get("line"):
+            migrated["what_happens"] = migrated.get("line") or ""
+        # Infer true-beat kind when parent scene is already set.
+        kind = str(migrated.get("node_kind") or "").strip().lower()
+        parent = str(migrated.get("parent_scene_id") or "").strip()
+        if not kind:
+            migrated["node_kind"] = "beat" if parent else "scene"
+        elif kind in {"true_beat", "event"}:
+            migrated["node_kind"] = "beat"
         return migrated
 
     @property
     def scene_id(self) -> str:
+        """Scene id: parent for true beats; self id for legacy scene-shaped nodes."""
+        if self.is_true_beat and self.parent_scene_id:
+            return self.parent_scene_id
         return self.beat_id
 
     @scene_id.setter
     def scene_id(self, value: str) -> None:
-        self.beat_id = value
+        if self.is_true_beat:
+            self.parent_scene_id = value or ""
+        else:
+            self.beat_id = value
+
+    @property
+    def is_true_beat(self) -> bool:
+        kind = (self.node_kind or "").strip().lower()
+        if kind == "beat":
+            return True
+        if kind == "scene":
+            return False
+        # Heuristic: parent_scene_id set and different from beat_id ⇒ true beat.
+        return bool(self.parent_scene_id and self.parent_scene_id != self.beat_id)
+
+    @property
+    def is_scene_shaped(self) -> bool:
+        return not self.is_true_beat
 
     @property
     def location_id(self) -> str:
@@ -687,10 +855,6 @@ class BeatNode(BaseModel):
         return None
 
     @property
-    def title(self) -> str:
-        return ""
-
-    @property
     def int_ext(self) -> str:
         return ""
 
@@ -704,23 +868,39 @@ class BeatNode(BaseModel):
 
     @property
     def mood_keywords(self) -> list[str]:
+        vr = self.visual_requirements or {}
+        keywords = vr.get("environment_keywords") or vr.get("mood_keywords") or []
+        if isinstance(keywords, list):
+            return [str(k) for k in keywords if str(k).strip()]
         return []
 
     @property
-    def pacing(self) -> None:
-        return None
+    def pacing(self) -> Optional[str]:
+        vr = self.visual_requirements or {}
+        value = vr.get("pacing")
+        return str(value) if value else None
 
     @property
     def emotional_arc(self) -> None:
         return None
 
     @property
-    def entry_conditions(self) -> None:
-        return None
+    def entry_conditions(self) -> str:
+        """Back-compat alias for ``entry_state`` (lucid-graph name)."""
+        return self.entry_state
+
+    @entry_conditions.setter
+    def entry_conditions(self, value: str) -> None:
+        self.entry_state = value or ""
 
     @property
-    def exit_conditions(self) -> None:
-        return None
+    def exit_conditions(self) -> str:
+        """Back-compat alias for ``exit_state`` (lucid-graph name)."""
+        return self.exit_state
+
+    @exit_conditions.setter
+    def exit_conditions(self, value: str) -> None:
+        self.exit_state = value or ""
 
     @property
     def continuity_notes(self) -> list[str]:
@@ -830,8 +1010,12 @@ class FrameNode(BaseModel):
 
     @beat_id.setter
     def beat_id(self, value: str) -> None:
+        old_parent = self.parent_beat_id
         self.parent_beat_id = value or ""
-        self.scene_id = self.parent_beat_id
+        # v1: scene_id tracked parent_beat_id. v2: scene_id is the scene and
+        # must stay distinct from the true beat id when already set differently.
+        if not self.scene_id or self.scene_id == old_parent:
+            self.scene_id = self.parent_beat_id
 
     # Simplified Manifest Agent graph fields. These are the direct parse
     # target for Stage 1; legacy nested frame-wrapper payloads migrate into
@@ -852,9 +1036,31 @@ class FrameNode(BaseModel):
     # (northfacing/…) and world-space subject anchoring. See
     # pipeline.graph.directional.
     camera_facing: str = ""
+    # O3: MapCog / gen-instance pointer (paths or cloud keys). Empty until
+    # spatial stamp or FCW shell write. Phase 5 prefers act_frame when present;
+    # missing act_frame → FCW-only gen (Q-E), never hard-blocks.
+    act_frame: Optional[dict[str, Any]] = None
     sfx_description: str = ""
     atmospheric_sound_description: str = ""
     shot_description: str = ""
+    # Typed coverage plan (May-era schema restoration): the contract's
+    # shot_variation block is flattened into shot_description prose at
+    # parse; these survive as structure so downstream code (coverage
+    # validation, the frame director, the FOCAL SUBJECT prompt section)
+    # can reason about shot selection without re-parsing prose.
+    shot_type: str = ""
+    target_focus: str = ""
+    # match_cut here suspends the mandatory camera-variation machinery
+    # (hidden rule 1 + the continuity EDIT camera line) for this frame.
+    prior_frame_relation: str = ""
+    # Natural-language projection of the authored camera_intent (rig/focus/
+    # global + orbit/height/distance/position). Under scene-construction
+    # bypass the numeric intent never reaches the engine — this text is how
+    # the cinematographer's setup reaches the image model.
+    camera_setup: str = ""
+    # composition.movement token (static|slow_push|tracking|pan), kept typed
+    # so the video prompt can carry real camera motion.
+    camera_movement: str = ""
     lighting: str = ""
     emotion: str = ""
     location_condition_modifiers: list[str] = Field(default_factory=list)
@@ -874,10 +1080,15 @@ class FrameNode(BaseModel):
     time_of_day: Optional[TimeOfDay] = None
     framing_tier: Optional[FramingTier] = None
 
-    # Dialogue — which dialogue nodes are AUDIBLE during this frame
-    # (not 1:1 — a dialogue line may span multiple frames via J/L cuts)
+    # Dialogue — which dialogue ids are AUDIBLE during this frame (G-M1).
+    # Text lives on BeatNode.dialogue_lines; Frame must not require dialogue
+    # strings for Phase 5 image gen. Phase 6 video resolves ids → beat lines.
     is_dialogue: bool = False
     dialogue_ids: list[str] = Field(default_factory=list)
+    # G-M2: multi-camera of a beat — hero (rank=1) is default video source
+    rank: int = 1
+    is_hero_camera: bool = True
+    include_in_video: bool = True
 
     # Narrative flow. emotional_arc is surfaced (operational): it drives the
     # rise/resolve cadence and per-frame emotional shaping. tension_delta stays

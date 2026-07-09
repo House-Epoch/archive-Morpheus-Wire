@@ -4,10 +4,8 @@ import API from '../services/api';
 import { bridgeService } from '../services';
 import { errorMessageFromUnknown, showFullErrorToast } from '../lib/errorToast';
 import {
-  AtSign,
-  BadgeDollarSign,
+  Activity,
   ChevronLeft,
-  CreditCard,
   HelpCircle,
   Loader2,
   LogOut,
@@ -15,13 +13,14 @@ import {
   Plus,
   Settings,
   Shield,
-  ToggleLeft,
   UserCircle,
+  Wallet,
 } from 'lucide-react';
 import { WorkerNavStrip } from './WorkerActivity';
 import { Wordmark } from './MorpheusLogo';
 import { HelpMenu } from './HelpMenu';
 import { CreditsBadge } from './CreditsBadge';
+import { getEconomyBalance, type EconomyBalance } from '../lib/economyApi';
 import type { AuthViewerState, UserProfile } from '../types/auth';
 import {
   GENERATING_PROJECT_STATUSES,
@@ -89,6 +88,10 @@ function formatBlockedReason(reason: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function formatAccountTier(tier?: string | null): string {
+  return tier ? tier.replace(/_/g, ' ') : 'member';
+}
+
 export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding, onOpenNewsMore, onOpenProfile, onStartTour, onSignOut }: NavigationProps) {
   const {
     currentView,
@@ -103,6 +106,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     reports,
     pipelineBlocked,
     workers,
+    openBilling,
   } = useMorpheusStore();
   // Suppress the "blocked" banner while a worker is actively running.
   // Reasoning: when the pipeline auto-heals (Phase 2 schema coerce,
@@ -120,7 +124,10 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   });
   const [isContinuing, setIsContinuing] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [watermarkOff, setWatermarkOff] = useState(false);
+  // Wallet snapshot shown at the top of the profile menu. null means the
+  // economy endpoint is unavailable; the menu displays the empty balance state.
+  const [menuBalance, setMenuBalance] = useState<EconomyBalance | null>(null);
+  const [menuBalanceLoading, setMenuBalanceLoading] = useState(false);
   const profileRef = useRef<HTMLDivElement | null>(null);
   // handleBackToProjects is now synchronous (no awaited backend), so
   // the transitional "Returning…" state is never visible. Keeping the
@@ -162,6 +169,22 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const handleStartCreating = () => {
     window.dispatchEvent(new CustomEvent('morpheus:new-project'));
   };
+
+  // Refresh the wallet snapshot every time the menu opens so the balance a
+  // user acts on (Add credits / Usage) is current, not the 60s badge poll.
+  useEffect(() => {
+    if (!profileOpen) return;
+    let cancelled = false;
+    setMenuBalanceLoading(true);
+    void getEconomyBalance().then((value) => {
+      if (!cancelled) setMenuBalance(value);
+    }).finally(() => {
+      if (!cancelled) setMenuBalanceLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [profileOpen]);
 
   useEffect(() => {
     if (!profileOpen) return;
@@ -253,6 +276,12 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     setIsExportWizardOpen(true);
   };
 
+  const menuCreditCount = menuBalance?.credits ?? null;
+  const menuCreditsEmpty = menuCreditCount == null || menuCreditCount <= 0;
+  const menuCreditsLabel = menuCreditsEmpty
+    ? '000'
+    : menuCreditCount.toLocaleString('en-US', { maximumFractionDigits: 2 });
+
   return (
     <nav className="navigation">
       <div className="nav-side nav-side-left">
@@ -302,26 +331,80 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
 
       <div className="nav-actions">
         <div className="nav-actions-row">
+          {showCreateAction ? (
+            <button
+              className="btn-accent nav-create-btn"
+              type="button"
+              data-testid="home-start-creating"
+              aria-label="Create new film project"
+              title="Create new film project"
+              onClick={handleStartCreating}
+            >
+              <Plus size={16} />
+              <span className="nav-create-label">New Project</span>
+            </button>
+          ) : showProjectChrome && currentProject ? (
+            <>
+              <WorkerNavStrip />
+              {showContinueAction ? (
+                <button
+                  className={`btn-accent nav-continue-btn ${showExportAction ? 'nav-export-btn' : ''}`.trim()}
+                  type="button"
+                  data-testid="workflow-continue-button"
+                  disabled={continueDisabled}
+                  aria-busy={isContinuing}
+                  aria-label={showExportAction ? 'Export film' : 'Continue project'}
+                  title={
+                    showExportAction
+                      ? exportUrl
+                        ? 'Export the current film output'
+                        : 'Export becomes available once the render is ready'
+                      : continueGate
+                        ? continueTitleForGate(continueGate)
+                        : 'Continue becomes available when the next review gate is ready'
+                  }
+                  onClick={showExportAction ? handleExport : () => void handleContinue()}
+                >
+                  {showExportAction ? (
+                    'Export'
+                  ) : isContinuing ? (
+                    <>
+                      <Loader2 size={14} className="btn-spinner" />
+                      <span>Continuing...</span>
+                    </>
+                  ) : (
+                    continueGate ? continueButtonLabelForGate(continueGate) : 'Continue'
+                  )}
+                </button>
+              ) : null}
+            </>
+          ) : null}
           {viewer?.email ? (
-            <div className="nav-profile-menu" ref={profileRef}>
-              <button
-                className={`nav-profile-trigger ${profile?.avatar_url ? 'has-avatar' : ''}`.trim()}
-                type="button"
-                onClick={() => setProfileOpen((open) => !open)}
-                aria-haspopup="menu"
-                aria-expanded={profileOpen}
-                title={profile?.display_name || viewer.email}
-                data-testid="nav-profile-trigger"
-              >
-                {profile?.avatar_url ? (
-                  <img src={profile.avatar_url} alt="" className="nav-profile-avatar" />
-                ) : (
-                  <UserCircle size={20} />
-                )}
-              </button>
-              <CreditsBadge />
-              {profileOpen ? (
-                <div className="nav-profile-dropdown" role="menu">
+            <>
+              <div className="nav-profile-menu" ref={profileRef}>
+                <button
+                  className={`nav-profile-trigger ${profile?.avatar_url ? 'has-avatar' : ''}`.trim()}
+                  type="button"
+                  onClick={() => setProfileOpen((open) => !open)}
+                  aria-haspopup="menu"
+                  aria-expanded={profileOpen}
+                  title={profile?.display_name || viewer.email}
+                  data-testid="nav-profile-trigger"
+                >
+                  {profile?.avatar_url ? (
+                    <img src={profile.avatar_url} alt="" className="nav-profile-avatar" />
+                  ) : (
+                    <UserCircle size={20} />
+                  )}
+                </button>
+                <CreditsBadge
+                  onClick={() => {
+                    setProfileOpen(false);
+                    openBilling('wallet');
+                  }}
+                />
+                {profileOpen ? (
+                <div className="nav-profile-dropdown" role="menu" data-testid="nav-profile-dropdown">
                   <div className="nav-profile-card">
                     {profile?.avatar_url ? (
                       <img src={profile.avatar_url} alt="" className="nav-profile-card-avatar" />
@@ -329,10 +412,61 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                       <UserCircle size={28} />
                     )}
                     <div>
-                      <strong>{profile?.display_name || viewer.email}</strong>
-                      <span>{viewer.effectiveRole}</span>
+                      <strong>{viewer.email}</strong>
+                      {profile?.display_name ? <span className="nav-profile-card-email">{profile.display_name}</span> : null}
                     </div>
+                    <em className="nav-profile-role">{formatAccountTier(menuBalance?.tier || viewer.effectiveRole)}</em>
                   </div>
+
+                  <div className="nav-wallet-card" data-testid="nav-wallet-card">
+                      <div
+                        className={`nav-wallet-balance ${menuBalanceLoading && !menuBalance ? 'is-loading' : ''} ${menuCreditsEmpty ? 'is-empty' : ''}`.trim()}
+                      >
+                        {menuBalanceLoading && !menuBalance ? <Loader2 size={15} className="btn-spinner" /> : <Wallet size={15} />}
+                        <strong>{menuCreditsLabel}</strong>
+                        <span>credits</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="nav-wallet-add"
+                        onClick={() => {
+                          setProfileOpen(false);
+                          openBilling('credits');
+                        }}
+                      >
+                        <Plus size={13} /> Add credits
+                      </button>
+                    </div>
+
+                  <div className="nav-profile-section" aria-hidden="true">Credits &amp; Usage</div>
+                  <button
+                    type="button"
+                    className="nav-profile-row"
+                    role="menuitem"
+                    data-testid="nav-menu-usage"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      openBilling('usage');
+                    }}
+                  >
+                    <Activity size={14} />
+                    <span>Usage</span>
+                    <em>Per-job costs</em>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-profile-row"
+                    role="menuitem"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      openBilling('wallet');
+                    }}
+                  >
+                    <Wallet size={14} />
+                    <span>Billing &amp; Credits</span>
+                  </button>
+
+                  <div className="nav-profile-section" aria-hidden="true">Workspace</div>
                   <button
                     type="button"
                     className="nav-profile-row"
@@ -371,42 +505,9 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     >
                       <Shield size={14} />
                       <span>Admin Console</span>
+                      <em>Staff</em>
                     </button>
                   ) : null}
-                  <button type="button" className="nav-profile-row" role="menuitem">
-                    <AtSign size={14} />
-                    <span>Social handle</span>
-                    <em>Watermark</em>
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-profile-row"
-                    role="menuitemcheckbox"
-                    aria-checked={watermarkOff}
-                    onClick={() => setWatermarkOff((value) => !value)}
-                  >
-                    <ToggleLeft size={14} />
-                    <span>Watermark off</span>
-                    <em>Premium</em>
-                  </button>
-                  <button type="button" className="nav-profile-row" role="menuitem">
-                    <CreditCard size={14} />
-                    <span>Billing</span>
-                  </button>
-                  <button type="button" className="nav-profile-row is-disabled" role="menuitem" disabled>
-                    <Shield size={14} />
-                    <span>Subscription manage</span>
-                    <em>Coming soon</em>
-                  </button>
-                  <button type="button" className="nav-profile-row is-disabled" role="menuitem" disabled>
-                    <Settings size={14} />
-                    <span>Preferences</span>
-                    <em>Coming soon</em>
-                  </button>
-                  <button type="button" className="nav-profile-row" role="menuitem">
-                    <BadgeDollarSign size={14} />
-                    <span>Balance</span>
-                  </button>
                   <button
                     type="button"
                     className="nav-profile-row"
@@ -417,72 +518,29 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     }}
                   >
                     <HelpCircle size={14} />
-                    <span>Help and Support</span>
+                    <span>Help &amp; Support</span>
                   </button>
+
                   {onSignOut ? (
-                    <button
-                      type="button"
-                      className="nav-profile-row is-danger"
-                      role="menuitem"
-                      onClick={() => {
-                        setProfileOpen(false);
-                        onSignOut();
-                      }}
-                    >
-                      <LogOut size={14} />
-                      <span>Sign Out</span>
-                    </button>
+                    <>
+                      <div className="nav-profile-divider" aria-hidden="true" />
+                      <button
+                        type="button"
+                        className="nav-profile-row is-danger"
+                        role="menuitem"
+                        onClick={() => {
+                          setProfileOpen(false);
+                          onSignOut();
+                        }}
+                      >
+                        <LogOut size={14} />
+                        <span>Sign Out</span>
+                      </button>
+                    </>
                   ) : null}
                 </div>
-              ) : null}
-            </div>
-          ) : null}
-          {showCreateAction ? (
-            <button
-              className="btn-accent nav-create-btn"
-              type="button"
-              data-testid="home-start-creating"
-              aria-label="Create new film project"
-              title="Create new film project"
-              onClick={handleStartCreating}
-            >
-              <Plus size={16} />
-              New Project
-            </button>
-          ) : showProjectChrome && currentProject ? (
-            <>
-              <WorkerNavStrip />
-              {showContinueAction ? (
-                <button
-                  className={`btn-accent nav-continue-btn ${showExportAction ? 'nav-export-btn' : ''}`.trim()}
-                  type="button"
-                  data-testid="workflow-continue-button"
-                  disabled={continueDisabled}
-                  aria-busy={isContinuing}
-                  aria-label={showExportAction ? 'Export film' : 'Continue project'}
-                  title={
-                    showExportAction
-                      ? exportUrl
-                        ? 'Export the current film output'
-                        : 'Export becomes available once the render is ready'
-                      : continueGate
-                        ? continueTitleForGate(continueGate)
-                        : 'Continue becomes available when the next review gate is ready'
-                  }
-                  onClick={showExportAction ? handleExport : () => void handleContinue()}
-                >
-                  {showExportAction ? (
-                    'Export'
-                  ) : isContinuing ? (
-                    <>
-                      <Loader2 size={14} className="btn-spinner" />
-                      <span>Continuing…</span>
-                    </>
-	                  ) : (
-	                    continueGate ? continueButtonLabelForGate(continueGate) : 'Continue'
-	                  )}
-	                </button>
-              ) : null}
+                ) : null}
+              </div>
             </>
           ) : null}
         </div>

@@ -1,0 +1,66 @@
+{
+  "arbitration": [
+    {"candidate_id": "cast_lin", "action": "confirm", "reason": "primary speaker"},
+    {"candidate_id": "cast_brant", "action": "confirm", "reason": "inspector"},
+    {"candidate_id": "loc_harbor_customs_desk", "action": "confirm", "reason": "INT scene"},
+    {"candidate_id": "loc_harbor_quay", "action": "confirm", "reason": "EXT scene"},
+    {"candidate_id": "prop_ledger", "action": "confirm", "reason": "plot object"}
+  ],
+  "entities": [
+    {
+      "id": "cast_lin",
+      "kind": "cast",
+      "display_name": "Lin",
+      "role": "protagonist",
+      "narrative_function": "Harbor clerk protecting the books",
+      "age": "30s",
+      "initial_state_tags": ["base"],
+      "fields_to_enrich": ["appearance", "wardrobe"]
+    },
+    {
+      "id": "cast_brant",
+      "kind": "cast",
+      "display_name": "Brant",
+      "role": "antagonist",
+      "narrative_function": "Inspector demanding the ledger",
+      "age": "40s",
+      "initial_state_tags": ["base"],
+      "fields_to_enrich": ["appearance"]
+    },
+    {
+      "id": "loc_harbor_customs_desk",
+      "kind": "location",
+      "display_name": "Harbor Customs Desk",
+      "role": "setting",
+      "narrative_function": "Interior desk room",
+      "fields_to_enrich": ["description"]
+    },
+    {
+      "id": "loc_harbor_quay",
+      "kind": "location",
+      "display_name": "Harbor Quay",
+      "role": "setting",
+      "narrative_function": "Exterior wet stone quay",
+      "fields_to_enrich": ["description"]
+    },
+    {
+      "id": "prop_ledger",
+      "kind": "prop",
+      "display_name": "Ledger",
+      "role": "plot",
+      "narrative_function": "Books the inspector wants",
+      "owner_cast_id": "cast_lin",
+      "fields_to_enrich": ["appearance", "use"]
+    }
+  ],
+  "world_rules": {
+    "era": "early industrial port",
+    "culture": "harbor bureaucracy",
+    "technology_level": "steam + telegraph",
+    "physics": "normal gravity; fog common",
+    "principles": "no magic",
+    "architecture_style": "stone customs houses",
+    "style_tags": ["noir", "fog"]
+  },
+  "meta": {"fixture": "canned_bible"}
+}

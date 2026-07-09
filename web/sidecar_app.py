@@ -170,6 +170,14 @@ from web.routes.r2v import R2VRouteDependencies, create_r2v_router
 from web.routes.reports import ReportRouteDependencies, create_report_router
 from web.routes.schema import SchemaRouteDependencies, create_schema_router
 from web.routes.skeleton import SkeletonRouteDependencies, create_skeleton_router
+from web.routes.spatial_gates import (
+    SpatialGatesRouteDependencies,
+    create_spatial_gates_router,
+)
+from web.routes.gate_ops import (
+    GateOpsRouteDependencies,
+    create_gate_ops_router,
+)
 from web.routes.static import mount_static_web
 from web.routes.timeline import TimelineRouteDependencies, create_timeline_router
 from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
@@ -2195,6 +2203,33 @@ async def _spawn_pipeline_phase_job(
     except Exception as _tg_exc:  # pragma: no cover - best-effort
         log("TierGuard", f"quota_check_failed: {_tg_exc}", project_id=project_id)
 
+    # Economy credit gate: estimate cost, check wallet, place hold.
+    _economy_hold_id: str | None = None
+    try:
+        from core.economy import economy_preflight_gate, estimate_base_cost_for_phases
+
+        if _owner_user_id:
+            _econ_result = await economy_preflight_gate(
+                _owner_user_id,
+                f"{project_id}:{job_name}",
+                estimated_base_cost_usd=estimate_base_cost_for_phases(phases),
+                project_profile=None,
+            )
+            if not _econ_result.allowed:
+                raise HTTPException(
+                    status_code=402,
+                    detail={
+                        "error": "insufficient_credits",
+                        "reason": _econ_result.reason,
+                        "economy": _econ_result.as_dict(),
+                    },
+                )
+            _economy_hold_id = _econ_result.hold_id
+    except HTTPException:
+        raise
+    except Exception as _econ_exc:  # pragma: no cover - best-effort
+        log("EconomyGate", f"preflight_check_failed: {_econ_exc}", project_id=project_id)
+
     if _queue_execution_enabled():
         persistence = get_pipeline_jobs_persistence(http_client)
         if persistence is None:
@@ -2331,6 +2366,7 @@ async def _spawn_pipeline_phase_job(
                     # queue rows (and vice versa).
                     "worker_origin": _resolve_worker_origin(),
                     "dispatch_revision": _service_build_revision(),
+                    "economy_hold_id": _economy_hold_id,
                 },
                 worker_name="",
                 owner_user_id=_owner_user_id,
@@ -2415,6 +2451,7 @@ async def _spawn_pipeline_phase_job(
                             "prelaunch_pending": False,
                             "worker_origin": _resolve_worker_origin(),
                             "dispatch_revision": _service_build_revision(),
+                            "economy_hold_id": _economy_hold_id,
                         },
                         worker_name="",
                         owner_user_id=_owner_user_id,
@@ -2445,6 +2482,7 @@ async def _spawn_pipeline_phase_job(
                             "prelaunchError": str(exc),
                             "worker_origin": _resolve_worker_origin(),
                             "dispatch_revision": _service_build_revision(),
+                            "economy_hold_id": _economy_hold_id,
                         },
                         worker_name="",
                         owner_user_id=_owner_user_id,
@@ -2501,6 +2539,7 @@ async def _spawn_pipeline_phase_job(
                     "forcePhase6Regeneration": force_phase6_regeneration,
                     "worker_origin": _resolve_worker_origin(),
                     "dispatch_revision": _service_build_revision(),
+                    "economy_hold_id": _economy_hold_id,
                 },
                 worker_name="",
                 attempt_count=0,
@@ -2845,6 +2884,26 @@ app.include_router(
             log_exception=log_exception_with_context,
             log_event=log_event,
             run_checkpoint_change_request=_run_checkpoint_change_request,
+        )
+    )
+)
+
+# G-H1: outline tree + Gate A (auto S0) / Gate B spatial gates
+app.include_router(
+    create_spatial_gates_router(
+        SpatialGatesRouteDependencies(
+            assert_project=_assert_project,
+            workspace_snapshot=_workspace_snapshot,
+            workspace_snapshot_async=_workspace_snapshot_async,
+            log_exception=log_exception_with_context,
+        )
+    )
+)
+app.include_router(
+    create_gate_ops_router(
+        GateOpsRouteDependencies(
+            assert_project=_assert_project,
+            log_exception=log_exception_with_context,
         )
     )
 )

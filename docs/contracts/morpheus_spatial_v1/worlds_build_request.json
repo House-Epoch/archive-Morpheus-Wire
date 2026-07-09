@@ -1,0 +1,57 @@
+{
+  "project_token": "mw_fixture_teahouse",
+  "run_id": "run_fixture_build_001",
+  "graph": {
+    "world": {
+      "era": "late imperial",
+      "culture": "coastal tea trade",
+      "technology_level": "pre-industrial",
+      "world_description": "Harbor district of a foggy port city.",
+      "visuals": "lantern light, wet planks, steam",
+      "architecture_style": "timber courtyard",
+      "principles": "no magic; gravity normal",
+      "clothing_norms": "layered cotton and wool",
+      "biome": "temperate coast",
+      "climate": "damp cool",
+      "color_palette": "amber, slate, teal",
+      "lighting_style": "practical lanterns"
+    },
+    "locations": [
+      {
+        "id": "loc_teahouse",
+        "label": "Tea House",
+        "kind_hint": "building",
+        "parent_id": null,
+        "description": "Two-story timber tea house on the harbor edge.",
+        "atmosphere": "damp wood, steam, lantern smoke",
+        "floorplan_seed": {
+          "grid_width": 6,
+          "grid_depth": 8,
+          "walls": {},
+          "objects": []
+        },
+        "sublocations": [
+          {
+            "id": "loc_teahouse_room",
+            "label": "Tea Room",
+            "kind_hint": "room",
+            "description": "Low table room facing the courtyard.",
+            "parent_id": "loc_teahouse"
+          }
+        ]
+      }
+    ],
+    "style_tags": ["period", "intimate"],
+    "visual_direction": {
+      "media_style": "live_clear",
+      "style_prefix": "cinematic still"
+    }
+  },
+  "options": {
+    "scope": "auto",
+    "rep_rounds": 2,
+    "provider": "mock",
+    "force_rebuild": false,
+    "supersede_scopes": true
+  }
+}

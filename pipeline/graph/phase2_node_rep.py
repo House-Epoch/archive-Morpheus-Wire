@@ -178,7 +178,20 @@ CAST_FRAME_ROLE_VOCAB = ["subject", "object", "background", "partial", "referenc
 PROP_FRAME_ROLE_VOCAB = [
     "active_held", "active_focal", "passive_present", "transferred", "introduced",
 ]
-SHOT_VOCAB = ["wide", "medium", "medium_two_shot", "close_up"]
+# Full cinematography ladder (2026-07 widening): the old 4-token vocabulary
+# collapsed ECU/ELS/MCU/MLS into their nearest neighbor, which flattened
+# coverage. The engine's framing-tier min-distance table already carried
+# extreme_close_up/extreme_wide rows — the enum was the only bottleneck.
+SHOT_VOCAB = [
+    "extreme_wide",
+    "wide",
+    "medium_wide",
+    "medium",
+    "medium_two_shot",
+    "medium_close",
+    "close_up",
+    "extreme_close_up",
+]
 ANGLE_VOCAB = ["eye_level", "low", "high", "dutch"]
 MOVEMENT_VOCAB = ["static", "slow_push", "tracking", "pan"]
 FOCUS_VOCAB = ["character", "environment", "prop", "relationship"]
@@ -671,16 +684,24 @@ def _stub_stager(scene: dict[str, Any]) -> dict[str, Any]:
     a scene's worth of frames, which keeps frame budget honored and
     Phase 3 graph structure correct. Per-frame contracts will be stubs
     too if Tier-2 also fails on these, which is fine — stubs are valid.
+
+    Q2c: markers are normalized to exact N with strong May-era maps and
+    story-bullet seeds (cast_hint / line / has_dialogue).
     """
+    from pipeline.graph.stager_contracts import normalize_stager_payload
+
     sid = scene.get("scene_id") or ""
     blueprint_markers = _markers_from_stage1_frame_blueprints(scene)
     if blueprint_markers:
-        return {
+        payload = {
             "scene_id": sid,
             "markers": blueprint_markers,
             "_stage1_frame_blueprints": True,
             "_stub": True,
         }
+        return normalize_stager_payload(
+            payload, scene=scene, fill_maps=_fill_stage1_frame_maps
+        )
 
     frame_count = int(scene.get("frame_count") or 1)
     cast_in_scene = list(scene.get("cast_in_scene") or [])
@@ -708,7 +729,11 @@ def _stub_stager(scene: dict[str, Any]) -> dict[str, Any]:
             ),
             "has_dialogue": (i == frame_count // 2),
         })
-    return {"scene_id": sid, "markers": markers, "_stub": True}
+    return normalize_stager_payload(
+        {"scene_id": sid, "markers": markers, "_stub": True},
+        scene=scene,
+        fill_maps=_fill_stage1_frame_maps,
+    )
 
 
 def _stub_prose(scene: dict[str, Any]) -> dict[str, Any]:
@@ -1005,7 +1030,10 @@ def _spawn_checkpoint_namespace(spawn: dict[str, Any]) -> str:
         # GLOBAL (the scoped text is a pure function of the full files + the
         # scene + the mode), and the scope mode participates in identity so
         # switching scene<->full never resumes cross-mode cached payloads.
-        "version": 13,
+        # v14: Q3 STORY SPINE PACKET inject — flag participates in identity so
+        # on/off never resumes cross-mode cached payloads; spine content itself
+        # is already covered by context_files (manifest) fingerprints.
+        "version": 14,
         "scenes": spawn.get("scenes") or [],
         "cast_roster": spawn.get("cast_roster") or [],
         "prop_roster": spawn.get("prop_roster") or [],
@@ -1013,6 +1041,7 @@ def _spawn_checkpoint_namespace(spawn: dict[str, Any]) -> str:
         "dialogue_policy": spawn.get("dialogue_policy") or {},
         "context_files": _context_file_fingerprints(spawn.get("context_files") or []),
         "context_scope": _stage2_context_scope_mode(),
+        "story_spine_packet": _story_spine_packet_flag_token(),
         "charter": hashlib.sha256(
             creative_freedom_charter_text().encode("utf-8")
         ).hexdigest()[:16],
@@ -1799,6 +1828,43 @@ def _stage2_context_scope_mode() -> str:
     return mode if mode in {"scene", "full"} else "scene"
 
 
+def _story_spine_packet_flag_token() -> str:
+    """Checkpoint-identity token for Q3 spine-packet flag (on|off)."""
+    try:
+        from pipeline.graph.spine_packet import story_spine_packet_enabled
+
+        return "on" if story_spine_packet_enabled() else "off"
+    except Exception:  # noqa: BLE001
+        return "unknown"
+
+
+def _spine_cache_suffix(context_files: list[dict[str, str]] | None) -> str:
+    """``:sp{token}`` for LLM cache keys when a STORY SPINE PACKET is in context."""
+    try:
+        from pipeline.graph.spine_packet import spine_packet_cache_suffix
+
+        return spine_packet_cache_suffix(context_files)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _fcw_stager_maps_block(marker: dict[str, Any] | None) -> str:
+    """Q2c: FCW user fragment must always carry stager routing maps."""
+    try:
+        from pipeline.graph.stager_contracts import fcw_stager_maps_fragment
+
+        return fcw_stager_maps_fragment(marker or {}) + "\n"
+    except Exception:  # noqa: BLE001 — never break FCW assembly
+        marker = marker or {}
+        return (
+            f"cam_direction: {marker.get('cam_direction', '')}\n"
+            f"stager_looking_at_map: {_json_excerpt(marker.get('looking_at_map'), 600)}\n"
+            f"stager_facing_towards_map: {_json_excerpt(marker.get('facing_towards_map'), 600)}\n"
+            f"stager_eye_direction_map: {_json_excerpt(marker.get('eye_direction_map'), 600)}\n"
+            f"stager_screen_position_map: {_json_excerpt(marker.get('screen_position_map'), 600)}\n"
+            f"stage1_description: {marker.get('description', '')}\n"
+        )
+
 def _context_scope_norm_id(value: Any) -> str:
     return re.sub(r"[^a-z0-9]+", "_", str(value or "").strip().lower()).strip("_")
 
@@ -2077,44 +2143,89 @@ def _scene_scoped_context_files(
     Scoped records are rebuilt via :func:`_context_file_record` so their
     sha256/chars fingerprints describe what is actually SENT.
     ``MORPHEUSWIRE_STAGE2_CONTEXT_SCOPE=full`` returns the records untouched.
+
+    Q3: when ``MORPHEUSWIRE_STORY_SPINE_PACKET`` is on (default), append a
+    compact STORY SPINE PACKET built from the *full* context files (not the
+    scoped projection) so every Stage 2 agent for this scene sees logline +
+    target entry/exit + prev/next intents without a full-manifest dump.
     """
     records = [item for item in (context_files or []) if isinstance(item, dict)]
-    if _stage2_context_scope_mode() != "scene":
-        return records
+    # Drop any pre-existing synthetic packet so we rebuild for this target beat.
+    records = [
+        item
+        for item in records
+        if str(item.get("source") or "").strip().lower() != "q3_spine_packet"
+        and str(item.get("path") or "").replace("\\", "/").rsplit("/", 1)[-1].lower()
+        != "story_spine_packet.md"
+    ]
     scene_id = str(scene.get("scene_id") or "").strip()
-    scoped: list[dict[str, str]] = []
-    stats: list[str] = []
-    for item in records:
-        path = str(item.get("path") or "")
-        text = str(item.get("text") or "")
-        name = path.replace("\\", "/").rsplit("/", 1)[-1].strip().lower()
-        try:
-            if name == "manifest.md":
-                label, new_text = "manifest", _scoped_manifest_marker_text(text, scene)
-            elif name == "manifest_frame_projection.md":
-                label, new_text = "projection", _scoped_projection_text(text, scene_id)
-            elif name in {"derived_outline_from_manifest.md", "outline_skeleton.md"}:
-                label, new_text = "outline", _scoped_outline_text(text, scene)
-            else:
+    if _stage2_context_scope_mode() != "scene":
+        scoped = list(records)
+    else:
+        scoped = []
+        stats: list[str] = []
+        for item in records:
+            path = str(item.get("path") or "")
+            text = str(item.get("text") or "")
+            name = path.replace("\\", "/").rsplit("/", 1)[-1].strip().lower()
+            try:
+                if name == "manifest.md":
+                    label, new_text = "manifest", _scoped_manifest_marker_text(text, scene)
+                elif name == "manifest_frame_projection.md":
+                    label, new_text = "projection", _scoped_projection_text(text, scene_id)
+                elif name in {"derived_outline_from_manifest.md", "outline_skeleton.md"}:
+                    label, new_text = "outline", _scoped_outline_text(text, scene)
+                else:
+                    scoped.append(item)
+                    continue
+            except Exception:  # noqa: BLE001 — scoping must never break authoring
+                logger.warning(
+                    "stage2 context scope: scoping %s failed for scene %s; passing file through unscoped",
+                    name or path, scene_id,
+                )
                 scoped.append(item)
                 continue
-        except Exception:  # noqa: BLE001 — scoping must never break authoring
-            logger.warning(
-                "stage2 context scope: scoping %s failed for scene %s; passing file through unscoped",
-                name or path, scene_id,
+            if not (new_text or "").strip() or new_text == text:
+                scoped.append(item)
+                continue
+            scoped.append(_context_file_record(path, new_text, source=str(item.get("source") or "")))
+            stats.append(f"{label} {len(text)}->{len(new_text)}")
+        if stats:
+            logger.info(
+                "stage2 context scope scene=%s: %s",
+                scene_id,
+                ", ".join([stats[0] + " chars", *stats[1:]]),
             )
-            scoped.append(item)
-            continue
-        if not (new_text or "").strip() or new_text == text:
-            scoped.append(item)
-            continue
-        scoped.append(_context_file_record(path, new_text, source=str(item.get("source") or "")))
-        stats.append(f"{label} {len(text)}->{len(new_text)}")
-    if stats:
-        logger.info(
-            "stage2 context scope scene=%s: %s",
+
+    # Q3 spine packet — built from FULL context_files (spine is global; prev/next
+    # need the full beat list). Fail-safe: never break scoping on packet errors.
+    try:
+        from pipeline.graph.spine_packet import (
+            STORY_SPINE_PACKET_PATH,
+            build_story_spine_packet_from_context_files,
+            story_spine_packet_enabled,
+        )
+
+        if story_spine_packet_enabled():
+            packet = build_story_spine_packet_from_context_files(
+                context_files,
+                target_beat_id=scene_id,
+            )
+            if packet.strip():
+                # Prepend so the compact spine is above large scoped manifests.
+                scoped.insert(
+                    0,
+                    _context_file_record(
+                        STORY_SPINE_PACKET_PATH,
+                        packet,
+                        source="q3_spine_packet",
+                    ),
+                )
+    except Exception:  # noqa: BLE001
+        logger.warning(
+            "stage2 spine packet: build failed for scene %s; continuing without packet",
             scene_id,
-            ", ".join([stats[0] + " chars", *stats[1:]]),
+            exc_info=True,
         )
     return scoped
 
@@ -2343,6 +2454,14 @@ def _enforce_camera_movement(markers: list[dict[str, Any]]) -> int:
             marker["screen_position_map"] = {}
         prev = cam
     return adjusted
+
+
+def _camera_enforcement_snapshot(marker: dict[str, Any]) -> dict[str, Any]:
+    screen_map = marker.get("screen_position_map")
+    return {
+        "cam_direction": marker.get("cam_direction"),
+        "screen_position_map": dict(screen_map) if isinstance(screen_map, dict) else {},
+    }
 
 
 def _parse_assignment_map(raw: Any) -> dict[str, str]:
@@ -2947,7 +3066,23 @@ def _parse_scene_blocks(
             for cid, tag in (blueprint.get("cast_states_map") or {}).items():
                 cast_states.setdefault(cid, tag)
 
-        scenes.append({
+        # Q2c story-atom fields on the beat/scene header (from skeleton translate).
+        kind_hint = (f.get("kind_hint") or "").strip()
+        line = (f.get("line") or f.get("what_happens") or "").strip()
+        dialogue_gist = (f.get("dialogue_gist") or "").strip()
+        has_dialogue_raw = (f.get("has_dialogue") or "").strip().lower()
+        has_dialogue = has_dialogue_raw in {"1", "true", "yes", "y"} or bool(dialogue_gist)
+        cast_hint = [
+            c.strip()
+            for c in (f.get("cast_hint") or "").split(",")
+            if c.strip()
+        ]
+        prop_hint = [
+            p.strip()
+            for p in (f.get("prop_hint") or "").split(",")
+            if p.strip()
+        ]
+        scene_dict: dict[str, Any] = {
             "scene_id": sid,
             "title": f.get("title") or "",
             "location": f.get("location") or "",
@@ -2960,7 +3095,25 @@ def _parse_scene_blocks(
             "prop_in_scene": prop_list,
             "frame_count": len(frame_blueprints) if frame_blueprints else per_scene.get(sid, max(1, total_budget // n_scenes)),
             "frame_blueprints": frame_blueprints,
-        })
+            # Beat story atom (Q1/Q2c) — seeds story_bullets when shells are empty
+            "kind_hint": kind_hint,
+            "line": line,
+            "what_happens": (f.get("what_happens") or "").strip(),
+            "has_dialogue": has_dialogue,
+            "dialogue_gist": dialogue_gist,
+            "cast_hint": cast_hint,
+            "prop_hint": prop_hint,
+            "beat_intent": (f.get("beat_intent") or f.get("scene_intent") or "").strip(),
+            "entry_state": (f.get("entry_state") or "").strip(),
+            "exit_state": (f.get("exit_state") or "").strip(),
+        }
+        try:
+            from pipeline.graph.stager_contracts import story_bullets_from_scene
+
+            scene_dict["story_bullets"] = story_bullets_from_scene(scene_dict)
+        except Exception:  # noqa: BLE001
+            scene_dict["story_bullets"] = []
+        scenes.append(scene_dict)
     return scenes
 
 
@@ -3656,20 +3809,35 @@ async def _run_scene_stager(
     dialogue_policy: dict[str, Any] | None = None,
     context_files: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """Phase 2 Tier 1 worker — stage one scene's frame markers under the active creative-freedom tier."""
+    """Phase 2 Tier 1 worker — stage one scene's frame markers under the active creative-freedom tier.
+
+    Q2c: return value is always normalized to exact ``frame_count`` markers with
+    strong looking_at / facing / eye / screen maps and story-bullet seeds.
+    """
+    from pipeline.graph.stager_contracts import normalize_stager_payload, story_bullets_from_scene
+
     dialogue_policy = dialogue_policy or {}
     sid = scene["scene_id"]
+    # Attach story bullets for normalize / truth-pass (idempotent).
+    if not scene.get("story_bullets"):
+        scene["story_bullets"] = story_bullets_from_scene(scene)
+
     blueprint_markers = _markers_from_stage1_frame_blueprints(scene)
     if blueprint_markers:
-        return {
-            "scene_id": sid,
-            "markers": blueprint_markers,
-            "_stage1_frame_blueprints": True,
-        }
+        return normalize_stager_payload(
+            {
+                "scene_id": sid,
+                "markers": blueprint_markers,
+                "_stage1_frame_blueprints": True,
+            },
+            scene=scene,
+            fill_maps=_fill_stage1_frame_maps,
+        )
 
     schema = _scene_stager_schema(cast_roster, prop_roster, scene["frame_count"])
     scene_pack = scene.get("scene_pack") or {}
     frame_blueprints = scene.get("frame_blueprints") or []
+    story_bullets = scene.get("story_bullets") or []
     context_block = _stage2_context_file_block(context_files)
     prompt = (
         (context_block + "\n\n" if context_block else "")
@@ -3684,22 +3852,32 @@ async def _run_scene_stager(
         f"frame_count: {scene['frame_count']}\n"
         f"cast_in_scene: {scene.get('cast_in_scene', [])}\n"
         f"prop_in_scene: {scene.get('prop_in_scene', [])}\n"
+        f"\n## Stage 1 Story Bullets (authoritative N + action intent)\n"
+        f"{_json_excerpt(story_bullets, 1200)}\n"
         f"\n## Stage 1 Scene Pack Summary\n{str(scene_pack.get('summary') or '')[:1800]}\n"
         f"\n## Stage 1 Staging Beats\n{_json_excerpt(scene_pack.get('staging_beats'), 1200)}\n"
         f"\n## Stage 1 Frame Blueprints\n{_json_excerpt(frame_blueprints, 1800)}\n"
         f"\n## World Lock\nera: {world_lock.get('era','')}\n"
         + _creative_freedom_prompt_block(dialogue_policy)
-        + f"\nReturn EXACTLY {scene['frame_count']} markers. If Stage 1 Frame Blueprints are present, "
-        f"preserve their local_frame order, cast, props, camera direction, dialogue intent, and action description; enrich only missing eyeline/facing details."
+        + f"\nReturn EXACTLY {scene['frame_count']} markers (1:1 with frame slots / bullets). "
+        f"If Stage 1 Story Bullets or Frame Blueprints are present, preserve local_frame order, "
+        f"cast_hint→cast_in_frame, prop_hint→prop_in_frame, has_dialogue, and description from "
+        f"bullet.line; author looking_at_map / facing_towards_map / eye_direction_map / "
+        f"cam_direction for every marker. Enrich only missing eyeline/facing details."
     )
     async with sem:
-        return await _phase2_generate_json(
+        result = await _phase2_generate_json(
             llm,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
             model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
-            cache_key=f"scene_stager:{sid}",
+            cache_key=f"scene_stager:{sid}{_spine_cache_suffix(context_files)}",
         )
+    return normalize_stager_payload(
+        result if isinstance(result, dict) else {"scene_id": sid, "markers": []},
+        scene=scene,
+        fill_maps=_fill_stage1_frame_maps,
+    )
 
 
 def _prose_writer_schema(cast_roster: list[str], frame_count: int) -> dict[str, Any]:
@@ -3793,7 +3971,7 @@ async def _run_prose_writer(
             schema=schema, prompt=prompt, system_prompt=system_prompt,
             model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
-            cache_key=f"prose_writer:{sid}",
+            cache_key=f"prose_writer:{sid}{_spine_cache_suffix(context_files)}",
         )
 
 
@@ -3904,6 +4082,11 @@ def _frame_contract_schema() -> dict[str, Any]:
                     "grouping": {"type": "string", "minLength": 1, "maxLength": 80},
                     "blocking": {"type": "string", "minLength": 1, "maxLength": 80},
                     "depth_of_field": {"type": "string", "enum": ["shallow", "medium", "deep"]},
+                    # Lens language (ripple-corpus restoration, prose-first):
+                    # optional free text like "long-lens compression",
+                    # "24mm wide-angle feel", "macro detail". Flows into the
+                    # flattened shot description; no engine change required.
+                    "lens_feel": {"type": "string", "minLength": 1, "maxLength": 60},
                 },
             },
             "environment": {
@@ -4126,15 +4309,32 @@ def _frame_contract_cast_bundle_schema() -> dict[str, Any]:
                     "active_state_tag": {"type": "string", "minLength": 1, "maxLength": 80},
                     "active_age": {"type": "string", "minLength": 1, "maxLength": 80},
                     "screen_position": {"type": "string", "enum": SCREEN_POS_VOCAB},
+                    # Camera-distance plane, first-class (May-era restoration):
+                    # screen_position carries the screen SIDE; depth carries how
+                    # far from the lens the cast reads. OPTIONAL — absent falls
+                    # back to the legacy midground default.
+                    "depth": {"type": "string", "enum": ["foreground", "midground", "background"]},
                     "facing_direction": {"type": "string", "enum": FACING_VOCAB},
                     "eye_direction": {"type": "string", "enum": EYE_DIR_VOCAB},
                     "looking_at": {"type": "string", "minLength": 1, "maxLength": 80},
                     "posture": {"type": "string", "enum": POSTURE_VOCAB},
+                    # Relational blocking tokens (ripple-corpus restoration):
+                    # 'left_of:cast_x', 'right_of:cast_x', 'anchored_to:obj_y',
+                    # 'across_from:cast_x', 'behind:cast_x'. OPTIONAL — feeds
+                    # FrameCastVisible.relational_position and the prompt's
+                    # CAST-TO-CAST RELATIONS section (empty since 6a86509e
+                    # deleted the Frame-Position-REP, its only writer).
+                    "relational_position": {
+                        "type": "array",
+                        "items": {"type": "string", "minLength": 1, "maxLength": 80},
+                        "maxItems": 4,
+                    },
                     # Part A — AUTHORED grid coordinates for this cast on the top-down
                     # floorplan: +x=east (screen right), +z=north (up/away),
-                    # (0,0)=room center, both clamped to -1..1. The directional engine
-                    # SOLVES screen geometry FROM these instead of overriding them, so
-                    # screen_position/facing_direction become derived reflections.
+                    # (0,0)=room center, both clamped to -1..1. Keep them in
+                    # AGREEMENT with the authored screen-space blocking above —
+                    # they describe one staging (screen-space is canonical; the
+                    # engine, when enabled, cross-checks from these).
                     # OPTIONAL (kept out of `required`): when absent the deterministic
                     # cold-placement fallback applies — migration-safe for pre-Part-A
                     # graphs/checkpoints that never authored coordinates.
@@ -4344,13 +4544,12 @@ async def _run_frame_contract_writer_json(
         f"location: {scene.get('location','')}\n"
         f"time_of_day: {scene.get('time_of_day','')}\n"
         f"\n## Marker\n"
-        f"cam_direction: {marker.get('cam_direction','')}\n"
         + directional_block +
         f"cast_in_frame: {marker.get('cast_in_frame', [])}\n"
         f"prop_in_frame: {marker.get('prop_in_frame', [])}\n"
-        f"has_dialogue: {marker.get('has_dialogue')}\n"
-        f"stage1_description: {marker.get('description','')}\n"
-        f"stage1_shot_type_tag: {marker.get('shot_type_tag','')}\n"
+        # Q2c: strong stager maps fragment (truth-pass requires these labels)
+        + _fcw_stager_maps_block(marker)
+        + f"stage1_shot_type_tag: {marker.get('shot_type_tag','')}\n"
         f"stage1_location_override: {marker.get('location','')}\n"
         f"stage1_blocking: {marker.get('blocking','')}\n"
         f"stage1_dialogue_hint: {marker.get('dialogue','')}\n"
@@ -4366,7 +4565,9 @@ async def _run_frame_contract_writer_json(
         f"prop_brief: {_json_excerpt(prop_brief, 1200)}\n"
         f"Treat non-empty Stage 1 marker fields as locked source data. Copy or reflect them exactly where the schema has the matching field; only synthesize values Stage 1 left blank.\n"
         f"Emit one cast_bundles item for every cast_in_frame id and one prop_bundles item for every prop_in_frame id.\n"
-        f"Author placement per the system prompt's camera system: per-cast fields.x/z on the meters-fraction grid and ALWAYS a top-level camera_intent (mode rig|focus|global; prefer rig with targets). The engine derives screen geometry and the cardinal from your coordinates.\n"
+        f"Author placement per the system prompt's camera system: per-cast fields.x/z on the meters-fraction grid and ALWAYS a top-level camera_intent (mode rig|focus|global; prefer rig with targets). Your screen-space blocking (screen_position/facing_direction/eye_direction/looking_at/posture) is canonical staging the renderer consumes — author it deliberately, never as a placeholder, and keep it in agreement with your coordinates.\n"
+        f"Eyeline discipline: inherit the stager maps above unless the beat overrides them; looking_at names a real target (never empty), a visible target sits on the OPPOSITE screen half with facing_direction pointing toward it, eye_direction=at_target requires a resolvable looking_at, and the 180-degree line holds across a dialogue exchange.\n"
+        f"Depth axis: give every visible cast a camera-distance plane (foreground/midground/background) fused with their action in composition.blocking, and fill foreground_objects/midground_detail/background_depth/depth_layers with real per-plane content — never generic tokens like 'subjects' or 'near, mid, far'.\n"
         f"Namespace field_sensitivities paths (cast.<id>.*, prop.<id>.*) and include relation_axis + rhythm_role on every item.\n"
         + frame_grounding_block
         + _creative_freedom_prompt_block(dialogue_policy)
@@ -4381,10 +4582,12 @@ async def _run_frame_contract_writer_json(
     )
     # Distinct cache key per round so a caching/checkpointing layer doesn't serve
     # round-N-1's contract for round N. Single-pass keeps the legacy key.
+    # Q3: append spine-packet hash so spine edits never replay stale FCW cache.
+    spine_suffix = _spine_cache_suffix(context_files)
     cache_key = (
-        f"frame_contract:{frame_id}"
+        f"frame_contract:{frame_id}{spine_suffix}"
         if round_total <= 1
-        else f"frame_contract:{frame_id}:r{round_idx + 1}of{round_total}"
+        else f"frame_contract:{frame_id}:r{round_idx + 1}of{round_total}{spine_suffix}"
     )
     async with sem:
         return await _phase2_generate_json(
@@ -5055,6 +5258,7 @@ def _contract_flat_field(contract: dict[str, Any], field_name: str) -> str:
             comp.get("grouping"),
             comp.get("blocking"),
             comp.get("depth_of_field"),
+            comp.get("lens_feel"),
             _shot_variation_summary(contract),
             direct_block.get("dramatic_purpose"),
             direct_block.get("beat_turn"),
@@ -5912,6 +6116,223 @@ def _apply_contract_value(
     return True
 
 
+def _apply_marker_value(
+    marker: dict[str, Any],
+    *,
+    frame_id: str,
+    key: str,
+    proposed: Any,
+    sensitivities: list[dict[str, Any]],
+    kind: str,
+    severity: str,
+    reason: str,
+) -> bool:
+    current = marker.get(key)
+    if current == proposed:
+        return False
+    marker[key] = proposed
+    _record_sensitivity(
+        sensitivities,
+        agent_id="frame_contract_coordinator",
+        node_id=frame_id,
+        kind=kind,
+        severity=severity,
+        field=f"marker.{key}",
+        current_value=current,
+        proposed_value=proposed,
+        reason=reason,
+    )
+    return True
+
+
+def _marker_directional_view_text(scene: dict[str, Any], marker: dict[str, Any], cam_direction: str) -> str:
+    location_seeds = scene.get("location_seeds") or {}
+    effective_loc_id = str(marker.get("location") or scene.get("location") or "").strip()
+    loc_seed = location_seeds.get(effective_loc_id) or {}
+    if not isinstance(loc_seed, dict):
+        return ""
+    resolved = resolve_directional_view(loc_seed, cam_direction)
+    return str(resolved.get("view_text") or "").strip()
+
+
+def _set_match_cut_contract_camera(
+    *,
+    scene: dict[str, Any],
+    marker: dict[str, Any],
+    contract: dict[str, Any],
+    previous_contract: dict[str, Any] | None,
+    frame_id: str,
+    prior_cam: str,
+    sensitivities: list[dict[str, Any]],
+) -> int:
+    applied = 0
+    reason = (
+        "Frame contract declared prior_frame_relation=match_cut; the assembled "
+        "marker, camera intent, and background view must hold the prior frame's cardinal."
+    )
+    if _apply_marker_value(
+        marker,
+        frame_id=frame_id,
+        key="cam_direction",
+        proposed=prior_cam,
+        sensitivities=sensitivities,
+        kind="match_cut_camera_reconciliation",
+        severity="high",
+        reason=reason,
+    ):
+        applied += 1
+
+    camera_intent = contract.get("camera_intent")
+    if isinstance(camera_intent, dict) and camera_intent.get("facing") != prior_cam:
+        if _apply_contract_value(
+            contract,
+            ("camera_intent", "facing"),
+            prior_cam,
+            sensitivities,
+            kind="match_cut_camera_reconciliation",
+            severity="high",
+            reason=reason,
+            overwrite_occupied=True,
+        ):
+            applied += 1
+        if "camera_setup" in contract:
+            phrase = _camera_intent_phrase(contract)
+            if phrase and _apply_contract_value(
+                contract,
+                ("camera_setup",),
+                phrase,
+                sensitivities,
+                kind="match_cut_camera_reconciliation",
+                severity="medium",
+                reason="Top-level camera_setup text mirrored the reconciled match-cut facing.",
+                overwrite_occupied=True,
+            ):
+                applied += 1
+
+    view_text = _marker_directional_view_text(scene, marker, prior_cam)
+    if not view_text and previous_contract:
+        previous_bg = (
+            previous_contract.get("background")
+            if isinstance(previous_contract.get("background"), dict)
+            else {}
+        )
+        view_text = str(previous_bg.get("visible_description") or "").strip()
+    if view_text:
+        proposed_visible = view_text[:200]
+        if _apply_contract_value(
+            contract,
+            ("background", "visible_description"),
+            proposed_visible,
+            sensitivities,
+            kind="match_cut_camera_reconciliation",
+            severity="high",
+            reason="Match-cut background must use the held cardinal view, not the Tier-1 forced rotation view.",
+            overwrite_occupied=True,
+        ):
+            applied += 1
+
+        if "background_visual_description" in contract:
+            bg = contract.get("background") if isinstance(contract.get("background"), dict) else {}
+            env = contract.get("environment") if isinstance(contract.get("environment"), dict) else {}
+            atmo = env.get("atmosphere") if isinstance(env.get("atmosphere"), dict) else {}
+            direct_block = contract.get("directing") if isinstance(contract.get("directing"), dict) else {}
+            proposed_flat = _join_contract_parts(
+                proposed_visible,
+                bg.get("background_action"),
+                bg.get("depth_layers"),
+                env.get("foreground_objects"),
+                env.get("midground_detail"),
+                env.get("background_depth"),
+                atmo.get("weather"),
+                atmo.get("ambient_motion"),
+                direct_block.get("background_life"),
+            )
+            if proposed_flat and _apply_contract_value(
+                contract,
+                ("background_visual_description",),
+                proposed_flat,
+                sensitivities,
+                kind="match_cut_camera_reconciliation",
+                severity="medium",
+                reason="Top-level background text mirrored the reconciled match-cut cardinal view.",
+                overwrite_occupied=True,
+            ):
+                applied += 1
+    return applied
+
+
+def _reconcile_match_cut_camera_markers(
+    *,
+    frame_ids_by_scene: dict[str, list[str]],
+    scene_by_id: dict[str, dict[str, Any]],
+    marker_by_frame: dict[str, dict[str, Any]],
+    contract_by_frame: dict[str, dict[str, Any]],
+    camera_enforcement_originals: dict[tuple[str, int], dict[str, Any]] | None,
+    sensitivities: list[dict[str, Any]],
+) -> int:
+    """Let Tier-2 match cuts write back the held Tier-1 camera cardinal.
+
+    The stager post-pass rotates repeated camera facings before contracts are
+    authored. Once the frame writer declares a real match cut, the prior frame's
+    cardinal becomes the source of truth again so the location reference image,
+    camera setup text, and background view do not disagree.
+    """
+    applied = 0
+    originals = camera_enforcement_originals or {}
+    for scene_id, frame_ids in frame_ids_by_scene.items():
+        scene = scene_by_id.get(scene_id) or {}
+        previous_frame_id = ""
+        for frame_id in frame_ids:
+            marker = marker_by_frame.get(frame_id) or {}
+            contract = contract_by_frame.get(frame_id) or {}
+            if previous_frame_id:
+                shot_variation = (
+                    contract.get("shot_variation")
+                    if isinstance(contract.get("shot_variation"), dict)
+                    else {}
+                )
+                if str(shot_variation.get("prior_frame_relation") or "").strip() == "match_cut":
+                    previous_marker = marker_by_frame.get(previous_frame_id) or {}
+                    prior_local = int(previous_marker.get("local_frame") or 1)
+                    prior_cam = _normalize_cam_direction(previous_marker.get("cam_direction"), prior_local - 1)
+                    local_frame = int(marker.get("local_frame") or 1)
+                    current_cam = _normalize_cam_direction(marker.get("cam_direction"), local_frame - 1)
+                    if prior_cam and current_cam != prior_cam:
+                        applied += _set_match_cut_contract_camera(
+                            scene=scene,
+                            marker=marker,
+                            contract=contract,
+                            previous_contract=contract_by_frame.get(previous_frame_id),
+                            frame_id=frame_id,
+                            prior_cam=prior_cam,
+                            sensitivities=sensitivities,
+                        )
+                        original = originals.get((scene_id, local_frame)) or {}
+                        original_cam = _normalize_cam_direction(original.get("cam_direction"), local_frame - 1)
+                        original_screen = original.get("screen_position_map")
+                        if (
+                            original_cam == prior_cam
+                            and isinstance(original_screen, dict)
+                            and original_screen
+                        ):
+                            if _apply_marker_value(
+                                marker,
+                                frame_id=frame_id,
+                                key="screen_position_map",
+                                proposed=dict(original_screen),
+                                sensitivities=sensitivities,
+                                kind="match_cut_camera_reconciliation",
+                                severity="medium",
+                                reason=(
+                                    "Restored screen positions that were cleared only because "
+                                    "Tier-1 temporarily rotated the match-cut camera."
+                                ),
+                            ):
+                                applied += 1
+            previous_frame_id = frame_id
+    return applied
+
+
 def _screen_half(position: Any) -> str:
     value = str(position or "").lower()
     if "left" in value:
@@ -6585,6 +7006,8 @@ def _run_rep_coordination_wave(
     contract_results: list[dict[str, Any]],
     cast_bundles: list[dict[str, Any]],
     prop_bundles: list[dict[str, Any]],
+    *,
+    camera_enforcement_originals: dict[tuple[str, int], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Apply one deterministic REP wave over local node decisions.
 
@@ -7126,6 +7549,15 @@ def _run_rep_coordination_wave(
             if holder:
                 holder_by_prop[prop_id] = holder
 
+    match_cut_camera_reconciliations = _reconcile_match_cut_camera_markers(
+        frame_ids_by_scene=frame_ids_by_scene,
+        scene_by_id=scene_by_id,
+        marker_by_frame=marker_by_frame,
+        contract_by_frame=contract_by_frame,
+        camera_enforcement_originals=camera_enforcement_originals,
+        sensitivities=sensitivities,
+    )
+
     frame_decisions = []
     for scene, marker, frame_id in frame_spawn:
         contract = contract_by_frame.get(frame_id) or {}
@@ -7140,6 +7572,7 @@ def _run_rep_coordination_wave(
             "prior_frame_relation": shot_variation.get("prior_frame_relation"),
             "movement": _contract_get(contract, ("composition", "movement")),
             "focus": _contract_get(contract, ("composition", "focus")),
+            "cam_direction": marker.get("cam_direction"),
             "dialogue_coverage": _contract_get(contract, ("dialogue", "coverage")),
             "cast_in_frame": frame_cast.get(frame_id) or [],
             "prop_in_frame": list((prop_by_frame.get(frame_id) or {}).keys()),
@@ -7187,6 +7620,7 @@ def _run_rep_coordination_wave(
         "sensitivities": sensitivities,
         "sensitivities_reported": len(sensitivities),
         "adjustments_applied": adjustments_applied,
+        "match_cut_camera_reconciliations": match_cut_camera_reconciliations,
         "decisions": {
             "frames": frame_decisions,
             "cast_bundles": cast_decisions,
@@ -7343,6 +7777,74 @@ def _render_marker_line(sid: str, marker: dict[str, Any]) -> str:
     )
 
 
+def _camera_intent_phrase(contract: dict[str, Any]) -> str:
+    """Natural-language projection of the authored camera_intent.
+
+    The numeric camera surface (rig/focus/global, orbit_deg, height_m, dist,
+    position grammar, solo, look_at) is the pipeline's most expressive
+    cinematography instrument, but under scene-construction bypass nothing
+    solves it — this phrase is how the setup reaches the image model.
+    """
+    intent = contract.get("camera_intent")
+    if not isinstance(intent, dict):
+        return ""
+
+    def _num(key: str) -> float | None:
+        value = intent.get(key)
+        try:
+            return float(value) if value is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    mode = str(intent.get("mode") or "").strip().lower()
+    bits: list[str] = []
+    if mode == "rig":
+        segment = "camera rigged"
+        position = str(intent.get("position") or "").strip()
+        if position:
+            segment += f" at {position}"
+        zone = str(intent.get("camera_zone") or "").strip()
+        if zone:
+            segment += f" in zone {zone}"
+        targets = [str(t).strip() for t in (intent.get("targets") or []) if str(t).strip()]
+        if targets:
+            segment += f", aimed at {', '.join(targets)}"
+        bits.append(segment)
+    elif mode == "focus":
+        subject = str(intent.get("on") or "").strip()
+        segment = f"camera on {subject}" if subject else "focus camera"
+        orbit = _num("orbit_deg")
+        if orbit is not None:
+            segment += f", orbited {orbit:.0f} degrees from the subject's front"
+        dist = _num("dist")
+        if dist:
+            segment += f" at {dist:.1f}m"
+        if intent.get("solo"):
+            segment += ", framing ONLY this subject"
+        bits.append(segment)
+    elif mode == "global":
+        segment = "placed master camera"
+        x, z = _num("x"), _num("z")
+        if x is not None and z is not None:
+            segment += f" at grid ({x:.2f}, {z:.2f})"
+        look_at = str(intent.get("look_at") or "").strip()
+        if look_at:
+            segment += f", target-locked on {look_at}"
+        bits.append(segment)
+    facing = str(intent.get("facing") or "").strip()
+    if facing:
+        bits.append(f"looking {facing}")
+    height = _num("height_m")
+    if height is not None and abs(height - 1.6) >= 0.2:
+        if height <= 0.8:
+            bits.append(f"low rig at {height:.1f}m (hero angle, looking up)")
+        elif height >= 2.6:
+            bits.append(f"crane height {height:.1f}m, looking down")
+        else:
+            bits.append(f"lens height {height:.1f}m")
+    return "; ".join(bits)
+
+
 def _render_frame_contract(
     scene: dict[str, Any],
     contract: dict[str, Any],
@@ -7378,8 +7880,16 @@ def _render_frame_contract(
         if value:
             lines.append(f"| {field_name}: {value}")
 
+    # Project the numeric camera_intent into text. Under scene-construction
+    # bypass (the production default) the engine that would solve orbit/
+    # height/distance/position never runs — without this line the entire
+    # numeric camera authoring surface is write-only.
+    camera_phrase = _camera_intent_phrase(contract)
+    if camera_phrase:
+        lines.append(f"| camera_setup: {camera_phrase}")
+
     comp = contract.get("composition") if isinstance(contract.get("composition"), dict) else {}
-    for key in ("shot", "angle", "movement", "focus", "placement", "grouping", "blocking", "depth_of_field"):
+    for key in ("shot", "angle", "movement", "focus", "placement", "grouping", "blocking", "depth_of_field", "lens_feel"):
         value = comp.get(key)
         if value:
             lines.append(f"| composition.{key}: {value}")
@@ -7413,12 +7923,55 @@ def _render_frame_contract(
     # Per-cast bundles
     for cid, bundle in sorted(cast_b.items()):
         f = bundle.get("fields") or {}
-        for fk in ("active_state_tag", "active_age", "screen_position", "facing_direction", "eye_direction",
+        # Mannequin pose detail survives bypass mode as TEXT: fold the pose
+        # fields into the acting_cue line (a plain string that flows through
+        # FrameCastVisible into the image prompt) — in bypass mode no previs
+        # renders them, so this is their only route to the renderer.
+        pose_bits: list[str] = []
+        zone_value = str(f.get("zone") or "").strip()
+        if zone_value:
+            pose_bits.append(f"in zone {zone_value}")
+        for limb, resting in (("left_arm", "down"), ("right_arm", "down"),
+                              ("left_leg", "straight"), ("right_leg", "straight")):
+            value = str(f.get(limb) or "").strip()
+            if value and value != resting:
+                pose_bits.append(f"{limb.replace('_', ' ')} {value.replace('_', ' ')}")
+        weight_value = str(f.get("weight_on") or "").strip()
+        if weight_value and weight_value != "both":
+            pose_bits.append(f"weight on {weight_value} leg")
+
+        def _pose_deg(key: str) -> float:
+            try:
+                return float(f.get(key))
+            except (TypeError, ValueError):
+                return 0.0
+
+        lean = _pose_deg("torso_lean_deg")
+        if abs(lean) >= 5:
+            pose_bits.append(f"torso leaning {'forward' if lean > 0 else 'back'} {abs(lean):.0f} degrees")
+        yaw = _pose_deg("head_yaw_deg")
+        if abs(yaw) >= 10:
+            pose_bits.append(f"head turned {'right' if yaw > 0 else 'left'} {abs(yaw):.0f} degrees")
+        pitch = _pose_deg("head_pitch_deg")
+        if abs(pitch) >= 10:
+            pose_bits.append(f"head tilted {'up' if pitch > 0 else 'down'} {abs(pitch):.0f} degrees")
+        if pose_bits:
+            cue = str(f.get("acting_cue") or "").strip()
+            f = {**f, "acting_cue": (cue + "; " if cue else "") + ", ".join(pose_bits)}
+        for fk in ("active_state_tag", "active_age", "screen_position", "depth",
+                   "facing_direction", "eye_direction",
                    "looking_at", "posture", "frame_role", "emotion",
                    "emotion_intensity", "action", "movement",
                    "acting_cue", "voice_quality"):
             if fk in f:
                 lines.append(f"| cast.{cid}.{fk}: {f[fk]}")
+        rel_tokens = [
+            str(token or "").strip()
+            for token in (f.get("relational_position") or [])
+            if str(token or "").strip()
+        ]
+        if rel_tokens:
+            lines.append(f"| cast.{cid}.relational_position: {','.join(rel_tokens)}")
 
     # Per-prop bundles
     for pid, bundle in sorted(prop_b.items()):
@@ -7761,7 +8314,19 @@ async def run_tier0_scene_construction(
                 frame_intents[str(skeleton["id"])] = intent
 
     # ── (5) Persist sidecars + reconcile the location floorplan sidecar ─
-    _persist_frame_intent_sidecar(project_dir, frame_intents)
+    # Merge over the ON-DISK sidecar (same contract as
+    # _persist_authored_frame_intents): the Phase-1 (G1) authored intents are
+    # keyed by final f_NNN ids and must survive this tier's scene-local-keyed
+    # deterministic spread — the parser attaches both key domains, scene-local
+    # taking per-frame precedence.
+    try:
+        from pipeline.manifest_language import load_frame_intent_sidecar as _load_fi
+
+        _fi_merged = dict(_load_fi(project_dir) or {})
+    except Exception:  # noqa: BLE001 - a corrupt sidecar must not block the persist
+        _fi_merged = {}
+    _fi_merged.update(frame_intents)
+    _persist_frame_intent_sidecar(project_dir, _fi_merged)
     _persist_scene_identity_sidecar(project_dir, registry)
 
     # Merge the set-designer floorplans into room_intent.json (over any Phase-1
@@ -8059,9 +8624,21 @@ def _persist_authored_frame_intents(
     Additive + fail-safe: frames that authored nothing keep their deterministic
     intent; any failure leaves the sidecar untouched.
     """
-    from pipeline.manifest_language import _persist_frame_intent_sidecar
+    from pipeline.manifest_language import (
+        _persist_frame_intent_sidecar,
+        load_frame_intent_sidecar,
+    )
 
-    merged: dict[str, dict[str, Any]] = dict(t0_result.get("frame_intents") or {})
+    # Merge over the ON-DISK sidecar, not just the t0 result: in scene-
+    # construction bypass mode t0 contributes nothing, and overwriting from an
+    # empty base erased the Phase-1 (G1) authored intents for every frame the
+    # t2 wave didn't author — the parser then found neither key domain complete.
+    merged: dict[str, dict[str, Any]] = {}
+    try:
+        merged.update(load_frame_intent_sidecar(project_dir) or {})
+    except Exception:  # noqa: BLE001 - a corrupt sidecar must not block the authored persist
+        pass
+    merged.update(t0_result.get("frame_intents") or {})
     updated = 0
     for scene, marker, frame_id in frame_spawn:
         contract = best_contract.get(frame_id)
@@ -8152,6 +8729,7 @@ async def _run_frame_authoring_rounds(
                 "local_frame": pmk.get("local_frame"),
                 "stage1_shot_type_tag": pmk.get("shot_type_tag"),
                 "stage1_description": pmk.get("description"),
+                "cam_direction": pmk.get("cam_direction"),
                 "cast_in_frame": pmk.get("cast_in_frame") or [],
                 "prop_in_frame": pmk.get("prop_in_frame") or [],
                 "has_dialogue": bool(pmk.get("has_dialogue")),
@@ -8568,8 +9146,23 @@ async def run_phase2_node_rep(
     # share a cam_direction. The stager LLM is only instructed to vary, so a
     # degenerate/locked sequence would otherwise pass straight through.
     cams_adjusted = 0
+    camera_enforcement_originals: dict[tuple[str, int], dict[str, Any]] = {}
     for s_result in stager_results:
-        cams_adjusted += _enforce_camera_movement(s_result.get("markers") or [])
+        markers = s_result.get("markers") or []
+        scene_id = str(s_result.get("scene_id") or "")
+        before = [
+            (marker, _camera_enforcement_snapshot(marker))
+            for marker in markers
+            if isinstance(marker, dict)
+        ]
+        cams_adjusted += _enforce_camera_movement(markers)
+        for marker, snapshot in before:
+            local_frame = int(marker.get("local_frame") or 1)
+            if (
+                marker.get("cam_direction") != snapshot.get("cam_direction")
+                or marker.get("screen_position_map") != snapshot.get("screen_position_map")
+            ):
+                camera_enforcement_originals[(scene_id, local_frame)] = snapshot
     summary["camera_moves_enforced"] = cams_adjusted
 
     # ── TIER 2: Per-frame contract shells ────────────────────────────
@@ -8671,16 +9264,19 @@ async def run_phase2_node_rep(
     )
     rep_wave = _run_rep_coordination_wave(
         spawn, frame_spawn, contract_results, cast_bundles, prop_bundles,
+        camera_enforcement_originals=camera_enforcement_originals,
     )
     summary["rep_wave"] = {
         "protocol": rep_wave["protocol"],
         "wave_count": rep_wave["wave_count"],
         "sensitivities_reported": rep_wave.get("sensitivities_reported", 0),
         "adjustments_applied": rep_wave["adjustments_applied"],
+        "match_cut_camera_reconciliations": rep_wave.get("match_cut_camera_reconciliations", 0),
         "node_counts": rep_wave["node_counts"],
     }
     summary["tier_calls"]["rep_wave_sensitivities_reported"] = rep_wave.get("sensitivities_reported", 0)
     summary["tier_calls"]["rep_wave_adjustments"] = rep_wave["adjustments_applied"]
+    summary["tier_calls"]["rep_wave_match_cut_camera_reconciliations"] = rep_wave.get("match_cut_camera_reconciliations", 0)
     emit_checkpoint(
         kind="stage2_node",
         id="rep_sensitivity_wave",

@@ -44,6 +44,35 @@ class PackedReferenceSet:
     provenance: list[dict] = field(default_factory=list)
 
 
+def input_asset_manifest(provenance: list[dict]) -> list[dict]:
+    """Convert a pack provenance list into the ordered input-image manifest
+    recorded on ``morpheuswire_api_call_logs.input_assets``: one entry per
+    reference IN SEND ORDER — ``{position, label, kind, sha256, source}`` —
+    plus ``{dropped: true}`` entries for refs dropped by single-slot buckets,
+    so reference-usage faults (wrong/missing/misordered refs) are visible in
+    the admin Debug View exactly as the request shipped."""
+    manifest: list[dict] = []
+    position = 0
+    for entry in provenance or []:
+        packed = str(entry.get("packed") or "")
+        sources = [str(s) for s in (entry.get("sources") or []) if s]
+        label_source = sources[0] if sources else packed
+        label = Path(label_source).stem if label_source else "unknown"
+        item: dict = {
+            "label": label,
+            "kind": str(entry.get("bucket") or ""),
+            "sha256": str(entry.get("packed_sha256") or ""),
+            "source": sources[0] if sources else "",
+        }
+        if packed:
+            position += 1
+            item["position"] = position
+        else:
+            item["dropped"] = True
+        manifest.append(item)
+    return manifest
+
+
 def _sha256(path: Path) -> str:
     try:
         h = hashlib.sha256()
@@ -81,6 +110,44 @@ def _resize_to_box(src: Path, dst: Path, max_w: int, max_h: int) -> Path:
         fitted = ImageOps.contain(converted, (max_w, max_h))
         fitted.save(dst, format="JPEG", quality=88, optimize=True)
     return dst
+
+
+PREVIOUS_STAMP_TEXT = "(prior frame)"
+
+
+def _stamp_center_label(path: Path, text: str = PREVIOUS_STAMP_TEXT) -> Path:
+    """Burn a centered translucent label band onto a packed reference copy.
+
+    Applied ONLY to the disposable previous_N.jpg pack copies so the model
+    can tell the temporal anchor apart from the canonical references. The
+    band is translucent because the mid-frame content it covers is exactly
+    what the anchor exists to carry; the original composed frame on disk is
+    never touched (QC and the frame director read the clean original).
+    """
+    with Image.open(path) as image:
+        base = image.convert("RGBA")
+    width, height = base.size
+    font = _load_font(max(24, width // 14))
+    overlay = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    bbox = draw.textbbox((0, 0), text, font=font)
+    text_w = bbox[2] - bbox[0]
+    text_h = bbox[3] - bbox[1]
+    band_pad = max(12, text_h // 2)
+    draw.rectangle(
+        [(0, (height - text_h) // 2 - band_pad), (width, (height + text_h) // 2 + band_pad)],
+        fill=(0, 0, 0, 110),
+    )
+    draw.text(
+        ((width - text_w) // 2 - bbox[0], (height - text_h) // 2 - bbox[1]),
+        text,
+        font=font,
+        fill=(255, 255, 255, 230),
+    )
+    Image.alpha_composite(base, overlay).convert("RGB").save(
+        path, format="JPEG", quality=88, optimize=True
+    )
+    return path
 
 
 def _sheet_image(paths: list[Path], dst: Path, *, cell: int, columns: int) -> Path:
@@ -254,8 +321,9 @@ def build_reference_pack(
     # directional blocking guide follows when explicitly enabled; then cast
     # identity refs; then props; prompt sheets next; prior-frame continuity
     # guides ship LAST so they anchor background/lighting/time-of-day WITHOUT
-    # locking blocking. No prior-frame image is used for continuity by
-    # default — see pipeline/frame_continuity.py.
+    # locking blocking. The prior frame attaches by default and is
+    # center-stamped "(prior frame)"; MORPHEUSWIRE_PRIOR_FRAME_REF=0 detaches
+    # it — see pipeline/frame_continuity.py.
     if buckets["location"]:
         _prov_dropped("location", buckets["location"][1:])
         packed_refs.append(
@@ -355,13 +423,16 @@ def build_reference_pack(
     previous_refs = buckets["previous"][:4]
     _prov_dropped("previous", buckets["previous"][4:])
     for idx, previous_ref in enumerate(previous_refs, start=1):
+        # Stamp BEFORE _prov so provenance hashes the bytes that ship.
         packed_refs.append(
             _prov(
-                _resize_to_box(
-                    previous_ref,
-                    pack_dir / f"previous_{idx}.jpg",
-                    PREVIOUS_MAX,
-                    PREVIOUS_MAX,
+                _stamp_center_label(
+                    _resize_to_box(
+                        previous_ref,
+                        pack_dir / f"previous_{idx}.jpg",
+                        PREVIOUS_MAX,
+                        PREVIOUS_MAX,
+                    )
                 ),
                 "previous",
                 [previous_ref],
@@ -416,10 +487,10 @@ def build_reference_pack(
         for previous_idx, _previous_ref in enumerate(previous_refs, start=1):
             suffix = "most recent" if previous_idx == 1 else f"{previous_idx} back"
             protocol_lines.append(
-                f"  {idx}. previous-frame continuity guide ({suffix}) — match its background "
-                "architecture, lighting, time of day, and window/exterior views; do NOT copy "
-                "its camera framing or subject positions (the directional blocking guide and "
-                "the frame packet own positioning)"
+                f'  {idx}. previous-frame continuity guide ({suffix}, center-stamped "(prior frame)") '
+                "— match its background architecture, lighting, time of day, and window/exterior "
+                "views; do NOT copy its camera framing or subject positions (the frame packet owns "
+                "positioning) and never render the stamp text in the output"
             )
             idx += 1
         truncated_prompt = "\n".join(protocol_lines) + "\n\n" + truncated_prompt

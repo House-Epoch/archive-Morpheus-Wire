@@ -21,14 +21,16 @@ Output: Single composite grid image.
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 from PIL import Image
 
-from media.paths import location_variant_path
+from media.paths import location_grid_provenance_path, location_variant_path
 
 from .base import BaseHandler, _replicate_cost_shape, adapt_input_for_model, classify_replicate_error
 from .models import (
@@ -37,6 +39,15 @@ from .models import (
     LocationGridInput,
     LocationGridOutput,
 )
+
+try:
+    from observability.api_call_logger import generation_ledger
+except Exception:  # noqa: BLE001 - ledger capture is optional observability
+    from contextlib import contextmanager
+
+    @contextmanager
+    def generation_ledger(**_kwargs):  # type: ignore[misc]
+        yield
 
 logger = logging.getLogger("pipeline.handlers.location_grid")
 
@@ -96,7 +107,10 @@ def extract_directional_location_variants(
         (``CP_LOCATION_GRID_CUT`` / ``SRC_MECHANICAL``, carrying
         ``location_id``/``direction``/``variant``);
     (d) return a mapping ``{direction: {"path": <abs path str>, "tag": <variant filename>}}``
-        so a downstream pass can resolve a split by ``(location_id, direction)``.
+        so a downstream pass can resolve a split by ``(location_id, direction)``;
+    (e) write the ``locations/variants/{location_id}.grid.json`` provenance
+        sidecar recording the sha256 of the grid primary the cells were cut
+        from (content-addressed freshness for the per-frame reader).
 
     The location grid includes labels and a title banner near the panel edges.
     We crop inward on all sides so the downstream frame pipeline gets clean
@@ -162,6 +176,34 @@ def extract_directional_location_variants(
                 pass
 
             out[direction] = {"path": str(out_path), "tag": tag}
+
+    # PROVENANCE sidecar — content-address the cut. Records the sha256 of the
+    # exact grid primary these four cells were carved from so the reader
+    # (ReferenceImageCollector._resolve_location) can detect a primary that was
+    # replaced OUTSIDE this cutter (e.g. an agent tool overwriting it with a
+    # flat, non-grid image) and refuse to serve the stale cells or quarter the
+    # unverified primary. Fail-safe: a sidecar write error never breaks the cut.
+    try:
+        from .reference_pack import _sha256
+
+        digest = _sha256(grid_path)
+        if digest:
+            sidecar = variants_dir / Path(location_grid_provenance_path(location_id)).name
+            sidecar.write_text(
+                json.dumps(
+                    {
+                        "location_id": str(location_id),
+                        "grid_primary": grid_path.name,
+                        "grid_sha256": digest,
+                        "cut_at": datetime.now(timezone.utc).isoformat(),
+                        "cells": sorted(info["tag"] for info in out.values()),
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+    except Exception:  # noqa: BLE001 - provenance is additive; never break the cut
+        logger.warning("grid provenance sidecar write failed for %s", location_id, exc_info=True)
 
     return out
 
@@ -787,12 +829,25 @@ class LocationGridHandler(BaseHandler):
         )
 
         # ── Call Replicate ────────────────────────────────────
+        ledger_assets: list[dict] = []
+        if rough_grid_path is not None and rough_grid_path.exists() and pred_input.get("image_input"):
+            ledger_assets.append({
+                "position": 1,
+                "label": rough_grid_path.stem,
+                "kind": "floorplan_grid",
+                "source": str(rough_grid_path),
+            })
         try:
-            prediction = await self._replicate_predict_with_safety_retries(
-                model,
-                adapted,
-                extra_headers=request_headers,
-            )
+            with generation_ledger(
+                input_assets=ledger_assets,
+                prompt_text=grid_prompt,
+                output_asset_path=str(output_path.relative_to(inp.output_dir)),
+            ):
+                prediction = await self._replicate_predict_with_safety_retries(
+                    model,
+                    adapted,
+                    extra_headers=request_headers,
+                )
         except Exception as exc:
             return LocationGridOutput(
                 success=False,

@@ -441,6 +441,23 @@ class SupabaseClient:
         data = response.json()
         return data if isinstance(data, list) else [data]
 
+    async def update_rows(
+        self,
+        table: str,
+        filters: dict[str, str],
+        payload: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        headers = self._headers({"Prefer": "return=representation"})
+        response = await self._request(
+            "PATCH",
+            f"/rest/v1/{table}",
+            params=filters,
+            headers=headers,
+            json=payload,
+        )
+        data = response.json()
+        return data if isinstance(data, list) else [data]
+
     async def select_rows(
         self,
         table: str,

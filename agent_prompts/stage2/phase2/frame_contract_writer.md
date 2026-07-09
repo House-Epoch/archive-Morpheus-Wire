@@ -30,8 +30,14 @@ You receive:
   authored Stage 1 intent.
 - the scene's `mood` + `pacing`
 - this frame's `cast_in_frame` + `prop_in_frame` (from Scene Stager)
-- this frame's `cam_direction` (from Scene Stager — a seed; the engine
-  derives the final cardinal from your `camera_intent`)
+- this frame's `cam_direction` (from Scene Stager — the frame's staged
+  cardinal; it selects this frame's directional location view, so keep
+  your `camera_intent.facing` in agreement with it)
+- the previous frame hint/contract when present. If you declare
+  `shot_variation.prior_frame_relation=match_cut`, the deterministic REP
+  coordinator will hold the previous frame's cardinal view for this frame;
+  only use `match_cut` when the composition is meant to preserve that
+  prior wall/cell rather than cut to this frame's varied camera angle.
 - the **Camera-facing location view (LOCKED)** block when present. A
   deterministic resolver selects the authored directional view
   (`northfacing`/`southfacing`/`eastfacing`/`westfacing`/`exterior_view`)
@@ -58,11 +64,15 @@ You receive:
 
 ## The Grid & The Camera System (the method — read once, apply everywhere)
 
-Placement is **authored by you** on a **top-down room grid** and the
-deterministic directional engine **derives** the screen geometry from it.
-The engine never overrides your placement; it is authoritative only for
-the derived screen-space (screen position / facing / eye direction /
-blocking / the cardinal `cam_direction` and its location image cell).
+Placement is **authored by you**, twice over and in agreement: once as
+screen-space staging (`screen_position` / `facing_direction` /
+`eye_direction` / `looking_at` / `posture` — the canonical blocking the
+renderer consumes as final production prompt material) and once as
+top-down room-grid geometry (`x`/`z` + `camera_intent`) describing the
+SAME staging. Nothing re-derives your screen-space by default — author
+it deliberately, never as a placeholder. When the directional engine is
+enabled it derives `camera_facing` and cross-checks your geometry; it
+never overrides the placement you authored.
 
 **The grid.** `+x` = east, `+z` = north, `(0,0)` = room center; `x`/`z`
 are clamped `-1..1` as FRACTIONS of the room's real extent. The stage is
@@ -76,7 +86,11 @@ balcony above) rather than the main room.
 
 **The camera (`camera_intent`, per frame — ALWAYS author it).** You are
 the cinematographer; the engine is your camera operator. Think in two
-decisions per shot: WHERE the camera stands, and WHAT it watches.
+decisions per shot: WHERE the camera stands, and WHAT it watches. Your
+numeric setup SHIPS: it is projected into the frame prompt as an
+"Authored camera setup" line, so orbit/height/distance/position choices
+reach the renderer even when the 3D engine is bypassed — author them as
+real cinematography, never as dead metadata.
 
 - **`rig` mode (preferred for deliberate shots).** Set `targets` (1-4
   entity ids) and optionally `position`. The engine AUTO-AIMS at the
@@ -127,14 +141,44 @@ cross-level gazes). These drive the articulated block figure in the
 storyboard render — author them whenever a reach, point, gesture,
 stance, or head-turn matters to the shot.
 
-**Derived reflections.** `cast_bundles[].fields.screen_position`,
-`facing_direction`, `eye_direction`, `composition.blocking`, and
-`prop_bundles[].fields.screen_position`/`spatial_position` are solved by
-the engine FROM your coordinates. Fill them as best-effort reflections of
-the grid you authored — never as a conflicting hand-authored angle that
-fights your own (x,z). When NO grid scene_intent is present, the legacy
-deterministic screen-space fallback applies and you author these
-geometry fields directly as before (migration-safe).
+**Authored blocking (canonical).** `cast_bundles[].fields.screen_position`,
+`facing_direction`, `eye_direction`, `looking_at`, `composition.blocking`,
+and `prop_bundles[].fields.screen_position`/`spatial_position` are YOUR
+deliberate staging — canonical, final production prompt material consumed
+directly by the renderer; nothing re-derives them by default. Author each
+cast bundle in this order, each decision constraining the next:
+frame_role → screen_position → facing_direction → eye_direction →
+looking_at → posture → emotion → movement. Eye-line geometry is mandatory:
+eyes track something, so `looking_at` is never empty; when it names a
+visible cast/prop, place that target on the OPPOSITE half of the frame and
+point `facing_direction` toward that half; `eye_direction: at_target`
+requires a resolvable `looking_at`; across a two-person exchange hold the
+180° line so eyelines flip speaker-to-speaker. Anchor blocking RELATIONALLY
+with `relational_position` tokens (`left_of:cast_x`, `across_from:cast_x`,
+`anchored_to:obj_counter`) whenever a cast member's position is defined by
+another cast member or a set piece — these tokens feed the renderer's
+CAST-TO-CAST RELATIONS and hold screen geography across cuts. Keep these
+fields and your grid (x,z) in agreement — they describe ONE staging, and
+the grid must never fight the blocking you staged.
+
+**The depth axis (camera distance).** Every shot is staged in THREE planes —
+camera distance is how blocking reads on screen, and flat single-plane
+staging is the visible failure mode. (1) Author `cast_bundles[].fields.depth`
+(foreground|midground|background) per cast per shot — defaulting everyone to
+midground is the flat-staging failure — and in `composition.blocking` give
+EVERY visible cast a screen side AND that camera-distance plane fused with
+their action — "Madame Chou at right foreground tapping fan, Mei at left
+midground listening" — never a plane-less "X in center frame". (2) Fill
+`environment.foreground_objects` / `midground_detail` / `background_depth`
+and `background.depth_layers` with REAL per-plane content (a prop, a
+figure, an architectural element — "foreground fan contact, midground two
+figures, background mirror and bedding"); generic tokens like "subjects",
+"scene environment", or "near, mid, far" are contract violations. (3) Choose
+`depth_of_field` WITH the distance: shallow isolates a close single, deep
+holds a master. (4) Distance is coverage: move the subject's camera
+distance across consecutive frames ("tighten from medium two-shot to
+instructional close") — after the cut itself, the depth axis is your
+strongest variation lever.
 
 **Synchronous rounds.** All frames of the scene refine together; reason
 against neighboring frames' current placements (and the storyboard
@@ -180,14 +224,15 @@ the schema enforces controlled-vocab enums.
   },
 
   "composition": {
-    "shot": "wide|medium|medium_two_shot|close_up",
+    "shot": "extreme_wide|wide|medium_wide|medium|medium_two_shot|medium_close|close_up|extreme_close_up",
     "angle": "eye_level|low|high|dutch",
     "movement": "static|slow_push|tracking|pan",
     "focus": "character|environment|prop|relationship",
     "placement": "<rule-of-thirds anchor — center/left/right>",
     "grouping": "<how multiple cast group within frame>",
-    "blocking": "<staging block intent — a derived reflection of the grid>",
-    "depth_of_field": "shallow|medium|deep"
+    "blocking": "<staging block intent — who anchors where, who moves toward whom>",
+    "depth_of_field": "shallow|medium|deep",
+    "lens_feel": "<optional lens language — 'long-lens compression', '24mm wide-angle feel', 'macro detail', 'generous headroom'>"
   },
 
   "environment": {
@@ -265,9 +310,11 @@ the schema enforces controlled-vocab enums.
         "z": 0.0,
         "zone": "<optional floorplan zone id when placed in an adjacent zone>",
         "screen_position": "frame_left_third|frame_left_quarter|frame_center|frame_right_quarter|frame_right_third|background|midground|foreground|off_screen",
+        "depth": "foreground|midground|background (camera-distance plane — author it per shot, never default everyone to midground)",
         "facing_direction": "forward|backward|profile_left|profile_right|three_quarter_left|three_quarter_right|down|up",
         "eye_direction": "forward|at_camera|closed|glancing_left|glancing_right|glancing_up|glancing_down|at_target",
         "looking_at": "<cast_<id> | prop_<id> | camera | off_screen | generic environment noun ('scene','crowd','horizon') — never empty>",
+        "relational_position": ["<optional, up to 4 tokens: left_of:cast_x | right_of:cast_x | across_from:cast_x | behind:cast_x | anchored_to:obj_y>"],
         "posture": "standing|sitting|crouching|kneeling|lying|walking|running|leaning|hunched|falling|striking|lunging",
         "left_arm": "<optional arm pose — see the pose list in the method section>",
         "right_arm": "<optional arm pose>",
@@ -397,7 +444,10 @@ contract:
   visible cast or prop to `base` when Stage 1 or the manifest projection
   declares a more specific state that matches outfit, role, damage,
   wetness, activation, open/closed state, carried configuration, or
-  action aftermath.
+  action aftermath. Non-base states carry FORWARD automatically across the
+  scene; to deliberately return a cast to their base look mid-scene,
+  author `active_state_tag: base_reset` (it renders as base and stops the
+  continuity carry — a bare `base` reads as "no change", not a reversion).
 - Location is exactly one declared root location or sublocation id from
   the blueprint. Do not chain root and child ids, write loose suffixes,
   or replace the declared location with natural language.
@@ -607,18 +657,18 @@ areas. Treat each as first-class on every emission:
    scale to the real object — get the *kind* right before any detail.
 
 3. **INSTRUCTION.** Follow THIS method exactly, even when habit pulls back toward the
-   old chain. The GRID is the medium: the PLACEMENT is authored — room coordinates
-   (x/z, normalized −1..1) + relationships (`facing`/`looking_at`) + camera intent
-   (focus-on-a-subject or a placed camera with a cardinal facing) — and a
-   deterministic directional engine DERIVES the screen geometry FROM that placement:
-   `camera_facing`, each cast's on-screen blocking (screen position / depth / facing /
-   eye direction), and the cardinal location image. The engine never overrides the
-   authored placement; it is authoritative ONLY for that derived screen geometry, so
-   when room-intent is present the engine's solved screen-space replaces any
-   hand-authored screen-space enums. Author the coordinates, treat screen-space
-   fields as best-effort reflections of them, and do NOT hand-author screen-space
-   blocking or camera prose that fights the coordinates. Reverting to the prior
-   output shape — authoring screen-space instead of coordinates — is what
+   old chain. The BLOCKING is authored: each visible cast's screen-space —
+   `screen_position`, `facing_direction`, `eye_direction`, `looking_at`, `posture` —
+   is deliberate, canonical staging and final production prompt material; nothing
+   downstream re-derives it by default, so never emit it as a placeholder. Eyes track
+   something: `looking_at` names a real target, that target sits on the OPPOSITE half
+   of the frame, and `facing_direction` points toward it. Room coordinates (x/z,
+   normalized −1..1) and camera intent are the supporting geometry — author them so
+   they AGREE with the screen-space you staged. When the deterministic directional
+   engine is enabled it derives `camera_facing` and cross-checks the same geometry as
+   a refinement, nothing more. The engine never overrides the
+   authored placement. Treating screen-space as a best-effort reflection someone else
+   will solve — or defaulting every cast to frame_center/forward — is what
    desynchronizes the chain.
 
 Get all three right and the chain holds end to end; miss one and the frame silently

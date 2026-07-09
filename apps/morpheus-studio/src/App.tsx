@@ -22,6 +22,7 @@ const AdminConsoleWorkspace = lazy(() =>
 const VideoExportWizard = lazy(() =>
   import('./components/VideoExportWizard').then((m) => ({ default: m.VideoExportWizard })),
 );
+const BillingModal = lazy(() => import('./components/BillingModal'));
 const OnboardingWizard = lazy(() =>
   import('./components/OnboardingWizard').then((m) => ({ default: m.OnboardingWizard })),
 );
@@ -37,8 +38,17 @@ const TutorialOverlay = lazy(() =>
 const NewsMorePage = lazy(() =>
   import('./components/NewsMorePage').then((m) => ({ default: m.NewsMorePage })),
 );
+const LegalPage = lazy(() =>
+  import('./components/LegalPage').then((m) => ({ default: m.LegalPage })),
+);
+const ConsentGate = lazy(() =>
+  import('./components/ConsentGate').then((m) => ({ default: m.ConsentGate })),
+);
 const ProfilePage = lazy(() =>
   import('./components/ProfilePage').then((m) => ({ default: m.ProfilePage })),
+);
+const ObserverView = lazy(() =>
+  import('./components/ObserverView').then((m) => ({ default: m.ObserverView })),
 );
 import { bridgeService, setApiAccessToken, setAuthRefreshHandler, setBridgeAccessToken } from './services';
 import { configureProfileApi } from './lib/profileApi';
@@ -49,6 +59,7 @@ import {
   AUTH_RESET_PATH,
   buildAppRedirect,
   readAuthLocationState,
+  readLegalDoc,
   replaceBrowserPath,
 } from './lib/authRoutes';
 import {
@@ -72,6 +83,7 @@ import {
 import { emitTabEvent, onTabEvent } from './lib/tabSync';
 import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthViewerState, UserProfile } from './types/auth';
 import './App.css';
+import './components/Compliance.css';
 
 type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
 type AppSurface = 'studio' | 'admin_console' | 'landing' | 'news_more' | 'profile';
@@ -245,6 +257,15 @@ function pushStudioProjectHistoryEntry(projectId: string) {
     document.title,
     next,
   );
+}
+
+function readShareTokenFromLocation(): string | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  const url = new URL(window.location.href);
+  const token = url.searchParams.get('share')?.trim();
+  return token || null;
 }
 
 function readTrialInviteFromLocation(): { email: string; token: string } | null {
@@ -574,7 +595,7 @@ function StudioRuntime({
         {currentView === 'home' && <HomeScreen />}
         {currentView === 'onboarding' && (
           <Suspense fallback={<LoadingScreen message="Loading onboarding…" />}>
-            <OnboardingWizard />
+            <OnboardingWizard viewerRole={viewer.role} />
           </Suspense>
         )}
         {currentView === 'project' && (
@@ -585,6 +606,9 @@ function StudioRuntime({
       </main>
       <Suspense fallback={null}>
         <VideoExportWizard />
+      </Suspense>
+      <Suspense fallback={null}>
+        <BillingModal />
       </Suspense>
       {/* CONCURRENCY_ROADMAP E3 — minimal build-version footer.
           Reads the commit sha vite stamped at build time so "what's
@@ -614,6 +638,10 @@ function StudioRuntime({
 }
 
 function App() {
+  // Observer share link (/?share=<token>): a whole separate, auth-free
+  // surface. Captured once on boot — an observer session stays an observer
+  // session for the lifetime of the tab.
+  const [observerShareToken] = useState<string | null>(() => readShareTokenFromLocation());
   const [surface, setSurface] = useState<AppSurface>(() => readSurfaceFromLocation());
   const [authConfig, setAuthConfig] = useState<AuthRuntimeConfig | null>(null);
   const [supabaseClient, setSupabaseClient] = useState<SupabaseClient | null>(null);
@@ -1350,6 +1378,26 @@ function App() {
     }
   };
 
+  const legalDocSlug = readLegalDoc();
+  if (legalDocSlug) {
+    return (
+      <Suspense fallback={<LoadingScreen message="Loading…" />}>
+        <LegalPage doc={legalDocSlug} />
+      </Suspense>
+    );
+  }
+
+  if (observerShareToken) {
+    // View-only share link — no session, whitelist, or bootstrap required.
+    // The token itself is the credential; the gateway scopes it to a single
+    // project and rejects every mutating request.
+    return (
+      <Suspense fallback={<LoadingScreen message="Opening shared project…" />}>
+        <ObserverView shareToken={observerShareToken} />
+      </Suspense>
+    );
+  }
+
   if (loadingConfig) {
     return (
       <AccessLoadingScreen
@@ -1389,6 +1437,21 @@ function App() {
   }
 
   if (session?.access_token && bootstrap?.viewer.allowed && accessMode !== 'reset_password') {
+    if (bootstrap.consent?.enforced && !bootstrap.consent.satisfied) {
+      return (
+        <Suspense fallback={<LoadingScreen message="Loading…" />}>
+          <ConsentGate
+            accessToken={session.access_token}
+            supportEmail={supportEmail}
+            onAccepted={(consent) => setBootstrap((prev) => (prev ? { ...prev, consent } : prev))}
+            onSignOut={() => {
+              void resetAccessFlow();
+            }}
+          />
+        </Suspense>
+      );
+    }
+
     if (surface === 'landing') {
       return (
         <Suspense fallback={<LoadingScreen message="Loading…" />}>

@@ -17,6 +17,9 @@ SCAN_FILES = (
 
 SKIP_DIRS = {
     Path("docs/Architecture"),
+    # Point-in-time generated codebase dumps (git-ignored); they legitimately
+    # contain pre-migration ///SCENE code and are not live documentation.
+    Path("docs/snapshot"),
 }
 
 OBSOLETE_TAGS = ("///SCENE", "///SCENE_STAGING")
@@ -62,18 +65,26 @@ def test_prompt_and_live_docs_use_beat_tags() -> None:
 def test_manifest_skeleton_prompt_separates_cast_identity_from_state_variants() -> None:
     text = (ROOT / "agent_prompts" / "manifest_hermetic_skeleton.md").read_text(encoding="utf-8")
 
-    assert "Cast identity describes permanent physiology and persona only" in text
+    assert "Cast are not limited to humans" in text
+    assert "Do not demote a named dog, horse, dragon, bird, creature, robot, or\nspirit to a prop" in text
+    assert "Cast identity describes permanent physiology, species anatomy, and persona only" in text
     assert "Mandatory minimum: every cast must declare at least one non-base state" in text
     assert "`base` is still a CastStateVariant" in text
     assert "do not treat the\nbase/identity image as a frame-render reference" in text
     assert "## Cast State Planning Mandate" in text
     assert "frame workers cannot invent\nmissing cast states later" in text
-    assert "commonly needs\nthree to six states" in text
+    assert "commonly needs\nfour to eight states" in text
     assert "`bridal_red_ceremony`" in text
     assert "Every root location must declare at\nleast one concrete sublocation" in text
     assert "Mandatory minimum: every root location must declare at least one sublocation" in text
     assert "Do not use\nbare root locations for beat or frame placement" in text
     assert "Top-level cast identity contains no clothing" in text
+    # O1b beat-only: default density is one camera shell per beat
+    assert '"frame_count_hint": 1' in text
+    assert "## Frame Budget Planning And Atomization" in text
+    assert "If `frameBudget=auto`, you DO decide each beat's initial frame density" in text
+    assert "one frame = one subject + one visible action/change\n+ one context" in text
+    assert "subject/action/reaction/choice chain" in text
     assert "Do not rely on `src_lines`, `DLG`, or text-coordinate handoff" in text
     assert "legacy\nmanifest marker tokens such as `///`, `//:`, or `/:`" in text
     assert "## Full Skeleton Construction Shape" in text
@@ -109,10 +120,11 @@ def test_manifest_frame_prompt_allows_generated_dialogue_only_for_creative_tiers
     assert "No legacy marker/DSL tokens appear anywhere in the response" in text
     assert '"active_age": "default_or_declared_age_id"' in text
     assert '"lighting"' not in text
-    assert '"emotion"' not in text
+    assert '"emotion": "visible emotional read"' in text
     assert "driving visual prompt" in text
     assert "where the camera is\nin relation to cast and action" in text
     assert "Each `cast_visible[]` entry is the frame-owned equivalent of legacy" in text
+    assert "`eye_direction` and `looking_at` are the eyeline" in text
     assert "age ids from the matching cast's `ages[].id`" in text
     assert "cast state ids from the selected age owner's `ages[].states[].id`" in text
     assert "Never shorten ids. All ids are the mandatory canonical format" in text
@@ -121,6 +133,11 @@ def test_manifest_frame_prompt_allows_generated_dialogue_only_for_creative_tiers
     assert "State selection is a render-control decision, not a caption" in text
     assert "Do not default a\nvisible cast to `base`" in text
     assert "`jacket_removed_sweat_damp`" in text
+    assert "## Frame Atomization And Selection" in text
+    assert "One frame = one subject + one visible action/change + one context" in text
+    assert "action -> reaction -> choice" in text
+    assert "select exactly the target number of atoms" in text
+    assert "subject/action/reaction/choice chain" in text
 
 
 def test_stage2_prose_prompt_authors_creative_dialogue_directly() -> None:
@@ -130,3 +147,13 @@ def test_stage2_prose_prompt_authors_creative_dialogue_directly() -> None:
     assert "At `creative` and `unbounded`, you may generate dialogue" in text
     assert "Do not wait for `src_lines`, `///DLG`, or" in text
     assert "short `dialogue` intent label, treat that label as intent only" in text
+
+
+def test_manifest_skeleton_dsl_prompt_carries_auto_atomization_contract() -> None:
+    text = (ROOT / "agent_prompts" / "manifest_hermetic_skeleton_dsl.md").read_text(encoding="utf-8")
+
+    assert "/:frame_count_hint=1" in text
+    assert "## Frame Budget Planning And Atomization" in text
+    assert "If `frameBudget=auto`, you DO decide each beat's initial frame density" in text
+    assert "one frame = one subject + one visible action/change + one context" in text
+    assert "subject/action/reaction/choice chain" in text

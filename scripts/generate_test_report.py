@@ -1161,6 +1161,19 @@ def _render_fpdf_fallback(obs: PipelineObservability, output: Path, *, title: st
             pdf.body(f"   out: {o}")
 
     pdf.heading("Frames (input text + thumbnail)")
+
+    def _frame_specific_text(raw: str) -> str:
+        """Drop the shared hidden-instruction preamble (`{All text inside this
+        bracket ...}`) so the 600-char excerpt shows THIS frame's content —
+        the preamble is identical boilerplate on every frame and previously
+        consumed the whole excerpt."""
+        text = (raw or "").lstrip()
+        if text.startswith("{"):
+            _, brace, rest = text.partition("}")
+            if brace and rest.strip():
+                return rest.strip()
+        return text
+
     for fr in obs.frames:
         pdf.body(f"{fr.frame_id} | scene={fr.scene_id} tod={fr.time_of_day} cam={fr.camera_facing} loc={fr.location_id}")
         if fr.composed_image_rel:
@@ -1176,7 +1189,7 @@ def _render_fpdf_fallback(obs: PipelineObservability, output: Path, *, title: st
                 pdf.image(buf, w=60)
             except Exception:  # noqa: bare-except-ok
                 pass
-        pdf.body("   " + (fr.input_prompt or fr.shot_description)[:600])
+        pdf.body("   " + _frame_specific_text(fr.input_prompt or fr.shot_description)[:600])
 
     if tests:
         pdf.heading("Test Outcomes")

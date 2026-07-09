@@ -590,6 +590,36 @@ def test_cast_identity_prompt_is_species_owned_and_state_free_per_age(tmp_path: 
     assert "identity pass only" in prompt
 
 
+def test_cast_identity_prompt_allows_animal_cast(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    cast = graph.cast["cast_nova"]
+    cast.name = "Rook"
+    cast.display_name = "Rook"
+    cast.species = "dog"
+    cast.identity = CastIdentity(
+        species="dog",
+        physical_description="large black-and-tan shepherd dog with alert ears and a curled tail",
+    )
+    graph.world.species_records.append(
+        SpeciesRecord(tag="dog", anatomy="quadruped canine body, muzzle, paws, tail, fur coat")
+    )
+
+    prompt = assemble_cast_identity_prompt(graph, "cast_nova")["prompt"].lower()
+
+    assert "species: dog" in prompt
+    assert "quadruped canine body" in prompt
+    assert "species-accurate body" in prompt
+    assert "species-appropriate baseline body" in prompt
+    assert "exactly one cast subject" in prompt
+    assert "output one cast subject only" in prompt
+    assert "not converted into a person or mascot suit" in prompt
+    assert "not anime" in prompt
+    assert "exactly one person" not in prompt
+    assert "output one person only" not in prompt
+    assert "human performer" not in prompt
+    assert "undergarment-clothed" not in prompt
+
+
 def test_phase4_cast_state_work_items_derive_from_matching_age_identity(tmp_path: Path) -> None:
     module = _load_graph_generate_assets_module()
     graph = build_live_smoke_graph(tmp_path)

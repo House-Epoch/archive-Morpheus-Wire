@@ -819,6 +819,18 @@ def main() -> None:
     LOGS_DIR = PROJECT_DIR / "logs"
     PIPELINE_LOGS_DIR = LOGS_DIR / "pipeline"
     log(f"Using project: {PROJECT_DIR}")
+    # Default-on observability from the very first LLM call: phases 1-2 author
+    # BEFORE any GraphStore exists (the store's __init__ is the other choke
+    # point), so arm the prompt trace + continuity contact log here where the
+    # project dir is first known. Env overrides still win inside each recorder.
+    try:
+        from pipeline.llm._prompt_trace import set_default_trace_dir
+        from observability.continuity_report import set_default_report_dir
+
+        set_default_trace_dir(LOGS_DIR)
+        set_default_report_dir(LOGS_DIR)
+    except Exception:  # noqa: BLE001 - observability never breaks the run
+        pass
 
     _manifest_runtime.setup_manifest_runtime(
         manifest_path=MANIFEST_PATH,
@@ -1163,6 +1175,14 @@ PHASE_DISPATCH: dict[int, str] = {
 }
 
 
+# G-M4 / R3 ordering (do not invert without updating end-state § hop map):
+#   Phase 1 graph → Gate A (spatial.scope_beat) → Gate B (spatial.world_build)
+#   → spatial.place_frames → spatial.camera_frames (soft-fail if MapCog down)
+#   may complete *before* Phase 4 identity refs — acts use placeholders for previs.
+#   Phase 2 contracts (may read stamps when present) → Phase 3 prompts
+#   → Phase 4 refs → Phase 5 stills (act_frame / FCW-only Q-E).
+#   Phase 5 still hard-requires Phase 4 cast/loc/prop identity refs.
+#   Spatial substeps: core.morpheuswire_contracts.DEFAULT_STATUS_SUBSTEPS_BY_PHASE.
 def dispatch_phase(
     runner,
     phase_number: int,

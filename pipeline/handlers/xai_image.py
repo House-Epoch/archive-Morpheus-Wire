@@ -24,6 +24,15 @@ from .base import BaseHandler, _tail_text, _trace_fields
 from .models import XAIImageInput, XAIImageOutput
 from .reference_pack import build_xai_rescue_sheet
 
+try:
+    from observability.api_call_logger import generation_ledger
+except Exception:  # noqa: BLE001 - ledger capture is optional observability
+    from contextlib import contextmanager
+
+    @contextmanager
+    def generation_ledger(**_kwargs):  # type: ignore[misc]
+        yield
+
 logger = logging.getLogger("pipeline.handlers.xai_image")
 
 DEFAULT_XAI_IMAGE_MODEL = "grok-imagine-image-pro"
@@ -220,7 +229,19 @@ class XAIImageHandler(BaseHandler):
         # behavior. The rescue sheet is already composed at a useful shape.
         if str(inp.aspect_ratio or "").strip().lower() == "auto":
             payload["aspect_ratio"] = "auto"
-        return await self._xai_image_request("/images/edits", payload, extra_headers), "edits", 1
+        # Ledger: the single rescue sheet ships as the only input image; it
+        # collapses the original refs, so record which sources it tiled.
+        with generation_ledger(
+            input_assets=[{
+                "position": 1,
+                "label": rescue_sheet.stem,
+                "kind": "reference_sheet",
+                "source": str(rescue_sheet),
+                "collapsed_from": [p.stem for p in existing_refs],
+            }],
+            prompt_text=inp.prompt,
+        ):
+            return await self._xai_image_request("/images/edits", payload, extra_headers), "edits", 1
 
     async def _xai_image_request(
         self,
@@ -246,6 +267,7 @@ class XAIImageHandler(BaseHandler):
                 metadata={
                     "model": payload.get("model"),
                     "handler": self.handler_name,
+                    "prompt_text": payload.get("prompt"),
                     **_trace_fields(extra_headers),
                 },
             ) as api_call:

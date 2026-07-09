@@ -34,6 +34,28 @@ from pipeline.runtime import processes as _proc_state
 from pipeline.runtime.log import DIM, RED, RESET
 
 
+def _safe_echo(text: str) -> None:
+    """Echo one streamed line without ever raising.
+
+    A Windows console with a legacy code page (cp1252) cannot encode every
+    character a UTF-8 subprocess emits (e.g. U+FFFD from errors="replace"
+    decoding); a plain print() then raises UnicodeEncodeError and KILLS the
+    phase mid-run. The echo is progress display only — degrade the characters,
+    never the pipeline.
+    """
+    try:
+        print(text, end="", flush=True)
+    except UnicodeEncodeError:
+        encoding = getattr(sys.stdout, "encoding", None) or "ascii"
+        degraded = text.encode(encoding, errors="replace").decode(encoding, errors="replace")
+        try:
+            print(degraded, end="", flush=True)
+        except Exception:  # noqa: BLE001 - echo must never break the stream loop
+            pass
+    except Exception:  # noqa: BLE001 - echo must never break the stream loop
+        pass
+
+
 def _stream_subprocess_windows(
     cmd,
     cwd=None,
@@ -98,12 +120,12 @@ def _stream_subprocess_windows(
                 stdout_parts.append(chunk)
                 if echo_stdout:
                     for line in text.splitlines(keepends=True):
-                        print(f"{DIM}[{label}]{RESET} {line}", end="", flush=True)
+                        _safe_echo(f"{DIM}[{label}]{RESET} {line}")
             else:
                 stderr_parts.append(chunk)
                 if echo_stderr:
                     for line in text.splitlines(keepends=True):
-                        print(f"{DIM}[{label}]{RESET} {RED}{line}{RESET}", end="", flush=True)
+                        _safe_echo(f"{DIM}[{label}]{RESET} {RED}{line}{RESET}")
         proc.wait()
     except (subprocess.TimeoutExpired, KeyboardInterrupt):
         _proc_state._unregister_proc(proc)
@@ -196,12 +218,12 @@ def _stream_subprocess(
                     stdout_parts.append(chunk)
                     if echo_stdout:
                         for line in text.splitlines(keepends=True):
-                            print(f"{DIM}[{label}]{RESET} {line}", end="", flush=True)
+                            _safe_echo(f"{DIM}[{label}]{RESET} {line}")
                 else:
                     stderr_parts.append(chunk)
                     if echo_stderr:
                         for line in text.splitlines(keepends=True):
-                            print(f"{DIM}[{label}]{RESET} {RED}{line}{RESET}", end="", flush=True)
+                            _safe_echo(f"{DIM}[{label}]{RESET} {RED}{line}{RESET}")
 
             if proc.poll() is not None:
                 # Drain remaining data from pipes
@@ -223,8 +245,8 @@ def _stream_subprocess(
                         )
                         if should_echo:
                             for line in text.splitlines(keepends=True):
-                                print(f"{DIM}[{label}]{RESET} {color}{line}"
-                                      f"{RESET if color else ''}", end="", flush=True)
+                                _safe_echo(f"{DIM}[{label}]{RESET} {color}{line}"
+                                           f"{RESET if color else ''}")
                 break
     except subprocess.TimeoutExpired:
         _proc_state._unregister_proc(proc)

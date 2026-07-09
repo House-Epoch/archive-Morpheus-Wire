@@ -94,6 +94,7 @@ export function AgentChat() {
     currentConversationId,
     setCurrentConversationId,
     schemaUpdate,
+    isObserver,
   } = useMorpheusStore();
   const [isRefreshingSchema, setIsRefreshingSchema] = useState(false);
   // Session-scoped suppression: once the user has clicked Update for a
@@ -468,6 +469,7 @@ export function AgentChat() {
   };
 
   const renderCheckpointActions = (message: AgentMessage) => {
+    if (isObserver) return null;
     if (!message.checkpoint) return null;
     if (message.id !== activeCheckpoint?.id) return null;
     return (
@@ -501,7 +503,10 @@ export function AgentChat() {
       return;
     }
     if (action === 'decline') {
-      void handleSend('Decline this plan. Do not make changes.');
+      // Must match the backend's _DECLINE_RE (keyword at end-of-string) and
+      // avoid _ACTION_VERB_PATTERN words like "changes", or the agent routes
+      // the decline into another approval plan instead of the decline branch.
+      void handleSend('decline');
       return;
     }
     setInputValue(`Revise the plan: ${plan.task || ''}`.trim() + ' ');
@@ -838,6 +843,13 @@ export function AgentChat() {
         </div>
       )}
 
+      {isObserver ? (
+        <div className="agent-input-container">
+          <p className="agent-helper-copy agent-observer-note">
+            Read-only shared view — chat, reviews, and edits are disabled.
+          </p>
+        </div>
+      ) : (
       <div className="agent-input-container">
         <div className="agent-input-wrapper">
           <textarea
@@ -879,6 +891,7 @@ export function AgentChat() {
             : 'Tip: shift-click anything in the workspace, then prompt Morpheus to conversate or execute.'}
         </p>
       </div>
+      )}
     </div>
   );
 }

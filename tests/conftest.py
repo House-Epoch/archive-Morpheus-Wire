@@ -11,13 +11,34 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-# The 3D scene-construction layer defaults to BYPASS in production while it is
-# extracted into a separate microservice (MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE,
-# see pipeline/graph/directional.py). The unit suites for that machinery
-# (tier-0, directional engine/bridge, grid blocking, floorplan conditioning)
-# legitimately test the FULL path, so the harness pins `full` as the test
-# default. Bypass-specific tests (tests/test_scene_construction_bypass.py)
-# monkeypatch.delenv/setenv per test, which overrides this default.
+
+# ── G-C4 ontology dual-read fixtures ─────────────────────────────────────────
+# Golden snapshots + builders live in tests/helpers/ontology_fixtures.py.
+# Prefer these over hand-rolled beat-as-scene graphs when testing topology.
+
+
+@pytest.fixture
+def graph_v1_minimal():
+    """Live ontology v1 (beat-as-scene) golden NarrativeGraph."""
+    from tests.helpers.ontology_fixtures import load_v1_minimal
+
+    return load_v1_minimal()
+
+
+@pytest.fixture
+def graph_v2_minimal():
+    """Ontology v2 (Scene→Beat→Frame) golden NarrativeGraph."""
+    from tests.helpers.ontology_fixtures import load_v2_minimal
+
+    return load_v2_minimal()
+
+# The 3D scene-construction layer defaults to BYPASS in production; the text-only
+# path uses cardinal view descriptions and skips floorplan attachment / engine
+# solves unless MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE=full is explicitly set.
+# The pin below keeps broad unit suites in full mode so the retained 3D machinery
+# is still exercised deliberately.
+# Bypass-specific tests (tests/test_scene_construction_bypass.py)
+# monkeypatch.setenv/delenv per test, which overrides this default.
 os.environ.setdefault("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", "full")
 
 

@@ -8,6 +8,81 @@
 
 ---
 
+## 2026-07-06 — Scene construction defaults to text-only directional bypass
+
+### What changed
+`MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE` now defaults to `bypass` again. The
+shipping path is text/cardinal directional behavior: no Tier-0 scene-construction
+agents, no floorplan attachment, no engine geometry solve, no previs/blocking
+render, and no floorplan-conditioned location grid unless `full` is explicitly
+selected.
+
+### Current contract
+- Default / unset mode: `bypass`.
+- Explicit 3D opt-in: set `MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE=full`.
+- In bypass mode, `build_engine_inputs()` and `apply_frame_geometry()` return
+  `None`; parser floorplan attachment is skipped; location prompts use semantic
+  cardinal view descriptions instead of floorplan conditioning.
+- The directional system is still active as a text/dict route: normalized
+  `camera_facing` plus the deterministic parse-time fallback selects the matching
+  cardinal view/image.
+
+### Files
+- `pipeline/graph/directional.py` — canonical mode default and helper.
+- `pipeline/graph/directional_bridge.py` — engine entry points gated by bypass.
+- `pipeline/graph/parser/core.py` — floorplan attachment skipped in bypass.
+- `pipeline/handlers/location_grid.py` — floorplan conditioning skipped in bypass.
+- `tests/test_scene_construction_bypass.py` — mode contract.
+
+---
+
+## 2026-07-02 — Project observer share links (view-only project sharing)
+
+### What it is
+A project owner can mint a **view-only share link** (`/?share=<token>`) from the
+Home screen's manage-mode Share button. Anyone with the link — no account, no
+whitelist — opens the project in **observer mode**: the full workspace renders
+(outline, script, cast, timeline, media, live WS updates) but every mutation is
+blocked server-side.
+
+### Schema
+New table `public.morpheuswire_project_share_links`
+(`supabase/migrations/20260702090000_project_share_links.sql`):
+`id uuid PK`, `project_id → user_projects(id) on delete cascade`,
+`owner_user_id → auth.users`, `token_hash text unique` (SHA-256 — the visible
+token is returned exactly once at create and never stored), `status
+('active'|'revoked')`, `view_count`, `last_viewed_at`, `expires_at` (nullable),
+`revoked_at`, `created_at`. RLS: owner select only; the gateway does all
+reads/writes with the service-role key. The table is also swept by project
+cascade-delete and the orphan cleanup (`web/routes/gateway_bridge_projects.py`).
+
+### Endpoints
+- Owner (bearer): `POST/GET /bridge/projects/{id}/share-links`,
+  `DELETE /bridge/projects/{id}/share-links/{link_id}` (revoke) —
+  `web/routes/gateway_share_links.py`.
+- Public (token is the capability, per-IP rate-limited like diagnostic links):
+  `GET /share/projects/{token}` (metadata), `POST /share/projects/{token}/select`
+  (rehydrate + spawn runtime; mirrors owner select minus last-opened bookkeeping).
+
+### Observer credential (how read-only is enforced)
+A validated share token rides on requests as `X-Share-Token` header or
+`share_token` query param (media `<img>`/WS URLs). The runtime proxies
+(`web/proxy.py`, `web/ws.py`) and the media signed-URL routes
+(`web/routes/gateway_bridge_media.py`) accept it via the optional
+`resolve_share_access` context dep (`web/routes/gateway_share_links.py`):
+GET/HEAD/OPTIONS only (403 otherwise), forwards the OWNER's identity headers to
+the sidecar plus `X-Morpheuswire-Observer: 1`, never claims/renews write leases.
+Pure helpers live in `web/project_share_links.py` (`mwview_` token prefix).
+
+### Frontend
+`/?share=<token>` boots `ObserverView` (`apps/morpheus-studio/src/components/ObserverView.tsx`)
+before any auth gating; `setApiShareToken` in `services/api.ts` threads the
+token through fetch/media/WS; store gains a non-persisted `isObserver` flag that
+hides chat composers, checkpoint actions, timeline tools, uploads, and export.
+Share modal: `components/ProjectShareModal.tsx`.
+
+---
+
 ## 2026-05-30 — Sub-location DIRECTION VARIANTS (canonical, persisted, first-class)
 
 ### What it is

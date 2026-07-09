@@ -256,6 +256,16 @@ class GraphStore:
             set_default_report_dir(self.project_dir / "logs")
         except Exception:  # noqa: BLE001 - observability never breaks the run
             pass
+        # Same choke point powers the default-on API prompt trace: land
+        # <project>/logs/prompts.jsonl so the pipeline reports' "API
+        # Operations" section is populated on deployed workers too (the env
+        # override MORPHEUSWIRE_PROMPT_TRACE_DIR still wins inside the tracer).
+        try:
+            from pipeline.llm._prompt_trace import set_default_trace_dir
+
+            set_default_trace_dir(self.project_dir / "logs")
+        except Exception:  # noqa: BLE001 - observability never breaks the run
+            pass
         # Fingerprint of the last successfully-saved graph JSON. Used by
         # checkpoint() to cheaply skip redundant writes when the graph is
         # unchanged since the last save — lets mutation sites call
@@ -289,6 +299,13 @@ class GraphStore:
             raise _drift_from_validation_error(
                 exc, schema_class="NarrativeGraph", context="GraphStore.load"
             ) from exc
+        # R1: rebind FramePromptNode views to registry FrameNodes after load
+        try:
+            from pipeline.graph.frame_state import rebind_all_frame_prompt_views
+
+            rebind_all_frame_prompt_views(self._graph)
+        except Exception:  # noqa: BLE001 — load must not fail on view rebind
+            pass
         return self._graph
 
     def save(self, graph: Optional[NarrativeGraph] = None) -> Path:
@@ -302,6 +319,15 @@ class GraphStore:
             raise ValueError("No graph to save. Load or initialize first.")
         if not isinstance(g, NarrativeGraph):
             raise TypeError(f"Expected NarrativeGraph, got {type(g).__name__}")
+
+        # R1: before persist, rebind prompt views so embedded FrameNode cannot
+        # diverge from graph.frames in the written snapshot.
+        try:
+            from pipeline.graph.frame_state import rebind_all_frame_prompt_views
+
+            rebind_all_frame_prompt_views(g)
+        except Exception:  # noqa: BLE001
+            pass
 
         # Re-validate before writing so direct in-memory mutations cannot bypass
         # the canonical graph contract.

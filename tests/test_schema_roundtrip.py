@@ -1,6 +1,8 @@
 """
 Schema round-trip tests — every §3.3 canonical node serializes and deserializes
 preserving every field. Catches accidental field drops during cluster work.
+
+G-C4: several cases use v1 BeatNode scene fields and frame.beat_id aliasing.
 """
 
 from __future__ import annotations
@@ -8,6 +10,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+
+# Module includes v1 beat-as-scene constructions; dual-read fixtures preferred for ontology tests.
+pytestmark = pytest.mark.ontology_v1
 
 from pipeline.graph.schema import (
     ProjectNode,

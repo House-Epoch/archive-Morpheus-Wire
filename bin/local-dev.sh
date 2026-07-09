@@ -192,9 +192,17 @@ ensure_data_dir() {
 }
 
 activate_venv() {
-  if [[ -d venv ]]; then
+  # POSIX venvs put the activate script under venv/bin/; a venv created by
+  # Windows `py -m venv` (this machine) puts a Git-Bash-compatible activate
+  # script under venv/Scripts/ instead. Without this fallback, `set -e`
+  # kills the whole script here with "venv/bin/activate: No such file or
+  # directory" before a single process spawns.
+  if [[ -f venv/bin/activate ]]; then
     # shellcheck disable=SC1091
     source venv/bin/activate
+  elif [[ -f venv/Scripts/activate ]]; then
+    # shellcheck disable=SC1091
+    source venv/Scripts/activate
   fi
 }
 

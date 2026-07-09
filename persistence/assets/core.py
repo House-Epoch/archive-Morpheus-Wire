@@ -29,7 +29,7 @@ from media.paths import (
 )
 from persistence.client import SupabaseRequestError
 from persistence.graph_snapshots import _lift_world_lock_pre_persist
-from persistence.usage import Usage
+from persistence.economy import Economy
 from core.logging import configure_logging, log_event
 
 LOGGER = configure_logging("morpheuswire-runtime")
@@ -215,6 +215,9 @@ def guess_asset_kind(rel_path: str | Path) -> str:
         return "report_artifact"
     if rel.startswith("logs/"):
         return "log_artifact"
+    # G-H7: act_frame.json + MapCog act PNGs under spatial/acts/
+    if rel.startswith("spatial/"):
+        return "spatial_artifact"
     return "project_file"
 
 
@@ -263,7 +266,7 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
     return True
 
 
-class Assets(Usage):
+class Assets(Economy):
     async def get_asset_by_rel_path(self, project_id: str, rel_path: str) -> dict[str, Any] | None:
         rows = await self.select_rows(
             MORPHEUSWIRE_PROJECT_ASSETS_TABLE,

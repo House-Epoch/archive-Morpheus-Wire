@@ -192,15 +192,20 @@ the speaker or action source `frame_role = object` when visible.
 
 ## Shot type discipline
 
-`composition.shot` is a strict 4-token enum (mirrored in code as
-`SHOT_VOCAB` in `pipeline/graph/phase2_node_rep.py`). Collapse the
-film-school full set into these canonical values:
+`composition.shot` is a strict 8-token ladder (mirrored in code as
+`SHOT_VOCAB` in `pipeline/graph/phase2_node_rep.py`) — the full
+film-school range is first-class; use the whole ladder instead of
+collapsing to the middle:
 
 ```
-close_up        — face, detail, object insert, or extreme close-up
-medium          — waist-up / head-and-torso dialogue scale
-medium_two_shot — two cast in shared frame
-wide            — full figure, environment-with-figure, or extreme wide
+extreme_close_up — eyes, hands, object macro detail
+close_up         — face or tight detail insert
+medium_close     — chest-up, intimate dialogue scale
+medium           — waist-up / head-and-torso dialogue scale
+medium_two_shot  — two cast in shared frame
+medium_wide      — full figure with near environment (cowboy territory)
+wide             — environment-with-figure, establishing scale
+extreme_wide     — vista, figure small in landscape/architecture
 ```
 
 The finer-grained coverage labels live in

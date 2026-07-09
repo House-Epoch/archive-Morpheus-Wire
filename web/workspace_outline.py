@@ -937,6 +937,8 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
     skeleton_markdown = read_text(project_dir / "creative_output" / "outline_skeleton.md")
     if not skeleton_markdown.strip():
         skeleton_markdown = read_text(project_dir / "creative_output" / "manifest.md")
+    # Prefer full hermetic manifest for spine extract when skeleton is a projection.
+    manifest_markdown = read_text(project_dir / "creative_output" / "manifest.md")
     bible = _build_outline_bible(project_dir)
     scene_packs = _build_outline_scene_packs(project_dir)
     scene_pack_by_id = {str(pack.get("beatId") or pack.get("sceneId") or ""): pack for pack in scene_packs}
@@ -954,6 +956,16 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
             location_node = locations.get(location_id, {})
             location_name = location_node.get("name") or location_id or ""
             frames_for_beat = outline_frames_by_scene.get(str(beat_id), [])
+            entry = str(
+                beat.get("entry_state")
+                or beat.get("entry_conditions")
+                or ""
+            ).strip()
+            exit_s = str(
+                beat.get("exit_state")
+                or beat.get("exit_conditions")
+                or ""
+            ).strip()
             items.append(
                 {
                     "id": beat_id,
@@ -977,8 +989,13 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                     "estimatedFrames": len(frames_for_beat) or len(beat.get("frame_ids") or []),
                     "timeOfDay": beat.get("time_of_day") or None,
                     "intExt": "",
-                    "entryConditions": None,
-                    "exitConditions": None,
+                    "entryConditions": entry or None,
+                    "exitConditions": exit_s or None,
+                    "entryState": entry,
+                    "exitState": exit_s,
+                    "beatIntent": str(
+                        beat.get("beat_intent") or beat.get("scene_intent") or ""
+                    ).strip(),
                     "continuityNotes": None,
                     "scenePack": scene_pack_by_id.get(str(beat_id)),
                     "frames": frames_for_beat,
@@ -995,6 +1012,16 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
             scene_pack = scene_pack_by_id.get(str(scene_id))
             pack_summary = str((scene_pack or {}).get("summary") or "").strip()
             pack_contract = (scene_pack or {}).get("contract") if isinstance((scene_pack or {}).get("contract"), dict) else {}
+            entry = str(
+                scene.get("entry_state")
+                or scene.get("entry_conditions")
+                or ""
+            ).strip()
+            exit_s = str(
+                scene.get("exit_state")
+                or scene.get("exit_conditions")
+                or ""
+            ).strip()
             items.append(
                 {
                     "id": scene_id,
@@ -1003,7 +1030,7 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                     "number": scene.get("scene_number") or len(items) + 1,
                     "heading": scene.get("scene_heading") or scene.get("title") or scene_id,
                     "title": scene.get("title") or "",
-                    "description": pack_summary or scene.get("emotional_arc") or scene.get("entry_conditions") or scene.get("title") or "",
+                    "description": pack_summary or scene.get("emotional_arc") or entry or scene.get("title") or "",
                     "location": location_name,
                     "locationId": location_id or "",
                     "characters": list(scene.get("cast_present") or []),
@@ -1011,8 +1038,13 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                     "estimatedFrames": _safe_int(scene.get("frame_count"), _safe_int(pack_contract.get("frame_budget"), len(scene.get("frame_ids") or []))),
                     "timeOfDay": scene.get("time_of_day") or None,
                     "intExt": scene.get("int_ext") or "",
-                    "entryConditions": scene.get("entry_conditions") or None,
-                    "exitConditions": scene.get("exit_conditions") or None,
+                    "entryConditions": entry or None,
+                    "exitConditions": exit_s or None,
+                    "entryState": entry,
+                    "exitState": exit_s,
+                    "beatIntent": str(
+                        scene.get("scene_intent") or scene.get("beat_intent") or ""
+                    ).strip(),
                     "continuityNotes": scene.get("continuity_notes") or None,
                     "scenePack": scene_pack,
                     "frames": outline_frames_by_scene.get(str(scene_id), []),
@@ -1026,13 +1058,192 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
         for item in items:
             item["frames"] = outline_frames_by_scene.get(str(item.get("id") or ""), [])
 
+    # Q4: advisory narrative gate packet (spine + entry/exit findings + wardrobe).
+    narrative_gate: dict[str, Any] = {}
+    try:
+        from pipeline.graph.narrative_tracking import (
+            apply_narrative_fields_to_scene_items,
+            build_outline_gate_packet,
+        )
+
+        narrative_gate = build_outline_gate_packet(
+            graph=graph if graph else None,
+            scenes=items,
+            manifest_text=manifest_markdown or skeleton_markdown,
+        )
+        items = apply_narrative_fields_to_scene_items(items, narrative_gate)
+    except Exception:  # noqa: BLE001 — gate must never break skeleton plan
+        narrative_gate = {
+            "storySpine": {"logline": "", "arc": [], "throughline": ""},
+            "beats": [],
+            "narrativeFindings": [],
+            "wardrobeFindings": [],
+            "advisoryCount": 0,
+            "blocking": False,
+            "error": "narrative_gate_build_failed",
+        }
+
+    outline_sections = _build_outline_sections(skeleton_markdown, items, bible, graph)
+    # Surface spine + findings as first-class outline sections for Studio consumers.
+    spine = narrative_gate.get("storySpine") if isinstance(narrative_gate.get("storySpine"), dict) else {}
+    findings = list(narrative_gate.get("narrativeFindings") or [])
+    outline_sections = [
+        {
+            "title": "Story Spine",
+            "kind": "story_spine",
+            "items": [
+                {
+                    "logline": spine.get("logline") or "",
+                    "arc": list(spine.get("arc") or []),
+                    "throughline": spine.get("throughline") or "",
+                    "focusType": "story_spine",
+                }
+            ],
+        },
+        {
+            "title": "Narrative findings",
+            "kind": "narrative_findings",
+            "items": findings,
+        },
+        *outline_sections,
+    ]
+
+    # G-H1: Scenes → Beats → Cameras tree + Gate A/B read model (dual-read).
+    outline_tree: dict[str, Any] = {
+        "graphSchemaVersion": 1,
+        "levels": ["scene", "beat", "camera"],
+        "sceneCount": 0,
+        "beatCount": 0,
+        "cameraCount": 0,
+        "scenes": [],
+        "gateB": {
+            "status": "pending",
+            "approvedAt": None,
+            "worldVersion": None,
+            "spatialMode": "none",
+            "warnings": [],
+            "label": "Gate B — full graph",
+        },
+        "hasThreeLevels": True,
+    }
+    try:
+        from pipeline.graph.outline_tree import build_outline_tree
+
+        if graph:
+            outline_tree = build_outline_tree(graph, project_dir=project_dir)
+        elif items:
+            # Pre-graph scene packs: one virtual beat per scene, cameras from frames.
+            pack_scenes: list[dict[str, Any]] = []
+            for index, item in enumerate(items, start=1):
+                scene_id = str(item.get("id") or f"scene_{index:02d}")
+                frames = item.get("frames") if isinstance(item.get("frames"), list) else []
+                cameras = []
+                for fi, frame in enumerate(frames, start=1):
+                    if not isinstance(frame, dict):
+                        continue
+                    cameras.append(
+                        {
+                            "id": str(frame.get("frameId") or f"{scene_id}:frame_{fi}"),
+                            "kind": "camera",
+                            "frameId": str(frame.get("frameId") or f"{scene_id}:frame_{fi}"),
+                            "localFrame": int(frame.get("localFrame") or fi),
+                            "rank": int(frame.get("localFrame") or fi),
+                            "title": str(frame.get("description") or f"Camera {fi}")[:80],
+                            "description": str(frame.get("description") or ""),
+                            "shotType": str(frame.get("shotTypeTag") or ""),
+                            "cameraFacing": "",
+                            "sceneId": scene_id,
+                            "parentBeatId": f"{scene_id}__primary",
+                            "actFrame": {
+                                "status": "none",
+                                "povPath": "",
+                                "planPath": "",
+                                "actFramePath": "",
+                                "storageKey": "",
+                                "hasPovPreview": False,
+                            },
+                        }
+                    )
+                pack_scenes.append(
+                    {
+                        "id": scene_id,
+                        "kind": "scene",
+                        "sceneId": scene_id,
+                        "number": int(item.get("number") or index),
+                        "title": str(item.get("title") or item.get("heading") or scene_id),
+                        "sceneIntent": str(item.get("beatIntent") or ""),
+                        "entryState": str(item.get("entryState") or item.get("entryConditions") or ""),
+                        "exitState": str(item.get("exitState") or item.get("exitConditions") or ""),
+                        "timeOfDay": item.get("timeOfDay"),
+                        "locationId": str(item.get("locationId") or ""),
+                        "castPresent": list(item.get("characters") or []),
+                        "beatCount": 1,
+                        "cameraCount": len(cameras),
+                        "gateA": {
+                            "status": "pending",
+                            "approvedAt": None,
+                            "mapcogScopeStatus": "none",
+                            "mapcogScopeRef": "",
+                            "warnings": [],
+                            "autoS0": False,
+                        },
+                        "beats": [
+                            {
+                                "id": f"{scene_id}__primary",
+                                "kind": "beat",
+                                "beatId": f"{scene_id}__primary",
+                                "number": 1,
+                                "title": "Primary beat",
+                                "virtual": True,
+                                "parentSceneId": scene_id,
+                                "beatIntent": str(item.get("beatIntent") or ""),
+                                "entryState": str(
+                                    item.get("entryState") or item.get("entryConditions") or ""
+                                ),
+                                "exitState": str(
+                                    item.get("exitState") or item.get("exitConditions") or ""
+                                ),
+                                "timeOfDay": item.get("timeOfDay"),
+                                "locationId": str(item.get("locationId") or ""),
+                                "castPresent": list(item.get("characters") or []),
+                                "cameraCount": len(cameras),
+                                "cameras": cameras,
+                            }
+                        ],
+                    }
+                )
+            outline_tree = {
+                "graphSchemaVersion": 1,
+                "levels": ["scene", "beat", "camera"],
+                "sceneCount": len(pack_scenes),
+                "beatCount": len(pack_scenes),
+                "cameraCount": sum(int(s.get("cameraCount") or 0) for s in pack_scenes),
+                "scenes": pack_scenes,
+                "gateB": outline_tree["gateB"],
+                "hasThreeLevels": True,
+            }
+    except Exception:  # noqa: BLE001 — tree must never break skeleton plan
+        outline_tree["error"] = "outline_tree_build_failed"
+
     return {
         "scenes": items,
         "totalScenes": len(items),
         "estimatedDuration": max(0, len(items) * 8),
         "markdown": skeleton_markdown,
-        "outlineSections": _build_outline_sections(skeleton_markdown, items, bible, graph),
+        "outlineSections": outline_sections,
         "summary": bible.get("summary") or {},
         "bible": bible,
         "scenePacks": scene_packs,
+        # Q4 gate surface (camelCase for Studio)
+        "storySpine": spine,
+        "narrativeFindings": findings,
+        "wardrobeFindings": list(narrative_gate.get("wardrobeFindings") or []),
+        "narrativeAdvisoryCount": int(narrative_gate.get("advisoryCount") or 0),
+        "narrativeGateBlocking": False,
+        # G-H1 ontology tree + spatial gates
+        "outlineTree": outline_tree,
+        "spatialGates": {
+            "gateB": outline_tree.get("gateB") or {},
+            "levels": outline_tree.get("levels") or ["scene", "beat", "camera"],
+        },
     }

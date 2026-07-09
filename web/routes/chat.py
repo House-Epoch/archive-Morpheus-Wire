@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -91,7 +92,12 @@ def create_chat_router(deps: ChatRouteDependencies) -> APIRouter:
         )
         coordination_before = deps.coordination_file_signature(project_dir)
         try:
-            response_text = deps.run_morpheus_chat(
+            # Off the event loop: the agent run is a long synchronous chain whose
+            # media tools call asyncio.run() internally and whose legacy tools
+            # sync-post back into this sidecar's own port — both require the
+            # loop to stay free (mirrors skeleton.py's gate-edit path).
+            response_text = await asyncio.to_thread(
+                deps.run_morpheus_chat,
                 req.content,
                 req.focusTarget,
                 req.focusTargets,

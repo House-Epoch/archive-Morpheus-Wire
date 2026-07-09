@@ -23,6 +23,9 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+# G-C4: BeatNode registry as frame parent (v1 beat-as-scene).
+pytestmark = pytest.mark.ontology_v1
+
 from observability.continuity_report import (
     CP_CARDINAL_LOCATION,
     CP_DIRECTIONAL_SOLVE,
@@ -455,6 +458,58 @@ def test_non_strict_grid_composite_fallback_still_returns(tmp_path: Path, monkey
         if r.get("contact_point") == CP_CARDINAL_LOCATION and r.get("source") == SRC_FALLBACK
     ]
     assert fallbacks, "expected the degrade to be recorded as SRC_FALLBACK"
+
+
+def test_flat_primary_with_mismatched_sidecar_is_not_quartered(tmp_path: Path, monkeypatch) -> None:
+    """PROVENANCE GUARD: an agent tool overwrote locations/primary/{id}.png with a
+    FLAT (non-grid) image. The provenance sidecar still records the sha256 of the
+    ORIGINAL grid, so the lazy per-frame re-cut must NOT quarter the flat primary
+    into garbage cells; the frame falls through to the existing degrade chain
+    (here the bare primary, since no cells exist on disk) and the guard is
+    recorded as 'location_primary_not_grid_provenance'."""
+    import json
+
+    from media.paths import location_grid_provenance_path
+
+    report_dir = tmp_path / "continuity"
+    monkeypatch.setenv("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", str(report_dir))
+    monkeypatch.delenv("MORPHEUSWIRE_DIRECTIONAL_STRICT", raising=False)
+    project_dir = tmp_path / "proj"
+
+    # The flat overwrite: a single-view photo where the 2x2 grid used to live.
+    primary = project_dir / "locations" / "primary" / f"{_LOCATION_ID}.png"
+    primary.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (64, 64), (120, 60, 60)).save(primary)
+
+    # Sidecar from the ORIGINAL grid cut — its sha256 cannot match the flat image.
+    sidecar = project_dir / location_grid_provenance_path(_LOCATION_ID)
+    sidecar.parent.mkdir(parents=True, exist_ok=True)
+    sidecar.write_text(
+        json.dumps({"location_id": _LOCATION_ID, "grid_sha256": "0" * 64}),
+        encoding="utf-8",
+    )
+
+    # Legacy/text facing path: a resolvable facing so the lazy re-cut WOULD fire
+    # without the guard (CI-safe: no engine).
+    graph = _build_graph("west")
+    graph.frames["f_001"].scene_intent = None
+    graph.frames["f_001"].camera_facing = "east"
+
+    resolved = ReferenceImageCollector(graph, project_dir)._resolve_location("f_001")
+
+    # NOT quartered: no cardinal cell was carved from the flat primary.
+    variants_dir = project_dir / "locations" / "variants"
+    assert not list(variants_dir.glob(f"{_LOCATION_ID}_*.png"))
+    # Degrade chain: no cells on disk -> the primary/composite fail-safe.
+    assert resolved == primary
+
+    guards = [
+        r for r in read_records(report_dir)
+        if r.get("contact_point") == CP_CARDINAL_LOCATION
+        and r.get("payload", {}).get("note") == "location_primary_not_grid_provenance"
+    ]
+    assert guards, "expected the provenance-guard contact record"
+    assert guards[-1]["payload"]["location_id"] == _LOCATION_ID
 
 
 def test_strict_mode_raises_on_primary_failsafe(tmp_path: Path, monkeypatch) -> None:

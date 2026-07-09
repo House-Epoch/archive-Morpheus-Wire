@@ -252,6 +252,7 @@ def test_service_health_cards_contract() -> None:
         "global_error_tickets",
         "ai_agent_shared_budget",
         "trace_coverage",
+        "mapcog_spatial",
     ]
 
 
@@ -316,6 +317,7 @@ async def test_build_ops_overview_contract(monkeypatch) -> None:
         "global_error_tickets",
         "ai_agent_shared_budget",
         "trace_coverage",
+        "mapcog_spatial",
     ]
     assert payload["queue"]["queued"] == 1
     assert payload["global_error_tickets"]["open_ticket_count"] == 1

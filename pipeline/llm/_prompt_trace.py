@@ -1,8 +1,12 @@
 """JSONL trace of xAI + Replicate prompts for E2E debrief PDFs.
 
-Gated by `MORPHEUSWIRE_PROMPT_TRACE_DIR`. When unset, every call is a no-op
-and the trace module is invisible. When set, every chat / prediction call
-appends one JSON line so an E2E run can be rendered to PDF afterwards.
+ON BY DEFAULT for project runs, mirroring observability/continuity_report.py:
+``GraphStore.__init__`` sets the process default to ``<project>/logs`` via
+:func:`set_default_trace_dir`, so worker/orchestrator runs land their trace in
+``<project>/logs/prompts.jsonl`` — exactly where the report intake
+(``observability/pipeline_intake.discover_prompts``) looks. The
+`MORPHEUSWIRE_PROMPT_TRACE_DIR` env var remains the explicit override and takes
+precedence. With neither set, every call is a no-op and the module is invisible.
 """
 
 from __future__ import annotations
@@ -20,14 +24,34 @@ from typing import Any
 _LOCK = threading.Lock()
 _TRACE_DIR_ENV = "MORPHEUSWIRE_PROMPT_TRACE_DIR"
 
+# Process-default trace directory (a project's ``logs/``). Set by
+# GraphStore.__init__ alongside the continuity-contact default so deployed
+# workers capture the API-call trace without any env plumbing.
+_DEFAULT_DIR: Path | None = None
+
+
+def set_default_trace_dir(directory: str | Path | None) -> None:
+    """Set the process-default prompt-trace directory. Env override still wins.
+
+    Never raises — observability must not break the run.
+    """
+    global _DEFAULT_DIR
+    try:
+        _DEFAULT_DIR = Path(directory) if directory else None
+    except Exception:  # noqa: BLE001 - observability never breaks the run
+        _DEFAULT_DIR = None
+
 
 def _trace_path() -> Path | None:
     raw = os.getenv(_TRACE_DIR_ENV, "").strip()
-    if not raw:
+    root = Path(raw) if raw else _DEFAULT_DIR
+    if root is None:
         return None
-    root = Path(raw)
-    root.mkdir(parents=True, exist_ok=True)
-    return root / "prompts.jsonl"
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        return root / "prompts.jsonl"
+    except Exception:  # noqa: BLE001 - observability never breaks the run
+        return None
 
 
 def _caller_phase() -> str:

@@ -1,0 +1,205 @@
+{
+  "schema_version": 3,
+  "project": {
+    "project_id": "fixture-v1-minimal",
+    "title": "V1 Minimal Fixture",
+    "pipeline": "story_upload",
+    "creative_freedom": "balanced",
+    "frame_budget": 2,
+    "provenance": {
+      "source_prose_chunk": "fixture project",
+      "generated_by": "test"
+    }
+  },
+  "world": {
+    "era": "modern",
+    "provenance": {
+      "source_prose_chunk": "fixture world",
+      "generated_by": "test"
+    }
+  },
+  "visual": {
+    "media_style": "live_clear",
+    "provenance": {
+      "source_prose_chunk": "fixture visual",
+      "generated_by": "test"
+    }
+  },
+  "cast": {
+    "cast_nova": {
+      "cast_id": "cast_nova",
+      "name": "Nova",
+      "provenance": {
+        "source_prose_chunk": "fixture cast",
+        "generated_by": "test"
+      }
+    }
+  },
+  "locations": {
+    "loc_alley": {
+      "location_id": "loc_alley",
+      "name": "Alley",
+      "provenance": {
+        "source_prose_chunk": "fixture location",
+        "generated_by": "test"
+      }
+    }
+  },
+  "beats": {
+    "b_f_001": {
+      "beat_id": "b_f_001",
+      "node_kind": "beat",
+      "parent_scene_id": "beat_001",
+      "ordinal": 0,
+      "time_of_day": "night",
+      "primary_location": "loc_alley",
+      "frame_ids": [
+        "f_001"
+      ],
+      "staging_plan": {},
+      "provenance": {
+        "source_prose_chunk": "frame 1 prose",
+        "generated_by": "test"
+      },
+      "field_provenance": {},
+      "what_happens": "Nova steps into the alley",
+      "line": "Nova steps into the alley",
+      "prose_span": "Nova steps into the dark alley.",
+      "visual_flow_element": null,
+      "has_dialogue": false,
+      "dialogue_gist": "",
+      "cast_in_frame": [
+        "cast_nova"
+      ],
+      "prop_in_frame": [],
+      "beat_type": "action",
+      "cast_present": [
+        "cast_nova"
+      ],
+      "props_present": []
+    },
+    "b_f_002": {
+      "beat_id": "b_f_002",
+      "node_kind": "beat",
+      "parent_scene_id": "beat_001",
+      "ordinal": 1,
+      "time_of_day": "night",
+      "primary_location": "loc_alley",
+      "frame_ids": [
+        "f_002"
+      ],
+      "staging_plan": {},
+      "provenance": {
+        "source_prose_chunk": "frame 2 prose",
+        "generated_by": "test"
+      },
+      "field_provenance": {},
+      "what_happens": "Nova whispers a warning",
+      "line": "Nova whispers a warning",
+      "prose_span": "\"They're early,\" she whispers.",
+      "visual_flow_element": null,
+      "has_dialogue": true,
+      "dialogue_gist": "cast_nova: They're early.",
+      "cast_in_frame": [
+        "cast_nova"
+      ],
+      "prop_in_frame": [],
+      "beat_type": "dialogue",
+      "cast_present": [
+        "cast_nova"
+      ],
+      "props_present": []
+    }
+  },
+  "frames": {
+    "f_001": {
+      "frame_id": "f_001",
+      "scene_id": "beat_001",
+      "parent_beat_id": "b_f_001",
+      "sequence_index": 0,
+      "cast_ids": [
+        "cast_nova"
+      ],
+      "narrative_beat": "Nova steps into the alley",
+      "source_text": "Nova steps into the dark alley.",
+      "shot_description": "wide shot of alley entrance",
+      "lighting": "low-key sodium",
+      "emotion": "wary",
+      "is_dialogue": false,
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "frame 1 prose",
+        "generated_by": "test"
+      }
+    },
+    "f_002": {
+      "frame_id": "f_002",
+      "scene_id": "beat_001",
+      "parent_beat_id": "b_f_002",
+      "sequence_index": 1,
+      "cast_ids": [
+        "cast_nova"
+      ],
+      "narrative_beat": "Nova whispers a warning",
+      "source_text": "\"They're early,\" she whispers.",
+      "shot_description": "close-up on Nova",
+      "lighting": "rim light",
+      "emotion": "tense",
+      "is_dialogue": true,
+      "dialogue": [
+        {
+          "speaker_tag": "cast_nova",
+          "text": "They're early.",
+          "text_coordinate": "dlg_1"
+        }
+      ],
+      "status": "pending",
+      "provenance": {
+        "source_prose_chunk": "frame 2 prose",
+        "generated_by": "test"
+      }
+    }
+  },
+  "frame_order": [
+    "f_001",
+    "f_002"
+  ],
+  "beat_order": [
+    "b_f_001",
+    "b_f_002"
+  ],
+  "seeded_domains": {
+    "world_context": true,
+    "visual_direction": true,
+    "cast_identity": true,
+    "locations": true,
+    "scenes": true,
+    "frames": true,
+    "beats": true
+  },
+  "graph_schema_version": 2,
+  "scene_nodes": {
+    "beat_001": {
+      "scene_id": "beat_001",
+      "title": "",
+      "time_of_day": "night",
+      "primary_location": "loc_alley",
+      "cast_present": [
+        "cast_nova"
+      ],
+      "props_present": [],
+      "beat_ids": [
+        "b_f_001",
+        "b_f_002"
+      ],
+      "provenance": {
+        "source_prose_chunk": "Nova enters the alley.",
+        "generated_by": "test"
+      },
+      "field_provenance": {}
+    }
+  },
+  "scene_order_ids": [
+    "beat_001"
+  ]
+}

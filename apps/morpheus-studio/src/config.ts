@@ -197,6 +197,8 @@ export interface PricingPlan {
   unit: string;
   featured: boolean;
   features: string[];
+  tier_id?: string;
+  badge?: string;
 }
 
 export interface PricingConfig {
@@ -207,17 +209,55 @@ export interface PricingConfig {
 }
 
 export const pricingConfig: PricingConfig = {
-  title: "Private rollout",
-  subtitle: "Morpheus Wire is invite-only while the web deployment path is hardened for production teams.",
-  ctaButtonText: "Request access",
+  title: "Plans & Pricing",
+  subtitle: "From trial to studio — pick the tier that fits your production workflow.",
+  ctaButtonText: "Get started",
   plans: [
     {
-      id: 1,
-      name: "Creator Preview",
+      id: 0,
+      name: "Trial",
       price: 0,
       unit: "invite",
+      featured: false,
+      tier_id: "trial",
+      badge: "Invite only",
+      features: ["$5 credit allocation", "30-frame cap per project", "Natural language project intake", "Prompt-to-film generation path"],
+    },
+    {
+      id: 1,
+      name: "Pay As You Go",
+      price: 0,
+      unit: "no monthly fee",
+      featured: false,
+      tier_id: "payg",
+      features: ["No subscription required", "75% API markup rate", "Project open fees apply", "Full frame budget range"],
+    },
+    {
+      id: 2,
+      name: "Starter",
+      price: 24.99,
+      unit: "mo",
+      featured: false,
+      tier_id: "starter",
+      features: ["$10 monthly credits included", "50% API markup rate", "No project open fees", "Priority queue access"],
+    },
+    {
+      id: 3,
+      name: "Creator",
+      price: 44.99,
+      unit: "mo",
       featured: true,
-      features: ["Natural language project intake", "Reference image upload", "Frame and timeline review", "Prompt-to-film generation path"],
+      tier_id: "creator",
+      features: ["$25 monthly credits included", "35% API markup rate", "CSV export & reports", "Advanced analytics dashboard"],
+    },
+    {
+      id: 4,
+      name: "Pro",
+      price: 69.99,
+      unit: "mo",
+      featured: false,
+      tier_id: "pro",
+      features: ["$50 monthly credits included", "25% API markup rate", "All Creator features", "Custom model pricing", "Dedicated support"],
     },
   ],
 };

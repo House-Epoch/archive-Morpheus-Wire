@@ -21,6 +21,8 @@ import type {
   WorkflowState,
 } from '../types';
 
+export type BillingTab = 'wallet' | 'usage' | 'credits' | 'plan';
+
 const ULID_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
 function createUlid(): string {
@@ -125,6 +127,13 @@ interface MorpheusState {
   // Navigation
   currentView: 'home' | 'project' | 'onboarding';
   setCurrentView: (view: 'home' | 'project' | 'onboarding') => void;
+
+  // Observer mode: true when the workspace was opened through a view-only
+  // share link. Read by mutation surfaces (chat composer, checkpoint actions,
+  // timeline tools, detail-panel edits) to hide/disable themselves. The
+  // gateway enforces read-only server-side regardless of this flag.
+  isObserver: boolean;
+  setIsObserver: (observer: boolean) => void;
 
   // Projects
   projects: Project[];
@@ -274,6 +283,10 @@ interface MorpheusState {
   setIsTimelineCollapsed: (collapsed: boolean) => void;
   isExportWizardOpen: boolean;
   setIsExportWizardOpen: (open: boolean) => void;
+  // Unified Billing & Credits modal — wallet, usage, buy credits, plan management.
+  billing: { open: boolean; tab: BillingTab };
+  openBilling: (tab?: BillingTab) => void;
+  closeBilling: () => void;
   mediaView: 'prompt' | 'image' | 'video';
   setMediaView: (view: 'prompt' | 'image' | 'video') => void;
   
@@ -353,6 +366,10 @@ export const useMorpheusStore = create<MorpheusState>()(
       // Navigation
       currentView: 'home',
       setCurrentView: (view) => set({ currentView: view }),
+
+      // Observer mode
+      isObserver: false,
+      setIsObserver: (observer) => set({ isObserver: observer }),
 
       // Projects
       projects: [],
@@ -758,6 +775,9 @@ export const useMorpheusStore = create<MorpheusState>()(
       setIsTimelineCollapsed: (collapsed) => set({ isTimelineCollapsed: collapsed }),
       isExportWizardOpen: false,
       setIsExportWizardOpen: (open) => set({ isExportWizardOpen: open }),
+      billing: { open: false, tab: 'wallet' },
+      openBilling: (tab = 'wallet') => set({ billing: { open: true, tab } }),
+      closeBilling: () => set((state) => ({ billing: { ...state.billing, open: false } })),
       mediaView: 'image',
       setMediaView: (view) => set({ mediaView: view }),
       
@@ -919,6 +939,19 @@ export const useMorpheusStore = create<MorpheusState>()(
         generationMode: state.generationMode,
         skeletonPlan: state.skeletonPlan,
         scriptText: state.scriptText,
+        // Observer sessions must not leak the shared project into the
+        // browser's persisted studio state — a later owner login on the same
+        // browser would otherwise try to reopen a project it doesn't own.
+        // Spread last so it overrides the keys above.
+        ...(state.isObserver
+          ? {
+              projects: [],
+              currentProject: null,
+              creativeConcept: null,
+              skeletonPlan: null,
+              scriptText: '',
+            }
+          : {}),
       }),
     }
   )

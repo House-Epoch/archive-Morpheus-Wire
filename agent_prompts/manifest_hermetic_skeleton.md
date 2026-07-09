@@ -32,7 +32,7 @@ principles — powers, force, daydreaming, luxuries, deities, traditions,
 cultures. List them under PRINCIPLE_{TAG}.
 
 CAST
-The cast are your strongest storytelling tool — treat them as first-class materials. Within the story's logic, identify and define every state a cast member will visually show, across ages and conditions. A state is any addressable change to the cast's visible appearance; make it the first-class instrument of expressing the cast. States follow from what the character is doing: being at work, a new day passing, an article of clothing ripped, an injury, a change the story demands, a reaction to the environment (shedding layers on a hot day). Declare as many states as the story genuinely needs to create an immersive world. The cast IDENTITY is their permanent physical appearance — stature, build, hair color, hair length, eye color, skin color — all translated into the JSON manifest. A cast member may appear at different ages, and each age owns its own states: Cast Identity owns Age, and Age owns States. Every cast must declare an age and at least one state; healthy, reasonable usage beyond the minimum is desired. Ground every cast appearance in the world they exist in — era, culture, and technology should shape state and appearance descriptions. Avoid generic descriptions like "black top": in ancient China, an alien world, or a modern business meeting that phrase means dramatically different garments.
+The cast are your strongest storytelling tool — treat them as first-class materials. Cast are not limited to humans: named, visible, speaking, acting, referenced, or continuity-relevant animals, creatures, robots, spirits, aliens, and other non-human beings are cast when the story treats them as character/body/voice tracks. Within the story's logic, identify and define every state a cast member will visually show, across ages and conditions. A state is any addressable change to the cast's visible appearance; make it the first-class instrument of expressing the cast. States follow from what the character is doing: being at work, a new day passing, an article of clothing ripped, an injury, a change the story demands, a reaction to the environment (shedding layers on a hot day). Declare as many states as the story genuinely needs to create an immersive world. The cast IDENTITY is their permanent physical appearance — species anatomy, stature, build, fur/skin/scales/feathers, hair or mane, eye color, body plan, markings, and other stable biological or constructed traits — all translated into the JSON manifest. A cast member may appear at different ages, and each age owns its own states: Cast Identity owns Age, and Age owns States. Every cast must declare an age and at least one state; healthy, reasonable usage beyond the minimum is desired. Ground every cast appearance in the world they exist in — era, culture, and technology should shape state and appearance descriptions. Avoid generic descriptions like "black top": in ancient China, an alien world, a modern business meeting, or a non-human animal context that phrase means dramatically different garments or may not apply at all.
 
 PROPS
 Each prop is an object a cast physically interacts with, carries, wears as an
@@ -113,8 +113,11 @@ Return exactly one JSON object matching the schema. Do not include markdown,
 fences, commentary, prose outside the object, YAML, screenplay text, or legacy
 manifest marker tokens such as `///`, `//:`, or `/:`.
 
-Do not include frame data. Per-beat frame workers author frames after this
-skeleton lands.
+Do not include frame data. Under Stage 1 beat-only (default:
+`MORPHEUSWIRE_STAGE1_BEAT_ONLY=1`), the runtime emits empty **camera shell**
+frames from your beats — there is no story-inventing frame wave. When that
+flag is off, a legacy per-beat frame worker may still author shot lists;
+either way, **story topology is owned here on beats**, not reinvented later.
 
 ## Full Skeleton Construction Shape
 
@@ -125,6 +128,16 @@ the source needs them.
 ```jsonc
 {
   "project": {},
+  "story_spine": {
+    "logline": "one sentence: the whole piece in a line",
+    "arc": [
+      "movement 1 (setup)",
+      "movement 2 (complication)",
+      "movement 3 (turn)",
+      "movement 4 (climax / resolution)"
+    ],
+    "throughline": "dramatic question / emotional engine that drives every beat"
+  },
   "world": {
     "era": "",
     "description": "",
@@ -283,7 +296,23 @@ the source needs them.
       "cast_present": [],
       "primary_location": "",
       "props_present": [],
-      "source_anchor": ""
+      "source_anchor": "",
+      "beat_intent": "what this beat does to the story (1 sentence)",
+      "entry_state": "required open state at beat start (1 sentence)",
+      "exit_state": "guaranteed close state at beat end (1 sentence)",
+      "arc_position": "which story_spine.arc movement this beat serves",
+      "kind_hint": "establish|character|dialogue|action|reaction|weight|transition",
+      "line": "who + what turns (one line — the story atom)",
+      "what_happens": "2–3 sentences story-rich when denser than line",
+      "has_dialogue": false,
+      "dialogue_gist": "",
+      "visual_requirements": {
+        "environment_keywords": [],
+        "pacing": "measured|tense|frenetic|slow-burn"
+      },
+      "cast_hint": [],
+      "prop_hint": [],
+      "frame_count_hint": 1
     }
   ]
 }
@@ -362,6 +391,18 @@ Location floorplan (`floorplan`):
   for a primary orienting feature. Place only the structural objects the camera
   and cast will reference; movable hand props belong in `props[]`, not here.
 
+## Story Spine Mandate (Q1 — non-optional)
+
+`story_spine` is a first-class plan-level record. Every skeleton MUST include:
+
+- `story_spine.logline` — one sentence covering the whole piece
+- `story_spine.arc` — 3 to 7 movement sentences (setup → complication → turn → …)
+- `story_spine.throughline` — the dramatic question / emotional engine
+
+Empty spine fields are a **hard incompleteness**. If the prior attempt omitted
+them, rewrite the full skeleton with spine filled (same mandate pattern as cast
+states: declare completely here; downstream cannot invent the spine).
+
 ## Required Records
 
 Cast, locations, and props are mandatory plan-level records — every manifest
@@ -372,10 +413,14 @@ not skippable.
 `world` record.
 
 `cast[]` object for every named, speaking, visible, referenced, or
-continuity-relevant person/body/voice track. Do not create grouped cast ids
-such as `cast_reporters`, `cast_team`, `cast_crowd`, or `cast_guards`. Split
-named guards, parents, siblings, witnesses, and team members when they speak,
-act, hold props, or matter to continuity.
+continuity-relevant character/body/voice track. This includes animals and other
+non-human beings when they are treated as characters or continuity-bearing
+subjects. Do not demote a named dog, horse, dragon, bird, creature, robot, or
+spirit to a prop just because it is not human. Do not create grouped cast ids
+such as `cast_reporters`, `cast_team`, `cast_crowd`, `cast_guards`,
+`cast_horses`, or `cast_dogs`. Split named guards, parents, siblings,
+witnesses, animals, team members, and other beings when they speak, act, hold
+props, or matter to continuity.
 
 `locations[]` object for every root place, and split its meaningful
 internal geography into `sub_locations[]`. Every root location must declare at
@@ -393,11 +438,82 @@ no props — do not invent accessories to fill the record. Add
 `states[]` entries for visible prop forms such as intact, broken, open, closed,
 on, off, clean, or damaged.
 
-`beats[]` object per natural event/action beat. A new beat is
-warranted by a location shift, time-of-day shift, major cast-roster shift, or a
-substantial action/conversation pivot. If `frame_budget` is numeric, choose a
-beat count that can reasonably support that exact total frame count. Prefer
-roughly 2-6 frames per beat.
+`beats[]` object per natural **story atom** (event/action/dialogue turn). A new
+beat is warranted by a location shift, time-of-day shift, major cast-roster
+shift, or a substantial action/conversation pivot. Under Stage 1 beat-only
+(default), **prefer one atomic event per beat** and set `frame_count_hint` to
+`1` (one primary camera shell). Do not hide multiple story turns in one beat
+expecting a frame worker to invent the missing middle — frame workers do not
+author story under beat-only.
+
+Each beat **must** include (mandated narrative + story atom fields):
+
+- `title` — short beat label for gate / tree
+- `beat_intent` — what this beat **does** to the story (1 sentence)
+- `entry_state` — required open state at beat start (1 sentence)
+- `exit_state` — guaranteed close state at beat end (1 sentence)
+- `arc_position` — which `story_spine.arc[]` movement this beat serves
+- `kind_hint` — one of `establish|character|dialogue|action|reaction|weight|transition`
+- `line` (or `what_happens`) — who + what turns in one concrete line
+- `has_dialogue` / `dialogue_gist` when speech matters
+- `visual_requirements` optional: `pacing` + `environment_keywords`
+- `cast_hint` / `prop_hint` optional visibility hints (subset of present lists)
+- `frame_count_hint` — **camera shell density** for this beat (not a second story
+  layer). With `frameBudget=auto` under beat-only, prefer `1`. With a numeric
+  budget, keep it as an honest density estimate; the orchestrator may rescale
+  shell counts to fit the hard total.
+
+**Reciprocity:** beat N+1 `entry_state` must be satisfiable from beat N
+`exit_state`. Empty `entry_state` / `exit_state` / `beat_intent` is incomplete
+output — fill them on correction.
+
+## Frame Budget Planning And Atomization
+
+**Primary atomization target = beats (story), not frames.**
+
+If `frameBudget` is numeric, choose a number of beats that can reasonably
+support that exact total **camera shell** count. Prefer fewer or equal shells
+than beats only when budget forces multi-camera coverage; otherwise one shell
+per beat. Numeric budgets are hard totals for shell count; the orchestrator
+distributes shells across beats after your skeleton lands.
+
+If `frameBudget=auto`, you DO decide each beat's initial frame density by
+writing `frame_count_hint` on every beat (camera shells under beat-only;
+default prefer `1`). The orchestrator uses that hint as the target shell/frame
+count for that beat. This is the current replacement for the old Creative
+Coordinator atomize pass.
+
+Before writing beats, atomize the source into story units (each becomes a beat):
+
+- establishment or reset: the environment/context the viewer needs before the
+  action can read;
+- subject action: who initiates a visible action, line, movement, or prop use;
+- receiving subject/object: who or what the action lands on;
+- reaction or choice: the visible decision, emotional turn, refusal, acceptance,
+  recognition, or consequence;
+- carry-forward: the beat that sets up the next beat.
+
+The old rule still applies as a **story** rule: one frame = one subject + one visible action/change
++ one context — under beat-only, that means **one beat** for each such atom
+(camera shells are empty placeholders). A causal chain such as "subject acts -> other subject reacts ->
+subject chooses the next action" is three candidate **beats** unless the target is
+being compressed. Do not hide multiple beats in one summary beat and expect the
+frame worker to invent the missing middle.
+
+Use these auto hints as practical defaults for `frame_count_hint` (**cameras**):
+
+- `1` frame: default under beat-only — one primary camera shell per beat.
+- `2` frames: only when multi-camera coverage of the **same** beat is intended.
+- `3-4` frames: rare at Stage 1; prefer splitting into more beats instead.
+- `5-6` frames: dialogue-heavy or action-heavy beat with several speaker turns,
+  prop transfers, reveals, or meaningful intermediate reactions.
+- `7-12` frames: only for dense source material under `auto` when legacy
+  frame-wave mode is on; under beat-only, split into more beats instead.
+
+When in doubt under `auto`, preserve source chronology, speaker turns,
+reactions, choices, and transitions. Under numeric budgets, reduce density by
+merging atmosphere with action or consequence with transition; never drop the
+ending or the subject/action/reaction/choice chain that makes the story legible.
 
 ## Cast Object Rules
 
@@ -405,21 +521,27 @@ Each `cast[]` object should carry:
 
 - `id`
 - `name`
-- `species` when non-human; omit or use `human` for ordinary human cast
+- `species` when non-human; omit or use `human` for ordinary human cast. For
+  animals and non-human cast, use the species tag that describes the actual body
+  plan, such as `dog`, `horse`, `wolf`, `dragon`, `robot`, or a story-specific
+  species id.
 - `age`
 - `gender`
 - `ethnicity` when source/reference material supports it
 - `summary`
 - `description`
-- `head` object with concrete face, eyes, hair, skin, and related permanent
-  identity details
-- `build` object with concrete stature and body-proportion details
+- `head` object with concrete face/head, eyes, muzzle/beak/snout if relevant,
+  hair/fur/feathers/scales/skin, markings, and related permanent identity
+  details
+- `build` object with concrete stature, body plan, limb/wing/tail proportions,
+  and species-appropriate body details
 - `ages[]`
 
-Cast identity describes permanent physiology and persona only. Clothing,
-wardrobe, jewelry, armor, uniforms, disguises, wounds, dirt, wetness, hair
-damage/disarray, and other renderable appearance states belong in
-`ages[].states[]`, not on the top-level cast object.
+Cast identity describes permanent physiology, species anatomy, and persona only.
+Clothing, wardrobe, tack, collars, harnesses, jewelry, armor, uniforms,
+disguises, wounds, dirt, wetness, fur/feather/hair damage or disarray, and
+other renderable appearance states belong in `ages[].states[]`, not on the
+top-level cast object.
 
 Use the cast -> age -> state hierarchy consistently: the cast owns identity
 continuity, each age object owns the temporal/lifecycle identity tier, and each
@@ -443,6 +565,8 @@ establishes:
 - wardrobe changes
 - uniforms, ceremony attire, disguises, role/suit pivots
 - wet, bloodied, soiled, sweat-damp, ash-streaked, injured, or damaged states
+- carried-configuration changes (pack on vs off, weapon slung vs drawn vs
+  shouldered, tools carried vs stowed, burden picked up or set down)
 - on-shift vs off-shift contexts
 - story-event aftermath
 - weather or time-passage changes that visibly alter clothing, hair, or
@@ -468,9 +592,10 @@ CastState image for that cast.
 
 State count should follow the story's visible logic, not a fixed minimum or
 maximum. A lead character in a multi-day or event-driven story commonly needs
-three to six states. A supporting character may need one state when they never
-visibly change, but should still receive additional states when the source
-shows a new outfit, occupational context, ceremony form, injury, or condition.
+four to eight states. A supporting character commonly needs two or three; a
+single state is right only when they truly never visibly change on screen, and
+they should still receive additional states when the source shows a new
+outfit, occupational context, ceremony form, injury, or condition.
 
 Do not wait for the source to use explicit costume labels. Infer state breaks
 from visible narrative transitions:
@@ -613,6 +738,12 @@ Each `beats[]` object must include:
 - `primary_location`
 - `props_present[]`
 - `source_anchor`
+- `beat_intent`
+- `entry_state`
+- `exit_state`
+- `arc_position` (when the arc movement is knowable)
+- `kind_hint`
+- `line` (or `what_happens`)
 
 `cast_present[]` is an array of declared cast ids. It may be empty for pure
 establishing, location-only, prop-only, or transition beats. Do not invent a
@@ -624,9 +755,9 @@ Never use a free-form location string.
 
 `props_present[]` is an array of declared root prop ids. It may be empty.
 
-Do not include frame-level fields in beats. Cast blocking, dialogue, props in
-hand, location per frame, sounds, shot descriptions, lighting, and emotion are
-authored by the frame workers.
+Do not include frame-level fields in beats. Cast blocking, full dialogue prose,
+props in hand, location per frame, sounds, shot descriptions, lighting, and
+emotion are owned later (camera shells / Stage 2). Story intent lives here.
 
 ## Source Anchors
 
@@ -664,8 +795,7 @@ public-address announcement, radio anchor, or unseen authority figure.
 
 Do not emit removed compatibility fields or media/storage fields anywhere:
 
-- `entry`
-- `exit`
+- bare `entry` / `exit` (use `entry_state` / `exit_state` instead)
 - per-entity `era`
 - `cultural_grounding`
 - `material_palette`
@@ -689,8 +819,12 @@ Do not emit removed compatibility fields or media/storage fields anywhere:
 Before output, silently verify:
 
 - Output is a single JSON object matching `MANIFEST_SKELETON_SCHEMA`.
+- `story_spine.logline`, `story_spine.arc` (3–7 items), and
+  `story_spine.throughline` are non-empty.
 - No frame array or frame object appears in the skeleton.
 - Every beat has exactly one source anchor.
+- Every beat has non-empty `title`, `beat_intent`, `entry_state`, `exit_state`,
+  `kind_hint`, and `line` (or `what_happens`).
 - Every cast, location, sublocation, prop, cast state, and prop state that a
   beat or future frame will reference is declared before the beats.
 - Every cast has at least one state, and every visible cast state the story

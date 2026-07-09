@@ -9,6 +9,7 @@ import mimetypes
 import os
 import re
 import shlex
+import shutil
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1041,6 +1042,49 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
         },
         {
             "type": "function",
+            "name": "spatial_re_place",
+            "description": (
+                "D8: Re-run MapCog place+camera for one or more frames (no world rebuild). "
+                "Requires approved=true (dual-approval). Soft-fails if MapCog is down."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Frame ids to re-place; omit for all place-dirty frames",
+                    },
+                    "approved": {
+                        "type": "boolean",
+                        "description": "Must be true after user dual-approval",
+                    },
+                },
+            },
+        },
+        {
+            "type": "function",
+            "name": "spatial_re_camera",
+            "description": (
+                "D8: Re-run MapCog camera stamp only for frames (no place, no world rebuild). "
+                "Requires approved=true (dual-approval). Soft-fails if MapCog is down."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                    },
+                    "approved": {
+                        "type": "boolean",
+                        "description": "Must be true after user dual-approval",
+                    },
+                },
+            },
+        },
+        {
+            "type": "function",
             "name": "regenerate_video_clip",
             "description": (
                 "Rebuild a frame video clip from the current graph-assembled video prompt, persist the prompt JSON, "
@@ -1714,10 +1758,18 @@ def make_project_tool_executor(
 
     def _cast_state_known(cast_node: Any, state_tag: str) -> bool:
         tag = str(state_tag or "").strip()
-        if not tag or tag == "base":
+        if not tag or tag in {"base", "base_reset", "restore_base"}:
             return True
         variants = getattr(cast_node, "state_variants", None) or {}
-        return tag in variants
+        if tag in variants:
+            return True
+        # Age-owned states: each age carries its own state set; checking only
+        # the legacy default-age map produced false "no matching state
+        # variant" warnings for valid non-default-age states.
+        for age_variant in (getattr(cast_node, "age_variants", None) or {}).values():
+            if tag in (getattr(age_variant, "states", None) or {}):
+                return True
+        return False
 
     def _frame_cast_map(graph: Any, frame: Any) -> dict[str, dict[str, str]]:
         out: dict[str, dict[str, str]] = {}
@@ -3486,6 +3538,20 @@ def make_project_tool_executor(
                 "ok": False,
                 "error": f"Local sidecar not reachable on {_backend_base_url()}. Ensure server.py is running.",
             }, ensure_ascii=False, indent=2)
+        except httpx.TimeoutException:
+            return json.dumps({
+                "ok": False,
+                "error": (
+                    f"Internal API call {route} timed out after {timeout:.0f}s. The sidecar may be "
+                    "busy or its event loop blocked; the operation did not commit."
+                ),
+            }, ensure_ascii=False, indent=2)
+        except httpx.HTTPStatusError as exc:
+            detail = exc.response.text[:500] if exc.response is not None else str(exc)
+            return json.dumps({
+                "ok": False,
+                "error": f"Internal API call {route} failed with HTTP {exc.response.status_code}: {detail}",
+            }, ensure_ascii=False, indent=2)
 
     def _generate_image_with_nanobanana(
         prompt: str,
@@ -3575,6 +3641,72 @@ def make_project_tool_executor(
             payload["frame_id"] = frame_id
         return _post_internal_api("/internal/extend-video", payload, timeout=1800.0)
 
+    def _spatial_re_place(
+        frame_ids: list[str] | None = None,
+        approved: bool = False,
+    ) -> str:
+        """D8: re-place frames via MapCog (dual-approval)."""
+        import json as _json
+
+        try:
+            from pipeline.graph.store import GraphStore
+            from pipeline.spatial.tools import re_place_frames
+
+            store = GraphStore(project_root)
+            if not store.exists():
+                return _json.dumps({"ok": False, "error": "no_graph"})
+            graph = store.load()
+            result = re_place_frames(
+                project_root,
+                graph,
+                frame_ids=frame_ids,
+                dual_approval=True,
+                approved=approved,
+            )
+            if result.get("ok") and approved:
+                try:
+                    store.save(graph)
+                except Exception:  # noqa: BLE001
+                    pass
+            return _json.dumps(result, default=str)
+        except Exception as exc:  # noqa: BLE001
+            return _json.dumps(
+                {"ok": False, "error": type(exc).__name__, "message": str(exc)[:300]}
+            )
+
+    def _spatial_re_camera(
+        frame_ids: list[str] | None = None,
+        approved: bool = False,
+    ) -> str:
+        """D8: re-camera frames via MapCog (dual-approval; no world export)."""
+        import json as _json
+
+        try:
+            from pipeline.graph.store import GraphStore
+            from pipeline.spatial.tools import re_camera_frames
+
+            store = GraphStore(project_root)
+            if not store.exists():
+                return _json.dumps({"ok": False, "error": "no_graph"})
+            graph = store.load()
+            result = re_camera_frames(
+                project_root,
+                graph,
+                frame_ids=frame_ids,
+                dual_approval=True,
+                approved=approved,
+            )
+            if result.get("ok") and approved:
+                try:
+                    store.save(graph)
+                except Exception:  # noqa: BLE001
+                    pass
+            return _json.dumps(result, default=str)
+        except Exception as exc:  # noqa: BLE001
+            return _json.dumps(
+                {"ok": False, "error": type(exc).__name__, "message": str(exc)[:300]}
+            )
+
     def _regenerate_frame_image(frame_id: str, force: bool = False) -> str:
         graph = _load_graph_store()
         prompt_payload = assemble_image_prompt(graph, frame_id, project_dir=project_root)
@@ -3663,6 +3795,58 @@ def make_project_tool_executor(
         response["cast_id"] = cast_id
         return json.dumps(response, ensure_ascii=False, indent=2)
 
+    def _refresh_location_direction_cells(location_id: str) -> dict[str, Any]:
+        """Re-cut cardinal cells from the grid primary and re-point frames.
+
+        EVERY path that changes locations/primary/{id}.png must run this:
+        the per-frame resolver serves locations/variants/{id}_{facing}.png,
+        so a changed primary otherwise leaves frames on stale cells (or
+        quartering a non-grid primary into garbage crops). The cut also
+        rewrites the {id}.grid.json provenance sidecar the resolver checks.
+        """
+        from pipeline.handlers.location_grid import extract_directional_location_variants
+
+        summary: dict[str, Any] = {"cells_recut": [], "frames_repointed": 0}
+        grid_primary = project_root / "locations" / "primary" / f"{location_id}.png"
+        if not grid_primary.exists():
+            summary["note"] = "grid primary missing; cells not re-cut"
+            return summary
+        try:
+            variants = extract_directional_location_variants(grid_primary, location_id)
+        except Exception as exc:  # noqa: BLE001 - cut is best-effort
+            summary["note"] = f"cell re-cut failed: {exc}"
+            return summary
+        summary["cells_recut"] = sorted(variants.keys())
+        try:
+            store = GraphStore(project_root)
+            if store.exists():
+                from pipeline.graph.runtime_state import (
+                    mark_location_direction_variant_asset,
+                    refresh_frame_location_media_paths,
+                )
+
+                graph = store.load()
+                stamped = False
+                for direction in variants.keys():
+                    try:
+                        if mark_location_direction_variant_asset(graph, location_id, direction):
+                            stamped = True
+                    except Exception:  # noqa: BLE001 - one bad variant must not break the rest
+                        continue
+                repointed = int(refresh_frame_location_media_paths(graph) or 0)
+                summary["frames_repointed"] = repointed
+                if stamped or repointed:
+                    store.save(graph)
+        except Exception as exc:  # noqa: BLE001 - pointer refresh is additive
+            summary["note"] = f"variant/pointer refresh incomplete: {exc}"
+        for direction in variants.keys():
+            mark_project_file_change(
+                project_root,
+                f"locations/variants/{location_id}_{direction}.png",
+                source="morpheus_location_cell_refresh",
+            )
+        return summary
+
     def _regenerate_location_reference(location_id: str, force: bool = False) -> str:
         from pipeline.graph.prompt_assembler import assemble_location_prompt
 
@@ -3676,17 +3860,24 @@ def make_project_tool_executor(
         if force and output_abs.exists():
             output_abs.unlink()
 
+        # The primary IS the 2x2 directional grid: generate through the grid
+        # handler (same endpoint as Phase 4), never /internal/generate-frame —
+        # a flat image here poisons every cardinal cell cut from it.
+        grid_request: dict[str, Any] = {
+            "prompt": prompt_payload.get("prompt") or "",
+            "location_id": location_id,
+            "output_path": str(output_abs),
+            "output_format": output_abs.suffix.lstrip(".") or "png",
+            "template_type": prompt_payload.get("template_type") or "exterior",
+        }
+        for key in ("seed", "cardinal_views", "floorplan", "root_floorplan", "sub_anchor"):
+            value = prompt_payload.get(key)
+            if value:
+                grid_request[key] = value
         response = json.loads(
             _post_internal_api(
-                "/internal/generate-frame",
-                {
-                    "prompt": prompt_payload.get("prompt") or "",
-                    "size": prompt_payload.get("size") or "landscape_16_9",
-                    "output_path": str(output_abs),
-                    "output_format": output_abs.suffix.lstrip(".") or "png",
-                    "reference_images": [],
-                    "frame_id": f"location_{location_id}",
-                },
+                "/internal/generate-location-grid",
+                grid_request,
                 timeout=1800.0,
             )
         )
@@ -3699,6 +3890,7 @@ def make_project_tool_executor(
             modified_by="morpheus_apply_mode",
         )
         mark_project_file_change(project_root, rel_output, source="morpheus_regenerate_location")
+        response["direction_cells"] = _refresh_location_direction_cells(location_id)
         response["graph_image_path"] = rel_output
         response["prompt_path"] = _project_relative(prompt_path)
         response["location_id"] = location_id
@@ -4034,6 +4226,14 @@ def make_project_tool_executor(
             kwargs["frame_id"],
             force=bool(kwargs.get("force", False)),
         ),
+        "spatial_re_place": lambda **kwargs: _spatial_re_place(
+            frame_ids=kwargs.get("frame_ids"),
+            approved=bool(kwargs.get("approved", False)),
+        ),
+        "spatial_re_camera": lambda **kwargs: _spatial_re_camera(
+            frame_ids=kwargs.get("frame_ids"),
+            approved=bool(kwargs.get("approved", False)),
+        ),
         "regenerate_video_clip": lambda **kwargs: _regenerate_video_clip(
             kwargs["frame_id"],
             duration=kwargs.get("duration"),
@@ -4137,6 +4337,15 @@ def make_project_tool_executor(
                 )
             )
             new_ref_rel = _project_relative(output_abs)
+            if kind == "location":
+                # The per-frame resolver reads the CONVENTION grid primary
+                # (locations/primary/{id}.png), never the pointer — a
+                # timestamped edit file leaves every frame on the pre-edit
+                # cells. Publish the edit onto the convention path and re-cut.
+                convention_abs = project_root / "locations" / "primary" / f"{target}.png"
+                convention_abs.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(output_abs, convention_abs)
+                new_ref_rel = _project_relative(convention_abs)
             patch_graph_node(
                 project_root,
                 kind,
@@ -4153,6 +4362,14 @@ def make_project_tool_executor(
                     "prediction_id": edit_response.get("prediction_id"),
                 }
             )
+            if kind == "location":
+                report["steps"].append(
+                    {
+                        "step": "refresh_location_cells",
+                        "ok": True,
+                        **_refresh_location_direction_cells(target),
+                    }
+                )
         elif regenerate_reference:
             regen = {
                 "cast": _regenerate_cast_composite,

@@ -1,0 +1,25 @@
+{
+  "project_token": "mw_fixture_teahouse",
+  "world_version": 3,
+  "run_id": "run_fixture_cam_001",
+  "frames": [
+    {
+      "frame_id": "scene_001__f001",
+      "beat_id": "beat_001",
+      "rank": 1,
+      "shot_kind_hint": "medium",
+      "cam_direction_hint": "north",
+      "target_focus": "cast_mei",
+      "act_place_ref": "acts/mw_fixture_teahouse/v3/beat_001/place",
+      "neighbors": {
+        "prev_frame_id": null,
+        "next_frame_id": null
+      }
+    }
+  ],
+  "options": {
+    "max_cameras_per_beat": 3,
+    "render_primary": true,
+    "include_plan": true
+  }
+}

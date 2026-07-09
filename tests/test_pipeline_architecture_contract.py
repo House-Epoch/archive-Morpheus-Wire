@@ -70,7 +70,11 @@ def test_phase5_frame_path_uses_single_sequential_prior_frame_route() -> None:
     # Single sequential route: one in-order loop over graph.frame_order,
     # no concurrent fan-out, no alternate ladder-selection route.
     assert "strict sequence" in phase5_driver
-    assert "for i, frame_id in enumerate(graph.frame_order, 1)" in phase5_body
+    # May use a local frame_order copy (e.g. after TEST_MAX_FRAMES cap)
+    assert (
+        "for i, frame_id in enumerate(graph.frame_order, 1)" in phase5_body
+        or "for i, frame_id in enumerate(frame_order, 1)" in phase5_body
+    )
     assert "ThreadPoolExecutor" not in phase5_body
     assert "as_completed" not in phase5_body
     assert "FRAME_GEN_CONCURRENCY" not in phase5_driver

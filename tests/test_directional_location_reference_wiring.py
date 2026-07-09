@@ -23,7 +23,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from PIL import Image
+
+# G-C4: BeatNode registry as frame parent (v1 beat-as-scene).
+pytestmark = pytest.mark.ontology_v1
 
 from media.paths import (
     frame_blocking_path,

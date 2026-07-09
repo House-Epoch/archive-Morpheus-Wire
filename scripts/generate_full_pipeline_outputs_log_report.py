@@ -178,11 +178,40 @@ def build_report(
         # Surface the actual per-frame camera-facing / directional contacts (the drift evidence).
         facing = [c for c in contacts if str(c.get("contact_point")) in ("camera_facing", "directional_solve", "cardinal_location_ref")]
         if facing:
-            pdf.body_line("Per-frame directional contacts (most recent 80):")
-            for c in facing[-80:]:
+            # The jsonl accumulates across job runs and some call sites log the
+            # same contact more than once — collapse identical (cp, frame, src,
+            # payload) rows, keeping the LATEST, so the report reads one line
+            # per distinct contact instead of a wall of duplicates.
+            deduped: dict[str, dict] = {}
+            for c in facing:
+                key = json.dumps(
+                    [c.get("contact_point"), c.get("frame_id"), c.get("source"), c.get("payload")],
+                    sort_keys=True, default=str,
+                )
+                deduped[key] = c
+            unique = list(deduped.values())
+            dropped = len(facing) - len(unique)
+            pdf.body_line(
+                f"Per-frame directional contacts (most recent 80 of {len(unique)} distinct"
+                + (f"; {dropped} duplicate rows collapsed" if dropped else "") + "):"
+            )
+            for c in unique[-80:]:
+                # Detail fields live under the record's ``payload`` (see
+                # observability/continuity_report.py record_contact). Key names
+                # vary by contact point: cardinal_location_ref carries
+                # ``facing``/``location_id``/``note``; camera_facing carries
+                # ``resolved``/``cam_direction_hint``.
+                p = c.get("payload") if isinstance(c.get("payload"), dict) else {}
+                facing_val = p.get("facing") or p.get("resolved") or p.get("camera_facing") or "-"
+                loc_val = p.get("location_id") or c.get("location_id") or "-"
+                extras = ", ".join(
+                    f"{k}={p[k]}"
+                    for k in ("facing_source", "selected", "note", "variant_path", "reason", "cam_direction_hint")
+                    if p.get(k) not in (None, "")
+                )
                 pdf.body_line(
                     f"  [{c.get('contact_point')}] frame={c.get('frame_id','-')} src={c.get('source','-')} "
-                    f"facing={c.get('camera_facing','-')} loc={c.get('location_id','-')}"
+                    f"facing={facing_val} loc={loc_val}{('  ' + extras) if extras else ''}"
                 )
     else:
         pdf.body_line(

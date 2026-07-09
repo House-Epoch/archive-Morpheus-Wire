@@ -5,6 +5,8 @@ Validators covered:
   - continuity_validator.validate_continuity
   - dialogue_validator.validate_dialogue_project
   - prompt_pair_validator.PromptPairValidator
+
+G-C4: graphs use BeatNode primary_location / beat_order (v1 scene shape).
 """
 
 from __future__ import annotations
@@ -12,6 +14,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+
+pytestmark = pytest.mark.ontology_v1
 
 from pipeline.graph.schema import (
     ProjectNode,
@@ -21,6 +25,7 @@ from pipeline.graph.schema import (
     BeatNode,
     FrameNode,
     FrameCastVisible,
+    CastFrameRole,
     NarrativeGraph,
     Provenance,
 )
@@ -303,6 +308,189 @@ def test_prompt_pair_subject_count_ignores_emotion_intensity_decimal():
         if issue.category == PromptPairCategory.SUBJECT_COUNT_CONSISTENCY
         and issue.severity == IssueSeverity.ERROR
     ]
+
+
+def test_prompt_pair_subject_count_uses_on_screen_cast_only():
+    """Off-screen cast records are continuity state, not rendered subjects.
+
+    The image assembler writes "Exactly N visible subject(s)" from cast whose
+    FrameCastVisible.position is not off_screen. The validator must use the
+    same expected logic or it blocks correct one-subject shots that preserve an
+    off-screen dialogue/attention cast record.
+    """
+    from pipeline.graph.validators.prompt_pair import (
+        IssueSeverity,
+        PromptPairCategory,
+        PromptPairValidator,
+        _build_frame_prompt_evidence,
+    )
+
+    graph = NarrativeGraph(
+        project=ProjectNode(project_id="val-test", title="Validator Test"),
+        cast={
+            "cast_alice": CastNode(
+                cast_id="cast_alice",
+                name="Alice",
+                identity=CastIdentity(),
+                provenance=Provenance(source_prose_chunk="test", generated_by="test"),
+            ),
+            "cast_bob": CastNode(
+                cast_id="cast_bob",
+                name="Bob",
+                identity=CastIdentity(),
+                provenance=Provenance(source_prose_chunk="test", generated_by="test"),
+            ),
+        },
+        locations={
+            "loc_1": LocationNode(
+                location_id="loc_1",
+                name="Alley",
+                description="dark alley",
+                provenance=Provenance(source_prose_chunk="test", generated_by="test"),
+            )
+        },
+        beats={
+            "beat_1": BeatNode(
+                beat_id="beat_1",
+                time_of_day="night",
+                cast_present=["cast_alice", "cast_bob"],
+                primary_location="loc_1",
+                props_present=[],
+                provenance=Provenance(source_prose_chunk="test", generated_by="test"),
+            )
+        },
+        frames={
+            "f_001": FrameNode(
+                frame_id="f_001",
+                scene_id="beat_1",
+                parent_beat_id="beat_1",
+                sequence_index=0,
+                cast_ids=["cast_alice", "cast_bob"],
+                cast_visible=[
+                    FrameCastVisible(
+                        cast_id="cast_alice",
+                        frame_role=CastFrameRole.SUBJECT,
+                        position="frame_center",
+                    ),
+                    FrameCastVisible(
+                        cast_id="cast_bob",
+                        frame_role=CastFrameRole.OBJECT,
+                        position="off_screen",
+                    ),
+                ],
+                shot_description="medium single on Alice listening to Bob off camera",
+                provenance=Provenance(source_prose_chunk="test", generated_by="test"),
+            )
+        },
+        frame_order=["f_001"],
+        beat_order=["beat_1"],
+    )
+    evidence = _build_frame_prompt_evidence(graph, "f_001")
+    assert evidence.visible_cast_ids == ["cast_alice", "cast_bob"]
+    assert evidence.on_screen_cast_ids == ["cast_alice"]
+    assert evidence.subject_count == 1
+
+    image_prompt = {
+        "frame_id": "f_001",
+        "scene_id": "beat_1",
+        "dialogue_coverage_roles": [],
+        "dialogue_coverage_ids": [],
+        "dialogue_present": False,
+        "prompt": "SUBJECT COUNT:\n- Exactly 1 visible subject(s).",
+    }
+    video_prompt = {
+        "frame_id": "f_001",
+        "scene_id": "beat_1",
+        "dialogue_coverage_roles": [],
+        "dialogue_coverage_ids": [],
+        "dialogue_present": False,
+        "dialogue_fit_status": "no_dialogue",
+        "prompt": "Do not exceed 1 visible subject(s). cast_alice listens.",
+    }
+
+    issues = PromptPairValidator().validate(image_prompt, video_prompt, evidence)
+    assert not [
+        issue
+        for issue in issues
+        if issue.category == PromptPairCategory.SUBJECT_COUNT_CONSISTENCY
+        and issue.severity == IssueSeverity.ERROR
+    ]
+
+
+def test_prompt_pair_subject_count_promotes_explicit_two_subject_text(tmp_path: Path):
+    from pipeline.graph.prompt_assembler import assemble_image_prompt
+    from pipeline.graph.validators.prompt_pair import _build_frame_prompt_evidence
+
+    graph = NarrativeGraph(
+        project=ProjectNode(project_id="val-test", title="Validator Test"),
+        cast={
+            "cast_alice": CastNode(
+                cast_id="cast_alice",
+                name="Alice",
+                identity=CastIdentity(),
+                provenance=Provenance(source_prose_chunk="test", generated_by="test"),
+            ),
+            "cast_bob": CastNode(
+                cast_id="cast_bob",
+                name="Bob",
+                identity=CastIdentity(),
+                provenance=Provenance(source_prose_chunk="test", generated_by="test"),
+            ),
+        },
+        locations={
+            "loc_1": LocationNode(
+                location_id="loc_1",
+                name="Alley",
+                description="dark alley",
+                provenance=Provenance(source_prose_chunk="test", generated_by="test"),
+            )
+        },
+        beats={
+            "beat_1": BeatNode(
+                beat_id="beat_1",
+                time_of_day="night",
+                cast_present=["cast_alice", "cast_bob"],
+                primary_location="loc_1",
+                props_present=[],
+                provenance=Provenance(source_prose_chunk="test", generated_by="test"),
+            )
+        },
+        frames={
+            "f_001": FrameNode(
+                frame_id="f_001",
+                scene_id="beat_1",
+                parent_beat_id="beat_1",
+                sequence_index=0,
+                location_id="loc_1",
+                cast_ids=["cast_alice", "cast_bob"],
+                cast_visible=[
+                    FrameCastVisible(
+                        cast_id="cast_alice",
+                        frame_role=CastFrameRole.SUBJECT,
+                        position="frame_left_third",
+                    ),
+                    FrameCastVisible(
+                        cast_id="cast_bob",
+                        frame_role=CastFrameRole.OBJECT,
+                        position="off_screen",
+                    ),
+                ],
+                shot_description="medium shot with two subjects facing the doorway",
+                provenance=Provenance(source_prose_chunk="test", generated_by="test"),
+            )
+        },
+        frame_order=["f_001"],
+        beat_order=["beat_1"],
+    )
+
+    evidence = _build_frame_prompt_evidence(graph, "f_001")
+    assert evidence.visible_cast_ids == ["cast_alice", "cast_bob"]
+    assert evidence.on_screen_cast_ids == ["cast_alice", "cast_bob"]
+    assert evidence.subject_count == 2
+
+    image_prompt = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
+    assert "Exactly 2 visible subject(s)." in image_prompt["prompt"]
+    assert "Deliberately OUT of this shot" not in image_prompt["prompt"]
 
 
 def test_prompt_pair_dialogue_fit_accepts_authored_duration_status():

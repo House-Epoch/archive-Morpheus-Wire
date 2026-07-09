@@ -1,5 +1,5 @@
 import { createClient, type AuthChangeEvent, type SupabaseClient } from '@supabase/supabase-js';
-import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig } from '../types/auth';
+import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, ConsentStatus } from '../types/auth';
 
 let cachedConfigKey = '';
 let cachedClient: SupabaseClient | null = null;
@@ -124,6 +124,37 @@ export async function fetchAuthBootstrap(accessToken: string): Promise<AuthBoots
     headers: {
       Authorization: `Bearer ${accessToken}`,
     },
+  });
+}
+
+export interface LegalDocument {
+  doc: string;
+  version: string;
+  markdown: string;
+}
+
+export async function fetchLegalDoc(doc: string): Promise<LegalDocument> {
+  return fetchJson<LegalDocument>(`/api/legal/${encodeURIComponent(doc)}`);
+}
+
+export interface ConsentRecordResult {
+  ok: boolean;
+  recorded: string[];
+  consent: ConsentStatus;
+}
+
+/**
+ * Record that the signed-in user accepts the current legal-document versions.
+ * Requires the Supabase access token so the gateway can attribute consent.
+ */
+export async function recordConsent(accessToken: string): Promise<ConsentRecordResult> {
+  return fetchJson<ConsentRecordResult>('/api/account/consent', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ accept_all: true }),
   });
 }
 

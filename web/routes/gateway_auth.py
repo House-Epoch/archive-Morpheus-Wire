@@ -62,6 +62,7 @@ class GatewayAuthDependencies:
     bearer_token_from_request: Callable[[Request], str | None]
     fetch_supabase_user: Callable[[str | None], Awaitable[dict[str, Any] | None]]
     resolve_viewer_from_email: Callable[[str], Awaitable[dict[str, Any]]]
+    fetch_consent_status: Callable[[str, str], Awaitable[dict[str, Any]]]
     gateway_log: Callable[..., None]
     # Optional: when wired, /auth/bootstrap inlines the caller's user_profiles
     # row so the SPA can render the profile page without a follow-up fetch.
@@ -181,6 +182,7 @@ async def redeem_trial_invite(
         raise HTTPException(status_code=409, detail="Trial invite link has already been used.")
 
     has_account = await deps.supabase_admin_has_user(normalized)
+
     deps.gateway_log(
         logging.INFO,
         "trial_invite_redeemed",
@@ -243,9 +245,24 @@ async def auth_bootstrap(request: Request, *, deps: GatewayAuthDependencies) -> 
         }
 
     viewer = await deps.resolve_viewer_from_email(str(user["email"]))
+
+    # Economy: ensure trial users have a credit wallet with trial credits.
+    # This is idempotent (upsert) and runs on every bootstrap for trial users,
+    # covering both fresh invite redemptions and returning trial users.
+    if viewer.get("role") == "trial" and user.get("id"):
+        try:
+            from core.economy import grant_trial_credits
+            await grant_trial_credits(str(user["id"]))
+        except Exception as _econ_exc:
+            deps.gateway_log(logging.WARNING, "trial_credit_grant_failed", user_id=str(user.get("id")), error=str(_econ_exc))
+
+    consent = await deps.fetch_consent_status(
+        str(user.get("id") or ""), deps.normalize_email(str(user.get("email") or ""))
+    )
     response: dict[str, Any] = {
         "authenticated": True,
         "viewer": viewer,
+        "consent": consent,
         "supportEmail": deps.support_email,
     }
     fetch_profile = getattr(deps, "fetch_profile", None)
