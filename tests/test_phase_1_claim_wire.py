@@ -39,6 +39,29 @@ def test_claim_mode_on_by_default_s6(monkeypatch) -> None:
     assert maybe_run_claim_mode_phase1(Path("."), dry_run=True) is False
 
 
+def test_call_claim_llm_uses_sync_client(monkeypatch) -> None:
+    """Regression: async XAIClient would return a coroutine → non-object JSON."""
+    from pipeline.phases import phase_1_claim as m
+
+    class FakeSync:
+        def generate_json(self, **kwargs):
+            return {"entities": [], "ok": True, "schema": kwargs.get("schema_name")}
+
+    monkeypatch.setattr(
+        "pipeline.llm.xai_client.SyncXAIClient",
+        lambda *a, **k: FakeSync(),
+    )
+    out = m._call_claim_llm(
+        system_prompt="sys",
+        user_prompt="user",
+        schema={"type": "object"},
+        schema_name="bible_claim",
+        model="grok-latest",
+    )
+    assert isinstance(out, dict)
+    assert out["schema"] == "bible_claim"
+
+
 def test_run_claim_mode_from_disk_fixtures(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("MORPHEUSWIRE_STAGE1_MODE", "claim")
     monkeypatch.setenv("MORPHEUSWIRE_STAGE1_ENRICH_MOCK", "1")

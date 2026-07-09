@@ -1252,17 +1252,37 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
 // ============================================================================
 
 export const ProjectsAPI = {
-  // GET /api/projects - List all projects
-  list: (): Promise<Project[]> =>
-    fetchApi('/api/projects'),
+  // GET /bridge/projects - List projects (gateway bridge returns { items })
+  list: async (): Promise<Project[]> => {
+    const data = await fetchApi<Project[] | { items?: Project[] }>('/bridge/projects');
+    if (Array.isArray(data)) return data;
+    if (data && Array.isArray((data as { items?: Project[] }).items)) {
+      return (data as { items: Project[] }).items;
+    }
+    return [];
+  },
 
-  // GET /api/projects/:id - Get project by ID
-  get: (id: string): Promise<Project> =>
-    fetchApi(`/api/projects/${id}`),
+  // GET /bridge/projects/:id - Get project by ID when possible; fall back to list match
+  get: async (id: string): Promise<Project> => {
+    try {
+      return await fetchApi<Project>(`/bridge/projects/${encodeURIComponent(id)}`);
+    } catch {
+      const items = await ProjectsAPI.list();
+      const found = items.find((p) => p.id === id);
+      if (found) return found;
+      throw new Error(`Project not found: ${id}`);
+    }
+  },
 
-  // POST /api/projects - Create new project
-  create: (data: { name: string; description: string }): Promise<Project> =>
-    fetchApi('/api/projects', {
+  // POST /bridge/projects - Create new project (gateway bridge, not sidecar)
+  create: (data: {
+    name: string;
+    description: string;
+    creativityLevel?: string;
+    frameBudget?: number | string;
+    mediaStyle?: string;
+  }): Promise<Project> =>
+    fetchApi('/bridge/projects', {
       method: 'POST',
       body: JSON.stringify(data),
     }),

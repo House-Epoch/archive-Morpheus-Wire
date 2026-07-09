@@ -130,10 +130,13 @@ def _call_claim_llm(
     schema_name: str,
     model: str,
 ) -> dict[str, Any]:
-    from pipeline.llm.xai_client import XAIClient
+    # Sync client required: claim fan-out runs inside ThreadPoolExecutor
+    # workers (not an async event loop). Async XAIClient.generate_json
+    # would return a bare coroutine → "non-object JSON".
+    from pipeline.llm.xai_client import SyncXAIClient
 
-    client = XAIClient()
-    return client.generate_json(
+    client = SyncXAIClient()
+    result = client.generate_json(
         schema=schema,
         system_prompt=system_prompt,
         prompt=user_prompt,
@@ -143,6 +146,11 @@ def _call_claim_llm(
         max_tokens=16384,
         schema_name=schema_name,
     )
+    if not isinstance(result, dict):
+        raise RuntimeError(
+            f"Claim LLM ({schema_name}) returned {type(result).__name__}, expected object"
+        )
+    return result
 
 
 def _resolve_claims(
@@ -365,7 +373,16 @@ def maybe_run_claim_mode_phase1(
         phase_timers["phase_1"] = t
 
     project_dir = Path(project_dir)
-    result = run_claim_mode_phase1(project_dir, dry_run=dry_run)
+    try:
+        result = run_claim_mode_phase1(project_dir, dry_run=dry_run)
+    except Exception as exc:  # noqa: BLE001
+        # Soft-fail to hermetic Stage 1 so a claim LLM shape failure does not
+        # hard-kill the pipeline (observed live: async client returned coroutine).
+        _log_warn(
+            f"Claim mode Stage 1 failed ({type(exc).__name__}: {exc}); "
+            "falling back to hermetic manifest path"
+        )
+        return False
 
     if save_phase_report is not None and not dry_run:
         try:
