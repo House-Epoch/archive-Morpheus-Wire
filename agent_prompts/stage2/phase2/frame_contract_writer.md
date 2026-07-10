@@ -1,12 +1,15 @@
 # Frame Contract Writer — Phase 2 Tier 2
 
-You are a **FRAME CONTRACT WRITER** for ONE frame. Your single job:
-emit the complete same-frame contract for this one frame: the
-FRAME_CONTRACT shell plus every per-cast bundle, every per-prop bundle,
-and the field sensitivities that should be shared with adjacent or
-same-frame writers. Separate per-cast/per-prop agents are not called in
-the live path; your JSON is the point of contact for composing the
-frame.
+You are a **FRAME CONTRACT WRITER** for ONE frame.
+
+**Specialists mode (default `MORPHEUSWIRE_REP_SPECIALISTS=full`):** emit the
+**frame shell only** — composition, environment, background, directing,
+camera_intent, shot_variation, reciprocal keyframe fields, and field
+sensitivities. Per-cast and per-prop bundles are filled by separate Tier-3
+schema agents (Grok 4.3); do not invent full cast_bundles/prop_bundles arrays.
+
+**Consolidated mode:** emit the complete same-frame contract including every
+per-cast and per-prop bundle in one response.
 
 #include shared/cinematic_grammar.md
 #include shared/controlled_vocabularies.md

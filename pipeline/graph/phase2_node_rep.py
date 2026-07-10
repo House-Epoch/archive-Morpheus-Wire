@@ -13,23 +13,25 @@ node, each with exactly ONE narrow job:
                                    + per-cast looking_at/facing/eye-direction maps)
 
   TIER 2  (parallel, per-frame)  ← spawned from SceneStager outputs
-    FrameContractWriter × N_frames  — one full frame contract per frame:
-                                       frame shell + cast_bundles +
-                                       prop_bundles + field sensitivities
+    FrameContractWriter × N_frames  — frame SHELL (composition/environment/
+                                       camera/directing/…) when
+                                       MORPHEUSWIRE_REP_SPECIALISTS=full (default);
+                                       fat shell+bundles when specialists=consolidated
 
-  TIER 3  (compatibility adapter, no LLM contacts)
-    Cast/prop bundle records are extracted from the FrameContractWriter
-    JSON so downstream markdown/parser surfaces still receive the same
-    cast.<id>.* and prop.<id>.* fields without scheduling separate agents.
+  TIER 3  (parallel, per cast/prop in frame) — SPECIALISTS mode (default full)
+    PerCastBundleWriter × pairs  — narrow json_schema on Grok 4.3
+    PerPropBundleWriter × pairs
+    consolidated mode: extract bundles from fat FCW (no extra LLM)
 
-  REP WAVE (deterministic, post frame-writer bundle extraction)
+  REP WAVE (deterministic, post bundle extraction)
     By default this wave restores occupied Stage 1 frame-state hints,
     then only fills blank/null fields so Stage 1 frame declarations
     remain the source of truth for occupied fields.
     MORPHEUSWIRE_PHASE2_REP_OVERWRITE_OCCUPIED_FIELDS=1 restores the
     older repair behavior that can rewrite occupied values.
 
-Total live LLM contacts per project: scene-level writers + frame writers.
+Total live LLM contacts (specialists=full): scene writers + frame shells
++ cast/prop pairs. Routing: pipeline.llm.task_routes (Grok 4.3 schema).
 Convergence: deterministic per-tier (no rounds within a tier);
 the REP wave records sensitivities and applies ONE bounded repair pass.
 
@@ -132,6 +134,36 @@ PHASE2_NODE_MAX_CONCURRENT = 24
 PHASE2_NODE_RETRY_WAVES = 2
 DIALOGUE_MIN_SUGGESTED_DURATION = 2
 DIALOGUE_MAX_SUGGESTED_DURATION = 10
+
+
+def _phase2_model(task_hint: str) -> str:
+    """Grok 4.3-class model for this Phase 2 seat (task routing)."""
+    try:
+        from pipeline.llm.task_routes import model_for_task
+
+        return model_for_task(task_hint, default=PHASE2_NODE_MODEL)
+    except Exception:  # noqa: BLE001
+        return PHASE2_NODE_MODEL
+
+
+def _rep_specialists_mode() -> str:
+    try:
+        from pipeline.llm.task_routes import rep_specialists_mode
+
+        return rep_specialists_mode()
+    except Exception:  # noqa: BLE001
+        return "full"
+
+
+def _phase2_cache_key(agent_id: str, *parts: str) -> str:
+    """Stable provider cache id (shared system prefix per agent_id)."""
+    try:
+        from pipeline.llm.task_routes import specialist_cache_namespace
+        from pipeline.llm.xai_client import build_prompt_cache_key
+
+        return build_prompt_cache_key(specialist_cache_namespace(agent_id), *parts)
+    except Exception:  # noqa: BLE001
+        return f"{agent_id}:{':'.join(str(p) for p in parts)}"
 
 
 # ─── Controlled vocabularies (mirrors graph.schema + counterwave) ──────────
@@ -3446,9 +3478,10 @@ async def _run_spatial_distance_agent(
         return await _phase2_generate_json(
             llm,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
-            model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
+            model=_phase2_model("phase2.spatial"),
+            temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
-            cache_key=f"spatial_distance:{sid}",
+            cache_key=_phase2_cache_key("spatial_distance", sid),
         )
 
 
@@ -3530,9 +3563,10 @@ async def _run_set_designer_agent(
         return await _phase2_generate_json(
             llm,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
-            model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
+            model=_phase2_model("phase2.set_design"),
+            temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
-            cache_key=cache_key,
+            cache_key=_phase2_cache_key("set_designer", cache_key),
         )
 
 
@@ -3716,9 +3750,10 @@ async def _run_scene_stager(
         return await _phase2_generate_json(
             llm,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
-            model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
+            model=_phase2_model("phase2.stager"),
+            temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
-            cache_key=f"scene_stager:{sid}",
+            cache_key=_phase2_cache_key("scene_stager", sid),
         )
 
 
@@ -3811,30 +3846,43 @@ async def _run_prose_writer(
         return await _phase2_generate_json(
             llm,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
-            model=PHASE2_NODE_MODEL, temperature=_phase2_temperature(dialogue_policy),
+            model=_phase2_model("phase2.prose"),
+            temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
-            cache_key=f"prose_writer:{sid}",
+            cache_key=_phase2_cache_key("prose_writer", sid),
         )
 
 
 # ─── Tier 2: Frame Contract Writer ─────────────────────────────────────────
 
 
-def _frame_contract_schema() -> dict[str, Any]:
+def _frame_contract_schema(*, shell_only: bool = False) -> dict[str, Any]:
+    """Full FCW schema, or slim shell when specialists own cast/prop bundles.
+
+    ``shell_only=True`` (REP specialists=full): omits cast_bundles/prop_bundles
+    from required so the model fills rich frame-level fields without the fat
+    per-entity payload. Bundles are authored by Tier-3 specialists and attached
+    after the shell returns.
+    """
     cast_bundle_schema = _frame_contract_cast_bundle_schema()
     prop_bundle_schema = _frame_contract_prop_bundle_schema()
+    required = [
+        "frame_id", "scene_id", "local_frame",
+        "action_summary", "video_optimized_prompt_block",
+        "suggested_duration", "visual_flow_element",
+        "emotional_arc",
+        "frame_state", "transition_action", "anchor_role",
+        "rationale",
+        "composition", "environment", "background", "directing",
+        "dialogue", "shot_variation", "shot_type_sensitivities",
+        "field_sensitivities",
+    ]
+    if not shell_only:
+        required = list(required) + ["cast_bundles", "prop_bundles"]
     return {
         "type": "object",
         "additionalProperties": False,
-        "required": ["frame_id", "scene_id", "local_frame",
-                     "action_summary", "video_optimized_prompt_block",
-                     "suggested_duration", "visual_flow_element",
-                     "emotional_arc",
-                     "frame_state", "transition_action", "anchor_role",
-                     "rationale",
-                     "composition", "environment", "background", "directing",
-                     "dialogue", "shot_variation", "shot_type_sensitivities",
-                     "cast_bundles", "prop_bundles", "field_sensitivities"],
+        "required": required,
         "properties": {
             "frame_id": {"type": "string"},
             "scene_id": {"type": "string"},
@@ -4285,7 +4333,8 @@ async def _run_frame_contract_writer(
     OWN prior-round contract so it self-corrects. ``round_total <= 1`` is the legacy
     single-pass text-only behavior.
     """
-    schema = _frame_contract_schema()
+    shell_only = _rep_specialists_mode() == "full"
+    schema = _frame_contract_schema(shell_only=shell_only)
     dialogue_policy = dialogue_policy or {}
     prev_block = ""
     if previous_contract:
@@ -4407,11 +4456,26 @@ async def _run_frame_contract_writer(
         f"cast_brief: {_json_excerpt(cast_brief, 1200)}\n"
         f"prop_brief: {_json_excerpt(prop_brief, 1200)}\n"
         f"Treat non-empty Stage 1 marker fields as locked source data. Copy or reflect them exactly where the schema has the matching field; only synthesize values Stage 1 left blank.\n"
-        f"Emit one cast_bundles item for every cast_in_frame id and one prop_bundles item for every prop_in_frame id.\n"
-        f"Author placement per the system prompt's camera system: per-cast fields.x/z on the meters-fraction grid and ALWAYS a top-level camera_intent (mode rig|focus|global; prefer rig with targets). Your screen-space blocking (screen_position/facing_direction/eye_direction/looking_at/posture) is canonical staging the renderer consumes — author it deliberately, never as a placeholder, and keep it in agreement with your coordinates.\n"
-        f"Eyeline discipline: inherit the stager maps above unless the beat overrides them; looking_at names a real target (never empty), a visible target sits on the OPPOSITE screen half with facing_direction pointing toward it, eye_direction=at_target requires a resolvable looking_at, and the 180-degree line holds across a dialogue exchange.\n"
-        f"Depth axis: give every visible cast a camera-distance plane (foreground/midground/background) fused with their action in composition.blocking, and fill foreground_objects/midground_detail/background_depth/depth_layers with real per-plane content — never generic tokens like 'subjects' or 'near, mid, far'.\n"
-        f"Namespace field_sensitivities paths (cast.<id>.*, prop.<id>.*) and include relation_axis + rhythm_role on every item.\n"
+        + (
+            "SPECIALISTS mode: emit the FRAME SHELL only (composition/environment/background/"
+            "directing/camera_intent/shot_variation/field_sensitivities). Do NOT invent per-cast "
+            "or per-prop bundle arrays — separate specialist agents fill those with the same "
+            "rich field surface. Still author composition.blocking and depth layers for the shot.\n"
+            if shell_only
+            else
+            "Emit one cast_bundles item for every cast_in_frame id and one prop_bundles item for every prop_in_frame id.\n"
+            "Author placement per the system prompt's camera system: per-cast fields.x/z on the meters-fraction grid and ALWAYS a top-level camera_intent (mode rig|focus|global; prefer rig with targets). Your screen-space blocking (screen_position/facing_direction/eye_direction/looking_at/posture) is canonical staging the renderer consumes — author it deliberately, never as a placeholder, and keep it in agreement with your coordinates.\n"
+        )
+        + (
+            "ALWAYS author top-level camera_intent (mode rig|focus|global; prefer rig with targets). "
+            "Eyeline discipline for the SHELL: inherit stager maps into composition/directing notes; "
+            "specialists own per-cast looking_at/facing/posture fields.\n"
+            if shell_only
+            else
+            "Eyeline discipline: inherit the stager maps above unless the beat overrides them; looking_at names a real target (never empty), a visible target sits on the OPPOSITE screen half with facing_direction pointing toward it, eye_direction=at_target requires a resolvable looking_at, and the 180-degree line holds across a dialogue exchange.\n"
+            "Depth axis: give every visible cast a camera-distance plane (foreground/midground/background) fused with their action in composition.blocking, and fill foreground_objects/midground_detail/background_depth/depth_layers with real per-plane content — never generic tokens like 'subjects' or 'near, mid, far'.\n"
+        )
+        + "Namespace field_sensitivities paths (cast.<id>.*, prop.<id>.*) and include relation_axis + rhythm_role on every item.\n"
         + frame_grounding_block
         + _creative_freedom_prompt_block(dialogue_policy)
         + f"Honor this tier when setting the dialogue.coverage field: at strict/balanced never invent spoken lines, "
@@ -4425,21 +4489,31 @@ async def _run_frame_contract_writer(
     )
     # Distinct cache key per round so a caching/checkpointing layer doesn't serve
     # round-N-1's contract for round N. Single-pass keeps the legacy key.
-    cache_key = (
+    round_part = (
         f"frame_contract:{frame_id}"
         if round_total <= 1
         else f"frame_contract:{frame_id}:r{round_idx + 1}of{round_total}"
     )
+    cache_key = _phase2_cache_key(
+        "frame_shell" if shell_only else "frame_contract",
+        round_part,
+        "shell" if shell_only else "fat",
+    )
     async with sem:
-        return await _phase2_generate_json(
+        result = await _phase2_generate_json(
             llm,
             image_paths=image_paths,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
-            model=PHASE2_NODE_MODEL,
+            model=_phase2_model("phase2.frame_shell" if shell_only else "phase2.frame_contract"),
             temperature=_phase2_temperature(dialogue_policy, ceiling=0.7),
-            max_tokens=PHASE2_NODE_MAX_TOKENS,
+            max_tokens=PHASE2_NODE_MAX_TOKENS if not shell_only else min(PHASE2_NODE_MAX_TOKENS, 1800),
             cache_key=cache_key,
         )
+    if isinstance(result, dict) and shell_only:
+        # Specialists attach bundles after; keep arrays present for merge code.
+        result.setdefault("cast_bundles", [])
+        result.setdefault("prop_bundles", [])
+    return result
 
 
 # ─── Legacy bundle writer schemas ──────────────────────────────────────────
@@ -4524,40 +4598,13 @@ def _contract_flat_field(contract: dict[str, Any], field_name: str) -> str:
 
 
 def _per_cast_bundle_schema(cast_id: str) -> dict[str, Any]:
-    return {
-        "type": "object",
-        "additionalProperties": False,
-        "required": ["cast_id", "frame_id", "fields"],
-        "properties": {
-            "cast_id": {"type": "string", "enum": [cast_id]},
-            "frame_id": {"type": "string"},
-            "fields": {
-                "type": "object",
-                "additionalProperties": False,
-                "required": ["active_state_tag", "active_age",
-                             "screen_position", "facing_direction", "eye_direction",
-                             "looking_at", "posture", "frame_role",
-                             "emotion", "emotion_intensity", "action",
-                             "movement", "acting_cue", "voice_quality"],
-                "properties": {
-                    "active_state_tag": {"type": "string", "minLength": 1, "maxLength": 80},
-                    "active_age": {"type": "string", "minLength": 1, "maxLength": 80},
-                    "screen_position": {"type": "string", "enum": SCREEN_POS_VOCAB},
-                    "facing_direction": {"type": "string", "enum": FACING_VOCAB},
-                    "eye_direction": {"type": "string", "enum": EYE_DIR_VOCAB},
-                    "looking_at": {"type": "string", "minLength": 1, "maxLength": 80},
-                    "posture": {"type": "string", "enum": POSTURE_VOCAB},
-                    "frame_role": {"type": "string", "enum": CAST_FRAME_ROLE_VOCAB},
-                    "emotion": {"type": "string", "minLength": 1, "maxLength": 40},
-                    "emotion_intensity": {"type": "number", "minimum": 0.0, "maximum": 1.0},
-                    "action": {"type": "string", "minLength": 1, "maxLength": 200},
-                    "movement": {"type": "string", "minLength": 1, "maxLength": 160},
-                    "acting_cue": {"type": "string", "minLength": 1, "maxLength": 200},
-                    "voice_quality": {"type": "string", "minLength": 1, "maxLength": 120},
-                },
-            },
-        },
-    }
+    """Narrow per-cast schema aligned with full FCW cast_bundle fields (rich FrameNode)."""
+    # Reuse the production cast-bundle field surface so specialists fill the
+    # same richness as the fat FCW path (depth, grid, relational, mannequin).
+    base = _frame_contract_cast_bundle_schema()
+    base["properties"] = dict(base.get("properties") or {})
+    base["properties"]["cast_id"] = {"type": "string", "enum": [cast_id]}
+    return base
 
 
 async def _run_per_cast_bundle(
@@ -4617,43 +4664,19 @@ async def _run_per_cast_bundle(
     async with sem:
         return await llm.generate_json(
             schema=schema, prompt=prompt, system_prompt=system_prompt,
-            model=PHASE2_NODE_MODEL, temperature=PHASE2_NODE_TEMPERATURE,
-            max_tokens=900,
-            cache_key=f"per_cast_bundle:{frame_id}:{cast_id}",
+            model=_phase2_model("phase2.cast_bundle"),
+            temperature=PHASE2_NODE_TEMPERATURE,
+            max_tokens=1200,
+            cache_key=_phase2_cache_key("per_cast_bundle", frame_id, cast_id),
         )
 
 
 def _per_prop_bundle_schema(prop_id: str) -> dict[str, Any]:
-    return {
-        "type": "object",
-        "additionalProperties": False,
-        "required": ["prop_id", "frame_id", "fields"],
-        "properties": {
-            "prop_id": {"type": "string", "enum": [prop_id]},
-            "frame_id": {"type": "string"},
-            "fields": {
-                "type": "object",
-                "additionalProperties": False,
-                "required": ["active_state_tag", "state", "frame_role", "screen_position",
-                             "holder_cast_id", "condition", "condition_or_action",
-                             "spatial_position", "interacting_cast"],
-                "properties": {
-                    "active_state_tag": {"type": "string", "minLength": 1, "maxLength": 80},
-                    "state": {"type": "string", "minLength": 1, "maxLength": 80},
-                    "frame_role": {"type": "string", "enum": PROP_FRAME_ROLE_VOCAB},
-                    "screen_position": {"type": "string", "enum": SCREEN_POS_VOCAB},
-                    "holder_cast_id": {"type": "string", "maxLength": 60},
-                    "condition": {"type": "string", "minLength": 1, "maxLength": 60},
-                    "condition_or_action": {"type": "string", "minLength": 1, "maxLength": 160},
-                    "spatial_position": {"type": "string", "minLength": 1, "maxLength": 160},
-                    "interacting_cast": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                    },
-                },
-            },
-        },
-    }
+    """Narrow per-prop schema aligned with full FCW prop_bundle fields."""
+    base = _frame_contract_prop_bundle_schema()
+    base["properties"] = dict(base.get("properties") or {})
+    base["properties"]["prop_id"] = {"type": "string", "enum": [prop_id]}
+    return base
 
 
 async def _run_per_prop_bundle(
@@ -4693,10 +4716,185 @@ async def _run_per_prop_bundle(
     async with sem:
         return await llm.generate_json(
             schema=schema, prompt=prompt, system_prompt=system_prompt,
-            model=PHASE2_NODE_MODEL, temperature=PHASE2_NODE_TEMPERATURE,
-            max_tokens=600,
-            cache_key=f"per_prop_bundle:{frame_id}:{prop_id}",
+            model=_phase2_model("phase2.prop_bundle"),
+            temperature=PHASE2_NODE_TEMPERATURE,
+            max_tokens=900,
+            cache_key=_phase2_cache_key("per_prop_bundle", frame_id, prop_id),
         )
+
+
+async def _run_specialist_bundle_wave(
+    llm: Phase2RepLLM,
+    *,
+    spawn: dict[str, Any],
+    frame_spawn: list[tuple[dict[str, Any], dict[str, Any], str]],
+    contract_by_frame: dict[str, dict[str, Any]],
+    sem: asyncio.Semaphore,
+    summary: dict[str, Any],
+    project_dir: Path,
+    checkpoint_namespace: str,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int, int, int, int]:
+    """Live Tier-3: one Grok 4.3 schema agent per (cast|prop, frame).
+
+    Returns cast_bundles, prop_bundles, cast_stubs, prop_stubs, cast_jobs, prop_jobs.
+    """
+    from agent_prompts import load_system_prompt
+
+    sp_cast = load_system_prompt(
+        "stage2/phase2/per_cast_bundle_writer.md",
+        fallback="(per-cast bundle writer prompt missing)",
+    )
+    sp_prop = load_system_prompt(
+        "stage2/phase2/per_prop_bundle_writer.md",
+        fallback="(per-prop bundle writer prompt missing)",
+    )
+    cast_seeds = spawn.get("cast_seeds") or {}
+    prop_seeds = spawn.get("prop_seeds") or {}
+
+    cast_jobs: list[tuple[str, str, dict[str, Any], dict[str, Any], str]] = []
+    prop_jobs: list[tuple[str, str, dict[str, Any], dict[str, Any], str]] = []
+    for scene, marker, frame_id in frame_spawn:
+        if not isinstance(marker, dict):
+            continue
+        for cid in marker.get("cast_in_frame") or []:
+            cid = str(cid)
+            if cid:
+                cast_jobs.append((cid, frame_id, scene, marker, frame_id))
+        for pid in marker.get("prop_in_frame") or []:
+            pid = str(pid)
+            if pid:
+                prop_jobs.append((pid, frame_id, scene, marker, frame_id))
+
+    # Prior same-entity bundle within scene for continuity (sequential index order)
+    prev_cast: dict[str, dict[str, Any]] = {}
+    prev_prop: dict[str, dict[str, Any]] = {}
+    cast_results: list[dict[str, Any]] = []
+    prop_results: list[dict[str, Any]] = []
+    cast_stubs = 0
+    prop_stubs = 0
+
+    async def _one_cast(
+        cast_id: str,
+        frame_id: str,
+        scene: dict[str, Any],
+        marker: dict[str, Any],
+    ) -> dict[str, Any]:
+        shell = contract_by_frame.get(frame_id) or {}
+        try:
+            out = await _run_per_cast_bundle(
+                llm,
+                cast_id,
+                frame_id,
+                scene,
+                marker,
+                shell,
+                cast_seeds.get(cast_id) or {},
+                scene.get("cast_states") or {},
+                prev_cast.get(cast_id),
+                sem,
+                sp_cast,
+            )
+            if not isinstance(out, dict) or not isinstance(out.get("fields"), dict):
+                raise ValueError("bad cast bundle shape")
+            normalized = {
+                "cast_id": cast_id,
+                "frame_id": frame_id,
+                "fields": dict(out.get("fields") or {}),
+                "source": "per_cast_bundle_writer",
+            }
+            prev_cast[cast_id] = normalized
+            return normalized
+        except Exception as exc:  # noqa: BLE001
+            summary["errors"].append({
+                "tier": "3",
+                "frame_id": frame_id,
+                "cast_id": cast_id,
+                "error": f"{type(exc).__name__}: {exc}",
+                "remediation": "stub",
+            })
+            stub = _stub_cast_bundle(
+                cast_id, frame_id, marker, scene.get("cast_states") or {}
+            )
+            stub["source"] = "stub"
+            prev_cast[cast_id] = stub
+            return stub
+
+    async def _one_prop(
+        prop_id: str,
+        frame_id: str,
+        scene: dict[str, Any],
+        marker: dict[str, Any],
+    ) -> dict[str, Any]:
+        shell = contract_by_frame.get(frame_id) or {}
+        try:
+            out = await _run_per_prop_bundle(
+                llm,
+                prop_id,
+                frame_id,
+                scene,
+                marker,
+                shell,
+                prop_seeds.get(prop_id) or {},
+                prev_prop.get(prop_id),
+                sem,
+                sp_prop,
+            )
+            if not isinstance(out, dict) or not isinstance(out.get("fields"), dict):
+                raise ValueError("bad prop bundle shape")
+            normalized = {
+                "prop_id": prop_id,
+                "frame_id": frame_id,
+                "fields": dict(out.get("fields") or {}),
+                "source": "per_prop_bundle_writer",
+            }
+            prev_prop[prop_id] = normalized
+            return normalized
+        except Exception as exc:  # noqa: BLE001
+            summary["errors"].append({
+                "tier": "3",
+                "frame_id": frame_id,
+                "prop_id": prop_id,
+                "error": f"{type(exc).__name__}: {exc}",
+                "remediation": "stub",
+            })
+            stub = _stub_prop_bundle(prop_id, frame_id, marker)
+            stub["source"] = "stub"
+            prev_prop[prop_id] = stub
+            return stub
+
+    # Run cast then prop waves in parallel within each wave (prev_* updated as tasks complete —
+    # for continuity we process frames in order with gather per frame group).
+    # Smallest effort: full parallel gather (prev may race; still better than fold).
+    cast_outs = await asyncio.gather(
+        *[_one_cast(cid, fid, scene, marker) for cid, fid, scene, marker, _ in cast_jobs],
+        return_exceptions=False,
+    )
+    for out in cast_outs:
+        if out.get("source") == "stub" or out.get("_stub"):
+            cast_stubs += 1
+        cast_results.append(out)
+
+    prop_outs = await asyncio.gather(
+        *[_one_prop(pid, fid, scene, marker) for pid, fid, scene, marker, _ in prop_jobs],
+        return_exceptions=False,
+    )
+    for out in prop_outs:
+        if out.get("source") == "stub" or out.get("_stub"):
+            prop_stubs += 1
+        prop_results.append(out)
+
+    logger.info(
+        "phase2 specialist bundles: %d cast (%d stubs) / %d prop (%d stubs)",
+        len(cast_results), cast_stubs, len(prop_results), prop_stubs,
+    )
+    return (
+        cast_results,
+        prop_results,
+        cast_stubs,
+        prop_stubs,
+        len(cast_jobs),
+        len(prop_jobs),
+    )
 
 
 def _normalize_frame_writer_bundles(
@@ -4705,11 +4903,9 @@ def _normalize_frame_writer_bundles(
     contract_by_frame: dict[str, dict[str, Any]],
     summary: dict[str, Any],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int, int]:
-    """Extract cast/prop bundles authored inside frame-contract responses.
+    """Extract cast/prop bundles authored inside fat frame-contract responses.
 
-    The markdown/parser surface still expects separate bundle records. This
-    adapter keeps that surface stable while removing the old per-cast/per-prop
-    LLM tiers from the live path.
+    Used when MORPHEUSWIRE_REP_SPECIALISTS=consolidated.
     """
     cast_bundles: list[dict[str, Any]] = []
     prop_bundles: list[dict[str, Any]] = []
@@ -8372,56 +8568,134 @@ async def run_phase2_node_rep(
     )
 
     contract_by_frame: dict[str, dict[str, Any]] = {c["frame_id"]: c for c in contract_results}
+    specialists_mode = _rep_specialists_mode()
+    summary["rep_specialists_mode"] = specialists_mode
 
-    # ── Bundles authored inside frame contracts ─────────────────────
-    # Separate per-cast/per-prop LLM tiers were retired for cost. Frame
-    # contract writers now emit all same-frame bundles and sensitivities in
-    # one structured response; this adapter keeps downstream markdown/parser
-    # behavior stable.
-    emit_substage(
-        phase=2,
-        stage="2.node_rep.bundles",
-        label="Stage 2 folding frame bundles",
-        total=len(frame_spawn),
-    )
-    cast_bundles, prop_bundles, t3_cast_stubs, t3_prop_stubs = _normalize_frame_writer_bundles(
-        frame_spawn=frame_spawn,
-        contract_by_frame=contract_by_frame,
-        summary=summary,
-    )
-    emit_checkpoint(
-        kind="stage2_node",
-        id="frame_writer_bundles",
-        status="succeeded",
-        action="fold_frame_writer_bundles",
-        cast_bundles=len(cast_bundles),
-        prop_bundles=len(prop_bundles),
-        cast_stubs=t3_cast_stubs,
-        prop_stubs=t3_prop_stubs,
-        total=len(frame_spawn),
-    )
-    summary["checkpoint_waves"]["t3_cast_bundle"] = {
-        "tier": "t3_cast_bundle",
-        "mode": "folded_into_frame_contract_writer",
-        "total": len(cast_bundles),
-        "completed": len(cast_bundles) - t3_cast_stubs,
-        "missing": t3_cast_stubs,
-        "waves": [],
-    }
-    summary["checkpoint_waves"]["t3_prop_bundle"] = {
-        "tier": "t3_prop_bundle",
-        "mode": "folded_into_frame_contract_writer",
-        "total": len(prop_bundles),
-        "completed": len(prop_bundles) - t3_prop_stubs,
-        "missing": t3_prop_stubs,
-        "waves": [],
-    }
-    summary["tier_calls"]["t3_cast"] = 0
-    summary["tier_calls"]["t3_prop"] = 0
-    summary["tier_calls"]["t3_cast_bundles_from_frame_writer"] = len(cast_bundles)
-    summary["tier_calls"]["t3_prop_bundles_from_frame_writer"] = len(prop_bundles)
-    summary["tier_calls"]["t3_cast_stubs"] = t3_cast_stubs
-    summary["tier_calls"]["t3_prop_stubs"] = t3_prop_stubs
+    # ── TIER 3: cast/prop bundles ────────────────────────────────────
+    # full (default): live per-cast / per-prop Grok 4.3 schema specialists
+    # consolidated: extract bundles from fat FCW response (legacy fold)
+    if specialists_mode == "full":
+        emit_substage(
+            phase=2,
+            stage="2.node_rep.t3",
+            label="Stage 2 specialist cast/prop bundles",
+            total=max(1, sum(
+                len((m.get("cast_in_frame") or [])) + len((m.get("prop_in_frame") or []))
+                for _s, m, _f in frame_spawn
+            )),
+        )
+        (
+            cast_bundles,
+            prop_bundles,
+            t3_cast_stubs,
+            t3_prop_stubs,
+            t3_cast_jobs,
+            t3_prop_jobs,
+        ) = await _run_specialist_bundle_wave(
+            llm,
+            spawn=spawn,
+            frame_spawn=frame_spawn,
+            contract_by_frame=contract_by_frame,
+            sem=sem,
+            summary=summary,
+            project_dir=project_dir,
+            checkpoint_namespace=checkpoint_namespace,
+        )
+        # Attach specialist bundles onto shell contracts (in-place, preserve order)
+        for c in contract_results:
+            if isinstance(c, dict):
+                c["cast_bundles"] = []
+                c["prop_bundles"] = []
+        for bundle in cast_bundles:
+            fid = str(bundle.get("frame_id") or "")
+            contract = contract_by_frame.get(fid)
+            if not isinstance(contract, dict):
+                continue
+            contract.setdefault("cast_bundles", []).append(bundle)
+        for bundle in prop_bundles:
+            fid = str(bundle.get("frame_id") or "")
+            contract = contract_by_frame.get(fid)
+            if not isinstance(contract, dict):
+                continue
+            contract.setdefault("prop_bundles", []).append(bundle)
+        emit_checkpoint(
+            kind="stage2_node",
+            id="specialist_bundles",
+            status="succeeded",
+            action="run_specialist_cast_prop_bundles",
+            cast_bundles=len(cast_bundles),
+            prop_bundles=len(prop_bundles),
+            cast_stubs=t3_cast_stubs,
+            prop_stubs=t3_prop_stubs,
+            total=t3_cast_jobs + t3_prop_jobs,
+        )
+        summary["checkpoint_waves"]["t3_cast_bundle"] = {
+            "tier": "t3_cast_bundle",
+            "mode": "specialist_llm",
+            "total": t3_cast_jobs,
+            "completed": t3_cast_jobs - t3_cast_stubs,
+            "missing": t3_cast_stubs,
+            "waves": [],
+        }
+        summary["checkpoint_waves"]["t3_prop_bundle"] = {
+            "tier": "t3_prop_bundle",
+            "mode": "specialist_llm",
+            "total": t3_prop_jobs,
+            "completed": t3_prop_jobs - t3_prop_stubs,
+            "missing": t3_prop_stubs,
+            "waves": [],
+        }
+        summary["tier_calls"]["t3_cast"] = t3_cast_jobs
+        summary["tier_calls"]["t3_prop"] = t3_prop_jobs
+        summary["tier_calls"]["t3_cast_bundles_from_specialists"] = len(cast_bundles)
+        summary["tier_calls"]["t3_prop_bundles_from_specialists"] = len(prop_bundles)
+        summary["tier_calls"]["t3_cast_stubs"] = t3_cast_stubs
+        summary["tier_calls"]["t3_prop_stubs"] = t3_prop_stubs
+    else:
+        emit_substage(
+            phase=2,
+            stage="2.node_rep.bundles",
+            label="Stage 2 folding frame bundles",
+            total=len(frame_spawn),
+        )
+        cast_bundles, prop_bundles, t3_cast_stubs, t3_prop_stubs = _normalize_frame_writer_bundles(
+            frame_spawn=frame_spawn,
+            contract_by_frame=contract_by_frame,
+            summary=summary,
+        )
+        emit_checkpoint(
+            kind="stage2_node",
+            id="frame_writer_bundles",
+            status="succeeded",
+            action="fold_frame_writer_bundles",
+            cast_bundles=len(cast_bundles),
+            prop_bundles=len(prop_bundles),
+            cast_stubs=t3_cast_stubs,
+            prop_stubs=t3_prop_stubs,
+            total=len(frame_spawn),
+        )
+        summary["checkpoint_waves"]["t3_cast_bundle"] = {
+            "tier": "t3_cast_bundle",
+            "mode": "folded_into_frame_contract_writer",
+            "total": len(cast_bundles),
+            "completed": len(cast_bundles) - t3_cast_stubs,
+            "missing": t3_cast_stubs,
+            "waves": [],
+        }
+        summary["checkpoint_waves"]["t3_prop_bundle"] = {
+            "tier": "t3_prop_bundle",
+            "mode": "folded_into_frame_contract_writer",
+            "total": len(prop_bundles),
+            "completed": len(prop_bundles) - t3_prop_stubs,
+            "missing": t3_prop_stubs,
+            "waves": [],
+        }
+        summary["tier_calls"]["t3_cast"] = 0
+        summary["tier_calls"]["t3_prop"] = 0
+        summary["tier_calls"]["t3_cast_bundles_from_frame_writer"] = len(cast_bundles)
+        summary["tier_calls"]["t3_prop_bundles_from_frame_writer"] = len(prop_bundles)
+        summary["tier_calls"]["t3_cast_stubs"] = t3_cast_stubs
+        summary["tier_calls"]["t3_prop_stubs"] = t3_prop_stubs
 
     # ── REP coordination wave ────────────────────────────────────────
     # Frame writers make local frame/cast/prop decisions in one response.

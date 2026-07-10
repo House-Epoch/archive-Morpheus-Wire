@@ -662,22 +662,34 @@ def is_multi_agent_model(model: str) -> bool:
 
 
 def resolve_model_alias(model: str, *, task_hint: str = "") -> str:
-    """Normalize any caller-supplied model name to the single grok-latest surface.
+    """Resolve model for a call.
 
-    Kept as a function (rather than inlined) so external callers and tests
-    that import it keep working. The `task_hint` argument is preserved for
-    signature compatibility but no longer routes between tiers.
+    When ``MORPHEUSWIRE_TASK_ROUTING`` is on (default), ``task_hint`` selects a
+    specialist/shell/judge model (Grok 4.3-class) via ``pipeline.llm.task_routes``.
+    Explicit ``model`` still wins when task routing is on and the caller passed a
+    non-empty id different from the legacy flatten.
 
-    NOTE: this intentionally flattens EVERY name to DEFAULT_MODEL (asserted by
-    scripts/verify_json_dsl_replacement.py). A per-call override therefore has to
-    bypass this and pass a distinct model straight to the client, which honours it
-    only when MORPHEUSWIRE_HONOR_PER_CALL_MODEL is set (see
-    _BaseXAIClient._resolve_call_model); the single-surface default is preserved.
-    TODO(out-of-scope: per-task provider routing table): replace this single-
-    surface flatten with a task_hint -> (provider, model) routing table so
-    subsystems can be pinned per task without env plumbing.
+    When routing is off, preserves the historical single-surface flatten to
+    DEFAULT_MODEL (``grok-latest`` / MORPHEUSWIRE_GROK_MODEL).
     """
-    del task_hint  # tier hints retired; structured outputs apply uniformly.
+    try:
+        from pipeline.llm.task_routes import model_for_task, task_routing_enabled
+    except Exception:  # noqa: BLE001
+        return DEFAULT_MODEL
+
+    if not task_routing_enabled():
+        return DEFAULT_MODEL
+
+    if task_hint:
+        routed = model_for_task(task_hint, default=DEFAULT_MODEL)
+        # Explicit non-empty model from caller (already a concrete id) wins when
+        # it is not the generic "grok-latest" placeholder alone.
+        if model and model not in {"", DEFAULT_MODEL, "grok-latest"}:
+            return model
+        return routed
+
+    if model and model not in {"", "grok-latest"}:
+        return model
     return DEFAULT_MODEL
 
 
@@ -963,20 +975,35 @@ class _BaseXAIClient:
             )
 
     def _resolve_call_model(self, model: str) -> str:
-        """Honour an explicit per-call model override when opted in, else profile default.
+        """Honour an explicit per-call model when routing/honor flags allow it.
 
-        The pipeline runs a single grok-latest surface: every generate method
-        defaults ``model`` to the module DEFAULT_MODEL sentinel, and that single
-        surface is asserted by the client unit tests + verify_json_dsl_replacement.
-        So overrides are OFF by default — any value resolves to this client's own
-        profile model (what a vision-pinned client needs: its profile stays grok
-        even when DEFAULT_MODEL points elsewhere). Set
-        MORPHEUSWIRE_HONOR_PER_CALL_MODEL=1 to let a DISTINCT per-call/env model
-        (e.g. MORPHEUSWIRE_MANIFEST_CLEANUP_MODEL passed straight to the client)
-        win, with default_model as the fallback.
+        - ``MORPHEUSWIRE_TASK_ROUTING=1`` (default): distinct specialist models
+          (e.g. grok-4-3) pass through so Phase 2 schema agents can pin seats.
+        - ``MORPHEUSWIRE_HONOR_PER_CALL_MODEL=1``: same for any caller override.
+        - Otherwise: profile default (usually grok-latest).
         """
-        if _HONOR_PER_CALL_MODEL and model and model != DEFAULT_MODEL:
+        try:
+            from pipeline.llm.task_routes import task_routing_enabled
+
+            routing_on = task_routing_enabled()
+        except Exception:  # noqa: BLE001
+            routing_on = False
+        if (
+            (_HONOR_PER_CALL_MODEL or routing_on)
+            and model
+            and model != DEFAULT_MODEL
+            and model != self.profile.default_model
+        ):
             return model
+        if (
+            (_HONOR_PER_CALL_MODEL or routing_on)
+            and model
+            and model not in {"", "grok-latest"}
+        ):
+            # Specialist ids that happen to equal DEFAULT_MODEL string still run
+            # as profile default; non-default concrete ids win.
+            if model != self.profile.default_model:
+                return model
         return self.profile.default_model
 
 

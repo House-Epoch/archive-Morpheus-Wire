@@ -59,6 +59,7 @@ docs/*
 !docs/PROMPT_PIPELINE_REFINEMENT_*.md
 !docs/NB2_REFERENCE_LAB_FINDINGS.md
 !docs/DIRECTIONAL_TEXT3D_INTERFACE.md
+!docs/REP_SPECIALISTS_GROK43.md
 !docs/nb2_reference_lab_runs.jsonl
 !docs/archive/
 docs/archive/*
