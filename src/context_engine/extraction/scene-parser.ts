@@ -137,6 +137,7 @@ function classifyEmotion(text: string): Emotion {
 const SKIP_CUES = new Set([
   // Transitions
   'THE', 'CUT TO', 'FADE IN', 'FADE OUT', 'FLASH', 'SMASH CUT',
+  'CUT TO BLACK', 'CUT TO BLACK.', 'FADE TO BLACK', 'FADE TO BLACK.',
   'END', 'CONTINUED', 'CONT', 'MORE', 'FLASHBACK', 'MONTAGE',
   'BACK TO', 'INTERCUT', 'DISSOLVE TO', 'TIME CUT',
   'MATCH CUT', 'JUMP CUT', 'CROSS CUT', 'WIPE TO',
@@ -197,16 +198,21 @@ function isCharacterCue(line: string): string | null {
   if (!stripped || stripped.length < 2) return null;
   if (!/^[A-Z]/.test(stripped)) return null;
 
-  const base = stripped.replace(/\s*\([^)]+\)\s*$/, '').trim();
-  if (SKIP_CUES.has(base) || base.length > 40) return null;
+  const base = stripped.replace(/\s*\([^)]+\)\s*$/, '').replace(/[:.]+$/g, '').trim();
+  if (SKIP_CUES.has(base) || SKIP_CUES.has(base.toUpperCase()) || base.length > 40) return null;
   // Reject single-word common nouns/sounds that aren't character names
   if (!base.includes(' ') && SINGLE_WORD_NOISE.has(base)) return null;
+  // "ZOE IN WAREHOUSE" / "GREGORY ON BIKE" are mini-slugs, not dialogue cues
+  if (/\b(?:IN|ON|AT|TO)\b/.test(base) && base.split(/\s+/).length >= 3) return null;
+  // Camera / transition fragments
+  if (/^(?:CUT|FADE|DISSOLVE|SMASH|MATCH|JUMP|WIPE)\b/i.test(base)) return null;
 
   const m = stripped.match(CHAR_CUE_RE);
   if (m) {
-    const name = m[1].trim();
+    const name = m[1].trim().replace(/[:.]+$/g, '');
     // Filter out lines that are clearly scene directions
     if (SLUG_RE.test(stripped) || FLASH_RE.test(stripped)) return null;
+    if (/\b(?:IN|ON|AT)\b/.test(name) && name.split(/\s+/).length >= 3) return null;
     if (name.length >= 2 && name.toUpperCase() === name) return name;
   }
   return null;
@@ -222,7 +228,40 @@ const ACTION_CAPS_SKIP = new Set([
   'FLASH', 'BEAT', 'RAPID', 'MONTAGE', 'CONTINUED',
   'CONT', 'CUT', 'FADE', 'PRESENT', 'ANGLE', 'CLOSE',
   'WIDE', 'SHOT', 'OVER', 'BACK', 'KILLS',
+  // Transitions / structure that leak into characters_present
+  'OUT', 'END', 'FIN', 'TITLE', 'CREDITS', 'SUPER',
+  // Bare ranks (kept only when attached to a proper name cue)
+  'DETECTIVE', 'COMMANDER', 'CAPTAIN', 'SERGEANT', 'CORPORAL',
+  'LIEUTENANT', 'OFFICER', 'GENERAL', 'COLONEL', 'MAJOR', 'ADMIRAL',
+  'DOCTOR', 'PROFESSOR', 'AGENT', 'INSPECTOR', 'CHIEF',
 ]);
+
+/** Transition / non-scene lines that must never open a scene via SECTION_RE. */
+const NON_SCENE_SECTION = /^(?:FADE\s+IN|FADE\s+OUT|THE\s+END|END|FIN|BLACKOUT|CUT\s+TO|SMASH\s+CUT|DISSOLVE\s+TO|TITLE\s+CARD|SUPER|CREDITS)[:.\s]*$/i;
+
+/**
+ * Pull full names from action intros like "MAYA CHEN (28), messenger bag…"
+ * Fountain/action often capitalizes First Last + age; single-token CAPS scan splits them.
+ */
+function extractActionIntroNames(line: string): string[] {
+  const names: string[] = [];
+  const re =
+    /\b([A-Z][A-Z]+(?:\s+[A-Z][A-Z]+){0,2})\s*\(\d{1,2}(?:[-–]\d{1,2})?\)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(line)) !== null) {
+    const raw = m[1].trim();
+    if (!raw || SKIP_CUES.has(raw) || ACTION_CAPS_SKIP.has(raw)) continue;
+    // Drop leading bare rank token if present ("DETECTIVE SAMIRA HOLT (42)" → keep full)
+    const tokens = raw.split(/\s+/);
+    if (tokens.length >= 2 && ACTION_CAPS_SKIP.has(tokens[0])) {
+      // rank + name is still a useful full cue; keep as-is for later title strip in extract
+      names.push(raw);
+    } else if (tokens.length >= 1) {
+      names.push(raw);
+    }
+  }
+  return names;
+}
 
 // ─── Main parser (screenplay format) ────────────────────────────────────────
 
@@ -373,21 +412,37 @@ export function parseScript(text: string): SceneFrame[] {
         actionCur.action_description = stripped;
       }
       actionCur.raw_text += stripped + '\n';
-      // Extract character names from action lines (ALL-CAPS words 3+ chars)
-      const capsWords = stripped.match(/\b([A-Z][A-Z]{2,})\b/g) || [];
-      for (const word of capsWords) {
+
+      // Prefer full intro names ("MAYA CHEN (28)") before CAPS scan
+      for (const fullName of extractActionIntroNames(stripped)) {
+        if (!actionCur.characters_present.includes(fullName)) {
+          actionCur.characters_present.push(fullName);
+        }
+      }
+
+      // Multi-word ALL-CAPS only from action (shooting scripts CAPS-emphasize verbs:
+      // GRABBED / LANDS / SCREAMS — single tokens are noise; names are "YOUNG BRUCE", "RA'S AL GHUL")
+      const multiCaps = stripped.match(/\b([A-Z][A-Z][A-Z'.-]*(?:\s+[A-Z][A-Z'.-]+){1,3})\b/g) || [];
+      for (const phrase of multiCaps) {
+        const cleaned = phrase.replace(/\s+/g, ' ').trim();
         if (
-          !ACTION_CAPS_SKIP.has(word) &&
-          !actionCur.characters_present.includes(word) &&
-          word.length >= 3 &&
-          word.length <= 20
+          cleaned.length >= 5 &&
+          cleaned.length <= 40 &&
+          !ACTION_CAPS_SKIP.has(cleaned) &&
+          !cleaned.split(/\s+/).every((w) => ACTION_CAPS_SKIP.has(w)) &&
+          !actionCur.characters_present.includes(cleaned)
         ) {
-          actionCur.characters_present.push(word);
+          actionCur.characters_present.push(cleaned);
         }
       }
     } else if (!(current as SceneFrame | null) && stripped) {
-      // Before first scene — check if this is a section header
-      if (SECTION_RE.test(stripped) && stripped.length > 5) {
+      // Before first scene — section headers only (never FADE IN / THE END)
+      if (
+        SECTION_RE.test(stripped) &&
+        stripped.length > 5 &&
+        !NON_SCENE_SECTION.test(stripped) &&
+        !SKIP_CUES.has(stripped.replace(/[:.]+$/, '').trim())
+      ) {
         startScene(stripped, 'INT', stripped, '');
       }
     }

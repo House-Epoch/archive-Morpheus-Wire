@@ -59,8 +59,8 @@ const TITLE_PREFIXES = /^(?:Dr\.|Mr\.|Mrs\.|Ms\.|Captain|Professor|King|Queen|Pr
 // Organization / faction keywords
 const FACTION_KEYWORDS = /\b(?:army|guild|house|clan|team|organization|council|coalition|corporation|corp|industries|inc|foundation|institute|agency|order|brotherhood|sisterhood|alliance|federation|empire|republic)\b/i;
 
-// Location keywords
-const LOCATION_KEYWORDS_RE = /\b(?:city|town|village|island|mountain|river|lake|ocean|forest|desert|valley|plaza|square|station|airport|port|bridge|tower|castle|palace|temple|church|cathedral|mansion|estate|manor)\b/i;
+// Location keywords (includes common slug-line place nouns)
+const LOCATION_KEYWORDS_RE = /\b(?:city|town|village|island|mountain|river|lake|ocean|forest|desert|valley|plaza|square|station|airport|port|bridge|tower|castle|palace|temple|church|cathedral|mansion|estate|manor|street|avenue|road|boulevard|bus|shop|store|brothel|harbor|harbour|park|deck|hold|gym|pier|docks?)\b/i;
 
 // Action verbs that indicate character-as-subject
 const ACTION_VERB_RE = /\s+(?:walks|runs|looks|turns|says|tells|asks|grabs|pulls|pushes|opens|closes|enters|exits|stands|sits|moves|reaches|takes|gives|speaks|stares|watches|nods|shakes|smiles|frowns|laughs|cries|fights|strikes|throws|catches|holds|drops|picks|steps|crosses|approaches|retreats|advances|leans|bends|rises|falls|jumps|climbs|crawls|drives|flies|swims|dances|kneels|points|waves)\b/i;
@@ -641,6 +641,35 @@ function deduceType(
       type: "character",
       confidence: 0.6,
       reasoning: `No strong signals but ${mentionCount} mentions — assume character`,
+    };
+  }
+
+  // Proper-name priors: character bibles / profiles often mention the subject
+  // only a few times with no dialogue cues. Keep extractor character hints
+  // when the surface form looks like a *person* name — not ALL-CAPS emphasis
+  // tokens (DIVER / PANTS / LOOKS) common in shooting scripts and prose.
+  const trimmedName = name.trim();
+  const isAllCapsToken =
+    !trimmedName.includes(' ') &&
+    trimmedName === trimmedName.toUpperCase() &&
+    /[A-Z]/.test(trimmedName);
+  const looksLikePersonName =
+    /^[A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'.-]+){0,3}$/u.test(trimmedName) &&
+    !COMMON_ENGLISH_NOISE.has(name.toLowerCase()) &&
+    !GENERIC_DESCRIPTORS.has(name.toLowerCase()) &&
+    !ARTICLE_NOISE.has(name.toLowerCase()) &&
+    !COMMON_SINGLES.has(name.toLowerCase()) &&
+    !isAllCapsToken;
+  if (
+    normalizedTypeHint === 'character' &&
+    looksLikePersonName &&
+    mentionCount >= 2 &&
+    noiseScore < 0.5
+  ) {
+    return {
+      type: 'character',
+      confidence: 0.6,
+      reasoning: `Proper-name shape with character prior (${mentionCount} mentions)`,
     };
   }
 

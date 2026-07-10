@@ -84,4 +84,32 @@ describe('13 — deterministic entity gate unit rules', () => {
     expect(ship).toBeTruthy();
     expect(ship!.entityType).toBe('location');
   });
+
+  it('drops generic establishment nouns and heading-lead fragments', () => {
+    const text =
+      'Mei watches from Lu Xian brothel. Brothel is crowded. Joined Northwind Coalition flags wave. Female Valen architecture towers.';
+    const { seeds } = gateEntitiesDeterministic(text, [
+      { name: 'Mei', entityType: 'character', mentionCount: 8, confidence: 0.8, aliases: [] },
+      { name: 'Brothel', entityType: 'character', mentionCount: 5, confidence: 0.7, aliases: [] },
+      { name: 'Lu Xian', entityType: 'character', mentionCount: 4, confidence: 0.7, aliases: [] },
+      { name: 'Joined Northwind Coalition', entityType: 'faction', mentionCount: 2, confidence: 0.7, aliases: [] },
+      { name: 'Female Valen', entityType: 'character', mentionCount: 3, confidence: 0.7, aliases: [] },
+    ]);
+    const names = seeds.map((s) => s.name.toLowerCase());
+    expect(names).toContain('mei');
+    expect(names).not.toContain('brothel');
+    expect(names.some((n) => n.includes('joined'))).toBe(false);
+    expect(names.some((n) => n.includes('female'))).toBe(false);
+  });
+
+  it('keeps florist/person names as characters over weak location cues', () => {
+    const text =
+      'From a distance she falls in love with the florist Lin. Lin cares for his flowers. She sends a note to Lin.';
+    const { seeds } = gateEntitiesDeterministic(text, [
+      { name: 'Lin', entityType: 'location', mentionCount: 8, confidence: 0.7, aliases: [] },
+      { name: 'Mei', entityType: 'character', mentionCount: 10, confidence: 0.8, aliases: [] },
+    ]);
+    const lin = seeds.find((s) => s.name.toLowerCase() === 'lin');
+    expect(lin?.entityType).toBe('character');
+  });
 });

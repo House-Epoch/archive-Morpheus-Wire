@@ -1,0 +1,3828 @@
+{
+  "generatedAt": "2026-07-09T22:55:37.732Z",
+  "cases": [
+    {
+      "id": "ep1-prose",
+      "path": "C:/Users/Nikoles/Dropbox/Inter_Knotted/ep1.txt",
+      "projectTitle": "Inter Knotted"
+    },
+    {
+      "id": "meridian-fountain",
+      "path": "C:\\Users\\Nikoles\\Documents\\0.Blackbox\\lucidlines\\lucid-lines\\test-scripts\\master-seed-test.fountain",
+      "projectTitle": "Meridian"
+    },
+    {
+      "id": "night-bus-fountain",
+      "path": "C:\\Users\\Nikoles\\Documents\\0.Blackbox\\lucidlines\\lucid-lines\\test-scripts\\short-night-bus.fountain",
+      "projectTitle": "Night Bus"
+    },
+    {
+      "id": "flower-courtesan-pitch",
+      "path": "C:\\Users\\Nikoles\\Documents\\0.Blackbox\\lucidlines\\lucid-lines\\archived\\poc\\scripts\\pitch-flower-courtesan.md",
+      "projectTitle": "Flower Courtesan"
+    },
+    {
+      "id": "inter-knotted-lore",
+      "path": "C:/Users/Nikoles/Dropbox/Inter_Knotted/lore.txt",
+      "projectTitle": "Inter Knotted"
+    }
+  ],
+  "versions": [
+    {
+      "id": "v1-context-engine",
+      "rev": "0ef0e3c",
+      "resolvedRev": "0ef0e3c6ae2fc8ffe3015f3888a2498498630359",
+      "note": "Initial context_engine + two-phase bootstrap (baseline fast-extract)",
+      "hasGate": false,
+      "cases": [
+        {
+          "caseId": "ep1-prose",
+          "format": "prose",
+          "sceneCount": 4,
+          "fastCount": 20,
+          "finalCount": 18,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 1,
+          "precision": 0.6111111111111112,
+          "f1": 0.7586206896551725,
+          "foundChars": [
+            "Lyra",
+            "Petey",
+            "Lyron",
+            "Masles",
+            "Ssiwo",
+            "Watanabe"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Earth",
+            "Japan",
+            "Tokyo",
+            "Starlight Weaver"
+          ],
+          "missedLocs": [],
+          "foundFactions": [
+            "Magla Coalition"
+          ],
+          "missedFactions": [],
+          "noiseLeaked": [
+            "Tonight",
+            "Thirty",
+            "Wait",
+            "Japanese"
+          ],
+          "falsePositives": [
+            "Thirty (location, m=5)",
+            "Hokkaid (location, m=3)",
+            "Wait (character, m=21)",
+            "Tonight (character, m=4)",
+            "flight deck (character, m=4)",
+            "Alsire (character, m=3)",
+            "Nmeemba (character, m=2)"
+          ],
+          "elapsedMs": 26,
+          "finalEntities": [
+            {
+              "name": "The Magla Coalition",
+              "type": "faction",
+              "mentions": 10
+            },
+            {
+              "name": "Earth",
+              "type": "location",
+              "mentions": 47
+            },
+            {
+              "name": "Thirty",
+              "type": "location",
+              "mentions": 5
+            },
+            {
+              "name": "Hokkaid",
+              "type": "location",
+              "mentions": 3
+            },
+            {
+              "name": "Tokyo",
+              "type": "location",
+              "mentions": 3
+            },
+            {
+              "name": "Lyran",
+              "type": "character",
+              "mentions": 177
+            },
+            {
+              "name": "Petey",
+              "type": "location",
+              "mentions": 68
+            },
+            {
+              "name": "Dr. Watanabe Watanabe",
+              "type": "character",
+              "mentions": 36
+            },
+            {
+              "name": "Wait",
+              "type": "character",
+              "mentions": 21
+            },
+            {
+              "name": "Japanese",
+              "type": "location",
+              "mentions": 18
+            },
+            {
+              "name": "Masles",
+              "type": "character",
+              "mentions": 12
+            },
+            {
+              "name": "Ssiwo",
+              "type": "character",
+              "mentions": 11
+            },
+            {
+              "name": "Tonight",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Starlight",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "flight deck",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Alsire",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "Weaver",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "Nmeemba",
+              "type": "character",
+              "mentions": 2
+            }
+          ]
+        },
+        {
+          "caseId": "meridian-fountain",
+          "format": "screenplay",
+          "sceneCount": 8,
+          "fastCount": 29,
+          "finalCount": 18,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 1,
+          "precision": 0.5,
+          "f1": 0.6666666666666666,
+          "foundChars": [
+            "Vasquez",
+            "Kessler",
+            "Rook",
+            "Tanaka",
+            "Osei"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Meridian Station",
+            "Underdeck",
+            "Southern Reach"
+          ],
+          "missedLocs": [],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [
+            "COMMANDER (character, m=4)",
+            "RESONANCE (character, m=5)",
+            "KEY (character, m=5)",
+            "LATTICE (character, m=3)",
+            "FIELD (character, m=3)",
+            "PLASMA (character, m=3)",
+            "PULSE (character, m=3)",
+            "CARBINE (character, m=2)",
+            "PHOTOGRAPH (character, m=2)"
+          ],
+          "elapsedMs": 7,
+          "finalEntities": [
+            {
+              "name": "OSEI",
+              "type": "character",
+              "mentions": 18
+            },
+            {
+              "name": "VASQUEZ",
+              "type": "character",
+              "mentions": 16
+            },
+            {
+              "name": "ROOK",
+              "type": "character",
+              "mentions": 15
+            },
+            {
+              "name": "TANAKA",
+              "type": "character",
+              "mentions": 9
+            },
+            {
+              "name": "KESSLER",
+              "type": "character",
+              "mentions": 10
+            },
+            {
+              "name": "COMMANDER",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "MERIDIAN STATION",
+              "type": "character",
+              "mentions": 8
+            },
+            {
+              "name": "RESONANCE",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "KEY",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "LATTICE",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "FIELD",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "WRENCH",
+              "type": "character",
+              "mentions": 7
+            },
+            {
+              "name": "UNDERDECK",
+              "type": "character",
+              "mentions": 7
+            },
+            {
+              "name": "SOUTHERN",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "PLASMA",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "PULSE",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "CARBINE",
+              "type": "character",
+              "mentions": 2
+            },
+            {
+              "name": "PHOTOGRAPH",
+              "type": "character",
+              "mentions": 2
+            }
+          ]
+        },
+        {
+          "caseId": "night-bus-fountain",
+          "format": "screenplay",
+          "sceneCount": 3,
+          "fastCount": 10,
+          "finalCount": 4,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 0,
+          "factionRecall": 1,
+          "overallRecall": 0.6666666666666666,
+          "precision": 1,
+          "f1": 0.8,
+          "foundChars": [
+            "Maya",
+            "Jordan",
+            "Alvarez",
+            "Holt"
+          ],
+          "missedChars": [],
+          "foundLocs": [],
+          "missedLocs": [
+            "Harbor Station",
+            "Pike"
+          ],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [],
+          "elapsedMs": 1,
+          "finalEntities": [
+            {
+              "name": "MAYA",
+              "type": "character",
+              "mentions": 10
+            },
+            {
+              "name": "JORDAN",
+              "type": "character",
+              "mentions": 7
+            },
+            {
+              "name": "HOLT",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "MRS. ALVAREZ",
+              "type": "character",
+              "mentions": 6
+            }
+          ]
+        },
+        {
+          "caseId": "flower-courtesan-pitch",
+          "format": "document",
+          "sceneCount": 6,
+          "fastCount": 7,
+          "finalCount": 6,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 0.5,
+          "factionRecall": 1,
+          "overallRecall": 0.8571428571428571,
+          "precision": 1,
+          "f1": 0.923076923076923,
+          "foundChars": [
+            "Mei",
+            "Lin",
+            "Chou",
+            "Zhao",
+            "Min Zhu"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Lu Xian"
+          ],
+          "missedLocs": [
+            "Flower Shop"
+          ],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [],
+          "elapsedMs": 2,
+          "finalEntities": [
+            {
+              "name": "Mei",
+              "type": "character",
+              "mentions": 15
+            },
+            {
+              "name": "Zhao",
+              "type": "character",
+              "mentions": 2
+            },
+            {
+              "name": "Zhu",
+              "type": "character",
+              "mentions": 2
+            },
+            {
+              "name": "Lin",
+              "type": "character",
+              "mentions": 13
+            },
+            {
+              "name": "Xian",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Chou",
+              "type": "character",
+              "mentions": 2
+            }
+          ]
+        },
+        {
+          "caseId": "inter-knotted-lore",
+          "format": "document",
+          "sceneCount": 6,
+          "fastCount": 14,
+          "finalCount": 14,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 1,
+          "precision": 0.2857142857142857,
+          "f1": 0.4444444444444445,
+          "foundChars": [
+            "Lyra",
+            "Petey"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Earth"
+          ],
+          "missedLocs": [],
+          "foundFactions": [
+            "Magla"
+          ],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [
+            "Saber Industries (faction, m=8)",
+            "Niagara (character, m=3)",
+            "Lucy (character, m=5)",
+            "Dr. Wanatabe (character, m=4)",
+            "Alsire (character, m=3)",
+            "Japan (location, m=2)",
+            "Guillian (character, m=2)",
+            "Hitoshi (character, m=2)",
+            "Suzu (character, m=2)",
+            "Huan (character, m=2)"
+          ],
+          "elapsedMs": 3,
+          "finalEntities": [
+            {
+              "name": "Political Entities\r\nThe Magla Coalition",
+              "type": "faction",
+              "mentions": 15
+            },
+            {
+              "name": "Saber Industries",
+              "type": "faction",
+              "mentions": 8
+            },
+            {
+              "name": "Lyrans",
+              "type": "character",
+              "mentions": 36
+            },
+            {
+              "name": "Earth",
+              "type": "character",
+              "mentions": 8
+            },
+            {
+              "name": "Niagara",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "Lucy",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "Dr. Wanatabe",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Petey",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Alsire",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "Japan",
+              "type": "location",
+              "mentions": 2
+            },
+            {
+              "name": "Guillian",
+              "type": "character",
+              "mentions": 2
+            },
+            {
+              "name": "Hitoshi",
+              "type": "character",
+              "mentions": 2
+            },
+            {
+              "name": "Suzu",
+              "type": "character",
+              "mentions": 2
+            },
+            {
+              "name": "Huan",
+              "type": "character",
+              "mentions": 2
+            }
+          ]
+        }
+      ],
+      "macro": {
+        "avgF1": 0.7185617447686414,
+        "avgPrecision": 0.6793650793650794,
+        "avgRecall": 0.9047619047619048,
+        "avgCharRecall": 1,
+        "totalNoiseLeaks": 4,
+        "casesOk": 5,
+        "casesFailed": 0
+      }
+    },
+    {
+      "id": "v2-pipeline-overhaul",
+      "rev": "8b55d51",
+      "resolvedRev": "8b55d519643747cef1edd63d8d5fb4144765cb5e",
+      "note": "Entity gate in UI, scene regex fixes, script-linter, scene-normalizer",
+      "hasGate": false,
+      "cases": [
+        {
+          "caseId": "ep1-prose",
+          "format": "prose",
+          "sceneCount": 5,
+          "fastCount": 21,
+          "finalCount": 14,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 0.75,
+          "factionRecall": 1,
+          "overallRecall": 0.9090909090909091,
+          "precision": 0.6428571428571429,
+          "f1": 0.7531380753138075,
+          "foundChars": [
+            "Lyra",
+            "Petey",
+            "Lyron",
+            "Masles",
+            "Ssiwo",
+            "Watanabe"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Earth",
+            "Japan",
+            "Tokyo"
+          ],
+          "missedLocs": [
+            "Starlight Weaver"
+          ],
+          "foundFactions": [
+            "Magla Coalition"
+          ],
+          "missedFactions": [],
+          "noiseLeaked": [
+            "Thirty",
+            "Wait",
+            "World",
+            "Japanese"
+          ],
+          "falsePositives": [
+            "Thirty (location, m=5)",
+            "Hokkaid (location, m=3)",
+            "World (location, m=32)",
+            "Wait (character, m=21)",
+            "flight deck (location, m=4)"
+          ],
+          "elapsedMs": 22,
+          "finalEntities": [
+            {
+              "name": "The Magla Coalition",
+              "type": "faction",
+              "mentions": 10
+            },
+            {
+              "name": "Earth",
+              "type": "location",
+              "mentions": 47
+            },
+            {
+              "name": "Thirty",
+              "type": "location",
+              "mentions": 5
+            },
+            {
+              "name": "Hokkaid",
+              "type": "location",
+              "mentions": 3
+            },
+            {
+              "name": "Tokyo",
+              "type": "location",
+              "mentions": 3
+            },
+            {
+              "name": "Lyran",
+              "type": "character",
+              "mentions": 177
+            },
+            {
+              "name": "Petey",
+              "type": "location",
+              "mentions": 68
+            },
+            {
+              "name": "Dr. Watanabe Watanabe",
+              "type": "character",
+              "mentions": 36
+            },
+            {
+              "name": "World",
+              "type": "location",
+              "mentions": 32
+            },
+            {
+              "name": "Wait",
+              "type": "character",
+              "mentions": 21
+            },
+            {
+              "name": "Japanese",
+              "type": "location",
+              "mentions": 18
+            },
+            {
+              "name": "Masles",
+              "type": "character",
+              "mentions": 12
+            },
+            {
+              "name": "Ssiwo",
+              "type": "character",
+              "mentions": 11
+            },
+            {
+              "name": "flight deck",
+              "type": "location",
+              "mentions": 4
+            }
+          ]
+        },
+        {
+          "caseId": "meridian-fountain",
+          "format": "screenplay",
+          "sceneCount": 8,
+          "fastCount": 29,
+          "finalCount": 11,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 0.3333333333333333,
+          "factionRecall": 1,
+          "overallRecall": 0.75,
+          "precision": 0.5454545454545454,
+          "f1": 0.631578947368421,
+          "foundChars": [
+            "Vasquez",
+            "Kessler",
+            "Rook",
+            "Tanaka",
+            "Osei"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Meridian Station"
+          ],
+          "missedLocs": [
+            "Underdeck",
+            "Southern Reach"
+          ],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [
+            "COMMANDER (character, m=4)",
+            "RESONANCE (character, m=5)",
+            "KEY (character, m=5)",
+            "LATTICE (character, m=3)",
+            "FIELD (character, m=3)"
+          ],
+          "elapsedMs": 6,
+          "finalEntities": [
+            {
+              "name": "OSEI",
+              "type": "character",
+              "mentions": 18
+            },
+            {
+              "name": "VASQUEZ",
+              "type": "character",
+              "mentions": 16
+            },
+            {
+              "name": "ROOK",
+              "type": "character",
+              "mentions": 15
+            },
+            {
+              "name": "TANAKA",
+              "type": "character",
+              "mentions": 9
+            },
+            {
+              "name": "KESSLER",
+              "type": "character",
+              "mentions": 10
+            },
+            {
+              "name": "COMMANDER",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "MERIDIAN STATION",
+              "type": "character",
+              "mentions": 8
+            },
+            {
+              "name": "RESONANCE",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "KEY",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "LATTICE",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "FIELD",
+              "type": "character",
+              "mentions": 3
+            }
+          ]
+        },
+        {
+          "caseId": "night-bus-fountain",
+          "format": "screenplay",
+          "sceneCount": 3,
+          "fastCount": 10,
+          "finalCount": 4,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 0,
+          "factionRecall": 1,
+          "overallRecall": 0.6666666666666666,
+          "precision": 1,
+          "f1": 0.8,
+          "foundChars": [
+            "Maya",
+            "Jordan",
+            "Alvarez",
+            "Holt"
+          ],
+          "missedChars": [],
+          "foundLocs": [],
+          "missedLocs": [
+            "Harbor Station",
+            "Pike"
+          ],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [],
+          "elapsedMs": 1,
+          "finalEntities": [
+            {
+              "name": "MAYA",
+              "type": "character",
+              "mentions": 10
+            },
+            {
+              "name": "JORDAN",
+              "type": "character",
+              "mentions": 7
+            },
+            {
+              "name": "HOLT",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "MRS. ALVAREZ",
+              "type": "character",
+              "mentions": 6
+            }
+          ]
+        },
+        {
+          "caseId": "flower-courtesan-pitch",
+          "format": "document",
+          "sceneCount": 6,
+          "fastCount": 7,
+          "finalCount": 4,
+          "pathUsed": "resolve",
+          "charRecall": 0.8,
+          "locRecall": 0,
+          "factionRecall": 1,
+          "overallRecall": 0.5714285714285714,
+          "precision": 1,
+          "f1": 0.7272727272727273,
+          "foundChars": [
+            "Mei",
+            "Lin",
+            "Zhao",
+            "Min Zhu"
+          ],
+          "missedChars": [
+            "Chou"
+          ],
+          "foundLocs": [],
+          "missedLocs": [
+            "Lu Xian",
+            "Flower Shop"
+          ],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [],
+          "elapsedMs": 1,
+          "finalEntities": [
+            {
+              "name": "Mei",
+              "type": "character",
+              "mentions": 15
+            },
+            {
+              "name": "Zhao",
+              "type": "character",
+              "mentions": 2
+            },
+            {
+              "name": "Zhu",
+              "type": "character",
+              "mentions": 2
+            },
+            {
+              "name": "Lin",
+              "type": "character",
+              "mentions": 13
+            }
+          ]
+        },
+        {
+          "caseId": "inter-knotted-lore",
+          "format": "document",
+          "sceneCount": 6,
+          "fastCount": 14,
+          "finalCount": 6,
+          "pathUsed": "resolve",
+          "charRecall": 0.5,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 0.75,
+          "precision": 0.5,
+          "f1": 0.6,
+          "foundChars": [
+            "Lyra"
+          ],
+          "missedChars": [
+            "Petey"
+          ],
+          "foundLocs": [
+            "Earth"
+          ],
+          "missedLocs": [],
+          "foundFactions": [
+            "Magla"
+          ],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [
+            "Saber Industries (faction, m=8)",
+            "Niagara (character, m=3)",
+            "Japan (location, m=2)"
+          ],
+          "elapsedMs": 2,
+          "finalEntities": [
+            {
+              "name": "Political Entities\r\nThe Magla Coalition",
+              "type": "faction",
+              "mentions": 15
+            },
+            {
+              "name": "Saber Industries",
+              "type": "faction",
+              "mentions": 8
+            },
+            {
+              "name": "Lyrans",
+              "type": "character",
+              "mentions": 36
+            },
+            {
+              "name": "Earth",
+              "type": "character",
+              "mentions": 8
+            },
+            {
+              "name": "Niagara",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "Japan",
+              "type": "location",
+              "mentions": 2
+            }
+          ]
+        }
+      ],
+      "macro": {
+        "avgF1": 0.7023979499909913,
+        "avgPrecision": 0.7376623376623377,
+        "avgRecall": 0.7294372294372294,
+        "avgCharRecall": 0.86,
+        "totalNoiseLeaks": 4,
+        "casesOk": 5,
+        "casesFailed": 0
+      }
+    },
+    {
+      "id": "v3-pre-rehaul-checkpoint",
+      "rev": "ee80fc0",
+      "resolvedRev": "ee80fc0555f9314497de682c432ac46fa26cf7ec",
+      "note": "Checkpoint before extraction rehaul + grok consensus + pronoun normalizer",
+      "hasGate": false,
+      "cases": [
+        {
+          "caseId": "ep1-prose",
+          "format": "prose",
+          "sceneCount": 5,
+          "fastCount": 21,
+          "finalCount": 14,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 0.75,
+          "factionRecall": 1,
+          "overallRecall": 0.9090909090909091,
+          "precision": 0.6428571428571429,
+          "f1": 0.7531380753138075,
+          "foundChars": [
+            "Lyra",
+            "Petey",
+            "Lyron",
+            "Masles",
+            "Ssiwo",
+            "Watanabe"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Earth",
+            "Japan",
+            "Tokyo"
+          ],
+          "missedLocs": [
+            "Starlight Weaver"
+          ],
+          "foundFactions": [
+            "Magla Coalition"
+          ],
+          "missedFactions": [],
+          "noiseLeaked": [
+            "Thirty",
+            "Wait",
+            "World",
+            "Japanese"
+          ],
+          "falsePositives": [
+            "Thirty (location, m=5)",
+            "Hokkaid (location, m=3)",
+            "World (location, m=32)",
+            "Wait (character, m=21)",
+            "flight deck (location, m=4)"
+          ],
+          "elapsedMs": 20,
+          "finalEntities": [
+            {
+              "name": "The Magla Coalition",
+              "type": "faction",
+              "mentions": 10
+            },
+            {
+              "name": "Earth",
+              "type": "location",
+              "mentions": 47
+            },
+            {
+              "name": "Thirty",
+              "type": "location",
+              "mentions": 5
+            },
+            {
+              "name": "Hokkaid",
+              "type": "location",
+              "mentions": 3
+            },
+            {
+              "name": "Tokyo",
+              "type": "location",
+              "mentions": 3
+            },
+            {
+              "name": "Lyran",
+              "type": "character",
+              "mentions": 177
+            },
+            {
+              "name": "Petey",
+              "type": "location",
+              "mentions": 68
+            },
+            {
+              "name": "Dr. Watanabe Watanabe",
+              "type": "character",
+              "mentions": 36
+            },
+            {
+              "name": "World",
+              "type": "location",
+              "mentions": 32
+            },
+            {
+              "name": "Wait",
+              "type": "character",
+              "mentions": 21
+            },
+            {
+              "name": "Japanese",
+              "type": "location",
+              "mentions": 18
+            },
+            {
+              "name": "Masles",
+              "type": "character",
+              "mentions": 12
+            },
+            {
+              "name": "Ssiwo",
+              "type": "character",
+              "mentions": 11
+            },
+            {
+              "name": "flight deck",
+              "type": "location",
+              "mentions": 4
+            }
+          ]
+        },
+        {
+          "caseId": "meridian-fountain",
+          "format": "screenplay",
+          "sceneCount": 8,
+          "fastCount": 29,
+          "finalCount": 11,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 0.3333333333333333,
+          "factionRecall": 1,
+          "overallRecall": 0.75,
+          "precision": 0.5454545454545454,
+          "f1": 0.631578947368421,
+          "foundChars": [
+            "Vasquez",
+            "Kessler",
+            "Rook",
+            "Tanaka",
+            "Osei"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Meridian Station"
+          ],
+          "missedLocs": [
+            "Underdeck",
+            "Southern Reach"
+          ],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [
+            "COMMANDER (character, m=4)",
+            "RESONANCE (character, m=5)",
+            "KEY (character, m=5)",
+            "LATTICE (character, m=3)",
+            "FIELD (character, m=3)"
+          ],
+          "elapsedMs": 6,
+          "finalEntities": [
+            {
+              "name": "OSEI",
+              "type": "character",
+              "mentions": 18
+            },
+            {
+              "name": "VASQUEZ",
+              "type": "character",
+              "mentions": 16
+            },
+            {
+              "name": "ROOK",
+              "type": "character",
+              "mentions": 15
+            },
+            {
+              "name": "TANAKA",
+              "type": "character",
+              "mentions": 9
+            },
+            {
+              "name": "KESSLER",
+              "type": "character",
+              "mentions": 10
+            },
+            {
+              "name": "COMMANDER",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "MERIDIAN STATION",
+              "type": "character",
+              "mentions": 8
+            },
+            {
+              "name": "RESONANCE",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "KEY",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "LATTICE",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "FIELD",
+              "type": "character",
+              "mentions": 3
+            }
+          ]
+        },
+        {
+          "caseId": "night-bus-fountain",
+          "format": "screenplay",
+          "sceneCount": 3,
+          "fastCount": 10,
+          "finalCount": 4,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 0,
+          "factionRecall": 1,
+          "overallRecall": 0.6666666666666666,
+          "precision": 1,
+          "f1": 0.8,
+          "foundChars": [
+            "Maya",
+            "Jordan",
+            "Alvarez",
+            "Holt"
+          ],
+          "missedChars": [],
+          "foundLocs": [],
+          "missedLocs": [
+            "Harbor Station",
+            "Pike"
+          ],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [],
+          "elapsedMs": 2,
+          "finalEntities": [
+            {
+              "name": "MAYA",
+              "type": "character",
+              "mentions": 10
+            },
+            {
+              "name": "JORDAN",
+              "type": "character",
+              "mentions": 7
+            },
+            {
+              "name": "HOLT",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "MRS. ALVAREZ",
+              "type": "character",
+              "mentions": 6
+            }
+          ]
+        },
+        {
+          "caseId": "flower-courtesan-pitch",
+          "format": "document",
+          "sceneCount": 6,
+          "fastCount": 7,
+          "finalCount": 4,
+          "pathUsed": "resolve",
+          "charRecall": 0.8,
+          "locRecall": 0,
+          "factionRecall": 1,
+          "overallRecall": 0.5714285714285714,
+          "precision": 1,
+          "f1": 0.7272727272727273,
+          "foundChars": [
+            "Mei",
+            "Lin",
+            "Zhao",
+            "Min Zhu"
+          ],
+          "missedChars": [
+            "Chou"
+          ],
+          "foundLocs": [],
+          "missedLocs": [
+            "Lu Xian",
+            "Flower Shop"
+          ],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [],
+          "elapsedMs": 1,
+          "finalEntities": [
+            {
+              "name": "Mei",
+              "type": "character",
+              "mentions": 15
+            },
+            {
+              "name": "Zhao",
+              "type": "character",
+              "mentions": 2
+            },
+            {
+              "name": "Zhu",
+              "type": "character",
+              "mentions": 2
+            },
+            {
+              "name": "Lin",
+              "type": "character",
+              "mentions": 13
+            }
+          ]
+        },
+        {
+          "caseId": "inter-knotted-lore",
+          "format": "document",
+          "sceneCount": 6,
+          "fastCount": 14,
+          "finalCount": 6,
+          "pathUsed": "resolve",
+          "charRecall": 0.5,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 0.75,
+          "precision": 0.5,
+          "f1": 0.6,
+          "foundChars": [
+            "Lyra"
+          ],
+          "missedChars": [
+            "Petey"
+          ],
+          "foundLocs": [
+            "Earth"
+          ],
+          "missedLocs": [],
+          "foundFactions": [
+            "Magla"
+          ],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [
+            "Saber Industries (faction, m=8)",
+            "Niagara (character, m=3)",
+            "Japan (location, m=2)"
+          ],
+          "elapsedMs": 3,
+          "finalEntities": [
+            {
+              "name": "Political Entities\r\nThe Magla Coalition",
+              "type": "faction",
+              "mentions": 15
+            },
+            {
+              "name": "Saber Industries",
+              "type": "faction",
+              "mentions": 8
+            },
+            {
+              "name": "Lyrans",
+              "type": "character",
+              "mentions": 36
+            },
+            {
+              "name": "Earth",
+              "type": "character",
+              "mentions": 8
+            },
+            {
+              "name": "Niagara",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "Japan",
+              "type": "location",
+              "mentions": 2
+            }
+          ]
+        }
+      ],
+      "macro": {
+        "avgF1": 0.7023979499909913,
+        "avgPrecision": 0.7376623376623377,
+        "avgRecall": 0.7294372294372294,
+        "avgCharRecall": 0.86,
+        "totalNoiseLeaks": 4,
+        "casesOk": 5,
+        "casesFailed": 0
+      }
+    },
+    {
+      "id": "v4-phase-e-extract",
+      "rev": "3528ec5",
+      "resolvedRev": "3528ec52bff5ee145b4683fe7b0a4d65ab16b067",
+      "note": "Phase E extraction improvements + expanded graph-builder",
+      "hasGate": false,
+      "cases": [
+        {
+          "caseId": "ep1-prose",
+          "format": "prose",
+          "sceneCount": 5,
+          "fastCount": 21,
+          "finalCount": 14,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 0.75,
+          "factionRecall": 1,
+          "overallRecall": 0.9090909090909091,
+          "precision": 0.6428571428571429,
+          "f1": 0.7531380753138075,
+          "foundChars": [
+            "Lyra",
+            "Petey",
+            "Lyron",
+            "Masles",
+            "Ssiwo",
+            "Watanabe"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Earth",
+            "Japan",
+            "Tokyo"
+          ],
+          "missedLocs": [
+            "Starlight Weaver"
+          ],
+          "foundFactions": [
+            "Magla Coalition"
+          ],
+          "missedFactions": [],
+          "noiseLeaked": [
+            "Thirty",
+            "Wait",
+            "World",
+            "Japanese"
+          ],
+          "falsePositives": [
+            "Thirty (location, m=5)",
+            "Hokkaid (location, m=3)",
+            "World (location, m=32)",
+            "Wait (character, m=21)",
+            "flight deck (location, m=4)"
+          ],
+          "elapsedMs": 55,
+          "finalEntities": [
+            {
+              "name": "Magla Coalition",
+              "type": "faction",
+              "mentions": 10
+            },
+            {
+              "name": "Earth",
+              "type": "location",
+              "mentions": 47
+            },
+            {
+              "name": "Thirty",
+              "type": "location",
+              "mentions": 5
+            },
+            {
+              "name": "Hokkaid",
+              "type": "location",
+              "mentions": 3
+            },
+            {
+              "name": "Tokyo",
+              "type": "location",
+              "mentions": 3
+            },
+            {
+              "name": "Lyran",
+              "type": "character",
+              "mentions": 177
+            },
+            {
+              "name": "Petey",
+              "type": "location",
+              "mentions": 68
+            },
+            {
+              "name": "Dr. Watanabe Watanabe",
+              "type": "character",
+              "mentions": 36
+            },
+            {
+              "name": "World",
+              "type": "location",
+              "mentions": 32
+            },
+            {
+              "name": "Wait",
+              "type": "character",
+              "mentions": 21
+            },
+            {
+              "name": "Japanese",
+              "type": "location",
+              "mentions": 18
+            },
+            {
+              "name": "Masles",
+              "type": "character",
+              "mentions": 12
+            },
+            {
+              "name": "Ssiwo",
+              "type": "character",
+              "mentions": 11
+            },
+            {
+              "name": "flight deck",
+              "type": "location",
+              "mentions": 4
+            }
+          ]
+        },
+        {
+          "caseId": "meridian-fountain",
+          "format": "screenplay",
+          "sceneCount": 8,
+          "fastCount": 29,
+          "finalCount": 13,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 1,
+          "precision": 0.6153846153846154,
+          "f1": 0.761904761904762,
+          "foundChars": [
+            "Vasquez",
+            "Kessler",
+            "Rook",
+            "Tanaka",
+            "Osei"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Meridian Station",
+            "Underdeck",
+            "Southern Reach"
+          ],
+          "missedLocs": [],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [
+            "COMMANDER (character, m=4)",
+            "RESONANCE (character, m=5)",
+            "KEY (character, m=5)",
+            "LATTICE (character, m=3)",
+            "FIELD (character, m=3)"
+          ],
+          "elapsedMs": 16,
+          "finalEntities": [
+            {
+              "name": "OSEI",
+              "type": "character",
+              "mentions": 18
+            },
+            {
+              "name": "VASQUEZ",
+              "type": "character",
+              "mentions": 16
+            },
+            {
+              "name": "ROOK",
+              "type": "character",
+              "mentions": 15
+            },
+            {
+              "name": "TANAKA",
+              "type": "character",
+              "mentions": 9
+            },
+            {
+              "name": "KESSLER",
+              "type": "character",
+              "mentions": 10
+            },
+            {
+              "name": "COMMANDER",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "MERIDIAN STATION",
+              "type": "character",
+              "mentions": 8
+            },
+            {
+              "name": "REACH",
+              "type": "character",
+              "mentions": 7
+            },
+            {
+              "name": "RESONANCE",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "KEY",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "LATTICE",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "FIELD",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "UNDERDECK",
+              "type": "character",
+              "mentions": 7
+            }
+          ]
+        },
+        {
+          "caseId": "night-bus-fountain",
+          "format": "screenplay",
+          "sceneCount": 3,
+          "fastCount": 10,
+          "finalCount": 4,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 0,
+          "factionRecall": 1,
+          "overallRecall": 0.6666666666666666,
+          "precision": 1,
+          "f1": 0.8,
+          "foundChars": [
+            "Maya",
+            "Jordan",
+            "Alvarez",
+            "Holt"
+          ],
+          "missedChars": [],
+          "foundLocs": [],
+          "missedLocs": [
+            "Harbor Station",
+            "Pike"
+          ],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [],
+          "elapsedMs": 6,
+          "finalEntities": [
+            {
+              "name": "MAYA",
+              "type": "character",
+              "mentions": 10
+            },
+            {
+              "name": "JORDAN",
+              "type": "character",
+              "mentions": 7
+            },
+            {
+              "name": "HOLT",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "MRS. ALVAREZ",
+              "type": "character",
+              "mentions": 6
+            }
+          ]
+        },
+        {
+          "caseId": "flower-courtesan-pitch",
+          "format": "document",
+          "sceneCount": 6,
+          "fastCount": 7,
+          "finalCount": 4,
+          "pathUsed": "resolve",
+          "charRecall": 0.8,
+          "locRecall": 0,
+          "factionRecall": 1,
+          "overallRecall": 0.5714285714285714,
+          "precision": 1,
+          "f1": 0.7272727272727273,
+          "foundChars": [
+            "Mei",
+            "Lin",
+            "Zhao",
+            "Min Zhu"
+          ],
+          "missedChars": [
+            "Chou"
+          ],
+          "foundLocs": [],
+          "missedLocs": [
+            "Lu Xian",
+            "Flower Shop"
+          ],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [],
+          "elapsedMs": 5,
+          "finalEntities": [
+            {
+              "name": "Mei",
+              "type": "character",
+              "mentions": 15
+            },
+            {
+              "name": "Zhao",
+              "type": "character",
+              "mentions": 2
+            },
+            {
+              "name": "Zhu",
+              "type": "character",
+              "mentions": 2
+            },
+            {
+              "name": "Lin",
+              "type": "character",
+              "mentions": 13
+            }
+          ]
+        },
+        {
+          "caseId": "inter-knotted-lore",
+          "format": "document",
+          "sceneCount": 6,
+          "fastCount": 14,
+          "finalCount": 7,
+          "pathUsed": "resolve",
+          "charRecall": 0.5,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 0.75,
+          "precision": 0.42857142857142855,
+          "f1": 0.5454545454545454,
+          "foundChars": [
+            "Lyra"
+          ],
+          "missedChars": [
+            "Petey"
+          ],
+          "foundLocs": [
+            "Earth"
+          ],
+          "missedLocs": [],
+          "foundFactions": [
+            "Magla"
+          ],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [
+            "Saber Industries (faction, m=8)",
+            "Niagara (character, m=3)",
+            "Lucy (character, m=5)",
+            "Japan (location, m=2)"
+          ],
+          "elapsedMs": 6,
+          "finalEntities": [
+            {
+              "name": "Political Entities\r\nThe Magla Coalition",
+              "type": "faction",
+              "mentions": 15
+            },
+            {
+              "name": "Saber Industries",
+              "type": "faction",
+              "mentions": 8
+            },
+            {
+              "name": "Lyrans",
+              "type": "character",
+              "mentions": 36
+            },
+            {
+              "name": "Earth",
+              "type": "character",
+              "mentions": 8
+            },
+            {
+              "name": "Niagara",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "Lucy",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "Japan",
+              "type": "location",
+              "mentions": 2
+            }
+          ]
+        }
+      ],
+      "macro": {
+        "avgF1": 0.7175540219891684,
+        "avgPrecision": 0.7373626373626373,
+        "avgRecall": 0.7794372294372295,
+        "avgCharRecall": 0.86,
+        "totalNoiseLeaks": 4,
+        "casesOk": 5,
+        "casesFailed": 0
+      }
+    },
+    {
+      "id": "v5-document-harden",
+      "rev": "cae9256",
+      "resolvedRev": "cae92565ebe9aa966efc4b374a110c8f044e42d0",
+      "note": "Harden entity extraction for document scripts (major fast-extract growth)",
+      "hasGate": false,
+      "cases": [
+        {
+          "caseId": "ep1-prose",
+          "format": "prose",
+          "sceneCount": 5,
+          "fastCount": 22,
+          "finalCount": 18,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 1,
+          "precision": 0.6666666666666666,
+          "f1": 0.8,
+          "foundChars": [
+            "Lyra",
+            "Petey",
+            "Lyron",
+            "Masles",
+            "Ssiwo",
+            "Watanabe"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Earth",
+            "Japan",
+            "Tokyo",
+            "Starlight Weaver"
+          ],
+          "missedLocs": [],
+          "foundFactions": [
+            "Magla Coalition"
+          ],
+          "missedFactions": [],
+          "noiseLeaked": [
+            "Tonight",
+            "Thirty",
+            "Wait",
+            "Six",
+            "Japanese"
+          ],
+          "falsePositives": [
+            "flight deck (location, m=4)",
+            "Thirty (location, m=5)",
+            "Hokkaid (location, m=3)",
+            "Wait (character, m=8)",
+            "Tonight (character, m=4)",
+            "Six (character, m=4)"
+          ],
+          "elapsedMs": 50,
+          "finalEntities": [
+            {
+              "name": "The Magla Coalition",
+              "type": "faction",
+              "mentions": 6
+            },
+            {
+              "name": "Lyra",
+              "type": "location",
+              "mentions": 139
+            },
+            {
+              "name": "Earth",
+              "type": "location",
+              "mentions": 45
+            },
+            {
+              "name": "flight deck",
+              "type": "location",
+              "mentions": 4
+            },
+            {
+              "name": "Tokyo",
+              "type": "location",
+              "mentions": 3
+            },
+            {
+              "name": "Thirty",
+              "type": "location",
+              "mentions": 5
+            },
+            {
+              "name": "Hokkaid",
+              "type": "location",
+              "mentions": 3
+            },
+            {
+              "name": "Magla",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Petey",
+              "type": "character",
+              "mentions": 68
+            },
+            {
+              "name": "Dr. Watanabe Watanabe",
+              "type": "character",
+              "mentions": 36
+            },
+            {
+              "name": "Lyron",
+              "type": "character",
+              "mentions": 31
+            },
+            {
+              "name": "Masles",
+              "type": "character",
+              "mentions": 12
+            },
+            {
+              "name": "Ssiwo",
+              "type": "character",
+              "mentions": 11
+            },
+            {
+              "name": "Japanese",
+              "type": "character",
+              "mentions": 10
+            },
+            {
+              "name": "Wait",
+              "type": "character",
+              "mentions": 8
+            },
+            {
+              "name": "Tonight",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Six",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Starlight",
+              "type": "character",
+              "mentions": 4
+            }
+          ]
+        },
+        {
+          "caseId": "meridian-fountain",
+          "format": "screenplay",
+          "sceneCount": 8,
+          "fastCount": 29,
+          "finalCount": 14,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 1,
+          "precision": 0.6428571428571429,
+          "f1": 0.782608695652174,
+          "foundChars": [
+            "Vasquez",
+            "Kessler",
+            "Rook",
+            "Tanaka",
+            "Osei"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Meridian Station",
+            "Underdeck",
+            "Southern Reach"
+          ],
+          "missedLocs": [],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [
+            "COMMANDER (character, m=4)",
+            "RESONANCE (character, m=5)",
+            "KEY (character, m=5)",
+            "LATTICE (character, m=3)",
+            "FIELD (character, m=3)"
+          ],
+          "elapsedMs": 11,
+          "finalEntities": [
+            {
+              "name": "OSEI",
+              "type": "character",
+              "mentions": 18
+            },
+            {
+              "name": "VASQUEZ",
+              "type": "character",
+              "mentions": 16
+            },
+            {
+              "name": "ROOK",
+              "type": "character",
+              "mentions": 15
+            },
+            {
+              "name": "TANAKA",
+              "type": "character",
+              "mentions": 9
+            },
+            {
+              "name": "KESSLER",
+              "type": "character",
+              "mentions": 10
+            },
+            {
+              "name": "COMMANDER",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "MERIDIAN STATION",
+              "type": "character",
+              "mentions": 8
+            },
+            {
+              "name": "RESONANCE",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "KEY",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "REACH",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "LATTICE",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "FIELD",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "UNDERDECK",
+              "type": "character",
+              "mentions": 7
+            },
+            {
+              "name": "SOUTHERN",
+              "type": "character",
+              "mentions": 4
+            }
+          ]
+        },
+        {
+          "caseId": "night-bus-fountain",
+          "format": "screenplay",
+          "sceneCount": 3,
+          "fastCount": 10,
+          "finalCount": 4,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 0,
+          "factionRecall": 1,
+          "overallRecall": 0.6666666666666666,
+          "precision": 1,
+          "f1": 0.8,
+          "foundChars": [
+            "Maya",
+            "Jordan",
+            "Alvarez",
+            "Holt"
+          ],
+          "missedChars": [],
+          "foundLocs": [],
+          "missedLocs": [
+            "Harbor Station",
+            "Pike"
+          ],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [],
+          "elapsedMs": 4,
+          "finalEntities": [
+            {
+              "name": "MAYA",
+              "type": "character",
+              "mentions": 10
+            },
+            {
+              "name": "JORDAN",
+              "type": "character",
+              "mentions": 7
+            },
+            {
+              "name": "HOLT",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "MRS. ALVAREZ",
+              "type": "character",
+              "mentions": 6
+            }
+          ]
+        },
+        {
+          "caseId": "flower-courtesan-pitch",
+          "format": "document",
+          "sceneCount": 6,
+          "fastCount": 7,
+          "finalCount": 5,
+          "pathUsed": "resolve",
+          "charRecall": 0.8,
+          "locRecall": 0.5,
+          "factionRecall": 1,
+          "overallRecall": 0.7142857142857143,
+          "precision": 1,
+          "f1": 0.8333333333333333,
+          "foundChars": [
+            "Mei",
+            "Lin",
+            "Zhao",
+            "Min Zhu"
+          ],
+          "missedChars": [
+            "Chou"
+          ],
+          "foundLocs": [
+            "Lu Xian"
+          ],
+          "missedLocs": [
+            "Flower Shop"
+          ],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [],
+          "elapsedMs": 3,
+          "finalEntities": [
+            {
+              "name": "Mei",
+              "type": "character",
+              "mentions": 15
+            },
+            {
+              "name": "Zhao",
+              "type": "character",
+              "mentions": 2
+            },
+            {
+              "name": "Zhu",
+              "type": "character",
+              "mentions": 2
+            },
+            {
+              "name": "Lin",
+              "type": "character",
+              "mentions": 10
+            },
+            {
+              "name": "Xian",
+              "type": "character",
+              "mentions": 4
+            }
+          ]
+        },
+        {
+          "caseId": "inter-knotted-lore",
+          "format": "document",
+          "sceneCount": 6,
+          "fastCount": 17,
+          "finalCount": 12,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 1,
+          "precision": 0.5,
+          "f1": 0.6666666666666666,
+          "foundChars": [
+            "Lyra",
+            "Petey"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Earth"
+          ],
+          "missedLocs": [],
+          "foundFactions": [
+            "Magla"
+          ],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [
+            "Saber Industries (faction, m=2)",
+            "Japan (location, m=2)",
+            "Saber (character, m=5)",
+            "Lucy (character, m=5)",
+            "Dr. Wanatabe (character, m=4)",
+            "Niagara (character, m=3)"
+          ],
+          "elapsedMs": 5,
+          "finalEntities": [
+            {
+              "name": "Magla Coalition",
+              "type": "faction",
+              "mentions": 7
+            },
+            {
+              "name": "Saber Industries",
+              "type": "faction",
+              "mentions": 2
+            },
+            {
+              "name": "Japan",
+              "type": "location",
+              "mentions": 2
+            },
+            {
+              "name": "Lyron",
+              "type": "character",
+              "mentions": 13
+            },
+            {
+              "name": "Earth",
+              "type": "character",
+              "mentions": 8
+            },
+            {
+              "name": "Lyra",
+              "type": "character",
+              "mentions": 11
+            },
+            {
+              "name": "Magla",
+              "type": "character",
+              "mentions": 8
+            },
+            {
+              "name": "Saber",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "Lucy",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "Petey",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Dr. Wanatabe",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Niagara",
+              "type": "character",
+              "mentions": 3
+            }
+          ]
+        }
+      ],
+      "macro": {
+        "avgF1": 0.7765217391304348,
+        "avgPrecision": 0.7619047619047619,
+        "avgRecall": 0.8761904761904763,
+        "avgCharRecall": 0.96,
+        "totalNoiseLeaks": 5,
+        "casesOk": 5,
+        "casesFailed": 0
+      }
+    },
+    {
+      "id": "v6-grok-verifier",
+      "rev": "edf7efc",
+      "resolvedRev": "edf7efcbf77d7b60919cf8f3c21de999e7dd3c1e",
+      "note": "Grok validation pass for entity extraction (LLM path; deterministic still available)",
+      "hasGate": false,
+      "cases": [
+        {
+          "caseId": "ep1-prose",
+          "format": "prose",
+          "sceneCount": 5,
+          "fastCount": 22,
+          "finalCount": 18,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 1,
+          "precision": 0.6666666666666666,
+          "f1": 0.8,
+          "foundChars": [
+            "Lyra",
+            "Petey",
+            "Lyron",
+            "Masles",
+            "Ssiwo",
+            "Watanabe"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Earth",
+            "Japan",
+            "Tokyo",
+            "Starlight Weaver"
+          ],
+          "missedLocs": [],
+          "foundFactions": [
+            "Magla Coalition"
+          ],
+          "missedFactions": [],
+          "noiseLeaked": [
+            "Tonight",
+            "Thirty",
+            "Wait",
+            "Six",
+            "Japanese"
+          ],
+          "falsePositives": [
+            "flight deck (location, m=4)",
+            "Thirty (location, m=5)",
+            "Hokkaid (location, m=3)",
+            "Wait (character, m=8)",
+            "Tonight (character, m=4)",
+            "Six (character, m=4)"
+          ],
+          "elapsedMs": 50,
+          "finalEntities": [
+            {
+              "name": "The Magla Coalition",
+              "type": "faction",
+              "mentions": 6
+            },
+            {
+              "name": "Lyra",
+              "type": "location",
+              "mentions": 139
+            },
+            {
+              "name": "Earth",
+              "type": "location",
+              "mentions": 45
+            },
+            {
+              "name": "flight deck",
+              "type": "location",
+              "mentions": 4
+            },
+            {
+              "name": "Tokyo",
+              "type": "location",
+              "mentions": 3
+            },
+            {
+              "name": "Thirty",
+              "type": "location",
+              "mentions": 5
+            },
+            {
+              "name": "Hokkaid",
+              "type": "location",
+              "mentions": 3
+            },
+            {
+              "name": "Magla",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Petey",
+              "type": "character",
+              "mentions": 68
+            },
+            {
+              "name": "Dr. Watanabe Watanabe",
+              "type": "character",
+              "mentions": 36
+            },
+            {
+              "name": "Lyron",
+              "type": "character",
+              "mentions": 31
+            },
+            {
+              "name": "Masles",
+              "type": "character",
+              "mentions": 12
+            },
+            {
+              "name": "Ssiwo",
+              "type": "character",
+              "mentions": 11
+            },
+            {
+              "name": "Japanese",
+              "type": "character",
+              "mentions": 10
+            },
+            {
+              "name": "Wait",
+              "type": "character",
+              "mentions": 8
+            },
+            {
+              "name": "Tonight",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Six",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Starlight",
+              "type": "character",
+              "mentions": 4
+            }
+          ]
+        },
+        {
+          "caseId": "meridian-fountain",
+          "format": "screenplay",
+          "sceneCount": 8,
+          "fastCount": 29,
+          "finalCount": 14,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 1,
+          "precision": 0.6428571428571429,
+          "f1": 0.782608695652174,
+          "foundChars": [
+            "Vasquez",
+            "Kessler",
+            "Rook",
+            "Tanaka",
+            "Osei"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Meridian Station",
+            "Underdeck",
+            "Southern Reach"
+          ],
+          "missedLocs": [],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [
+            "COMMANDER (character, m=4)",
+            "RESONANCE (character, m=5)",
+            "KEY (character, m=5)",
+            "LATTICE (character, m=3)",
+            "FIELD (character, m=3)"
+          ],
+          "elapsedMs": 11,
+          "finalEntities": [
+            {
+              "name": "OSEI",
+              "type": "character",
+              "mentions": 18
+            },
+            {
+              "name": "VASQUEZ",
+              "type": "character",
+              "mentions": 16
+            },
+            {
+              "name": "ROOK",
+              "type": "character",
+              "mentions": 15
+            },
+            {
+              "name": "TANAKA",
+              "type": "character",
+              "mentions": 9
+            },
+            {
+              "name": "KESSLER",
+              "type": "character",
+              "mentions": 10
+            },
+            {
+              "name": "COMMANDER",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "MERIDIAN STATION",
+              "type": "character",
+              "mentions": 8
+            },
+            {
+              "name": "RESONANCE",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "KEY",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "REACH",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "LATTICE",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "FIELD",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "UNDERDECK",
+              "type": "character",
+              "mentions": 7
+            },
+            {
+              "name": "SOUTHERN",
+              "type": "character",
+              "mentions": 4
+            }
+          ]
+        },
+        {
+          "caseId": "night-bus-fountain",
+          "format": "screenplay",
+          "sceneCount": 3,
+          "fastCount": 10,
+          "finalCount": 4,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 0,
+          "factionRecall": 1,
+          "overallRecall": 0.6666666666666666,
+          "precision": 1,
+          "f1": 0.8,
+          "foundChars": [
+            "Maya",
+            "Jordan",
+            "Alvarez",
+            "Holt"
+          ],
+          "missedChars": [],
+          "foundLocs": [],
+          "missedLocs": [
+            "Harbor Station",
+            "Pike"
+          ],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [],
+          "elapsedMs": 2,
+          "finalEntities": [
+            {
+              "name": "MAYA",
+              "type": "character",
+              "mentions": 10
+            },
+            {
+              "name": "JORDAN",
+              "type": "character",
+              "mentions": 7
+            },
+            {
+              "name": "HOLT",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "MRS. ALVAREZ",
+              "type": "character",
+              "mentions": 6
+            }
+          ]
+        },
+        {
+          "caseId": "flower-courtesan-pitch",
+          "format": "document",
+          "sceneCount": 6,
+          "fastCount": 6,
+          "finalCount": 5,
+          "pathUsed": "resolve",
+          "charRecall": 0.8,
+          "locRecall": 0.5,
+          "factionRecall": 1,
+          "overallRecall": 0.7142857142857143,
+          "precision": 1,
+          "f1": 0.8333333333333333,
+          "foundChars": [
+            "Mei",
+            "Lin",
+            "Zhao",
+            "Min Zhu"
+          ],
+          "missedChars": [
+            "Chou"
+          ],
+          "foundLocs": [
+            "Lu Xian"
+          ],
+          "missedLocs": [
+            "Flower Shop"
+          ],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [],
+          "elapsedMs": 2,
+          "finalEntities": [
+            {
+              "name": "Mei",
+              "type": "character",
+              "mentions": 15
+            },
+            {
+              "name": "Zhao",
+              "type": "character",
+              "mentions": 2
+            },
+            {
+              "name": "Zhu",
+              "type": "character",
+              "mentions": 2
+            },
+            {
+              "name": "Lin",
+              "type": "character",
+              "mentions": 10
+            },
+            {
+              "name": "Xian",
+              "type": "character",
+              "mentions": 4
+            }
+          ]
+        },
+        {
+          "caseId": "inter-knotted-lore",
+          "format": "document",
+          "sceneCount": 6,
+          "fastCount": 17,
+          "finalCount": 12,
+          "pathUsed": "resolve",
+          "charRecall": 1,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 1,
+          "precision": 0.5,
+          "f1": 0.6666666666666666,
+          "foundChars": [
+            "Lyra",
+            "Petey"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Earth"
+          ],
+          "missedLocs": [],
+          "foundFactions": [
+            "Magla"
+          ],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [
+            "Saber Industries (faction, m=2)",
+            "Japan (location, m=2)",
+            "Saber (character, m=5)",
+            "Lucy (character, m=5)",
+            "Dr. Wanatabe (character, m=4)",
+            "Niagara (character, m=3)"
+          ],
+          "elapsedMs": 6,
+          "finalEntities": [
+            {
+              "name": "Magla Coalition",
+              "type": "faction",
+              "mentions": 7
+            },
+            {
+              "name": "Saber Industries",
+              "type": "faction",
+              "mentions": 2
+            },
+            {
+              "name": "Japan",
+              "type": "location",
+              "mentions": 2
+            },
+            {
+              "name": "Lyron",
+              "type": "character",
+              "mentions": 13
+            },
+            {
+              "name": "Earth",
+              "type": "character",
+              "mentions": 8
+            },
+            {
+              "name": "Lyra",
+              "type": "character",
+              "mentions": 11
+            },
+            {
+              "name": "Magla",
+              "type": "character",
+              "mentions": 8
+            },
+            {
+              "name": "Saber",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "Lucy",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "Petey",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Dr. Wanatabe",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Niagara",
+              "type": "character",
+              "mentions": 3
+            }
+          ]
+        }
+      ],
+      "macro": {
+        "avgF1": 0.7765217391304348,
+        "avgPrecision": 0.7619047619047619,
+        "avgRecall": 0.8761904761904763,
+        "avgCharRecall": 0.96,
+        "totalNoiseLeaks": 5,
+        "casesOk": 5,
+        "casesFailed": 0
+      }
+    },
+    {
+      "id": "v7-deterministic-gate",
+      "rev": "178b924",
+      "resolvedRev": "178b9243864805627b00e8d815eefe1010f28b5d",
+      "note": "Restore deterministic gate + prose stoplist + chapter-aware parser",
+      "hasGate": true,
+      "cases": [
+        {
+          "caseId": "ep1-prose",
+          "format": "prose",
+          "sceneCount": 7,
+          "fastCount": 26,
+          "finalCount": 14,
+          "pathUsed": "gated",
+          "charRecall": 1,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 1,
+          "precision": 0.7857142857142857,
+          "f1": 0.88,
+          "foundChars": [
+            "Lyra",
+            "Petey",
+            "Lyron",
+            "Masles",
+            "Ssiwo",
+            "Watanabe"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Earth",
+            "Japan",
+            "Tokyo",
+            "Starlight Weaver"
+          ],
+          "missedLocs": [],
+          "foundFactions": [
+            "Magla Coalition"
+          ],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [
+            "Hokkaid (location, m=3)",
+            "Magna Armada (faction, m=1)",
+            "United Nations (faction, m=1)"
+          ],
+          "elapsedMs": 86,
+          "finalEntities": [
+            {
+              "name": "Lyra",
+              "type": "character",
+              "mentions": 139
+            },
+            {
+              "name": "Petey",
+              "type": "character",
+              "mentions": 68
+            },
+            {
+              "name": "Earth",
+              "type": "location",
+              "mentions": 45
+            },
+            {
+              "name": "Dr. Watanabe",
+              "type": "character",
+              "mentions": 38
+            },
+            {
+              "name": "Commander Lyron Alsire",
+              "type": "character",
+              "mentions": 30
+            },
+            {
+              "name": "Masles",
+              "type": "character",
+              "mentions": 12
+            },
+            {
+              "name": "Ssiwo",
+              "type": "character",
+              "mentions": 11
+            },
+            {
+              "name": "Starlight Weaver",
+              "type": "location",
+              "mentions": 10
+            },
+            {
+              "name": "The Magla Coalition",
+              "type": "faction",
+              "mentions": 6
+            },
+            {
+              "name": "Hokkaid",
+              "type": "location",
+              "mentions": 3
+            },
+            {
+              "name": "Tokyo",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "Japan",
+              "type": "location",
+              "mentions": 2
+            },
+            {
+              "name": "Magna Armada",
+              "type": "faction",
+              "mentions": 1
+            },
+            {
+              "name": "United Nations",
+              "type": "faction",
+              "mentions": 1
+            }
+          ]
+        },
+        {
+          "caseId": "meridian-fountain",
+          "format": "screenplay",
+          "sceneCount": 8,
+          "fastCount": 29,
+          "finalCount": 13,
+          "pathUsed": "gated",
+          "charRecall": 1,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 1,
+          "precision": 0.6923076923076923,
+          "f1": 0.8181818181818181,
+          "foundChars": [
+            "Vasquez",
+            "Kessler",
+            "Rook",
+            "Tanaka",
+            "Osei"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Meridian Station",
+            "Underdeck",
+            "Southern Reach"
+          ],
+          "missedLocs": [],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [
+            "KEY (character, m=5)",
+            "RESONANCE (character, m=5)",
+            "FIELD (character, m=3)",
+            "LATTICE (character, m=3)"
+          ],
+          "elapsedMs": 16,
+          "finalEntities": [
+            {
+              "name": "OSEI",
+              "type": "character",
+              "mentions": 18
+            },
+            {
+              "name": "VASQUEZ",
+              "type": "character",
+              "mentions": 16
+            },
+            {
+              "name": "ROOK",
+              "type": "character",
+              "mentions": 15
+            },
+            {
+              "name": "KESSLER",
+              "type": "character",
+              "mentions": 10
+            },
+            {
+              "name": "TANAKA",
+              "type": "character",
+              "mentions": 9
+            },
+            {
+              "name": "MERIDIAN STATION",
+              "type": "location",
+              "mentions": 8
+            },
+            {
+              "name": "UNDERDECK",
+              "type": "character",
+              "mentions": 7
+            },
+            {
+              "name": "KEY",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "REACH",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "RESONANCE",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "SOUTHERN",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "FIELD",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "LATTICE",
+              "type": "character",
+              "mentions": 3
+            }
+          ]
+        },
+        {
+          "caseId": "night-bus-fountain",
+          "format": "screenplay",
+          "sceneCount": 3,
+          "fastCount": 10,
+          "finalCount": 4,
+          "pathUsed": "gated",
+          "charRecall": 1,
+          "locRecall": 0,
+          "factionRecall": 1,
+          "overallRecall": 0.6666666666666666,
+          "precision": 1,
+          "f1": 0.8,
+          "foundChars": [
+            "Maya",
+            "Jordan",
+            "Alvarez",
+            "Holt"
+          ],
+          "missedChars": [],
+          "foundLocs": [],
+          "missedLocs": [
+            "Harbor Station",
+            "Pike"
+          ],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [],
+          "elapsedMs": 4,
+          "finalEntities": [
+            {
+              "name": "MAYA",
+              "type": "character",
+              "mentions": 10
+            },
+            {
+              "name": "JORDAN",
+              "type": "character",
+              "mentions": 7
+            },
+            {
+              "name": "MRS. ALVAREZ",
+              "type": "character",
+              "mentions": 6
+            },
+            {
+              "name": "HOLT",
+              "type": "character",
+              "mentions": 4
+            }
+          ]
+        },
+        {
+          "caseId": "flower-courtesan-pitch",
+          "format": "document",
+          "sceneCount": 6,
+          "fastCount": 11,
+          "finalCount": 7,
+          "pathUsed": "gated",
+          "charRecall": 1,
+          "locRecall": 0.5,
+          "factionRecall": 1,
+          "overallRecall": 0.8571428571428571,
+          "precision": 0.8571428571428571,
+          "f1": 0.8571428571428571,
+          "foundChars": [
+            "Mei",
+            "Lin",
+            "Chou",
+            "Zhao",
+            "Min Zhu"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Lu Xian"
+          ],
+          "missedLocs": [
+            "Flower Shop"
+          ],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [
+            "Brothel (character, m=5)"
+          ],
+          "elapsedMs": 9,
+          "finalEntities": [
+            {
+              "name": "Mei",
+              "type": "character",
+              "mentions": 15
+            },
+            {
+              "name": "Lin",
+              "type": "location",
+              "mentions": 8
+            },
+            {
+              "name": "Lu Xian",
+              "type": "character",
+              "mentions": 8
+            },
+            {
+              "name": "Min Zhu",
+              "type": "character",
+              "mentions": 6
+            },
+            {
+              "name": "Brothel",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "Madame Chou",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Zhao",
+              "type": "character",
+              "mentions": 2
+            }
+          ]
+        },
+        {
+          "caseId": "inter-knotted-lore",
+          "format": "document",
+          "sceneCount": 6,
+          "fastCount": 19,
+          "finalCount": 14,
+          "pathUsed": "gated",
+          "charRecall": 1,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 1,
+          "precision": 0.5,
+          "f1": 0.6666666666666666,
+          "foundChars": [
+            "Lyra",
+            "Petey"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Earth"
+          ],
+          "missedLocs": [],
+          "foundFactions": [
+            "Magla"
+          ],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [
+            "Lyron Alsire (character, m=10)",
+            "Niagara Falls (character, m=6)",
+            "Suzu Li Huan (character, m=6)",
+            "Lucy (character, m=5)",
+            "Saber Industries (faction, m=5)",
+            "Dr. Wanatabe (character, m=4)",
+            "Japan (location, m=2)"
+          ],
+          "elapsedMs": 13,
+          "finalEntities": [
+            {
+              "name": "Lyra",
+              "type": "location",
+              "mentions": 11
+            },
+            {
+              "name": "Lyron Alsire",
+              "type": "character",
+              "mentions": 10
+            },
+            {
+              "name": "Earth",
+              "type": "location",
+              "mentions": 8
+            },
+            {
+              "name": "Female Lyran",
+              "type": "character",
+              "mentions": 8
+            },
+            {
+              "name": "Magla Coalition",
+              "type": "faction",
+              "mentions": 7
+            },
+            {
+              "name": "Niagara Falls",
+              "type": "character",
+              "mentions": 6
+            },
+            {
+              "name": "Suzu Li Huan",
+              "type": "character",
+              "mentions": 6
+            },
+            {
+              "name": "Lucy",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "Saber Industries",
+              "type": "faction",
+              "mentions": 5
+            },
+            {
+              "name": "Dr. Wanatabe",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Petey",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Japan",
+              "type": "location",
+              "mentions": 2
+            },
+            {
+              "name": "Joined Magla Coalition",
+              "type": "faction",
+              "mentions": 1
+            },
+            {
+              "name": "Political Entities The Magla Coalition",
+              "type": "faction",
+              "mentions": 1
+            }
+          ]
+        }
+      ],
+      "macro": {
+        "avgF1": 0.8043982683982683,
+        "avgPrecision": 0.7670329670329671,
+        "avgRecall": 0.9047619047619048,
+        "avgCharRecall": 1,
+        "totalNoiseLeaks": 0,
+        "casesOk": 5,
+        "casesFailed": 0
+      }
+    },
+    {
+      "id": "v8-worktree",
+      "rev": "worktree",
+      "resolvedRev": "f8a5dff96abf93b2ce8e2bb17fe3c05311e16d03+worktree",
+      "note": "Current working tree (including uncommitted extraction fixes)",
+      "hasGate": true,
+      "cases": [
+        {
+          "caseId": "ep1-prose",
+          "format": "prose",
+          "sceneCount": 7,
+          "fastCount": 26,
+          "finalCount": 12,
+          "pathUsed": "gated",
+          "charRecall": 1,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 1,
+          "precision": 0.9166666666666666,
+          "f1": 0.9565217391304348,
+          "foundChars": [
+            "Lyra",
+            "Petey",
+            "Lyron",
+            "Masles",
+            "Ssiwo",
+            "Watanabe"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Earth",
+            "Japan",
+            "Tokyo",
+            "Starlight Weaver"
+          ],
+          "missedLocs": [],
+          "foundFactions": [
+            "Magla Coalition"
+          ],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [
+            "Hokkaid (location, m=3)"
+          ],
+          "elapsedMs": 81,
+          "finalEntities": [
+            {
+              "name": "Lyra",
+              "type": "character",
+              "mentions": 139
+            },
+            {
+              "name": "Petey",
+              "type": "character",
+              "mentions": 68
+            },
+            {
+              "name": "Earth",
+              "type": "location",
+              "mentions": 45
+            },
+            {
+              "name": "Dr. Watanabe",
+              "type": "character",
+              "mentions": 38
+            },
+            {
+              "name": "Commander Lyron Alsire",
+              "type": "character",
+              "mentions": 30
+            },
+            {
+              "name": "Masles",
+              "type": "character",
+              "mentions": 12
+            },
+            {
+              "name": "Ssiwo",
+              "type": "character",
+              "mentions": 11
+            },
+            {
+              "name": "Starlight Weaver",
+              "type": "location",
+              "mentions": 10
+            },
+            {
+              "name": "The Magla Coalition",
+              "type": "faction",
+              "mentions": 6
+            },
+            {
+              "name": "Hokkaid",
+              "type": "location",
+              "mentions": 3
+            },
+            {
+              "name": "Tokyo",
+              "type": "character",
+              "mentions": 3
+            },
+            {
+              "name": "Japan",
+              "type": "location",
+              "mentions": 2
+            }
+          ]
+        },
+        {
+          "caseId": "meridian-fountain",
+          "format": "screenplay",
+          "sceneCount": 7,
+          "fastCount": 21,
+          "finalCount": 11,
+          "pathUsed": "gated",
+          "charRecall": 1,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 1,
+          "precision": 0.7272727272727273,
+          "f1": 0.8421052631578948,
+          "foundChars": [
+            "Vasquez",
+            "Kessler",
+            "Rook",
+            "Tanaka",
+            "Osei"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Meridian Station",
+            "Underdeck",
+            "Southern Reach"
+          ],
+          "missedLocs": [],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [
+            "KEY (prop, m=5)",
+            "RESONANCE (prop, m=5)",
+            "LATTICE (character, m=3)"
+          ],
+          "elapsedMs": 17,
+          "finalEntities": [
+            {
+              "name": "NANA OSEI",
+              "type": "character",
+              "mentions": 20
+            },
+            {
+              "name": "ELENA VASQUEZ",
+              "type": "character",
+              "mentions": 18
+            },
+            {
+              "name": "MERIDIAN STATION",
+              "type": "location",
+              "mentions": 16
+            },
+            {
+              "name": "ROOK",
+              "type": "character",
+              "mentions": 15
+            },
+            {
+              "name": "AUGUST KESSLER",
+              "type": "character",
+              "mentions": 12
+            },
+            {
+              "name": "YUKI TANAKA",
+              "type": "character",
+              "mentions": 11
+            },
+            {
+              "name": "UNDERDECK",
+              "type": "location",
+              "mentions": 7
+            },
+            {
+              "name": "KEY",
+              "type": "prop",
+              "mentions": 5
+            },
+            {
+              "name": "RESONANCE",
+              "type": "prop",
+              "mentions": 5
+            },
+            {
+              "name": "SOUTHERN",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "LATTICE",
+              "type": "character",
+              "mentions": 3
+            }
+          ]
+        },
+        {
+          "caseId": "night-bus-fountain",
+          "format": "screenplay",
+          "sceneCount": 2,
+          "fastCount": 7,
+          "finalCount": 7,
+          "pathUsed": "gated",
+          "charRecall": 1,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 1,
+          "precision": 0.8571428571428571,
+          "f1": 0.923076923076923,
+          "foundChars": [
+            "Maya",
+            "Jordan",
+            "Alvarez",
+            "Holt"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Harbor Station",
+            "Pike"
+          ],
+          "missedLocs": [],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [
+            "CITY BUS (location, m=2)"
+          ],
+          "elapsedMs": 6,
+          "finalEntities": [
+            {
+              "name": "MAYA CHEN",
+              "type": "character",
+              "mentions": 12
+            },
+            {
+              "name": "JORDAN REEVES",
+              "type": "character",
+              "mentions": 9
+            },
+            {
+              "name": "SAMIRA HOLT",
+              "type": "character",
+              "mentions": 6
+            },
+            {
+              "name": "ALVAREZ",
+              "type": "character",
+              "mentions": 2
+            },
+            {
+              "name": "CITY BUS",
+              "type": "location",
+              "mentions": 2
+            },
+            {
+              "name": "Harbor Station",
+              "type": "location",
+              "mentions": 2
+            },
+            {
+              "name": "PIKE STREET",
+              "type": "location",
+              "mentions": 2
+            }
+          ]
+        },
+        {
+          "caseId": "flower-courtesan-pitch",
+          "format": "document",
+          "sceneCount": 6,
+          "fastCount": 11,
+          "finalCount": 7,
+          "pathUsed": "gated",
+          "charRecall": 1,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 1,
+          "precision": 1,
+          "f1": 1,
+          "foundChars": [
+            "Mei",
+            "Lin",
+            "Chou",
+            "Zhao",
+            "Min Zhu"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Lu Xian",
+            "Flower Shop"
+          ],
+          "missedLocs": [],
+          "foundFactions": [],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [],
+          "elapsedMs": 7,
+          "finalEntities": [
+            {
+              "name": "Mei",
+              "type": "character",
+              "mentions": 15
+            },
+            {
+              "name": "Lu Xian Brothel",
+              "type": "location",
+              "mentions": 11
+            },
+            {
+              "name": "Lin",
+              "type": "character",
+              "mentions": 8
+            },
+            {
+              "name": "Min Zhu",
+              "type": "character",
+              "mentions": 6
+            },
+            {
+              "name": "Madame Chou",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Lin's Flower Shop",
+              "type": "location",
+              "mentions": 2
+            },
+            {
+              "name": "Zhao",
+              "type": "character",
+              "mentions": 2
+            }
+          ]
+        },
+        {
+          "caseId": "inter-knotted-lore",
+          "format": "document",
+          "sceneCount": 6,
+          "fastCount": 19,
+          "finalCount": 11,
+          "pathUsed": "gated",
+          "charRecall": 1,
+          "locRecall": 1,
+          "factionRecall": 1,
+          "overallRecall": 1,
+          "precision": 0.36363636363636365,
+          "f1": 0.5333333333333333,
+          "foundChars": [
+            "Lyra",
+            "Petey"
+          ],
+          "missedChars": [],
+          "foundLocs": [
+            "Earth"
+          ],
+          "missedLocs": [],
+          "foundFactions": [
+            "Magla"
+          ],
+          "missedFactions": [],
+          "noiseLeaked": [],
+          "falsePositives": [
+            "Lyron Alsire (character, m=10)",
+            "Niagara Falls (character, m=6)",
+            "Suzu Li Huan (character, m=6)",
+            "Lucy (character, m=5)",
+            "Saber Industries (faction, m=5)",
+            "Dr. Wanatabe (character, m=4)",
+            "Japan (location, m=2)"
+          ],
+          "elapsedMs": 13,
+          "finalEntities": [
+            {
+              "name": "Lyra",
+              "type": "location",
+              "mentions": 11
+            },
+            {
+              "name": "Lyron Alsire",
+              "type": "character",
+              "mentions": 10
+            },
+            {
+              "name": "Earth",
+              "type": "location",
+              "mentions": 8
+            },
+            {
+              "name": "Magla Coalition",
+              "type": "faction",
+              "mentions": 7
+            },
+            {
+              "name": "Niagara Falls",
+              "type": "character",
+              "mentions": 6
+            },
+            {
+              "name": "Suzu Li Huan",
+              "type": "character",
+              "mentions": 6
+            },
+            {
+              "name": "Lucy",
+              "type": "character",
+              "mentions": 5
+            },
+            {
+              "name": "Saber Industries",
+              "type": "faction",
+              "mentions": 5
+            },
+            {
+              "name": "Dr. Wanatabe",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Petey",
+              "type": "character",
+              "mentions": 4
+            },
+            {
+              "name": "Japan",
+              "type": "location",
+              "mentions": 2
+            }
+          ]
+        }
+      ],
+      "macro": {
+        "avgF1": 0.8510074517397171,
+        "avgPrecision": 0.772943722943723,
+        "avgRecall": 1,
+        "avgCharRecall": 1,
+        "totalNoiseLeaks": 0,
+        "casesOk": 5,
+        "casesFailed": 0
+      }
+    }
+  ],
+  "ranking": [
+    {
+      "rank": 1,
+      "id": "v8-worktree",
+      "rev": "f8a5dff",
+      "avgF1": 0.8510074517397171,
+      "avgPrecision": 0.772943722943723,
+      "avgRecall": 1,
+      "avgCharRecall": 1,
+      "totalNoiseLeaks": 0,
+      "hasGate": true
+    },
+    {
+      "rank": 2,
+      "id": "v7-deterministic-gate",
+      "rev": "178b924",
+      "avgF1": 0.8043982683982683,
+      "avgPrecision": 0.7670329670329671,
+      "avgRecall": 0.9047619047619048,
+      "avgCharRecall": 1,
+      "totalNoiseLeaks": 0,
+      "hasGate": true
+    },
+    {
+      "rank": 3,
+      "id": "v5-document-harden",
+      "rev": "cae9256",
+      "avgF1": 0.7765217391304348,
+      "avgPrecision": 0.7619047619047619,
+      "avgRecall": 0.8761904761904763,
+      "avgCharRecall": 0.96,
+      "totalNoiseLeaks": 5,
+      "hasGate": false
+    },
+    {
+      "rank": 4,
+      "id": "v6-grok-verifier",
+      "rev": "edf7efc",
+      "avgF1": 0.7765217391304348,
+      "avgPrecision": 0.7619047619047619,
+      "avgRecall": 0.8761904761904763,
+      "avgCharRecall": 0.96,
+      "totalNoiseLeaks": 5,
+      "hasGate": false
+    },
+    {
+      "rank": 5,
+      "id": "v1-context-engine",
+      "rev": "0ef0e3c",
+      "avgF1": 0.7185617447686414,
+      "avgPrecision": 0.6793650793650794,
+      "avgRecall": 0.9047619047619048,
+      "avgCharRecall": 1,
+      "totalNoiseLeaks": 4,
+      "hasGate": false
+    },
+    {
+      "rank": 6,
+      "id": "v4-phase-e-extract",
+      "rev": "3528ec5",
+      "avgF1": 0.7175540219891684,
+      "avgPrecision": 0.7373626373626373,
+      "avgRecall": 0.7794372294372295,
+      "avgCharRecall": 0.86,
+      "totalNoiseLeaks": 4,
+      "hasGate": false
+    },
+    {
+      "rank": 7,
+      "id": "v2-pipeline-overhaul",
+      "rev": "8b55d51",
+      "avgF1": 0.7023979499909913,
+      "avgPrecision": 0.7376623376623377,
+      "avgRecall": 0.7294372294372294,
+      "avgCharRecall": 0.86,
+      "totalNoiseLeaks": 4,
+      "hasGate": false
+    },
+    {
+      "rank": 8,
+      "id": "v3-pre-rehaul-checkpoint",
+      "rev": "ee80fc0",
+      "avgF1": 0.7023979499909913,
+      "avgPrecision": 0.7376623376623377,
+      "avgRecall": 0.7294372294372294,
+      "avgCharRecall": 0.86,
+      "totalNoiseLeaks": 4,
+      "hasGate": false
+    }
+  ],
+  "guidance": {
+    "lessons": [
+      "Best overall version: **v8-worktree** (f8a5dff) — F1=0.851, P=0.77, R=1.00, noise=0.",
+      "Deterministic gate appears in top performers; prefer gated seeds over raw resolve output for user review.",
+      "Zero noise-leak versions: v8-worktree, v7-deterministic-gate. Preserve expanded prose stoplists + ethnonym filters.",
+      "Best on prose/document fixtures: **v8-worktree** (avg F1=0.830).",
+      "Best on fountain/screenplay fixtures: **v8-worktree** (avg F1=0.883)."
+    ],
+    "perCaseWinners": {
+      "ep1-prose": {
+        "version": "v8-worktree",
+        "f1": 0.9565217391304348,
+        "notes": "P=0.92 R=1.00 missedChars=— noise=—"
+      },
+      "meridian-fountain": {
+        "version": "v8-worktree",
+        "f1": 0.8421052631578948,
+        "notes": "P=0.73 R=1.00 missedChars=— noise=—"
+      },
+      "night-bus-fountain": {
+        "version": "v8-worktree",
+        "f1": 0.923076923076923,
+        "notes": "P=0.86 R=1.00 missedChars=— noise=—"
+      },
+      "flower-courtesan-pitch": {
+        "version": "v8-worktree",
+        "f1": 1,
+        "notes": "P=1.00 R=1.00 missedChars=— noise=—"
+      },
+      "inter-knotted-lore": {
+        "version": "v5-document-harden",
+        "f1": 0.6666666666666666,
+        "notes": "P=0.50 R=1.00 missedChars=— noise=—"
+      }
+    },
+    "headGaps": [],
+    "recommendations": [
+      "Keep dual-path ingestion: deterministic (default) for stability; optional LLM verifier only as an enrichment/confirm assist.",
+      "Never let project-title tokens or ethnonym adjectives become entities; unit-test mustNot lists per format.",
+      "Score phase-1 on multi-script macro F1 (prose + fountain + pitch), not a single fixture — regressions hide on format switches.",
+      "Prefer whole-token fragment merges over character-substring merges (avoid Japan↔Japanese style collapses).",
+      "Gate should preserve high-mention characters even when type is uncertain; type fixes can be a second pass.",
+      "When a historical version wins on a format, diff its fast-extract stoplist + resolve thresholds against HEAD and port the stricter filters."
+    ],
+    "markdown": "# Historical Extraction Guidance\n\nGenerated: 2026-07-09T22:55:37.731Z\n\n## Ranking\n\n| Rank | Version | F1 | Precision | Recall | Char recall | Noise leaks | Gate |\n|-----:|---------|---:|----------:|-------:|------------:|------------:|:----:|\n| 1 | v8-worktree | 0.851 | 0.77 | 1.00 | 1.00 | 0 | yes |\n| 2 | v7-deterministic-gate | 0.804 | 0.77 | 0.90 | 1.00 | 0 | yes |\n| 3 | v5-document-harden | 0.777 | 0.76 | 0.88 | 0.96 | 5 | no |\n| 4 | v6-grok-verifier | 0.777 | 0.76 | 0.88 | 0.96 | 5 | no |\n| 5 | v1-context-engine | 0.719 | 0.68 | 0.90 | 1.00 | 4 | no |\n| 6 | v4-phase-e-extract | 0.718 | 0.74 | 0.78 | 0.86 | 4 | no |\n| 7 | v2-pipeline-overhaul | 0.702 | 0.74 | 0.73 | 0.86 | 4 | no |\n| 8 | v3-pre-rehaul-checkpoint | 0.702 | 0.74 | 0.73 | 0.86 | 4 | no |\n\n## Lessons\n\n- Best overall version: **v8-worktree** (f8a5dff) — F1=0.851, P=0.77, R=1.00, noise=0.\n- Deterministic gate appears in top performers; prefer gated seeds over raw resolve output for user review.\n- Zero noise-leak versions: v8-worktree, v7-deterministic-gate. Preserve expanded prose stoplists + ethnonym filters.\n- Best on prose/document fixtures: **v8-worktree** (avg F1=0.830).\n- Best on fountain/screenplay fixtures: **v8-worktree** (avg F1=0.883).\n\n## Per-case winners\n\n- **ep1-prose**: v8-worktree (F1=0.957) — P=0.92 R=1.00 missedChars=— noise=—\n- **meridian-fountain**: v8-worktree (F1=0.842) — P=0.73 R=1.00 missedChars=— noise=—\n- **night-bus-fountain**: v8-worktree (F1=0.923) — P=0.86 R=1.00 missedChars=— noise=—\n- **flower-courtesan-pitch**: v8-worktree (F1=1.000) — P=1.00 R=1.00 missedChars=— noise=—\n- **inter-knotted-lore**: v5-document-harden (F1=0.667) — P=0.50 R=1.00 missedChars=— noise=—\n\n## HEAD gaps vs historical best\n\n- None significant (ΔF1 ≤ 0.05 on all cases).\n\n## Recommendations for stable ingestion\n\n1. Keep dual-path ingestion: deterministic (default) for stability; optional LLM verifier only as an enrichment/confirm assist.\n2. Never let project-title tokens or ethnonym adjectives become entities; unit-test mustNot lists per format.\n3. Score phase-1 on multi-script macro F1 (prose + fountain + pitch), not a single fixture — regressions hide on format switches.\n4. Prefer whole-token fragment merges over character-substring merges (avoid Japan↔Japanese style collapses).\n5. Gate should preserve high-mention characters even when type is uncertain; type fixes can be a second pass.\n6. When a historical version wins on a format, diff its fast-extract stoplist + resolve thresholds against HEAD and port the stricter filters.\n\n## Milestone notes\n\n- **v1-context-engine** (`0ef0e3c`): Initial context_engine + two-phase bootstrap (baseline fast-extract)\n- **v2-pipeline-overhaul** (`8b55d51`): Entity gate in UI, scene regex fixes, script-linter, scene-normalizer\n- **v3-pre-rehaul-checkpoint** (`ee80fc0`): Checkpoint before extraction rehaul + grok consensus + pronoun normalizer\n- **v4-phase-e-extract** (`3528ec5`): Phase E extraction improvements + expanded graph-builder\n- **v5-document-harden** (`cae9256`): Harden entity extraction for document scripts (major fast-extract growth)\n- **v6-grok-verifier** (`edf7efc`): Grok validation pass for entity extraction (LLM path; deterministic still available)\n- **v7-deterministic-gate** (`178b924`): Restore deterministic gate + prose stoplist + chapter-aware parser\n- **v8-worktree** (`f8a5dff`): Current working tree (including uncommitted extraction fixes)\n"
+  }
+}

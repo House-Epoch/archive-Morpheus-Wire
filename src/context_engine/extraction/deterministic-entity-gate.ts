@@ -62,10 +62,21 @@ const PROSE_NOISE = new Set([
   'right', 'like', 'kind', 'sort', 'stuff', 'thing', 'things',
   // Bare ranks / org nouns (not "Captain X" or "X Coalition")
   'commander', 'captain', 'doctor', 'officer', 'general',
+  'detective', 'sergeant', 'corporal', 'lieutenant', 'colonel',
   'coalition', 'armada', 'fleet', 'nations', 'government',
   'network', 'factions', 'technologies',
+  // Generic establishment nouns (need a proper-name modifier)
+  'brothel', 'shop', 'store', 'office', 'room', 'street', 'road', 'bus',
+  // Transition leftovers
+  'end', 'fin', 'fade', 'credits', 'blackout',
+  // Profile/bible abstract field labels
+  'courage', 'dignity', 'fatigue', 'impulse', 'behavior', 'psychology',
+  'strengths', 'weaknesses', 'texture', 'cadence', 'spectacle',
+  'investigates', 'redirect', 'build', 'drop', 'talk', 'micro', 'post',
+  'ears', 'tail', 'section', 'him', 'her', 'looks', 'away',
+  'reads', 'soft', 'space', 'bid', 'boundaries', 'alignment',
   // Generic fragments often over-capitalized in action lines
-  'options', 'silence', 'because', 'reach', 'field',
+  'options', 'silence', 'because', 'reach', 'field', 'southern',
 ]);
 
 /** Single-token tech/object words that are props, not people (screenplay ALL-CAPS). */
@@ -92,7 +103,7 @@ const FACTION_KEYWORDS = /\b(?:coalition|corp|corporation|industries|guild|allia
 
 const SHIP_CUE = /\b(?:vessel|ship|cruiser|craft|starship|warship|freighter)\b/i;
 
-const SETTING_IN_NAME = /\b(?:shop|store|office|observatory|deck|hold|quarters|hangar|park|street|road|city|town|village|island|bridge|tower|castle|palace|temple|church|station|airport|port|base|lab|laboratory|library|hospital|prison|apartment|mansion|cabin|market|plaza|square|room|hall|chamber|kitchen|bedroom|corridor|hallway|cockpit)\b/i;
+const SETTING_IN_NAME = /\b(?:shop|store|office|observatory|deck|hold|quarters|hangar|park|street|road|city|town|village|island|bridge|tower|castle|palace|temple|church|station|airport|port|base|lab|laboratory|library|hospital|prison|apartment|mansion|cabin|market|plaza|square|room|hall|chamber|kitchen|bedroom|corridor|hallway|cockpit|brothel|bus|harbor|harbour|avenue|boulevard|pier|docks?|gym|overpass)\b/i;
 
 const TITLE_PREFIX_RE = /^(?:Dr\.|Mr\.|Mrs\.|Ms\.|Captain|Professor|King|Queen|Prince|Princess|Lord|Lady|Sir|Agent|General|Colonel|Major|Sergeant|Detective|Inspector|Chief|Commander|Admiral)\s+/i;
 
@@ -216,10 +227,20 @@ function countBoundaryMentions(text: string, needle: string): number {
 function hasActionSubjectEvidence(text: string, name: string): boolean {
   const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const re = new RegExp(
-    `\\b${esc}\\s+(?:said|says|asked|whispered|replied|walked|walks|sat|sits|stood|stands|looked|looks|turned|turns|smiled|smiles|sighed|entered|enters|left|leaves|ran|runs|paced|paces|grinned|grins|stared|stares|nodded|nods|spoke|speaks|watched|watches|felt|feels|knew|knows|was|were|is|are|had|has|could|would|might|began|begins|paused|pauses|adjusted|adjusts|removed|removes|pulled|pulls|reached|reaches)\\b`,
+    `\\b${esc}\\s+(?:said|says|asked|whispered|replied|walked|walks|sat|sits|stood|stands|looked|looks|turned|turns|smiled|smiles|sighed|entered|enters|left|leaves|ran|runs|paced|paces|grinned|grins|stared|stares|nodded|nods|spoke|speaks|watched|watches|felt|feels|knew|knows|was|were|is|are|had|has|could|would|might|began|begins|paused|pauses|adjusted|adjusts|removed|removes|pulled|pulls|reached|reaches|cares|cared|startled|approaches|approached|opens|opened|reads|read|tends|tended|owns|owned|falls|fell|loves|loved|knows|knew|watches|watched)\\b`,
     'i',
   );
-  return re.test(text);
+  // Possessive craft/role cues common in pitch prose ("Lin's flowers", "Lin cares")
+  const role = new RegExp(
+    `\\b${esc}(?:'s)?\\s+(?:flowers|shop|note|voice|hand|eyes|face|heart|love|care|craft|work)\\b`,
+    'i',
+  );
+  // "the florist … Lin" / "florist who … Lin" is character, not place
+  const occupation = new RegExp(
+    `\\b(?:florist|courtesan|merchant|general|madame|servant|pilot|doctor|detective|driver)\\b[^.!?]{0,40}\\b${esc}\\b|\\b${esc}\\b[^.!?]{0,40}\\b(?:florist|courtesan|merchant|general|madame|servant|pilot|doctor|detective|driver)\\b`,
+    'i',
+  );
+  return re.test(text) || role.test(text) || occupation.test(text);
 }
 
 function hasDialogueAttribution(text: string, name: string): boolean {
@@ -235,12 +256,46 @@ function isLikelyLocation(name: string, text: string): boolean {
   const n = normalize(name);
   if (CELESTIAL_BODIES.has(n)) return true;
   if (SETTING_IN_NAME.test(name)) return true;
+  // Named establishments: "Lu Xian" + brothel/shop collocation without personal agency
   const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (
+    name.includes(' ') &&
+    new RegExp(
+      `\\b${esc}\\b[^.!?]{0,30}\\b(?:brothel|shop|store|station|street|temple|palace|market)\\b|\\b(?:brothel|shop|store|station|street|temple|palace|market)\\b[^.!?]{0,30}\\b${esc}\\b`,
+      'i',
+    ).test(text) &&
+    !hasDialogueAttribution(text, name) &&
+    !hasActionSubjectEvidence(text, name)
+  ) {
+    return true;
+  }
   const prep = Array.from(
     text.matchAll(new RegExp(`\\b(?:in|at|near|inside|within|to|from|toward|across)\\s+(?:the\\s+)?${esc}\\b`, 'gi')),
   ).length;
-  const subj = hasActionSubjectEvidence(text, name) ? 3 : 0;
-  return prep >= 2 && prep > subj;
+  const subj =
+    (hasActionSubjectEvidence(text, name) ? 3 : 0) +
+    (hasDialogueAttribution(text, name) ? 3 : 0);
+  // Require stronger prep evidence when the name looks personal (single token, title case)
+  const threshold = name.includes(' ') ? 2 : 3;
+  return prep >= threshold && prep > subj;
+}
+
+/** Heading-lead / collective junk: "Female Lyran", "Joined Magla Coalition", "Political Entities …". */
+function isHeadingLeadNoise(name: string): boolean {
+  const tokens = name.trim().split(/\s+/);
+  if (tokens.length < 2) return false;
+  const lead = tokens[0].toLowerCase();
+  if (/^(joined|female|male|political|entities?|among|stars?|major|minor|advanced|main|key)$/i.test(lead)) {
+    return true;
+  }
+  if (
+    tokens.length >= 3 &&
+    /^(political|character|world|work)$/i.test(tokens[0]) &&
+    /^(entities|entity|profiles?|rituals?|notes|themes?)$/i.test(tokens[1])
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function isLikelyFaction(name: string): boolean {
@@ -345,7 +400,89 @@ function preferredType(
     return { type: 'noise', confidence: 0.95, reasoning: 'Prose/common-word noise lexicon' };
   }
 
+  // ALL-CAPS single tokens with low personal evidence are usually emphasis / camera
+  // (DIVER, LOOKS, PANTS) not cast names — BUT fountain/screenplay cast is often ALL-CAPS
+  // (MAYA, ALVAREZ, HOLT). Keep if: dialogue cue, title subject, multi-scene, or looks
+  // like a surname (no common-noun hit) with character prior.
+  if (
+    !name.includes(' ') &&
+    name === name.toUpperCase() &&
+    /[A-Z]/.test(name) &&
+    name.length >= 3 &&
+    !TITLE_PREFIX_RE.test(name) &&
+    !hasDialogueAttribution(text, name) &&
+    seed.mentionCount < 8
+  ) {
+    const lower = name.toLowerCase();
+    const isCommonNoun =
+      PROSE_NOISE.has(lower) ||
+      PROP_OBJECT_WORDS.has(lower) ||
+      /^(pants?|shirt|dress|coat|hat|shoes?|octopus|squid|fish|bird|dog|cat|horse|diver|looks?|grabs?|runs?|walks?|away|him|her)$/i.test(
+        lower,
+      );
+    const isTitleSubject = new RegExp(
+      `^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*[-—:]\\s*(?:character|profile|bible|arc|dossier)`,
+      'im',
+    ).test(text.slice(0, 1000));
+    const hasSpeakerCue = new RegExp(
+      `^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*(?:\\([^)]*\\))?\\s*$`,
+      'im',
+    ).test(text);
+    if (isCommonNoun && !isTitleSubject && !hasSpeakerCue) {
+      return { type: 'noise', confidence: 0.85, reasoning: 'ALL-CAPS common-noun emphasis without dialogue' };
+    }
+    // Non-noun ALL-CAPS cast tokens: keep as character when extractor prior is character
+    if (!isCommonNoun && (seed.entityType === 'character' || isTitleSubject || hasSpeakerCue)) {
+      return { type: 'character', confidence: 0.82, reasoning: 'ALL-CAPS cast / title subject token' };
+    }
+  }
+
+  // Common nouns mis-capitalized as cast (animals, clothing, objects)
+  if (
+    !name.includes(' ') &&
+    /^(pants?|shirt|dress|coat|hat|shoes?|octopus|squid|fish|bird|dog|cat|horse|diver|looks?|grabs?|runs?|walks?)$/i.test(
+      n,
+    )
+  ) {
+    return { type: 'noise', confidence: 0.9, reasoning: 'Common noun / verb mis-tagged as entity' };
+  }
+
+  if (isHeadingLeadNoise(name)) {
+    return { type: 'noise', confidence: 0.92, reasoning: 'Heading-lead or collective label fragment' };
+  }
+
+  // Known geographic tokens force location (cities/countries) even with weak person prior
+  const GEO_FORCE = new Set([
+    'tokyo', 'japan', 'china', 'america', 'usa', 'france', 'germany', 'london',
+    'paris', 'berlin', 'moscow', 'beijing', 'seoul', 'mumbai', 'sydney',
+    'gotham', 'metropolis',
+  ]);
+  if (GEO_FORCE.has(n) || CELESTIAL_BODIES.has(n)) {
+    return { type: 'location', confidence: 0.94, reasoning: 'Known geographic / celestial token' };
+  }
+
+  // Document title subject: "Name - Character Bible/Profile"
+  if (
+    new RegExp(
+      `^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*[-—:]\\s*(?:character|profile|bible|arc|dossier)`,
+      'im',
+    ).test(text.slice(0, 1000))
+  ) {
+    return { type: 'character', confidence: 0.93, reasoning: 'Document title subject is a character' };
+  }
+
+  // Personal agency first — prevents "Lin" / "Mei" being flipped to location via weak prep hits
+  if (hasDialogueAttribution(text, name) || hasActionSubjectEvidence(text, name)) {
+    if (!CELESTIAL_BODIES.has(n) && !isStructuralPlaceToken(name) && !SETTING_IN_NAME.test(name)) {
+      return { type: 'character', confidence: 0.9, reasoning: 'Dialogue or action-subject evidence' };
+    }
+  }
+
   if (isLikelyFaction(name)) {
+    // Low-mention org strings from loose regex need a real second hit
+    if (seed.mentionCount < 2 && countBoundaryMentions(text, name) < 2) {
+      return { type: 'noise', confidence: 0.7, reasoning: 'Faction keyword with insufficient mention support' };
+    }
     return { type: 'faction', confidence: 0.92, reasoning: 'Organization keyword in name' };
   }
 
@@ -408,6 +545,22 @@ function preferredType(
   if (seed.entityType === 'location' && seed.mentionCount >= 1 && !isGarbageMultiWord(name)) {
     if (!name.includes(' ') && PROSE_NOISE.has(normalize(name))) {
       return { type: 'noise', confidence: 0.9, reasoning: 'Common word mis-tagged as location' };
+    }
+    // Pronouns / camera words never locations
+    if (/^(him|her|them|his|hers|looks?|away|continues?)$/i.test(n)) {
+      return { type: 'noise', confidence: 0.95, reasoning: 'Pronoun/camera token mis-tagged as location' };
+    }
+    // Single-token non-place names with person prior stay characters (Saber, Lyra in lore)
+    if (
+      !name.includes(' ') &&
+      !CELESTIAL_BODIES.has(n) &&
+      !isStructuralPlaceToken(name) &&
+      !SETTING_IN_NAME.test(name) &&
+      (hasDialogueAttribution(text, name) ||
+        hasActionSubjectEvidence(text, name) ||
+        seed.mentionCount >= 3)
+    ) {
+      return { type: 'character', confidence: 0.8, reasoning: 'Person-like token over weak location prior' };
     }
     return { type: 'location', confidence: Math.max(0.7, seed.confidence), reasoning: 'Retained location prior' };
   }
@@ -531,7 +684,8 @@ export function gateEntitiesDeterministic(
     }
   }
 
-  // Absorb single-token fragments into multi-word org/ship names
+  // Absorb single-token fragments into multi-word org/ship/place names
+  // (Southern → Southern Reach, Magla → Magla Coalition, Wayne → Wayne Manor)
   const names = [...outByKey.keys()];
   for (const shortKey of names) {
     const short = outByKey.get(shortKey);
@@ -546,12 +700,29 @@ export function gateEntitiesDeterministic(
       const longTokens = normalize(long.name).split(/\s+/);
       if (!longTokens.includes(normalize(short.name))) continue;
 
-      if (long.entityType === 'faction' || long.entityType === 'location' || FACTION_KEYWORDS.test(long.name)) {
+      if (
+        long.entityType === 'faction' ||
+        long.entityType === 'location' ||
+        FACTION_KEYWORDS.test(long.name) ||
+        SETTING_IN_NAME.test(long.name) ||
+        /\b(reach|manor|asylum|gardens?|district|sector)\b/i.test(long.name)
+      ) {
         long.aliases = [...new Set([...long.aliases, short.name, ...short.aliases])];
         long.mentionCount = Math.max(long.mentionCount, short.mentionCount);
+        // Prefer location typing for place compounds
+        if (/\b(reach|manor|asylum|gardens?|station|street)\b/i.test(long.name)) {
+          long.entityType = 'location';
+        }
         outByKey.delete(shortKey);
         break;
       }
+    }
+  }
+
+  // Promote bare faction-keyword hosts typed as character when keyword present
+  for (const seed of outByKey.values()) {
+    if (seed.entityType === 'character' && FACTION_KEYWORDS.test(seed.name)) {
+      seed.entityType = 'faction';
     }
   }
 

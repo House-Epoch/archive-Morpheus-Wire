@@ -49,6 +49,8 @@ const STOPLIST = new Set([
   'Network', 'Wants', 'Factions', 'Technologies', 'Diver',
   'Yeah', 'Yep', 'Okay', 'Anyways', 'Anyway', 'Sorry', 'Check', 'Cool',
   'Gpt', 'Chatgpt', 'Options', 'Silence', 'Because', 'Stuff', 'Thing',
+  'Pants', 'Shirt', 'Dress', 'Octopus', 'Diver', 'Looks', 'Grabs', 'Away',
+  'Him', 'Her', 'Them',
   // Common ethnonym adjectives (language-level, not project-specific)
   'Japanese', 'Chinese', 'American', 'Korean', 'British', 'French', 'German',
   'Italian', 'Spanish', 'Russian', 'Indian', 'Mexican', 'Australian',
@@ -103,7 +105,86 @@ const SINGLE_WORD_DOCUMENT_NOISE = new Set([
   'needs',
   'public',
   'mid',
+  // Generic establishment / structure words (need a proper name modifier)
+  'brothel',
+  'shop',
+  'store',
+  'office',
+  'room',
+  'street',
+  'road',
+  'bus',
+  'end',
+  'fin',
+  // Character-bible / profile field labels and abstract traits
+  'strengths',
+  'weaknesses',
+  'psychology',
+  'behavior',
+  'fatigue',
+  'impulse',
+  'courage',
+  'dignity',
+  'spectacle',
+  'investigates',
+  'redirect',
+  'build',
+  'drop',
+  'talk',
+  'micro',
+  'post',
+  'green',
+  'ears',
+  'tail',
+  'section',
+  'one',
+  'line',
+  'role',
+  'function',
+  'texture',
+  'cadence',
+  'phrasebank',
+  'reads',
+  'soft',
+  'space',
+  'bid',
+  'boundaries',
+  'alignment',
+  'zords',
+  'delight',
+  'permission',
+  'pick',
+  'tease',
+  'sample',
+  'dialogue',
+  'buttons',
 ]);
+
+/** Bare ranks / transition leftovers that must never seed as characters. */
+const ROLE_OR_TRANSITION_NOISE = new Set([
+  'detective', 'commander', 'captain', 'sergeant', 'corporal', 'lieutenant',
+  'officer', 'general', 'colonel', 'major', 'admiral', 'doctor', 'professor',
+  'agent', 'inspector', 'chief', 'mrs', 'mr', 'ms', 'miss',
+  'fade', 'out', 'fade out', 'fade out.', 'fade in', 'fade in.',
+  'the end', 'end', 'fin', 'blackout', 'credits',
+]);
+
+/** Section/transition strings that sometimes land in scene.location. */
+function isNonLocationHeading(name: string): boolean {
+  const n = name.toLowerCase().replace(/[:.]+$/g, '').trim();
+  if (ROLE_OR_TRANSITION_NOISE.has(n)) return true;
+  if (/^fade\s+(in|out)/i.test(n)) return true;
+  if (/^(the\s+)?end$/i.test(n)) return true;
+  if (/^(act|scene|chapter|part|episode)\b/i.test(n)) return true;
+  // Numbered outline section headers used as pseudo-locations in document parse
+  if (/^\d+[\.\)]\s+/.test(name.trim())) return true;
+  if (/\b(factions?|species|physiology|technology|characters?|arcs?|entities|locations|profiles?)\b/i.test(n) &&
+      !hasFactionKeyword(name) &&
+      !/\b(station|street|city|planet|earth|ship)\b/i.test(n)) {
+    return true;
+  }
+  return false;
+}
 
 const LEADING_FACTION_NOISE = new Set([
   'joined',
@@ -422,6 +503,65 @@ function isDocumentFragmentNoise(name: string): boolean {
   return false;
 }
 
+/** Heading-lead junk: "Political Entities The Magla Coalition", "Joined Magla Coalition", "Female Lyran". */
+function isHeadingLeadEntityNoise(name: string): boolean {
+  const tokens = normalizeCandidateWhitespace(name).split(/\s+/).filter(Boolean);
+  if (tokens.length < 2) return false;
+  const lead = tokens[0].toLowerCase();
+  if (LEADING_FACTION_NOISE.has(lead)) return true;
+  if (/^(political|entities?|female|male|joined|among|stars?|major|minor|advanced|main)$/i.test(lead)) {
+    return true;
+  }
+  // "Political Entities The …"
+  if (
+    tokens.length >= 3 &&
+    /^(political|character|world|work)$/i.test(tokens[0]) &&
+    /^(entities|entity|profiles?|rituals?|notes|themes?)$/i.test(tokens[1])
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Dialogue / action location mentions with structural place nouns.
+ * Source-agnostic: requires Title Case / ALL CAPS + station|street|…
+ */
+function extractMentionedLocations(rawText: string): string[] {
+  const found = new Set<string>();
+  const re =
+    /\b((?:[A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+){0,3})\s+(?:Station|Street|Avenue|Road|Boulevard|Bridge|Harbor|Harbour|Airport|Hospital|School|University|Church|Temple|Park|Plaza|Square|Market|Docks?|Pier|Overpass|Gym|Bus|Shop|Brothel))\b/gu;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(rawText)) !== null) {
+    const name = sanitizeCandidateName(m[1]);
+    if (!name || name.split(/\s+/).length < 2) continue;
+    if (isStopword(name) || isHeadingLikeName(name)) continue;
+    found.add(name);
+  }
+  // Short place tokens often spoken alone after being established ("…at Pike")
+  // only kept when also present as a scene slug fragment — handled by locScenes.
+  return [...found];
+}
+
+/**
+ * Strip leading rank from ALL-CAPS action intros only:
+ * "DETECTIVE SAMIRA HOLT" → "SAMIRA HOLT".
+ * Do NOT strip Title-Case "Captain Lyron" (kept as titled variant / alias).
+ */
+function stripLeadingRank(name: string): string {
+  const tokens = name.trim().split(/\s+/);
+  if (tokens.length < 2) return name;
+  const first = tokens[0];
+  const isAllCapsRank =
+    first === first.toUpperCase() &&
+    /[A-Z]/.test(first) &&
+    ROLE_OR_TRANSITION_NOISE.has(first.toLowerCase().replace(/\./g, ''));
+  if (isAllCapsRank) {
+    return tokens.slice(1).join(' ');
+  }
+  return name;
+}
+
 function isSingleWordStemVariantPair(a: string, b: string): boolean {
   const na = normalizeForDedup(a);
   const nb = normalizeForDedup(b);
@@ -497,17 +637,75 @@ export function fastExtractEntities(
     const sn = scene.scene_number;
 
     for (const charName of scene.characters_present) {
-      const trimmed = sanitizeCandidateName(charName);
+      let trimmed = sanitizeCandidateName(charName);
+      if (!trimmed) continue;
+      trimmed = stripLeadingRank(trimmed);
       if (!trimmed) continue;
       if (!charScenes.has(trimmed)) charScenes.set(trimmed, new Set());
       charScenes.get(trimmed)!.add(sn);
     }
 
-    const loc = sanitizeCandidateName(scene.location ?? '');
-    if (loc) {
+    // Slug lines often use "GARDENS, WAYNE MANOR" — split on commas / " - "
+    const rawLoc = scene.location ?? '';
+    const locParts = rawLoc
+      .split(/,|(?:\s+-\s+)/)
+      .map((p) => sanitizeCandidateName(p))
+      .filter(Boolean);
+    // Prefer the most specific part (usually last: WAYNE MANOR) but keep all structural
+    for (const loc of locParts) {
+      if (ROLE_OR_TRANSITION_NOISE.has(loc.toLowerCase()) || isNonLocationHeading(loc)) continue;
+      // Drop bare pronouns / emphasis tokens leaked into location
+      if (/^(him|her|them|looks?|away|old|young|man|woman)$/i.test(loc)) continue;
       if (!locScenes.has(loc)) locScenes.set(loc, new Set());
       locScenes.get(loc)!.add(sn);
     }
+  }
+
+  // Dialogue/action locations with structural place nouns (Harbor Station, Pike Street, …)
+  for (const mentioned of extractMentionedLocations(rawText)) {
+    if (!locScenes.has(mentioned)) locScenes.set(mentioned, new Set());
+    // Attribute to every scene that mentions the phrase (or scene 1 as fallback)
+    let hit = false;
+    for (const scene of scenes) {
+      const hay = `${scene.raw_text ?? ''} ${scene.action_description ?? ''} ${scene.location ?? ''}`;
+      if (new RegExp(`\\b${mentioned.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(hay)) {
+        locScenes.get(mentioned)!.add(scene.scene_number);
+        hit = true;
+      }
+    }
+    if (!hit) locScenes.get(mentioned)!.add(scenes[0]?.scene_number ?? 1);
+  }
+
+  // Document/bible title subjects: "PETEY - Character Profile", "LYRA - Character Bible"
+  const titleSubjectRe =
+    /^\s*([A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'.-]+){0,3})\s*[-—:]\s*(?:Character|Profile|Bible|Arc|Dossier)\b/gimu;
+  let titleMatch: RegExpExecArray | null;
+  const headSlice = rawText.slice(0, 1200);
+  while ((titleMatch = titleSubjectRe.exec(headSlice)) !== null) {
+    const subject = sanitizeCandidateName(titleMatch[1]);
+    if (!subject || subject.length < 2) continue;
+    if (STOPLIST.has(subject) || SINGLE_WORD_DOCUMENT_NOISE.has(subject.toLowerCase())) continue;
+    if (!charScenes.has(subject)) charScenes.set(subject, new Set());
+    charScenes.get(subject)!.add(scenes[0]?.scene_number ?? 1);
+  }
+
+  // Multi-word place phrases in body text (Southern Reach, Wayne Manor, …)
+  const placePhraseRe =
+    /\b((?:[A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+){0,3})\s+(?:Reach|Manor|Asylum|Gardens?|Well|Jail|District|Sector|Quarter|Ward|Heights|Hills|Valley|Bay|Harbor|Harbour))\b/gu;
+  let placeM: RegExpExecArray | null;
+  while ((placeM = placePhraseRe.exec(rawText)) !== null) {
+    const place = sanitizeCandidateName(placeM[1]);
+    if (!place || place.split(/\s+/).length < 2) continue;
+    if (!locScenes.has(place)) locScenes.set(place, new Set());
+    let hit = false;
+    for (const scene of scenes) {
+      const hay = `${scene.raw_text ?? ''} ${scene.action_description ?? ''}`;
+      if (new RegExp(`\\b${place.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(hay)) {
+        locScenes.get(place)!.add(scene.scene_number);
+        hit = true;
+      }
+    }
+    if (!hit) locScenes.get(place)!.add(scenes[0]?.scene_number ?? 1);
   }
 
   // Supplemental: scan raw text for multi-word faction names (not in SP1 characters_present)
@@ -516,6 +714,7 @@ export function fastExtractEntities(
   FACTION_RE.lastIndex = 0;
   while ((m = FACTION_RE.exec(rawText)) !== null) {
     const full = sanitizeFactionName(m[0]);
+    if (!full || isHeadingLeadEntityNoise(full)) continue;
     if (!factionNames.has(full)) factionNames.set(full, new Set());
   }
 
@@ -563,7 +762,11 @@ export function fastExtractEntities(
     if (isStopword(name)) return true;
     if (isHeadingLikeName(name)) return true;
     if (isDocumentFragmentNoise(name)) return true;
+    if (isHeadingLeadEntityNoise(name)) return true;
+    if (isNonLocationHeading(name)) return true;
     const tokens = name.split(/\s+/);
+    const lower = name.toLowerCase().replace(/[:.]+$/g, '').trim();
+    if (ROLE_OR_TRANSITION_NOISE.has(lower)) return true;
     if (tokens.length === 1 && SINGLE_WORD_DOCUMENT_NOISE.has(name.toLowerCase())) return true;
     // Single-word project title filter
     if (tokens.length === 1 && titleWords.has(name.toLowerCase())) return true;
@@ -584,13 +787,26 @@ export function fastExtractEntities(
     candidates.push({ name, source, sceneNums: combinedScenes, mentionCount: mentions });
   }
 
-  // Process location names NOT already captured from characters_present
+  // Process location names NOT already captured from characters_present.
+  // Slug-line / structural locations are trustworthy even at 1 boundary mention
+  // (e.g. "EXT. PIKE STREET" once + spoken "Pike").
   for (const [name, sceneNums] of locScenes) {
     if (charScenes.has(name)) continue; // already processed above
     if (shouldReject(name)) continue;
-    const mentions = countMentions(lowerRaw, name);
-    if (mentions < 2) continue; // mention floor for pure locations
-    candidates.push({ name, source: 'location', sceneNums, mentionCount: mentions });
+    const rawMentions = Math.max(countMentions(lowerRaw, name), sceneNums.size, 1);
+    // Soft floor: allow 1 for multi-word place names or setting-noun names
+    const isStructuralPlace =
+      name.includes(' ') ||
+      /\b(station|street|avenue|road|bridge|harbor|harbour|shop|park|deck|hold|bus)\b/i.test(name);
+    if (rawMentions < 2 && !isStructuralPlace) continue;
+    // Boost so resolve (minMentions≈2) does not drop slug-line locations
+    const mentions = isStructuralPlace ? Math.max(rawMentions, 2) : rawMentions;
+    candidates.push({
+      name,
+      source: 'location',
+      sceneNums,
+      mentionCount: mentions,
+    });
   }
 
   // Process faction names

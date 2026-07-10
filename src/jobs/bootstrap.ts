@@ -1233,7 +1233,7 @@ async function stageExtractEntities(
       aliases: [...new Set([...(entity.aliases ?? []), ...(aliasesByCanonical.get(entity.name.toLowerCase()) ?? [])])],
     }));
 
-  const effectiveSeeds = confirmedSeeds.length > 0 ? confirmedSeeds : fallbackSeeds;
+  let effectiveSeeds = confirmedSeeds.length > 0 ? confirmedSeeds : fallbackSeeds;
   if (confirmedSeeds.length === 0) {
     logger.warn('extract_entities', 'Resolve confirmed no entities; falling back to fast-extract candidates', {
       fallbackCount: effectiveSeeds.length,
@@ -1243,6 +1243,27 @@ async function stageExtractEntities(
         mentions: entity.mentionCount,
       })),
     });
+  }
+
+  // Re-inject structural locations from fast-extract that resolve sometimes drops
+  // (slug-line places like "PIKE STREET", dialogue places like "Harbor Station").
+  const seedKeys = new Set(effectiveSeeds.map((s) => s.name.toLowerCase()));
+  const structuralLocRe =
+    /\b(station|street|avenue|road|bridge|harbor|harbour|shop|park|deck|hold|bus|brothel|airport|hospital|temple|palace|market|plaza|square)\b/i;
+  for (const entity of extractedEntities) {
+    if (entity.suggestedType !== 'location') continue;
+    if (seedKeys.has(entity.name.toLowerCase())) continue;
+    if (entity.mentionCount < 1) continue;
+    if (!entity.name.includes(' ') && !structuralLocRe.test(entity.name)) continue;
+    if (!structuralLocRe.test(entity.name) && entity.mentionCount < 2) continue;
+    effectiveSeeds.push({
+      name: entity.name,
+      entityType: 'location',
+      confidence: Math.max(entity.confidence, 0.75),
+      mentionCount: Math.max(entity.mentionCount, 2),
+      aliases: [...new Set(entity.aliases ?? [])],
+    });
+    seedKeys.add(entity.name.toLowerCase());
   }
 
   // Entity validation mode:
