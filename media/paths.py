@@ -90,23 +90,28 @@ def location_primary_path(location_id: str, suffix: str = ".png") -> str:
 
 
 def location_variant_path(location_id: str, facing: str, suffix: str = ".png") -> str:
-    """Canonical path for a single-direction location view cut from the 2x2 grid.
+    """Canonical path for a single location-view cell cut from the location grid.
 
     Both the grid tagger (writer) and the per-frame reference collector (reader)
-    MUST go through this helper so the cardinal-variant naming can never desync.
-    ``facing`` is a cardinal (north/east/west/south); it is normalized the same
-    way state tags are so callers can pass raw engine facings safely.
+    MUST go through this helper so cell naming can never desync.
+
+    ``facing`` may be:
+      * a cardinal (``north``/``east``/``west``/``south``) for 2×2 grids
+      * a shot-spectrum key (``wide_high``, ``mid_eye``, ``close_low``, …)
+        for 3×3 shot-spectrum grids
+
+    Normalized the same way state tags are so callers can pass raw keys safely.
     """
     return f"{location_variants_dir()}/{location_id}_{safe_state_tag(facing)}{suffix}"
 
 
 def location_grid_provenance_path(location_id: str, suffix: str = ".grid.json") -> str:
-    """Sidecar recording the sha256 of the 2x2 grid primary the cardinal cells
-    were cut from. Written by the grid tagger (writer) every time it cuts the
-    cells; read by the per-frame reference collector so a primary replaced
-    OUTSIDE the cutter (e.g. overwritten with a flat, non-grid image) is never
-    served via stale cells nor quartered into garbage crops. Shared helper so
-    writer and reader can never desync.
+    """Sidecar recording the sha256 of the grid primary the cells were cut from.
+
+    Written by the grid tagger every cut; includes ``grid_mode``
+    (``shot_spectrum_3x3`` | ``cardinal_2x2``). Read by the per-frame reference
+    collector so a primary replaced outside the cutter is never served via
+    stale cells nor quartered into garbage crops.
     """
     return f"{location_variants_dir()}/{location_id}{suffix}"
 

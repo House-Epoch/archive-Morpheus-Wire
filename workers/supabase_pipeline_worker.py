@@ -3177,6 +3177,13 @@ async def _run_claimed_job_body(
     # layer was retired in step 5.
     env["MORPHEUSWIRE_APP_ROOT"] = str(APP_DIR)
     env["MORPHEUSWIRE_PROJECTS_ROOT"] = str(PROJECTS_DIR)
+    # Product visual standards for location grids + frame cam previs (Phase 4/5).
+    # setdefault so operator/Railway overrides still win when explicitly set.
+    env.setdefault("MORPHEUSWIRE_LOCATION_GRID_MODE", "shot_spectrum_3x3")
+    env.setdefault("MORPHEUSWIRE_LOCATION_PREVIS", "solid_lit")
+    env.setdefault("MORPHEUSWIRE_LOCATION_PROMPT_DENSITY", "skeleton_first")
+    env.setdefault("MORPHEUSWIRE_PREFERRED_SPATIAL", "1")
+    env.setdefault("MORPHEUSWIRE_SPATIAL_BACKEND", "mapcog_native")
     # Windows-only: pin the subprocess's stdin/stdout/stderr to utf-8 so
     # `print()` of pipeline log headers ("PHASE 2 -- Parser → Frame
     # Enricher → Grok → Validator") doesn't crash with `UnicodeEncodeError`

@@ -1162,6 +1162,27 @@ function App() {
     } catch (error) {
       const raw = error instanceof Error ? error.message : '';
       const lowerMessage = raw.toLowerCase();
+      // Browser TypeError / offline / blocked third-party: do not burn
+      // lockout attempts or masquerade as a bad password.
+      const looksLikeNetworkFailure =
+        error instanceof TypeError
+        || lowerMessage === 'failed to fetch'
+        || lowerMessage.includes('networkerror')
+        || lowerMessage.includes('load failed')
+        || lowerMessage.includes('network request failed');
+      if (looksLikeNetworkFailure) {
+        setStatusMessage(
+          'Cannot reach the authentication service (Failed to fetch). Stay on http://localhost:3000 with the local gateway running, disable blockers for supabase.co, then retry.',
+        );
+        reportAuthTelemetry({
+          event: 'signin_failed',
+          email: normalized,
+          errorMessage: raw || 'Failed to fetch',
+          context: { reason: 'network' },
+        });
+        return;
+      }
+
       const looksLikeCredentialMismatch =
         lowerMessage.includes('invalid login credentials')
         || lowerMessage.includes('invalid credentials')

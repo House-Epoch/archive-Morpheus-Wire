@@ -350,12 +350,135 @@ def _world_grounding_prompt(graph: NarrativeGraph) -> str:
 
 _REFERENCE_WORLD_KEYS: dict[str, tuple[str, ...]] = {
     "cast": ("era",),
-    "location": ("era", "technology_level", "architecture_style"),
+    # Location: architecture_style is gated per-location class — see
+    # _location_world_grounding. Default keys omit hybrid world architecture.
+    "location": ("era",),
     "prop": ("era", "technology_level"),
     # Frame renders receive only aesthetic world context. These fields
     # tone palette/material/era plausibility and must not add subjects.
-    "frame": ("visuals", "technology_level", "architecture_style"),
+    # architecture_style is intentionally NOT global for frames (causes
+    # Earth rooms to stick as Lyran ship stock).
+    "frame": ("visuals", "era"),
 }
+
+
+def _location_domain_class(location_id: str, loc: object | None = None) -> str:
+    """Classify a location for world-grounding isolation.
+
+    Returns one of: ``earth_jp`` | ``lyran_ship`` | ``space`` | ``mixed``.
+    Hybrid world architecture must NEVER be applied wholesale to earth_jp.
+    """
+    blob = " ".join(
+        str(x or "")
+        for x in (
+            location_id,
+            getattr(loc, "name", None) if loc is not None else "",
+            getattr(loc, "description", None) if loc is not None else "",
+            getattr(loc, "structures", None) if loc is not None else "",
+        )
+    ).lower()
+    if any(t in blob for t in ("starlight", "weaver", "flight_deck", "docking", "hangar", "cargo_hold", "lyra_quarters", "corridor", "shuttle")):
+        return "lyran_ship"
+    if any(t in blob for t in ("earth_orbit", "over_earth", "starfield", "orbit")):
+        return "space"
+    if any(
+        t in blob
+        for t in (
+            "observatory",
+            "tailor",
+            "market",
+            "hotel",
+            "park",
+            "sushi",
+            "mall",
+            "forest",
+            "hokkaido",
+            "hokkaidō",
+            "mikasa",
+            "town",
+            "news_studio",
+        )
+    ):
+        return "earth_jp"
+    return "mixed"
+
+
+_EARTH_ARCH_BY_HINT: dict[str, str] = {
+    "observatory": "mid-century utilitarian mountain radio lab; concrete, steel, green phosphor instruments — NOT a spaceship bridge",
+    "tailor": "traditional Japanese wooden machiya tailor workshop; timber, paper screens, warm shop light — NOT a spacecraft cabin",
+    "market": "Japanese covered market arcade; lanterns, wood stalls, wet pavement — NOT alien tech",
+    "hotel": "modest contemporary Japanese business hotel interior — NOT Lyran ship",
+    "park": "small Japanese town park exterior; trees, path, benches",
+    "sushi": "intimate Japanese sushi-bar interior; dark wood, counter seating",
+    "forest": "natural Hokkaidō forest exterior; trees, undergrowth — no buildings unless crash debris",
+    "mall": "contemporary Japanese shopping mall interior",
+    "news": "terrestrial TV news studio set",
+}
+
+
+def _earth_architecture_for_location(location_id: str, loc: object | None = None) -> str:
+    blob = f"{location_id} {getattr(loc, 'name', '') if loc is not None else ''}".lower()
+    for hint, arch in _EARTH_ARCH_BY_HINT.items():
+        if hint in blob:
+            return arch
+    # Prefer authored per-location architecture when it is not the world hybrid
+    authored = str(getattr(loc, "architecture_style", "") or "").strip() if loc is not None else ""
+    if authored and "lyran" not in authored.lower() and "shiplike" not in authored.lower():
+        return authored
+    return "contemporary Japanese small-town architecture; terrestrial materials only — NOT spacecraft interiors"
+
+
+def _is_hybrid_world_architecture(value: str) -> bool:
+    v = (value or "").lower()
+    return ("japanese" in v and "lyran" in v) or ("shiplike" in v and "japanese" in v)
+
+
+def _location_world_grounding(
+    graph: NarrativeGraph,
+    location_id: str,
+    loc: object | None = None,
+    prompt_node: object | None = None,
+) -> str:
+    """World lock for location refs — domain-isolated so Earth rooms do not
+    inherit Lyran ship architecture (primary cause of stock scifi backgrounds).
+    """
+    world = getattr(graph, "world", None)
+    domain = _location_domain_class(location_id, loc)
+    era = str(getattr(world, "era", "") or "").strip() if world is not None else ""
+    parts: list[str] = []
+    if era:
+        parts.append(f"era: {era}")
+
+    if domain == "earth_jp":
+        parts.append(f"architecture style: {_earth_architecture_for_location(location_id, loc)}")
+        parts.append(
+            "technology level: contemporary Earth equipment only for this set "
+            "(oscilloscopes, sewing machines, kitchen gear as story requires) — "
+            "NOT Lyran starship interiors, NOT orbital bridges, NOT organic alien architecture"
+        )
+        parts.append(
+            "FORBIDDEN stock tropes for this location: generic sci-fi bridge, "
+            "porthole starship cabin, holographic walls, chrome corridors, orbital cityscape windows"
+        )
+    elif domain == "lyran_ship":
+        tech = str(getattr(world, "technology_level", "") or "").strip() if world is not None else ""
+        parts.append(
+            "architecture style: advanced Lyran spacecraft interiors; dark composite panels, "
+            "industrial hangars, cool ambient strips — NOT Japanese wooden town architecture"
+        )
+        if tech:
+            parts.append(f"technology level: {tech}")
+    elif domain == "space":
+        parts.append("architecture style: orbital / space exterior views; Earth and stars")
+    else:
+        # mixed: era only — let location structures carry design
+        if era:
+            pass
+        authored = str(getattr(loc, "architecture_style", "") or "").strip() if loc is not None else ""
+        if authored and not _is_hybrid_world_architecture(authored):
+            parts.append(f"architecture style: {authored}")
+
+    return "; ".join(parts)
 
 
 def _reference_world_fields(
@@ -366,10 +489,8 @@ def _reference_world_fields(
     """Category-specific prompt context for reference assets.
 
     Cast references get only the era from WorldContext. Location
-    references may use era, technology level, and architecture style.
-    Prop references may use era and technology level. Media style and
-    the resolved style prefix travel with all PromptNodes, but they are
-    not treated as visible world props.
+    architecture is domain-gated via :func:`_location_world_grounding` —
+    do not pull hybrid world.architecture_style here.
     """
 
     keys = _REFERENCE_WORLD_KEYS.get(category, ())
@@ -381,6 +502,9 @@ def _reference_world_fields(
     for key in keys:
         value = str(node_fields.get(key) or getattr(world, key, "") or "").strip()
         if value:
+            # Never pass hybrid Japanese+Lyran architecture as a global field
+            if key == "architecture_style" and _is_hybrid_world_architecture(value):
+                continue
             fields[key] = value
 
     media_style = str(getattr(graph.project, "media_style", "") or getattr(graph.visual, "media_style", "") or "").strip()
@@ -2270,19 +2394,73 @@ def _frame_visible_cast_ids(
     ]
 
 
+def _prop_item_is_on_screen(item: Any) -> bool:
+    """True when a prop_visible entry should consume a Phase-5 image-ref slot.
+
+    Stage-1 sometimes stamps every project prop onto every frame as
+    ``screen_position=off_screen`` / ``not visible in frame`` while still
+    listing them in ``prop_ids``. Those off-screen props must not steal ref
+    slots from cast identity + location (they cause cross-scene bleed —
+    sewing props on hangar frames, oscilloscopes on market frames, etc.).
+    """
+    if item is None:
+        return True
+    screen = str(getattr(item, "screen_position", "") or "").strip().lower()
+    if screen in {"off_screen", "off-screen", "offscreen", "not_visible", "hidden"}:
+        return False
+    visibility = str(getattr(item, "visibility", "") or "").strip().lower()
+    if visibility in {"hidden", "off_screen", "off-screen", "not_visible", "none"}:
+        return False
+    spatial = " ".join(
+        str(getattr(item, k, "") or "")
+        for k in (
+            "spatial_position",
+            "condition_or_action",
+            "condition",
+            "condition_detail",
+        )
+    ).lower()
+    off_tokens = (
+        "off screen",
+        "off-screen",
+        "offscreen",
+        "not visible",
+        "not in frame",
+        "not in shot",
+        "not in the shot",
+        "unseen",
+        "off camera",
+        "off-camera",
+    )
+    if any(t in spatial for t in off_tokens):
+        return False
+    return True
+
+
 def _frame_visible_prop_ids(
     graph: NarrativeGraph,
     frame: FrameNode,
     prompt_node: FramePromptNode | None = None,
 ) -> list[str]:
+    """Prop ids that are actually on-screen for image-ref packing.
+
+    Prefer ``prop_visible`` entries that pass the on-screen gate. Only fall
+    back to bare ``prop_ids`` / prompt ``visible_prop_ids`` when no
+    ``prop_visible`` list exists (legacy graphs).
+    """
+    visible_items = list(getattr(frame, "prop_visible", []) or [])
+    if visible_items:
+        ids = [
+            str(getattr(item, "prop_id", "") or "")
+            for item in visible_items
+            if _prop_item_is_on_screen(item)
+        ]
+        return [prop_id for prop_id in _dedupe_prompt_paths(ids) if prop_id in graph.props]
+
     ids: list[str] = []
     if prompt_node is not None:
         ids.extend(prompt_node.visible_prop_ids or [])
     ids.extend(getattr(frame, "prop_ids", []) or [])
-    ids.extend(
-        str(getattr(item, "prop_id", "") or "")
-        for item in getattr(frame, "prop_visible", []) or []
-    )
     return [prop_id for prop_id in _dedupe_prompt_paths(ids) if prop_id in graph.props]
 
 
@@ -2556,25 +2734,106 @@ def _frame_reference_images(
     pov_refs: list[str] = []
     seen: set[str] = set()
 
-    # FIRST image input: the directional engine's camera-POV previs render
-    # (frames/blocking/{id}_cam.png). It is the storyboard for this exact shot —
-    # the strongest reference slot belongs to it so the model binds composition
-    # (camera position/angle + subject placement and scale) before identity and
-    # set dressing. Only a TRUE 3D capture is attached (the SVG fallback is
-    # filtered in resolve_frame_pov_reference).
+    # FIRST image input: camera-POV spatial previs (solid-lit media3d / MapCog
+    # grounding or directional blocking). Strongest ref slot so the model binds
+    # composition (camera angle + subject placement) before identity + set.
     frame_id = str(getattr(frame, "frame_id", "") or "")
-    if frame_id and project_dir and _frame_blocking_reference_enabled():
+    if frame_id and project_dir:
         try:
-            from pipeline.graph.directional_bridge import resolve_frame_pov_reference
+            from pathlib import Path as _Path
 
-            pov_ref = resolve_frame_pov_reference(graph, frame_id, Path(project_dir))
-        except Exception:  # noqa: BLE001 - blocking render must never break assembly
-            pov_ref = None
-        if pov_ref:
-            before = len(reference_images)
-            _direct_prompt_add_ref(reference_images, seen, project_dir, pov_ref)
-            if len(reference_images) > before:
-                pov_refs.append(reference_images[-1])
+            _pd = _Path(project_dir)
+            _safe = "".join(
+                ch if ch.isalnum() or ch in "._-" else "_" for ch in frame_id
+            )
+
+            def _try_attach_cam_candidates() -> bool:
+                """Attach first existing cam previs; returns True if attached."""
+                nonlocal reference_images, seen, pov_refs
+                for _cand in (
+                    # Preferred: solid-lit / native grounding (Phase-2 preferred path)
+                    _pd / "frames" / "grounding" / f"{_safe}_cam.png",
+                    _pd / "frames" / "grounding" / f"{frame_id}_cam.png",
+                    _pd / "frames" / "grounding" / f"{_safe}_cam_color.png",
+                    _pd / "frames" / "grounding" / f"{frame_id}_cam_color.png",
+                    _pd / "frames" / "grounding" / f"{_safe}_camview.png",
+                    _pd / "frames" / "grounding" / f"{frame_id}_camview.png",
+                    # Directional engine blocking cam (scene_intent path)
+                    _pd / "frames" / "blocking" / f"{_safe}_cam.png",
+                    _pd / "frames" / "blocking" / f"{frame_id}_cam.png",
+                ):
+                    if _cand.is_file() and _cand.stat().st_size > 2048:
+                        before = len(reference_images)
+                        _direct_prompt_add_ref(
+                            reference_images, seen, project_dir, str(_cand)
+                        )
+                        if len(reference_images) > before:
+                            pov_refs.append(reference_images[-1])
+                            return True
+                return False
+
+            _try_attach_cam_candidates()
+
+            # act_frame stamped path (may point outside frames/grounding)
+            if not pov_refs:
+                try:
+                    from pipeline.spatial.act_frame import load_act_frame
+
+                    _af = load_act_frame(
+                        project_dir,
+                        scene_id=str(getattr(frame, "scene_id", "") or ""),
+                        beat_id=str(
+                            getattr(frame, "parent_beat_id", None)
+                            or getattr(frame, "beat_id", None)
+                            or ""
+                        ),
+                        frame_id=frame_id,
+                        ref=getattr(frame, "act_frame", None),
+                    )
+                    if _af is not None and getattr(_af, "pov_path", None):
+                        before = len(reference_images)
+                        _direct_prompt_add_ref(
+                            reference_images, seen, project_dir, _af.pov_path
+                        )
+                        if len(reference_images) > before:
+                            pov_refs.append(reference_images[-1])
+                except Exception:  # noqa: BLE001
+                    pass
+
+            # ON-DEMAND solid-lit previs: many runs never wrote frames/grounding
+            # (or only wrote location rough grids). Without a cam plate the model
+            # never sees placement/camera — regenerate one frame of native
+            # grounding then re-attach. Soft-fail; never blocks assembly.
+            if not pov_refs:
+                try:
+                    from pipeline.spatial.grounding_pipeline import run_native_grounding
+
+                    run_native_grounding(
+                        project_dir,
+                        graph=graph,
+                        frame_ids=[frame_id],
+                        save_graph=False,
+                        max_frames=0,
+                    )
+                    _try_attach_cam_candidates()
+                except Exception:  # noqa: BLE001
+                    pass
+        except Exception:  # noqa: BLE001 - grounding ref must never break assembly
+            pass
+
+        # Optional: live directional blocking render when explicitly enabled.
+        if not pov_refs and _frame_blocking_reference_enabled():
+            try:
+                from pipeline.graph.directional_bridge import resolve_frame_pov_reference
+
+                pov_ref = resolve_frame_pov_reference(graph, frame_id, Path(project_dir))
+            except Exception:  # noqa: BLE001 - blocking render must never break assembly
+                pov_ref = None
+            if pov_ref:
+                before = len(reference_images)
+                _direct_prompt_add_ref(reference_images, seen, project_dir, pov_ref)
+                if len(reference_images) > before:
+                    pov_refs.append(reference_images[-1])
 
     for cast_id in _frame_visible_cast_ids(graph, frame, prompt_node):
         visible_item = next(
@@ -2683,14 +2942,16 @@ def _frame_reference_images(
         if len(reference_images) > before:
             prop_refs.append(reference_images[-1])
 
-    # IMAGE-INPUT ORDER: LOCATION first (image #1) so the room is the DOMINANT
-    # conditioning signal and the background reflects the canonical location;
-    # then any previs, then cast, then props. With MORPHEUSWIRE_FRAME_BLOCKING_
-    # REFERENCE=0 the previs is absent and LOCATION is literally image #1. The
-    # per-ref text legend still names each role, so binding stays reliable.
+    # IMAGE-INPUT ORDER (MapCog-native spatial grounding):
+    #   1) camera POV previs (angle + layout lock)
+    #   2) cast identity refs
+    #   3) prop identity refs
+    #   4) location cardinal stills last (texture/materials only — do not invent room)
+    # When no previs exists, cast/prop/location still attach; location is never
+    # promoted ahead of a present cam previs. Legend names each role.
     _ordered: list[str] = []
     _oseen: set[str] = set()
-    for _group in (location_refs, pov_refs, cast_refs, prop_refs):
+    for _group in (pov_refs, cast_refs, prop_refs, location_refs):
         for _r in _group:
             if _r not in _oseen:
                 _oseen.add(_r)
@@ -3104,8 +3365,12 @@ def _assemble_image_prompt_from_frame_prompt_node(
     project_dir: str | Path | None,
 ) -> dict | None:
     prompt_node = _prompt_node_for_frame(graph, frame_id)
-    frame = getattr(prompt_node, "frame", None) if prompt_node is not None else None
-    frame = frame or graph.frames.get(frame_id)
+    # Prefer graph.frames as authoritative. Nested prompt_node.frame is often a
+    # Stage-1 snapshot that still lists every project prop as off_screen/on-body;
+    # using it for ref packing reintroduces cross-scene prop flood after repairs.
+    frame = graph.frames.get(frame_id)
+    if frame is None and prompt_node is not None:
+        frame = getattr(prompt_node, "frame", None)
     if frame is None:
         return None
 
@@ -4266,7 +4531,11 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
             ]
             if _clean(part)
         )
-    world_grounding = _reference_world_prompt(graph, "location", prompt_node)
+    # Domain-isolated world lock (kills hybrid Japanese+Lyran arch bleed that
+    # stuck Earth rooms as stock scifi ship interiors).
+    world_grounding = _location_world_grounding(
+        graph, location_id, loc=loc, prompt_node=prompt_node
+    )
 
     parts = [
         style_prefix + "Cinematic wide establishing shot.",
@@ -4279,10 +4548,18 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
             "render the sublocation itself as the active reference, not a broad root-location overview."
         )
     if world_grounding:
-        parts.append("World and period lock: " + world_grounding + ". Use only these world fields as environmental production-design constraints.")
+        parts.append(
+            "World and period lock (domain-isolated for THIS location only): "
+            + world_grounding
+            + ". Prefer location structures/appearance over global world hybrid styles."
+        )
+    # Note: location grids are generated as a multi-cell directional composite by
+    # LocationGridHandler + build_grid_prompt — do NOT ban split panels here
+    # (that used to strip multi-view detail). Still no cast presence.
     parts.append(
-        "Single coherent reference image only. No split panels, no labels, no collage, "
-        "no character presence. Environmental focus with production-design clarity."
+        "Environmental location reference only — no characters, no cast, no dialogue "
+        "bubbles. Rich architectural and set-dressing detail; production-design clarity. "
+        "Do not invent a different planet, ship class, or era than this location's lock."
     )
 
     # Direction descriptions remain textual spatial anchors for downstream frame prompts.
@@ -4366,6 +4643,29 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
             cardinal_views[attr] = value
     if cardinal_views:
         payload["cardinal_views"] = cardinal_views
+    # Seed for solid-lit media3d rough grid when Floorplan objects are absent.
+    # architecture_style is domain-isolated (never the hybrid world stamp).
+    domain = _location_domain_class(location_id, loc)
+    if domain == "earth_jp":
+        seed_arch = _earth_architecture_for_location(location_id, loc)
+    elif domain == "lyran_ship":
+        seed_arch = "advanced Lyran spacecraft interiors; matte composites, industrial hangars"
+    else:
+        seed_arch = _clean(getattr(loc, "architecture_style", None) or "")
+        if _is_hybrid_world_architecture(seed_arch):
+            seed_arch = ""
+    payload["location_seed"] = {
+        "location_id": location_id,
+        "name": _clean(loc.name) or location_id,
+        "description": _clean(loc.description),
+        "structures": _clean(loc.structures),
+        "architecture_style": seed_arch,
+        "appearance": _clean(loc.appearance),
+        "northfacing": _clean(loc.northfacing),
+        "southfacing": _clean(loc.southfacing),
+        "eastfacing": _clean(loc.eastfacing),
+        "westfacing": _clean(loc.westfacing),
+    }
 
     from pipeline.graph.directional import scene_construction_bypassed
 

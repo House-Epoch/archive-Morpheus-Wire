@@ -308,10 +308,13 @@ def _parse_allowed_origins() -> list[str]:
     if raw:
         return [item.strip() for item in raw.split(",") if item.strip()]
     return [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "http://localhost:4173",
         "http://127.0.0.1:4173",
+        "http://host.docker.internal:3000",
     ]
 
 

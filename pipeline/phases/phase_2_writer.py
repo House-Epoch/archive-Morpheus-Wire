@@ -98,10 +98,17 @@ def _run_phase_2_node_rep(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         fail("Phase 2 node-REP requires XAI_API_KEY or GROK_API_KEY")
     try:
         from pipeline.graph.phase2_node_rep import run_phase2_node_rep
-        from pipeline.llm.xai_client import XAIClient
+        from pipeline.llm.task_routes import get_async_phase2_client, rep_specialists_mode
 
-        log("Phase 2 node-REP fan-out — frame-contract agents from the hermetic manifest...")
-        client = XAIClient(api_key=enrich_key)
+        # Pin provider=xAI even when .env.local sets MORPHEUSWIRE_LLM_PROVIDER=deepseek.
+        # Historical lesson (fcb08f08 / 588559f4 / bf6fa97b): global DeepSeek default
+        # steals Grok model ids → DeepSeek 400 "unsupported model grok-4-3".
+        specialists = rep_specialists_mode()
+        log(
+            f"Phase 2 node-REP fan-out — specialists={specialists}, "
+            "provider=xai (Grok schema agents from the hermetic manifest)..."
+        )
+        client = get_async_phase2_client(api_key=enrich_key)
 
         class _NodeRepAdapter:
             # BOTH methods must be exposed: _phase2_generate_json routes the

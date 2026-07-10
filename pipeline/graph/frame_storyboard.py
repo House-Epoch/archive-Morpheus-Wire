@@ -6,15 +6,14 @@ camera markers placed on the grid and the single camera-view render for the
 frame being authored (the agent's "main focus"), and (b) a fixed 3x3 labeled
 storyboard board stitched from the scene's frames (the "coherence layer").
 
-This module is the only place that turns a per-frame ``frame_intent`` (the dict
-returned by :func:`pipeline.graph.scene_construction.cold_place_items`) into the
-Stage-2 grounding artifacts. It REUSES the directional engine provider and the
-floorplan->env builder the same way :mod:`pipeline.handlers.location_grid` does
-(engine 3D capture -> SVG raster -> flat placeholder), and defines its OWN 3x3
-stitch geometry (distinct from location_grid's 2x2 ``_GRID_*`` / ``_cell_box``).
+**Camera-view grounding (2026-07):** primary path is the same **solid-lit
+media3d previs** used for Phase-5 spatial refs
+(``pipeline.spatial.media3d`` / creation-engine recipe). Stage-2 no longer
+depends on Chromium/MapCog capture for usable cam plates. Fallbacks:
+MapCog ``render_capture`` → SVG raster → placeholder.
 
-Every public entry point is additive + fail-safe: when the Node engine / Chromium
-capture is unavailable, or anything raises, callers still get usable PLACEHOLDER
+Every public entry point is additive + fail-safe: when the solid previs path
+is unavailable or anything raises, callers still get usable PLACEHOLDER
 PNGs (labeled blank tiles) rather than an exception or a None that breaks them.
 """
 
@@ -74,9 +73,10 @@ _FP_PROP_FILL = (255, 176, 64)                        # prop marker (amber dot)
 _FP_CAM_FILL = (255, 92, 92)                          # camera marker (red arrow)
 _FP_DOT_R = 12                                        # marker dot radius (px)
 
-# Camera-view render size (mirrors the per-frame blocking POV size).
-_CAM_W = 768
-_CAM_H = 432
+# Camera-view render size — solid-lit media3d conditioning plate (16:9).
+# Matches Phase-5 spatial grounding so Stage-2 + Phase-5 share one previs op.
+_CAM_W = 1280
+_CAM_H = 720
 _CAM_PLACEHOLDER_BG = (27, 34, 48)
 
 
@@ -131,8 +131,55 @@ def _resolve_floorplan(location: Any) -> Any:
     return None
 
 
+def _location_as_dict(location: Any) -> dict[str, Any]:
+    """Best-effort LocationNode / dict → plain mapping for room_env builders."""
+    if location is None:
+        return {}
+    if isinstance(location, Mapping):
+        return dict(location)
+    out: dict[str, Any] = {}
+    for key in (
+        "location_id",
+        "id",
+        "name",
+        "label",
+        "description",
+        "structures",
+        "architecture_style",
+        "appearance",
+        "northfacing",
+        "southfacing",
+        "eastfacing",
+        "westfacing",
+        "floorplan",
+        "landmarks",
+    ):
+        val = getattr(location, key, None)
+        if val is not None:
+            out[key] = val
+    if not out.get("location_id") and not out.get("id"):
+        out["location_id"] = str(getattr(location, "location_id", None) or "room")
+    return out
+
+
 def _build_env(location: Any, frame_id: str) -> Optional[dict]:
-    """Build the engine ``env`` from the location's floorplan. None on failure."""
+    """Build room ``env`` for previs: floorplan bridge, else class-recipe seeds.
+
+    Primary for solid-lit media3d is multi-structure env from
+    ``room_env_from_location`` (does not require authored Floorplan objects).
+    """
+    # 1) Prefer MapCog-native / class-recipe multi-structure seed (always works
+    #    from name/description/structures free-text).
+    try:
+        from pipeline.spatial.native_mapcog import room_env_from_location
+
+        env = room_env_from_location(_location_as_dict(location))
+        if isinstance(env, dict) and (env.get("structures") or env.get("walls")):
+            return env
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("room_env_from_location failed for %s: %s", frame_id, exc)
+
+    # 2) Legacy floorplan model path
     fp = _resolve_floorplan(location)
     if fp is None:
         return None
@@ -419,34 +466,174 @@ def _frame_entities(frame_intent: Mapping, env: Optional[Mapping]) -> list[dict]
     return out
 
 
+def _media3d_camera_from_intent(
+    camera: Mapping[str, Any], env: Optional[Mapping[str, Any]]
+) -> dict[str, Any]:
+    """Map frame_intent camera → media3d eye/look meters (creation-engine recipe)."""
+    facing = str((camera or {}).get("facing") or "south").lower() or "south"
+    grid = (env or {}).get("grid") if isinstance(env, Mapping) else {}
+    if not isinstance(grid, Mapping):
+        grid = {}
+    half_w = float(grid.get("width") or 8.0) * 0.5
+    half_d = float(grid.get("depth") or 8.0) * 0.5
+    inset_w = max(0.55, half_w - 0.55)
+    inset_d = max(0.55, half_d - 0.55)
+    # Prefer intent world pos when present (normalized or meters)
+    try:
+        ix = float((camera or {}).get("x", 0.0) or 0.0)
+        iz = float((camera or {}).get("z", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        ix, iz = 0.0, 0.0
+    if abs(ix) <= 1.25 and abs(iz) <= 1.25 and (ix != 0.0 or iz != 0.0):
+        eye_x, eye_z = ix * half_w, iz * half_d
+        look = {"x": 0.0, "y": 1.05, "z": 0.0}
+        eye = {"x": eye_x, "y": 1.55, "z": eye_z}
+    else:
+        rim = {
+            "north": (
+                {"x": 0.0, "y": 1.55, "z": inset_d},
+                {"x": 0.0, "y": 1.05, "z": -inset_d * 0.15},
+            ),
+            "south": (
+                {"x": 0.0, "y": 1.55, "z": -inset_d},
+                {"x": 0.0, "y": 1.05, "z": inset_d * 0.15},
+            ),
+            "east": (
+                {"x": -inset_w, "y": 1.55, "z": 0.0},
+                {"x": inset_w * 0.15, "y": 1.05, "z": 0.0},
+            ),
+            "west": (
+                {"x": inset_w, "y": 1.55, "z": 0.0},
+                {"x": -inset_w * 0.15, "y": 1.05, "z": 0.0},
+            ),
+        }
+        eye, look = rim.get(facing, rim["south"])
+    return {
+        "eye": eye,
+        "look": look,
+        "look_at": look,
+        "fov_deg": 48,
+        "fov": 48,
+        "cardinal": facing,
+    }
+
+
+def _render_camera_view_media3d(
+    env: Optional[dict],
+    frame_intent: Mapping,
+    out_path: Path,
+) -> Optional[Path]:
+    """Solid-lit labeled 3D cam plate (same op as Phase-5 native grounding).
+
+    Returns path on success, None to fall through to legacy capture/placeholder.
+    """
+    if not isinstance(env, Mapping) or not (env.get("structures") or env.get("walls")):
+        return None
+    try:
+        from pipeline.spatial.media3d.render import render_labeled_frame
+        from pipeline.spatial.native_mapcog import actors_from_entities
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("media3d import failed: %s", exc)
+        return None
+
+    camera = (frame_intent or {}).get("camera") or {}
+    entities = _frame_entities(frame_intent, env)
+    # media3d actors expect kind=person for mannequins
+    for e in entities:
+        if str(e.get("kind") or "") in {"cast", "actor", "character"}:
+            e["kind"] = "person"
+        e.setdefault("label", e.get("id"))
+    actors = actors_from_entities(entities, env=env, frame=None)
+    # If intent had looking_at on placements, copy onto actors
+    look_by_id = {
+        str(p.get("entity_id") or ""): str(p.get("looking_at") or "")
+        for p in (frame_intent or {}).get("placements") or []
+        if isinstance(p, Mapping)
+    }
+    for a in actors:
+        cid = str(a.get("cast_id") or "")
+        if look_by_id.get(cid) and not a.get("look_at"):
+            a["look_at"] = look_by_id[cid]
+
+    cam_m = _media3d_camera_from_intent(camera, env)
+    walls = []
+    for w in env.get("walls") or []:
+        if not isinstance(w, dict):
+            continue
+        ww = dict(w)
+        if not ww.get("design"):
+            ww["design"] = ww.get("desc") or f"{ww.get('side', 'wall')} wall"
+        walls.append(ww)
+    scene3d = {
+        "location_id": str(env.get("id") or "room"),
+        "units": "m",
+        "env": {
+            "grid": env.get("grid") or {"width": 8.0, "depth": 8.0},
+            "walls": walls,
+            "structures": env.get("structures") or [],
+            "floor_design": "",
+        },
+    }
+    try:
+        img = render_labeled_frame(
+            scene3d,
+            actors,
+            cam_m,
+            width=_CAM_W,
+            height=_CAM_H,
+            conditioning=True,  # greyscale + yellow labels for LLM grounding
+        )
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        img.save(out_path, format="PNG", optimize=True)
+        if out_path.is_file() and out_path.stat().st_size > 2048:
+            # Also mirror as *_cam.png for Phase-5 / preferred-spatial parity
+            try:
+                fid = out_path.name.replace("_camview.png", "").replace("_camera_view.png", "")
+                cam_alias = out_path.parent / f"{fid}_cam.png"
+                if cam_alias.resolve() != out_path.resolve():
+                    cam_alias.write_bytes(out_path.read_bytes())
+            except Exception:  # noqa: BLE001
+                pass
+            return out_path
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("media3d camera-view failed: %s", exc)
+    return None
+
+
 def _render_camera_view(
     env: Optional[dict], frame_intent: Mapping, provider: Any, out_path: Path
 ) -> Path:
     """Render the single camera-view PNG matching ``frame_intent["camera"]``.
 
-    Mirrors ``location_grid._render_cardinal_panels``: try the engine 3D capture
-    (puppeteer + three), fall back to the SVG schematic rasterized via cairosvg,
-    and finally write a flat labeled placeholder. Always returns an existing path.
+    Order (direct previs first — Stage-2 grounding = Phase-5 previs op):
+      1) solid-lit media3d conditioning plate (1280×720)
+      2) MapCog/engine capture (legacy)
+      3) SVG schematic
+      4) labeled placeholder
+    Always returns an existing path.
     """
     camera = (frame_intent or {}).get("camera") or {}
     label = f"camera-view {str(camera.get('facing') or camera.get('mode') or '')}".strip()
 
+    # 1) Direct solid-lit previs (replaces Stage-2 Chromium grounding)
+    solid = _render_camera_view_media3d(env, frame_intent, out_path)
+    if solid is not None:
+        return solid
+
     if env is not None and provider is not None:
         engine_cam = _frame_camera_engine_dict(camera, env)
         entities = _frame_entities(frame_intent, env)
-        # 1) Preferred: engine 3D capture straight to PNG.
+        # 2) Legacy: engine 3D capture
         try:
             provider.render_capture(  # type: ignore[attr-defined]
                 env, entities, engine_cam, str(out_path),
-                # labels ON: this is the OBSERVABILITY grounding render the Frame
-                # Contract Writer reads — entity names/facing + legend must show.
-                opts={"width": _CAM_W, "height": _CAM_H, "labels": True},
+                opts={"width": min(_CAM_W, 768), "height": min(_CAM_H, 432), "labels": True},
             )
             if out_path.exists() and out_path.stat().st_size > 0:
                 return out_path
         except Exception as exc:  # noqa: BLE001 - fall through to SVG raster
             logger.debug("camera-view render_capture unavailable: %s", exc)
-        # 2) Fallback: SVG schematic rasterized via cairosvg.
+        # 3) Fallback: SVG schematic rasterized via cairosvg.
         try:
             import cairosvg
 
@@ -456,14 +643,15 @@ def _render_camera_view(
                 cairosvg.svg2png(
                     bytestring=svg.encode("utf-8"),
                     write_to=str(out_path),
-                    output_width=_CAM_W, output_height=_CAM_H,
+                    output_width=min(_CAM_W, 768),
+                    output_height=min(_CAM_H, 432),
                 )
                 if out_path.exists() and out_path.stat().st_size > 0:
                     return out_path
         except Exception as exc:  # noqa: BLE001 - fall through to placeholder
             logger.debug("camera-view render_svg raster unavailable: %s", exc)
 
-    # 3) Last resort: a flat labeled placeholder tile.
+    # 4) Last resort: a flat labeled placeholder tile.
     return _placeholder_tile(out_path, (_CAM_W, _CAM_H), label or "camera-view", _CAM_PLACEHOLDER_BG)
 
 
@@ -485,13 +673,10 @@ def render_frame_grounding(
     Returns ``{"floorplan": Path|None, "camera_view": Path|None}``:
       * ``floorplan`` — a TOP-DOWN render of the room with cast + camera markers
         placed on the normalized grid (pure-Python PIL; always produced).
-      * ``camera_view`` — the single camera-view render matching
-        ``frame_intent["camera"]`` (engine 3D capture -> SVG raster -> placeholder).
+      * ``camera_view`` — **solid-lit media3d previs** (same op as Phase-5
+        spatial grounding), then legacy capture/SVG, then placeholder.
 
-    Fail-safe by contract: when the directional engine / Chromium capture is
-    unavailable or anything raises, each artifact falls back to a usable
-    PLACEHOLDER PNG path rather than raising or returning a None that breaks the
-    caller. Never raises on ordinary input.
+    Fail-safe by contract: never raises on ordinary input; placeholders if needed.
     """
     if not isinstance(frame_intent, Mapping):
         frame_intent = {}

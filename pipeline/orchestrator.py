@@ -942,6 +942,24 @@ def main() -> None:
         )
     except Exception as _exc:
         _PIPELINE_LOGGER.warning("Usage tracking context setup failed: %s", _exc, exc_info=True)
+
+    # Location spectrum + solid-lit previs + frame cam packing standards.
+    # Applied once at boot so Phase 4/5 and handlers share the same defaults
+    # after deploy to dev without requiring operator env flags.
+    try:
+        from pipeline.spatial.runtime_defaults import ensure_pipeline_visual_standards
+
+        _std = ensure_pipeline_visual_standards()
+        log(
+            "Visual standards: "
+            f"grid={_std.get('MORPHEUSWIRE_LOCATION_GRID_MODE')} "
+            f"loc_previs={_std.get('MORPHEUSWIRE_LOCATION_PREVIS')} "
+            f"density={_std.get('MORPHEUSWIRE_LOCATION_PROMPT_DENSITY')} "
+            f"spatial={_std.get('MORPHEUSWIRE_SPATIAL_BACKEND')}"
+        )
+    except Exception as _exc:
+        _PIPELINE_LOGGER.warning("Visual standards setup failed: %s", _exc, exc_info=True)
+
     if LIVE_MODE:
         log("Live mode enabled — long-running batch phases will stream progress", CYAN)
 

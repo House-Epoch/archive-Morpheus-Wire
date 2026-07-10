@@ -195,12 +195,15 @@ class LocationGridInput(HandlerInput):
 
     Model: openai/gpt-image-2 (direct, NO fallback chain).
     Aspect: 3:2 | Quality: high.
-    Grid: 2x2 directional views (NORTH, EAST, WEST, SOUTH).
+
+    Grid mode (env ``MORPHEUSWIRE_LOCATION_GRID_MODE`` or template aliases):
+      * shot_spectrum_3x3 (default) — wide/mid/close × high/eye/low
+      * cardinal_2x2 — NORTH/EAST/WEST/SOUTH
     """
 
     location_id: str
     prompt: str  # Base location description (injected into grid prompt)
-    template_type: str = "exterior"  # Preset template key (see location_grid.py)
+    template_type: str = "exterior"  # Preset key or mode alias (see location_grid.py)
     media_style: str = ""  # Optional style line injected into prompt
     output_dir: Path  # Handler writes to {output_dir}/locations/
     # Optional LLM-authored top-down room model (Floorplan.model_dump()), carried
@@ -208,13 +211,17 @@ class LocationGridInput(HandlerInput):
     # derives per-cardinal panel descriptions from the matching wall and renders a
     # rough directional grid PNG (via the directional engine) to condition the
     # nano-banana generation so each panel shows the intended cardinal geometry.
-    # Absent/empty → legacy generic preset-template path is used unchanged.
+    # Absent/empty → solid-lit media3d rough grid from location_seed / cardinal_views.
     floorplan: Optional[dict[str, Any]] = None
     # Per-cardinal SEMANTIC view text (northfacing/southfacing/eastfacing/
     # westfacing[/exterior_view]) from the location record — the prompt-driven
     # panel source. Used whenever floorplan-derived panels are unavailable
     # (always, in scene-construction bypass mode).
     cardinal_views: Optional[dict[str, str]] = None
+    # Free-text location seed for solid-lit media3d env when Floorplan is empty
+    # (structures, architecture_style, facing text). Always preferred for
+    # multi-structure class recipes.
+    location_seed: Optional[dict[str, Any]] = None
     # SUB-LOCATION generation (sublocations are first-class). When this input is for
     # a sub-location, ``location_id`` IS the sublocation id (so the grid + variants
     # land under the sub's own canonical paths), ``root_floorplan`` carries the

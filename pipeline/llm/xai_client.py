@@ -1006,6 +1006,21 @@ class _BaseXAIClient:
                 return model
         return self.profile.default_model
 
+    def _should_reroute_to_xai(self, *, model: str = "", task_hint: str = "") -> bool:
+        """DeepSeek profile cannot host Grok model ids / Phase 2 schema seats."""
+        if self.profile.name != "deepseek":
+            return False
+        try:
+            from pipeline.llm.task_routes import looks_like_grok_model, provider_for_task
+
+            if looks_like_grok_model(model):
+                return True
+            pin = provider_for_task(task_hint, model=model)
+            return pin == "xai"
+        except Exception:  # noqa: BLE001
+            m = (model or "").strip().lower()
+            return m.startswith("grok")
+
 
 class XAIClient(_BaseXAIClient):
     """Async xAI client for runtime modules."""
@@ -1189,6 +1204,15 @@ class XAIClient(_BaseXAIClient):
         **kwargs: Any,
     ) -> dict[str, Any]:
         if not self.profile.supports_vision and _messages_have_images(messages):
+            return await _get_vision_client_async().generate_json(
+                schema=schema, prompt=prompt, system_prompt=system_prompt,
+                messages=messages, model=model, task_hint=task_hint,
+                temperature=temperature, max_tokens=max_tokens, cache_key=cache_key,
+                schema_name=schema_name, **kwargs,
+            )
+        # Defense in depth: global DeepSeek default must not host Grok Phase-2
+        # seats (DeepSeek 400 on model name + no strict json_schema).
+        if self._should_reroute_to_xai(model=model, task_hint=task_hint):
             return await _get_vision_client_async().generate_json(
                 schema=schema, prompt=prompt, system_prompt=system_prompt,
                 messages=messages, model=model, task_hint=task_hint,
@@ -1525,6 +1549,13 @@ class SyncXAIClient(_BaseXAIClient):
         **kwargs: Any,
     ) -> dict[str, Any]:
         if not self.profile.supports_vision and _messages_have_images(messages):
+            return _get_vision_client_sync().generate_json(
+                schema=schema, prompt=prompt, system_prompt=system_prompt,
+                messages=messages, model=model, task_hint=task_hint,
+                temperature=temperature, max_tokens=max_tokens, cache_key=cache_key,
+                schema_name=schema_name, **kwargs,
+            )
+        if self._should_reroute_to_xai(model=model, task_hint=task_hint):
             return _get_vision_client_sync().generate_json(
                 schema=schema, prompt=prompt, system_prompt=system_prompt,
                 messages=messages, model=model, task_hint=task_hint,

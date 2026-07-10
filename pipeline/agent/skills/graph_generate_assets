@@ -499,6 +499,10 @@ async def generate_one(
         floorplan = prompt_data.get("floorplan")
         if floorplan:
             body["floorplan"] = floorplan
+        # Free-text seed for solid-lit media3d rough grid (structures, architecture)
+        location_seed = prompt_data.get("location_seed")
+        if location_seed:
+            body["location_seed"] = location_seed
         # SUB-LOCATION (first-class): carry the parent root floorplan + the sub's
         # authored normalized position so the grid handler renders the sub's own
         # directional skeleton (cardinal cameras positioned at the sub's spot).
@@ -1777,6 +1781,20 @@ def main() -> None:
     if args.batch_size > 10:
         print(f"WARNING: --batch-size {args.batch_size} exceeds hard cap of 10 — capping to 10")
         args.batch_size = 10
+
+    # Product location standards (spectrum 3×3 + solid-lit + skeleton-first).
+    try:
+        from pipeline.spatial.runtime_defaults import ensure_pipeline_visual_standards
+
+        std = ensure_pipeline_visual_standards()
+        print(
+            "Location standards: "
+            f"grid={std.get('MORPHEUSWIRE_LOCATION_GRID_MODE')} "
+            f"previs={std.get('MORPHEUSWIRE_LOCATION_PREVIS')} "
+            f"density={std.get('MORPHEUSWIRE_LOCATION_PROMPT_DENSITY')}"
+        )
+    except Exception as exc:  # noqa: BLE001
+        print(f"WARNING: location standards setup skipped: {exc}")
 
     project_dir = Path(args.project_dir)
     run_id = current_run_id()

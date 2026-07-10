@@ -104,12 +104,14 @@ async def submit_beta_access_request(
             status_code=429,
             detail="Too many requests from this address. Try again later.",
         )
+    # Prod beta_signups has NOT NULL on several text columns; empty string
+    # is accepted, JSON null is not.
     body = {
         "requester_email": email,
-        "name": (payload.name or "").strip() or None,
-        "company": (payload.company or "").strip() or None,
-        "interest": (payload.interest or "").strip() or None,
-        "source_role": (payload.source_role or "").strip() or None,
+        "name": (payload.name or "").strip(),
+        "company": (payload.company or "").strip(),
+        "interest": (payload.interest or "").strip(),
+        "source_role": (payload.source_role or "").strip(),
         "status": "new",
     }
     try:

@@ -143,6 +143,8 @@ class GenerateLocationGridRequest(BaseModel):
     # Per-cardinal semantic view text (prompt-driven panel source; the only
     # source in scene-construction bypass mode).
     cardinal_views: Optional[dict] = None
+    # Free-text location seed for solid-lit media3d rough grid (structures, etc.)
+    location_seed: Optional[dict] = None
     # SUB-LOCATION (first-class) generation: when this request is for a
     # sub-location, ``location_id`` IS the sub id, ``root_floorplan`` carries the
     # parent root's Floorplan JSON, and ``sub_anchor`` is the sub's authored

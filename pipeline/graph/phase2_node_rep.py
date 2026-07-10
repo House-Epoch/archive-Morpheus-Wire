@@ -129,7 +129,12 @@ _AGGREGATE_CAST_TOKENS = {
 
 PHASE2_NODE_MODEL = "grok-latest"
 PHASE2_NODE_TEMPERATURE = 0.4
-PHASE2_NODE_MAX_TOKENS = 2400
+# Shell schemas are large (composition/environment/directing/sensitivities).
+# 1800-token caps under DeepSeek stubs caused BadShape after provider failures;
+# Grok 4.3 structured outputs need headroom for full required field sets.
+PHASE2_NODE_MAX_TOKENS = 4096
+PHASE2_SHELL_MAX_TOKENS = 3200
+PHASE2_BUNDLE_MAX_TOKENS = 1600
 PHASE2_NODE_MAX_CONCURRENT = 24
 PHASE2_NODE_RETRY_WAVES = 2
 DIALOGUE_MIN_SUGGESTED_DURATION = 2
@@ -4506,7 +4511,9 @@ async def _run_frame_contract_writer(
             schema=schema, prompt=prompt, system_prompt=system_prompt,
             model=_phase2_model("phase2.frame_shell" if shell_only else "phase2.frame_contract"),
             temperature=_phase2_temperature(dialogue_policy, ceiling=0.7),
-            max_tokens=PHASE2_NODE_MAX_TOKENS if not shell_only else min(PHASE2_NODE_MAX_TOKENS, 1800),
+            max_tokens=(
+                PHASE2_NODE_MAX_TOKENS if not shell_only else PHASE2_SHELL_MAX_TOKENS
+            ),
             cache_key=cache_key,
         )
     if isinstance(result, dict) and shell_only:
@@ -4666,7 +4673,7 @@ async def _run_per_cast_bundle(
             schema=schema, prompt=prompt, system_prompt=system_prompt,
             model=_phase2_model("phase2.cast_bundle"),
             temperature=PHASE2_NODE_TEMPERATURE,
-            max_tokens=1200,
+            max_tokens=PHASE2_BUNDLE_MAX_TOKENS,
             cache_key=_phase2_cache_key("per_cast_bundle", frame_id, cast_id),
         )
 
@@ -4718,7 +4725,7 @@ async def _run_per_prop_bundle(
             schema=schema, prompt=prompt, system_prompt=system_prompt,
             model=_phase2_model("phase2.prop_bundle"),
             temperature=PHASE2_NODE_TEMPERATURE,
-            max_tokens=900,
+            max_tokens=PHASE2_BUNDLE_MAX_TOKENS,
             cache_key=_phase2_cache_key("per_prop_bundle", frame_id, prop_id),
         )
 
@@ -8145,15 +8152,31 @@ async def _run_frame_authoring_rounds(
         prior_frame_hint[frame_id] = hint
         prev_by_scene[sid] = (frame_id, marker)
 
-    # One directional provider for the whole loop (Chromium startup is expensive).
+    # Stage-2 camera grounding uses solid-lit media3d previs (no Chromium).
+    # DirectionalProvider is no longer required for usable cam plates; leave
+    # provider=None so frame_storyboard takes the media3d path first.
     provider: Any = None
     grounding_dir = project_dir / "creative_output" / "stage2_grounding"
+    # Also write Phase-5-parity plates under frames/grounding when preferred.
+    try:
+        (project_dir / "frames" / "grounding").mkdir(parents=True, exist_ok=True)
+    except Exception:  # noqa: BLE001
+        pass
     if round_total > 1 and not _rep_text_only():
-        try:
-            from pipeline.directional import DirectionalProvider
-            provider = DirectionalProvider()
-        except Exception:  # noqa: BLE001 - engine unavailable -> placeholder renders
-            provider = None
+        # Optional legacy Chromium provider only if explicitly forced.
+        import os as _os
+
+        if (_os.getenv("MORPHEUSWIRE_STAGE2_CHROMIUM_GROUNDING") or "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+        ):
+            try:
+                from pipeline.directional import DirectionalProvider
+
+                provider = DirectionalProvider()
+            except Exception:  # noqa: BLE001 - engine unavailable -> solid previs only
+                provider = None
 
     best_contract: dict[str, dict[str, Any]] = {}
     frame_images: dict[str, list[str]] = {}

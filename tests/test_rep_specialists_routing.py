@@ -29,14 +29,37 @@ def test_specialists_default_full(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_task_routing_specialist_model(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MORPHEUSWIRE_TASK_ROUTING", "1")
-    monkeypatch.setenv("MORPHEUSWIRE_GROK_SPECIALIST_MODEL", "grok-4-3")
-    monkeypatch.setenv("MORPHEUSWIRE_GROK_SHELL_MODEL", "grok-4-3")
+    monkeypatch.setenv("MORPHEUSWIRE_GROK_SPECIALIST_MODEL", "grok-4.3")
+    monkeypatch.setenv("MORPHEUSWIRE_GROK_SHELL_MODEL", "grok-4.3")
     assert task_routing_enabled() is True
-    assert specialist_model() == "grok-4-3"
-    assert model_for_task("phase2.cast_bundle") == "grok-4-3"
-    assert model_for_task("phase2.frame_shell") == "grok-4-3"
-    assert _phase2_model("phase2.prop_bundle") == "grok-4-3"
-    assert resolve_model_alias("grok-latest", task_hint="phase2.cast_bundle") == "grok-4-3"
+    assert specialist_model() == "grok-4.3"
+    assert model_for_task("phase2.cast_bundle") == "grok-4.3"
+    assert model_for_task("phase2.frame_shell") == "grok-4.3"
+    assert _phase2_model("phase2.prop_bundle") == "grok-4.3"
+    assert resolve_model_alias("grok-latest", task_hint="phase2.cast_bundle") == "grok-4.3"
+
+
+def test_phase2_provider_pinned_xai_even_under_deepseek_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Global DeepSeek must not steal Grok specialist seats (live E2E finding)."""
+    from pipeline.llm.task_routes import (
+        get_async_phase2_client,
+        looks_like_grok_model,
+        provider_for_task,
+        specialist_provider,
+    )
+
+    monkeypatch.setenv("MORPHEUSWIRE_LLM_PROVIDER", "deepseek")
+    monkeypatch.setenv("MORPHEUSWIRE_TASK_ROUTING", "1")
+    assert looks_like_grok_model("grok-4.3") is True
+    assert provider_for_task("phase2.cast_bundle") == "xai"
+    assert provider_for_task("phase2.frame_shell", model="grok-4.3") == "xai"
+    assert specialist_provider() == "xai"
+    # Client construction pins profile to xAI (needs a dummy key).
+    monkeypatch.setenv("XAI_API_KEY", "test-xai-key-not-real")
+    client = get_async_phase2_client(api_key="test-xai-key-not-real")
+    assert client.profile.name == "xai"
 
 
 def test_shell_schema_omits_required_bundles() -> None:

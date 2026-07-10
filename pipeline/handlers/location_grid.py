@@ -1,22 +1,26 @@
 """
-Location Grid Handler — Generate 2x2 directional location reference images.
+Location Grid Handler — Generate multi-cell location reference images.
 
 Model: openai/gpt-image-2 (direct, NO fallback chain per spec).
 Aspect: 3:2 | Quality: high.
-Grid: 2x2 — NORTH (front), EAST (right), WEST (left), SOUTH (back).
-Input: Location definition + preset template.
-Output: Single composite grid image.
 
-@AI_STATUS:COMPLETE
-@AI_DEPENDS: handlers/base.py:BaseHandler,adapt_input_for_model
-@AI_DEPENDS: handlers/models.py:LocationGridInput,LocationGridOutput
-@AI_WARN: Cell extraction assumes the generated image is a uniform grid.
-@AI_REASONING: No fallback chain — user spec says "direct to gpt-image-2".
-    We call openai/gpt-image-2 directly via _replicate_predict instead
-    of _run_model_chain. Tenacity retry still handles transient HTTP
-    errors (429/500/503) at the call level.
-    Template system injects directional panel descriptions into the
-    prompt so the model generates a consistent 2x2 grid.
+Grid modes (control variable 1 — ``MORPHEUSWIRE_LOCATION_GRID_MODE``):
+  * ``shot_spectrum_3x3`` (default) — interior shot spectrum
+    wide/mid/close × high/eye/low (9 cells). Previs stitches ~2K with a
+    location text strip; photo grid targets ~4K-class structure so frames
+    can pull granular view cells (``mid_eye``, ``close_low``, …) instead of
+    only N/E/W/S cardinals.
+  * ``cardinal_2x2`` — legacy NORTH/EAST/WEST/SOUTH directional grid.
+
+Previs (control variable 2 — ``MORPHEUSWIRE_LOCATION_PREVIS``):
+  * ``solid_lit`` (default) — media3d solid-lit multi-structure skeleton
+  * ``off`` — text-only location gen (legacy; stock-prone)
+
+Frame pointer (control variable 3) lives in reference_collector:
+  maps frame shot_type / camera_facing / camera_setup → spectrum cell.
+
+Input: Location definition + preset template + optional floorplan/seed.
+Output: Single composite grid image + per-cell variants under locations/variants/.
 """
 
 from __future__ import annotations
@@ -58,7 +62,279 @@ _DIRECTION_PANEL_ORDER: dict[str, tuple[int, int]] = {
     "south": (1, 1),
 }
 
-# ── Canonical stitched-grid geometry ──────────────────────────────
+# ── Shot-spectrum 3×3 (wide/mid/close × high/eye/low) ─────────────
+# Granular interior coverage so frames can pull view_wide_eye / view_close_low
+# etc. instead of only N/E/W/S. Previs stitches ~2K; photo grid targets ~4K cells.
+_SPECTRUM_PANEL_ORDER: dict[str, tuple[int, int]] = {
+    # col, row
+    "wide_high": (0, 0),
+    "mid_high": (1, 0),
+    "close_high": (2, 0),
+    "wide_eye": (0, 1),
+    "mid_eye": (1, 1),
+    "close_eye": (2, 1),
+    "wide_low": (0, 2),
+    "mid_low": (1, 2),
+    "close_low": (2, 2),
+}
+# Previs (~2K wide): 3*640 + 4*12 = 1968
+_SS_PREV_SEP = 12
+_SS_PREV_CELL_W = 640
+_SS_PREV_CELL_H = 360
+_SS_PREV_CANVAS_W = _SS_PREV_SEP * 4 + _SS_PREV_CELL_W * 3  # 1968
+_SS_PREV_CANVAS_H = _SS_PREV_SEP * 4 + _SS_PREV_CELL_H * 3  # 1128
+# Photo target (~4K-class cells): 3*1280 + 4*16 = 3904
+_SS_PHOTO_SEP = 16
+_SS_PHOTO_CELL_W = 1280
+_SS_PHOTO_CELL_H = 720
+_SS_PHOTO_CANVAS_W = _SS_PHOTO_SEP * 4 + _SS_PHOTO_CELL_W * 3  # 3904
+_SS_PHOTO_CANVAS_H = _SS_PHOTO_SEP * 4 + _SS_PHOTO_CELL_H * 3  # 2224
+_SS_LABEL_BAND = 36
+
+# Shot optics for media3d previs cameras (interior, looking into room massing)
+_SS_SHOT_OPTICS: dict[str, dict[str, float]] = {
+    "wide": {"fov": 72.0, "dist_scale": 0.92},
+    "mid": {"fov": 48.0, "dist_scale": 0.72},
+    "close": {"fov": 32.0, "dist_scale": 0.48},
+}
+_SS_HEIGHT: dict[str, float] = {
+    "high": 2.15,
+    "eye": 1.55,
+    "low": 0.92,
+}
+
+
+def location_grid_mode(template_type: str = "") -> str:
+    """Active location-grid mode: shot_spectrum_3x3 | cardinal_2x2.
+
+    Control variable 1 — ``MORPHEUSWIRE_LOCATION_GRID_MODE``:
+      * ``shot_spectrum_3x3`` (default) — 9 interior shot variants
+      * ``cardinal_2x2`` — legacy N/E/W/S only
+    ``template_type=shot_spectrum`` forces spectrum; ``cardinal`` forces 2x2.
+    """
+    import os
+
+    raw = (os.getenv("MORPHEUSWIRE_LOCATION_GRID_MODE") or "shot_spectrum_3x3").strip().lower()
+    tt = (template_type or "").strip().lower()
+    if tt in {"shot_spectrum", "spectrum", "shot_spectrum_3x3"}:
+        return "shot_spectrum_3x3"
+    if tt in {"cardinal", "cardinal_2x2", "directional"}:
+        return "cardinal_2x2"
+    if raw in {"cardinal_2x2", "cardinal", "2x2", "nesw"}:
+        return "cardinal_2x2"
+    return "shot_spectrum_3x3"
+
+
+def location_previs_enabled() -> bool:
+    """Control variable 2 — attach solid-lit media3d rough grid when True.
+
+    ``MORPHEUSWIRE_LOCATION_PREVIS``: solid_lit|on|1 (default) | off|0|false.
+    """
+    import os
+
+    raw = (os.getenv("MORPHEUSWIRE_LOCATION_PREVIS") or "solid_lit").strip().lower()
+    return raw not in {"off", "0", "false", "none", "disabled", "text_only"}
+
+
+def location_prompt_density() -> str:
+    """How verbose the photo-grid text is (control for spatial vs prose fight).
+
+    ``MORPHEUSWIRE_LOCATION_PROMPT_DENSITY``:
+      * ``full`` — legacy long base prompt + full panel prose + text form
+      * ``slim`` — short domain/materials only; no cardinal shells; short cells
+      * ``skeleton_first`` (recommended with previs) — skeleton is spatial
+        authority; text only domain/materials/forbidden tropes
+    """
+    import os
+
+    # Default skeleton_first: solid-lit previs owns placement; long prose was
+    # inventing alternate room massing (stock / ungrounded sets).
+    raw = (os.getenv("MORPHEUSWIRE_LOCATION_PROMPT_DENSITY") or "skeleton_first").strip().lower()
+    if raw in {"full", "legacy", "verbose"}:
+        return "full"
+    if raw in {"slim", "short", "minimal"}:
+        return "slim"
+    if raw in {"skeleton_first", "skeleton", "previs_first", "structure_first"}:
+        return "skeleton_first"
+    return "skeleton_first"
+
+
+def slim_location_base_prompt(
+    *,
+    location_id: str,
+    location_seed: dict | None = None,
+    world_lock_snip: str = "",
+    name: str = "",
+) -> str:
+    """Short material/domain base — deliberately omits layout/furniture coords.
+
+    Use when solid-lit previs carries placement; long prose tends to invent a
+    different room massing that fights the skeleton.
+    """
+    seed = location_seed if isinstance(location_seed, dict) else {}
+    bits: list[str] = []
+    nm = (name or str(seed.get("name") or "") or location_id).strip()
+    if nm:
+        bits.append(nm)
+    arch = str(seed.get("architecture_style") or "").strip()
+    if arch:
+        bits.append(arch[:180])
+    mats = str(seed.get("appearance") or seed.get("description") or "").strip()
+    if mats:
+        bits.append(mats[:120])
+    structs = str(seed.get("structures") or "").strip()
+    if structs:
+        bits.append(f"set pieces: {structs[:140]}")
+    if world_lock_snip:
+        bits.append(world_lock_snip[:220])
+    bits.append(
+        "Photoreal empty set only. Materials and domain from text; "
+        "spatial placement from the attached 3D skeleton when present."
+    )
+    return ". ".join(b for b in bits if b)
+
+
+def spectrum_shot_keys() -> tuple[str, ...]:
+    """Stable left-to-right, top-to-bottom order of spectrum cell keys."""
+    return tuple(_SPECTRUM_PANEL_ORDER.keys())
+
+
+def resolve_frame_shot_spectrum_key(frame: object | None) -> str:
+    """Map frame camera fields → spectrum cell key (control variable 3).
+
+    Scale (wide|mid|close) from ``shot_type`` / ``camera_setup`` / shot prose.
+    Height (high|eye|low) from ``camera_facing`` (above/low) and setup text.
+    Default: ``mid_eye``.
+    """
+    if frame is None:
+        return "mid_eye"
+
+    shot = " ".join(
+        str(getattr(frame, k, "") or "")
+        for k in ("shot_type", "camera_setup", "shot_description", "narrative_beat")
+    ).lower()
+    facing = (
+        str(getattr(frame, "camera_facing", "") or "")
+        .strip()
+        .lower()
+        .replace("camera_facing_", "")
+    )
+
+    # Scale
+    if any(
+        t in shot
+        for t in (
+            "extreme_close",
+            "extreme close",
+            "ecu",
+            "close_up",
+            "close-up",
+            "closeup",
+            "tight",
+            "detail",
+            "insert",
+        )
+    ):
+        scale = "close"
+    elif any(
+        t in shot
+        for t in (
+            "extreme_wide",
+            "extreme wide",
+            "establishing",
+            "wide shot",
+            "wide_shot",
+            "long shot",
+            "long_shot",
+            "master",
+            "full shot",
+            "full_shot",
+        )
+    ) or shot.strip() in {"wide", "ews", "ws", "ls"}:
+        scale = "wide"
+    elif any(t in shot for t in ("medium", "mid shot", "mid_shot", "ms", "waist", "cowboy")):
+        scale = "mid"
+    else:
+        # bare tokens
+        if "close" in shot and "wide" not in shot:
+            scale = "close"
+        elif "wide" in shot:
+            scale = "wide"
+        else:
+            scale = "mid"
+
+    # Height
+    if facing in {"above", "high", "overhead", "top"} or any(
+        t in shot for t in ("high angle", "high_angle", "overhead", "bird's eye", "birds eye", "crane down")
+    ):
+        height = "high"
+    elif facing in {"low", "below", "worm"} or any(
+        t in shot for t in ("low angle", "low_angle", "worm's eye", "worms eye", "from below")
+    ):
+        height = "low"
+    else:
+        height = "eye"
+
+    key = f"{scale}_{height}"
+    return key if key in _SPECTRUM_PANEL_ORDER else "mid_eye"
+
+
+_SS_SCALE_ORDER = ("wide", "mid", "close")
+_SS_HEIGHT_ORDER = ("high", "eye", "low")
+
+_SS_PANEL_VIEW_DESC: dict[str, str] = {
+    "wide_high": (
+        "WIDE HIGH-ANGLE establishing interior — camera elevated, looking down into the full room; "
+        "maximum architectural context, ceiling plane and full floor footprint visible"
+    ),
+    "mid_high": (
+        "MEDIUM HIGH-ANGLE interior — elevated camera, subject-distance mid coverage of the room massing; "
+        "furniture clusters and wall architecture readable"
+    ),
+    "close_high": (
+        "CLOSE HIGH-ANGLE interior detail — elevated tight coverage of a key work surface / landmark "
+        "cluster; material and prop density dominate"
+    ),
+    "wide_eye": (
+        "WIDE EYE-LEVEL establishing interior — camera at standing eye height; full room volume, "
+        "opposing walls and circulation readable"
+    ),
+    "mid_eye": (
+        "MEDIUM EYE-LEVEL interior — natural conversational coverage of the room; mid-distance "
+        "furniture and wall detail balanced"
+    ),
+    "close_eye": (
+        "CLOSE EYE-LEVEL interior — tight coverage of primary workstation / focal landmark; "
+        "shallow environmental context, high material fidelity"
+    ),
+    "wide_low": (
+        "WIDE LOW-ANGLE interior — camera near floor looking up; ceiling architecture, tall "
+        "volumes, and room scale emphasized"
+    ),
+    "mid_low": (
+        "MEDIUM LOW-ANGLE interior — low camera, mid coverage; furniture undersides and "
+        "vertical structure emphasized"
+    ),
+    "close_low": (
+        "CLOSE LOW-ANGLE interior detail — low tight coverage of a landmark base / floor "
+        "interface; dramatic scale on nearby props"
+    ),
+}
+
+_SS_POSITION_LABEL: dict[str, str] = {
+    "wide_high": "Top-left",
+    "mid_high": "Top-center",
+    "close_high": "Top-right",
+    "wide_eye": "Middle-left",
+    "mid_eye": "Middle-center",
+    "close_eye": "Middle-right",
+    "wide_low": "Bottom-left",
+    "mid_low": "Bottom-center",
+    "close_low": "Bottom-right",
+}
+
+
+# ── Canonical stitched-grid geometry (cardinal 2×2) ───────────────
 # Single source of truth shared by the WRITER (render_rough_floorplan_grid, which
 # stitches the engine's four cardinal renders into the skeleton fed to nano-banana)
 # and the READER (extract_directional_location_variants, which cuts the returned
@@ -88,6 +364,145 @@ def _cell_box(col: int, row: int) -> tuple[int, int, int, int]:
     left = _GRID_SEP_PX + col * (_GRID_CELL_W + _GRID_SEP_PX)
     top = _GRID_SEP_PX + row * (_GRID_CELL_H + _GRID_SEP_PX)
     return left, top, left + _GRID_CELL_W, top + _GRID_CELL_H
+
+
+def _spectrum_cell_box(
+    col: int, row: int, *, cell_w: int, cell_h: int, sep: int
+) -> tuple[int, int, int, int]:
+    left = sep + col * (cell_w + sep)
+    top = sep + row * (cell_h + sep)
+    return left, top, left + cell_w, top + cell_h
+
+
+def _write_grid_provenance(
+    *,
+    grid_path: Path,
+    location_id: str,
+    variants_dir: Path,
+    out: dict[str, dict[str, str]],
+    grid_mode: str,
+) -> None:
+    try:
+        from .reference_pack import _sha256
+
+        digest = _sha256(grid_path)
+        if digest:
+            sidecar = variants_dir / Path(location_grid_provenance_path(location_id)).name
+            sidecar.write_text(
+                json.dumps(
+                    {
+                        "location_id": str(location_id),
+                        "grid_primary": grid_path.name,
+                        "grid_sha256": digest,
+                        "grid_mode": grid_mode,
+                        "cut_at": datetime.now(timezone.utc).isoformat(),
+                        "cells": sorted(info["tag"] for info in out.values()),
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+    except Exception:  # noqa: BLE001 - provenance is additive; never break the cut
+        logger.warning("grid provenance sidecar write failed for %s", location_id, exc_info=True)
+
+
+def _detect_grid_mode_from_image(grid_path: Path) -> str:
+    """Heuristic: prefer spectrum when aspect is wide 3×3-class or env default."""
+    try:
+        with Image.open(grid_path) as im:
+            w, h = im.size
+        # Spectrum target ~1.75; cardinal stitched ~1.78 but 2×2 cells look
+        # squarer per cell. Prefer provenance sidecar when present.
+        sidecar = grid_path.parent.parent / "variants" / Path(
+            location_grid_provenance_path(grid_path.stem.replace("_grid", ""))
+        ).name
+        # Fall through to env mode — extraction always knows intended mode
+        # from the writer path; this is only for lazy re-cuts.
+    except Exception:  # noqa: BLE001
+        pass
+    return location_grid_mode()
+
+
+def extract_location_variants(
+    grid_path: Path, location_id: str, *, grid_mode: str | None = None
+) -> dict[str, dict[str, str]]:
+    """Dispatch tagger: spectrum 3×3 or cardinal 2×2."""
+    mode = grid_mode or location_grid_mode()
+    if mode == "shot_spectrum_3x3":
+        return extract_spectrum_location_variants(grid_path, location_id)
+    return extract_directional_location_variants(grid_path, location_id)
+
+
+def extract_spectrum_location_variants(
+    grid_path: Path, location_id: str
+) -> dict[str, dict[str, str]]:
+    """TAGGER — split a generated 3×3 shot-spectrum location grid.
+
+    Cells follow :data:`_SPECTRUM_PANEL_ORDER` (wide/mid/close × high/eye/low).
+    Geometry is the photo-target canvas (``_SS_PHOTO_*``) ratio-scaled to the
+    returned image size so writer/reader never desync.
+    """
+    variants_dir = grid_path.parent.parent / "variants"
+    variants_dir.mkdir(parents=True, exist_ok=True)
+    contact_dir = grid_path.parent.parent.parent / "logs"
+
+    out: dict[str, dict[str, str]] = {}
+    with Image.open(grid_path) as grid:
+        width, height = grid.size
+        sx = width / float(_SS_PHOTO_CANVAS_W)
+        sy = height / float(_SS_PHOTO_CANVAS_H)
+        inset_x = max(2, round(_SS_LABEL_BAND * sx * 0.85))
+        inset_y = max(2, round(_SS_LABEL_BAND * sy * 0.85))
+
+        for shot_key, (col, row) in _SPECTRUM_PANEL_ORDER.items():
+            l, t, r, b = _spectrum_cell_box(
+                col, row, cell_w=_SS_PHOTO_CELL_W, cell_h=_SS_PHOTO_CELL_H, sep=_SS_PHOTO_SEP
+            )
+            left = round(l * sx) + inset_x
+            top = round(t * sy) + inset_y
+            right = round(r * sx) - inset_x
+            bottom = round(b * sy) - inset_y
+            if right <= left or bottom <= top:
+                left, top, right, bottom = (
+                    round(l * sx),
+                    round(t * sy),
+                    round(r * sx),
+                    round(b * sy),
+                )
+
+            crop = grid.crop((left, top, right, bottom))
+            out_path = variants_dir / Path(location_variant_path(location_id, shot_key)).name
+            crop.save(out_path)
+            tag = out_path.name
+            try:
+                from observability.continuity_report import (
+                    CP_LOCATION_GRID_CUT,
+                    SRC_MECHANICAL,
+                    record_contact,
+                )
+
+                record_contact(
+                    CP_LOCATION_GRID_CUT,
+                    source=SRC_MECHANICAL,
+                    report_dir=contact_dir,
+                    location_id=str(location_id),
+                    direction=shot_key,
+                    shot_key=shot_key,
+                    grid_mode="shot_spectrum_3x3",
+                    variant=tag,
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            out[shot_key] = {"path": str(out_path), "tag": tag}
+
+    _write_grid_provenance(
+        grid_path=grid_path,
+        location_id=location_id,
+        variants_dir=variants_dir,
+        out=out,
+        grid_mode="shot_spectrum_3x3",
+    )
+    return out
 
 
 def extract_directional_location_variants(
@@ -177,34 +592,14 @@ def extract_directional_location_variants(
 
             out[direction] = {"path": str(out_path), "tag": tag}
 
-    # PROVENANCE sidecar — content-address the cut. Records the sha256 of the
-    # exact grid primary these four cells were carved from so the reader
-    # (ReferenceImageCollector._resolve_location) can detect a primary that was
-    # replaced OUTSIDE this cutter (e.g. an agent tool overwriting it with a
-    # flat, non-grid image) and refuse to serve the stale cells or quarter the
-    # unverified primary. Fail-safe: a sidecar write error never breaks the cut.
-    try:
-        from .reference_pack import _sha256
-
-        digest = _sha256(grid_path)
-        if digest:
-            sidecar = variants_dir / Path(location_grid_provenance_path(location_id)).name
-            sidecar.write_text(
-                json.dumps(
-                    {
-                        "location_id": str(location_id),
-                        "grid_primary": grid_path.name,
-                        "grid_sha256": digest,
-                        "cut_at": datetime.now(timezone.utc).isoformat(),
-                        "cells": sorted(info["tag"] for info in out.values()),
-                    },
-                    indent=2,
-                ),
-                encoding="utf-8",
-            )
-    except Exception:  # noqa: BLE001 - provenance is additive; never break the cut
-        logger.warning("grid provenance sidecar write failed for %s", location_id, exc_info=True)
-
+    # PROVENANCE sidecar — content-address the cut (shared helper).
+    _write_grid_provenance(
+        grid_path=grid_path,
+        location_id=location_id,
+        variants_dir=variants_dir,
+        out=out,
+        grid_mode="cardinal_2x2",
+    )
     return out
 
 
@@ -451,6 +846,89 @@ def _burn_cardinal_labels(grid: "Image.Image") -> None:
         pass
 
 
+def _env_from_location_seed(
+    location_id: str,
+    *,
+    floorplan: dict | None = None,
+    location_seed: dict | None = None,
+    cardinal_views: dict | None = None,
+) -> dict | None:
+    """Build multi-structure room env for solid-lit location previs.
+
+    Preference: class-recipe / free-text seed (structures + facing) → Floorplan
+    bridge. Never requires Chromium.
+    """
+    try:
+        from pipeline.spatial.native_mapcog import room_env_from_location
+    except Exception:  # noqa: BLE001
+        room_env_from_location = None  # type: ignore[assignment]
+
+    seed: dict = {"location_id": location_id}
+    if isinstance(location_seed, dict):
+        seed.update({k: v for k, v in location_seed.items() if v})
+    if isinstance(cardinal_views, dict):
+        for k in ("northfacing", "southfacing", "eastfacing", "westfacing"):
+            if cardinal_views.get(k) and not seed.get(k):
+                seed[k] = cardinal_views[k]
+    if isinstance(floorplan, dict):
+        seed.setdefault("floorplan", floorplan)
+
+    if room_env_from_location is not None:
+        try:
+            env = room_env_from_location(seed)
+            if isinstance(env, dict) and (env.get("structures") or env.get("walls")):
+                return env
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("room_env_from_location failed for %s: %s", location_id, exc)
+
+    if isinstance(floorplan, dict) and (floorplan.get("walls") or floorplan.get("objects")):
+        try:
+            from pipeline.graph.directional_bridge import build_env_from_floorplan
+            from pipeline.graph.schema_support import Floorplan
+
+            return build_env_from_floorplan(Floorplan(**floorplan), location_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("floorplan env build failed for %s: %s", location_id, exc)
+    return None
+
+
+def _location_text_form(
+    location_id: str,
+    *,
+    location_seed: dict | None = None,
+    cardinal_views: dict | None = None,
+    base_prompt: str = "",
+) -> str:
+    """Compact text form defining the location for previs strip + photo prompt."""
+    parts: list[str] = [f"LOCATION_ID={location_id}"]
+    seed = location_seed if isinstance(location_seed, dict) else {}
+    for key in (
+        "name",
+        "display_name",
+        "architecture_style",
+        "size",
+        "atmosphere",
+        "description",
+        "structures",
+    ):
+        val = seed.get(key)
+        if val:
+            if isinstance(val, (list, tuple)):
+                val = ", ".join(str(x) for x in val[:12] if str(x).strip())
+            text = str(val).strip()
+            if text:
+                parts.append(f"{key}={text[:220]}")
+    if isinstance(cardinal_views, dict):
+        for k in ("northfacing", "eastfacing", "westfacing", "southfacing"):
+            v = str(cardinal_views.get(k) or "").strip()
+            if v:
+                parts.append(f"{k}={v[:160]}")
+    if base_prompt:
+        # Keep strip readable — first ~280 chars of location prose
+        parts.append(f"prompt={base_prompt.strip()[:280]}")
+    return " | ".join(parts)
+
+
 def render_rough_floorplan_grid(
     floorplan: dict | None,
     location_id: str,
@@ -459,41 +937,43 @@ def render_rough_floorplan_grid(
     *,
     anchor: dict | None = None,
     env: dict | None = None,
+    location_seed: dict | None = None,
+    cardinal_views: dict | None = None,
+    base_prompt: str = "",
+    grid_mode: str | None = None,
 ) -> Path | None:
-    """Stitch the engine's four cardinal renders into the 2x2 skeleton for nano-banana.
+    """Stitch solid-lit previs plates into the location-grid skeleton.
 
-    Builds the deterministic directional ``env`` from the floorplan (shared with
-    :func:`pipeline.graph.directional_bridge.build_env_from_floorplan`), solves the
-    wall-elevation camera for each cardinal wall, and renders each view. It prefers
-    the engine's 3D capture (puppeteer + three), falling back to the pure SVG
-    schematic rasterized via cairosvg, and finally a flat placeholder panel. The
-    four views are stitched onto the canonical high-res canvas (``_GRID_CANVAS_W`` x
-    ``_GRID_CANVAS_H``) in canonical panel order (NORTH=TL, EAST=TR, WEST=BL,
-    SOUTH=BR) with BOLD separator bands + N/E/W/S labels, then written to
-    ``{output_dir}/locations/rough_location_{location_id}_grid.png``. This labeled
-    skeleton is the conditioning image_input for the strict cell-preserving prompt,
-    and its known geometry is what makes downstream dissection deterministic.
+    Mode:
+      * ``shot_spectrum_3x3`` — 9 interior shot plates (~2K canvas + text strip)
+      * ``cardinal_2x2`` — four N/E/W/S plates (legacy)
 
-    ``env`` lets a caller pass a prebuilt directional env (e.g. a SUB-location reusing
-    its root's floorplan); ``anchor`` positions the cardinal cameras at the
-    sub-location's spot within that env. Absent → room-centered root grid from
-    ``floorplan``.
-
-    Returns the PNG path, or None when no geometry is available or rendering fails —
-    the caller then conditions on text alone (legacy behaviour). Fully fail-safe.
+    Primary path: **media3d solid-lit**. Fallbacks: MapCog → SVG → placeholder.
+    Returns ``{output_dir}/locations/rough_location_{location_id}_grid.png`` or None.
     """
+    if not location_previs_enabled():
+        return None
+    mode = grid_mode or location_grid_mode()
     try:
-        from pipeline.graph.directional_bridge import build_env_from_floorplan
-        from pipeline.graph.schema_support import Floorplan
-
         if env is None:
-            if not isinstance(floorplan, dict) or not (
-                floorplan.get("walls") or floorplan.get("objects")
-            ):
-                return None
-            env = build_env_from_floorplan(Floorplan(**floorplan), location_id)
+            env = _env_from_location_seed(
+                location_id,
+                floorplan=floorplan,
+                location_seed=location_seed,
+                cardinal_views=cardinal_views,
+            )
         if not env:
             return None
+
+        if mode == "shot_spectrum_3x3":
+            return render_rough_spectrum_grid(
+                env,
+                location_id,
+                output_dir,
+                location_seed=location_seed,
+                cardinal_views=cardinal_views,
+                base_prompt=base_prompt,
+            )
 
         locations_dir = Path(output_dir) / "locations"
         locations_dir.mkdir(parents=True, exist_ok=True)
@@ -518,15 +998,267 @@ def render_rough_floorplan_grid(
         try:
             from observability.continuity_report import record_contact
             record_contact(
-                "location_grid_cut", source="engine",
+                "location_grid_cut", source="media3d_solid_lit",
                 location_id=str(location_id), rough_grid=out_path.name,
-                panels=sorted(panels.keys()),
+                panels=sorted(panels.keys()), grid_mode="cardinal_2x2",
             )
         except Exception:  # noqa: BLE001 — observability never breaks the run
             pass
         return out_path
     except Exception as exc:  # noqa: BLE001 — additive + fail-safe; never break generation
         logger.warning("rough floorplan grid render skipped for %s: %s", location_id, exc)
+        return None
+
+
+def render_rough_spectrum_grid(
+    env: dict,
+    location_id: str,
+    output_dir: Path,
+    *,
+    location_seed: dict | None = None,
+    cardinal_views: dict | None = None,
+    base_prompt: str = "",
+) -> Path | None:
+    """Stitch 9 solid-lit spectrum previs plates into a ~2K skeleton + text strip.
+
+    Layout (cols = scale wide→close, rows = height high→eye→low)::
+
+        wide_high | mid_high | close_high
+        wide_eye  | mid_eye  | close_eye
+        wide_low  | mid_low  | close_low
+
+    Bottom text band carries the location definition form so the photo model
+    and human reviewers share the same spatial contract.
+    """
+    try:
+        locations_dir = Path(output_dir) / "locations"
+        locations_dir.mkdir(parents=True, exist_ok=True)
+        out_path = locations_dir / f"rough_location_{location_id}_grid.png"
+
+        text_form = _location_text_form(
+            location_id,
+            location_seed=location_seed,
+            cardinal_views=cardinal_views,
+            base_prompt=base_prompt,
+        )
+        text_band_h = 72
+        canvas_h = _SS_PREV_CANVAS_H + text_band_h
+        grid = Image.new("RGB", (_SS_PREV_CANVAS_W, canvas_h), _GRID_SEP_COLOR)
+
+        panels = _render_spectrum_panels(env, _SS_PREV_CELL_W, _SS_PREV_CELL_H)
+        if not panels:
+            return None
+
+        for shot_key, (col, row) in _SPECTRUM_PANEL_ORDER.items():
+            img = panels.get(shot_key)
+            if img is None:
+                continue
+            l, t, _r, _b = _spectrum_cell_box(
+                col, row, cell_w=_SS_PREV_CELL_W, cell_h=_SS_PREV_CELL_H, sep=_SS_PREV_SEP
+            )
+            grid.paste(img, (l, t))
+        _burn_spectrum_labels(grid)
+        _burn_location_text_strip(grid, text_form, band_h=text_band_h)
+        grid.save(out_path)
+
+        try:
+            from observability.continuity_report import record_contact
+            record_contact(
+                "location_grid_cut",
+                source="media3d_solid_lit_spectrum",
+                location_id=str(location_id),
+                rough_grid=out_path.name,
+                panels=sorted(panels.keys()),
+                grid_mode="shot_spectrum_3x3",
+                canvas=f"{_SS_PREV_CANVAS_W}x{canvas_h}",
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        return out_path
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("rough spectrum grid render skipped for %s: %s", location_id, exc)
+        return None
+
+
+def _burn_spectrum_labels(grid: "Image.Image") -> None:
+    """Burn shot-key chips into each spectrum cell (inside label band)."""
+    try:
+        from PIL import ImageDraw, ImageFont
+
+        draw = ImageDraw.Draw(grid)
+        try:
+            font = ImageFont.load_default()
+        except Exception:  # noqa: BLE001
+            font = None
+        chip_h = max(18, _SS_LABEL_BAND - 10)
+        for shot_key, (col, row) in _SPECTRUM_PANEL_ORDER.items():
+            l, t, _r, _b = _spectrum_cell_box(
+                col, row, cell_w=_SS_PREV_CELL_W, cell_h=_SS_PREV_CELL_H, sep=_SS_PREV_SEP
+            )
+            label = shot_key.upper().replace("_", " ")
+            chip_w = min(_SS_PREV_CELL_W - 16, 8 + 7 * len(label))
+            cx, cy = l + 6, t + 6
+            draw.rectangle((cx, cy, cx + chip_w, cy + chip_h), fill=_GRID_LABEL_BG)
+            draw.text((cx + 4, cy + 2), label, fill=_GRID_LABEL_FG, font=font)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _burn_location_text_strip(grid: "Image.Image", text_form: str, *, band_h: int = 72) -> None:
+    """Bottom strip: location text form for model + human (previs contract)."""
+    try:
+        from PIL import ImageDraw, ImageFont
+
+        w, h = grid.size
+        top = h - band_h
+        draw = ImageDraw.Draw(grid)
+        draw.rectangle((0, top, w, h), fill=(4, 6, 10))
+        try:
+            font = ImageFont.load_default()
+        except Exception:  # noqa: BLE001
+            font = None
+        # Simple wrap by character budget for default bitmap font
+        max_chars = max(40, w // 6)
+        line = (text_form or "").replace("\n", " ").strip()
+        y = top + 8
+        while line and y < h - 10:
+            chunk = line[:max_chars]
+            line = line[max_chars:]
+            draw.text((10, y), chunk, fill=(220, 230, 240), font=font)
+            y += 14
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _media3d_spectrum_panel(
+    env: dict, shot_key: str, width: int, height: int
+) -> "Image.Image | None":
+    """One solid-lit panel for a spectrum cell (scale × height)."""
+    try:
+        from pipeline.spatial.media3d.render import render_labeled_frame
+    except Exception:  # noqa: BLE001
+        return None
+
+    parts = (shot_key or "mid_eye").split("_", 1)
+    scale = parts[0] if parts and parts[0] in _SS_SHOT_OPTICS else "mid"
+    height_key = parts[1] if len(parts) > 1 and parts[1] in _SS_HEIGHT else "eye"
+    optics = _SS_SHOT_OPTICS[scale]
+    eye_y = _SS_HEIGHT[height_key]
+    look_y = max(0.35, eye_y - (0.55 if height_key == "high" else (-0.25 if height_key == "low" else 0.15)))
+
+    grid = env.get("grid") or {}
+    half_w = float(grid.get("width") or 8.0) * 0.5
+    half_d = float(grid.get("depth") or 8.0) * 0.5
+    # Pull camera back toward south rim looking north into room massing
+    dist = max(1.2, min(half_w, half_d) * float(optics["dist_scale"]))
+    eye = {"x": 0.0, "y": eye_y, "z": dist * 0.85}
+    look = {"x": 0.0, "y": look_y, "z": -dist * 0.15}
+
+    walls = []
+    for w in env.get("walls") or []:
+        if not isinstance(w, dict):
+            continue
+        ww = dict(w)
+        if not ww.get("design"):
+            ww["design"] = ww.get("desc") or f"{ww.get('side', 'wall')} wall"
+        walls.append(ww)
+    scene3d = {
+        "location_id": str(env.get("id") or "room"),
+        "units": "m",
+        "env": {
+            "grid": env.get("grid") or {"width": 8.0, "depth": 8.0},
+            "walls": walls,
+            "structures": env.get("structures") or [],
+            "floor_design": "",
+        },
+    }
+    cam = {"eye": eye, "look": look, "fov_deg": float(optics["fov"])}
+    try:
+        img = render_labeled_frame(
+            scene3d, [], cam, width=width, height=height, conditioning=False
+        )
+        return img.convert("RGB").resize((width, height))
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("media3d spectrum panel failed %s/%s: %s", env.get("id"), shot_key, exc)
+        return None
+
+
+def _render_spectrum_panels(
+    env: dict, width: int, height: int
+) -> dict[str, "Image.Image"]:
+    """Render all 9 spectrum cells. Best-effort; missing cells get placeholders."""
+    out: dict[str, Image.Image] = {}
+    for shot_key in _SPECTRUM_PANEL_ORDER:
+        img = _media3d_spectrum_panel(env, shot_key, width, height)
+        if img is None:
+            img = Image.new("RGB", (width, height), (27, 34, 48))
+        out[shot_key] = img
+    return out
+
+
+def _media3d_cardinal_panel(
+    env: dict, facing: str, width: int, height: int
+) -> "Image.Image | None":
+    """One solid-lit labeled panel looking toward ``facing`` wall."""
+    try:
+        from pipeline.spatial.media3d.render import render_labeled_frame
+    except Exception:  # noqa: BLE001
+        return None
+
+    grid = env.get("grid") or {}
+    half_w = float(grid.get("width") or 8.0) * 0.5
+    half_d = float(grid.get("depth") or 8.0) * 0.5
+    inset_w = max(0.55, half_w - 0.55)
+    inset_d = max(0.55, half_d - 0.55)
+    f = (facing or "south").lower()
+    # Eye on opposite wall, look toward facing wall / room center
+    rim = {
+        "north": (
+            {"x": 0.0, "y": 1.55, "z": inset_d},
+            {"x": 0.0, "y": 1.1, "z": -inset_d * 0.35},
+        ),
+        "south": (
+            {"x": 0.0, "y": 1.55, "z": -inset_d},
+            {"x": 0.0, "y": 1.1, "z": inset_d * 0.35},
+        ),
+        "east": (
+            {"x": -inset_w, "y": 1.55, "z": 0.0},
+            {"x": inset_w * 0.35, "y": 1.1, "z": 0.0},
+        ),
+        "west": (
+            {"x": inset_w, "y": 1.55, "z": 0.0},
+            {"x": -inset_w * 0.35, "y": 1.1, "z": 0.0},
+        ),
+    }
+    eye, look = rim.get(f, rim["south"])
+    walls = []
+    for w in env.get("walls") or []:
+        if not isinstance(w, dict):
+            continue
+        ww = dict(w)
+        if not ww.get("design"):
+            ww["design"] = ww.get("desc") or f"{ww.get('side', 'wall')} wall"
+        walls.append(ww)
+    scene3d = {
+        "location_id": str(env.get("id") or "room"),
+        "units": "m",
+        "env": {
+            "grid": env.get("grid") or {"width": 8.0, "depth": 8.0},
+            "walls": walls,
+            "structures": env.get("structures") or [],
+            "floor_design": "",
+        },
+    }
+    cam = {"eye": eye, "look": look, "fov_deg": 50}
+    try:
+        # Color previs for location conditioning (materials/layout readable);
+        # labels help the model lock landmarks without Chromium.
+        img = render_labeled_frame(
+            scene3d, [], cam, width=width, height=height, conditioning=False
+        )
+        return img.convert("RGB").resize((width, height))
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("media3d cardinal panel failed %s/%s: %s", env.get("id"), facing, exc)
         return None
 
 
@@ -539,48 +1271,50 @@ def _render_cardinal_panels(
 ) -> dict[str, "Image.Image"]:
     """Render the four cardinal views into PIL images. Best-effort per panel.
 
-    ``anchor`` (normalized ``{x, z}`` in -1..1, parent-room coords) positions the
-    cardinal cameras at a SUB-location's authored spot within the root env — the
-    camera keeps the wall-elevation retreat but is laterally anchored to the sub,
-    so a sublocation's grid is its own directional view of the shared room. Absent
-    → behaves as the room-centered root grid.
+    Order: **media3d solid-lit** (primary) → MapCog capture → SVG → placeholder.
+    ``anchor`` is accepted for API compatibility with sub-location callers; solid
+    path uses room-centered cardinals (sub-specific seed should already be the env).
     """
     import io
 
-    from pipeline.graph.directional_bridge import cardinal_camera
-
-    if provider is None:
-        from pipeline.directional import DirectionalProvider
-        provider = DirectionalProvider()
-
     out: dict[str, Image.Image] = {}
     for facing in ("north", "east", "west", "south"):
-        camera = cardinal_camera(env, facing, anchor)
-        img: Image.Image | None = None
-        # 1) Preferred: engine 3D capture (puppeteer + three) straight to PNG.
-        try:
-            import tempfile
+        img: Image.Image | None = _media3d_cardinal_panel(env, facing, width, height)
 
-            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
-                cap_path = tf.name
-            provider.render_capture(  # type: ignore[attr-defined]
-                env, [], camera, cap_path,
-                opts={"width": width, "height": height},
-            )
-            with Image.open(cap_path) as cap:
-                img = cap.convert("RGB").resize((width, height))
+        # Legacy MapCog capture if solid path failed
+        if img is None:
             try:
-                Path(cap_path).unlink(missing_ok=True)
-            except Exception:  # noqa: BLE001
-                pass
-        except Exception as exc:  # noqa: BLE001 — fall through to SVG raster
-            logger.debug("render_capture unavailable for %s/%s: %s", env.get("id"), facing, exc)
-            img = None
-        # 2) Fallback: pure SVG schematic rasterized via cairosvg.
+                from pipeline.graph.directional_bridge import cardinal_camera
+                import tempfile
+
+                if provider is None:
+                    from pipeline.directional import DirectionalProvider
+                    provider = DirectionalProvider()
+                camera = cardinal_camera(env, facing, anchor)
+                with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+                    cap_path = tf.name
+                provider.render_capture(  # type: ignore[attr-defined]
+                    env, [], camera, cap_path,
+                    opts={"width": width, "height": height},
+                )
+                with Image.open(cap_path) as cap:
+                    img = cap.convert("RGB").resize((width, height))
+                try:
+                    Path(cap_path).unlink(missing_ok=True)
+                except Exception:  # noqa: BLE001
+                    pass
+            except Exception as exc:  # noqa: BLE001 — fall through to SVG raster
+                logger.debug("render_capture unavailable for %s/%s: %s", env.get("id"), facing, exc)
+                img = None
         if img is None:
             try:
                 import cairosvg
+                from pipeline.graph.directional_bridge import cardinal_camera
 
+                if provider is None:
+                    from pipeline.directional import DirectionalProvider
+                    provider = DirectionalProvider()
+                camera = cardinal_camera(env, facing, anchor)
                 res = provider.render_svg(env, [], camera)  # type: ignore[attr-defined]
                 svg = res.get("svg") if isinstance(res, dict) else None
                 if svg:
@@ -592,7 +1326,6 @@ def _render_cardinal_panels(
             except Exception as exc:  # noqa: BLE001 — fall through to placeholder
                 logger.debug("render_svg raster unavailable for %s/%s: %s", env.get("id"), facing, exc)
                 img = None
-        # 3) Last resort: flat labeled placeholder so the panel still exists.
         if img is None:
             img = Image.new("RGB", (width, height), (27, 34, 48))
         out[facing] = img
@@ -602,6 +1335,174 @@ def _render_cardinal_panels(
 # ── Prompt Builder ────────────────────────────────────────────────
 
 
+_SPECTRUM_CONTINUITY_RULE = (
+    "Generate each cell as a continuous view of the SAME interior location. "
+    "Scale changes (wide/mid/close) and height changes (high/eye/low) only — "
+    "architecture, materials, set dressing, landmarks, lighting, and time of day "
+    "must remain locked across all nine cells. Do NOT invent different rooms."
+)
+
+
+def build_spectrum_grid_prompt(
+    base_prompt: str,
+    media_style: str = "",
+    rough_grid_path: Path | str | None = None,
+    *,
+    location_id: str = "",
+    location_seed: dict | None = None,
+    cardinal_views: dict | None = None,
+    prompt_density: str | None = None,
+) -> str:
+    """Assemble the 3×3 shot-spectrum photo-grid prompt (~4K structure target).
+
+    ``prompt_density`` (or env): full | slim | skeleton_first — see
+    :func:`location_prompt_density`. Slim/skeleton_first deliberately starve
+    layout prose so the solid-lit previs can own placement.
+    """
+    density = (prompt_density or location_prompt_density()).strip().lower()
+    if density not in {"full", "slim", "skeleton_first"}:
+        density = "full"
+
+    # Slim/skeleton_first: do NOT dump full base_prompt or thin cardinal shells
+    # into the text form (those fight skeleton massing).
+    if density == "full":
+        text_form = _location_text_form(
+            location_id or "location",
+            location_seed=location_seed,
+            cardinal_views=cardinal_views,
+            base_prompt=base_prompt,
+        )
+    else:
+        text_form = _location_text_form(
+            location_id or "location",
+            location_seed=location_seed,
+            cardinal_views=None,
+            base_prompt="",
+        )
+
+    if density == "full":
+        panel_lines: list[str] = []
+        for shot_key, (col, row) in _SPECTRUM_PANEL_ORDER.items():
+            pos = _SS_POSITION_LABEL.get(shot_key, f"col{col}-row{row}")
+            desc = _SS_PANEL_VIEW_DESC.get(shot_key, shot_key)
+            panel_lines.append(
+                f"{pos} panel ({shot_key}): {desc}. "
+                f"Small corner label text exactly '{shot_key}'."
+            )
+    else:
+        # Short cell keys only — FOV/height already encoded in skeleton plates
+        panel_lines = [
+            "Cell labels (top→bottom high|eye|low, left→right wide|mid|close): "
+            "wide_high, mid_high, close_high, wide_eye, mid_eye, close_eye, "
+            "wide_low, mid_low, close_low. Keep small corner label per cell."
+        ]
+
+    # skeleton_first without an attached rough grid degrades to slim.
+    use_skeleton_first = density == "skeleton_first" and bool(rough_grid_path)
+    use_slim = density in {"slim", "skeleton_first"} and not use_skeleton_first
+
+    if use_skeleton_first:
+        parts = [
+            (
+                "IMAGE-TO-IMAGE: upgrade the attached 3x3 SOLID-LIT SKELETON into "
+                "photoreal production design. The skeleton is the SPATIAL AUTHORITY — "
+                "copy furniture positions, wall spans, landmark placement, and camera "
+                "scale/height of each cell. Text only supplies materials and domain."
+            ),
+            f"Domain/materials (not layout): {base_prompt}",
+            f"Compact id form: {text_form}",
+            _SPECTRUM_CONTINUITY_RULE,
+            "",
+            *panel_lines,
+            "",
+            (
+                "CRITICAL spatial rules: do NOT invent a different room layout. "
+                "Do NOT rearrange desks, doors, windows, or racks relative to the "
+                "skeleton. Do NOT add new major furniture clusters. Upgrade surfaces "
+                "only (materials, lighting, wear, set-dressing density on existing "
+                "masses). Return the same 3x3 grid with bold separators. Empty of "
+                "people. No yellow label glyphs or bottom text strip in final art."
+            ),
+        ]
+        if media_style:
+            parts.append(media_style)
+        return "\n".join(parts)
+
+    if use_slim or density == "slim":
+        parts = [
+            (
+                f"Generate a SINGLE 3x3 GRID (nine equal cells, bold dark separators) "
+                f"of this location. Target structure ~{_SS_PHOTO_CANVAS_W}x{_SS_PHOTO_CANVAS_H}."
+            ),
+            f"Domain/materials: {base_prompt}",
+            f"ID form: {text_form}",
+            _SPECTRUM_CONTINUITY_RULE,
+            "",
+            "Grid: wide|mid|close × high|eye|low (left→right, top→bottom).",
+            *panel_lines,
+            "",
+            "Empty of people. No extra titles/watermarks beyond cell labels.",
+            "All nine panels show the same location with consistent lighting and materials.",
+        ]
+        if rough_grid_path:
+            parts.append(
+                "Attached skeleton is spatial ground truth — match massing and "
+                "landmark positions; text is materials/domain only."
+            )
+        if media_style:
+            parts.append(media_style)
+        return "\n".join(parts)
+
+    # full (legacy)
+    parts = [
+        (
+            f"Generate a SINGLE 3x3 GRID image (nine equal cells) of this location. "
+            f"Target structural layout ~{_SS_PHOTO_CANVAS_W}x{_SS_PHOTO_CANVAS_H} "
+            f"with bold dark separator bars between cells. "
+            f"Location definition (TEXT FORM — obey for every cell): {text_form}"
+        ),
+        "",
+        f"Photoreal production design of: {base_prompt}",
+        _SPECTRUM_CONTINUITY_RULE,
+        "",
+        "Grid layout is FIXED (columns = scale left→right wide|mid|close; "
+        "rows = height top→bottom high|eye|low):",
+        "  wide_high | mid_high | close_high",
+        "  wide_eye  | mid_eye  | close_eye",
+        "  wide_low  | mid_low  | close_low",
+        "",
+        *panel_lines,
+        "",
+        (
+            "Do not swap cells. Do not merge cells into a collage without separators. "
+            "Do not add a global title banner, watermark, captions, or signage beyond "
+            "the nine small shot-key corner labels. Empty of people — environment only."
+        ),
+        "",
+    ]
+    if media_style:
+        parts.append(media_style)
+    parts.append(
+        "All nine panels show the same location with consistent lighting, "
+        "time of day, materials, and architectural details."
+    )
+    if rough_grid_path:
+        parts.append(
+            "A 3x3 shot-spectrum SKELETON is attached as the reference image. "
+            "It is a SOLID-LIT 3D previs blockout (~2K stitched) of this exact room "
+            "with the same wide/mid/close × high/eye/low layout, bold separators, "
+            "shot-key corner labels, yellow landmark labels, and a bottom text strip "
+            "defining the location. Match the spatial layout, furniture massing, and "
+            "landmark positions of each cell — the skeleton defines geometry; you upgrade "
+            "materials to photoreal live-action with FULL set-dressing density. "
+            "CRITICAL — RETURN a 3x3 grid that PRESERVES the skeleton structure: "
+            "same nine cells, same positions, same bold separators. Re-render only "
+            "photographic content INSIDE each cell. Do not paint yellow glyphs or the "
+            "bottom text strip into final art."
+        )
+    return "\n".join(parts)
+
+
 def build_grid_prompt(
     base_prompt: str,
     template_type: str = "exterior",
@@ -609,35 +1510,40 @@ def build_grid_prompt(
     floorplan: dict | None = None,
     rough_grid_path: Path | str | None = None,
     cardinal_views: dict | None = None,
+    *,
+    location_id: str = "",
+    location_seed: dict | None = None,
+    grid_mode: str | None = None,
 ) -> str:
     """
-    Assemble the full 2x2 grid prompt from a base location description
-    and a preset template.
+    Assemble the location grid prompt (spectrum 3×3 or cardinal 2×2).
 
-    Layout::
-
-        ┌──────────┬──────────┐
-        │  NORTH   │  EAST    │
-        ├──────────┼──────────┤
-        │  WEST    │  SOUTH   │
-        └──────────┴──────────┘
-
-    When ``floorplan`` (JSON ``Floorplan.model_dump()``) is supplied and yields
-    usable per-cardinal panels, those derived panels are used instead of the
-    generic preset template, so each panel renders the intended cardinal wall
-    (desc + openings + landmarks). When ``rough_grid_path`` is given a line is
-    added telling the model the attached reference image is a rough top-down/
-    directional layout to match. Both are additive: absent → legacy behaviour.
+    When mode is ``shot_spectrum_3x3``, builds the nine-cell shot spectrum
+    prompt. Otherwise builds the legacy 2×2 N/E/W/S directional prompt.
 
     Raises:
         ValueError: If *template_type* is not a registered preset AND no
-            floorplan-derived panels are available.
+            floorplan-derived panels are available (cardinal mode only).
     """
+    mode = grid_mode or location_grid_mode(template_type)
+    if mode == "shot_spectrum_3x3":
+        return build_spectrum_grid_prompt(
+            base_prompt,
+            media_style=media_style,
+            rough_grid_path=rough_grid_path,
+            location_id=location_id,
+            location_seed=location_seed,
+            cardinal_views=cardinal_views,
+            prompt_density=location_prompt_density(),
+        )
+
     panels = panels_from_floorplan(floorplan)
     if panels is None:
         panels = panels_from_cardinal_views(cardinal_views)
     if panels is None:
-        panels = PRESET_TEMPLATES.get(template_type)
+        # template_type may be interior/exterior or a mode alias
+        preset_key = template_type if template_type in PRESET_TEMPLATES else "interior"
+        panels = PRESET_TEMPLATES.get(preset_key)
     if panels is None:
         available = ", ".join(sorted(PRESET_TEMPLATES))
         raise ValueError(
@@ -679,19 +1585,22 @@ def build_grid_prompt(
     if rough_grid_path:
         parts.append(
             "A directional 2x2 grid SKELETON is attached as the reference image. "
-            "It is a blocked-out 3D schematic of this exact room: four cells laid "
-            "out NORTH=top-left, EAST=top-right, WEST=bottom-left, SOUTH=bottom-right, "
-            "separated by BOLD dark separator bars, each cell carrying a small "
-            "N/E/W/S corner label. Match the spatial layout, wall-to-wall "
-            "relationships, and landmark positions of each cell (the skeleton "
-            "defines the geometry, not the final art style). "
+            "It is a SOLID-LIT 3D previs blockout of this exact room (not empty boxes): "
+            "four cells laid out NORTH=top-left, EAST=top-right, WEST=bottom-left, "
+            "SOUTH=bottom-right, separated by BOLD dark separator bars, each cell "
+            "carrying a small N/E/W/S corner label. Yellow labels name landmarks "
+            "(workstations, tables, racks, doors, windows). Match the spatial layout, "
+            "wall-to-wall relationships, furniture massing, and landmark positions of "
+            "each cell — the skeleton defines geometry; you upgrade materials to "
+            "photoreal live-action production design with FULL set-dressing density "
+            "(surfaces, props, lighting, materials). Do not invent a different room "
+            "layout. Do not simplify away labeled structures. "
             "CRITICAL — you MUST RETURN a 2x2 grid that PRESERVES the skeleton's "
             "exact structure: the same four cells in the same positions, the same "
             "BOLD separator bars between and around the cells at the same locations, "
             "and the same N/E/W/S corner labels. Re-render only the photographic "
-            "content INSIDE each cell. Do not merge, reflow, rotate, or resize the "
-            "cells, and do not remove or move the separators or labels — the four "
-            "panels are mechanically cut back out along those separator boundaries."
+            "content INSIDE each cell. Do not paint the yellow label glyphs into "
+            "the final art. Do not merge, reflow, rotate, or resize the cells."
         )
 
     return "\n".join(parts)
@@ -701,7 +1610,7 @@ def build_grid_prompt(
 
 
 class LocationGridHandler(BaseHandler):
-    """Generate 2x2 directional grid via openai/gpt-image-2 (3:2, high)."""
+    """Generate location grid (spectrum 3×3 or cardinal 2×2) via gpt-image-2."""
 
     handler_name = "location_grid"
 
@@ -710,36 +1619,24 @@ class LocationGridHandler(BaseHandler):
         route = MODEL_ROUTES[self.handler_name]
         spec = RESOLUTION_SPECS[self.handler_name]
         model = route.primary  # openai/gpt-image-2
+        grid_mode = location_grid_mode(getattr(inp, "template_type", "") or "")
 
         # ── Output path ───────────────────────────────────────
         out_dir = inp.output_dir / "locations"
         out_dir.mkdir(parents=True, exist_ok=True)
         output_path = out_dir / f"{inp.location_id}_grid.{inp.output_format}"
 
-        # ── Floorplan conditioning (STEP 2) ───────────────────
-        # When the location authored a top-down floorplan (carried as JSON), render
-        # a rough directional grid from the engine and derive per-cardinal panel
-        # text from the matching walls. Additive + fail-safe: a missing floorplan
-        # or a failed render leaves rough_grid_path=None and falls back to the
-        # generic preset template path.
+        # ── 3D previs conditioning (solid-lit media3d) ─────────
+        # Spectrum: 9-cell ~2K stitched skeleton + location text strip.
+        # Cardinal: 4-cell directional skeleton. Env from floorplan/seed.
         rough_grid_path: Path | None = None
-        from pipeline.graph.directional import scene_construction_bypassed
+        prompt_floorplan = inp.floorplan or inp.root_floorplan
+        location_seed = getattr(inp, "location_seed", None)
+        if not isinstance(location_seed, dict):
+            location_seed = None
 
-        if scene_construction_bypassed():
-            # The 3D layer is bypassed (extracted to a microservice): ignore
-            # any floorplan that reached this request — the location image is
-            # generated purely from the semantic per-cardinal descriptions
-            # (no rough-grid previs render, no img2img conditioning).
-            prompt_floorplan = None
-        else:
-            # The floorplan used for per-cardinal panel TEXT: a sub-location
-            # borrows the parent root's walls/openings/landmarks for its
-            # directional descriptions.
-            prompt_floorplan = inp.floorplan or inp.root_floorplan
         if prompt_floorplan is not None and inp.root_floorplan and inp.sub_anchor is not None:
-            # SUB-LOCATION (first-class): build the directional env from the parent
-            # root floorplan and position the cardinal cameras at the sub's
-            # authored {x, z} spot within that room.
+            # SUB-LOCATION: parent env + sub seed overlay for structures text
             try:
                 from pipeline.graph.directional_bridge import build_env_from_floorplan
                 from pipeline.graph.schema_support import Floorplan
@@ -747,17 +1644,37 @@ class LocationGridHandler(BaseHandler):
                 sub_env = build_env_from_floorplan(
                     Floorplan(**inp.root_floorplan), inp.location_id
                 )
-            except Exception as exc:  # noqa: BLE001 — fall back to text-only conditioning
+            except Exception as exc:  # noqa: BLE001
                 logger.warning("sub-env build skipped for %s: %s", inp.location_id, exc)
                 sub_env = None
-            if sub_env:
-                rough_grid_path = render_rough_floorplan_grid(
-                    None, inp.location_id, out_dir.parent,
-                    anchor=inp.sub_anchor, env=sub_env,
-                )
-        elif prompt_floorplan is not None and inp.floorplan:
+            # Prefer multi-structure seed for solid detail when available
+            seed_env = _env_from_location_seed(
+                inp.location_id,
+                floorplan=inp.root_floorplan,
+                location_seed=location_seed,
+                cardinal_views=inp.cardinal_views,
+            )
             rough_grid_path = render_rough_floorplan_grid(
-                inp.floorplan, inp.location_id, out_dir.parent,
+                None,
+                inp.location_id,
+                out_dir.parent,
+                anchor=inp.sub_anchor,
+                env=seed_env or sub_env,
+                location_seed=location_seed,
+                cardinal_views=inp.cardinal_views,
+                base_prompt=inp.prompt,
+                grid_mode=grid_mode,
+            )
+        else:
+            # Root or free-standing location: solid-lit rough grid always
+            rough_grid_path = render_rough_floorplan_grid(
+                inp.floorplan if isinstance(inp.floorplan, dict) else None,
+                inp.location_id,
+                out_dir.parent,
+                location_seed=location_seed,
+                cardinal_views=inp.cardinal_views,
+                base_prompt=inp.prompt,
+                grid_mode=grid_mode,
             )
 
         # ── Assemble grid prompt from template / floorplan ────
@@ -769,6 +1686,9 @@ class LocationGridHandler(BaseHandler):
                 floorplan=prompt_floorplan,
                 rough_grid_path=rough_grid_path,
                 cardinal_views=inp.cardinal_views,
+                location_id=inp.location_id,
+                location_seed=location_seed,
+                grid_mode=grid_mode,
             )
         except ValueError as exc:
             return LocationGridOutput(
@@ -905,6 +1825,7 @@ class LocationGridHandler(BaseHandler):
                     "generation_stage": "base",
                     "location_id": inp.location_id,
                     "template_type": inp.template_type,
+                    "grid_mode": grid_mode,
                     "output_asset_path": str(output_path.relative_to(inp.output_dir)),
                     "media_style": inp.media_style,
                 },
@@ -926,13 +1847,15 @@ class LocationGridHandler(BaseHandler):
 
             # ── Download result ───────────────────────────────────
             await self.download_output(output_url, output_path)
-        extract_directional_location_variants(output_path, inp.location_id)
+        extract_location_variants(output_path, inp.location_id, grid_mode=grid_mode)
         logger.info(
-            "Location grid generated for %s [%s] at %s quality=%s",
+            "Location grid generated for %s mode=%s template=%s at %s quality=%s rough=%s",
             inp.location_id,
+            grid_mode,
             inp.template_type,
             spec.aspect_ratio,
             spec.quality,
+            bool(rough_grid_path and Path(rough_grid_path).exists()),
         )
 
         return LocationGridOutput(

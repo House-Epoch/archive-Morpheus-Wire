@@ -94,10 +94,45 @@ def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -
 
     if not dry_run:
         _phase_5_world_lock_check(context)
+        # Batch solid-lit camera previs for every frame so composition refs
+        # include frames/grounding/{id}_cam.png as image input slot 1.
+        try:
+            from pipeline.spatial.runtime_defaults import (
+                ensure_frame_cam_previs,
+                ensure_pipeline_visual_standards,
+            )
+
+            standards = ensure_pipeline_visual_standards()
+            context.log(
+                "Phase 5 visual standards: "
+                f"grid={standards.get('MORPHEUSWIRE_LOCATION_GRID_MODE')} "
+                f"previs={standards.get('MORPHEUSWIRE_LOCATION_PREVIS')} "
+                f"density={standards.get('MORPHEUSWIRE_LOCATION_PROMPT_DENSITY')} "
+                f"spatial={standards.get('MORPHEUSWIRE_SPATIAL_BACKEND')}"
+            )
+            cam_summary = ensure_frame_cam_previs(context.project_dir, save_graph=True)
+            written = int(cam_summary.get("written") or 0)
+            missing_before = int(cam_summary.get("missing_before") or 0)
+            if cam_summary.get("skipped_all_present"):
+                context.log_ok(
+                    "Frame cam previs already present for all frames "
+                    f"({cam_summary.get('requested', '?')} plates)"
+                )
+            elif written:
+                context.log_ok(
+                    f"Frame cam previs ready: wrote/refreshed {written} plate(s) "
+                    f"(missing before={missing_before})"
+                )
+            else:
+                context.log_warn(
+                    f"Frame cam previs incomplete: {cam_summary.get('errors') or cam_summary}"
+                )
+        except Exception as exc:  # noqa: BLE001 - never block Phase 5 on previs
+            context.log_warn(f"Frame cam previs pre-pass skipped: {exc}")
 
     context.log(
         "Generating final frames from FramePromptNode packets in strict sequence "
-        "(location reference first; prior frame appended last as a stamped continuity anchor)..."
+        "(cam POV previs first, then cast/prop/location; prior frame last when enabled)..."
     )
     generated, skipped, failed = context.generate_final_frames(dry_run)
     context.log_ok(f"Final frame generation done: {generated} generated, {skipped} skipped, {failed} failed")
@@ -627,12 +662,16 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     from pipeline.graph.prompt_assembler import assemble_image_prompt, frame_prompt_node_to_handler_prompt
     from pipeline.graph.runtime_state import mark_frame_composed, project_relative_path, save_graph_projection
     from pipeline.graph.store import GraphStore
+    from pipeline.spatial.runtime_defaults import ensure_pipeline_visual_standards
+
+    ensure_pipeline_visual_standards()
 
     store = GraphStore(str(cfg.project_dir))
     graph = store.load()
 
     composed_dir = cfg.project_dir / "frames" / "composed"
     composed_dir.mkdir(parents=True, exist_ok=True)
+    (cfg.project_dir / "frames" / "grounding").mkdir(parents=True, exist_ok=True)
 
     generated = 0
     skipped = 0

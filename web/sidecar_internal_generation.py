@@ -1204,6 +1204,7 @@ async def generate_location_grid(req: Any, *, deps: InternalGenerationHandlerDep
                 root_floorplan=getattr(req, "root_floorplan", None),
                 sub_anchor=getattr(req, "sub_anchor", None),
                 cardinal_views=getattr(req, "cardinal_views", None),
+                location_seed=getattr(req, "location_seed", None),
             ))
     finally:
         await handler.close()
@@ -1289,6 +1290,7 @@ async def batch_generate_location_grid(
                 root_floorplan=getattr(item, "root_floorplan", None),
                 sub_anchor=getattr(item, "sub_anchor", None),
                 cardinal_views=getattr(item, "cardinal_views", None),
+                location_seed=getattr(item, "location_seed", None),
             ))
         first_output = deps.resolve_output(req.items[0].output_path) if req.items else None
         with _media_cost_attribution(deps.current_project_dir(), first_output):

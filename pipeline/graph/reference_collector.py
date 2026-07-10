@@ -49,6 +49,18 @@ _PROP_MAX = 3
 _HORIZONTAL_CARDINALS = ("north", "east", "west", "south")
 _VERTICAL_FACINGS = {"above", "low"}
 _LAST_SERVED_CARDINAL: dict[tuple[str, str], str] = {}
+# Shot-spectrum fallbacks when the preferred cell is missing (eye mid first).
+_SPECTRUM_FALLBACK_ORDER = (
+    "mid_eye",
+    "wide_eye",
+    "close_eye",
+    "mid_high",
+    "mid_low",
+    "wide_high",
+    "wide_low",
+    "close_high",
+    "close_low",
+)
 
 # Harness/strict mode: when set, the silent-degrade location-reference paths
 # (grid composite, default cardinal, bare primary) RAISE instead of returning,
@@ -615,11 +627,21 @@ class ReferenceImageCollector:
         refs = self.get_frame_references(frame_id)
         flat: list[Path] = []
 
-        # (1) Calculator render: the engine's camera-POV blocking diagram for this
-        # frame, colored/labelled by the identity registry (top-down excluded).
-        for p in self._resolve_blocking_renders(frame_id):
-            if p.exists():
-                flat.append(p)
+        # (0) Solid-lit / native camera previs — composition authority for Phase 5.
+        # Prefer frames/grounding/*_cam.png over directional blocking sketches.
+        for cam in (
+            self.project_dir / "frames" / "grounding" / f"{frame_id}_cam.png",
+            self.project_dir / "frames" / "grounding" / f"{frame_id}_cam_color.png",
+        ):
+            if cam.is_file() and cam.stat().st_size > 2048:
+                flat.append(cam)
+                break
+
+        # (1) Calculator render: engine camera-POV blocking when no grounding cam.
+        if not flat:
+            for p in self._resolve_blocking_renders(frame_id):
+                if p.exists():
+                    flat.append(p)
 
         for p in refs.cast_composites:
             if p.exists():
@@ -1111,12 +1133,19 @@ class ReferenceImageCollector:
     ) -> Optional[Path]:
         """Return an already-cut single-direction view for ``grid_pointer``, or None.
 
-        Deterministic order (north, then east/west/south) so the fallback view is
-        stable across frames; ``preferred`` — the horizontal substitute for a
-        vertical (above/low) facing — is tried first when given. Existence-only —
-        never speculatively re-cuts — so a non-grid (e.g. user-locked flat)
-        primary is never quartered into garbage.
+        Prefer shot-spectrum cells (mid_eye …) when present, then cardinal
+        N/E/W/S. ``preferred`` is tried first when given. Existence-only —
+        never speculatively re-cuts — so a non-grid primary is never quartered.
         """
+        # Spectrum first (control variable 3 — granular shot cells)
+        spectrum_order: list[str] = list(_SPECTRUM_FALLBACK_ORDER)
+        if preferred and preferred in _SPECTRUM_FALLBACK_ORDER:
+            spectrum_order = [preferred, *(k for k in spectrum_order if k != preferred)]
+        for shot_key in spectrum_order:
+            candidate = self.project_dir / location_variant_path(grid_pointer, shot_key)
+            if candidate.exists():
+                return candidate
+
         order: tuple[str, ...] = _HORIZONTAL_CARDINALS
         if preferred in _HORIZONTAL_CARDINALS:
             order = (preferred, *(f for f in order if f != preferred))
@@ -1124,6 +1153,122 @@ class ReferenceImageCollector:
             candidate = self.project_dir / location_variant_path(grid_pointer, facing)
             if candidate.exists():
                 return candidate
+        return None
+
+    def _location_grid_mode_sidecar(self, variant_key: str) -> str:
+        """Read grid_mode from provenance sidecar when present."""
+        sidecar = self.project_dir / location_grid_provenance_path(variant_key)
+        if not sidecar.exists():
+            return ""
+        try:
+            data = json.loads(sidecar.read_text(encoding="utf-8")) or {}
+            return str(data.get("grid_mode") or "").strip().lower()
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def _try_resolve_spectrum_location(
+        self,
+        *,
+        frame: Any,
+        frame_id: str,
+        variant_key: str,
+        variant_grid_primary: Path,
+        grid_source: str,
+        cells_stale: bool,
+    ) -> Optional[Path]:
+        """Control variable 3 — pick wide/mid/close × high/eye/low cell for frame.
+
+        Returns a path when a spectrum variant exists (or can be cut from a
+        spectrum primary). None → caller continues with cardinal path.
+
+        Never re-cuts a known cardinal 2×2 primary into fake spectrum cells.
+        """
+        try:
+            from pipeline.handlers.location_grid import (
+                extract_location_variants,
+                location_grid_mode,
+                resolve_frame_shot_spectrum_key,
+                spectrum_shot_keys,
+            )
+        except Exception:  # noqa: BLE001
+            return None
+
+        shot_key = resolve_frame_shot_spectrum_key(frame)
+        mode_side = self._location_grid_mode_sidecar(variant_key)
+        if mode_side in {"cardinal_2x2", "cardinal", "2x2"}:
+            return None
+
+        # Detect spectrum assets already on disk
+        any_spectrum = any(
+            (self.project_dir / location_variant_path(variant_key, k)).exists()
+            for k in spectrum_shot_keys()
+        )
+        has_cardinal = any(
+            (self.project_dir / location_variant_path(variant_key, f)).exists()
+            for f in _HORIZONTAL_CARDINALS
+        )
+
+        if (
+            not any_spectrum
+            and not cells_stale
+            and variant_grid_primary.exists()
+            and mode_side == "shot_spectrum_3x3"
+        ) or (
+            not any_spectrum
+            and not cells_stale
+            and not has_cardinal
+            and variant_grid_primary.exists()
+            and location_grid_mode() == "shot_spectrum_3x3"
+            and mode_side in {"", "shot_spectrum_3x3"}
+        ):
+            # Lazy cut only for confirmed/likely spectrum primaries — never
+            # quarter a legacy 2×2 cardinal grid into spectrum garbage.
+            try:
+                extract_location_variants(
+                    variant_grid_primary, variant_key, grid_mode="shot_spectrum_3x3"
+                )
+                any_spectrum = any(
+                    (self.project_dir / location_variant_path(variant_key, k)).exists()
+                    for k in spectrum_shot_keys()
+                )
+            except Exception:  # noqa: BLE001
+                logger.debug(
+                    "spectrum extract skipped for %s", variant_key, exc_info=True
+                )
+
+        if not any_spectrum:
+            return None
+
+        from observability.continuity_report import (
+            CP_CARDINAL_LOCATION,
+            SRC_ENGINE,
+            record_contact,
+        )
+
+        order = [shot_key, *(k for k in _SPECTRUM_FALLBACK_ORDER if k != shot_key)]
+        for key in order:
+            if cells_stale:
+                break
+            path = self.project_dir / location_variant_path(variant_key, key)
+            if path.exists():
+                try:
+                    record_contact(
+                        CP_CARDINAL_LOCATION,
+                        frame_id=str(frame_id),
+                        source=SRC_ENGINE,
+                        report_dir=self._contact_dir,
+                        location_id=variant_key,
+                        facing=key,
+                        shot_key=key,
+                        preferred_shot_key=shot_key,
+                        variant=path.name,
+                        grid_source=grid_source,
+                        selected=True,
+                        note="shot_spectrum_cell",
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
+                return path
         return None
 
     def _note_served_cardinal(self, variant_key: str, facing: str) -> None:
@@ -1273,6 +1418,23 @@ class ReferenceImageCollector:
         variant_key = pointer_id if sub_has_grid else grid_pointer
         variant_grid_primary = sub_grid_primary if sub_has_grid else root_grid_primary
         grid_source = "sublocation" if variant_key == pointer_id and sub_has_grid else "root"
+
+        # ── Shot-spectrum pointer (control variable 3) ─────────
+        # Prefer granular wide/mid/close × high/eye/low cells when the
+        # location was generated in spectrum mode (or cells already on disk).
+        cells_stale_early = self._location_grid_cells_stale(
+            variant_key, variant_grid_primary
+        )
+        spectrum_hit = self._try_resolve_spectrum_location(
+            frame=frame,
+            frame_id=frame_id,
+            variant_key=variant_key,
+            variant_grid_primary=variant_grid_primary,
+            grid_source=grid_source,
+            cells_stale=cells_stale_early,
+        )
+        if spectrum_hit is not None:
+            return spectrum_hit
 
         preferred_cardinal: Optional[str] = None
         if camera_facing:
