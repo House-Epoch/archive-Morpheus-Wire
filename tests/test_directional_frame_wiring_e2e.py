@@ -1,4 +1,4 @@
-"""STEP 5 — End-to-end functional verify of the JSON room-intent wiring.
+"""End-to-end verification of authored room intent through native previs.
 
 Proves the per-frame Phase-5 prep path
 (``_assemble_image_prompt_from_frame_prompt_node`` via the public
@@ -20,7 +20,7 @@ Also asserts the contact-ledger sources: CP_DIRECTIONAL_SOLVE,
 CP_CAMERA_FACING, CP_BLOCKING are all SRC_ENGINE; CP_CARDINAL_LOCATION is
 selected + SRC_ENGINE.
 
-Requires the Node directional engine (skipped when unavailable).
+The packaged native engine is imported and executed in-process.
 """
 
 from __future__ import annotations
@@ -176,7 +176,6 @@ def _build_graph() -> NarrativeGraph:
     )
 
 
-@pytest.mark.skipif(not _engine_available(), reason="Node directional engine unavailable")
 def test_room_intent_drives_camera_swap_pointer_and_blocking_e2e(tmp_path: Path, monkeypatch) -> None:
     report_dir = tmp_path / "continuity"
     monkeypatch.setenv("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", str(report_dir))
@@ -192,6 +191,14 @@ def test_room_intent_drives_camera_swap_pointer_and_blocking_e2e(tmp_path: Path,
         fid: frame_prompt_node_to_handler_prompt(graph, fid, project_dir=project_dir)
         for fid in graph.frame_order
     }
+
+    # The exact native camera plate is the first Phase-5 reference, and the
+    # graph now carries the persisted solve rather than discarding the intent.
+    for fid in graph.frame_order:
+        refs = [str(item).replace("\\", "/") for item in prompts[fid]["reference_images"]]
+        assert refs and refs[0].endswith(f"frames/grounding/{fid}_cam.png")
+        assert graph.frames[fid].act_frame is not None
+        assert graph.frames[fid].spatial_grounding
 
     # (1) camera_facing engine-resolved + VARIES across the shots (the swap).
     facings = {fid: graph.frames[fid].camera_facing for fid in graph.frame_order}
@@ -260,3 +267,36 @@ def test_room_intent_drives_camera_swap_pointer_and_blocking_e2e(tmp_path: Path,
     # One blocking record per visible entity per shot (2 cast x 3 shots).
     blocking_records = [r for r in records if r.get("contact_point") == CP_BLOCKING]
     assert len(blocking_records) == 6
+
+
+def test_persisted_native_act_precedes_and_survives_prompt_materialization(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Guard the benchmark seam: saved native acts must reach saved prompts."""
+    from pipeline.graph.prompt_assembler import assemble_all_prompts
+    from pipeline.phases.phase_3_graph import (
+        _assert_native_prompt_handoff,
+        _run_native_spatial_handoff,
+    )
+
+    monkeypatch.setenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", "full")
+    monkeypatch.setenv("MORPHEUSWIRE_NATIVE3D_REQUIRED", "1")
+    project_dir = tmp_path / "persisted_native_handoff"
+    project_dir.mkdir(parents=True)
+    _write_tagged_variants(project_dir)
+    graph = _build_graph()
+
+    native = _run_native_spatial_handoff(project_dir, graph=graph)
+    assert native["ok"] is True
+    assert native["nativeGrounding"]["written"] == len(graph.frame_order)
+
+    counts = assemble_all_prompts(graph, project_dir)
+    assert counts["image_prompts"] == len(graph.frame_order)
+
+    report = _assert_native_prompt_handoff(project_dir)
+    assert report["ready"] is True
+    assert report["frames"]["with_act_frame"] == len(graph.frame_order)
+    assert report["frames"]["with_spatial_grounding"] == len(graph.frame_order)
+    assert report["image_prompts"]["with_native_previs"] == len(graph.frame_order)
+    assert report["camera_facing"]["mismatch_count"] == 0
+    assert report["lineage_errors"] == []

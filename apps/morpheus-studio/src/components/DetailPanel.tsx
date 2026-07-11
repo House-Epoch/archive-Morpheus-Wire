@@ -1006,6 +1006,143 @@ export function DetailPanel() {
     );
   };
 
+  const renderLocationGrid = (entity: Entity) => {
+    const artifact = entity.locationGrid;
+    if (!artifact) {
+      return renderDirectionalGrid(entity);
+    }
+
+    const cells = [...(artifact.cells || [])].sort(
+      (left, right) => left.row - right.row || left.column - right.column,
+    );
+    const availableCells = cells.filter((cell) => Boolean(cell.available && cell.imageUrl));
+    const stageItems: LightboxItem[] = [
+      ...(artifact.buildUp?.available && artifact.buildUp.imageUrl
+        ? [{
+            id: `${entity.id}:media3d-build-up`,
+            name: `${entity.name} — 3D build-up`,
+            imageUrl: artifact.buildUp.imageUrl,
+            subtitle: 'Spatial build-up · solid-lit Media3D',
+          }]
+        : []),
+      ...(artifact.primary?.available && artifact.primary.imageUrl
+        ? [{
+            id: `${entity.id}:location-grid`,
+            name: `${entity.name} — final location grid`,
+            imageUrl: artifact.primary.imageUrl,
+            subtitle: artifact.mode === 'shot_spectrum_3x3'
+              ? 'Final location grid · 3×3 shot spectrum'
+              : 'Final location grid · 2×2 cardinal',
+          }]
+        : []),
+      ...availableCells.map((cell) => ({
+        id: `${entity.id}:${cell.key}`,
+        name: `${entity.name} — ${cell.label}`,
+        imageUrl: cell.imageUrl,
+        subtitle: artifact.mode === 'shot_spectrum_3x3'
+          ? `Shot-spectrum view · ${cell.label}`
+          : `Cardinal view · ${cell.label}`,
+      })),
+    ];
+
+    const openStageItem = (id: string) => {
+      const index = stageItems.findIndex((item) => item.id === id);
+      if (index >= 0) openLightbox(stageItems, index);
+    };
+    const spectrum = artifact.mode === 'shot_spectrum_3x3';
+
+    return (
+      <div
+        className={`location-grid-artifact ${spectrum ? 'is-spectrum' : 'is-cardinal'}`}
+        data-testid={`location-grid-artifact-${entity.id}`}
+        data-grid-mode={artifact.mode}
+        data-contract-version={artifact.contractVersion}
+      >
+        <div className="location-grid-contract-bar">
+          <span>{spectrum ? '3×3 shot spectrum' : '2×2 cardinal grid'}</span>
+          <span>{artifact.cells.length} addressable views</span>
+          <span className={`location-grid-status is-${artifact.status}`}>{artifact.status}</span>
+        </div>
+
+        <div className="location-grid-build-stages">
+          <button
+            type="button"
+            className={`location-grid-stage ${artifact.buildUp?.available ? 'is-available' : 'is-pending'}`}
+            onClick={artifact.buildUp?.available ? () => openStageItem(`${entity.id}:media3d-build-up`) : undefined}
+            disabled={!artifact.buildUp?.available}
+            data-testid={`location-grid-buildup-${entity.id}`}
+          >
+            <span className="location-grid-stage-label">1 · 3D spatial build-up</span>
+            {artifact.buildUp?.available ? (
+              <OverflowMediaImage
+                src={artifact.buildUp.imageUrl}
+                alt={`${entity.name} — 3D spatial build-up`}
+              />
+            ) : (
+              <div className="location-cardinal-cell-pending">
+                <MapPin size={18} />
+                <span>Build-up pending</span>
+              </div>
+            )}
+          </button>
+          <button
+            type="button"
+            className={`location-grid-stage ${artifact.primary?.available ? 'is-available' : 'is-pending'}`}
+            onClick={artifact.primary?.available ? () => openStageItem(`${entity.id}:location-grid`) : undefined}
+            disabled={!artifact.primary?.available}
+            data-testid={`location-grid-primary-${entity.id}`}
+          >
+            <span className="location-grid-stage-label">2 · Final photographic grid</span>
+            {artifact.primary?.available ? (
+              <OverflowMediaImage
+                src={artifact.primary.imageUrl}
+                alt={`${entity.name} — final location grid`}
+              />
+            ) : (
+              <div className="location-cardinal-cell-pending">
+                <MapPin size={18} />
+                <span>Grid pending</span>
+              </div>
+            )}
+          </button>
+        </div>
+
+        <div
+          className="location-view-grid"
+          data-testid={`location-view-grid-${entity.id}`}
+        >
+          {cells.map((cell) => {
+            const available = Boolean(cell.available && cell.imageUrl);
+            return (
+              <button
+                type="button"
+                key={cell.key}
+                className={`location-view-cell ${available ? 'is-available' : 'is-pending'}`}
+                onClick={available ? () => openStageItem(`${entity.id}:${cell.key}`) : undefined}
+                disabled={!available}
+                data-view-key={cell.key}
+                data-testid={`location-view-cell-${entity.id}-${cell.key}`}
+              >
+                <span className="location-cardinal-cell-label">{cell.label}</span>
+                {available ? (
+                  <OverflowMediaImage
+                    src={cell.imageUrl}
+                    alt={`${entity.name} — ${cell.label} view`}
+                  />
+                ) : (
+                  <div className="location-cardinal-cell-pending">
+                    <MapPin size={16} />
+                    <span>Pending</span>
+                  </div>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
   const renderContent = () => {
     switch (activeTab) {
       case 'outline':
@@ -1128,7 +1265,7 @@ export function DetailPanel() {
               <span className="location-sublocation-tag">Sub-location</span>
               {getStatusIcon(sub.status)}
             </div>
-            {renderDirectionalGrid(sub)}
+            {renderLocationGrid(sub)}
           </div>
         );
 
@@ -1148,7 +1285,7 @@ export function DetailPanel() {
                     <span className="location-sublocation-tag">Location</span>
                     {getStatusIcon(location.status)}
                   </div>
-                  {renderDirectionalGrid(location)}
+                  {renderLocationGrid(location)}
                   {subs.length > 0 ? (
                     <div className="location-sublocation-list">
                       {subs.map((sub) => renderSublocationBlock(sub))}

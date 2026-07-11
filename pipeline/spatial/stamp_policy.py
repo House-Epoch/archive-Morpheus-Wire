@@ -25,7 +25,8 @@ STAMP_LOCKED_PROMPT_KEYS = (
 
 
 def prior_frame_ref_enabled() -> bool:
-    raw = (os.getenv("MORPHEUSWIRE_PRIOR_FRAME_REF") or "1").strip().lower()
+    # Default OFF — opt in via MORPHEUSWIRE_PRIOR_FRAME_REF=1 (experimental).
+    raw = (os.getenv("MORPHEUSWIRE_PRIOR_FRAME_REF") or "0").strip().lower()
     return raw not in {"0", "false", "no", "off"}
 
 
@@ -49,12 +50,36 @@ def stamp_geometry_present(
         or ""
     ).strip()
     cast = data.get("cast") or data.get("cast_placement") or data.get("castPlacement")
+    props = data.get("prop_placement") or data.get("propPlacement")
     if facing:
         return True
     if isinstance(cast, (list, dict)) and cast:
         return True
+    if isinstance(props, (list, dict)) and props:
+        return True
     camera = data.get("camera")
-    if isinstance(camera, Mapping) and (camera.get("eye_uu") or camera.get("fov")):
+    if isinstance(camera, Mapping) and any(
+        camera.get(key)
+        for key in (
+            "eye",
+            "eye_m",
+            "resolved_eye",
+            "eye_uu",
+            "look_at",
+            "look_at_m",
+            "fov",
+            "fov_deg",
+        )
+    ):
+        return True
+    artifacts = data.get("artifacts")
+    if (
+        data.get("location_construct_hash")
+        and data.get("intent_hash")
+        and data.get("solve_hash")
+        and isinstance(artifacts, Mapping)
+        and bool(artifacts)
+    ):
         return True
     return False
 
@@ -90,7 +115,13 @@ def lock_prompt_geometry_from_stamp(
         else:
             data = {**dict(act_frame), **data}
 
-    facing = str(data.get("camera_facing") or data.get("cameraFacing") or "").strip()
+    camera_data = data.get("camera") if isinstance(data.get("camera"), Mapping) else {}
+    facing = str(
+        data.get("camera_facing")
+        or data.get("cameraFacing")
+        or camera_data.get("facing")
+        or ""
+    ).strip()
     if facing:
         updated["camera_facing"] = facing
         updated["cameraFacing"] = facing
@@ -108,7 +139,7 @@ def lock_prompt_geometry_from_stamp(
 
     # Explicit locks for continuity layer
     updated["stamp_geometry_locked"] = True
-    updated["geometry_source"] = "spatial:mapcog_or_act_frame"
+    updated["geometry_source"] = "spatial:native3d_act_frame"
     # Prior frame may still attach as texture but must not claim blocking authority
     updated["prior_frame_blocks_geometry"] = False
     updated["prior_frame_texture_only"] = True

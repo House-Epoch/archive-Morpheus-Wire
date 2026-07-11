@@ -14,14 +14,16 @@
   the persisted node pointer over the ephemeral grid-cut. Record cells via
   `mark_location_direction_variant_asset` (never write `direction_variants` ad-hoc).
   Full contract: see `PROTOCOL_AND_SCHEMA_CHANGES.md` (2026-05-30).
-- **Scene construction defaults to text-only bypass.** With
-  `MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE` unset, the runtime skips Tier-0
-  scene-construction agents, floorplan attachment, engine geometry solves, previs
-  renders, and floorplan-conditioned location grids. Directional behavior remains
-  the text/cardinal path: authored `camera_facing`/deterministic fallback selects
-  the matching semantic direction view and cardinal location image. Set
-  `MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE=full` only when intentionally testing or
-  using the retained in-process 3D layer.
-- Distinct per-sub grids in explicit `full` mode require per-sub floorplans
-  (Phase-2 set-designer authors them per scene-(sub)location;
-  `_attach_location_floorplans` attaches to subs too).
+- **Native 3D is the required default.** Unset runtime flags resolve to
+  `MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE=full`,
+  `MORPHEUSWIRE_SPATIAL_BACKEND=native3d`, and required frame spatial
+  references. `bypass` and `mock` are explicit degraded/test pins only.
+- Phase 2 must author a valid floorplan plus an exact camera and non-zero x/z
+  placement for every visible cast and prop. An environment-only frame may have
+  zero placements, but still requires its camera. Do not infer geometry from
+  prose or synthesize fallback grids when native spatial is required.
+- Phase 3 compiles/persists the location construct and exact ActFrame **before**
+  prompts. Phase 5 uses the clean native POV as the first spatial reference;
+  labeled review and top-plan images are audit-only.
+- The engine is packaged under `pipeline/spatial/native3d/`. Do not add MapCog
+  HTTP, Node/Chromium, subprocess, or sibling-checkout runtime dependencies.

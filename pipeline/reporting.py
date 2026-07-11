@@ -90,7 +90,10 @@ def list_dir_files(directory: Path, indent: str = "  ") -> int:
         return 0
     for path in sorted(directory.rglob("*")):
         if path.is_file():
-            print(f"{indent}{path.relative_to(directory)}  ({_size_label(path)})", flush=True)
+            print(
+                f"{indent}{path.relative_to(directory).as_posix()}  ({_size_label(path)})",
+                flush=True,
+            )
             count += 1
     return count
 

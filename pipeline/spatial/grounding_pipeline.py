@@ -1,7 +1,8 @@
-"""End-to-end native grounding: graph → previs PNGs + act_frame stamps + lead text.
+"""Authoritative native spatial handoff: graph intent -> constructs -> act frames.
 
-Call after Stage 2 (or on any project with narrative_graph.json) to lock location
-geometry before Phase 5 image generation.
+No heuristic room, service call, or screen-space reconstruction is used here.
+Every frame is solved from its authored ``scene_intent`` against a persisted,
+content-addressed location construct and receives a clean exact-shot previs.
 """
 
 from __future__ import annotations
@@ -9,9 +10,97 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 logger = logging.getLogger("morpheuswire.spatial.grounding_pipeline")
+
+
+def _frame_ids(graph: Any, requested: Optional[list[str]]) -> list[str]:
+    frames = getattr(graph, "frames", None) or {}
+    order = [str(item) for item in (getattr(graph, "frame_order", None) or [])]
+    ids = [frame_id for frame_id in order if frame_id in frames]
+    ids.extend(str(frame_id) for frame_id in frames if str(frame_id) not in set(ids))
+    if requested:
+        wanted = {str(item) for item in requested}
+        ids = [frame_id for frame_id in ids if frame_id in wanted]
+    return ids
+
+
+def _location_node(graph: Any, location_id: str) -> Any:
+    sublocations = getattr(graph, "sublocations", None) or {}
+    locations = getattr(graph, "locations", None) or {}
+    if isinstance(sublocations, Mapping) and location_id in sublocations:
+        return sublocations[location_id]
+    if isinstance(locations, Mapping) and location_id in locations:
+        return locations[location_id]
+    return None
+
+
+def _construct_ref(graph: Any, location_id: str, node: Any) -> Any:
+    ref = getattr(node, "spatial_construct", None) if node is not None else None
+    if ref is not None:
+        return ref
+    state = getattr(graph, "spatial_world", None)
+    refs = getattr(state, "construct_ref_map", None) or {}
+    return refs.get(location_id) if isinstance(refs, Mapping) else None
+
+
+def _rel(project_dir: Path, value: str | Path | None) -> str:
+    if not value:
+        return ""
+    path = Path(value)
+    if not path.is_absolute():
+        return str(path).replace("\\", "/")
+    try:
+        return str(path.relative_to(project_dir)).replace("\\", "/")
+    except ValueError:
+        return str(path).replace("\\", "/")
+
+
+def _grounding_lines(
+    *,
+    frame_id: str,
+    location_id: str,
+    construct_hash: str,
+    camera: Mapping[str, Any],
+    placements: list[dict[str, Any]],
+    clean_path: str,
+) -> list[str]:
+    eye = camera.get("eye") or {}
+    look = camera.get("look_at") or {}
+    lines = [
+        "AUTHORITATIVE NATIVE 3D GROUNDING — preserve this exact shot.",
+        f"frame_id={frame_id}",
+        f"location_id={location_id}",
+        f"location_construct_hash={construct_hash}",
+        f"camera_facing={camera.get('facing') or ''}",
+        (
+            "camera_eye_m="
+            f"({float(eye.get('x') or 0.0):.3f}, {float(eye.get('y') or 0.0):.3f}, "
+            f"{float(eye.get('z') or 0.0):.3f})"
+        ),
+        (
+            "camera_look_at_m="
+            f"({float(look.get('x') or 0.0):.3f}, {float(look.get('y') or 0.0):.3f}, "
+            f"{float(look.get('z') or 0.0):.3f})"
+        ),
+        f"previs_clean={clean_path}",
+        "The clean POV is the generation reference. Match camera, architecture, figure silhouettes, and prop placement; apply identity/material references without redesigning the geometry.",
+    ]
+    for placement in placements:
+        pos = placement.get("position") or {}
+        projection = placement.get("screen_projection") or {}
+        lines.append(
+            f"placement {placement.get('entity_id')} "
+            f"world_m=({float(pos.get('x') or 0.0):.3f},"
+            f"{float(pos.get('y') or 0.0):.3f},"
+            f"{float(pos.get('z') or 0.0):.3f}) "
+            f"facing={placement.get('facing') or ''} "
+            f"posture={placement.get('posture') or ''} "
+            f"screen={projection.get('position') or ''} "
+            f"depth={projection.get('depth') or ''}"
+        )
+    return lines
 
 
 def run_native_grounding(
@@ -22,40 +111,36 @@ def run_native_grounding(
     save_graph: bool = True,
     max_frames: int = 0,
 ) -> dict[str, Any]:
-    """Render cam/plan previs for each frame and stamp act_frames.
-
-    Soft-fail per frame: continues on render errors.
-
-    ``max_frames``: 0 or negative = no cap (generate every requested frame).
-    Positive = hard cap for exploratory / partial runs.
-    """
+    """Compile constructs and stamp exact native act frames for requested frames."""
     from pipeline.spatial.act_frame import (
         ActFramePayload,
         attach_act_frame_ref_to_frame_node,
         write_act_frame,
     )
-    from pipeline.spatial.native_mapcog import (
-        camera_from_frame,
-        entities_from_frame,
-        env_hash,
-        grounding_dir,
-        lead_instruction_for_frame,
-        native_mapcog_available,
-        render_frame_grounding,
-        room_env_from_location,
+    from pipeline.spatial.constructs import (
+        build_project_location_constructs,
+        load_location_construct,
+    )
+    from pipeline.spatial.native_provider import (
+        native3d_health,
+        render_native_frame_artifacts,
+        resolve_authored_frame_scene,
     )
 
     project_dir = Path(project_dir)
+    health = native3d_health()
     summary: dict[str, Any] = {
         "ok": False,
-        "backend": "mapcog_native",
-        "health": native_mapcog_available(),
+        "backend": "native3d",
+        "health": health,
+        "constructs": None,
         "frames": [],
+        "requested": 0,
         "written": 0,
         "errors": [],
     }
-    if not summary["health"].get("ok"):
-        summary["errors"].append(summary["health"].get("error") or "native MapCog unavailable")
+    if not health.get("ok"):
+        summary["errors"].append(f"native3d unavailable: {health.get('error') or 'unknown error'}")
         return summary
 
     if graph is None:
@@ -68,204 +153,131 @@ def run_native_grounding(
                 return summary
             graph = store.load()
         except Exception as exc:  # noqa: BLE001
-            summary["errors"].append(f"graph load: {exc}")
+            summary["errors"].append(f"graph load: {type(exc).__name__}: {exc}")
             return summary
 
     frames = getattr(graph, "frames", None) or {}
-    if not isinstance(frames, dict) or not frames:
+    if not isinstance(frames, Mapping) or not frames:
         summary["errors"].append("graph has no frames")
         return summary
 
-    locations = getattr(graph, "locations", None) or {}
-    order = list(getattr(graph, "frame_order", None) or [])
-    ids = [fid for fid in order if fid in frames]
-    ids.extend(fid for fid in frames if fid not in set(ids))
-    if frame_ids:
-        want = set(frame_ids)
-        ids = [fid for fid in ids if fid in want]
+    construct_summary = build_project_location_constructs(
+        project_dir,
+        graph,
+        save_graph=False,
+    )
+    summary["constructs"] = construct_summary
+    if construct_summary.get("errors"):
+        summary["errors"].extend(
+            f"construct: {item}" for item in construct_summary.get("errors") or []
+        )
+
+    ids = _frame_ids(graph, frame_ids)
     try:
         cap = int(max_frames)
     except (TypeError, ValueError):
         cap = 0
     if cap > 0:
         ids = ids[:cap]
+    summary["requested"] = len(ids)
+    grounding_dir = project_dir / "frames" / "grounding"
+    grounding_dir.mkdir(parents=True, exist_ok=True)
 
-    gdir = grounding_dir(project_dir)
-    gdir.mkdir(parents=True, exist_ok=True)
-
-    # Cache env per geometry key (floorplan-bearing location / sublocation)
-    env_cache: dict[str, dict[str, Any]] = {}
-    env_hash_cache: dict[str, str] = {}
-    sublocations = getattr(graph, "sublocations", None) or {}
-
-    def _resolve_loc_node(loc_id: str) -> Any:
-        """Resolve frame location_id → node that owns geometry (sub or parent floorplan)."""
-        try:
-            from pipeline.graph.directional_bridge import resolve_floorplan_location
-
-            node = resolve_floorplan_location(graph, loc_id)
-            if node is not None:
-                return node
-        except Exception:  # noqa: BLE001
-            pass
-        if loc_id and isinstance(sublocations, dict) and loc_id in sublocations:
-            return sublocations[loc_id]
-        if loc_id and isinstance(locations, dict) and loc_id in locations:
-            return locations[loc_id]
-        if isinstance(sublocations, dict) and sublocations:
-            return next(iter(sublocations.values()))
-        if isinstance(locations, dict) and locations:
-            return next(iter(locations.values()))
-        return None
-
+    state = getattr(graph, "spatial_world", None)
+    world_version = str(getattr(state, "world_version", "") or "native3d")
     for frame_id in ids:
         frame = frames.get(frame_id)
         if frame is None:
             continue
-        scene_id = str(getattr(frame, "scene_id", "") or "scene")
-        beat_id = str(
-            getattr(frame, "parent_beat_id", None)
-            or getattr(frame, "beat_id", None)
-            or scene_id
-        )
-        # Keep the frame's authored location_id for stamps; geometry may resolve to parent.
-        frame_loc_id = str(getattr(frame, "location_id", "") or "")
-        loc = _resolve_loc_node(frame_loc_id)
-        geom_id = frame_loc_id or "room"
-        if loc is not None:
-            geom_id = str(
-                getattr(loc, "location_id", None)
-                or getattr(loc, "id", None)
-                or frame_loc_id
-                or "room"
-            )
-        stamp_loc_id = frame_loc_id or geom_id
-
+        location_id = str(getattr(frame, "location_id", "") or "").strip()
+        node = _location_node(graph, location_id)
+        ref = _construct_ref(graph, location_id, node)
         try:
-            if geom_id not in env_cache:
-                env_cache[geom_id] = room_env_from_location(
-                    loc or {"id": stamp_loc_id or "room", "location_id": stamp_loc_id or "room"}
-                )
-                env_hash_cache[geom_id] = env_hash(env_cache[geom_id])
-            env = env_cache[geom_id]
-            ehash = env_hash_cache.get(geom_id) or env_hash(env)
-            entities = entities_from_frame(frame)
-            # Meter-scale camera for solid-lit media3d previs (creation-engine recipe)
-            camera = camera_from_frame(frame, env=env)
-            rendered = render_frame_grounding(
-                env=env,
-                entities=entities,
+            if node is None:
+                raise ValueError(f"unknown location_id {location_id!r}")
+            if ref is None:
+                raise ValueError(f"no location construct for {location_id}")
+            construct = load_location_construct(project_dir, location_id=location_id, ref=ref)
+            if construct is None:
+                raise ValueError(f"location construct file missing for {location_id}")
+
+            from pipeline.graph.directional_bridge import resolve_floorplan_location
+
+            floorplan_owner = resolve_floorplan_location(graph, location_id) or node
+            scene = resolve_authored_frame_scene(floorplan_owner, frame, construct)
+            rendered = render_native_frame_artifacts(
+                project_dir,
+                frame_id=frame_id,
+                scene=scene,
+                width=1280,
+                height=720,
+            )
+            camera = scene["canonical_camera"]
+            placements = list(scene["placements"])
+            facing = str(scene["solve"].get("camera_facing") or camera.get("facing") or "")
+            scene_id = str(getattr(frame, "scene_id", "") or "scene")
+            beat_id = str(
+                getattr(frame, "parent_beat_id", None)
+                or getattr(frame, "beat_id", None)
+                or scene_id
+            )
+            clean_path = _rel(project_dir, rendered.get("clean_pov_path"))
+            review_path = _rel(project_dir, rendered.get("review_pov_path"))
+            plan_path = _rel(project_dir, rendered.get("plan_path"))
+            construct_path = str(getattr(ref, "construct_path", "") or "")
+            lines = _grounding_lines(
+                frame_id=frame_id,
+                location_id=location_id,
+                construct_hash=construct.construct_hash,
                 camera=camera,
-                out_dir=gdir,
-                frame_id=frame_id,
-                frame=frame,
-                cam_width=1280,
-                cam_height=720,
+                placements=placements,
+                clean_path=clean_path,
             )
-            facing = str(getattr(frame, "camera_facing", None) or camera.get("cardinal") or "south")
-            lead = lead_instruction_for_frame(
-                frame_id=frame_id,
-                camera_facing=facing,
-                cam_path=rendered.get("cam_path"),
-                plan_path=rendered.get("plan_path"),
-                landmarks=list(rendered.get("landmarks") or []),
-            )
-            lead_path = gdir / f"{frame_id.replace('/', '_')}_lead_instruction.txt"
-            lead_path.write_text(lead, encoding="utf-8")
+            lead_path = grounding_dir / f"{frame_id.replace('/', '_')}_lead_instruction.txt"
+            lead_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-            # Stamp FrameNode spatial_grounding if field exists
-            sg_lines = [
-                f"camera_facing={facing}",
-                f"location_id={stamp_loc_id}",
-                f"env_hash={ehash}",
-            ]
-            # Prefer human-readable keep-angle lead lines for Phase 5 assembler
-            for line in lead.splitlines():
-                line = line.strip()
-                if line and line not in sg_lines:
-                    sg_lines.append(line)
-            for lm in (rendered.get("landmarks") or [])[:6]:
-                token = f"landmark={lm}"
-                if token not in sg_lines:
-                    sg_lines.append(token)
-            if rendered.get("cam_path"):
-                token = f"previs_cam={Path(rendered['cam_path']).name}"
-                if token not in sg_lines:
-                    sg_lines.append(token)
-            try:
-                if hasattr(frame, "spatial_grounding"):
-                    frame.spatial_grounding = sg_lines
-                if hasattr(frame, "camera_facing") and facing:
-                    frame.camera_facing = facing
-            except Exception:  # noqa: BLE001
-                pass
-
-            cam_rel = rendered.get("cam_path") or ""
-            plan_rel = rendered.get("plan_path") or ""
-            try:
-                if cam_rel:
-                    cam_rel = str(Path(cam_rel).relative_to(project_dir)).replace("\\", "/")
-            except ValueError:
-                pass
-            try:
-                if plan_rel:
-                    plan_rel = str(Path(plan_rel).relative_to(project_dir)).replace("\\", "/")
-            except ValueError:
-                pass
+            cast = [item for item in placements if item.get("kind") == "cast"]
+            props = [item for item in placements if item.get("kind") != "cast"]
             payload = ActFramePayload(
-                schema_version=1,
                 frame_id=frame_id,
                 beat_id=beat_id,
                 scene_id=scene_id,
-                world_version="native-1",
-                act_place_ref=f"native:{stamp_loc_id or 'room'}",
+                world_version=world_version,
+                act_place_ref=f"native3d:{construct.construct_id}",
+                location_construct_path=construct_path,
+                location_construct_hash=construct.construct_hash,
+                intent_hash=scene["intent_hash"],
+                solve_hash=scene["solve_hash"],
                 camera_facing=facing,
-                camera={
-                    "cardinal": facing,
-                    "fov": camera.get("fov"),
-                    "eye": camera.get("eye"),
-                    "look_at": camera.get("look_at"),
-                },
-                cast_placement=[
-                    {
-                        "id": e["id"],
-                        "world_facing": e.get("facing"),
-                        "posture": e.get("posture"),
-                        "pos": e.get("pos"),
-                    }
-                    for e in entities
-                    if e.get("kind") == "person"
-                ],
-                prop_placement=[
-                    {"id": e["id"], "pos": e.get("pos")}
-                    for e in entities
-                    if e.get("kind") != "person"
-                ],
+                camera=camera,
+                cast_placement=cast,
+                prop_placement=props,
                 shot_description=str(getattr(frame, "shot_description", "") or ""),
                 lighting=str(getattr(frame, "lighting", "") or ""),
+                emotion=str(getattr(frame, "emotion", "") or ""),
                 background_visual_description=str(
                     getattr(frame, "background_visual_description", "") or ""
                 ),
-                cast_ids=[e["id"] for e in entities if e.get("kind") == "person"],
-                prop_ids=[e["id"] for e in entities if e.get("kind") != "person"],
-                location_id=stamp_loc_id,
-                pov_path=cam_rel,
-                plan_path=plan_rel,
-                source="mapcog_native",
+                cast_ids=[str(item.get("entity_id") or "") for item in cast],
+                prop_ids=[str(item.get("entity_id") or "") for item in props],
+                location_id=location_id,
+                reference_image_keys=[clean_path],
+                pov_path=clean_path,
+                clean_pov_path=clean_path,
+                review_pov_path=review_path,
+                plan_path=plan_path,
+                artifacts=dict(rendered.get("artifacts") or {}),
+                validation=dict(scene.get("validation") or {}),
+                source="native3d",
                 meta={
-                    "previs": {
-                        "cam": rendered.get("cam_path"),
-                        "plan": rendered.get("plan_path"),
-                        "lead": str(lead_path),
-                    },
-                    "landmarks": rendered.get("landmarks") or [],
-                    "render_errors": rendered.get("errors") or [],
-                    "lead_instruction": lead,
-                    "env_hash": ehash,
-                    "geometry_location_id": geom_id,
+                    "provider": "native3d",
+                    "renderer": rendered.get("renderer"),
+                    "lead_instruction_path": _rel(project_dir, lead_path),
+                    "visible_features": scene["solve"].get("visible_features") or [],
+                    "engine_camera_input": scene["input_camera"],
                 },
             )
-            ref = write_act_frame(
+            act_ref = write_act_frame(
                 project_dir,
                 payload,
                 scene_id=scene_id,
@@ -273,43 +285,50 @@ def run_native_grounding(
                 frame_id=frame_id,
                 project_id=project_dir.name,
             )
-            attach_act_frame_ref_to_frame_node(frame, ref)
+            attach_act_frame_ref_to_frame_node(frame, act_ref)
+            if hasattr(frame, "camera_facing"):
+                frame.camera_facing = facing
+            if hasattr(frame, "spatial_grounding"):
+                frame.spatial_grounding = lines
 
-            # sidecar pack for agents / Phase 5
             pack = {
+                "schema_version": "morpheus.frame_grounding/v2",
                 "frame_id": frame_id,
-                "location_id": stamp_loc_id,
-                "geometry_location_id": geom_id,
-                "camera_facing": facing,
-                "cam_path": rendered.get("cam_path"),
-                "plan_path": rendered.get("plan_path"),
-                "lead_instruction_path": str(lead_path),
-                "lead_instruction": lead,
-                "landmarks": rendered.get("landmarks") or [],
-                "env_hash": ehash,
-                "source": "mapcog_native",
+                "location_id": location_id,
+                "location_construct_hash": construct.construct_hash,
+                "intent_hash": scene["intent_hash"],
+                "solve_hash": scene["solve_hash"],
+                "camera": camera,
+                "placements": placements,
+                "artifacts": rendered.get("artifacts") or {},
+                "act_frame_path": act_ref.act_frame_path,
+                "act_frame_hash": act_ref.act_frame_hash,
+                "validation": scene.get("validation") or {},
             }
-            (gdir / f"{frame_id.replace('/', '_')}_pack.json").write_text(
-                json.dumps(pack, indent=2), encoding="utf-8"
+            pack_path = grounding_dir / f"{frame_id.replace('/', '_')}_pack.json"
+            pack_path.write_text(
+                json.dumps(pack, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
             )
-
             summary["frames"].append({
                 "frame_id": frame_id,
-                "ok": bool(rendered.get("cam_path") or rendered.get("plan_path")),
-                "cam": rendered.get("cam_path"),
-                "plan": rendered.get("plan_path"),
-                "errors": rendered.get("errors") or [],
+                "ok": True,
+                "camera_facing": facing,
+                "construct_hash": construct.construct_hash,
+                "intent_hash": scene["intent_hash"],
+                "solve_hash": scene["solve_hash"],
+                "clean_pov": clean_path,
+                "review_pov": review_path,
+                "plan": plan_path,
+                "act_frame": act_ref.act_frame_path,
+                "validation": scene.get("validation") or {},
             })
-            if pack.get("cam_path") or pack.get("plan_path"):
-                summary["written"] += 1
+            summary["written"] += 1
         except Exception as exc:  # noqa: BLE001
-            logger.warning("native grounding failed for %s: %s", frame_id, exc)
-            summary["frames"].append({
-                "frame_id": frame_id,
-                "ok": False,
-                "errors": [f"{type(exc).__name__}: {exc}"],
-            })
-            summary["errors"].append(f"{frame_id}: {exc}")
+            error = f"{frame_id}: {type(exc).__name__}: {exc}"
+            logger.warning("native3d grounding failed: %s", error)
+            summary["errors"].append(error)
+            summary["frames"].append({"frame_id": frame_id, "ok": False, "errors": [error]})
 
     if save_graph:
         try:
@@ -317,10 +336,15 @@ def run_native_grounding(
 
             GraphStore(project_dir).save(graph)
         except Exception as exc:  # noqa: BLE001
-            summary["errors"].append(f"graph save: {exc}")
+            summary["errors"].append(f"graph save: {type(exc).__name__}: {exc}")
 
-    summary["ok"] = summary["written"] > 0
-    summary["grounding_dir"] = str(gdir)
+    summary["grounding_dir"] = str(grounding_dir)
+    summary["ok"] = (
+        summary["requested"] > 0
+        and summary["written"] == summary["requested"]
+        and bool(construct_summary.get("ok"))
+        and not summary["errors"]
+    )
     return summary
 
 

@@ -21,10 +21,10 @@ LIVE_PROMPTS = (
     "frame_contract_writer.md",
     "spatial_distance_agent.md",
     "set_designer_agent.md",
-)
-ORPHANED_PROMPTS = (
     "per_cast_bundle_writer.md",
     "per_prop_bundle_writer.md",
+)
+ORPHANED_PROMPTS = (
     "eyeline_coordinator.md",
     "cast_state_tracker.md",
     "prop_continuity_tracker.md",
@@ -37,10 +37,13 @@ def _read(rel: str) -> str:
 
 
 def test_live_prompt_set_matches_runtime_loader() -> None:
-    """phase2_node_rep loads exactly the five live prompts; orphans never load."""
+    """phase2_node_rep loads the seven live prompts; orphans never load."""
     source = (ROOT / "pipeline" / "graph" / "phase2_node_rep.py").read_text(encoding="utf-8")
     for name in LIVE_PROMPTS:
-        assert f'load_system_prompt("stage2/phase2/{name}"' in source, name
+        assert re.search(
+            rf'load_system_prompt\(\s*"stage2/phase2/{re.escape(name)}"',
+            source,
+        ), name
     for name in ORPHANED_PROMPTS:
         assert f"stage2/phase2/{name}" not in source, f"{name} should not load at runtime"
 

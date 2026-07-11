@@ -496,6 +496,9 @@ async def generate_one(
         cardinal_views = prompt_data.get("cardinal_views")
         if cardinal_views:
             body["cardinal_views"] = cardinal_views
+        spatial_construct = prompt_data.get("spatial_construct")
+        if spatial_construct:
+            body["spatial_construct"] = spatial_construct
         floorplan = prompt_data.get("floorplan")
         if floorplan:
             body["floorplan"] = floorplan
@@ -1352,10 +1355,10 @@ async def generate_cast_variant_one(
     )
 
     body = {
-        "input_path": str(item["base_abs"]),
+        "input_path": Path(item["base_abs"]).as_posix(),
         "prompt": item["prompt"],
         "size": "portrait_9_16",
-        "output_path": str(out_abs),
+        "output_path": out_abs.as_posix(),
         "output_format": "png",
         "run_id": run_id or None,
         "phase": phase,
@@ -1570,10 +1573,10 @@ async def generate_state_edit_one(
     )
 
     body = {
-        "input_path": str(item["base_abs"]),
+        "input_path": Path(item["base_abs"]).as_posix(),
         "prompt": item["prompt"],
         "size": str(item.get("size") or "landscape_16_9"),
-        "output_path": str(out_abs),
+        "output_path": out_abs.as_posix(),
         "output_format": "png",
         "run_id": run_id or None,
         "phase": phase,

@@ -638,8 +638,12 @@ export function ProjectDebugView({
           <h3><Bug size={16} /> {project.name || projectName || project.id}</h3>
           <p>
             {project.owner_email || project.owner_user_id || 'unknown owner'} · {project.status} ·
-            {' '}created {formatWhen(project.created_at)} · {formatUsd(overview.totals.cost_usd, 4)} recorded API cost ·
-            {' '}raw IO capture <strong>{overview.settings.raw_capture ? 'ON' : 'OFF'}</strong> ·
+            {' '}created {formatWhen(project.created_at)} · {formatUsd(overview.totals.cost_usd, 4)} recorded API cost
+            {typeof overview.totals.token_count === 'number' ? ` · ${overview.totals.token_count.toLocaleString()} tokens` : ''}
+            {typeof overview.totals.unattributed_cost_usd === 'number' && overview.totals.unattributed_cost_usd > 0
+              ? ` · ${formatUsd(overview.totals.unattributed_cost_usd, 4)} unattributed`
+              : ''}
+            {' '} · raw IO capture <strong>{overview.settings.raw_capture ? 'ON' : 'OFF'}</strong> ·
             {' '}retention hold <strong>{overview.settings.debug_retention ? 'ON' : 'OFF'}</strong>
           </p>
         </div>
@@ -709,6 +713,8 @@ export function ProjectDebugView({
             <span className="admin-console-stage-meta">
               {stage.generation_count > 0 ? `${stage.generation_count} gen · ` : ''}
               {stage.api_call_count} calls
+              {stage.token_call_count ? ` · ${stage.token_call_count} llm` : ''}
+              {stage.token_count ? ` · ${stage.token_count.toLocaleString()} tok` : ''}
               {stage.error_count ? ` · ${stage.error_count} err` : ''}
             </span>
             <span className="admin-console-stage-meta">{formatUsd(stage.cost_usd, 2)}</span>
@@ -723,6 +729,7 @@ export function ProjectDebugView({
               Stage {selectedStage} · {stageByIndex.get(selectedStage)?.label} —
               {' '}{stageByIndex.get(selectedStage)?.process_count ?? 0} processes ·
               {' '}{stageByIndex.get(selectedStage)?.api_call_count ?? 0} API calls ·
+              {' '}{(stageByIndex.get(selectedStage)?.token_count ?? 0).toLocaleString()} tokens ·
               {' '}{formatUsd(stageByIndex.get(selectedStage)?.cost_usd ?? 0, 4)}
             </p>
           </div>

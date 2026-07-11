@@ -27,6 +27,40 @@ from web.sidecar_internal_generation import (
     refine_video_prompts,
     upload_to_replicate,
 )
+from web.sidecar_generation_helpers import publish_location_grid_bundle
+
+
+def test_publish_location_grid_bundle_keeps_previs_cells_and_provenance(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    primary = work / "locations/loc_lab_grid.png"
+    rough = work / "locations/rough_location_loc_lab_grid.png"
+    variant = work / "locations/variants/loc_lab_mid_eye.png"
+    provenance = work / "locations/variants/loc_lab.grid.json"
+    for path, payload in (
+        (primary, b"primary"),
+        (rough, b"rough"),
+        (variant, b"variant"),
+        (provenance, b"{}"),
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(payload)
+
+    output = tmp_path / "locations/primary/loc_lab.png"
+    published = publish_location_grid_bundle(
+        project_dir=tmp_path,
+        requested_output=output,
+        location_id="loc_lab",
+        image_path=primary,
+        rough_grid_path=rough,
+        variant_paths={"mid_eye": variant},
+        provenance_path=provenance,
+    )
+
+    assert output.read_bytes() == b"primary"
+    assert (tmp_path / "locations/rough_location_loc_lab_grid.png").read_bytes() == b"rough"
+    assert (tmp_path / "locations/variants/loc_lab_mid_eye.png").read_bytes() == b"variant"
+    assert (tmp_path / "locations/variants/loc_lab.grid.json").read_bytes() == b"{}"
+    assert published["variants"]["mid_eye"].name == "loc_lab_mid_eye.png"
 
 
 def _deps(
@@ -366,7 +400,10 @@ async def test_generate_location_grid_returns_locked_reference_without_handler(t
 
 
 @pytest.mark.asyncio
-async def test_generate_location_grid_publishes_success_and_emits_event(tmp_path: Path) -> None:
+async def test_generate_location_grid_publishes_success_and_emits_event(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", "bypass")
     generated = tmp_path / "tmp/location/loc_lab/generated.png"
     handler = FakeLocationGridHandler(
         SimpleNamespace(
@@ -421,7 +458,10 @@ async def test_generate_location_grid_publishes_success_and_emits_event(tmp_path
 
 
 @pytest.mark.asyncio
-async def test_generate_location_grid_emits_failure_and_raises_http_error(tmp_path: Path) -> None:
+async def test_generate_location_grid_emits_failure_and_raises_http_error(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", "bypass")
     handler = FakeLocationGridHandler(
         SimpleNamespace(
             success=False,
@@ -458,7 +498,10 @@ async def test_generate_location_grid_emits_failure_and_raises_http_error(tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_batch_generate_location_grid_publishes_successes_and_errors(tmp_path: Path) -> None:
+async def test_batch_generate_location_grid_publishes_successes_and_errors(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", "bypass")
     success_path = tmp_path / "tmp/loc_lab.png"
     handler = FakeLocationGridHandler(
         SimpleNamespace(

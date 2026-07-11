@@ -2506,6 +2506,10 @@ export interface DebugStageSummary {
   failed_api_calls: number;
   process_count: number;
   agent_run_count: number;
+  /** LLM token_usage rows attributed to this stage. */
+  token_call_count?: number;
+  /** Sum of input+output(+reasoning/cached) tokens for the stage. */
+  token_count?: number;
   error_count: number;
   unresolved_error_count: number;
   asset_count: number;
@@ -2581,6 +2585,9 @@ export interface ProjectDebugOverview {
   settings: DebugSettings;
   totals: {
     cost_usd: number;
+    token_count?: number;
+    token_calls?: number;
+    unattributed_cost_usd?: number;
     api_calls: number;
     failed_api_calls: number;
     generations: number;
@@ -2706,7 +2713,14 @@ export interface DebugFrameRow {
 }
 
 export interface ProjectDebugStageDetail {
-  stage: { index: number; key: string; label: string };
+  stage: {
+    index: number;
+    key: string;
+    label: string;
+    cost_usd?: number;
+    token_count?: number;
+    token_call_count?: number;
+  };
   ledger: LedgerRow[];
   processes: DebugProcessRow[];
   frames: DebugFrameRow[] | null;

@@ -62,7 +62,7 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
             for item in (onboarding.get("sourceFiles") or [])
             if isinstance(item, str) and item.strip()
         ]
-        rel_text = str(rel_path)
+        rel_text = rel_path.as_posix()
         if rel_text not in source_files:
             onboarding["sourceFiles"] = [*source_files, rel_text]
             onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")

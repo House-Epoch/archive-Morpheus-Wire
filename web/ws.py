@@ -10,6 +10,21 @@ import websockets
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 
 
+PUBLIC_WEBSOCKET_PROTOCOL = "morpheuswire-v1"
+
+
+def negotiated_websocket_protocol(websocket: WebSocket) -> str | None:
+    """Return the stable protocol when the browser offered it.
+
+    The separate credential-bearing offered protocol is deliberately never
+    echoed back to the client.
+    """
+
+    offered = websocket.headers.get("sec-websocket-protocol", "")
+    protocols = {value.strip() for value in offered.split(",") if value.strip()}
+    return PUBLIC_WEBSOCKET_PROTOCOL if PUBLIC_WEBSOCKET_PROTOCOL in protocols else None
+
+
 @dataclass(frozen=True)
 class RuntimeWebSocketContext:
     require_authenticated_user: Callable[[WebSocket], Awaitable[dict[str, Any]]]
@@ -67,7 +82,7 @@ async def proxy_runtime_ws(
                 max_size=context.runtime_ws_max_size_bytes,
                 additional_headers={"x-correlation-id": context.current_correlation_id()},
             ) as upstream:
-                await websocket.accept()
+                await websocket.accept(subprotocol=negotiated_websocket_protocol(websocket))
 
                 async def client_to_upstream() -> None:
                     while True:

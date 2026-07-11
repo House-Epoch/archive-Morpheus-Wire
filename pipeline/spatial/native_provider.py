@@ -1,0 +1,592 @@
+"""Morpheuse-owned native 3D solve and previs provider.
+
+This module is the authoritative handoff from authored ``FrameSceneIntent`` to
+persisted camera/placement truth. It uses the factored deterministic kernel and
+the packaged software renderer in-process; it never probes HTTP, Node, or a
+sibling checkout.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import Any, Mapping, Optional
+
+from PIL import Image, ImageDraw, ImageFont
+
+from pipeline.spatial.constructs import (
+    CANONICAL_COORDINATE_SYSTEM,
+    LocationConstruct,
+    SpatialContractError,
+    content_hash,
+    file_hash,
+)
+
+
+class NativeSpatialProvider:
+    """Small compatibility facade over the native geometry/render kernel."""
+
+    backend = "native3d"
+
+    def __init__(self) -> None:
+        from pipeline.spatial.native3d import engine
+
+        self.engine = engine
+
+    def health(self) -> dict[str, Any]:
+        ping = self.engine.ping()
+        return {
+            "ok": bool(ping.get("pong")),
+            "backend": self.backend,
+            "in_process": True,
+            "packaged": True,
+            "ops": list(ping.get("ops") or []),
+        }
+
+    def ping(self) -> dict[str, Any]:
+        return self.health()
+
+    def solve_frame(
+        self, env: dict[str, Any], entities: list[dict[str, Any]], camera: dict[str, Any]
+    ) -> dict[str, Any]:
+        return self.engine.solve_frame(env or {}, entities or [], camera or {})
+
+    def build_location(self, env: dict[str, Any]) -> dict[str, Any]:
+        return self.engine.build_location(env or {})
+
+    def render_svg(
+        self,
+        env: dict[str, Any],
+        entities: list[dict[str, Any]],
+        camera: dict[str, Any],
+        solve: Optional[dict[str, Any]] = None,
+        opts: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        return self.engine.render_svg(
+            env or {}, entities or [], camera or {}, solve=solve, opts=opts or {}
+        )
+
+    def render_capture(
+        self,
+        env: dict[str, Any],
+        entities: list[dict[str, Any]],
+        camera: dict[str, Any],
+        out_path: str | Path,
+        solve: Optional[dict[str, Any]] = None,
+        opts: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        return self.engine.render_capture(
+            env or {},
+            entities or [],
+            camera or {},
+            out_path=str(out_path),
+            solve=solve,
+            opts=opts or {},
+        )
+
+
+def native3d_health() -> dict[str, Any]:
+    try:
+        from pipeline.spatial.media3d.render import render_labeled_frame  # noqa: F401
+
+        return NativeSpatialProvider().health()
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "ok": False,
+            "backend": "native3d",
+            "in_process": True,
+            "error": f"{type(exc).__name__}: {exc}"[:300],
+        }
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    if isinstance(value, Mapping):
+        return dict(value)
+    if hasattr(value, "model_dump"):
+        return dict(value.model_dump(mode="json"))
+    return {}
+
+
+def _engine_to_canonical_point(point: Mapping[str, Any]) -> dict[str, float]:
+    return {
+        "x": float(point.get("x") or 0.0),
+        "y": float(point.get("y") or 0.0),
+        "z": -float(point.get("z") or 0.0),
+    }
+
+
+def _entity_chest_y(entity: Mapping[str, Any], solved: Mapping[str, Any]) -> float:
+    base = float(solved.get("base_y") or entity.get("elevation") or 0.0)
+    posture = str(entity.get("posture") or "standing").lower()
+    if posture in {"sitting", "seated", "crouching", "kneeling"}:
+        return base + 0.8
+    if posture in {"lying", "falling", "prone"}:
+        return base + 0.35
+    return base + 1.15
+
+
+def _resolved_camera(
+    *,
+    env: Mapping[str, Any],
+    entities: list[dict[str, Any]],
+    input_camera: Mapping[str, Any],
+    solve: Mapping[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return ``(engine/media camera, canonical persisted camera)``."""
+    solved_camera = dict(solve.get("camera") or {})
+    pos = dict(solved_camera.get("pos") or input_camera.get("pos") or {})
+    forward = dict(solved_camera.get("forward") or {"x": 0.0, "z": -1.0})
+    elevation = float(input_camera.get("elevation_m") or 0.0)
+    explicit_height = solved_camera.get("height_m")
+    if explicit_height is None:
+        explicit_height = input_camera.get("height_m")
+    vertical = str(solved_camera.get("vertical") or "level")
+    if explicit_height is None:
+        height = 4.0 if vertical == "above" else 0.55 if vertical == "low" else 1.6
+    else:
+        height = float(explicit_height)
+    eye = {
+        "x": float(pos.get("x") or 0.0),
+        "y": elevation + height,
+        "z": float(pos.get("z") or 0.0),
+    }
+
+    entity_by_id = {str(item.get("id") or ""): item for item in entities}
+    solve_by_id = {
+        str(item.get("id") or ""): item for item in (solve.get("entities") or [])
+    }
+    target_ids = [str(x) for x in (solved_camera.get("targets") or []) if str(x)]
+    if not target_ids:
+        look_id = str(input_camera.get("look_at") or "")
+        if look_id:
+            target_ids = [look_id]
+    targets: list[dict[str, float]] = []
+    for target_id in target_ids:
+        ent = entity_by_id.get(target_id)
+        solved = solve_by_id.get(target_id) or {}
+        if not ent:
+            continue
+        point = dict(ent.get("pos") or {})
+        targets.append({
+            "x": float(point.get("x") or 0.0),
+            "y": _entity_chest_y(ent, solved),
+            "z": float(point.get("z") or 0.0),
+        })
+
+    if targets:
+        look = {
+            axis: sum(point[axis] for point in targets) / len(targets)
+            for axis in ("x", "y", "z")
+        }
+    else:
+        grid = env.get("grid") or {}
+        reach = max(
+            3.0,
+            0.45 * max(float(grid.get("width") or 8.0), float(grid.get("depth") or 8.0)),
+        )
+        look = {
+            "x": eye["x"] + float(forward.get("x") or 0.0) * reach,
+            "y": elevation + (0.2 if vertical == "above" else 1.2),
+            "z": eye["z"] + float(forward.get("z") or 0.0) * reach,
+        }
+    fov = float(input_camera.get("fov_deg") or input_camera.get("fov") or 48.0)
+    engine_camera = {
+        "eye": eye,
+        "look": look,
+        "look_at": look,
+        "up": {"x": 0.0, "y": 1.0, "z": 0.0},
+        "fov_deg": fov,
+    }
+    canonical = {
+        "coordinate_system": CANONICAL_COORDINATE_SYSTEM,
+        "mode": str(solved_camera.get("mode") or input_camera.get("mode") or "global"),
+        "facing": str(solve.get("camera_facing") or solved_camera.get("cardinal") or ""),
+        "eye": _engine_to_canonical_point(eye),
+        "look_at": _engine_to_canonical_point(look),
+        "up": {"x": 0.0, "y": 1.0, "z": 0.0},
+        "forward": {
+            "x": float(forward.get("x") or 0.0),
+            "y": 0.0,
+            "z": -float(forward.get("z") or 0.0),
+        },
+        "fov_deg": fov,
+        "aspect_ratio": "16:9",
+        "engine_input": {
+            "coordinate_system": "native3d_engine_xz_v1",
+            **dict(input_camera),
+        },
+    }
+    return engine_camera, canonical
+
+
+def _resolved_placements(
+    entities: list[dict[str, Any]], solve: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    solved_by_id = {
+        str(item.get("id") or ""): item for item in (solve.get("entities") or [])
+    }
+    out: list[dict[str, Any]] = []
+    for entity in entities:
+        entity_id = str(entity.get("id") or "")
+        solved = solved_by_id.get(entity_id) or {}
+        pos = dict(entity.get("pos") or solved.get("world_pos") or {})
+        canonical_pos = _engine_to_canonical_point({
+            "x": pos.get("x") or 0.0,
+            "y": solved.get("base_y") or entity.get("elevation") or 0.0,
+            "z": pos.get("z") or 0.0,
+        })
+        world_facing = dict(solved.get("world_facing") or {})
+        out.append({
+            "entity_id": entity_id,
+            "kind": str(entity.get("kind") or ""),
+            "coordinate_system": CANONICAL_COORDINATE_SYSTEM,
+            "position": canonical_pos,
+            "facing": entity.get("facing") or "",
+            "facing_vector": {
+                "x": float(world_facing.get("x") or 0.0),
+                "y": 0.0,
+                "z": -float(world_facing.get("z") or 0.0),
+            },
+            "looking_at": entity.get("looking_at") or "",
+            "posture": entity.get("posture") or "standing",
+            "surface": entity.get("surface") or "floor",
+            "pose": dict(entity.get("pose") or {}),
+            "screen_projection": {
+                "position": solved.get("screen_position") or "",
+                "x_norm": solved.get("screen_x_norm"),
+                "depth": solved.get("depth") or "",
+                "forward_distance_m": solved.get("forward_distance"),
+                "off_screen": bool(solved.get("off_screen")),
+                "block_token": solved.get("position_block_token") or "",
+            },
+        })
+    return out
+
+
+def resolve_authored_frame_scene(
+    location: Any,
+    frame: Any,
+    construct: LocationConstruct,
+    *,
+    registry: Optional[Mapping[str, Any]] = None,
+    provider: Optional[NativeSpatialProvider] = None,
+) -> dict[str, Any]:
+    """Compile one exact authored frame without heuristic replacement."""
+    from pipeline.graph.directional_bridge import build_engine_inputs
+
+    provider = provider or NativeSpatialProvider()
+    inputs = build_engine_inputs(location, frame, registry=registry)
+    if inputs is None:
+        raise SpatialContractError(
+            f"frame {getattr(frame, 'frame_id', '')} requires floorplan + scene_intent + camera"
+        )
+    built_env, entities, input_camera = inputs
+    if content_hash(built_env) != content_hash(construct.engine_env):
+        raise SpatialContractError(
+            f"frame {getattr(frame, 'frame_id', '')} floorplan does not match construct {construct.construct_hash[:12]}"
+        )
+    env = construct.engine_env
+    solve = provider.solve_frame(env, entities, input_camera)
+    render_camera, canonical_camera = _resolved_camera(
+        env=env,
+        entities=entities,
+        input_camera=input_camera,
+        solve=solve,
+    )
+    placements = _resolved_placements(entities, solve)
+    intent = getattr(frame, "scene_intent", None)
+    intent_payload = _as_dict(intent)
+    canonical_camera["authored_intent"] = dict(intent_payload.get("camera") or {})
+    canonical_camera["authored_intent_coordinate_system"] = (
+        "morpheus_normalized_location_v1 (+x east, +z north, range -1..1)"
+    )
+    authored_facing = str(
+        _as_dict(getattr(intent, "camera", None)).get("facing")
+        or input_camera.get("facing")
+        or ""
+    ).lower()
+    resolved_facing = str(solve.get("camera_facing") or "").lower()
+    solved_camera = _as_dict(solve.get("camera"))
+    authored_engine_pos = None
+    if input_camera.get("position_authored"):
+        candidate = input_camera.get("pos") or input_camera.get("position")
+        if isinstance(candidate, Mapping):
+            authored_engine_pos = {
+                "x": float(candidate.get("x") or 0.0),
+                "z": float(candidate.get("z") or 0.0),
+            }
+    resolved_engine_pos = _as_dict(solved_camera.get("pos"))
+    position_preserved = True
+    if authored_engine_pos is not None:
+        position_preserved = all(
+            abs(float(resolved_engine_pos.get(axis) or 0.0) - authored_engine_pos[axis])
+            <= 1e-6
+            for axis in ("x", "z")
+        )
+    offscreen = [
+        item["entity_id"]
+        for item in placements
+        if item.get("kind") == "cast"
+        and bool((item.get("screen_projection") or {}).get("off_screen"))
+    ]
+    required_targets: set[str] = set()
+    mode = str(input_camera.get("mode") or "global")
+    if mode == "rig":
+        required_targets.update(str(item) for item in input_camera.get("targets") or [])
+    elif mode == "focus":
+        required_targets.add(str(input_camera.get("on") or ""))
+        required_targets.update(str(item) for item in input_camera.get("also") or [])
+        required_targets.add(str(input_camera.get("ots") or ""))
+    elif str(input_camera.get("look_at") or "").startswith("cast_"):
+        required_targets.add(str(input_camera.get("look_at")))
+    required_targets.discard("")
+    required_offscreen = sorted(required_targets.intersection(offscreen))
+    facing_preserved = (
+        not authored_facing
+        or authored_facing in {"above", "low"}
+        or authored_facing == resolved_facing
+    )
+    validation = {
+        "construct_hash_matches": True,
+        "authored_camera_facing": authored_facing,
+        "resolved_camera_facing": resolved_facing,
+        "camera_facing_preserved": facing_preserved,
+        "camera_position_preserved": position_preserved,
+        "authored_camera_preserved": facing_preserved and position_preserved,
+        "authored_placement_count": len(intent_payload.get("placements") or []),
+        "resolved_placement_count": len(placements),
+        "offscreen_cast_ids": offscreen,
+        "required_offscreen_cast_ids": required_offscreen,
+    }
+    if not facing_preserved:
+        raise SpatialContractError(
+            f"frame {getattr(frame, 'frame_id', '')} authored camera facing "
+            f"{authored_facing!r} but native solve produced {resolved_facing!r}"
+        )
+    if not position_preserved:
+        raise SpatialContractError(
+            f"frame {getattr(frame, 'frame_id', '')} native solve moved the authored camera position"
+        )
+    if required_offscreen:
+        raise SpatialContractError(
+            f"frame {getattr(frame, 'frame_id', '')} required targets are off screen: "
+            + ", ".join(required_offscreen)
+        )
+    return {
+        "env": env,
+        "entities": entities,
+        "input_camera": input_camera,
+        "solve": solve,
+        "render_camera": render_camera,
+        "canonical_camera": canonical_camera,
+        "placements": placements,
+        "intent_hash": content_hash(intent_payload),
+        "solve_hash": content_hash(solve),
+        "validation": validation,
+    }
+
+
+def _scene3d(scene: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    env = dict(scene.get("env") or {})
+    entities = list(scene.get("entities") or [])
+    structures = [dict(item) for item in (env.get("structures") or []) if isinstance(item, Mapping)]
+    solved_by_id = {
+        str(item.get("id") or ""): item for item in ((scene.get("solve") or {}).get("entities") or [])
+    }
+    actors: list[dict[str, Any]] = []
+    for entity in entities:
+        kind = str(entity.get("kind") or "").lower()
+        solved = solved_by_id.get(str(entity.get("id") or "")) or {}
+        pos = dict(entity.get("pos") or {})
+        base_y = float(solved.get("base_y") or entity.get("elevation") or 0.0)
+        if kind in {"cast", "person", "actor", "character"}:
+            actors.append({
+                "cast_id": str(entity.get("id") or ""),
+                "name": str(entity.get("label") or entity.get("id") or "actor"),
+                "pos": {
+                    "x": float(pos.get("x") or 0.0),
+                    "y": base_y,
+                    "z": float(pos.get("z") or 0.0),
+                },
+                "posture": entity.get("posture") or "standing",
+                "facing": entity.get("facing") or "",
+                "look_at": entity.get("looking_at") or "",
+                "pose_description": json.dumps(entity.get("pose") or {}, sort_keys=True),
+                "expression": "neutral",
+            })
+        else:
+            prop = dict(entity)
+            prop["id"] = str(entity.get("id") or "prop")
+            prop["label"] = str(entity.get("label") or prop["id"])
+            prop["desc"] = str(entity.get("label") or prop["id"])
+            prop["pos"] = {
+                "x": float(pos.get("x") or 0.0),
+                "y": base_y,
+                "z": float(pos.get("z") or 0.0),
+            }
+            structures.append(prop)
+    walls = []
+    for wall in env.get("walls") or []:
+        if not isinstance(wall, Mapping):
+            continue
+        item = dict(wall)
+        item.setdefault("design", item.get("desc") or f"{item.get('side', 'wall')} wall")
+        walls.append(item)
+    return ({
+        "location_id": str(env.get("id") or "location"),
+        "units": "m",
+        "env": {
+            **env,
+            "walls": walls,
+            "structures": structures,
+        },
+    }, actors)
+
+
+def _artifact_ref(project_dir: Path, path: Path, kind: str) -> dict[str, Any]:
+    width = height = 0
+    try:
+        with Image.open(path) as image:
+            width, height = image.size
+    except Exception:  # noqa: BLE001
+        pass
+    return {
+        "kind": kind,
+        "path": str(path.relative_to(project_dir)).replace("\\", "/"),
+        "sha256": file_hash(path),
+        "media_type": "image/png" if path.suffix.lower() == ".png" else "application/octet-stream",
+        "width": int(width),
+        "height": int(height),
+    }
+
+
+def _render_plan(scene: Mapping[str, Any], out_path: Path, *, width: int = 1024, height: int = 768) -> None:
+    """Render a genuine top-down plan with camera cone and exact placements."""
+    env = scene.get("env") or {}
+    grid = env.get("grid") or {}
+    room_w = max(1.0, float(grid.get("width") or 8.0))
+    room_d = max(1.0, float(grid.get("depth") or 8.0))
+    margin = 64
+    scale = min((width - 2 * margin) / room_w, (height - 2 * margin) / room_d)
+    cx, cy = width * 0.5, height * 0.5
+
+    def xy(point: Mapping[str, Any]) -> tuple[float, float]:
+        return (
+            cx + float(point.get("x") or 0.0) * scale,
+            cy + float(point.get("z") or 0.0) * scale,
+        )
+
+    image = Image.new("RGB", (width, height), (22, 25, 31))
+    draw = ImageDraw.Draw(image)
+    try:
+        font = ImageFont.load_default()
+    except Exception:  # noqa: BLE001
+        font = None
+    left, top = xy({"x": -room_w / 2, "z": -room_d / 2})
+    right, bottom = xy({"x": room_w / 2, "z": room_d / 2})
+    draw.rectangle((left, top, right, bottom), fill=(215, 218, 222), outline=(40, 44, 50), width=5)
+    for step in range(1, int(math.ceil(room_w))):
+        x, _ = xy({"x": -room_w / 2 + step, "z": 0})
+        draw.line((x, top, x, bottom), fill=(186, 190, 196), width=1)
+    for step in range(1, int(math.ceil(room_d))):
+        _, y = xy({"x": 0, "z": -room_d / 2 + step})
+        draw.line((left, y, right, y), fill=(186, 190, 196), width=1)
+
+    for structure in env.get("structures") or []:
+        if not isinstance(structure, Mapping):
+            continue
+        pos = structure.get("pos") or {}
+        size = structure.get("size") or {}
+        sw = float(size.get("w") or size.get("width") or 0.8) * scale
+        sd = float(size.get("d") or size.get("depth") or 0.8) * scale
+        x, y = xy(pos)
+        draw.rectangle((x - sw / 2, y - sd / 2, x + sw / 2, y + sd / 2), fill=(105, 113, 124), outline=(36, 40, 46), width=2)
+        draw.text((x + 4, y + 4), str(structure.get("label") or structure.get("id") or "set"), fill=(20, 22, 26), font=font)
+
+    for entity in scene.get("entities") or []:
+        pos = entity.get("pos") or {}
+        x, y = xy(pos)
+        kind = str(entity.get("kind") or "")
+        fill = (58, 112, 190) if kind == "cast" else (184, 124, 48)
+        draw.ellipse((x - 10, y - 10, x + 10, y + 10), fill=fill, outline=(255, 255, 255), width=2)
+        draw.text((x + 12, y - 8), str(entity.get("id") or kind), fill=(12, 14, 18), font=font)
+
+    camera = (scene.get("solve") or {}).get("camera") or {}
+    cam_pos = camera.get("pos") or {}
+    forward = camera.get("forward") or {"x": 0.0, "z": -1.0}
+    x, y = xy(cam_pos)
+    fx = float(forward.get("x") or 0.0)
+    fz = float(forward.get("z") or 0.0)
+    draw.ellipse((x - 9, y - 9, x + 9, y + 9), fill=(226, 52, 73), outline=(255, 255, 255), width=2)
+    draw.line((x, y, x + fx * 80, y + fz * 80), fill=(226, 52, 73), width=5)
+    draw.text((margin, 20), f"{env.get('id', 'location')} · exact native3d plan · N ↑", fill=(235, 238, 242), font=font)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    image.save(out_path, format="PNG", optimize=True)
+
+
+def render_native_frame_artifacts(
+    project_dir: Path | str,
+    *,
+    frame_id: str,
+    scene: Mapping[str, Any],
+    width: int = 1280,
+    height: int = 720,
+) -> dict[str, Any]:
+    """Write separate clean conditioning, labeled review, and top-plan plates."""
+    from pipeline.spatial.media3d.render import render_labeled_frame
+
+    project_dir = Path(project_dir)
+    out_dir = project_dir / "frames" / "grounding"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    safe = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in frame_id)
+    clean_path = out_dir / f"{safe}_cam.png"
+    review_path = out_dir / f"{safe}_review.png"
+    plan_path = out_dir / f"{safe}_plan.png"
+    scene3d, actors = _scene3d(scene)
+    camera = dict(scene.get("render_camera") or {})
+
+    clean = render_labeled_frame(
+        scene3d,
+        actors,
+        camera,
+        width=int(width),
+        height=int(height),
+        conditioning=True,
+        show_labels=False,
+        clamp_camera=False,
+    )
+    clean.save(clean_path, format="PNG", optimize=True)
+    review = render_labeled_frame(
+        scene3d,
+        actors,
+        camera,
+        width=min(int(width), 1024),
+        height=min(int(height), 576),
+        conditioning=True,
+        show_labels=True,
+        clamp_camera=False,
+    )
+    review.save(review_path, format="PNG", optimize=True)
+    _render_plan(scene, plan_path)
+    artifacts = {
+        "clean_pov": _artifact_ref(project_dir, clean_path, "clean_pov"),
+        "review_pov": _artifact_ref(project_dir, review_path, "review_pov"),
+        "plan": _artifact_ref(project_dir, plan_path, "plan"),
+    }
+    return {
+        "clean_pov_path": artifacts["clean_pov"]["path"],
+        "review_pov_path": artifacts["review_pov"]["path"],
+        "plan_path": artifacts["plan"]["path"],
+        "artifacts": artifacts,
+        "actor_count": len(actors),
+        "renderer": "native3d_media3d",
+    }
+
+
+__all__ = [
+    "NativeSpatialProvider",
+    "native3d_health",
+    "render_native_frame_artifacts",
+    "resolve_authored_frame_scene",
+]

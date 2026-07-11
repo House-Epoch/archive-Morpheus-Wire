@@ -192,9 +192,8 @@ def test_pov_render_attached_when_capture_and_enabled(tmp_path: Path, monkeypatc
 
 
 def test_pov_render_not_attached_by_default(tmp_path: Path, monkeypatch) -> None:
-    # Default (no flag set) is OFF: the lightweight-3D capture is bypassed and
-    # background_visual_description + the location reference carry the
-    # background instead. Opt back in with MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE=1.
+    # The retired ad-hoc blocking plate remains OFF by default. The authoritative
+    # ActFrame clean POV uses MORPHEUSWIRE_FRAME_SPATIAL_REFERENCE instead.
     monkeypatch.delenv("MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", raising=False)
     project_dir = tmp_path / "proj"
     project_dir.mkdir(parents=True, exist_ok=True)
@@ -298,7 +297,7 @@ def test_reference_pack_buckets_directional_with_preamble(tmp_path: Path) -> Non
     names = {p.name for p in packed.reference_images}
     assert "location.jpg" in names
     assert "directional.jpg" in names
-    assert "directional blocking guide" in packed.prompt_text.lower()
+    assert "clean native 3d camera pov" in packed.prompt_text.lower()
 
 
 def test_reference_pack_provenance_manifest(tmp_path: Path) -> None:
@@ -362,6 +361,7 @@ def test_media_path_helpers_and_category() -> None:
     assert frame_blocking_path("f_9", "cam") == "frames/blocking/f_9_cam.png"
     assert reference_category_for_path("locations/variants/loc_x_north.png") == "location"
     assert reference_category_for_path("frames/blocking/f_9_cam.png") == "directional"
+    assert reference_category_for_path("frames/grounding/f_9_cam.png") == "directional"
     assert reference_category_for_path("frames/composed/f_9_gen.png") == "previous"
 
 
@@ -378,7 +378,7 @@ def test_build_grid_prompt_requests_separator_preserving_return() -> None:
 
     prompt = build_grid_prompt(
         base_prompt="a vaulted reading room",
-        template_type="interior",
+        template_type="cardinal",
         rough_grid_path="/tmp/rough_location_loc_x_grid.png",
     )
     assert "2x2 grid SKELETON" in prompt

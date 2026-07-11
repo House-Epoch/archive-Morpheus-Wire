@@ -297,8 +297,7 @@ def test_grid_blocking_chain_end_to_end(tmp_path: Path, monkeypatch) -> None:
     assert "Go Board = sage" in key
 
     # ── LINK 7: render_svg honors the stamped label + hex color (engine only) ───
-    if not _engine_available():
-        pytest.skip("Node directional engine unavailable for the render link")
+    assert _engine_available(), "packaged native directional engine must be available"
 
     from pipeline.directional import DirectionalProvider
     from pipeline.graph.directional_bridge import build_engine_inputs

@@ -257,7 +257,23 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
         return False
     if rel.startswith("graph/assembly_queue/"):
         return False
+    # The workflow ledger database is a live local SQLite/WAL set. Uploading a
+    # database while a transaction is active can produce a torn remote copy,
+    # and web replicas do not need it. Portable JSON/Markdown reports under
+    # observability/ remain eligible for project-assets persistence.
+    if rel.startswith("observability/workflow_ledger.sqlite3"):
+        return False
     basename = rel.rsplit("/", 1)[-1]
+    # Atomic-write scratch files are never durable project artifacts.  A tree
+    # sync racing a writer must ignore them instead of uploading an incomplete
+    # source or holding it open while the writer publishes the final file.
+    if basename.lower().endswith((".tmp", ".partial", ".lock")):
+        return False
+    if basename.endswith((
+        ".sqlite", ".sqlite3", ".sqlite-wal", ".sqlite-shm",
+        ".sqlite3-wal", ".sqlite3-shm", ".db", ".db-wal", ".db-shm",
+    )):
+        return False
     if basename in {".gitkeep", "gitkeep"}:
         return False
     return True

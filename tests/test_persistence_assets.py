@@ -30,6 +30,12 @@ def test_asset_helpers_classify_and_filter_paths():
     assert should_persist_rel_path("graph/narrative_graph.json")
     assert not should_persist_rel_path("dispatch/manifest_queue/job.json")
     assert not should_persist_rel_path("creative_output/.gitkeep")
+    assert not should_persist_rel_path("observability/workflow_ledger.sqlite3")
+    assert not should_persist_rel_path("observability/workflow_ledger.sqlite3-wal")
+    assert should_persist_rel_path("observability/workflow_report.json")
+    assert not should_persist_rel_path("creative_output/p2cp/.cp.abc123.tmp")
+    assert not should_persist_rel_path("graph/narrative_graph.json.partial")
+    assert not should_persist_rel_path("frames/composed/frame_001.png.lock")
     assert "graph_artifact" in ASSET_SCAFFOLD_KINDS
 
 

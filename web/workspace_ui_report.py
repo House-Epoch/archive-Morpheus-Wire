@@ -16,9 +16,37 @@ from web.workspace_state import (
     load_json,
     load_ui_events,
     load_workspace_state,
+    read_text,
     ui_phase_report_path,
 )
 from web.workspace_utils import _graph_registry, _safe_float, _safe_int
+
+
+def _count_frame_intent_frames(project_dir: Path) -> int:
+    """Count hermetic phase-1 frames from creative_output/frame_intent.json."""
+    payload = load_json(project_dir / "creative_output" / "frame_intent.json", {})
+    if not isinstance(payload, dict):
+        return 0
+    return sum(1 for key, value in payload.items() if str(key).strip() and isinstance(value, dict))
+
+
+def _count_manifest_marker_blocks(project_dir: Path, marker: str) -> int:
+    """Count top-level ///Marker blocks in creative_output/manifest.md."""
+    text = read_text(project_dir / "creative_output" / "manifest.md") or ""
+    if not text.strip():
+        text = read_text(project_dir / "creative_output" / "outline_skeleton.md") or ""
+    if not text.strip():
+        return 0
+    # Match both `///Beats` and `///Beat` style headers at line start.
+    needle = str(marker or "").strip()
+    if not needle:
+        return 0
+    count = 0
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped == needle or stripped.startswith(needle + " ") or stripped.startswith(needle + "/"):
+            count += 1
+    return count
 
 
 def classify_ui_gate(path: str) -> str:
@@ -65,7 +93,22 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
         project_dir,
         manifest=manifest,
     )
-    frame_count = len(graph.get("frames") or {}) if isinstance(graph.get("frames"), dict) else len(manifest.get("frames") or [])
+    graph_frame_count = (
+        len(graph.get("frames") or {}) if isinstance(graph.get("frames"), dict) else 0
+    )
+    manifest_frame_count = len(manifest.get("frames") or []) if isinstance(manifest.get("frames"), list) else 0
+    frame_intent_count = _count_frame_intent_frames(project_dir)
+    # Pre-graph (phase 1 skeleton) projects have frames only in frame_intent.json.
+    # Without this fallback the UI/admin counters stay at 0 despite a valid skeleton.
+    frame_count = max(graph_frame_count, manifest_frame_count, frame_intent_count)
+    expected_frame_count = max(
+        int(artifact_progress.get("expectedFrameCount") or 0),
+        frame_count,
+    )
+    graph_scene_count = len(graph.get("scenes") or {}) if isinstance(graph.get("scenes"), dict) else 0
+    # Hermetic skeleton uses ///Beats blocks before a graph exists.
+    beat_count = _count_manifest_marker_blocks(project_dir, "///Beats")
+    scene_count = max(graph_scene_count, beat_count)
     image_prompt_count = count((project_dir / "frames" / "prompts").glob("*_image.json"))
     video_prompt_count = count((project_dir / "video" / "prompts").glob("*_video.json"))
     if frame_count and _manifest_phase_complete(manifest, 3):
@@ -95,10 +138,15 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
         "composedFrameCount": artifact_progress["composedFrameCount"],
         "clipCount": artifact_progress["clipCount"],
         "projectCoverPresent": project_cover_present,
-        "sceneCount": len(graph.get("scenes") or {}) if isinstance(graph.get("scenes"), dict) else 0,
+        "sceneCount": scene_count,
+        "beatCount": beat_count,
         "frameCount": frame_count,
-        "expectedFrameCount": artifact_progress["expectedFrameCount"],
+        "frameIntentCount": frame_intent_count,
+        "expectedFrameCount": expected_frame_count,
         "dialogueNodeCount": len(graph.get("dialogue") or {}) if isinstance(graph.get("dialogue"), dict) else 0,
+        "skeletonCastCount": _count_manifest_marker_blocks(project_dir, "///Cast"),
+        "skeletonLocationCount": _count_manifest_marker_blocks(project_dir, "///Locations"),
+        "skeletonPropCount": _count_manifest_marker_blocks(project_dir, "///Props"),
     }
 
 

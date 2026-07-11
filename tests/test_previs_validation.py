@@ -169,9 +169,10 @@ def test_reference_legend_labels_previs_first():
         cast_names={"cast_mei": "Mei"},
     )
     assert len(lines) == 4
-    assert lines[0].startswith("image 1 — CAMERA BLOCKING SCHEMATIC")
+    assert lines[0].startswith("image 1 — CLEAN NATIVE 3D PREVIS")
     assert "match its camera position" in lines[0]
-    assert "no colors" in lines[0]
+    assert "text-free neutral massing" in lines[0]
+    assert "geometry only" in lines[0]
     assert lines[1].startswith("image 2 — cast identity reference (Mei)")
     assert lines[2].startswith("image 3 — LOCATION reference")
     assert lines[3].startswith("image 4 — prop reference")

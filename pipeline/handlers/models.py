@@ -232,14 +232,24 @@ class LocationGridInput(HandlerInput):
     # sub gets its own directional grid. Absent → root-location path unchanged.
     root_floorplan: Optional[dict[str, Any]] = None
     sub_anchor: Optional[dict[str, Any]] = None
+    # Authoritative native construct supplied by the graph/API handoff. The
+    # handler renders its rough grid from ``construct_env`` before considering
+    # any legacy floorplan/text fallback.
+    spatial_construct: Optional[dict[str, Any]] = None
+    construct_env: Optional[dict[str, Any]] = None
+    construct_hash: str = ""
 
 
 class LocationGridOutput(HandlerOutput):
-    """Output from location grid generation."""
+    """Output from location grid generation, including the complete artifact bundle."""
 
     location_id: str = ""
     image_path: Optional[Path] = None
     resolution: str = ""
+    grid_mode: str = ""
+    rough_grid_path: Optional[Path] = None
+    variant_paths: dict[str, Path] = Field(default_factory=dict)
+    provenance_path: Optional[Path] = None
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

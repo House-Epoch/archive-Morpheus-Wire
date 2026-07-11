@@ -1,5 +1,11 @@
 import asyncio
+import json
+import os
+import shutil
+import threading
 from pathlib import Path
+
+import pipeline.graph.phase2_node_rep as phase2_node_rep
 
 from pipeline.graph.parser import (
     extract_cast_tags,
@@ -14,17 +20,155 @@ from pipeline.graph.phase2_node_rep import (
     _enforce_camera_movement,
     _frame_id_for,
     _frame_contract_schema,
+    _checkpoint_io_path,
+    _checkpoint_path,
+    _checkpoint_safe_key,
     _normalize_frame_writer_bundles,
+    _read_checkpoint_payload,
     _parse_scene_blocks,
     _run_scene_stager,
     _run_prose_writer,
     _run_checkpointed_jobs,
     _run_rep_coordination_wave,
+    _write_checkpoint_payload,
     _write_scene_drafts,
     assemble_creative_output,
     derive_spawn_manifest,
 )
 from pipeline.graph.schema import CastFrameRole, ProjectNode, PropFrameRole
+
+
+def test_checkpoint_publish_uses_unique_temp_files_for_overlapping_workers(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    target = tmp_path / "checkpoints" / "scene__spatial.json"
+    barrier = threading.Barrier(2)
+    real_replace = os.replace
+    thread_state = threading.local()
+
+    def coordinated_replace(source: str | bytes, destination: str | bytes) -> None:
+        if not getattr(thread_state, "coordinated", False):
+            thread_state.coordinated = True
+            barrier.wait(timeout=5)
+        real_replace(source, destination)
+
+    monkeypatch.setattr(phase2_node_rep.os, "replace", coordinated_replace)
+    errors: list[BaseException] = []
+
+    def publish(value: int) -> None:
+        try:
+            _write_checkpoint_payload(
+                target,
+                tier="t0_scene_construction",
+                key="scene__spatial",
+                label="spatial",
+                payload={"value": value},
+            )
+        except BaseException as exc:  # pragma: no cover - asserted below
+            errors.append(exc)
+
+    workers = [threading.Thread(target=publish, args=(value,)) for value in (1, 2)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=10)
+
+    assert not errors
+    assert all(not worker.is_alive() for worker in workers)
+    saved = json.loads(target.read_text(encoding="utf-8"))
+    assert saved["payload"]["value"] in {1, 2}
+    assert list(target.parent.glob("*.tmp")) == []
+
+
+def test_checkpoint_layout_stays_below_failed_live_windows_path_length() -> None:
+    project = Path(
+        r"C:\Users\Nikoles\.morpheuswire-local-data\projects"
+        r"\9835f239-5a5d-4797-a1b2-b3f8915e6e44"
+        r"\tesdt_1783748883869_01kx7vfxcx041hajxr9w291fp6"
+    )
+    target = _checkpoint_path(
+        project,
+        "76800cc3fe0e6554",
+        "t0_scene_construction",
+        "scene_beat_03_petey_evening__spatial",
+    )
+
+    # The failed implementation produced a 268-char temp source and a
+    # 259-char destination.  Leave additional headroom for the short mkstemp
+    # suffix and for slightly longer future scene ids.
+    assert len(str(target)) < 220
+    assert target.parts[-3] == "76800cc3fe0e6554"
+    assert len(target.parts[-2]) <= 18
+    assert len(target.stem) <= 20
+
+
+def test_checkpoint_safe_key_hashes_long_colliding_prefixes() -> None:
+    first = _checkpoint_safe_key("scene_" + "a" * 80 + "_first")
+    second = _checkpoint_safe_key("scene_" + "a" * 80 + "_second")
+
+    assert len(first) <= 24
+    assert len(second) <= 24
+    assert first != second
+
+
+def test_checkpoint_publish_recreates_a_vanished_temp_source(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    target = tmp_path / "checkpoints" / "scene__spatial.json"
+    real_replace = os.replace
+    calls = 0
+
+    def vanish_once(source: str | bytes, destination: str | bytes) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            os.unlink(source)
+        real_replace(source, destination)
+
+    monkeypatch.setattr(phase2_node_rep.os, "replace", vanish_once)
+    _write_checkpoint_payload(
+        target,
+        tier="t0_scene_construction",
+        key="scene__spatial",
+        label="spatial",
+        payload={"value": 7},
+    )
+
+    assert calls == 2
+    assert _read_checkpoint_payload(target) == {"value": 7}
+    assert list(target.parent.glob("*.tmp")) == []
+
+
+def test_checkpoint_publish_supports_extended_length_windows_roots(tmp_path: Path) -> None:
+    if os.name != "nt":
+        return
+
+    project = (
+        tmp_path
+        / ("owner_" + "x" * 90)
+        / ("project_" + "y" * 90)
+    )
+    target = _checkpoint_path(
+        project,
+        "namespace_" + "n" * 80,
+        "tier_" + "t" * 80,
+        "scene_" + "s" * 120,
+    )
+    assert len(str(target)) > 260
+
+    try:
+        _write_checkpoint_payload(
+            target,
+            tier="tier",
+            key="key",
+            label="label",
+            payload={"ok": True},
+        )
+        assert _read_checkpoint_payload(target) == {"ok": True}
+    finally:
+        shutil.rmtree(_checkpoint_io_path(project), ignore_errors=True)
 
 
 def test_checkpointed_jobs_repush_missing_nodes(tmp_path: Path, capsys) -> None:

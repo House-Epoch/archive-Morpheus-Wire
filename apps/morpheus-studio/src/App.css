@@ -8659,6 +8659,603 @@ button.nav-credits-badge:hover {
 
 /* Sub-location grouping — each sub sits under its parent root with a
    labeled header, then its own 2x2 cardinal grid. */
+.location-grid-artifact {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(100%, 1180px);
+}
+
+/* --------------------------------------------------------------------------
+   Local workflow ledger + pipeline integrity operator surface
+   -------------------------------------------------------------------------- */
+
+.nav-observability-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid rgba(129, 140, 248, 0.34);
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.1);
+  color: #c7d2fe;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+
+.nav-observability-btn:hover,
+.nav-observability-btn:focus-visible {
+  border-color: rgba(129, 140, 248, 0.78);
+  background: rgba(99, 102, 241, 0.2);
+  color: #eef2ff;
+  outline: none;
+}
+
+.nav-observability-btn.is-healthy {
+  border-color: rgba(52, 211, 153, 0.38);
+  color: #86efac;
+  background: rgba(52, 211, 153, 0.08);
+}
+
+.nav-observability-btn.has-findings {
+  border-color: rgba(251, 146, 60, 0.55);
+  color: #fdba74;
+  background: rgba(249, 115, 22, 0.1);
+}
+
+.nav-observability-btn em {
+  position: absolute;
+  top: -6px;
+  right: -4px;
+  display: grid;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  place-items: center;
+  border: 2px solid #090d14;
+  border-radius: 999px;
+  background: #f97316;
+  color: white;
+  font-style: normal;
+  font-size: 8px;
+  line-height: 1;
+}
+
+.workflow-diag-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+  background: rgba(2, 6, 12, 0.82);
+  backdrop-filter: blur(14px);
+}
+
+.workflow-diag-modal {
+  width: min(1440px, 96vw);
+  height: min(900px, 94vh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(129, 140, 248, 0.28);
+  border-radius: 24px;
+  background:
+    radial-gradient(100% 130% at 0% 0%, rgba(79, 70, 229, 0.15), transparent 55%),
+    #080d15;
+  color: #e5e7eb;
+  box-shadow: 0 34px 100px rgba(0, 0, 0, 0.64), inset 0 1px rgba(255, 255, 255, 0.04);
+}
+
+.workflow-diag-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 24px 26px 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.workflow-diag-header h2 {
+  margin: 4px 0 3px;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: clamp(22px, 2vw, 30px);
+  letter-spacing: -0.035em;
+}
+
+.workflow-diag-header p {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.workflow-diag-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #a5b4fc;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.workflow-diag-header-actions,
+.workflow-diag-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.workflow-diag-header-actions a,
+.workflow-diag-header-actions button,
+.workflow-diag-toolbar-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.045);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 650;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.workflow-diag-header-actions button:last-child {
+  width: 34px;
+  padding: 0;
+}
+
+.workflow-diag-header-actions a:hover,
+.workflow-diag-header-actions button:hover,
+.workflow-diag-toolbar-actions button:hover:not(:disabled) {
+  border-color: rgba(129, 140, 248, 0.55);
+  background: rgba(99, 102, 241, 0.12);
+  color: white;
+}
+
+.workflow-diag-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 12px 26px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(2, 6, 12, 0.35);
+}
+
+.workflow-diag-live-state {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 11px;
+}
+
+.workflow-diag-live-state strong {
+  color: #e2e8f0;
+}
+
+.workflow-diag-live-state em {
+  color: #64748b;
+  font-family: 'IBM Plex Mono', monospace;
+  font-style: normal;
+  font-size: 9px;
+}
+
+.workflow-diag-health-dot {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #64748b;
+  box-shadow: 0 0 0 4px rgba(100, 116, 139, 0.12);
+}
+
+.workflow-diag-health-dot.is-healthy { background: #34d399; box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.12); }
+.workflow-diag-health-dot.is-attention { background: #fbbf24; box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.12); }
+.workflow-diag-health-dot.is-unstable,
+.workflow-diag-health-dot.is-critical { background: #fb7185; box-shadow: 0 0 0 4px rgba(251, 113, 133, 0.12); }
+
+.workflow-diag-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgba(96, 165, 250, 0.12);
+  color: #93c5fd;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 8px;
+  text-transform: uppercase;
+}
+
+.workflow-diag-live svg { animation: spin 1s linear infinite; }
+
+.workflow-diag-toolbar-actions button:disabled {
+  opacity: 0.45;
+  cursor: wait;
+}
+
+.workflow-diag-toolbar-actions button.is-primary {
+  border-color: rgba(129, 140, 248, 0.48);
+  background: rgba(99, 102, 241, 0.16);
+  color: #c7d2fe;
+}
+
+.workflow-diag-error,
+.workflow-diag-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 24px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  color: #fecdd3;
+  background: rgba(244, 63, 94, 0.08);
+  font-size: 12px;
+}
+
+.workflow-diag-loading {
+  min-height: 200px;
+  color: #94a3b8;
+  background: transparent;
+}
+
+.workflow-diag-body {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 20px 26px 28px;
+  scrollbar-color: rgba(129, 140, 248, 0.35) transparent;
+}
+
+.workflow-diag-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.workflow-diag-summary-grid article {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas: 'icon label' 'icon value' 'icon meta';
+  column-gap: 12px;
+  align-items: center;
+  min-height: 92px;
+  padding: 15px;
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.workflow-diag-summary-grid article > svg { grid-area: icon; color: #818cf8; }
+.workflow-diag-summary-grid article > span { grid-area: label; color: #64748b; font-family: 'IBM Plex Mono', monospace; font-size: 8px; letter-spacing: 0.12em; text-transform: uppercase; }
+.workflow-diag-summary-grid article > strong { grid-area: value; color: #f8fafc; font-family: 'Space Grotesk', sans-serif; font-size: 19px; }
+.workflow-diag-summary-grid article > em { grid-area: meta; color: #94a3b8; font-size: 10px; font-style: normal; }
+.workflow-diag-summary-grid article.is-warning { border-color: rgba(251, 146, 60, 0.26); }
+.workflow-diag-summary-grid article.is-warning > svg { color: #fb923c; }
+.workflow-diag-summary-grid article.is-ok > svg { color: #34d399; }
+
+.workflow-diag-native,
+.workflow-diag-card {
+  margin-top: 14px;
+  padding: 17px;
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.024);
+}
+
+.workflow-diag-native {
+  background:
+    radial-gradient(70% 170% at 100% 0%, rgba(59, 130, 246, 0.09), transparent 66%),
+    rgba(255, 255, 255, 0.022);
+}
+
+.workflow-diag-native.is-ready { border-color: rgba(52, 211, 153, 0.2); }
+.workflow-diag-native.is-attention { border-color: rgba(251, 146, 60, 0.24); }
+
+.workflow-diag-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.workflow-diag-section-heading > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.workflow-diag-section-heading svg { color: #818cf8; }
+.workflow-diag-section-heading h3 { margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 14px; }
+.workflow-diag-section-heading > span { display: inline-flex; align-items: center; gap: 5px; color: #94a3b8; font-family: 'IBM Plex Mono', monospace; font-size: 8px; text-transform: uppercase; }
+
+.workflow-diag-native-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.workflow-diag-native-grid div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  background: rgba(2, 6, 12, 0.4);
+}
+
+.workflow-diag-native-grid span { color: #64748b; font-size: 10px; }
+.workflow-diag-native-grid strong { color: #e0e7ff; font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-variant-numeric: tabular-nums; }
+.workflow-diag-native > p { margin: 13px 0 0; color: #94a3b8; font-size: 11px; }
+
+.workflow-diag-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  gap: 14px;
+}
+
+.workflow-diag-stage-list,
+.workflow-diag-findings {
+  max-height: 390px;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.workflow-diag-stage {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 11px;
+  padding: 9px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.workflow-diag-stage:last-child { border-bottom: 0; }
+.workflow-diag-stage-rail { display: grid; place-items: start center; position: relative; }
+.workflow-diag-stage-rail::after { content: ''; position: absolute; top: 27px; bottom: -14px; width: 1px; background: rgba(255, 255, 255, 0.08); }
+.workflow-diag-stage:last-child .workflow-diag-stage-rail::after { display: none; }
+.workflow-diag-stage-rail span { display: grid; width: 25px; height: 25px; place-items: center; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 50%; color: #64748b; font-family: 'IBM Plex Mono', monospace; font-size: 9px; background: #0a1019; }
+.workflow-diag-stage.is-complete .workflow-diag-stage-rail span { border-color: rgba(52, 211, 153, 0.42); color: #6ee7b7; }
+.workflow-diag-stage.is-running .workflow-diag-stage-rail span { border-color: rgba(96, 165, 250, 0.5); color: #93c5fd; box-shadow: 0 0 0 4px rgba(96, 165, 250, 0.08); }
+.workflow-diag-stage.is-error .workflow-diag-stage-rail span { border-color: rgba(251, 113, 133, 0.5); color: #fda4af; }
+
+.workflow-diag-stage-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.workflow-diag-stage-title strong { overflow: hidden; color: #dbe4f0; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.workflow-diag-stage-title em { color: #64748b; font-family: 'IBM Plex Mono', monospace; font-size: 8px; font-style: normal; text-transform: uppercase; }
+.workflow-diag-stage-meta { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-top: 4px; color: #64748b; font-family: 'IBM Plex Mono', monospace; font-size: 8px; }
+.workflow-diag-stage-meta .is-error { color: #fda4af; }
+.workflow-diag-inline-error { margin: 6px 0 0; color: #fecdd3; font-size: 10px; }
+
+.workflow-diag-finding {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 9px;
+  padding: 11px;
+  margin-bottom: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 11px;
+  background: rgba(2, 6, 12, 0.34);
+}
+
+.workflow-diag-finding.is-critical { border-color: rgba(251, 113, 133, 0.24); background: rgba(244, 63, 94, 0.045); }
+.workflow-diag-finding.is-warning { border-color: rgba(251, 191, 36, 0.2); background: rgba(245, 158, 11, 0.035); }
+.workflow-diag-finding-icon { display: grid; width: 28px; height: 28px; place-items: center; border-radius: 8px; background: rgba(129, 140, 248, 0.1); color: #a5b4fc; }
+.workflow-diag-finding.is-critical .workflow-diag-finding-icon { background: rgba(244, 63, 94, 0.1); color: #fb7185; }
+.workflow-diag-finding.is-warning .workflow-diag-finding-icon { background: rgba(245, 158, 11, 0.1); color: #fbbf24; }
+.workflow-diag-finding-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.workflow-diag-finding-title strong { color: #e2e8f0; font-size: 11px; }
+.workflow-diag-finding-title code { color: #64748b; font-size: 8px; }
+.workflow-diag-finding p { margin: 4px 0 0; color: #94a3b8; font-size: 10px; line-height: 1.5; }
+.workflow-diag-finding details { margin-top: 7px; }
+.workflow-diag-finding summary { color: #818cf8; cursor: pointer; font-size: 9px; }
+.workflow-diag-finding pre { max-height: 160px; overflow: auto; padding: 9px; border-radius: 8px; background: #050911; color: #94a3b8; font-size: 8px; white-space: pre-wrap; }
+
+.workflow-diag-empty { min-height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; color: #34d399; text-align: center; }
+.workflow-diag-empty strong { color: #d1fae5; font-size: 12px; }
+.workflow-diag-empty span { max-width: 300px; color: #64748b; font-size: 10px; }
+
+.workflow-diag-filter { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.workflow-diag-filter span { color: #64748b; font-family: 'IBM Plex Mono', monospace; font-size: 8px; text-transform: uppercase; }
+.workflow-diag-filter input { flex: 1 1 auto; min-width: 0; height: 34px; padding: 0 11px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 9px; outline: 0; background: rgba(2, 6, 12, 0.5); color: #dbe4f0; font-size: 10px; }
+.workflow-diag-filter input:focus { border-color: rgba(129, 140, 248, 0.46); }
+
+.workflow-diag-table-wrap { overflow: auto; max-height: 360px; border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 11px; }
+.workflow-diag-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 9px; }
+.workflow-diag-table th { position: sticky; top: 0; z-index: 1; padding: 9px 10px; background: #0b111b; color: #64748b; font-family: 'IBM Plex Mono', monospace; font-size: 8px; text-align: left; text-transform: uppercase; }
+.workflow-diag-table th:first-child { width: 39%; }
+.workflow-diag-table th:nth-child(2) { width: 15%; }
+.workflow-diag-table th:nth-child(3) { width: 20%; }
+.workflow-diag-table th:nth-child(4) { width: 10%; }
+.workflow-diag-table td { overflow: hidden; padding: 8px 10px; border-top: 1px solid rgba(255, 255, 255, 0.045); color: #94a3b8; text-overflow: ellipsis; white-space: nowrap; }
+.workflow-diag-table td:first-child { color: #cbd5e1; font-family: 'IBM Plex Mono', monospace; }
+.workflow-diag-integrity { color: #94a3b8; font-family: 'IBM Plex Mono', monospace; }
+.workflow-diag-integrity.is-ok { color: #6ee7b7; }
+.workflow-diag-integrity.is-error { color: #fda4af; }
+.workflow-diag-table-note { margin: 9px 0 0; color: #64748b; font-size: 9px; }
+
+.workflow-diag-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-top: 15px; color: #475569; font-family: 'IBM Plex Mono', monospace; font-size: 8px; }
+
+@media (max-width: 980px) {
+  .nav-observability-label { display: none; }
+  .nav-observability-btn { width: 38px; padding: 0; }
+  .workflow-diag-summary-grid,
+  .workflow-diag-native-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .workflow-diag-columns { grid-template-columns: 1fr; }
+  .workflow-diag-stage-list,
+  .workflow-diag-findings { max-height: none; }
+}
+
+@media (max-width: 680px) {
+  .workflow-diag-backdrop { padding: 0; }
+  .workflow-diag-modal { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
+  .workflow-diag-header { padding: 18px 16px 14px; }
+  .workflow-diag-header p { display: none; }
+  .workflow-diag-header-actions a { width: 34px; padding: 0; font-size: 0; }
+  .workflow-diag-toolbar { align-items: flex-start; padding: 11px 16px; }
+  .workflow-diag-live-state { align-items: flex-start; flex-direction: column; gap: 3px; }
+  .workflow-diag-health-dot { display: none; }
+  .workflow-diag-toolbar-actions button { width: 34px; padding: 0; font-size: 0; }
+  .workflow-diag-body { padding: 14px 16px 22px; }
+  .workflow-diag-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .workflow-diag-native-grid { grid-template-columns: 1fr; }
+  .workflow-diag-table th:first-child { width: 58%; }
+  .workflow-diag-table th:nth-child(2) { width: 25%; }
+  .workflow-diag-table th:nth-child(3),
+  .workflow-diag-table td:nth-child(3),
+  .workflow-diag-table th:nth-child(4),
+  .workflow-diag-table td:nth-child(4) { display: none; }
+}
+
+.location-grid-contract-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.location-grid-contract-bar > span {
+  padding: 4px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+}
+
+.location-grid-contract-bar .location-grid-status.is-ready {
+  color: var(--success);
+}
+
+.location-grid-contract-bar .location-grid-status.is-degraded {
+  color: var(--warning);
+}
+
+.location-grid-build-stages {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.location-grid-stage,
+.location-view-cell {
+  position: relative;
+  display: block;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  color: inherit;
+  text-align: left;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+}
+
+.location-grid-stage {
+  aspect-ratio: 16 / 9;
+}
+
+.location-grid-stage:not(:disabled),
+.location-view-cell:not(:disabled) {
+  cursor: pointer;
+  transition: border-color 180ms ease, transform 180ms ease;
+}
+
+.location-grid-stage:not(:disabled):hover,
+.location-view-cell:not(:disabled):hover {
+  border-color: var(--accent-border);
+  transform: translateY(-2px);
+}
+
+.location-grid-stage:disabled,
+.location-view-cell:disabled {
+  cursor: default;
+  border-style: dashed;
+}
+
+.location-grid-stage-label {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  padding: 4px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  color: var(--text-primary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: rgba(7, 12, 18, 0.82);
+  backdrop-filter: blur(10px);
+}
+
+.location-view-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.location-grid-artifact.is-cardinal .location-view-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 720px;
+}
+
+.location-view-cell {
+  aspect-ratio: 16 / 9;
+}
+
+.location-grid-stage .overflow-media-slot,
+.location-grid-stage .media-image-wrapper,
+.location-grid-stage img,
+.location-view-cell .overflow-media-slot,
+.location-view-cell .media-image-wrapper,
+.location-view-cell img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.location-grid-stage img,
+.location-grid-stage .media-image,
+.location-view-cell img,
+.location-view-cell .media-image {
+  object-fit: cover;
+  object-position: center;
+}
+
+@media (max-width: 760px) {
+  .location-grid-build-stages {
+    grid-template-columns: 1fr;
+  }
+
+  .location-view-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .location-sublocation-list {
   display: flex;
   flex-direction: column;

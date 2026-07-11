@@ -3686,24 +3686,46 @@ def make_project_tool_executor(
         response["cast_id"] = cast_id
         return json.dumps(response, ensure_ascii=False, indent=2)
 
-    def _refresh_location_direction_cells(location_id: str) -> dict[str, Any]:
-        """Re-cut cardinal cells from the grid primary and re-point frames.
+    def _refresh_location_view_cells(location_id: str) -> dict[str, Any]:
+        """Re-cut the active grid layout from the primary and re-point frames.
 
         EVERY path that changes locations/primary/{id}.png must run this:
-        the per-frame resolver serves locations/variants/{id}_{facing}.png,
-        so a changed primary otherwise leaves frames on stale cells (or
-        quartering a non-grid primary into garbage crops). The cut also
+        the per-frame resolver serves locations/variants/{id}_{view}.png,
+        so a changed primary otherwise leaves frames on stale cells. The cut also
         rewrites the {id}.grid.json provenance sidecar the resolver checks.
         """
-        from pipeline.handlers.location_grid import extract_directional_location_variants
+        from media.paths import location_grid_provenance_path
+        from pipeline.handlers.location_grid import extract_location_variants
+        from pipeline.spatial.location_contract import infer_location_grid_mode
 
-        summary: dict[str, Any] = {"cells_recut": [], "frames_repointed": 0}
+        summary: dict[str, Any] = {
+            "cells_recut": [],
+            "frames_repointed": 0,
+            "grid_mode": "",
+        }
         grid_primary = project_root / "locations" / "primary" / f"{location_id}.png"
         if not grid_primary.exists():
             summary["note"] = "grid primary missing; cells not re-cut"
             return summary
+        provenance = project_root / location_grid_provenance_path(location_id)
+        persisted_mode = ""
+        persisted_cells: list[str] = []
+        if provenance.exists():
+            try:
+                metadata = json.loads(provenance.read_text(encoding="utf-8")) or {}
+                persisted_mode = str(metadata.get("grid_mode") or "")
+                persisted_cells = [str(key) for key in metadata.get("cells") or []]
+            except Exception:  # noqa: BLE001 - a fresh cut rewrites bad provenance
+                pass
+        mode = infer_location_grid_mode(
+            persisted_mode=persisted_mode,
+            variant_keys=persisted_cells,
+        )
+        summary["grid_mode"] = mode
         try:
-            variants = extract_directional_location_variants(grid_primary, location_id)
+            variants = extract_location_variants(
+                grid_primary, location_id, grid_mode=mode
+            )
         except Exception as exc:  # noqa: BLE001 - cut is best-effort
             summary["note"] = f"cell re-cut failed: {exc}"
             return summary
@@ -3712,15 +3734,15 @@ def make_project_tool_executor(
             store = GraphStore(project_root)
             if store.exists():
                 from pipeline.graph.runtime_state import (
-                    mark_location_direction_variant_asset,
+                    mark_location_view_variant_asset,
                     refresh_frame_location_media_paths,
                 )
 
                 graph = store.load()
                 stamped = False
-                for direction in variants.keys():
+                for view_key in variants.keys():
                     try:
-                        if mark_location_direction_variant_asset(graph, location_id, direction):
+                        if mark_location_view_variant_asset(graph, location_id, view_key):
                             stamped = True
                     except Exception:  # noqa: BLE001 - one bad variant must not break the rest
                         continue
@@ -3730,10 +3752,10 @@ def make_project_tool_executor(
                     store.save(graph)
         except Exception as exc:  # noqa: BLE001 - pointer refresh is additive
             summary["note"] = f"variant/pointer refresh incomplete: {exc}"
-        for direction in variants.keys():
+        for view_key in variants.keys():
             mark_project_file_change(
                 project_root,
-                f"locations/variants/{location_id}_{direction}.png",
+                f"locations/variants/{location_id}_{view_key}.png",
                 source="morpheus_location_cell_refresh",
             )
         return summary
@@ -3751,9 +3773,9 @@ def make_project_tool_executor(
         if force and output_abs.exists():
             output_abs.unlink()
 
-        # The primary IS the 2x2 directional grid: generate through the grid
+        # The primary IS the configured versioned grid (3x3 spectrum by default):
         # handler (same endpoint as Phase 4), never /internal/generate-frame —
-        # a flat image here poisons every cardinal cell cut from it.
+        # a flat image here poisons every view cell cut from it.
         grid_request: dict[str, Any] = {
             "prompt": prompt_payload.get("prompt") or "",
             "location_id": location_id,
@@ -3761,7 +3783,14 @@ def make_project_tool_executor(
             "output_format": output_abs.suffix.lstrip(".") or "png",
             "template_type": prompt_payload.get("template_type") or "exterior",
         }
-        for key in ("seed", "cardinal_views", "floorplan", "root_floorplan", "sub_anchor"):
+        for key in (
+            "seed",
+            "cardinal_views",
+            "floorplan",
+            "root_floorplan",
+            "sub_anchor",
+            "spatial_construct",
+        ):
             value = prompt_payload.get(key)
             if value:
                 grid_request[key] = value
@@ -3781,7 +3810,7 @@ def make_project_tool_executor(
             modified_by="morpheus_apply_mode",
         )
         mark_project_file_change(project_root, rel_output, source="morpheus_regenerate_location")
-        response["direction_cells"] = _refresh_location_direction_cells(location_id)
+        response["location_views"] = _refresh_location_view_cells(location_id)
         response["graph_image_path"] = rel_output
         response["prompt_path"] = _project_relative(prompt_path)
         response["location_id"] = location_id

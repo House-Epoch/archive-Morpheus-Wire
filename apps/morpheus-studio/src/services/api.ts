@@ -19,7 +19,19 @@ import type {
 } from '../types';
 
 // API Configuration
+function isViteDevSurface(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.location.port === '5173' || window.location.port === '4173';
+}
+
 function resolveDefaultApiBaseUrl() {
+  // The Vite server owns the browser-facing origin in local development.
+  // Keep browser requests same-origin so Docker/REP-Box and LAN clients do
+  // not interpret a host-side 127.0.0.1 as their own loopback interface.
+  if (isViteDevSurface()) {
+    return '';
+  }
+
   const explicit = import.meta.env.VITE_API_URL as string | undefined;
   if (explicit) {
     return explicit.replace(/\/+$/, '');
@@ -41,6 +53,9 @@ function resolveDefaultApiBaseUrl() {
 }
 
 function resolveDefaultWsBaseUrl(apiUrl: string) {
+  if (isViteDevSurface()) {
+    return '/ws';
+  }
   const explicit = import.meta.env.VITE_WS_URL as string | undefined;
   if (explicit) {
     return explicit.replace(/\/+$/, '');
@@ -74,6 +89,9 @@ let apiAccessToken: string | null = null;
 // grants strictly read-only access to the shared project.
 let apiShareToken: string | null = null;
 const bridgeBaseUrl = (() => {
+  if (isViteDevSurface()) {
+    return '';
+  }
   const explicit = import.meta.env.VITE_BRIDGE_URL as string | undefined;
   if (explicit) {
     return explicit.replace(/\/+$/, '');
@@ -1157,7 +1175,7 @@ async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
   // Cast / location / prop cards are square — use the entity-specific
   // transforms so the CDN serves a 640x640 (preview) and 320x320
   // (thumbnail) variant instead of letterboxing a 16:9 derivation.
-  const [imageUrl, thumbnailUrl, stateVariants, directionalCells] = await Promise.all([
+  const [imageUrl, thumbnailUrl, stateVariants, directionalCells, locationGrid] = await Promise.all([
     resolveProjectMediaUrl(normalized.imageUrl, MEDIA_ENTITY_PREVIEW_TRANSFORM),
     resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl, MEDIA_ENTITY_THUMBNAIL_TRANSFORM),
     Promise.all(
@@ -1177,6 +1195,32 @@ async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
         imageUrl: await resolveProjectMediaUrl(cell.imageUrl, MEDIA_ENTITY_PREVIEW_TRANSFORM),
       })),
     ),
+    normalized.locationGrid
+      ? Promise.all([
+          resolveProjectMediaUrl(
+            normalized.locationGrid.primary?.imageUrl,
+            MEDIA_ENTITY_PREVIEW_TRANSFORM,
+          ),
+          resolveProjectMediaUrl(
+            normalized.locationGrid.buildUp?.imageUrl,
+            MEDIA_ENTITY_PREVIEW_TRANSFORM,
+          ),
+          Promise.all(
+            (normalized.locationGrid.cells || []).map(async (cell) => ({
+              ...cell,
+              imageUrl: await resolveProjectMediaUrl(
+                cell.imageUrl,
+                MEDIA_ENTITY_PREVIEW_TRANSFORM,
+              ),
+            })),
+          ),
+        ]).then(([primaryUrl, buildUpUrl, cells]) => ({
+          ...normalized.locationGrid!,
+          primary: { ...normalized.locationGrid!.primary, imageUrl: primaryUrl },
+          buildUp: { ...normalized.locationGrid!.buildUp, imageUrl: buildUpUrl },
+          cells,
+        }))
+      : undefined,
   ]);
   return {
     ...normalized,
@@ -1184,6 +1228,7 @@ async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
     thumbnailUrl,
     stateVariants,
     directionalCells,
+    locationGrid,
   };
 }
 
@@ -1302,6 +1347,20 @@ export const WorkspaceAPI = {
     reason?: string;
   }> =>
     fetchApi(`/api/projects/${projectId}/schema/refresh`, { method: 'POST' }),
+};
+
+// ============================================================================
+// Local workflow ledger + integrity observability
+// ============================================================================
+
+export const ObservabilityAPI = {
+  get: (projectId: string, verifyHashes = false): Promise<import('../types').WorkflowObservabilityReport> =>
+    fetchApi(`/api/projects/${projectId}/observability?verify_hashes=${verifyHashes ? 'true' : 'false'}`),
+
+  scan: (projectId: string, verifyHashes = true): Promise<import('../types').WorkflowObservabilityReport> =>
+    fetchApi(`/api/projects/${projectId}/observability/scan?verify_hashes=${verifyHashes ? 'true' : 'false'}`, {
+      method: 'POST',
+    }),
 };
 
 // ============================================================================
@@ -2029,12 +2088,20 @@ export class WebSocketService {
     );
     const wsUrl = new URL(resolvedHttp.toString());
     wsUrl.protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    if (apiAccessToken) {
-      wsUrl.searchParams.set('access_token', apiAccessToken);
-    } else if (apiShareToken) {
+    if (apiShareToken) {
       wsUrl.searchParams.set('share_token', apiShareToken);
     }
-    const socket = new WebSocket(wsUrl.toString());
+    // Browser WebSockets cannot set an Authorization header. Carry bearer
+    // auth in an offered subprotocol instead of the URL so a failed socket
+    // cannot print the signed credential in console/network error text. The
+    // gateway authenticates the credential-bearing protocol but negotiates
+    // only the stable public protocol name.
+    const socket = apiAccessToken
+      ? new WebSocket(wsUrl.toString(), [
+          'morpheuswire-v1',
+          `morpheuswire-bearer.${apiAccessToken}`,
+        ])
+      : new WebSocket(wsUrl.toString());
     this.ws = socket;
 
     socket.onopen = () => {
@@ -2218,6 +2285,7 @@ export const wsService = new WebSocketService();
 
 export const API = {
   workspace: WorkspaceAPI,
+  observability: ObservabilityAPI,
   projects: ProjectsAPI,
   concept: CreativeConceptAPI,
   contextReview: ContextReviewAPI,

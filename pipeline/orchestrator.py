@@ -125,6 +125,7 @@ from core.morpheuswire_contracts import (
     minimum_scene_count_for_frame_budget,
 )
 from core.telemetry import PHASE_ENV, RUN_ID_ENV, emit_event, generate_run_id, with_run_context
+from pipeline.kernel.workflow_ledger import create_local_workflow_ledger
 from pipeline.graph.api import bind_correlation_id, install_correlation_log_filter
 from pipeline.video_prompt_projection import build_video_request_projection, generate_video_prompt_projection
 from pipeline import whisper_check as _whisper_check
@@ -932,14 +933,18 @@ def main() -> None:
     # ContextVar and instead rely on the same env vars via the fallback
     # in pipeline.llm.xai_client._track_xai_usage.
     try:
-        from core.usage_tracking import set_current_context
+        from core.usage_tracking import install_usage_tracker, set_current_context
         set_current_context(
             project_id=(os.environ.get("MORPHEUSWIRE_CURRENT_PROJECT_ID") or args.project) or None,
             user_id=(os.environ.get("MORPHEUSWIRE_CURRENT_USER_ID") or os.environ.get("MORPHEUSWIRE_OWNER_USER_ID")) or None,
             team_id=os.environ.get("MORPHEUSWIRE_CURRENT_TEAM_ID") or None,
             run_id=os.environ.get("MORPHEUSWIRE_CURRENT_RUN_ID") or PIPELINE_RUN_ID,
-            phase=os.environ.get("MORPHEUSWIRE_CURRENT_PHASE") or "pipeline_boot",
+            phase=os.environ.get("MORPHEUSWIRE_CURRENT_PHASE") or os.environ.get("MORPHEUSWIRE_PHASE") or "pipeline_boot",
         )
+        # Orchestrator is a short-lived subprocess: install the drain loop so
+        # token_usage rows actually flush to Supabase (and Admin Console cost
+        # panels) instead of dying with the process when only create_task is used.
+        install_usage_tracker()
     except Exception as _exc:
         _PIPELINE_LOGGER.warning("Usage tracking context setup failed: %s", _exc, exc_info=True)
 
@@ -983,9 +988,42 @@ def main() -> None:
     pipeline_timer = Timer()
     phase_timers: dict[str, Timer] = {}
 
+    # Local-first shadow ledger.  This never participates in claims or leases;
+    # pipeline_jobs remains the sole execution authority.  The UI-side local
+    # launcher sets MORPHEUSWIRE_WORKFLOW_LEDGER=shadow by default, while
+    # direct/hosted runs remain opt-in through the exact three-value flag.
+    workflow_ledger = create_local_workflow_ledger(
+        PROJECT_DIR,
+        run_id=PIPELINE_RUN_ID,
+        project_id=(os.environ.get("MORPHEUSWIRE_CURRENT_PROJECT_ID") or args.project),
+    )
+    if workflow_ledger is not None and not workflow_ledger.safe_start_run(
+        dry_run=dry_run,
+        start_phase=only_phase if only_phase is not None else 0,
+        end_phase=only_phase if only_phase is not None else (7 if through_phase is None else through_phase),
+        only_phase=only_phase,
+        job_id=os.environ.get("MORPHEUSWIRE_CURRENT_RUN_ID", ""),
+        metadata={
+            "resume": bool(args.resume),
+            "skeletonOnly": bool(SKELETON_ONLY_MODE),
+            "live": bool(LIVE_MODE),
+        },
+    ):
+        workflow_ledger = None
+
     # Start and verify server (needed even for single-phase runs -- pipeline skills call it)
-    start_server(dry_run)
-    wait_for_server(dry_run)
+    try:
+        start_server(dry_run)
+        wait_for_server(dry_run)
+    except BaseException as exc:
+        if workflow_ledger is not None:
+            workflow_ledger.safe_finish_run(
+                status="failed",
+                duration_seconds=pipeline_timer.elapsed(),
+                error=exc,
+            )
+            workflow_ledger.safe_export_report()
+        raise
 
     export_path: str | None = None
 
@@ -1000,19 +1038,69 @@ def main() -> None:
         )
         if through_phase is not None and start_phase > through_phase:
             log_ok(f"Phases through {through_phase} are already complete — nothing to resume.")
+            if workflow_ledger is not None:
+                workflow_ledger.safe_update_run_scope(
+                    start_phase=start_phase,
+                    end_phase=through_phase,
+                    only_phase=only_phase,
+                )
+                workflow_ledger.safe_finish_run(
+                    status="skipped",
+                    duration_seconds=pipeline_timer.elapsed(),
+                    metadata={"reason": "requested_phases_already_complete"},
+                )
+                workflow_ledger.safe_export_report()
             stop_server()
             return
         if start_phase >= 8:
             log_ok("All phases already complete — nothing to resume.")
+            if workflow_ledger is not None:
+                workflow_ledger.safe_update_run_scope(
+                    start_phase=start_phase,
+                    end_phase=7,
+                    only_phase=only_phase,
+                )
+                workflow_ledger.safe_finish_run(
+                    status="skipped",
+                    duration_seconds=pipeline_timer.elapsed(),
+                    metadata={"reason": "pipeline_already_complete"},
+                )
+                workflow_ledger.safe_export_report()
             stop_server()
             return
         log(f"Resuming from phase {start_phase} ({PHASE_NAMES.get(start_phase, '?')})")
     end_phase = 7 if through_phase is None else through_phase
+    if workflow_ledger is not None:
+        workflow_ledger.safe_update_run_scope(
+            start_phase=only_phase if only_phase is not None else start_phase,
+            end_phase=only_phase if only_phase is not None else end_phase,
+            only_phase=only_phase,
+        )
 
     def _run_phase(n: int) -> str | None:
         """Run phase n. Returns export path for phase 7, else None."""
         phase_label = _phase_label(n)
         os.environ[PHASE_ENV] = phase_label
+        # Keep usage-context phase in lockstep so token_usage.metadata.phase
+        # (and Admin Console cost-by-stage) attribute to the live phase, not
+        # the boot-time "pipeline_boot" sticky value.
+        try:
+            from core.usage_tracking import set_current_context
+            set_current_context(phase=phase_label)
+        except Exception:
+            pass
+        ledger_stage = (
+            workflow_ledger.safe_begin_stage(
+                n,
+                metadata={
+                    "telemetryPhase": phase_label,
+                    "dryRun": bool(dry_run),
+                    "onlyPhase": only_phase,
+                },
+            )
+            if workflow_ledger is not None
+            else None
+        )
         emit_event(
             PROJECT_DIR,
             event="phase_started",
@@ -1055,6 +1143,14 @@ def main() -> None:
                     next_phase = n + 1
                     if next_phase <= 7:
                         advance_phase(n, next_phase, dry_run)
+                    if workflow_ledger is not None:
+                        workflow_ledger.safe_finish_stage(
+                            ledger_stage,
+                            status="skipped",
+                            skip_reason="existing_outputs_reusable",
+                            issues=[],
+                        )
+                        workflow_ledger.safe_export_report()
                     return None
                 log_warn(
                     f"Re-running phase {n} to heal incomplete artifacts: "
@@ -1069,6 +1165,14 @@ def main() -> None:
                 phase_timers=phase_timers,
             )
             if n == 7:
+                if workflow_ledger is not None:
+                    workflow_ledger.safe_finish_stage(
+                        ledger_stage,
+                        status="completed",
+                        issues=[],
+                        diagnostics={"exportPath": result},
+                    )
+                    workflow_ledger.safe_export_report()
                 emit_event(
                     PROJECT_DIR,
                     event="phase_completed",
@@ -1077,7 +1181,14 @@ def main() -> None:
                     details={"phase_number": n, "phase_name": PHASE_NAMES.get(n, str(n))},
                 )
                 return result
-        except Exception as exc:
+        except BaseException as exc:
+            if workflow_ledger is not None:
+                workflow_ledger.safe_finish_stage(
+                    ledger_stage,
+                    status="failed",
+                    error=exc,
+                )
+                workflow_ledger.safe_export_report()
             emit_event(
                 PROJECT_DIR,
                 event="phase_failed",
@@ -1091,6 +1202,22 @@ def main() -> None:
                 },
             )
             raise
+
+        quality_issues: list[str] = []
+        if not dry_run and n in (1, 2, 3, 4, 5, 6) and not (SKELETON_ONLY_MODE and n == 1):
+            try:
+                reusable, quality_issues = _phase_reuse_status(n, PROJECT_DIR)
+                if reusable:
+                    quality_issues = []
+            except Exception as exc:
+                quality_issues = [f"post-stage quality check failed: {type(exc).__name__}: {exc}"]
+        if workflow_ledger is not None:
+            workflow_ledger.safe_finish_stage(
+                ledger_stage,
+                status="completed",
+                issues=quality_issues,
+            )
+            workflow_ledger.safe_export_report()
 
         emit_event(
             PROJECT_DIR,
@@ -1133,7 +1260,7 @@ def main() -> None:
             # Full or resumed pipeline — run from start_phase through end_phase
             for phase_num in range(start_phase, end_phase + 1):
                 export_path = _run_phase(phase_num)
-    except Exception as exc:
+    except BaseException as exc:
         # Emit a structured pipeline_failed event with the exception class +
         # message so Railway log aggregation can classify failures without
         # parsing free-text stack traces. The traceback still goes to stderr
@@ -1152,6 +1279,14 @@ def main() -> None:
                 "only_phase": only_phase,
             },
         )
+        if workflow_ledger is not None:
+            workflow_ledger.safe_finish_run(
+                status="failed",
+                duration_seconds=pipeline_timer.elapsed(),
+                error=exc,
+                metadata={"startPhase": start_phase, "endPhase": end_phase, "onlyPhase": only_phase},
+            )
+            workflow_ledger.safe_export_report()
         raise
 
     finally:
@@ -1177,6 +1312,13 @@ def main() -> None:
             },
         },
     )
+    if workflow_ledger is not None:
+        workflow_ledger.safe_finish_run(
+            status="completed",
+            duration_seconds=pipeline_timer.elapsed(),
+            metadata={"exportPath": export_path},
+        )
+        workflow_ledger.safe_export_report()
     print_summary(pipeline_timer, phase_timers, export_path)
 
 

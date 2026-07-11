@@ -41,6 +41,13 @@ def _manifest_export_path(manifest: dict[str, Any]) -> str | None:
     return text or None
 
 
+def _frame_intent_count(project_dir: Path) -> int:
+    payload = load_json(project_dir / "creative_output" / "frame_intent.json", {})
+    if not isinstance(payload, dict):
+        return 0
+    return sum(1 for key, value in payload.items() if str(key).strip() and isinstance(value, dict))
+
+
 def pipeline_artifact_progress(
     project_dir: Path,
     manifest: dict[str, Any],
@@ -48,7 +55,9 @@ def pipeline_artifact_progress(
 ) -> dict[str, Any]:
     graph_data = graph if graph is not None else _graph_data(project_dir)
     manifest_frames = _materialized_manifest_frames(manifest, graph_data)
-    expected_frame_count = len(manifest_frames)
+    # Skeleton-era projects materialize frames into frame_intent.json before
+    # the graph / project_manifest.frames list exists.
+    expected_frame_count = max(len(manifest_frames), _frame_intent_count(project_dir))
 
     composed_frame_count = 0
     clip_count = 0

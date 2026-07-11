@@ -3182,8 +3182,15 @@ async def _run_claimed_job_body(
     env.setdefault("MORPHEUSWIRE_LOCATION_GRID_MODE", "shot_spectrum_3x3")
     env.setdefault("MORPHEUSWIRE_LOCATION_PREVIS", "solid_lit")
     env.setdefault("MORPHEUSWIRE_LOCATION_PROMPT_DENSITY", "skeleton_first")
+    # Native 3D is the product contract; degraded text-only mode must be an
+    # explicit operator choice rather than a worker-side silent default.
+    env.setdefault("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", "full")
     env.setdefault("MORPHEUSWIRE_PREFERRED_SPATIAL", "1")
-    env.setdefault("MORPHEUSWIRE_SPATIAL_BACKEND", "mapcog_native")
+    env.setdefault("MORPHEUSWIRE_NATIVE3D_REQUIRED", "1")
+    env.setdefault("MORPHEUSWIRE_FRAME_SPATIAL_REFERENCE", "1")
+    env.setdefault("MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE", "1")
+    env.setdefault("MORPHEUSWIRE_PRIOR_FRAME_REF", "0")
+    env.setdefault("MORPHEUSWIRE_SPATIAL_BACKEND", "native3d")
     # Windows-only: pin the subprocess's stdin/stdout/stderr to utf-8 so
     # `print()` of pipeline log headers ("PHASE 2 -- Parser → Frame
     # Enricher → Grok → Validator") doesn't crash with `UnicodeEncodeError`

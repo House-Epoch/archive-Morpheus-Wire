@@ -1,35 +1,30 @@
-"""G-H3 — load and validate morpheus_spatial_v1 contract fixtures.
+"""Load and validate the native Morpheuse spatial contract examples.
 
-Fixtures live under ``docs/contracts/morpheus_spatial_v1/``. MapCog CI should
-load the same directory (copy or subtree). Breaking changes require ``v2``.
+The fixtures are the stable, service-free interchange surface between graph
+authoring, location construction, exact frame solving, persistence, and image
+generation. They intentionally describe persisted native data rather than HTTP
+requests to a separate spatial process.
 """
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
-# Repo-relative default; tests may pass absolute path.
 _CONTRACTS_REL = Path("docs") / "contracts" / "morpheus_spatial_v1"
 
 FIXTURE_NAMES: tuple[str, ...] = (
-    "health_response.json",
-    "scope_scene_request.json",
-    "scope_scene_response.json",
-    "worlds_build_request.json",
-    "worlds_build_response.json",
-    "acts_place_request.json",
-    "acts_place_response.json",
-    "acts_camera_request.json",
-    "acts_camera_response.json",
-    "error_camera_in_place.json",
+    "native_health.json",
+    "location_construct.json",
+    "spatial_world.json",
+    "act_frame_v2.json",
+    "frame_grounding_pack.json",
 )
 
 
 def contracts_dir(repo_root: Path | str | None = None) -> Path:
     if repo_root is None:
-        # pipeline/spatial/contracts_v1.py → repo root is parents[2]
         return Path(__file__).resolve().parents[2] / _CONTRACTS_REL
     return Path(repo_root) / _CONTRACTS_REL
 
@@ -49,138 +44,129 @@ def list_fixtures(*, repo_root: Path | str | None = None) -> list[Path]:
     return [root / name for name in FIXTURE_NAMES]
 
 
-def _walk_for_camera_kind(obj: Any, path: str = "$") -> list[str]:
-    """Return paths where kind==camera appears (forbidden on place forms)."""
-    hits: list[str] = []
-    if isinstance(obj, dict):
-        kind = obj.get("kind")
-        if isinstance(kind, str) and kind.strip().lower() == "camera":
-            hits.append(path)
-        for key, value in obj.items():
-            hits.extend(_walk_for_camera_kind(value, f"{path}.{key}"))
-    elif isinstance(obj, list):
-        for i, value in enumerate(obj):
-            hits.extend(_walk_for_camera_kind(value, f"{path}[{i}]"))
-    return hits
+def _digest(value: Any, label: str, errors: list[str]) -> None:
+    text = str(value or "")
+    if len(text) != 64 or any(ch not in "0123456789abcdef" for ch in text.lower()):
+        errors.append(f"{label} must be a SHA-256 hex digest")
 
 
-def validate_fixture(name: str, data: dict[str, Any] | None = None, *, repo_root: Path | str | None = None) -> list[str]:
-    """Return list of validation errors (empty = ok)."""
+def validate_fixture(
+    name: str,
+    data: dict[str, Any] | None = None,
+    *,
+    repo_root: Path | str | None = None,
+) -> list[str]:
+    """Return validation errors for one persisted native contract example."""
     if data is None:
         data = load_fixture(name, repo_root=repo_root)
     errors: list[str] = []
-    base = name.replace(".json", "")
+    base = name.removesuffix(".json")
+    try:
+        if base == "native_health":
+            if data.get("ok") is not True:
+                errors.append("native health must be ok")
+            if data.get("backend") != "native3d":
+                errors.append("native health backend must be native3d")
+            if data.get("in_process") is not True or data.get("packaged") is not True:
+                errors.append("native provider must be packaged and in process")
+            return errors
 
-    if base == "health_response":
-        if data.get("status") not in {"ok", "healthy"}:
-            errors.append("health.status must be ok|healthy")
-        if data.get("service") != "mapcog-spatial":
-            errors.append("health.service must be mapcog-spatial")
-        return errors
+        if base == "location_construct":
+            from pipeline.spatial.constructs import LocationConstruct, content_hash
 
-    if base == "error_camera_in_place":
-        if data.get("ok") is not False:
-            errors.append("error.ok must be false")
-        if data.get("code") != "CAMERA_IN_PLACE_FORM":
-            errors.append("error.code must be CAMERA_IN_PLACE_FORM")
-        where = data.get("where") or {}
-        if where.get("route") != "/v1/acts/place":
-            errors.append("error.where.route must be /v1/acts/place")
-        return errors
+            model = LocationConstruct.model_validate(data)
+            if model.schema_version != "morpheus.location_construct/v1":
+                errors.append("invalid location construct schema")
+            if model.coordinate_system.get("z_axis") != "+north":
+                errors.append("canonical construct must use +Z north")
+            if model.engine_coordinate_system.get("z_axis") != "+south":
+                errors.append("engine boundary must be declared as +Z south")
+            if not model.authored_floorplan or not model.engine_env:
+                errors.append("construct requires authored floorplan and exact engine env")
+            _digest(model.source_hash, "source_hash", errors)
+            _digest(model.construct_hash, "construct_hash", errors)
+            if model.source_hash != content_hash(model.authored_floorplan):
+                errors.append("source_hash does not match authored_floorplan")
+            hash_payload = model.model_dump(mode="json")
+            hash_payload.pop("construct_hash", None)
+            hash_payload.pop("artifacts", None)
+            if model.construct_hash != content_hash(hash_payload):
+                errors.append("construct_hash does not match immutable construct content")
+            return errors
 
-    if base.endswith("_request"):
-        if "project_token" not in data:
-            errors.append(f"{base}: missing project_token")
-        if base == "scope_scene_request":
-            if data.get("mode") != "draft":
-                errors.append("scope request mode must be draft")
-            if not data.get("locations"):
-                errors.append("scope request locations required")
-            if not data.get("scene_id"):
-                errors.append("scope request scene_id required")
-        if base == "worlds_build_request":
-            graph = data.get("graph") or {}
-            if not (graph.get("locations") or graph.get("world")):
-                errors.append("build request needs graph.world or graph.locations")
-        if base == "acts_place_request":
-            if "world_version" not in data:
-                errors.append("place request needs world_version")
-            cam_hits = _walk_for_camera_kind(data)
-            if cam_hits:
-                errors.append(f"place request must not contain kind=camera at {cam_hits}")
-            # also reject top-level cameras key
-            if "cameras" in data or "camera" in data:
-                errors.append("place request must not have top-level camera fields")
-            for beat in data.get("beats") or []:
-                if isinstance(beat, dict) and ("camera" in beat or "cameras" in beat):
-                    errors.append("place beat must not include camera fields")
-        if base == "acts_camera_request":
-            if "world_version" not in data:
-                errors.append("camera request needs world_version")
-            if not data.get("frames"):
-                errors.append("camera request needs frames[]")
-        return errors
+        if base == "spatial_world":
+            from pipeline.graph.schema_support import SpatialWorldState
+            from pipeline.spatial.constructs import content_hash
 
-    if base.endswith("_response"):
-        if data.get("ok") is not True:
-            errors.append(f"{base}: ok must be true")
-        if base == "scope_scene_response":
-            if data.get("status") != "draft":
-                errors.append("scope response status must be draft (not a world pin)")
-            if not data.get("scope_ref"):
-                errors.append("scope response needs scope_ref")
-            if "world_version" in data and data.get("world_version") not in (None, "", 0):
-                # draft must not pin world
-                errors.append("scope draft response must not set world_version pin")
-        if base == "worlds_build_response":
-            if data.get("world_version") is None:
-                errors.append("build response needs world_version")
-            cref = data.get("construct_ref_map")
-            if not isinstance(cref, dict) or not cref:
-                errors.append("build response needs non-empty construct_ref_map")
-            if "unmapped_location_ids" not in data:
-                errors.append("build response needs unmapped_location_ids list")
-        if base == "acts_place_response":
-            if data.get("world_version") is None:
-                errors.append("place response needs world_version")
-            beats = data.get("beats") or []
-            if not beats:
-                errors.append("place response needs beats[]")
-            for beat in beats:
-                if not isinstance(beat, dict):
-                    continue
-                resolved = beat.get("resolved") or {}
-                # resolved cast must not invent cameras
-                if "camera" in resolved or "cameras" in resolved:
-                    errors.append("place resolved must not include cameras")
-        if base == "acts_camera_response":
-            frames = data.get("frames") or []
-            if not frames:
-                errors.append("camera response needs frames[]")
-            for fr in frames:
-                if not isinstance(fr, dict):
-                    continue
-                if not fr.get("stamp") and not fr.get("previs"):
-                    errors.append(f"frame {fr.get('frame_id')} needs stamp or previs")
-        return errors
+            model = SpatialWorldState.model_validate(data)
+            if model.provider != "native3d" or model.status != "built":
+                errors.append("spatial world must identify a built native3d world")
+            if not model.construct_ref_map:
+                errors.append("spatial world requires construct refs")
+            _digest(model.world_hash, "world_hash", errors)
+            for location_id, ref in model.construct_ref_map.items():
+                if ref.location_id != location_id:
+                    errors.append(f"construct map key mismatch for {location_id}")
+                _digest(ref.construct_hash, f"{location_id}.construct_hash", errors)
+            expected_world_hash = content_hash({
+                key: model.construct_ref_map[key].construct_hash
+                for key in sorted(model.construct_ref_map)
+            })
+            if model.world_hash != expected_world_hash:
+                errors.append("world_hash does not match construct hash index")
+            return errors
 
-    errors.append(f"unknown fixture kind: {name}")
+        if base == "act_frame_v2":
+            from pipeline.spatial.act_frame import ActFramePayload
+
+            model = ActFramePayload.model_validate(data)
+            if model.schema_version != 2 or model.source != "native3d":
+                errors.append("act frame must be native schema v2")
+            for field_name in ("location_construct_hash", "intent_hash", "solve_hash"):
+                _digest(getattr(model, field_name), field_name, errors)
+            if not model.camera.get("authored_intent"):
+                errors.append("act frame must retain authored camera intent")
+            if not model.camera.get("eye") or not model.camera.get("look_at"):
+                errors.append("act frame must retain resolved camera eye/look-at")
+            if not model.cast_placement and not model.prop_placement:
+                errors.append("act frame must retain exact world placements")
+            if not model.clean_pov_path or "clean_pov" not in model.artifacts:
+                errors.append("act frame requires a content-addressed clean POV")
+            return errors
+
+        if base == "frame_grounding_pack":
+            if data.get("schema_version") != "morpheus.frame_grounding/v2":
+                errors.append("invalid frame grounding schema")
+            for field_name in (
+                "location_construct_hash",
+                "intent_hash",
+                "solve_hash",
+                "act_frame_hash",
+            ):
+                _digest(data.get(field_name), field_name, errors)
+            if not data.get("camera") or not data.get("placements"):
+                errors.append("grounding pack requires camera and placements")
+            if not data.get("artifacts") or not data.get("act_frame_path"):
+                errors.append("grounding pack requires artifact and act-frame lineage")
+            return errors
+
+        errors.append(f"unknown fixture kind: {name}")
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"schema validation failed: {type(exc).__name__}: {exc}")
     return errors
 
 
 def validate_all(*, repo_root: Path | str | None = None) -> dict[str, list[str]]:
-    """Validate every known fixture; map name → errors."""
-    out: dict[str, list[str]] = {}
-    for name in FIXTURE_NAMES:
-        out[name] = validate_fixture(name, repo_root=repo_root)
-    return out
+    return {
+        name: validate_fixture(name, repo_root=repo_root)
+        for name in FIXTURE_NAMES
+    }
 
 
 def assert_all_valid(*, repo_root: Path | str | None = None) -> None:
-    results = validate_all(repo_root=repo_root)
-    bad = {k: v for k, v in results.items() if v}
+    bad = {name: errors for name, errors in validate_all(repo_root=repo_root).items() if errors}
     if bad:
-        lines = [f"{name}: {errs}" for name, errs in bad.items()]
+        lines = [f"{name}: {errors}" for name, errors in bad.items()]
         raise AssertionError("Contract fixture validation failed:\n" + "\n".join(lines))
 
 

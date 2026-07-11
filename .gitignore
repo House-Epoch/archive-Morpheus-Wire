@@ -80,8 +80,21 @@ docs/AGENT_READ_HERE_FIRST/*
 !docs/Architecture/
 docs/Architecture/*
 !docs/Architecture/README.md
+!docs/Architecture/NATIVE_3D_ENGINE.md
+!docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md
+!docs/Architecture/AGENT_OUTPUT_CONTRACTS.md
 !docs/Architecture/run_architecture_reports.sh
 !docs/Architecture/run_architecture_reports.bat
+!docs/contracts/
+docs/contracts/*
+!docs/contracts/morpheus_spatial_v1/
+docs/contracts/morpheus_spatial_v1/*
+!docs/contracts/morpheus_spatial_v1/native_health.json
+!docs/contracts/morpheus_spatial_v1/location_construct.json
+!docs/contracts/morpheus_spatial_v1/spatial_world.json
+!docs/contracts/morpheus_spatial_v1/act_frame_v2.json
+!docs/contracts/morpheus_spatial_v1/frame_grounding_pack.json
+!docs/contracts/morpheus_spatial_v1/README.md
 # Test observability reports: ONLY the generated Test_report PDF artifacts are
 # ignored. Everything else under docs/tests/ stays TRACKED. The recorder CODE
 # lives outside docs/ (observability/pipeline_intake.py,
@@ -114,6 +127,15 @@ media/__pycache__/
 
 # Local dev scratch scripts (ad-hoc probes, not for VCS)
 .local/
+/scripts/_tmp_*
+/scripts/_local_*
+/scripts/_eval_*
+/scripts/_start_local_live.ps1
+/scripts/_verify_railway_dev_pipeline.py
+/scripts/validation/out/
+/.tmp_bench_*.txt
+/_local_*.json
+/tests/fixtures/
 
 # Debug-run logs (test38 harness + playwright install helper)
 .test38-*.log

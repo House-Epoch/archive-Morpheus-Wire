@@ -381,11 +381,14 @@ async def project_workers_payload_async(
     deps: ProjectWorkerPayloadDependencies,
 ) -> list[dict[str, Any]]:
     local_workers = deps.local_project_workers_payload()
-    if not deps.queue_execution_enabled():
+    queue_execution_enabled = deps.queue_execution_enabled()
+    if not queue_execution_enabled and local_workers:
         return local_workers
 
     persistence = deps.get_pipeline_jobs_persistence()
     if persistence is None:
+        if not queue_execution_enabled:
+            return local_workers
         raise HTTPException(
             status_code=503,
             detail="Pipeline queue is not configured; worker status is unavailable.",
@@ -401,12 +404,34 @@ async def project_workers_payload_async(
             level=logging.WARNING,
             project_id=project_id,
         )
+        if not queue_execution_enabled:
+            return local_workers
         raise HTTPException(
             status_code=503,
             detail="Pipeline queue status is temporarily unavailable.",
         ) from exc
     rows = [row for row in rows if deps.queue_job_matches_current_worker_origin(row)]
     rows = filter_superseded_pipeline_error_rows(rows)
+
+    if not queue_execution_enabled:
+        # Explicit local-subprocess mode keeps live jobs in process memory.
+        # A sidecar restart necessarily clears that dictionary, but the
+        # terminal rows opportunistically mirrored to Supabase are still the
+        # durable truth. Returning those rows prevents the frontend from
+        # synthesizing a fake running worker from user_projects.status after a
+        # real failure. Never project queued/running rows in this fallback:
+        # without a matching in-memory local job we cannot prove that a local
+        # subprocess is still attached.
+        terminal_rows = [
+            row
+            for row in rows
+            if str(row.get("status") or "").strip().lower()
+            in {"complete", "error", "cancel_requested"}
+        ]
+        return [
+            deps.supabase_job_to_worker_payload(row, queue_position=None)
+            for row in terminal_rows
+        ]
 
     try:
         running_rows = await persistence.select_rows(

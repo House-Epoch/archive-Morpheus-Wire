@@ -94,26 +94,36 @@ def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -
 
     if not dry_run:
         _phase_5_world_lock_check(context)
-        # Batch solid-lit camera previs for every frame so composition refs
-        # include frames/grounding/{id}_cam.png as image input slot 1.
+        # Batch every missing native camera plate before generation. Explicit
+        # bypass/degraded mode is the only path where the requirement is relaxed.
         try:
             from pipeline.spatial.runtime_defaults import (
                 ensure_frame_cam_previs,
                 ensure_pipeline_visual_standards,
+                require_frame_spatial_reference,
             )
 
+            require_spatial_reference = require_frame_spatial_reference()
             standards = ensure_pipeline_visual_standards()
             context.log(
                 "Phase 5 visual standards: "
                 f"grid={standards.get('MORPHEUSWIRE_LOCATION_GRID_MODE')} "
                 f"previs={standards.get('MORPHEUSWIRE_LOCATION_PREVIS')} "
                 f"density={standards.get('MORPHEUSWIRE_LOCATION_PROMPT_DENSITY')} "
-                f"spatial={standards.get('MORPHEUSWIRE_SPATIAL_BACKEND')}"
+                f"spatial={standards.get('MORPHEUSWIRE_SPATIAL_BACKEND')} "
+                f"preferred={standards.get('MORPHEUSWIRE_PREFERRED_SPATIAL')} "
+                f"require_spatial={int(require_spatial_reference)}"
             )
             cam_summary = ensure_frame_cam_previs(context.project_dir, save_graph=True)
             written = int(cam_summary.get("written") or 0)
             missing_before = int(cam_summary.get("missing_before") or 0)
-            if cam_summary.get("skipped_all_present"):
+            skipped_reason = str(cam_summary.get("skipped_reason") or "").strip()
+            if skipped_reason:
+                context.log_ok(
+                    f"Frame cam previs skipped ({skipped_reason}) — "
+                    "Group A spatial not active"
+                )
+            elif cam_summary.get("skipped_all_present"):
                 context.log_ok(
                     "Frame cam previs already present for all frames "
                     f"({cam_summary.get('requested', '?')} plates)"
@@ -123,11 +133,26 @@ def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -
                     f"Frame cam previs ready: wrote/refreshed {written} plate(s) "
                     f"(missing before={missing_before})"
                 )
+            elif cam_summary.get("ok"):
+                context.log_ok("Frame cam previs complete")
             else:
-                context.log_warn(
-                    f"Frame cam previs incomplete: {cam_summary.get('errors') or cam_summary}"
+                detail = f"Frame cam previs incomplete: {cam_summary.get('errors') or cam_summary}"
+                if require_spatial_reference:
+                    raise RuntimeError(detail)
+                context.log_warn(detail)
+        except Exception as exc:  # noqa: BLE001
+            # Re-evaluate in case standards import failed before assignment.
+            try:
+                from pipeline.spatial.runtime_defaults import (
+                    require_frame_spatial_reference as _require_spatial,
                 )
-        except Exception as exc:  # noqa: BLE001 - never block Phase 5 on previs
+
+                if _require_spatial():
+                    raise
+            except RuntimeError:
+                raise
+            except Exception:  # noqa: BLE001
+                pass
             context.log_warn(f"Frame cam previs pre-pass skipped: {exc}")
 
     context.log(
@@ -771,7 +796,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             generated += 1
             continue
 
-        # Continuity anchor: the immediately prior composed frame (scene-scoped)
+        # continuity anchor: the immediately prior composed frame (scene-scoped)
         # is APPENDED as the LAST reference image — the reference pack ships the
         # LOCATION reference first and the stamped "(prior frame)" copy last, so
         # the canonical cast/location refs own identity and positioning while

@@ -24,23 +24,26 @@ from typing import Any
 def scene_construction_mode() -> str:
     """Operating mode of the 3D scene-construction / previs layer.
 
-    ``bypass`` (DEFAULT, restored 2026-07-06) — the 3D layer OFF: no Tier-0 agents,
+    ``bypass`` — explicit degraded mode with the 3D layer off: no Tier-0 agents,
     single text-only frame-authoring round, no previs renders, no engine
     solve, no floorplan conditioning. Locations are served by the
     prompt-driven per-cardinal semantic view descriptions, and the
     deterministic ``cam_direction`` -> cardinal view / image selection in
     THIS module still applies (a pure text/dict lookup, no 3D dependency).
 
-    ``full`` — the in-process 3D path: Tier-0 scene-construction agents,
+    ``full`` (DEFAULT) — the in-process 3D path: Tier-0 scene-construction agents,
     multi-round frame authoring grounded on previs renders, engine geometry
     solve, parser floorplan attach, and floorplan conditioning of location
-    images. Set ``MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE=full`` to opt into it.
+    images. Set ``MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE=bypass`` only when an
+    intentionally degraded text-only run is acceptable.
 
     Canonical helper — phase2_node_rep, directional_bridge, the prompt
     assembler, and the parser all read the mode from here.
     """
-    raw = (os.getenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE") or "bypass").strip().lower()
-    return raw if raw in ("bypass", "full") else "bypass"
+    raw = (os.getenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE") or "full").strip().lower()
+    if raw in {"bypass", "degraded", "degraded_text_only", "text_only"}:
+        return "bypass"
+    return "full"
 
 
 def scene_construction_bypassed() -> bool:

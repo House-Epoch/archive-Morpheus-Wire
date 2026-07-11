@@ -33,6 +33,19 @@ def test_fallback_pricing_helpers_return_known_costs() -> None:
         output_tokens=1_000_000,
         cached_input_tokens=1_000_000,
     ) == 3.95
+    assert estimate_token_cost(
+        provider="deepseek",
+        model="deepseek-v4-flash",
+        input_tokens=1_000_000,
+        output_tokens=1_000_000,
+    ) == 0.42
+    assert estimate_token_cost(
+        provider="deepseek",
+        model="deepseek-v4-flash",
+        input_tokens=0,
+        output_tokens=0,
+        cached_input_tokens=1_000_000,
+    ) == 0.0028
 
 
 def test_extract_usage_from_response_supports_dict_and_sdk_shapes() -> None:

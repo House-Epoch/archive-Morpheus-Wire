@@ -231,3 +231,69 @@ def test_build_entities_merges_manifest_and_graph_records(tmp_path):
     assert by_id["loc_rooftop"]["status"] == "complete"
     assert by_id["prop_signal"]["type"] == "prop"
     assert by_id["prop_signal"]["status"] == "complete"
+
+
+def test_location_entity_surfaces_versioned_spectrum_bundle(tmp_path):
+    location_id = "loc_spectrum_lab"
+    primary_rel = f"locations/primary/{location_id}.png"
+    rough_rel = f"locations/rough_location_{location_id}_grid.png"
+    keys = [
+        f"{scale}_{height}"
+        for height in ("high", "eye", "low")
+        for scale in ("wide", "mid", "close")
+    ]
+    _touch(tmp_path / primary_rel)
+    _touch(tmp_path / rough_rel)
+    variants = {}
+    for key in keys:
+        rel = f"locations/variants/{location_id}_{key}.png"
+        _touch(tmp_path / rel)
+        variants[key] = {"media_path": rel, "state_tag": key}
+    provenance = tmp_path / f"locations/variants/{location_id}.grid.json"
+    provenance.write_text(
+        json.dumps(
+            {
+                "location_id": location_id,
+                "grid_mode": "shot_spectrum_3x3",
+                "cut_at": "2026-07-10T00:00:00+00:00",
+                "cells": keys,
+            }
+        ),
+        encoding="utf-8",
+    )
+    _write_graph(
+        tmp_path,
+        {
+            "locations": {
+                location_id: {
+                    "name": "Spectrum Lab",
+                    "primary_image_path": primary_rel,
+                    "direction_variants": variants,
+                }
+            }
+        },
+    )
+
+    entities = workspace_entities._build_entities(
+        tmp_path,
+        {
+            "locations": [
+                {
+                    "locationId": location_id,
+                    "name": "Spectrum Lab",
+                    "primaryImagePath": primary_rel,
+                }
+            ]
+        },
+    )
+    location = next(item for item in entities if item["id"] == location_id)
+    artifact = location["locationGrid"]
+
+    assert artifact["contractVersion"] == "1.0"
+    assert artifact["mode"] == "shot_spectrum_3x3"
+    assert artifact["status"] == "ready"
+    assert (artifact["columns"], artifact["rows"]) == (3, 3)
+    assert [cell["key"] for cell in artifact["cells"]] == keys
+    assert artifact["buildUp"]["available"] is True
+    assert artifact["provenance"]["available"] is True
+    assert location["directionalCells"] == []

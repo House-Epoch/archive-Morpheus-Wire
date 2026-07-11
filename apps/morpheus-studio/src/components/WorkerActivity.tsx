@@ -19,7 +19,6 @@ import type { WorkerStatus } from '../types';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import { errorMessageFromUnknown, showFullErrorToast } from '../lib/errorToast';
-import { GENERATING_PROJECT_STATUSES } from '../lib/pipelineDisplay';
 
 function getWorkerIcon(worker: WorkerStatus, size = 14) {
   // Running → always show a spinner so the nav strip reads as "work in
@@ -65,8 +64,7 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
 
   const canStop =
     Boolean(currentProject) &&
-    (workers.some((worker) => worker.status === 'running' && worker.cancellable) ||
-      GENERATING_PROJECT_STATUSES.includes(currentProject?.status ?? 'draft'));
+    workers.some((worker) => worker.status === 'running' && worker.cancellable);
 
   if (!currentProject || !canStop || isObserver) {
     return null;
@@ -147,7 +145,7 @@ function useNow(intervalMs = STALENESS_TICK_MS): number {
 }
 
 export function WorkerNavStrip() {
-  const { currentProject, workers } = useMorpheusStore();
+  const { currentProject, workers, pipelineBlocked } = useMorpheusStore();
   const now = useNow();
   const {
     displayWorkers,
@@ -157,7 +155,7 @@ export function WorkerNavStrip() {
     headline,
     supportingMessage,
     showAsActive,
-  } = getWorkerDisplayState(currentProject, workers);
+  } = getWorkerDisplayState(currentProject, workers, pipelineBlocked);
 
   // Prefer the live activity line over the static "supportingMessage" so the
   // strip reflects what's happening *right now* (e.g. "calling replicate for

@@ -235,6 +235,41 @@ export interface LocationDirectionalCell {
   available?: boolean;
 }
 
+export type LocationGridMode = 'shot_spectrum_3x3' | 'cardinal_2x2';
+
+export interface LocationGridMedia {
+  relPath: string;
+  imageUrl?: string | null;
+  available?: boolean;
+}
+
+export interface LocationViewCell extends LocationGridMedia {
+  key: string;
+  label: string;
+  column: number;
+  row: number;
+  shotScale?: 'wide' | 'mid' | 'close' | string | null;
+  elevation?: 'high' | 'eye' | 'low' | string | null;
+  cardinal?: LocationCardinalDirection | string | null;
+}
+
+export interface LocationGridArtifact {
+  contractVersion: string;
+  mode: LocationGridMode;
+  status: 'pending' | 'degraded' | 'ready';
+  columns: number;
+  rows: number;
+  primary: LocationGridMedia;
+  buildUp: LocationGridMedia & { kind: 'media3d_solid_lit' | string };
+  cells: LocationViewCell[];
+  provenance?: {
+    relPath: string;
+    available?: boolean;
+    cutAt?: string | null;
+    declaredCells?: string[];
+  };
+}
+
 export interface Entity {
   id: string;
   type: EntityType;
@@ -256,6 +291,9 @@ export interface Entity {
    * south) surfaced per location AND per sub-location. Always 4 entries in
    * canonical order when present. */
   directionalCells?: LocationDirectionalCell[];
+  /** Versioned location artifact bundle: 3D build-up, final composite, and
+   * addressable 3x3 spectrum or legacy 2x2 cells. */
+  locationGrid?: LocationGridArtifact;
   metadata?: Record<string, unknown>;
 }
 
@@ -273,6 +311,7 @@ export interface Location extends Entity {
   /** The four dissected cardinal cells (north, east, west, south) for this
    * location or sub-location. Inherited shape from Entity. */
   directionalCells?: LocationDirectionalCell[];
+  locationGrid?: LocationGridArtifact;
 }
 
 export interface Prop extends Entity {
@@ -670,6 +709,122 @@ export interface SchemaUpdateRecord {
   kinds?: string[];
   counts?: { cast?: number; locations?: number; props?: number };
   summary?: string;
+}
+
+export interface WorkflowObservabilityHealth {
+  score: number;
+  grade: string;
+  status: 'healthy' | 'attention' | 'unstable' | 'critical' | 'unavailable' | string;
+  critical: number;
+  warning: number;
+  info: number;
+}
+
+export interface WorkflowObservabilityStage {
+  stageRunId?: string | null;
+  stageKey: string;
+  phaseNumber: number;
+  label: string;
+  status: string;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  durationSeconds?: number | null;
+  inputArtifactCount?: number;
+  outputArtifactCount?: number;
+  issues?: string[];
+  errorType?: string | null;
+  errorMessage?: string | null;
+  skipReason?: string | null;
+}
+
+export interface WorkflowObservabilityAnomaly {
+  anomalyId: string;
+  detectedAt: string;
+  severity: 'critical' | 'warning' | 'info' | string;
+  code: string;
+  title: string;
+  message: string;
+  stageRunId?: string | null;
+  evidence?: Record<string, unknown>;
+}
+
+export interface WorkflowObservabilityArtifact {
+  artifactId: string;
+  stageKey: string;
+  role: string;
+  relPath: string;
+  artifactKind: string;
+  contentSha256?: string | null;
+  hashState?: string;
+  sizeBytes: number;
+  modifiedAt?: string | null;
+  existsNow: boolean;
+}
+
+export interface Native3dHandoffAudit {
+  ready: boolean;
+  frames?: {
+    total?: number;
+    with_act_frame?: number;
+    with_spatial_grounding?: number;
+    with_placements?: number;
+    with_cameras?: number;
+  };
+  camera_facing?: { mismatch_count?: number };
+  locations?: { missing_world_constructs?: string[] };
+  image_prompts?: { found?: number; with_native_previs?: number; missing_native_previs?: string[] };
+  lineage_errors?: string[];
+}
+
+export interface WorkflowObservabilityReport {
+  schemaVersion: string;
+  generatedAt?: string | null;
+  projectId: string;
+  recording: {
+    enabled: boolean;
+    mode: string;
+    configuredMode?: string;
+    claimAuthority: string;
+    databasePath?: string;
+    reportJsonPath?: string;
+    reportMarkdownPath?: string;
+  };
+  health: WorkflowObservabilityHealth;
+  run?: {
+    runId?: string;
+    status?: string;
+    startedAt?: string;
+    finishedAt?: string | null;
+    durationSeconds?: number | null;
+    startPhase?: number | null;
+    endPhase?: number | null;
+    onlyPhase?: number | null;
+    errorType?: string | null;
+    errorMessage?: string | null;
+  } | null;
+  counts: {
+    stages?: number;
+    completedStages?: number;
+    workItems?: number;
+    attempts?: number;
+    failedAttempts?: number;
+    artifacts?: number;
+    artifactsReturned?: number;
+    artifactBytes?: number;
+    edges?: number;
+    events?: number;
+    anomalies?: number;
+  };
+  stages: WorkflowObservabilityStage[];
+  anomalies: WorkflowObservabilityAnomaly[];
+  artifacts: WorkflowObservabilityArtifact[];
+  native3d?: Native3dHandoffAudit | null;
+  analytics?: Record<string, unknown>;
+  events?: {
+    ledger?: Array<Record<string, unknown>>;
+    telemetry?: Array<Record<string, unknown>>;
+  };
+  links?: { json?: string; markdown?: string };
 }
 
 export interface WorkspaceSnapshot {

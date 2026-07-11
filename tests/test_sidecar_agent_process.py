@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from typing import Any
 
@@ -61,7 +62,7 @@ async def test_agent_process_manager_spawns_with_repo_pythonpath(tmp_path: Path,
     assert "--model" in captured["cmd"]
     assert captured["cmd"][captured["cmd"].index("--model") + 1] == "custom-model"
     assert captured["kwargs"]["cwd"] == "/tmp/project"
-    assert captured["kwargs"]["env"]["PYTHONPATH"] == f"{tmp_path}:existing"
+    assert captured["kwargs"]["env"]["PYTHONPATH"] == f"{tmp_path}{os.pathsep}existing"
 
 
 @pytest.mark.asyncio

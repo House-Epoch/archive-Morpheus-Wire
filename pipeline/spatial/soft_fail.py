@@ -1,22 +1,13 @@
-"""G-H8 — Leaf soft-fail matrix (locked to REFACTOR_GAPS §0 / end-state §13.5).
+"""Native spatial failure policy with an explicit degraded-mode matrix.
 
-Single source of truth for **what happens when MapCog / spatial leaves fail**.
-Callers (Gate A/B, place/camera batch, Phase 5 load, regen) consult this module
-instead of inventing one-off skip rules.
+The raw matrix describes the legacy/degraded escape hatch. Product-facing
+helpers wrap it with ``native_spatial_required()``: missing constructs, failed
+place/camera solves, stale lineage, and absent ActFrames are blocking by
+default. Text-only continuation is available only when the caller explicitly
+selects bypass/degraded operation.
 
-Locked behaviors
-----------------
-| Situation                         | Behavior                                      |
-|-----------------------------------|-----------------------------------------------|
-| Gate A S0 fails / MapCog down     | skip draft; warn; continue (never blocks)     |
-| Gate B BUILD fails / MapCog down  | **skip spatial** (no pin); continue Phase 2+  |
-| place/camera fails                | fail that frame stamp; continue batch; no µu  |
-| Phase 5 no act_frame              | **always allow** FCW-only gen (Q-E)           |
-| MapCog /health down               | same as fail for spatial steps                |
-| leaf / leaf_http mode             | optional alternate spatial; independent flag  |
-| After H9 success                  | cloud keys only; MapCog may be offline        |
-
-All soft outcomes set ``blocking=False`` for pipeline progress (Phase 2+ / Phase 5).
+Several public names retain ``mapcog`` for serialized-state compatibility;
+health checks and decisions target the packaged ``native3d`` provider only.
 """
 
 from __future__ import annotations
@@ -58,6 +49,7 @@ class SoftAction(str, Enum):
     FCW_ONLY = "fcw_only"
     CLOUD_KEYS_ONLY = "cloud_keys_only"
     ALTERNATE_SPATIAL = "alternate_spatial"
+    BLOCK_NATIVE_REQUIRED = "block_native_required"
     NONE = "none"
 
 
@@ -67,7 +59,7 @@ class SoftFailDecision:
 
     situation: str
     action: SoftAction
-    blocking: bool = False  # locked: spatial soft-fails never block Phase 2+/5
+    blocking: bool = False  # degraded matrix default; wrappers may hard-block
     continue_pipeline: bool = True
     phase2_allowed: bool = True
     phase5_mode: str = ""  # "" | "fcw_only" | "act_frame"
@@ -90,7 +82,7 @@ _MATRIX: dict[str, SoftFailDecision] = {
         blocking=False,
         continue_pipeline=True,
         phase2_allowed=True,
-        message="Gate A S0 failed or MapCog down — skip draft, warn, continue.",
+        message="Native scene-scope draft failed in degraded mode — warn and continue.",
         notes=["Q-F auto-S0 still records attempt", "mapcog_scope_status=skipped"],
     ),
     SITUATION_GATE_B_BUILD_FAIL: SoftFailDecision(
@@ -99,7 +91,7 @@ _MATRIX: dict[str, SoftFailDecision] = {
         blocking=False,
         continue_pipeline=True,
         phase2_allowed=True,
-        message="Gate B BUILD failed or MapCog down — skip spatial (no world pin); Phase 2+ allowed.",
+        message="Native construct build failed in degraded mode — skip spatial; Phase 2+ allowed.",
         notes=["Q-A", "gateB.status=skipped_spatial", "no fake world_version"],
     ),
     SITUATION_MAPCOG_HEALTH_DOWN: SoftFailDecision(
@@ -108,7 +100,7 @@ _MATRIX: dict[str, SoftFailDecision] = {
         blocking=False,
         continue_pipeline=True,
         phase2_allowed=True,
-        message="MapCog /health down — treat as fail for spatial steps; pipeline not blocked past Gate B.",
+        message="Packaged native3d health failed in degraded mode — skip spatial steps.",
         notes=["same as Gate B BUILD fail for spatial steps"],
     ),
     SITUATION_PLACE_FAIL: SoftFailDecision(
@@ -149,8 +141,8 @@ _MATRIX: dict[str, SoftFailDecision] = {
         blocking=False,
         continue_pipeline=True,
         phase2_allowed=True,
-        message="leaf / leaf_http spatial backend — optional stronger spatial without MapCog.",
-        notes=["independent of MapCog skip-spatial", "flag-driven when leaf path lands"],
+        message="Explicit alternate/degraded spatial backend selected.",
+        notes=["not the authoritative native3d product path"],
     ),
     SITUATION_AFTER_H9_CLOUD_ONLY: SoftFailDecision(
         situation=SITUATION_AFTER_H9_CLOUD_ONLY,
@@ -158,7 +150,7 @@ _MATRIX: dict[str, SoftFailDecision] = {
         blocking=False,
         continue_pipeline=True,
         phase2_allowed=True,
-        message="After H9 success — Phase 5 reads cloud storage keys only; MapCog may be offline.",
+        message="After H9 success, Phase 5 can rehydrate verified native lineage from cloud keys.",
         notes=["Q-B", "G-H7 artifact store"],
     ),
 }
@@ -190,13 +182,47 @@ def decide(situation: str) -> SoftFailDecision:
     )
 
 
+def _native_required(value: Optional[bool] = None) -> bool:
+    if value is not None:
+        return bool(value)
+    try:
+        from pipeline.spatial.runtime_defaults import native_spatial_required
+
+        return native_spatial_required()
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def _required_failure(
+    situation: str,
+    message: str,
+    *,
+    phase5_mode: str = "",
+    stamp_status: str = "failed",
+    notes: Optional[list[str]] = None,
+) -> SoftFailDecision:
+    return SoftFailDecision(
+        situation=situation,
+        action=SoftAction.BLOCK_NATIVE_REQUIRED,
+        blocking=True,
+        continue_pipeline=False,
+        phase2_allowed=False,
+        phase5_mode=phase5_mode,
+        stamp_status=stamp_status,
+        message=message,
+        notes=list(notes or []) + ["native3d_required"],
+        locked_by="native3d authoritative handoff",
+    )
+
+
 def phase2_allowed_after_gate_b(
     *,
     mapcog_down: bool = False,
     build_failed: bool = False,
     gate_b_status: str = "",
+    native_required: Optional[bool] = None,
 ) -> SoftFailDecision:
-    """Gate B outcome for pipeline continuation (Confirm: MapCog down ↛ block Phase 2)."""
+    """Decide whether a failed native Gate B may continue into Phase 2."""
     status = str(gate_b_status or "").strip().lower()
     if mapcog_down or build_failed or status in {
         "skipped_spatial",
@@ -204,9 +230,14 @@ def phase2_allowed_after_gate_b(
         "error",
         "mapcog_down",
     }:
+        if _native_required(native_required):
+            return _required_failure(
+                SITUATION_GATE_B_BUILD_FAIL,
+                "Native location constructs or frame acts failed at Gate B; authored spatial intent cannot be discarded.",
+            )
         return decide(SITUATION_GATE_B_BUILD_FAIL)
     if status in {"approved", "pending", ""}:
-        # Healthy or not yet run — Phase 2 still allowed (spatial optional).
+        # Approved is healthy. Pending remains a pre-authoring state.
         return SoftFailDecision(
             situation=SITUATION_GATE_B_BUILD_FAIL,
             action=SoftAction.NONE if status == "approved" else SoftAction.SKIP_SPATIAL
@@ -215,7 +246,7 @@ def phase2_allowed_after_gate_b(
             blocking=False,
             continue_pipeline=True,
             phase2_allowed=True,
-            message="Gate B does not block Phase 2+ (spatial optional under soft-fail matrix).",
+            message="Gate B is approved or has not yet executed.",
             notes=["status=" + (status or "unset")],
         )
     return decide(SITUATION_GATE_B_BUILD_FAIL)
@@ -244,6 +275,7 @@ def place_or_camera_failure(
     kind: str = "place",
     frame_id: str = "",
     reason: str = "",
+    native_required: Optional[bool] = None,
 ) -> SoftFailDecision:
     """Per-frame place/camera failure — continue batch, no fake geometry."""
     base = decide(SITUATION_PLACE_FAIL if kind == "place" else SITUATION_CAMERA_FAIL)
@@ -253,6 +285,13 @@ def place_or_camera_failure(
     if reason:
         notes.append(str(reason))
     notes.append("no_fake_mu")
+    if _native_required(native_required):
+        return _required_failure(
+            base.situation,
+            f"Native {kind} solve failed for frame {frame_id or '<unknown>'}; exact authored geometry is required.",
+            phase5_mode="missing_required",
+            notes=notes,
+        )
     return SoftFailDecision(
         situation=base.situation,
         action=base.action,
@@ -267,11 +306,21 @@ def place_or_camera_failure(
     )
 
 
-def phase5_without_act_frame(*, frame_id: str = "") -> SoftFailDecision:
+def phase5_without_act_frame(
+    *, frame_id: str = "", native_required: Optional[bool] = None
+) -> SoftFailDecision:
     d = decide(SITUATION_PHASE5_NO_ACT_FRAME)
     notes = list(d.notes)
     if frame_id:
         notes.append(f"frame_id={frame_id}")
+    if _native_required(native_required):
+        return _required_failure(
+            SITUATION_PHASE5_NO_ACT_FRAME,
+            f"Frame {frame_id or '<unknown>'} has no valid native act frame; image generation is blocked.",
+            phase5_mode="missing_required",
+            stamp_status="missing",
+            notes=notes,
+        )
     return SoftFailDecision(
         situation=d.situation,
         action=d.action,
@@ -295,7 +344,7 @@ def apply_stamp_failure_to_batch(
 ) -> dict[str, Any]:
     """Simulate batch place/camera: one fails, others continue.
 
-    Returns a batch report — does not call MapCog (D* client lands later).
+    Returns a batch report and never calls a service.
     """
     failed = place_or_camera_failure(kind=kind, frame_id=failed_frame_id, reason=reason)
     results: list[dict[str, Any]] = []
@@ -306,8 +355,8 @@ def apply_stamp_failure_to_batch(
                 {
                     "frameId": fid_s,
                     "stampStatus": "failed",
-                    "phase5Mode": "fcw_only",
-                    "blocking": False,
+                    "phase5Mode": failed.phase5_mode or "fcw_only",
+                    "blocking": failed.blocking,
                     "fakeMu": False,
                     "decision": failed.to_public_dict(),
                 }
@@ -324,22 +373,34 @@ def apply_stamp_failure_to_batch(
                 }
             )
     return {
-        "ok": True,
-        "blocking": False,
+        "ok": not failed.blocking,
+        "blocking": failed.blocking,
         "failedFrameId": str(failed_frame_id),
         "kind": kind,
         "results": results,
         "continueBatch": True,
+        "continuePipeline": failed.continue_pipeline,
         "noFakeMu": True,
         "decision": failed.to_public_dict(),
     }
 
 
-def mapcog_health_decision(*, healthy: Optional[bool] = None) -> SoftFailDecision:
-    """Evaluate MapCog health for spatial steps.
+def mapcog_health_decision(
+    *, healthy: Optional[bool] = None, native_required: Optional[bool] = None
+) -> SoftFailDecision:
+    """Compatibility-named policy for packaged native3d health (no HTTP)."""
+    if healthy is None:
+        try:
+            from pipeline.spatial.native_provider import native3d_health
 
-    ``healthy=None`` → probe env/config only (no HTTP). D0 wires real /health.
-    """
+            healthy = bool(native3d_health().get("ok"))
+        except Exception:  # noqa: BLE001
+            healthy = False
+    if healthy is False and _native_required(native_required):
+        return _required_failure(
+            SITUATION_MAPCOG_HEALTH_DOWN,
+            "Packaged native3d provider is unavailable; spatial authority is required.",
+        )
     if healthy is False:
         return decide(SITUATION_MAPCOG_HEALTH_DOWN)
     if healthy is True:
@@ -349,33 +410,13 @@ def mapcog_health_decision(*, healthy: Optional[bool] = None) -> SoftFailDecisio
             blocking=False,
             continue_pipeline=True,
             phase2_allowed=True,
-            message="MapCog /health OK — spatial steps may proceed.",
+            message="Packaged native3d health OK — spatial steps may proceed.",
         )
-    # Probe without client: configured URL does not imply healthy.
-    url = (
-        os.getenv("MORPHEUSWIRE_MAPCOG_URL")
-        or os.getenv("MAPCOG_URL")
-        or os.getenv("MAPCOG_BASE_URL")
-        or ""
-    ).strip()
-    if not url:
-        return decide(SITUATION_MAPCOG_HEALTH_DOWN)
-    # URL present but no live probe yet — soft-skip spatial until D0.
-    d = decide(SITUATION_MAPCOG_HEALTH_DOWN)
-    return SoftFailDecision(
-        situation=d.situation,
-        action=d.action,
-        blocking=False,
-        continue_pipeline=True,
-        phase2_allowed=True,
-        message="MapCog URL set but health not probed (D0) — soft-skip spatial steps.",
-        notes=list(d.notes) + ["health_unprobed"],
-        locked_by=d.locked_by,
-    )
+    raise AssertionError("native3d health resolution must return a boolean")
 
 
 def assert_matrix_invariants() -> None:
-    """Hard invariants for tests — every spatial soft path is non-blocking."""
+    """Hard invariants for the explicit degraded-mode matrix."""
     for key, decision in _MATRIX.items():
         if decision.blocking:
             raise AssertionError(f"{key} must not be blocking under G-H8")
@@ -393,18 +434,30 @@ def assert_matrix_invariants() -> None:
 
 
 def evaluate_spatial_backend(backend: str = "") -> SoftFailDecision:
-    """leaf | leaf_http | mapcog | none — optional alternate spatial path."""
+    """Validate that the selected backend is native or explicitly degraded."""
     b = str(backend or os.getenv("MORPHEUSWIRE_SPATIAL_BACKEND") or "").strip().lower()
-    if b in {"leaf", "leaf_http"}:
-        return decide(SITUATION_LEAF_MODE)
-    if b in {"mapcog", ""}:
+    if b in {"native3d", "native", "mapcog", "mapcog_native", "media3d", ""}:
         return SoftFailDecision(
             situation="spatial_backend",
             action=SoftAction.NONE,
             blocking=False,
             continue_pipeline=True,
             phase2_allowed=True,
-            message=f"spatial backend={b or 'mapcog (default)'}",
+            message="spatial backend=native3d (packaged, in process)",
+        )
+    if b in {"degraded", "text_only", "off", "none"}:
+        return decide(SITUATION_LEAF_MODE)
+    if b in {"leaf", "leaf_http"} and _native_required():
+        return _required_failure(
+            SITUATION_LEAF_MODE,
+            f"External spatial backend {b!r} is disabled; packaged native3d is required.",
+        )
+    if b in {"leaf", "leaf_http"}:
+        return decide(SITUATION_LEAF_MODE)
+    if _native_required():
+        return _required_failure(
+            "spatial_backend",
+            f"Unknown spatial backend {b!r}; packaged native3d is required.",
         )
     return SoftFailDecision(
         situation="spatial_backend",
@@ -447,13 +500,20 @@ def annotate_gate_b_result(result: Mapping[str, Any]) -> dict[str, Any]:
         gate_b_status=status,
     )
     out["softFail"] = decision.to_public_dict()
-    out["blocking"] = False
-    out["phase2Allowed"] = True
-    out["continuePipeline"] = True
+    out["blocking"] = decision.blocking
+    out["phase2Allowed"] = decision.phase2_allowed
+    out["continuePipeline"] = decision.continue_pipeline
+    if decision.blocking:
+        out["ok"] = False
     return out
 
 
-def phase5_load_policy_dict(*, has_act_frame: bool, frame_id: str = "") -> dict[str, Any]:
+def phase5_load_policy_dict(
+    *,
+    has_act_frame: bool,
+    frame_id: str = "",
+    native_required: Optional[bool] = None,
+) -> dict[str, Any]:
     """Policy fragment for Phase 5 / regen (Q-E)."""
     if has_act_frame:
         return {
@@ -461,10 +521,13 @@ def phase5_load_policy_dict(*, has_act_frame: bool, frame_id: str = "") -> dict[
             "blocking": False,
             "softFail": None,
         }
-    d = phase5_without_act_frame(frame_id=frame_id)
+    d = phase5_without_act_frame(
+        frame_id=frame_id,
+        native_required=native_required,
+    )
     return {
-        "mode": "fcw_only",
-        "blocking": False,
+        "mode": d.phase5_mode or "fcw_only",
+        "blocking": d.blocking,
         "softFail": d.to_public_dict(),
     }
 

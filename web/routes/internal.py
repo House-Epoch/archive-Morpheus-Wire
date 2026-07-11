@@ -153,6 +153,7 @@ class GenerateLocationGridRequest(BaseModel):
     # ``sub_anchor``. Absent → root-location path unchanged.
     root_floorplan: Optional[dict] = None
     sub_anchor: Optional[dict] = None
+    spatial_construct: Optional[dict] = None
 
 
 class BatchGenerateImageRequest(BaseModel):

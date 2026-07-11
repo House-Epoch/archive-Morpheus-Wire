@@ -189,11 +189,15 @@ class CostTracker:
         cache_key: str = "",
         metadata: dict[str, Any] | None = None,
         context: Any = None,
+        provider: str = "xai",
     ) -> None:
-        """Record xAI token usage for a completed response.
+        """Record chat/token usage for a completed LLM response.
 
-        The xAI client passes the raw response object in; we read usage off
-        it via :func:`core.usage_tracking.extract_usage_from_response`.
+        Used for both xAI Grok and OpenAI-compatible providers (DeepSeek).
+        The client passes the raw response object in; we read usage off it via
+        :func:`core.usage_tracking.extract_usage_from_response`.
+        ``provider`` must match the FALLBACK_PRICING / model_pricing key
+        (``xai`` or ``deepseek``) so Admin Console cost rollups are non-zero.
         """
         tracker = self._tracker()
         if tracker is None:
@@ -211,9 +215,13 @@ class CostTracker:
         metadata_out = dict(metadata or {})
         if tier:
             metadata_out.setdefault("tier", tier)
+        provider_key = str(provider or "xai").strip().lower() or "xai"
+        # Normalize profile labels ("DeepSeek", "xAI") to pricing keys.
+        if provider_key in {"x-ai", "x_ai", "grok"}:
+            provider_key = "xai"
         try:
             coro = tracker.record_token_usage(
-                provider="xai",
+                provider=provider_key,
                 model=model,
                 request_kind=request_kind,
                 project_id=project_id,

@@ -104,6 +104,14 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     ("xai", "grok-4"):                        PricingRow("xai", "grok-4",                        3.0, 15.0, 15.0, 0.75),
     ("xai", "grok-code-fast-1"):              PricingRow("xai", "grok-code-fast-1",              0.20, 1.50, 1.50, 0.05),
 
+    # DeepSeek (OpenAI-compatible) — official API list prices as of 2026-07.
+    # Cache-hit rate uses cached_input_per_1m; miss uses input_per_1m.
+    ("deepseek", "deepseek-v4-flash"):        PricingRow("deepseek", "deepseek-v4-flash",        0.14, 0.28, 0.28, 0.0028),
+    ("deepseek", "deepseek-v4-pro"):          PricingRow("deepseek", "deepseek-v4-pro",          0.435, 0.87, 0.87, 0.0145),
+    # Legacy aliases still accepted by the DeepSeek endpoint.
+    ("deepseek", "deepseek-chat"):            PricingRow("deepseek", "deepseek-chat",            0.14, 0.28, 0.28, 0.0028),
+    ("deepseek", "deepseek-reasoner"):        PricingRow("deepseek", "deepseek-reasoner",        0.14, 0.28, 0.28, 0.0028),
+
     # xAI native image / video (flat)
     ("xai", "grok-imagine-image"):            PricingRow("xai", "grok-imagine-image",            per_call_usd=0.02, unit="image"),
     ("xai", "grok-imagine-image-pro"):        PricingRow("xai", "grok-imagine-image-pro",        per_call_usd=0.07, unit="image"),
@@ -200,11 +208,15 @@ def _current_usage_run_id(default: str | None = None) -> str | None:
 
 
 def _current_usage_phase(default: str | None = None) -> str | None:
+    # Prefer live telemetry / env (updated each phase by the orchestrator)
+    # over the sticky UsageContext value, which can remain "pipeline_boot"
+    # for the whole subprocess if callers forget to refresh the context.
     value = (
         str(default or "").strip()
-        or str(getattr(get_current_context(), "phase", "") or "").strip()
         or current_phase("")
         or os.getenv("MORPHEUSWIRE_CURRENT_PHASE")
+        or os.getenv("MORPHEUSWIRE_PHASE")
+        or str(getattr(get_current_context(), "phase", "") or "").strip()
     )
     return value or None
 

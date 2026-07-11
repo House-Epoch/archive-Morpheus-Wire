@@ -1,7 +1,8 @@
-"""D2 — Spatial backend selection (leaf | leaf_http | mapcog | mapcog_native).
+"""Native spatial backend selection.
 
-``mapcog_native`` runs MapCog.ai directional_engine in-process via
-``MORPHEUSWIRE_MAPCOG_REPO`` (no HTTP). Soft-fail to leaf when unavailable.
+Production is packaged ``native3d``. Legacy MapCog/media3d selector names are
+accepted as aliases during migration, but they resolve to the same in-process
+provider and never probe a service or sibling checkout.
 """
 
 from __future__ import annotations
@@ -11,32 +12,39 @@ from typing import Any
 
 
 def spatial_backend() -> str:
-    """Spatial backend selector.
-
-    Local quality default: ``mapcog_native``.
-    Rollback: ``MORPHEUSWIRE_SPATIAL_BACKEND=leaf``.
-    """
     raw = (
         os.getenv("MORPHEUSWIRE_SPATIAL_BACKEND")
         or os.getenv("SPATIAL_BACKEND")
-        or "mapcog_native"
+        or "native3d"
     ).strip().lower()
-    if raw in {"leaf", "inprocess", "local"}:
+    if raw in {"leaf", "degraded", "degraded_text_only", "text_only", "off"}:
         return "leaf"
-    if raw in {"leaf_http", "http_leaf", "mapcog_leaf"}:
-        return "leaf_http"
-    if raw in {"mapcog_native", "native", "mapcog_local", "inproc_mapcog"}:
-        return "mapcog_native"
-    if raw in {"mapcog", "mapcog_full", "remote"}:
-        return "mapcog"
-    return "mapcog_native"
+    # Migration aliases all use the packaged Morpheuse provider. In particular,
+    # mapcog_native no longer loads MORPHEUSWIRE_MAPCOG_REPO.
+    if raw in {
+        "native3d",
+        "native",
+        "inprocess",
+        "local",
+        "media3d_local",
+        "media3d",
+        "solid_lit",
+        "packaged",
+        "mapcog_native",
+        "mapcog_local",
+        "inproc_mapcog",
+        "mapcog",
+        "mapcog_full",
+        "remote",
+        "leaf_http",
+        "http_leaf",
+        "mapcog_leaf",
+    }:
+        return "native3d"
+    return "native3d"
 
 
 def resolve_spatial_backend(*, probe: bool = True) -> dict[str, Any]:
-    """Return active backend after optional health probe.
-
-    Soft-skip to leaf when configured remote/native is down (never block).
-    """
     wanted = spatial_backend()
     result: dict[str, Any] = {
         "requested": wanted,
@@ -44,35 +52,30 @@ def resolve_spatial_backend(*, probe: bool = True) -> dict[str, Any]:
         "softSkipped": False,
         "health": None,
     }
-    if wanted == "leaf" or not probe:
+    if wanted == "leaf":
+        result["health"] = {
+            "ok": True,
+            "backend": "leaf",
+            "degraded": True,
+            "in_process": True,
+        }
         return result
-    if wanted == "mapcog_native":
-        try:
-            from pipeline.spatial.native_mapcog import native_mapcog_available
-
-            health = native_mapcog_available()
-            result["health"] = health
-            if not health.get("ok"):
-                result["active"] = "leaf"
-                result["softSkipped"] = True
-        except Exception as exc:  # noqa: BLE001
-            result["active"] = "leaf"
-            result["softSkipped"] = True
-            result["error"] = str(exc)[:200]
+    if not probe:
         return result
     try:
-        from pipeline.spatial.mapcog_client import probe_health
+        from pipeline.spatial.native_provider import native3d_health
 
-        health = probe_health()
-        result["health"] = health.to_dict()
-        if not health.ok:
-            result["active"] = "leaf"
-            result["softSkipped"] = True
-            result["softFail"] = health.soft_fail
+        health = native3d_health()
+        result["health"] = health
+        if not health.get("ok"):
+            result["active"] = "unavailable"
     except Exception as exc:  # noqa: BLE001
-        result["active"] = "leaf"
-        result["softSkipped"] = True
-        result["error"] = str(exc)[:200]
+        result["active"] = "unavailable"
+        result["health"] = {
+            "ok": False,
+            "backend": "native3d",
+            "error": f"{type(exc).__name__}: {exc}"[:300],
+        }
     return result
 
 

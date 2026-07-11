@@ -174,9 +174,10 @@ def test_build_storyboard_frames_projects_timeline_status_and_shot_type(tmp_path
             "sceneId": "scene_1",
             "sequence": 1,
             "description": "A rooftop signal blinks.",
-            "shotType": "Close-Up",
-            "imageUrl": storyboard[0]["imageUrl"],
-            "status": "approved",
+                "shotType": "Close-Up",
+                "imageUrl": storyboard[0]["imageUrl"],
+                "thumbnailUrl": storyboard[0]["thumbnailUrl"],
+                "status": "approved",
         }
     ]
     assert storyboard[0]["imageUrl"].startswith(f"/api/projects/{tmp_path.name}/file/frames/composed/f_001.png?v=")

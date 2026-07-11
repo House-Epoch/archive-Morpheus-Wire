@@ -447,7 +447,7 @@ def run_phase_7_export(context: Phase7ExportContext, *, dry_run: bool = False) -
             context.log_warn(f"Dialogue timing refresh failed -- continuing: {exc}")
 
         context.log("Step 7 -- Closing manifest ...")
-        rel_export = str(Path("video") / "export" / final_path.name)
+        rel_export = (Path("video") / "export" / final_path.name).as_posix()
         context.mark_project_complete(
             export_path=rel_export,
             export_duration=duration,
@@ -461,10 +461,10 @@ def run_phase_7_export(context: Phase7ExportContext, *, dry_run: bool = False) -
         context.save_phase_report(7, timer, "ffmpeg_export", None, created_files)
 
         context.log_ok(f"Phase 7 complete in {timer.elapsed_str()}")
-        return str(final_path)
+        return final_path.as_posix()
 
     context.log("[DRY-RUN] Would run ffprobe and close manifest", context.yellow)
-    return str(final_path)
+    return final_path.as_posix()
 
 
 @dataclass

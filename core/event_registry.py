@@ -176,6 +176,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "project_share_link_opened",
     "project_share_link_revoked",
     "projection_generated",
+    "proxy_runtime_http_client_disconnected",
     "proxy_runtime_http_upstream_failed",
     "proxy_runtime_http_upstream_unavailable",
     "proxy_runtime_ws_unhandled",

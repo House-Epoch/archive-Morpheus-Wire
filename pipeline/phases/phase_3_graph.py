@@ -59,6 +59,77 @@ class Phase3GraphContext:
     manifest_fingerprint_decision: Callable[[Path], Any] | None = None
 
 
+def _run_native_spatial_handoff(
+    project_dir: Path,
+    *,
+    graph: Any = None,
+    log_ok_fn: Callable[[str], None] = log_ok,
+    log_warn_fn: Callable[[str], None] = log_warn,
+) -> dict[str, Any]:
+    """Compile constructs and exact act frames before Phase 4 can consume refs."""
+    from pipeline.spatial.preferred_path import run_preferred_spatial_path
+
+    summary = run_preferred_spatial_path(
+        project_dir,
+        graph=graph,
+        run_gate_b=True,
+        ensure_shells=True,
+    )
+    native = summary.get("nativeGrounding") or {}
+    if summary.get("ok"):
+        constructs = (native.get("constructs") or {}).get("written", 0)
+        log_ok_fn(
+            "Native 3D handoff complete: "
+            f"{constructs} location construct(s), {native.get('written', 0)} exact act frame(s)"
+        )
+    else:
+        errors = list(native.get("errors") or [])[:8]
+        message = "Native 3D handoff incomplete"
+        if errors:
+            message += ": " + " | ".join(str(item) for item in errors)
+        if summary.get("blocking"):
+            raise RuntimeError(message)
+        log_warn_fn(message)
+    return summary
+
+
+def _assert_native_prompt_handoff(project_dir: Path) -> dict[str, Any]:
+    """Fail Phase 3 if prompt materialization dropped persisted native acts."""
+    from scripts.audit_native3d_handoff import audit_project
+
+    report = audit_project(project_dir)
+    frames = report.get("frames") or {}
+    prompts = report.get("image_prompts") or {}
+    total = int(frames.get("total") or 0)
+    failures: list[str] = []
+    if total <= 0:
+        failures.append("frames=0")
+    if int(frames.get("with_act_frame") or 0) != total:
+        failures.append(f"act_frames={frames.get('with_act_frame', 0)}/{total}")
+    if int(frames.get("with_spatial_grounding") or 0) != total:
+        failures.append(
+            f"spatial_grounding={frames.get('with_spatial_grounding', 0)}/{total}"
+        )
+    if int(prompts.get("found") or 0) != total:
+        failures.append(f"image_prompts={prompts.get('found', 0)}/{total}")
+    if int(prompts.get("with_native_previs") or 0) != total:
+        failures.append(
+            f"prompts_with_native_previs={prompts.get('with_native_previs', 0)}/{total}"
+        )
+    mismatch_count = int(
+        (report.get("camera_facing") or {}).get("mismatch_count") or 0
+    )
+    if mismatch_count:
+        failures.append(f"camera_facing_mismatches={mismatch_count}")
+    if report.get("lineage_errors"):
+        failures.append(f"lineage_errors={len(report['lineage_errors'])}")
+    if failures:
+        raise RuntimeError(
+            "Native 3D prompt handoff failed: " + "; ".join(failures)
+        )
+    return report
+
+
 def _run_phase_3_dry_run(context: Phase3GraphContext, timer: Any) -> None:
     context.log_header("PHASE 3 -- Graphing (Parser -> Prompt Assembly -> Materialization)")
     context.emit_substage(phase=3, stage="3", label="Building the shot list")
@@ -137,8 +208,16 @@ def _try_phase_3_fast_path(context: Phase3GraphContext, *, dry_run: bool) -> boo
         context.log_ok(
             f"Phase 3 fast-path: graph already validated "
             f"({len(frames)} frames, {len(graph.cast)} cast, "
-            f"{len(graph.locations)} locations). Skipping parse / prompt assembly."
+            f"{len(graph.locations)} locations). Skipping parse; refreshing native acts and prompts."
         )
+        _run_native_spatial_handoff(
+            context.project_dir,
+            graph=graph,
+            log_ok_fn=context.log_ok,
+            log_warn_fn=context.log_warn,
+        )
+        _run_phase_3_postprocessing(context.project_dir)
+        _assert_native_prompt_handoff(context.project_dir)
         context.advance_phase(3, 4, dry_run)
         context.log_ok(f"Phase 3 complete (fast-path) in {timer.elapsed_str()}")
         return True
@@ -624,10 +703,15 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict[str, Any]) -> Non
         _phase2_watchdog = None
 
     # ── Step 3d: Prompt assembly + materialization ─────────────────────────
-    log_header("  STEP 3d — Prompt Assembly + Materialization")
+    log_header("  STEP 3d — Native Spatial Handoff + Prompt Materialization")
     if not dry_run:
+        # Persist exact native constructs/acts first so prompt assembly can
+        # attach the clean POV as reference #1. Reversing these operations is
+        # the historical handoff bug measured by the benchmark.
+        _run_native_spatial_handoff(cfg.project_dir, graph=graph)
         _run_phase_3_postprocessing(cfg.project_dir)
         _ensure_phase_3_simplified_contract(cfg.project_dir)
+        _assert_native_prompt_handoff(cfg.project_dir)
     else:
         log("[DRY-RUN] Would run prompt assembly + materialization (_run_phase_3_postprocessing)", YELLOW)
 
@@ -695,6 +779,8 @@ __all__ = [
     "_reconcile_scene_cast_presence",
     "_resumed_graph_missing_world_lock",
     "_run_phase_3_postprocessing",
+    "_run_native_spatial_handoff",
+    "_assert_native_prompt_handoff",
     "_write_parser_seed_sidecar",
     "phase_3_graphing",
     "run_phase_3_graph",

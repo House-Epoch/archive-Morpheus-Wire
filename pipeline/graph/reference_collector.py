@@ -629,16 +629,38 @@ class ReferenceImageCollector:
 
         # (0) Solid-lit / native camera previs — composition authority for Phase 5.
         # Prefer frames/grounding/*_cam.png over directional blocking sketches.
-        for cam in (
-            self.project_dir / "frames" / "grounding" / f"{frame_id}_cam.png",
-            self.project_dir / "frames" / "grounding" / f"{frame_id}_cam_color.png",
-        ):
-            if cam.is_file() and cam.stat().st_size > 2048:
-                flat.append(cam)
-                break
+        frame = (getattr(self.graph, "frames", None) or {}).get(frame_id)
+        try:
+            from pipeline.spatial.act_frame import (
+                load_act_frame,
+                validate_act_frame_lineage,
+            )
+
+            act_ref = getattr(frame, "act_frame", None) if frame is not None else None
+            act = load_act_frame(
+                self.project_dir,
+                frame_id=frame_id,
+                scene_id=str(getattr(frame, "scene_id", "") or ""),
+                beat_id=str(getattr(frame, "parent_beat_id", "") or ""),
+                ref=act_ref,
+            )
+            if act is not None and not validate_act_frame_lineage(
+                self.project_dir, act, ref=act_ref
+            ):
+                cam = self.project_dir / (act.clean_pov_path or act.pov_path)
+                if cam.is_file() and cam.stat().st_size > 2048:
+                    flat.append(cam)
+        except Exception:  # noqa: BLE001
+            pass
 
         # (1) Calculator render: engine camera-POV blocking when no grounding cam.
-        if not flat:
+        try:
+            from pipeline.spatial.runtime_defaults import native_spatial_required
+
+            allow_legacy_blocking = not native_spatial_required()
+        except Exception:  # noqa: BLE001
+            allow_legacy_blocking = False
+        if not flat and allow_legacy_blocking:
             for p in self._resolve_blocking_renders(frame_id):
                 if p.exists():
                     flat.append(p)
@@ -1186,7 +1208,6 @@ class ReferenceImageCollector:
         try:
             from pipeline.handlers.location_grid import (
                 extract_location_variants,
-                location_grid_mode,
                 resolve_frame_shot_spectrum_key,
                 spectrum_shot_keys,
             )
@@ -1203,26 +1224,14 @@ class ReferenceImageCollector:
             (self.project_dir / location_variant_path(variant_key, k)).exists()
             for k in spectrum_shot_keys()
         )
-        has_cardinal = any(
-            (self.project_dir / location_variant_path(variant_key, f)).exists()
-            for f in _HORIZONTAL_CARDINALS
-        )
-
         if (
             not any_spectrum
             and not cells_stale
             and variant_grid_primary.exists()
             and mode_side == "shot_spectrum_3x3"
-        ) or (
-            not any_spectrum
-            and not cells_stale
-            and not has_cardinal
-            and variant_grid_primary.exists()
-            and location_grid_mode() == "shot_spectrum_3x3"
-            and mode_side in {"", "shot_spectrum_3x3"}
         ):
-            # Lazy cut only for confirmed/likely spectrum primaries — never
-            # quarter a legacy 2×2 cardinal grid into spectrum garbage.
+            # Lazy cut only for a provenance-confirmed spectrum primary. A
+            # process-global default cannot identify old grids or flat uploads.
             try:
                 extract_location_variants(
                     variant_grid_primary, variant_key, grid_mode="shot_spectrum_3x3"
@@ -1535,7 +1544,24 @@ class ReferenceImageCollector:
             # no grid composite exists — or the provenance sidecar shows the primary
             # changed outside the cutter (cells_stale) — we skip extraction and fall
             # through below.
-            if not cells_stale and not variant.exists() and variant_grid_primary.exists():
+            # Never infer "grid" from a filename alone.  A normal authored
+            # location still is also published at locations/primary/{id}.png;
+            # quartering that image merely because a frame has a camera facing
+            # manufactures four invalid references.  Current producers stamp
+            # the grid mode before Phase 4 cuts the cells, and legacy projects
+            # with already-cut cells continue through the existence path below.
+            mode_side = self._location_grid_mode_sidecar(variant_key)
+            provenance_confirms_cardinal_grid = mode_side in {
+                "cardinal_2x2",
+                "cardinal",
+                "2x2",
+            }
+            if (
+                provenance_confirms_cardinal_grid
+                and not cells_stale
+                and not variant.exists()
+                and variant_grid_primary.exists()
+            ):
                 try:
                     from pipeline.handlers.location_grid import extract_directional_location_variants
 

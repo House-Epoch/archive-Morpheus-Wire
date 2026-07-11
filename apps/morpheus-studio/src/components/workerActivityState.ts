@@ -1,4 +1,4 @@
-import type { Project, WorkerStatus } from '../types';
+import type { PipelineBlockedRecord, Project, WorkerStatus } from '../types';
 import { GENERATING_PROJECT_STATUSES, PIPELINE_WORKER_NAMES } from '../lib/pipelineDisplay';
 
 function clampProgress(value: number): number {
@@ -65,10 +65,56 @@ export function workerStatusUnavailable(error: unknown): WorkerStatus[] {
   ];
 }
 
-export function getWorkerDisplayState(currentProject: Project | null, workers: WorkerStatus[]) {
+function blockedWorker(
+  blocked: PipelineBlockedRecord,
+  progress: number,
+): WorkerStatus {
+  const phase = Math.max(1, Math.min(7, Number(blocked.phase) || 1));
+  const [id, targetPhase, name] =
+    phase <= 1
+      ? ['skeleton_generation', 1, PIPELINE_WORKER_NAMES.creativeOutline]
+      : phase <= 3
+        ? ['preproduction_build', 3, PIPELINE_WORKER_NAMES.creativeBuild]
+        : phase === 4
+          ? ['reference_build', 4, PIPELINE_WORKER_NAMES.referencePopulate]
+          : phase === 5
+            ? ['frame_generation', 5, 'Frame Generation']
+            : ['video_generation', 6, 'Video Generation'];
+  const detailMessage =
+    blocked.details && typeof blocked.details.message === 'string'
+      ? blocked.details.message.trim()
+      : '';
+  const reason = blocked.reason.replace(/_/g, ' ').replace(/\b\w/g, (value) => value.toUpperCase());
+  const message = detailMessage || `${blocked.phaseLabel} blocked — ${reason}`;
+
+  return {
+    id,
+    name,
+    status: 'error',
+    progress: clampProgress(progress),
+    message,
+    targetPhase,
+    activePhase: phase,
+    cancellable: false,
+    subProgress: {
+      kind: 'failure',
+      retryable: true,
+      lastFailureMessage: message,
+    },
+    statusAsOf: blocked.blockedAt ?? null,
+  };
+}
+
+export function getWorkerDisplayState(
+  currentProject: Project | null,
+  workers: WorkerStatus[],
+  pipelineBlocked: PipelineBlockedRecord | null = null,
+) {
   const displayWorkers = workers.length
     ? workers
-    : fallbackWorkers(currentProject?.status, currentProject?.progress ?? 0);
+    : pipelineBlocked
+      ? [blockedWorker(pipelineBlocked, currentProject?.progress ?? 0)]
+      : fallbackWorkers(currentProject?.status, currentProject?.progress ?? 0);
   // activeWorkers surfaces anything ticking toward completion — including
   // queued rows, so the overlay keeps rendering while we wait for the
   // worker to claim the job. Queued jobs are visually distinct downstream

@@ -1,21 +1,24 @@
 """O3 — act_frame.json storage + Phase 5 load contract.
 
-One file per FrameNode: the generation instance payload produced by MapCog
-camera stamping (or a FCW-only shell when spatial is skipped).
+One file per FrameNode records the exact in-process 3D solve and its
+content-addressed render lineage. Text-only shells exist only in an explicitly
+configured degraded mode.
 
 Path (local cache / layout)::
 
     {project}/spatial/acts/{scene_id}/{beat_id}/{frame_id}/act_frame.json
 
 Cloud keys (Q-B): graph holds storage keys only after upload; this module
-writes/reads local paths for dev and Phase 5 resolution. Missing act_frame
-never hard-blocks Phase 5 (Q-E: always allow FCW-only gen).
+writes/reads local paths for dev and Phase 5 resolution. A missing or stale
+record blocks generation in the default native-required mode. FCW/text-only
+generation exists only in an explicitly selected degraded mode.
 
 No MapCog client here — pure path + JSON IO + load policy.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from pathlib import Path
@@ -23,39 +26,28 @@ from typing import Any, Mapping, Optional, Union
 
 from pydantic import BaseModel, Field
 
+from pipeline.graph.schema_support import ActFrameRef
+
 logger = logging.getLogger("morpheuswire.act_frame")
 
 ACT_FRAME_FILENAME = "act_frame.json"
 
 
-class ActFrameRef(BaseModel):
-    """Pointer on FrameNode to the act instance (paths or cloud keys)."""
-
-    scene_id: str = ""
-    beat_id: str = ""
-    frame_id: str = ""
-    # Local relative path (dev) or cloud object key after H9
-    act_frame_path: str = ""
-    storage_key: str = ""  # cloud-first after G-H7
-    storage_bucket: str = ""
-    act_place_ref: str = ""
-    world_version: str = ""
-    pov_path: str = ""
-    plan_path: str = ""
-    labels_path: str = ""
-    status: str = ""  # none|draft|stamped|failed|fcw_only
-
-
 class ActFramePayload(BaseModel):
-    """Contents of act_frame.json — gen call surface (not story topology)."""
+    """Contents of ``act_frame.json``: exact native spatial realization."""
 
-    schema_version: int = 1
+    schema_version: int = 2
     frame_id: str = ""
     beat_id: str = ""
     scene_id: str = ""
-    # Spatial stamp (MapCog) — optional under soft-fail / skip spatial
+    # Spatial world/construct stamp. Required for native schema-v2 records.
     world_version: str = ""
     act_place_ref: str = ""
+    coordinate_system: str = "morpheus_world_v1"
+    location_construct_path: str = ""
+    location_construct_hash: str = ""
+    intent_hash: str = ""
+    solve_hash: str = ""
     camera_facing: str = ""
     camera: dict[str, Any] = Field(default_factory=dict)
     cast_placement: list[dict[str, Any]] = Field(default_factory=list)
@@ -72,9 +64,15 @@ class ActFramePayload(BaseModel):
     reference_image_keys: list[str] = Field(default_factory=list)
     # Artifact paths relative to project (or cloud keys)
     pov_path: str = ""
+    clean_pov_path: str = ""
+    review_pov_path: str = ""
     plan_path: str = ""
+    depth_path: str = ""
+    segmentation_path: str = ""
     labels_path: str = ""
-    source: str = ""  # mapcog|fcw_shell|manual
+    artifacts: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    validation: dict[str, Any] = Field(default_factory=dict)
+    source: str = ""  # native3d|degraded_text_only|manual
     meta: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -149,6 +147,10 @@ def write_act_frame(
     data.scene_id = sid
     data.beat_id = bid
     data.frame_id = fid
+    if data.clean_pov_path and not data.pov_path:
+        data.pov_path = data.clean_pov_path
+    elif data.pov_path and not data.clean_pov_path:
+        data.clean_pov_path = data.pov_path
 
     dest_dir = act_frame_dir(project_dir, scene_id=sid, beat_id=bid, frame_id=fid)
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -157,6 +159,7 @@ def write_act_frame(
         json.dumps(data.model_dump(mode="json"), indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
+    act_hash = hashlib.sha256(dest.read_bytes()).hexdigest()
     rel = _rel(project_dir, dest)
     ref = ActFrameRef(
         scene_id=sid,
@@ -165,10 +168,24 @@ def write_act_frame(
         act_frame_path=rel,
         act_place_ref=data.act_place_ref,
         world_version=data.world_version,
+        location_construct_path=data.location_construct_path,
+        location_construct_hash=data.location_construct_hash,
+        intent_hash=data.intent_hash,
+        solve_hash=data.solve_hash,
+        act_frame_hash=act_hash,
         pov_path=data.pov_path,
+        clean_pov_path=data.clean_pov_path,
+        review_pov_path=data.review_pov_path,
         plan_path=data.plan_path,
+        depth_path=data.depth_path,
+        segmentation_path=data.segmentation_path,
         labels_path=data.labels_path,
-        status="stamped" if data.source == "mapcog" else (data.source or "draft"),
+        artifacts=data.artifacts,
+        status=(
+            "stamped"
+            if data.source.startswith(("native3d", "media3d", "mapcog"))
+            else (data.source or "draft")
+        ),
     )
     if stamp_cloud_keys:
         try:
@@ -196,7 +213,8 @@ def load_act_frame(
 
     Order (default): local path → cloud via ``storage_key``.
     With ``prefer_cloud=True`` (post-H9): cloud first, then local cache.
-    MapCog disk is never required. Missing → None (Phase 5 uses FCW-only).
+    No external checkout is required. Missing returns ``None``; the caller's
+    native-required policy decides whether to block or enter degraded mode.
     """
     project_dir = Path(project_dir)
 
@@ -226,11 +244,19 @@ def load_act_frame(
 
     if path is not None and path.is_file() and not prefer_cloud:
         try:
+            if ref_data is not None and ref_data.act_frame_hash:
+                actual = hashlib.sha256(path.read_bytes()).hexdigest()
+                if actual != ref_data.act_frame_hash:
+                    raise ValueError(
+                        f"act_frame hash mismatch: expected {ref_data.act_frame_hash}, got {actual}"
+                    )
             raw = json.loads(path.read_text(encoding="utf-8"))
             return ActFramePayload.model_validate(raw if isinstance(raw, dict) else {})
         except Exception as exc:  # noqa: BLE001
             logger.warning("act_frame load failed at %s: %s", path, exc)
-            # fall through to cloud
+            # A stale local cache must not shadow a valid content-addressed
+            # cloud copy carried by the graph ref.
+            prefer_cloud = True
 
     # G-H7: cloud keys / prefer_cloud resolution
     try:
@@ -269,6 +295,109 @@ def load_act_frame(
     return None
 
 
+def validate_act_frame_lineage(
+    project_dir: Path | str,
+    payload: ActFramePayload,
+    *,
+    ref: Optional[Union[ActFrameRef, Mapping[str, Any]]] = None,
+) -> list[str]:
+    """Validate construct and local artifact hashes before generation use."""
+    project_dir = Path(project_dir)
+    errors: list[str] = []
+
+    def valid_digest(value: str) -> bool:
+        text = str(value or "").strip().lower()
+        return len(text) == 64 and all(ch in "0123456789abcdef" for ch in text)
+
+    native_payload = str(payload.source or "").startswith("native3d")
+    if native_payload:
+        if payload.schema_version != 2:
+            errors.append("native act_frame must use schema version 2")
+        if payload.coordinate_system != "morpheus_world_v1":
+            errors.append("native act_frame coordinate system mismatch")
+        for field_name in ("location_construct_hash", "intent_hash", "solve_hash"):
+            if not valid_digest(str(getattr(payload, field_name, "") or "")):
+                errors.append(f"act_frame missing valid {field_name}")
+        if not isinstance(payload.camera.get("authored_intent"), Mapping):
+            errors.append("act_frame missing authored camera intent")
+        if not payload.camera.get("eye") or not payload.camera.get("look_at"):
+            errors.append("act_frame missing resolved camera eye/look_at")
+    ref_obj = None
+    if ref is not None:
+        try:
+            ref_obj = ref if isinstance(ref, ActFrameRef) else ActFrameRef.model_validate(ref)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"invalid act-frame ref: {exc}")
+    if ref_obj is not None and ref_obj.act_frame_path and ref_obj.act_frame_hash:
+        path = project_dir / ref_obj.act_frame_path
+        if not path.is_file():
+            errors.append(f"missing act_frame file: {ref_obj.act_frame_path}")
+        elif hashlib.sha256(path.read_bytes()).hexdigest() != ref_obj.act_frame_hash:
+            errors.append("act_frame content hash mismatch")
+    if ref_obj is not None:
+        for field_name in (
+            "location_construct_path",
+            "location_construct_hash",
+            "intent_hash",
+            "solve_hash",
+        ):
+            ref_value = str(getattr(ref_obj, field_name, "") or "")
+            payload_value = str(getattr(payload, field_name, "") or "")
+            if ref_value and ref_value != payload_value:
+                errors.append(f"act_frame ref {field_name} mismatch")
+
+    if payload.location_construct_path and payload.location_construct_hash:
+        try:
+            from pipeline.spatial.constructs import load_location_construct
+
+            construct = load_location_construct(
+                project_dir,
+                location_id=payload.location_id,
+                ref={
+                    "location_id": payload.location_id,
+                    "construct_path": payload.location_construct_path,
+                    "construct_hash": payload.location_construct_hash,
+                },
+            )
+            if construct is None:
+                errors.append("location construct missing")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"location construct invalid: {exc}")
+    else:
+        errors.append("act_frame missing location construct lineage")
+
+    for name, artifact in (payload.artifacts or {}).items():
+        path_text = str((artifact or {}).get("path") or "")
+        expected = str((artifact or {}).get("sha256") or "")
+        if not path_text:
+            errors.append(f"artifact {name} missing path")
+            continue
+        path = project_dir / path_text
+        if not path.is_file():
+            errors.append(f"artifact {name} missing: {path_text}")
+            continue
+        if expected and hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+            errors.append(f"artifact {name} hash mismatch")
+    if native_payload:
+        for name, path_field in (
+            ("clean_pov", "clean_pov_path"),
+            ("review_pov", "review_pov_path"),
+            ("plan", "plan_path"),
+        ):
+            record = (payload.artifacts or {}).get(name) or {}
+            expected_path = str(getattr(payload, path_field, "") or "")
+            record_path = str(record.get("path") or "")
+            if not expected_path:
+                errors.append(f"act_frame missing {path_field}")
+            if not record_path:
+                errors.append(f"act_frame missing artifact {name}")
+            elif expected_path and record_path != expected_path:
+                errors.append(f"artifact {name} path does not match {path_field}")
+    if not payload.clean_pov_path:
+        errors.append("act_frame missing clean_pov_path")
+    return errors
+
+
 def load_act_frame_for_generation(
     project_dir: Path | str,
     *,
@@ -281,19 +410,19 @@ def load_act_frame_for_generation(
     prefer_cloud: bool = False,
     cloud_store: Any = None,
 ) -> dict[str, Any]:
-    """Phase 5 load policy (Q-E + G-H7).
+    """Phase 5 native lineage load policy (Q-E + G-H7).
 
     Returns::
 
         {
-          "mode": "act_frame" | "fcw_only",
+          "mode": "act_frame" | "missing_required" | "degraded_text_only",
           "act_frame": ActFramePayload | None,
           "prompt_seed": {shot_description, lighting, ...},
-          "blocking": False,  # never hard-blocks Phase 5
+          "blocking": bool,
         }
 
     After H9, pass ``prefer_cloud=True`` (or set storage keys on ref) so
-    resolution does not require a local ``spatial/`` tree or MapCog disk.
+    resolution does not require a pre-existing local ``spatial/`` cache.
     """
     # Prefer explicit ref, then FrameNode.act_frame if present
     if ref is None and frame_node is not None:
@@ -336,18 +465,22 @@ def load_act_frame_for_generation(
         prefer_cloud=use_cloud,
         cloud_store=cloud_store,
     )
+    try:
+        from pipeline.spatial.runtime_defaults import native_spatial_required
+
+        required = native_spatial_required()
+    except Exception:  # noqa: BLE001
+        required = True
     if payload is None:
-        # Q-E / G-H8: always allow FCW-only gen (never hard-blocks Phase 5)
         seed = _prompt_seed_from_frame_node(frame_node)
         logger.info(
-            "act_frame missing for %s — Phase 5 continues in fcw_only mode (Q-E)",
-            frame_id,
+            "act_frame missing for %s (native3d required=%s)", frame_id, required,
         )
         out: dict[str, Any] = {
-            "mode": "fcw_only",
+            "mode": "missing_required" if required else "degraded_text_only",
             "act_frame": None,
             "prompt_seed": seed,
-            "blocking": False,
+            "blocking": required,
         }
         try:
             from pipeline.spatial.soft_fail import phase5_load_policy_dict
@@ -357,6 +490,23 @@ def load_act_frame_for_generation(
         except Exception:  # noqa: BLE001
             pass
         return out
+
+    lineage_errors = validate_act_frame_lineage(project_dir, payload, ref=ref)
+    if lineage_errors:
+        seed = _prompt_seed_from_frame_node(frame_node)
+        logger.warning(
+            "act_frame lineage invalid for %s (native3d required=%s): %s",
+            frame_id,
+            required,
+            lineage_errors,
+        )
+        return {
+            "mode": "invalid_required" if required else "degraded_text_only",
+            "act_frame": None,
+            "prompt_seed": seed,
+            "blocking": required,
+            "lineageErrors": lineage_errors,
+        }
 
     seed = {
         "shot_description": payload.shot_description,
@@ -400,6 +550,7 @@ def load_act_frame_for_generation(
         "prompt_seed": seed,
         "blocking": False,
         "stampLock": stamp_lock,
+        "lineageErrors": [],
     }
 
 

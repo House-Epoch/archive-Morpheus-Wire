@@ -1,0 +1,61 @@
+{
+  "schema_version": 2,
+  "frame_id": "f_003",
+  "beat_id": "beat_001",
+  "scene_id": "scene_001",
+  "world_version": "native3d:bf96cc3b6368dfcd",
+  "act_place_ref": "native3d:construct:loc_lab:r1",
+  "coordinate_system": "morpheus_world_v1",
+  "location_construct_path": "spatial/constructs/loc_lab/location_construct.json",
+  "location_construct_hash": "366eb62e6ca95f038e3f027b7440257d898e4826843132881f536d41c38a95dc",
+  "intent_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "solve_hash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "camera_facing": "west",
+  "camera": {
+    "coordinate_system": "morpheus_world_v1",
+    "mode": "global",
+    "facing": "west",
+    "eye": {"x": 3.5, "y": 1.6, "z": -2.7},
+    "look_at": {"x": -1.0, "y": 1.2, "z": -2.7},
+    "up": {"x": 0.0, "y": 1.0, "z": 0.0},
+    "fov_deg": 48.0,
+    "authored_intent": {
+      "mode": "global",
+      "x": 0.7,
+      "z": 0.6,
+      "facing": "west"
+    }
+  },
+  "cast_placement": [
+    {
+      "entity_id": "cast_ada",
+      "kind": "cast",
+      "coordinate_system": "morpheus_world_v1",
+      "position": {"x": 2.25, "y": 0.0, "z": -1.575},
+      "facing": "west",
+      "posture": "standing",
+      "surface": "floor",
+      "screen_projection": {"position": "center", "depth": "mid", "off_screen": false}
+    }
+  ],
+  "prop_placement": [],
+  "location_id": "loc_lab",
+  "reference_image_keys": ["frames/grounding/f_003_cam.png"],
+  "pov_path": "frames/grounding/f_003_cam.png",
+  "clean_pov_path": "frames/grounding/f_003_cam.png",
+  "review_pov_path": "frames/grounding/f_003_review.png",
+  "plan_path": "frames/grounding/f_003_plan.png",
+  "artifacts": {
+    "clean_pov": {
+      "kind": "clean_pov",
+      "path": "frames/grounding/f_003_cam.png",
+      "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "media_type": "image/png",
+      "width": 1280,
+      "height": 720
+    }
+  },
+  "validation": {"authored_camera_preserved": true},
+  "source": "native3d",
+  "meta": {"provider": "native3d"}
+}

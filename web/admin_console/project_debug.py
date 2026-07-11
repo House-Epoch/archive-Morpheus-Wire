@@ -36,6 +36,10 @@ from web.admin_console.postgrest import (
     _pgrest_write,
 )
 from web.admin_console.state import logger
+from web.project_debug_persistence import (
+    get_project_asset_store,
+    get_project_report_store,
+)
 
 # The 8 canonical pipeline phases (observability/pipeline_intake.py).
 PHASE_DEFS: list[tuple[int, str, str]] = [
@@ -80,7 +84,14 @@ def _asset_stage(logical_path: str) -> int | None:
         return 6
     if path.startswith("graph/"):
         return 3
-    if path.startswith(("onboarding", "source", "reports/onboard")):
+    # Phase-1 hermetic skeleton + frame intents live under creative_output/.
+    if path.startswith("creative_output/") or path in {
+        "creative_output/manifest.md",
+        "creative_output/frame_intent.json",
+        "creative_output/outline_skeleton.md",
+    }:
+        return 1
+    if path.startswith(("onboarding", "source", "reports/onboard", "source_files/")):
         return 0
     return None
 
@@ -248,7 +259,11 @@ async def _fetch_project_bundle(
             "morpheuswire_token_usage",
             params={
                 "project_id": f"eq.{project_id}",
-                "select": "id,usage_job_id,provider,model,request_kind,total_tokens,estimated_cost_usd,created_at",
+                "select": (
+                    "id,usage_job_id,provider,model,request_kind,"
+                    "input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,"
+                    "total_tokens,estimated_cost_usd,metadata,created_at"
+                ),
                 "order": "created_at.asc",
                 "limit": "5000",
             },
@@ -303,33 +318,82 @@ async def _fetch_project_bundle(
     }
 
 
+def _token_row_phase(
+    row: dict[str, Any],
+    job_phase: dict[str, int | None],
+) -> int | None:
+    """Resolve phase for a token_usage row via usage_job, then metadata.phase."""
+    job_id = str(row.get("usage_job_id") or "").strip()
+    if job_id and job_id in job_phase and job_phase[job_id] is not None:
+        return job_phase[job_id]
+    metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+    return _phase_index(metadata.get("phase") if metadata else None) or _row_phase(row)
+
+
+def _token_totals(row: dict[str, Any]) -> int:
+    total = row.get("total_tokens")
+    if total is not None:
+        try:
+            return max(0, int(total))
+        except (TypeError, ValueError):
+            pass
+    parts = (
+        row.get("input_tokens"),
+        row.get("output_tokens"),
+        row.get("reasoning_tokens"),
+        row.get("cached_input_tokens"),
+    )
+    acc = 0
+    for part in parts:
+        try:
+            acc += max(0, int(part or 0))
+        except (TypeError, ValueError):
+            continue
+    return acc
+
+
 def _cost_by_phase(
     usage_jobs: list[dict[str, Any]],
     token_usage: list[dict[str, Any]],
-) -> tuple[dict[int, float], float]:
-    """Roll real token-usage cost up to phases via each row's parent usage job
-    (usage_jobs.estimated_cost_usd itself is always 0)."""
+) -> tuple[dict[int, float], float, dict[int, int], int, float]:
+    """Roll real token-usage cost/tokens up to phases.
+
+    Attribution order: parent usage_job.phase → token_usage.metadata.phase.
+    Rows without a phase still contribute to the project total (and to
+    ``unattributed_cost_usd``) so spend never disappears from Admin Console.
+    """
     job_phase: dict[str, int | None] = {
         str(job.get("id")): _phase_index(job.get("phase")) for job in usage_jobs
     }
     by_phase: dict[int, float] = {}
+    tokens_by_phase: dict[int, int] = {}
     total = 0.0
+    total_tokens = 0
+    unattributed = 0.0
     for row in token_usage:
         cost = float(row.get("estimated_cost_usd") or 0)
-        if not cost:
-            continue
+        tokens = _token_totals(row)
         total += cost
-        phase = job_phase.get(str(row.get("usage_job_id") or ""))
+        total_tokens += tokens
+        phase = _token_row_phase(row, job_phase)
         if phase is not None:
             by_phase[phase] = by_phase.get(phase, 0.0) + cost
-    return by_phase, total
+            tokens_by_phase[phase] = tokens_by_phase.get(phase, 0) + tokens
+        else:
+            unattributed += cost
+    return by_phase, total, tokens_by_phase, total_tokens, unattributed
 
 
 def _build_stage_summaries(
     bundle: dict[str, list[dict[str, Any]]],
     active_phase: int | None,
 ) -> list[dict[str, Any]]:
-    cost_by_phase, _total = _cost_by_phase(bundle["usage_jobs"], bundle["token_usage"])
+    cost_by_phase, _total, tokens_by_phase, _tok_total, _unattr = _cost_by_phase(
+        bundle["usage_jobs"], bundle["token_usage"]
+    )
+    job_phase: dict[str, int | None] = {
+        str(job.get("id")): _phase_index(job.get("phase")) for job in bundle["usage_jobs"]
+    }
 
     stages: list[dict[str, Any]] = []
     for index, key, label in PHASE_DEFS:
@@ -337,16 +401,17 @@ def _build_stage_summaries(
         process_rows = [r for r in bundle["usage_jobs"] if _phase_index(r.get("phase")) == index]
         agent_rows = [r for r in bundle["agent_runs"] if _phase_index(r.get("phase")) == index]
         event_rows = [r for r in bundle["events"] if _row_phase(r) == index]
+        token_rows = [r for r in bundle["token_usage"] if _token_row_phase(r, job_phase) == index]
         error_rows = [r for r in event_rows if str(r.get("level")) in {"error", "critical"}]
         asset_rows = [
             r for r in bundle["assets"] if _asset_stage(str(r.get("logical_path") or "")) == index
         ]
         timestamps = sorted(
             str(r.get("created_at") or "")
-            for r in (*api_rows, *process_rows, *event_rows)
+            for r in (*api_rows, *process_rows, *event_rows, *token_rows, *agent_rows)
             if r.get("created_at")
         )
-        has_activity = bool(timestamps or asset_rows)
+        has_activity = bool(timestamps or asset_rows or token_rows or agent_rows)
         unresolved = [r for r in error_rows if not r.get("resolved_at")]
         if unresolved:
             status = "errored"
@@ -368,6 +433,8 @@ def _build_stage_summaries(
             "failed_api_calls": sum(1 for r in api_rows if not r.get("success")),
             "process_count": len(process_rows),
             "agent_run_count": len(agent_rows),
+            "token_call_count": len(token_rows),
+            "token_count": int(tokens_by_phase.get(index, 0)),
             "error_count": len(error_rows),
             "unresolved_error_count": len(unresolved),
             "asset_count": len(asset_rows),
@@ -414,9 +481,7 @@ async def _signed_asset_urls(
     import asyncio
 
     try:
-        from persistence import get_assets_persistence
-
-        persistence = get_assets_persistence(None)
+        persistence = get_project_asset_store()
     except Exception:  # noqa: BLE001
         persistence = None
     if persistence is None or not assets:
@@ -663,7 +728,9 @@ async def project_debug_overview(team_id: str, project_id: str, request: Request
     bundle = await _fetch_project_bundle(canonical_id)
     active_phase = _active_phase(bundle["jobs"])
     stages = _build_stage_summaries(bundle, active_phase)
-    _, total_cost = _cost_by_phase(bundle["usage_jobs"], bundle["token_usage"])
+    _cost_map, total_cost, _tok_map, total_tokens, unattributed_cost = _cost_by_phase(
+        bundle["usage_jobs"], bundle["token_usage"]
+    )
 
     unresolved_errors = [
         r
@@ -679,6 +746,9 @@ async def project_debug_overview(team_id: str, project_id: str, request: Request
         "settings": _project_settings(project),
         "totals": {
             "cost_usd": round(total_cost, 4),
+            "token_count": int(total_tokens),
+            "token_calls": len(bundle["token_usage"]),
+            "unattributed_cost_usd": round(unattributed_cost, 4),
             "api_calls": len(bundle["api_logs"]),
             "failed_api_calls": sum(1 for r in bundle["api_logs"] if not r.get("success")),
             "generations": sum(1 for r in bundle["api_logs"] if _is_generation_row(r)),
@@ -758,6 +828,9 @@ async def project_debug_stage(
         for row in ledger_rows
     ]
 
+    job_phase_lookup: dict[str, int | None] = {
+        str(job.get("id")): _phase_index(job.get("phase")) for job in bundle["usage_jobs"]
+    }
     processes = sorted(
         (
             *(
@@ -796,6 +869,24 @@ async def project_debug_stage(
                 }
                 for r in bundle["agent_runs"]
                 if _phase_index(r.get("phase")) == stage
+            ),
+            *(
+                {
+                    "kind": "token_usage",
+                    "id": r.get("id"),
+                    "label": r.get("model") or r.get("request_kind"),
+                    "provider": r.get("provider"),
+                    "model": r.get("model"),
+                    "request_kind": r.get("request_kind"),
+                    "input_tokens": r.get("input_tokens"),
+                    "output_tokens": r.get("output_tokens"),
+                    "total_tokens": _token_totals(r),
+                    "estimated_cost_usd": r.get("estimated_cost_usd"),
+                    "status": "recorded",
+                    "created_at": r.get("created_at"),
+                }
+                for r in bundle["token_usage"]
+                if _token_row_phase(r, job_phase_lookup) == stage
             ),
         ),
         key=lambda item: str(item.get("created_at") or ""),
@@ -850,8 +941,20 @@ async def project_debug_stage(
     frames = _build_frame_rollup(bundle, urls) if stage in (5, 6) else None
 
     stage_def = PHASE_DEFS[stage]
+    cost_by_phase, _total_cost, tokens_by_phase, _total_tokens, _unattr = _cost_by_phase(
+        bundle["usage_jobs"], bundle["token_usage"]
+    )
     return JSONResponse({
-        "stage": {"index": stage_def[0], "key": stage_def[1], "label": stage_def[2]},
+        "stage": {
+            "index": stage_def[0],
+            "key": stage_def[1],
+            "label": stage_def[2],
+            "cost_usd": round(cost_by_phase.get(stage, 0.0), 4),
+            "token_count": int(tokens_by_phase.get(stage, 0)),
+            "token_call_count": sum(
+                1 for r in bundle["token_usage"] if _token_row_phase(r, job_phase_lookup) == stage
+            ),
+        },
         "ledger": ledger,
         "processes": processes,
         "frames": frames,
@@ -1043,13 +1146,16 @@ async def _render_project_report_pdf(
 
     # Cover / project meta
     pdf.heading("Project", size=14)
-    _, total_cost = _cost_by_phase(bundle["usage_jobs"], bundle["token_usage"])
+    _cost_map, total_cost, _tok_map, total_tokens, unattributed_cost = _cost_by_phase(
+        bundle["usage_jobs"], bundle["token_usage"]
+    )
     for line in (
         f"Project: {name} ({project.get('id')})",
         f"Owner: {project.get('owner_email') or project.get('owner_user_id') or 'unknown'}",
         f"Status: {project.get('status')} - progress {project.get('progress')}%",
         f"Created: {project.get('created_at')}  Updated: {project.get('updated_at')}",
-        f"Total recorded API cost: ${total_cost:.4f}",
+        f"Total recorded API cost: ${total_cost:.4f}  (unattributed ${unattributed_cost:.4f})",
+        f"Total tokens: {total_tokens} across {len(bundle['token_usage'])} token rows",
         f"Recorded IO rows: {len(bundle['api_logs'])}  Events: {len(bundle['events'])}  Assets: {len(bundle['assets'])}",
     ):
         pdf.body(line)
@@ -1202,10 +1308,16 @@ async def _render_project_report_pdf(
     # Financial summary
     pdf.add_page()
     pdf.heading("Financial summary", size=13)
-    cost_by_phase, total = _cost_by_phase(bundle["usage_jobs"], bundle["token_usage"])
+    cost_by_phase, total, tokens_by_phase, total_tokens, unattributed = _cost_by_phase(
+        bundle["usage_jobs"], bundle["token_usage"]
+    )
     for index, _key, label in PHASE_DEFS:
-        pdf.body(f"Stage {index} {label}: ${cost_by_phase.get(index, 0.0):.4f}")
-    pdf.body(f"Total: ${total:.4f}")
+        pdf.body(
+            f"Stage {index} {label}: ${cost_by_phase.get(index, 0.0):.4f} "
+            f"({int(tokens_by_phase.get(index, 0))} tokens)"
+        )
+    pdf.body(f"Unattributed: ${unattributed:.4f}")
+    pdf.body(f"Total: ${total:.4f}  ({total_tokens} tokens)")
 
     return bytes(pdf.output())
 
@@ -1239,9 +1351,7 @@ async def generate_project_report(
     timestamp = _report_timestamp()
     report_path = f"reports/project_debug_{timestamp}.pdf"
 
-    from persistence import get_pipeline_reports_persistence
-
-    persistence = get_pipeline_reports_persistence()
+    persistence = get_project_report_store()
     if persistence is None:
         raise HTTPException(status_code=503, detail="persistence_not_configured")
 
@@ -1291,9 +1401,7 @@ async def generate_project_report(
 
     download_url: str | None = None
     try:
-        from persistence import get_assets_persistence
-
-        assets_persistence = get_assets_persistence(None)
+        assets_persistence = get_project_asset_store()
         if assets_persistence is not None:
             download_url = await assets_persistence.create_signed_url(
                 str(storage["storage_bucket"]),

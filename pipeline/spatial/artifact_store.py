@@ -1,15 +1,15 @@
 """G-H7 — Cloud-first storage for act_frame + spatial act PNGs (Q-B).
 
 After H9 (act stamp success), durable authority is **cloud storage keys** on
-``ActFrameRef`` / FrameNode.spatial — not MapCog disk and not a required local
-``spatial/`` tree.
+``ActFrameRef`` / ``FrameNode.act_frame`` plus verified content hashes. A local
+``spatial/`` tree is a rehydratable cache, not the source of truth.
 
 Local files under ``{project}/spatial/acts/...`` are an **optional dev cache**.
 Phase 5 and regen resolve:
 
 1. local cache path (if present)
 2. ``storage_key`` via cloud fetch (project-assets layout)
-3. miss → FCW-only (Q-E / G-H8) — never hard-block
+3. miss → block in native-required mode, or use explicit degraded text-only mode
 
 Default bucket: ``project-assets`` (``SUPABASE_PROJECT_ASSET_BUCKET``).
 Object path: ``{project_id}/{logical_path}`` matching ``Assets.ensure_asset_synced``.
@@ -19,6 +19,7 @@ No live Supabase required for unit tests — inject ``CloudBlobStore``.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -101,6 +102,18 @@ def _safe_seg(value: str) -> str:
 def normalize_logical_path(path: str | Path) -> str:
     text = str(path or "").replace("\\", "/").strip().lstrip("./")
     return text
+
+
+def _project_cache_path(project_dir: Path | str, logical_path: str | Path) -> Path:
+    """Resolve a logical project path without allowing it to escape the project."""
+    root = Path(project_dir).resolve()
+    rel = normalize_logical_path(logical_path)
+    candidate = (root / rel).resolve()
+    try:
+        candidate.relative_to(root)
+    except ValueError as exc:
+        raise ValueError(f"spatial artifact path escapes project: {logical_path!s}") from exc
+    return candidate
 
 
 def logical_act_frame_path(
@@ -203,7 +216,7 @@ def write_local_cache_bytes(
     """Write optional local cache under project_dir. Not source of truth after H9."""
     root = Path(project_dir)
     rel = normalize_logical_path(logical_path)
-    dest = root / rel
+    dest = _project_cache_path(root, rel)
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(data)
     return dest
@@ -217,7 +230,7 @@ def read_local_cache_bytes(
     rel = normalize_logical_path(logical_path)
     if not rel:
         return None
-    path = root / rel
+    path = _project_cache_path(root, rel)
     if path.is_file():
         return path.read_bytes()
     return None
@@ -379,7 +392,7 @@ def upload_act_artifacts(
     if not logical:
         raise ValueError("act_frame_path / frame ids required to upload")
 
-    local_path = project_dir / logical
+    local_path = _project_cache_path(project_dir, logical)
     if not local_path.is_file():
         raise FileNotFoundError(f"Local act_frame cache missing: {logical}")
 
@@ -397,23 +410,14 @@ def upload_act_artifacts(
     stamped.storage_bucket = bucket
 
     uploaded: list[str] = [logical]
-    for attr, default_name in (
-        ("pov_path", "pov.png"),
-        ("plan_path", "plan.png"),
-        ("labels_path", "labels.json"),
-    ):
-        if not also_upload_previs:
-            break
-        rel = normalize_logical_path(getattr(stamped, attr, "") or "")
-        if not rel:
-            # try conventional sibling next to act_frame
-            candidate = logical_sibling_path(logical, default_name)
-            if (project_dir / candidate).is_file():
-                rel = candidate
-                setattr(stamped, attr, rel)
-        if not rel:
-            continue
-        path = project_dir / rel
+    artifact_paths: list[str] = []
+    if also_upload_previs:
+        artifact_paths = _referenced_artifact_paths(
+            stamped.model_dump(mode="json"),
+            payload=json.loads(data.decode("utf-8")),
+        )
+    for rel in artifact_paths:
+        path = _project_cache_path(project_dir, rel)
         if not path.is_file():
             continue
         sib_key = object_key_for_logical(pid, rel)
@@ -448,6 +452,106 @@ def upload_act_artifacts(
     }
 
 
+def _artifact_record_path(record: Any) -> str:
+    if isinstance(record, Mapping):
+        return normalize_logical_path(record.get("path") or "")
+    return normalize_logical_path(getattr(record, "path", "") or "")
+
+
+def _artifact_record_hash(record: Any) -> str:
+    if isinstance(record, Mapping):
+        return str(record.get("sha256") or "").strip().lower()
+    return str(getattr(record, "sha256", "") or "").strip().lower()
+
+
+def _referenced_artifact_paths(
+    ref: Mapping[str, Any] | None,
+    *,
+    payload: Mapping[str, Any] | None = None,
+) -> list[str]:
+    """Return all persisted files participating in native act-frame lineage."""
+    ordered: list[str] = []
+    seen: set[str] = set()
+
+    def add(value: Any) -> None:
+        rel = normalize_logical_path(value or "")
+        if rel and rel not in seen:
+            seen.add(rel)
+            ordered.append(rel)
+
+    path_fields = (
+        "location_construct_path",
+        "pov_path",
+        "clean_pov_path",
+        "review_pov_path",
+        "plan_path",
+        "depth_path",
+        "segmentation_path",
+        "labels_path",
+    )
+    for source in (ref or {}, payload or {}):
+        for field_name in path_fields:
+            add(source.get(field_name))
+        for record in (source.get("artifacts") or {}).values():
+            add(_artifact_record_path(record))
+    return ordered
+
+
+def materialize_referenced_artifacts_from_cloud(
+    project_dir: Path | str,
+    *,
+    ref: Any,
+    payload: Mapping[str, Any],
+    project_id: str = "",
+    store: Optional[CloudBlobStore] = None,
+) -> dict[str, list[str]]:
+    """Hydrate all construct and render files referenced by an act frame.
+
+    Content-addressed render artifacts are verified before they are written;
+    a mismatched object is reported and left absent.
+    """
+    r = _as_act_frame_ref(ref)
+    root = Path(project_dir)
+    pid = str(project_id or root.name).strip()
+    bucket = (r.storage_bucket or storage_bucket()).strip() or storage_bucket()
+    ref_dict = r.model_dump(mode="json")
+    expected_hashes: dict[str, str] = {}
+    for source in (ref_dict, dict(payload)):
+        for record in (source.get("artifacts") or {}).values():
+            path = _artifact_record_path(record)
+            digest = _artifact_record_hash(record)
+            if path and digest:
+                expected_hashes[path] = digest
+
+    hydrated: list[str] = []
+    present: list[str] = []
+    missing: list[str] = []
+    mismatched: list[str] = []
+    for rel in _referenced_artifact_paths(ref_dict, payload=payload):
+        path = _project_cache_path(root, rel)
+        expected = expected_hashes.get(rel, "")
+        if path.is_file():
+            if not expected or hashlib.sha256(path.read_bytes()).hexdigest() == expected:
+                present.append(rel)
+                continue
+        key = object_key_for_logical(pid, rel)
+        blob = fetch_cloud_bytes(bucket=bucket, object_key=key, store=store)
+        if blob is None:
+            missing.append(rel)
+            continue
+        if expected and hashlib.sha256(blob).hexdigest() != expected:
+            mismatched.append(rel)
+            continue
+        write_local_cache_bytes(root, rel, blob)
+        hydrated.append(rel)
+    return {
+        "hydrated": hydrated,
+        "present": present,
+        "missing": missing,
+        "mismatched": mismatched,
+    }
+
+
 def materialize_local_cache_from_cloud(
     project_dir: Path | str,
     *,
@@ -455,7 +559,7 @@ def materialize_local_cache_from_cloud(
     project_id: str = "",
     store: Optional[CloudBlobStore] = None,
 ) -> Optional[Path]:
-    """Download act_frame into optional local cache when only cloud keys exist."""
+    """Download an act frame and every referenced v2 artifact into local cache."""
     project_dir = Path(project_dir)
     from pipeline.spatial.act_frame import ActFrameRef
 
@@ -482,9 +586,21 @@ def materialize_local_cache_from_cloud(
         frame_id=r.frame_id,
     )
     if source == "local":
-        path = project_dir / logical
+        path = _project_cache_path(project_dir, logical)
         return path if path.is_file() else None
     path = write_local_cache_bytes(project_dir, logical, data)
+    try:
+        payload = json.loads(data.decode("utf-8"))
+        if isinstance(payload, dict):
+            materialize_referenced_artifacts_from_cloud(
+                project_dir,
+                ref=r,
+                payload=payload,
+                project_id=pid,
+                store=store,
+            )
+    except (UnicodeError, json.JSONDecodeError, ValueError) as exc:
+        logger.warning("unable to hydrate native act-frame lineage: %s", exc)
     return path
 
 
@@ -500,7 +616,7 @@ def load_act_frame_payload_cloud_first(
     prefer_cloud: bool = False,
 ) -> Optional[dict[str, Any]]:
     """Load act_frame JSON dict from local cache or cloud keys. None if missing."""
-    data, _source = resolve_act_frame_bytes(
+    data, source = resolve_act_frame_bytes(
         project_dir,
         ref=ref,
         scene_id=scene_id,
@@ -513,8 +629,31 @@ def load_act_frame_payload_cloud_first(
     if data is None:
         return None
     try:
+        ref_obj = _as_act_frame_ref(ref) if ref is not None else None
+        expected = str(getattr(ref_obj, "act_frame_hash", "") or "").strip().lower()
+        if expected and hashlib.sha256(data).hexdigest() != expected:
+            logger.warning("act_frame cloud/local content hash mismatch")
+            return None
         raw = json.loads(data.decode("utf-8"))
-        return raw if isinstance(raw, dict) else None
+        if not isinstance(raw, dict):
+            return None
+        if source == "cloud" and ref_obj is not None:
+            logical = normalize_logical_path(ref_obj.act_frame_path) or logical_act_frame_path(
+                scene_id=ref_obj.scene_id or scene_id or "scene",
+                beat_id=ref_obj.beat_id or beat_id or scene_id or "beat",
+                frame_id=ref_obj.frame_id or frame_id,
+            )
+            write_local_cache_bytes(project_dir, logical, data)
+            hydration = materialize_referenced_artifacts_from_cloud(
+                project_dir,
+                ref=ref_obj,
+                payload=raw,
+                project_id=project_id or Path(project_dir).name,
+                store=store,
+            )
+            if hydration["missing"] or hydration["mismatched"]:
+                logger.warning("native act-frame lineage hydration incomplete: %s", hydration)
+        return raw
     except Exception as exc:  # noqa: BLE001
         logger.warning("act_frame cloud/local JSON parse failed: %s", exc)
         return None
@@ -525,6 +664,7 @@ def phase5_resolves_without_local_spatial_tree(
     has_storage_key: bool,
     has_local_file: bool,
     cloud_bytes_available: bool,
+    native_required: Optional[bool] = None,
 ) -> bool:
     """Confirm helper: after H9, local spatial/ tree is not required."""
     if has_local_file:
@@ -532,7 +672,14 @@ def phase5_resolves_without_local_spatial_tree(
     if has_storage_key and cloud_bytes_available:
         return True
     # Missing act_frame still allowed via FCW-only (Q-E) — "resolves" as non-block
-    return True  # Phase 5 never hard-requires local tree
+    if native_required is None:
+        try:
+            from pipeline.spatial.runtime_defaults import native_spatial_required
+
+            native_required = native_spatial_required()
+        except Exception:  # noqa: BLE001
+            native_required = True
+    return not native_required
 
 
 __all__ = [
@@ -549,6 +696,7 @@ __all__ = [
     "logical_act_frame_path",
     "logical_sibling_path",
     "materialize_local_cache_from_cloud",
+    "materialize_referenced_artifacts_from_cloud",
     "normalize_logical_path",
     "object_key_for_logical",
     "phase5_resolves_without_local_spatial_tree",

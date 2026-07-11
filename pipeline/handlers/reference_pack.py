@@ -315,30 +315,14 @@ def build_reference_pack(
                 }
             )
 
-    # Send order: the location/sublocation reference ships FIRST — it is the
-    # single source of truth for the background, so the model binds the
-    # environment before identity and props. The (optional, off-by-default)
-    # directional blocking guide follows when explicitly enabled; then cast
-    # identity refs; then props; prompt sheets next; prior-frame continuity
+    # Send order follows the prompt-assembler contract: the camera-POV spatial
+    # plate ships FIRST to lock composition; cast and prop identity follow; the
+    # location view supplies final materials/set identity without overriding the
+    # solved camera. Prompt sheets come next; prior-frame continuity
     # guides ship LAST so they anchor background/lighting/time-of-day WITHOUT
     # locking blocking. The prior frame attaches by default and is
     # center-stamped "(prior frame)"; MORPHEUSWIRE_PRIOR_FRAME_REF=0 detaches
     # it — see pipeline/frame_continuity.py.
-    if buckets["location"]:
-        _prov_dropped("location", buckets["location"][1:])
-        packed_refs.append(
-            _prov(
-                _resize_to_box(
-                    buckets["location"][0],
-                    pack_dir / "location.jpg",
-                    LOCATION_MAX,
-                    LOCATION_MAX,
-                ),
-                "location",
-                [buckets["location"][0]],
-            )
-        )
-
     if buckets["directional"]:
         _prov_dropped("directional", buckets["directional"][1:])
         packed_refs.append(
@@ -405,6 +389,21 @@ def build_reference_pack(
                 )
             )
 
+    if buckets["location"]:
+        _prov_dropped("location", buckets["location"][1:])
+        packed_refs.append(
+            _prov(
+                _resize_to_box(
+                    buckets["location"][0],
+                    pack_dir / "location.jpg",
+                    LOCATION_MAX,
+                    LOCATION_MAX,
+                ),
+                "location",
+                [buckets["location"][0]],
+            )
+        )
+
     for idx, path in enumerate(buckets["misc"], start=1):
         packed_refs.append(
             _prov(
@@ -445,8 +444,8 @@ def build_reference_pack(
     # sheet. We don't have ip-adapter slots on this model — the
     # next-best lever is a short prompt-text preamble that names the
     # role of each image in the order they're passed. The order matches
-    # packed_refs construction above: location (sublocation) → directional
-    # (camera view, optional) → cast states → prop → misc → prompt sheets →
+    # packed_refs construction above: native spatial POV → cast states → prop
+    # → location materials → misc → prompt sheets →
     # previous frames.
     #
     # Operators can disable the preamble by setting
@@ -457,14 +456,11 @@ def build_reference_pack(
     if preamble_enabled and packed_refs:
         protocol_lines: list[str] = ["Reference protocol (in order):"]
         idx = 1
-        if buckets["location"]:
-            protocol_lines.append(f"  {idx}. location reference (architecture, materials, lighting)")
-            idx += 1
         if buckets["directional"]:
             protocol_lines.append(
-                f"  {idx}. directional blocking guide (camera-POV layout — match the camera "
-                "framing, subject screen positions, and facing; it defines spatial blocking, "
-                "NOT the final art style or rendering)"
+                f"  {idx}. clean native 3D camera POV (match camera, architecture, "
+                "subject scale/placement, and props exactly; neutral geometry only, "
+                "not final identity, materials, lighting, or style)"
             )
             idx += 1
         for cast_ref_index, _cast_ref in enumerate(packed_cast_refs, start=1):
@@ -474,6 +470,12 @@ def build_reference_pack(
             idx += 1
         if buckets["prop"]:
             protocol_lines.append(f"  {idx}. prop reference (object identity, condition)")
+            idx += 1
+        if buckets["location"]:
+            protocol_lines.append(
+                f"  {idx}. location view reference (architecture, materials, lighting; "
+                "preserve the spatial plate's solved camera)"
+            )
             idx += 1
         for misc_index, _misc_ref in enumerate(buckets["misc"], start=1):
             protocol_lines.append(f"  {idx}. additional context reference {misc_index}")

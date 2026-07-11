@@ -66,6 +66,8 @@ import logging
 import math
 import os
 import re
+import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional, Protocol
@@ -910,6 +912,7 @@ class Phase2RepLLM(Protocol):
         temperature: float,
         max_tokens: int,
         cache_key: str = "",
+        schema_name: str = "",
     ) -> dict[str, Any]: ...
 
 
@@ -1023,7 +1026,34 @@ CheckpointJob = tuple[
 ]
 
 
-def _checkpoint_safe_key(value: str) -> str:
+_CHECKPOINT_COMPONENT_MAX_CHARS = 24
+_CHECKPOINT_TIER_MAX_CHARS = 18
+_CHECKPOINT_KEY_MAX_CHARS = 20
+_CHECKPOINT_PUBLISH_ATTEMPTS = 4
+
+
+def _checkpoint_safe_key(value: str, *, max_chars: int = _CHECKPOINT_COMPONENT_MAX_CHARS) -> str:
+    """Return a short, collision-resistant checkpoint path component.
+
+    Phase-2 keys contain human-readable scene/frame ids.  Under the local
+    per-user project root those ids previously pushed the atomic temp source
+    past Windows ``MAX_PATH`` (the failed live run produced a 268-character
+    source).  Windows then reported the existing temp file as ``ENOENT`` at
+    ``os.replace``.  Bound every variable component and retain a digest so two
+    long ids with the same prefix cannot collide.
+    """
+    safe = re.sub(r"[^a-zA-Z0-9_.-]+", "__", str(value or "").strip())
+    safe = safe.strip("._-") or "node"
+    max_chars = max(12, int(max_chars or _CHECKPOINT_COMPONENT_MAX_CHARS))
+    if len(safe) <= max_chars:
+        return safe
+    digest = hashlib.sha256(safe.encode("utf-8")).hexdigest()[:10]
+    prefix_len = max(1, max_chars - len(digest) - 2)
+    return f"{safe[:prefix_len].rstrip('._-')}__{digest}"
+
+
+def _legacy_checkpoint_safe_key(value: str) -> str:
+    """Pre-shortening spelling used only to discover resumable checkpoints."""
     safe = re.sub(r"[^a-zA-Z0-9_.-]+", "__", str(value or "").strip())
     return safe.strip("._-") or "node"
 
@@ -1074,16 +1104,50 @@ def _checkpoint_path(project_dir: Path, namespace: str, tier: str, key: str) -> 
     return (
         project_dir
         / "creative_output"
+        / "p2cp"
+        / _checkpoint_safe_key(namespace, max_chars=18)
+        / _checkpoint_safe_key(tier, max_chars=_CHECKPOINT_TIER_MAX_CHARS)
+        / f"{_checkpoint_safe_key(key, max_chars=_CHECKPOINT_KEY_MAX_CHARS)}.json"
+    )
+
+
+def _legacy_checkpoint_path(project_dir: Path, namespace: str, tier: str, key: str) -> Path:
+    return (
+        project_dir
+        / "creative_output"
         / "phase2_node_rep_checkpoints"
         / namespace
-        / _checkpoint_safe_key(tier)
-        / f"{_checkpoint_safe_key(key)}.json"
+        / _legacy_checkpoint_safe_key(tier)
+        / f"{_legacy_checkpoint_safe_key(key)}.json"
     )
+
+
+def _checkpoint_io_path(path: Path) -> str:
+    r"""Return an absolute Win32 extended-length path when required.
+
+    The compact layout keeps normal projects comfortably below ``MAX_PATH``;
+    the prefix is defense in depth for projects created under unusually long
+    owner/workspace roots.  UNC roots use the Win32 ``\\?\UNC\`` form.
+    """
+    absolute = str(path.resolve())
+    if os.name != "nt" or absolute.startswith("\\\\?\\"):
+        return absolute
+    if absolute.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + absolute.lstrip("\\")
+    return "\\\\?\\" + absolute
+
+
+def _checkpoint_exists(path: Path) -> bool:
+    try:
+        return os.path.isfile(_checkpoint_io_path(path))
+    except OSError:
+        return False
 
 
 def _read_checkpoint_payload(path: Path) -> Any:
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        with open(_checkpoint_io_path(path), "r", encoding="utf-8") as handle:
+            raw = json.load(handle)
     except Exception:
         return None
     if not isinstance(raw, dict):
@@ -1099,7 +1163,7 @@ def _checkpoint_payload_valid(validator: CheckpointValidator, payload: Any) -> b
 
 
 def _write_checkpoint_payload(path: Path, *, tier: str, key: str, label: str, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    os.makedirs(_checkpoint_io_path(path.parent), exist_ok=True)
     wrapped = {
         "version": 2,
         "tier": tier,
@@ -1108,9 +1172,55 @@ def _write_checkpoint_payload(path: Path, *, tier: str, key: str, label: str, pa
         "written_at": datetime.now(timezone.utc).isoformat(),
         "payload": payload,
     }
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(wrapped, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    encoded = json.dumps(wrapped, indent=2, ensure_ascii=False) + "\n"
+    destination = _checkpoint_io_path(path)
+    last_missing: FileNotFoundError | None = None
+
+    # A project can briefly have overlapping workers during a retry/rebind.
+    # Every publish gets a unique, deliberately SHORT sibling temp name.  If
+    # an external scanner removes that temp after close, recreate it and retry
+    # the complete atomic publish; retrying only os.replace cannot recover a
+    # missing source.
+    for publish_attempt in range(_CHECKPOINT_PUBLISH_ATTEMPTS):
+        fd, tmp_name = tempfile.mkstemp(
+            dir=_checkpoint_io_path(path.parent),
+            prefix=".cp.",
+            suffix=".tmp",
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(encoded)
+                handle.flush()
+                os.fsync(handle.fileno())
+            for replace_attempt in range(8):
+                try:
+                    os.replace(tmp_name, destination)
+                    return
+                except PermissionError:
+                    if replace_attempt == 7:
+                        raise
+                    time.sleep(0.025 * (replace_attempt + 1))
+                except FileNotFoundError as exc:
+                    last_missing = exc
+                    logger.warning(
+                        "phase2 checkpoint temp vanished before publish; "
+                        "recreating source (%d/%d, target=%s)",
+                        publish_attempt + 1,
+                        _CHECKPOINT_PUBLISH_ATTEMPTS,
+                        path.name,
+                    )
+                    break
+        finally:
+            try:
+                os.unlink(tmp_name)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                pass
+
+    if last_missing is not None:
+        raise last_missing
+    raise RuntimeError(f"checkpoint publish exhausted without result: {path}")
 
 
 async def _run_checkpoint_job(job: CheckpointJob) -> tuple[str, str, Any, Exception | None]:
@@ -1145,7 +1255,9 @@ async def _run_checkpointed_jobs(
 
     for key, _label, _factory, validator in jobs:
         path = _checkpoint_path(project_dir, namespace, tier, key)
-        payload = _read_checkpoint_payload(path) if path.exists() else None
+        legacy_path = _legacy_checkpoint_path(project_dir, namespace, tier, key)
+        candidate = path if _checkpoint_exists(path) else legacy_path
+        payload = _read_checkpoint_payload(candidate) if _checkpoint_exists(candidate) else None
         if payload is None:
             continue
         if _checkpoint_payload_valid(validator, payload):
@@ -1293,7 +1405,13 @@ async def _run_checkpointed_jobs(
         "completed": len(results_by_key),
         "missing": len(jobs) - len(results_by_key),
         "waves": waves,
-        "checkpoint_dir": str(project_dir / "creative_output" / "phase2_node_rep_checkpoints" / namespace / tier),
+        "checkpoint_dir": str(
+            project_dir
+            / "creative_output"
+            / "p2cp"
+            / _checkpoint_safe_key(namespace, max_chars=18)
+            / _checkpoint_safe_key(tier, max_chars=_CHECKPOINT_TIER_MAX_CHARS)
+        ),
     }
     return aligned, metadata
 
@@ -3487,6 +3605,7 @@ async def _run_spatial_distance_agent(
             temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
             cache_key=_phase2_cache_key("spatial_distance", sid),
+            schema_name="phase2_spatial_distance",
         )
 
 
@@ -3572,6 +3691,7 @@ async def _run_set_designer_agent(
             temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
             cache_key=_phase2_cache_key("set_designer", cache_key),
+            schema_name="phase2_set_designer",
         )
 
 
@@ -3759,6 +3879,7 @@ async def _run_scene_stager(
             temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
             cache_key=_phase2_cache_key("scene_stager", sid),
+            schema_name="phase2_scene_stager",
         )
 
 
@@ -3855,6 +3976,7 @@ async def _run_prose_writer(
             temperature=_phase2_temperature(dialogue_policy),
             max_tokens=PHASE2_NODE_MAX_TOKENS,
             cache_key=_phase2_cache_key("prose_writer", sid),
+            schema_name="phase2_prose_writer",
         )
 
 
@@ -3880,7 +4002,7 @@ def _frame_contract_schema(*, shell_only: bool = False) -> dict[str, Any]:
         "rationale",
         "composition", "environment", "background", "directing",
         "dialogue", "shot_variation", "shot_type_sensitivities",
-        "field_sensitivities",
+        "field_sensitivities", "camera_intent",
     ]
     if not shell_only:
         required = list(required) + ["cast_bundles", "prop_bundles"]
@@ -3908,6 +4030,7 @@ def _frame_contract_schema(*, shell_only: bool = False) -> dict[str, Any]:
             "camera_intent": {
                 "type": "object",
                 "additionalProperties": False,
+                "required": ["mode", "x", "z", "facing", "targets", "position"],
                 "properties": {
                     "mode": {"type": "string", "enum": ["focus", "global", "rig"]},
                     # ── RIG mode: position + targets + AUTO-AIM (preferred) ──
@@ -4199,6 +4322,8 @@ def _frame_contract_cast_bundle_schema() -> dict[str, Any]:
                     "movement",
                     "acting_cue",
                     "voice_quality",
+                    "x",
+                    "z",
                 ],
                 "properties": {
                     "active_state_tag": {"type": "string", "minLength": 1, "maxLength": 80},
@@ -4289,6 +4414,8 @@ def _frame_contract_prop_bundle_schema() -> dict[str, Any]:
                     "condition_or_action",
                     "spatial_position",
                     "interacting_cast",
+                    "x",
+                    "z",
                 ],
                 "properties": {
                     "active_state_tag": {"type": "string", "minLength": 1, "maxLength": 80},
@@ -4299,6 +4426,8 @@ def _frame_contract_prop_bundle_schema() -> dict[str, Any]:
                     "condition": {"type": "string", "minLength": 1, "maxLength": 60},
                     "condition_or_action": {"type": "string", "minLength": 1, "maxLength": 160},
                     "spatial_position": {"type": "string", "minLength": 1, "maxLength": 160},
+                    "x": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                    "z": {"type": "number", "minimum": -1.0, "maximum": 1.0},
                     "interacting_cast": {
                         "type": "array",
                         "items": {"type": "string"},
@@ -4338,7 +4467,10 @@ async def _run_frame_contract_writer(
     OWN prior-round contract so it self-corrects. ``round_total <= 1`` is the legacy
     single-pass text-only behavior.
     """
-    shell_only = _rep_specialists_mode() == "full"
+    # Native3d requires coordinates before the per-round solve/render loop.
+    # In that mode the frame writer must author spatial bundles even when
+    # separate specialists will later enrich their non-spatial fields.
+    shell_only = _rep_specialists_mode() == "full" and not _native3d_required()
     schema = _frame_contract_schema(shell_only=shell_only)
     dialogue_policy = dialogue_policy or {}
     prev_block = ""
@@ -4469,7 +4601,7 @@ async def _run_frame_contract_writer(
             if shell_only
             else
             "Emit one cast_bundles item for every cast_in_frame id and one prop_bundles item for every prop_in_frame id.\n"
-            "Author placement per the system prompt's camera system: per-cast fields.x/z on the meters-fraction grid and ALWAYS a top-level camera_intent (mode rig|focus|global; prefer rig with targets). Your screen-space blocking (screen_position/facing_direction/eye_direction/looking_at/posture) is canonical staging the renderer consumes — author it deliberately, never as a placeholder, and keep it in agreement with your coordinates.\n"
+            "Author placement per the system prompt's camera system: every cast and prop needs fields.x/z on the meters-fraction grid and every frame needs camera_intent (mode rig|focus|global; prefer rig with targets). Native world geometry is authoritative; author screen-space semantics deliberately and keep them in agreement with the coordinates.\n"
         )
         + (
             "ALWAYS author top-level camera_intent (mode rig|focus|global; prefer rig with targets). "
@@ -4515,6 +4647,11 @@ async def _run_frame_contract_writer(
                 PHASE2_NODE_MAX_TOKENS if not shell_only else PHASE2_SHELL_MAX_TOKENS
             ),
             cache_key=cache_key,
+            schema_name=(
+                "phase2_frame_contract_shell"
+                if shell_only
+                else "phase2_frame_contract"
+            ),
         )
     if isinstance(result, dict) and shell_only:
         # Specialists attach bundles after; keep arrays present for merge code.
@@ -4669,12 +4806,14 @@ async def _run_per_cast_bundle(
         + prev_block
     )
     async with sem:
-        return await llm.generate_json(
+        return await _phase2_generate_json(
+            llm,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
             model=_phase2_model("phase2.cast_bundle"),
             temperature=PHASE2_NODE_TEMPERATURE,
             max_tokens=PHASE2_BUNDLE_MAX_TOKENS,
             cache_key=_phase2_cache_key("per_cast_bundle", frame_id, cast_id),
+            schema_name="phase2_per_cast_bundle",
         )
 
 
@@ -4721,12 +4860,14 @@ async def _run_per_prop_bundle(
         + prev_block
     )
     async with sem:
-        return await llm.generate_json(
+        return await _phase2_generate_json(
+            llm,
             schema=schema, prompt=prompt, system_prompt=system_prompt,
             model=_phase2_model("phase2.prop_bundle"),
             temperature=PHASE2_NODE_TEMPERATURE,
             max_tokens=PHASE2_BUNDLE_MAX_TOKENS,
             cache_key=_phase2_cache_key("per_prop_bundle", frame_id, prop_id),
+            schema_name="phase2_per_prop_bundle",
         )
 
 
@@ -5426,6 +5567,19 @@ def _contract_to_skeleton(contract: dict[str, Any], marker: dict[str, Any]) -> d
         for pose_key in ("torso_lean_deg", "head_yaw_deg", "head_pitch_deg"):
             if isinstance(fields.get(pose_key), (int, float)):
                 rec[pose_key] = float(fields[pose_key])
+        cast_placements.append(rec)
+    for bundle in (contract.get("prop_bundles") or []):
+        if not isinstance(bundle, dict):
+            continue
+        prop_id = str(bundle.get("prop_id") or "").strip()
+        fields = bundle.get("fields") if isinstance(bundle.get("fields"), dict) else {}
+        if not prop_id:
+            continue
+        rec = {"entity_id": prop_id, "shape": "low_box", "size": "small"}
+        if isinstance(fields.get("x"), (int, float)):
+            rec["x"] = float(fields["x"])
+        if isinstance(fields.get("z"), (int, float)):
+            rec["z"] = float(fields["z"])
         cast_placements.append(rec)
     skeleton: dict[str, Any] = {"id": frame_id, "cast_ids": cast_ids, "prop_ids": prop_ids}
     if cast_placements:
@@ -7630,6 +7784,11 @@ async def run_tier0_scene_construction(
         else:
             valid = (isinstance(r, dict) and r.get("scene_id") == sid
                      and isinstance(r.get("floorplan"), dict))
+            if not valid and _native3d_required():
+                raise RuntimeError(
+                    f"set designer produced no authored floorplan for scene {sid}; "
+                    "native3d will not substitute a heuristic room"
+                )
             payload = r if valid else _stub_set_designer(scene)
             if not valid:
                 t0_setdesign_stubs += 1
@@ -7673,7 +7832,11 @@ async def run_tier0_scene_construction(
                 # deep copy so no later stage mutates the settled positions. (A defensive
                 # snapshot, not frozen=True — the bridge mutates entity dicts in place.)
                 floorplan_by_scene[sid] = _fp.model_copy(deep=True)
-            except Exception:  # noqa: BLE001 - malformed floorplan -> no env (legacy)
+            except Exception as exc:  # noqa: BLE001 - degraded mode may continue
+                if _native3d_required():
+                    raise RuntimeError(
+                        f"invalid authored floorplan for scene {sid}: {exc}"
+                    ) from exc
                 floorplan_by_scene[sid] = None
 
     # ── (2) Build the identity registry ──────────────────────────────
@@ -7721,10 +7884,14 @@ async def run_tier0_scene_construction(
         # scenes list's `location` is frequently empty for sub-location scenes,
         # which silently dropped per-sublocation floorplans from the sidecar.
         loc = setdesign_location_by_scene.get(sid) or str(scene.get("location") or "").strip()
+        if not loc and _native3d_required():
+            raise RuntimeError(f"scene {sid} has no location id for its native floorplan")
         scene_location[sid] = loc
         fp = floorplan_by_scene.get(sid)
         if loc and fp is not None and loc not in floorplan_by_location:
             floorplan_by_location[loc] = fp
+        if loc and fp is None and _native3d_required():
+            raise RuntimeError(f"scene {sid} / location {loc} has no authored floorplan")
 
     # ── (4) COLD item-placement over every frame ─────────────────────
     frame_intents: dict[str, dict[str, Any]] = {}
@@ -7874,6 +8041,18 @@ def _scene_construction_mode() -> str:
 
 def _scene_construction_bypassed() -> bool:
     return _scene_construction_mode() == "bypass"
+
+
+def _native3d_required() -> bool:
+    """Whether Stage 2 must produce complete authored spatial contracts."""
+    if _scene_construction_bypassed():
+        return False
+    try:
+        from pipeline.spatial.runtime_defaults import native_spatial_required
+
+        return native_spatial_required()
+    except Exception:  # noqa: BLE001
+        return True
 
 
 def _rep_text_only() -> bool:
@@ -8071,18 +8250,48 @@ def _persist_authored_frame_intents(
         pass
     merged.update(t0_result.get("frame_intents") or {})
     updated = 0
+    required = _native3d_required()
     for scene, marker, frame_id in frame_spawn:
         contract = best_contract.get(frame_id)
         if not isinstance(contract, dict):
+            if required:
+                raise RuntimeError(f"frame {frame_id} has no authored frame contract")
             continue
         skeleton = _contract_to_skeleton(contract, marker)
-        # Only override when the agent actually authored coordinates.
+        if required:
+            visible = {
+                str(item)
+                for item in list(marker.get("cast_in_frame") or [])
+                + list(marker.get("prop_in_frame") or [])
+                if str(item)
+            }
+            authored = {
+                str(item.get("entity_id") or "")
+                for item in (skeleton.get("cast_placements") or [])
+                if isinstance(item, dict)
+                and isinstance(item.get("x"), (int, float))
+                and isinstance(item.get("z"), (int, float))
+            }
+            missing = sorted(visible - authored)
+            if missing:
+                raise RuntimeError(
+                    f"frame {frame_id} lacks authored world coordinates for: {', '.join(missing)}"
+                )
+            if not isinstance(skeleton.get("camera_intent"), dict):
+                raise RuntimeError(f"frame {frame_id} lacks authored camera_intent")
+        # Only override in degraded mode when the agent authored spatial fields.
         if not (skeleton.get("cast_placements") or skeleton.get("camera_intent")):
             continue
         intent = _cold_place_from_contract(contract, marker, scene, t0_result)
-        if isinstance(intent, dict) and intent.get("placements"):
+        if isinstance(intent, dict) and isinstance(intent.get("camera"), dict):
             merged[str(frame_id)] = intent
             updated += 1
+        elif required:
+            raise RuntimeError(f"frame {frame_id} could not compile its authored native intent")
+    if required and updated != len(frame_spawn):
+        raise RuntimeError(
+            f"persisted {updated}/{len(frame_spawn)} required authored frame intents"
+        )
     if updated:
         try:
             _persist_frame_intent_sidecar(project_dir, merged)
@@ -8322,6 +8531,10 @@ async def _run_frame_authoring_rounds(
                 "error": "BadShape: no valid contract after all rounds",
                 "remediation": "stub",
             })
+            if _native3d_required():
+                raise RuntimeError(
+                    f"frame {frame_id} has no valid authored contract after all rounds"
+                )
             contract_results.append(_stub_frame_contract(scene, marker, frame_id))
             t2_stubs += 1
             continue
@@ -8334,8 +8547,10 @@ async def _run_frame_authoring_rounds(
     try:
         authored = _persist_authored_frame_intents(project_dir, frame_spawn, best_contract, t0_result)
         summary["tier_calls"]["t2_authored_intents_persisted"] = authored
-    except Exception:  # noqa: BLE001 - persistence must never break the run
+    except Exception:  # noqa: BLE001 - degraded mode may retain legacy behavior
         summary["tier_calls"]["t2_authored_intents_persisted"] = 0
+        if _native3d_required():
+            raise
 
     return contract_results
 
@@ -8432,7 +8647,11 @@ async def run_phase2_node_rep(
         except Exception as exc:  # noqa: BLE001 - scene construction must never break a run
             logger.warning("phase2_node_rep tier 0 scene construction skipped: %s", exc)
             summary["errors"].append({"tier": "0", "error": f"{type(exc).__name__}: {exc}",
-                                      "remediation": "legacy_screen_space_path"})
+                                      "remediation": "repair_authored_native3d_contract"})
+            if _native3d_required():
+                raise RuntimeError(
+                    f"required native3d scene construction failed: {exc}"
+                ) from exc
 
     # ── TIER 1: Scene-level (parallel) ──────────────────────────────
     logger.info("phase2_node_rep tier 1: %d scene_stagers + %d prose_writers", len(spawn["scenes"]), len(spawn["scenes"]))

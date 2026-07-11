@@ -8,7 +8,71 @@
 
 ---
 
-## 2026-07-06 — Scene construction defaults to text-only directional bypass
+## 2026-07-10 — Agent outputs are named, schema-validated contracts
+
+### Current contract
+
+- `agent_prompts/contracts.json` registers every output-producing prompt file
+  and inline structured agent, including lifecycle and schema source.
+- `generate_json` validates the Draft 2020-12 schema before provider contact,
+  attaches the named JSON-only contract, and validates the parsed object against
+  the same schema before returning it.
+- Plain-text agents use the strict `{text: string}` wrapper internally.
+- Phase-2 seats have explicit `phase2_*` schema names. The Stage-1 graph healer
+  now emits direct JSON Schema output instead of text containing recoverable JSON.
+- The conditional Phase-1 weak-provider skeleton DSL remains the sole declared
+  raw-output exception and retains its deterministic marker gate.
+
+Details and the change checklist are authoritative in
+`docs/Architecture/AGENT_OUTPUT_CONTRACTS.md`.
+
+### Windows checkpoint publication
+
+Phase-2 checkpoints now live in the compact `creative_output/p2cp/` layout with
+bounded hashed components and Win32 extended-length paths. Short unique temp
+names plus full-source recreation on `FileNotFoundError` cover both MAX_PATH and
+genuine temp-loss cases. The former 268-character atomic source path can no
+longer recur under the same project root.
+
+Gateway proxy requests treat Starlette `ClientDisconnect` as an expected
+informational client outcome (HTTP 499) before runtime startup or lease renewal;
+browser navigation cancellation must not emit an ASGI exception trace.
+
+---
+
+## 2026-07-10 — Native 3D is the authoritative spatial product path
+
+### Current contract
+
+- Unset flags resolve to scene construction `full`, backend `native3d`, and
+  required spatial references. `bypass` and `mock` are explicit degraded/test
+  choices only.
+- The engine runs in-process from `pipeline/spatial/native3d/`; remote MapCog,
+  Node/Chromium sidecars, subprocess launchers, and sibling repository imports
+  are disabled.
+- Phase 2 authors a valid floorplan, exact camera intent, and x/z coordinates
+  for every visible cast and prop. Native-required mode does not invent missing
+  geometry from prose.
+- Phase 3 compiles content-addressed location constructs and exact per-frame
+  ActFrame v2 records before prompt materialization, then fails closed if any
+  prompt lacks valid grounding/previs or a camera facing disagrees.
+- Phase 4 location images retain construct/hash lineage. Phase 5 validates or
+  rehydrates the ActFrame lineage and attaches the clean native POV first.
+  Review-label and top-plan plates remain audit-only.
+- Public graph coordinates are `morpheus_world_v1`: meters, +X east, +Y up,
+  +Z north. The packaged kernel's private +Z-south convention is converted only
+  at its boundary.
+
+Schemas, pipeline ordering, failure policy, artifact roles, benchmark
+invariants, and verification commands are authoritative in
+`docs/Architecture/NATIVE_3D_ENGINE.md`.
+
+---
+
+## 2026-07-06 — Scene construction defaulted to text-only directional bypass (historical; superseded 2026-07-10)
+
+> This section records the former policy. It is not the active runtime
+> contract; use the 2026-07-10 native contract above.
 
 ### What changed
 `MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE` now defaults to `bypass` again. The

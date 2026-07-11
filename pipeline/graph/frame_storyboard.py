@@ -9,8 +9,8 @@ storyboard board stitched from the scene's frames (the "coherence layer").
 **Camera-view grounding (2026-07):** primary path is the same **solid-lit
 media3d previs** used for Phase-5 spatial refs
 (``pipeline.spatial.media3d`` / creation-engine recipe). Stage-2 no longer
-depends on Chromium/MapCog capture for usable cam plates. Fallbacks:
-MapCog ``render_capture`` → SVG raster → placeholder.
+depends on Chromium or an external capture service for usable camera plates.
+Fallbacks stay in-process: packaged native capture → SVG raster → placeholder.
 
 Every public entry point is additive + fail-safe: when the solid previs path
 is unavailable or anything raises, callers still get usable PLACEHOLDER
@@ -163,36 +163,37 @@ def _location_as_dict(location: Any) -> dict[str, Any]:
 
 
 def _build_env(location: Any, frame_id: str) -> Optional[dict]:
-    """Build room ``env`` for previs: floorplan bridge, else class-recipe seeds.
+    """Build room ``env`` from the authored floorplan.
 
-    Primary for solid-lit media3d is multi-structure env from
-    ``room_env_from_location`` (does not require authored Floorplan objects).
+    Prose-derived class recipes are retained only for explicit bypass mode.
     """
-    # 1) Prefer MapCog-native / class-recipe multi-structure seed (always works
-    #    from name/description/structures free-text).
-    try:
-        from pipeline.spatial.native_mapcog import room_env_from_location
-
-        env = room_env_from_location(_location_as_dict(location))
-        if isinstance(env, dict) and (env.get("structures") or env.get("walls")):
-            return env
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("room_env_from_location failed for %s: %s", frame_id, exc)
-
-    # 2) Legacy floorplan model path
     fp = _resolve_floorplan(location)
-    if fp is None:
-        return None
-    try:
-        from pipeline.graph.directional_bridge import build_env_from_floorplan
-        from pipeline.graph.schema_support import Floorplan
+    if fp is not None:
+        try:
+            from pipeline.graph.directional_bridge import build_env_from_floorplan
+            from pipeline.graph.schema_support import Floorplan
 
-        if isinstance(fp, Mapping):
-            fp = Floorplan(**fp)
-        return build_env_from_floorplan(fp, str(frame_id or "loc"))
-    except Exception as exc:  # noqa: BLE001 - bad floorplan -> placeholder path
-        logger.debug("env build failed for %s: %s", frame_id, exc)
-        return None
+            if isinstance(fp, Mapping):
+                fp = Floorplan(**fp)
+            return build_env_from_floorplan(fp, str(frame_id or "loc"))
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("authored env build failed for %s: %s", frame_id, exc)
+    try:
+        from pipeline.graph.directional import scene_construction_bypassed
+
+        degraded = scene_construction_bypassed()
+    except Exception:  # noqa: BLE001
+        degraded = False
+    if degraded:
+        try:
+            from pipeline.spatial.native_mapcog import room_env_from_location
+
+            env = room_env_from_location(_location_as_dict(location))
+            if isinstance(env, dict) and (env.get("structures") or env.get("walls")):
+                return env
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("degraded env build failed for %s: %s", frame_id, exc)
+    return None
 
 
 def _half_extents(env: Optional[Mapping]) -> tuple[float, float]:
@@ -694,6 +695,45 @@ def render_frame_grounding(
 
     fp_path = ground_dir / f"{fid}_floorplan.png"
     cam_path = ground_dir / f"{fid}_camview.png"
+
+    # Authoritative path: compile the exact floorplan + FrameSceneIntent through
+    # the same native provider used after Phase 3. This is the repaired handoff
+    # the benchmark exposed; camera coordinates and placements are not rebuilt
+    # from screen-space fields or prose.
+    try:
+        from types import SimpleNamespace
+
+        from pipeline.graph.schema_support import FrameSceneIntent
+        from pipeline.spatial.constructs import compile_location_construct
+        from pipeline.spatial.native_provider import (
+            render_native_frame_artifacts,
+            resolve_authored_frame_scene,
+        )
+
+        intent = FrameSceneIntent.model_validate(dict(frame_intent))
+        construct = compile_location_construct(location)
+        temp_frame = SimpleNamespace(
+            frame_id=fid,
+            scene_intent=intent,
+            framing_tier=None,
+            shot_description="",
+        )
+        scene = resolve_authored_frame_scene(location, temp_frame, construct)
+        rendered = render_native_frame_artifacts(
+            Path(out_dir),
+            frame_id=fid,
+            scene=scene,
+            width=_CAM_W,
+            height=_CAM_H,
+        )
+        return {
+            "floorplan": Path(out_dir) / str(rendered["plan_path"]),
+            # Stage-2 agents receive the labeled review plate; Phase 5 receives
+            # only the text-free ``*_cam.png`` clean plate.
+            "camera_view": Path(out_dir) / str(rendered["review_pov_path"]),
+        }
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("exact native Stage-2 grounding unavailable for %s: %s", fid, exc)
 
     env = _build_env(location, fid)
     prov = _provider_or_none(provider)

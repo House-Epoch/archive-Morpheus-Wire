@@ -5,8 +5,7 @@ Covers the three consumption-side guarantees added in step 4:
 (i)   A floorplan-bearing location, run through the Phase-4 directional step
       (``_build_directional_location_variants``), produces the four tagged
       cardinal variant PNGs ``locations/variants/{loc}_{north|east|west|south}.png``.
-      Skipped when the Node directional engine is unavailable; the wiring is
-      still asserted to be reachable at unit level regardless.
+      The packaged in-process native engine produces all four variants.
 (ii)  ``ReferenceImageCollector.get_flat_reference_list`` no longer includes the
       previous frame and prefers the tagged cardinal variant
       ``locations/variants/{loc}_{facing}.png`` when present.
@@ -297,13 +296,10 @@ def test_flat_reference_list_drops_previous_frame(tmp_path: Path, monkeypatch) -
     assert expected_variant in flat
 
 
-@pytest.mark.skipif(not _engine_available(), reason="Node directional engine unavailable")
-def test_flat_reference_list_includes_calculator_renders(tmp_path: Path, monkeypatch) -> None:
-    # The calculator-render mechanism is opt-in now (MORPHEUSWIRE_FRAME_BLOCKING_
-    # REFERENCE defaults OFF — background_visual_description + the location
-    # reference carry the background by default). Enable it explicitly here to
-    # exercise the attachment mechanism itself.
-    monkeypatch.setenv("MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "1")
+def test_flat_reference_list_includes_native_grounding_plate(tmp_path: Path, monkeypatch) -> None:
+    """The clean, lineage-verified native POV owns the first reference slot."""
+    monkeypatch.setenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", "full")
+    monkeypatch.setenv("MORPHEUSWIRE_NATIVE3D_REQUIRED", "1")
     monkeypatch.setenv("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", str(tmp_path / "continuity"))
     project_dir = tmp_path / "proj"
     project_dir.mkdir(parents=True, exist_ok=True)
@@ -311,18 +307,27 @@ def test_flat_reference_list_includes_calculator_renders(tmp_path: Path, monkeyp
     _write_prev_frame(project_dir)
 
     graph = _build_graph(with_scene_intent=True, camera_facing="north")
+    from pipeline.spatial.grounding_pipeline import run_native_grounding
+
+    grounding = run_native_grounding(
+        project_dir,
+        graph=graph,
+        frame_ids=[_FRAME_ID],
+        save_graph=False,
+    )
+    assert grounding["ok"] is True
     collector = ReferenceImageCollector(graph, project_dir)
 
     flat = collector.get_flat_reference_list(_FRAME_ID)
     names = {p.name for p in flat}
 
-    # ONLY the camera-POV calculator render is attached as a frame reference. The
-    # engine top-down schematic is intentionally DROPPED from frame references
-    # (render_frame_blocking still writes _topdown.png to disk for observability,
-    # but it must never reach the image model).
+    # ONLY the clean camera POV is attached. Review labels and top-down plan are
+    # persisted for humans/lineage but must never reach the image model.
     assert f"{_FRAME_ID}_cam.png" in names
     assert f"{_FRAME_ID}_topdown.png" not in names
     assert all("_topdown.png" not in p.name for p in flat)
+    assert all("_review" not in p.name for p in flat)
+    assert flat[0] == project_dir / "frames" / "grounding" / f"{_FRAME_ID}_cam.png"
     # and still no previous-frame reference.
     assert all("f_000" not in p.name for p in flat)
 

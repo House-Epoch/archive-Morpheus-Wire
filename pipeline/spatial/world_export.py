@@ -1,8 +1,7 @@
-"""D3 — S-BUILD world export from approved graph + pin storage.
+"""Native world/construct build and project pin storage.
 
-Builds the MapCog ``POST /v1/worlds/build`` request body from NarrativeGraph
-locations/world. When MapCog is unavailable, soft-fails (Q-A): records
-``skipped_spatial`` pin state and continues — never blocks Phase 2+.
+The request-shaped audit file remains for compatibility, but the build is now
+executed entirely in-process by Morpheuse. No MapCog HTTP service is contacted.
 """
 
 from __future__ import annotations
@@ -64,7 +63,7 @@ def build_world_build_request(
     project_token: str = "",
     run_id: str = "",
 ) -> dict[str, Any]:
-    """Mechanical graph → MapCog S-BUILD request (contracts fixture shape)."""
+    """Mechanical graph → native world-build audit request."""
     world = getattr(graph, "world", None)
     w: dict[str, Any] = {}
     if world is not None:
@@ -116,7 +115,7 @@ def build_world_build_request(
         "options": {
             "scope": "auto",
             "rep_rounds": 2,
-            "provider": "mock",
+            "provider": "native3d",
             "force_rebuild": False,
             "supersede_scopes": True,
         },
@@ -124,7 +123,7 @@ def build_world_build_request(
 
 
 def mock_world_build_response(request: Mapping[str, Any]) -> dict[str, Any]:
-    """Deterministic mock pin when MapCog is down — for local/prod soft path."""
+    """Deterministic pin for an explicitly selected degraded test/run mode."""
     locs = (request.get("graph") or {}).get("locations") or []
     construct_ref_map: dict[str, str] = {}
     unmapped: list[str] = []
@@ -147,7 +146,7 @@ def mock_world_build_response(request: Mapping[str, Any]) -> dict[str, Any]:
     token = str(request.get("project_token") or "mw_local")
     return {
         "ok": True,
-        "meta": {"service": "mapcog-spatial", "version": "mock", "run_id": request.get("run_id")},
+        "meta": {"service": "morpheuse-native3d", "version": "explicit-degraded-mock", "run_id": request.get("run_id")},
         "project_token": token,
         "world_version": 1,
         "world_url": f"worlds/{token}?v=1",
@@ -167,82 +166,87 @@ def run_world_build(
     force_mock: bool = False,
     run_id: str = "",
 ) -> dict[str, Any]:
-    """Export + BUILD (or mock). Returns pin dict + softFail flags."""
-    from pipeline.spatial.mapcog_client import mapcog_base_url, probe_health
+    """Compile native location constructs and persist the content-addressed pin."""
+    from pipeline.spatial.constructs import build_project_location_constructs
     from pipeline.spatial.dirty import clear_world_stale_after_rebuild
 
     project_dir = Path(project_dir)
-    project_id = str(getattr(getattr(graph, "project", None), "project_id", None) or project_dir.name)
-    from pipeline.spatial.mapcog_client import project_token_for
-
+    project_id = str(
+        getattr(getattr(graph, "project", None), "project_id", None) or project_dir.name
+    )
     request = build_world_build_request(
         graph,
-        project_token=project_token_for(project_id),
+        project_token=f"mw_{project_id}",
         run_id=run_id or "gate_b",
     )
-    # Persist request for audit
     req_path = project_dir / "spatial" / "world_build_request.json"
     req_path.parent.mkdir(parents=True, exist_ok=True)
-    req_path.write_text(json.dumps(request, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    req_path.write_text(
+        json.dumps(request, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
 
-    used_mock = force_mock
-    response: dict[str, Any]
-    soft: dict[str, Any] = {}
-
-    if not force_mock and mapcog_base_url():
-        from pipeline.spatial.mapcog_client import (
-            MapCogClient,
-            MapCogError,
-            MapCogUnavailable,
-        )
-
-        client = MapCogClient(project_id=project_id, run_id=run_id or "gate_b")
-        health = client.health()
-        if health.ok:
-            try:
-                response = client.worlds_build(request)
-                response["source"] = "mapcog_live"
-                response["mapcog_health"] = health.to_dict()
-                used_mock = False
-            except (MapCogError, MapCogUnavailable) as exc:
-                from pipeline.spatial.soft_fail import decide, SITUATION_GATE_B_BUILD_FAIL
-
-                soft = decide(SITUATION_GATE_B_BUILD_FAIL).to_public_dict()
-                soft["error"] = str(exc)[:300]
-                response = mock_world_build_response(request)
-                response["source"] = "mock_after_build_error"
-                response["live_error"] = str(exc)[:300]
-                used_mock = True
-        else:
-            from pipeline.spatial.soft_fail import decide, SITUATION_GATE_B_BUILD_FAIL
-
-            soft = decide(SITUATION_GATE_B_BUILD_FAIL).to_public_dict()
-            response = mock_world_build_response(request)
-            response["source"] = "mock_mapcog_down"
-            response["mapcog_health"] = health.to_dict()
-            used_mock = True
-    else:
-        from pipeline.spatial.soft_fail import decide, SITUATION_GATE_B_BUILD_FAIL
-
-        if not mapcog_base_url():
-            soft = decide(SITUATION_GATE_B_BUILD_FAIL).to_public_dict()
+    if force_mock:
         response = mock_world_build_response(request)
+        response["source"] = "explicit_degraded_mock"
         used_mock = True
+        build_summary: dict[str, Any] = {
+            "ok": True,
+            "world_version": response.get("world_version"),
+            "world_hash": "mock",
+            "construct_ref_map": response.get("construct_ref_map") or {},
+            "unmapped_location_ids": response.get("unmapped_location_ids") or [],
+            "errors": [],
+        }
+    else:
+        build_summary = build_project_location_constructs(
+            project_dir,
+            graph,
+            save_graph=True,
+        )
+        graph_refs = build_summary.get("construct_ref_map") or {}
+        compact_refs = {
+            str(location_id): str((ref or {}).get("construct_path") or "")
+            for location_id, ref in graph_refs.items()
+            if isinstance(ref, Mapping)
+        }
+        response = {
+            "ok": bool(build_summary.get("ok")),
+            "meta": {
+                "service": "morpheuse-native3d",
+                "version": "morpheus.location_construct/v1",
+                "run_id": run_id or "gate_b",
+                "in_process": True,
+            },
+            "project_token": request.get("project_token"),
+            "world_version": build_summary.get("world_version"),
+            "world_url": "spatial/world_pin.json",
+            "input_hash": build_summary.get("world_hash"),
+            "construct_ref_map": compact_refs,
+            "construct_records": graph_refs,
+            "unmapped_location_ids": build_summary.get("unmapped_location_ids") or [],
+            "catalog_summary": {"node_count": len(compact_refs)},
+            "previs": {},
+            "source": "native3d",
+            "errors": build_summary.get("errors") or [],
+        }
+        used_mock = False
 
     pin = {
         "project_token": response.get("project_token"),
         "world_version": response.get("world_version"),
         "world_url": response.get("world_url"),
+        "world_hash": build_summary.get("world_hash"),
         "construct_ref_map": response.get("construct_ref_map") or {},
+        "construct_records": response.get("construct_records") or {},
         "unmapped_location_ids": response.get("unmapped_location_ids") or [],
         "source": response.get("source"),
         "mock": used_mock,
-        "softFail": soft,
-        "phase2Allowed": True,
-        "blocking": False,
+        "softFail": {},
+        "phase2Allowed": bool(response.get("ok")),
+        "blocking": not bool(response.get("ok")),
     }
     save_world_pin(project_dir, pin)
-    # Clear world_stale after successful pin (even mock)
     try:
         clear_world_stale_after_rebuild(
             project_dir, world_version=str(pin.get("world_version") or "")
@@ -251,9 +255,18 @@ def run_world_build(
         pass
 
     resp_path = project_dir / "spatial" / "world_build_response.json"
-    resp_path.write_text(json.dumps(response, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    return {"ok": True, "pin": pin, "request": request, "response": response, "mock": used_mock}
-
+    resp_path.write_text(
+        json.dumps(response, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return {
+        "ok": bool(response.get("ok")),
+        "pin": pin,
+        "request": request,
+        "response": response,
+        "mock": used_mock,
+        "native": build_summary,
+    }
 
 __all__ = [
     "build_world_build_request",

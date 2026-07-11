@@ -17,6 +17,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { WorkerNavStrip } from './WorkerActivity';
+import { WorkflowDiagnosticsButton } from './WorkflowDiagnostics';
 import { Wordmark } from './MorpheusLogo';
 import { HelpMenu } from './HelpMenu';
 import { CreditsBadge } from './CreditsBadge';
@@ -345,6 +346,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
             </button>
           ) : showProjectChrome && currentProject ? (
             <>
+              <WorkflowDiagnosticsButton projectId={currentProject.id} />
               <WorkerNavStrip />
               {showContinueAction ? (
                 <button

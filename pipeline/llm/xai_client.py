@@ -10,8 +10,12 @@ import mimetypes
 import os
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Optional
+
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError, ValidationError
 
 logger = logging.getLogger("pipeline.llm.xai_client")
 
@@ -21,6 +25,88 @@ _JSON_FENCE_RE = re.compile(
     r"^\s*```(?:json|JSON)?\s*(.*?)\s*```\s*$",
     re.DOTALL,
 )
+
+_SCHEMA_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
+
+
+class StructuredOutputSchemaError(ValueError):
+    """Raised before an agent call when its declared JSON Schema is invalid."""
+
+
+class StructuredOutputValidationError(ValueError):
+    """Raised when a parsed agent response violates its declared schema."""
+
+
+@lru_cache(maxsize=256)
+def _compiled_response_validator(schema_blob: str) -> Draft202012Validator:
+    schema = json.loads(schema_blob)
+    Draft202012Validator.check_schema(schema)
+    return Draft202012Validator(schema)
+
+
+def validate_response_schema(
+    schema: dict[str, Any],
+    *,
+    schema_name: str,
+) -> Draft202012Validator:
+    """Validate and compile an agent response schema before provider contact."""
+    if not isinstance(schema, dict):
+        raise StructuredOutputSchemaError(
+            f"{schema_name or 'unnamed schema'} must be a JSON object"
+        )
+    if not _SCHEMA_NAME_RE.fullmatch(str(schema_name or "")):
+        raise StructuredOutputSchemaError(
+            "schema_name must match [A-Za-z][A-Za-z0-9_-]{0,63}: "
+            f"{schema_name!r}"
+        )
+    try:
+        schema_blob = json.dumps(
+            schema,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    except (TypeError, ValueError) as exc:
+        raise StructuredOutputSchemaError(
+            f"{schema_name} is not JSON-serializable: {exc}"
+        ) from exc
+    try:
+        return _compiled_response_validator(schema_blob)
+    except SchemaError as exc:
+        path = ".".join(str(part) for part in exc.path) or "$"
+        raise StructuredOutputSchemaError(
+            f"{schema_name} is not valid Draft 2020-12 JSON Schema at {path}: "
+            f"{exc.message}"
+        ) from exc
+
+
+def validate_response_payload(
+    payload: Any,
+    *,
+    schema: dict[str, Any],
+    schema_name: str,
+) -> dict[str, Any]:
+    """Fail closed when a provider (or weak-provider fallback) drifts shape."""
+    validator = validate_response_schema(schema, schema_name=schema_name)
+    errors = sorted(
+        validator.iter_errors(payload),
+        key=lambda error: tuple(str(part) for part in error.absolute_path),
+    )
+    if errors:
+        error: ValidationError = errors[0]
+        location = "$" + "".join(
+            f"[{part}]" if isinstance(part, int) else f".{part}"
+            for part in error.absolute_path
+        )
+        raise StructuredOutputValidationError(
+            f"{schema_name} response violates JSON Schema at {location}: "
+            f"{error.message}"
+        )
+    if not isinstance(payload, dict):
+        raise StructuredOutputValidationError(
+            f"{schema_name} response must be a JSON object"
+        )
+    return payload
 
 
 def _parse_json_response(raw_text: str, *, context: str = "") -> dict[str, Any]:
@@ -347,8 +433,9 @@ def _track_xai_usage(
     request_kind: str,
     cache_key: str = "",
     metadata: dict[str, Any] | None = None,
+    provider: str = "xai",
 ) -> None:
-    """Record token usage for a completed xAI call.
+    """Record token usage for a completed chat call (xAI or DeepSeek).
 
     Thin shim around :meth:`core.cost_tracking.CostTracker.record_xai` —
     Phase B.3 consolidated the attribution-resolution + fire-and-forget
@@ -363,6 +450,7 @@ def _track_xai_usage(
         cache_key=cache_key,
         metadata=metadata,
         context=context,
+        provider=provider,
     )
 
 
@@ -423,9 +511,17 @@ def _request_usage_metadata(
         metadata["schema_name"] = schema_name
     if schema is not None:
         try:
-            metadata["request_json_schema_chars"] = len(
-                json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
+            schema_blob = json.dumps(
+                schema,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
             )
+            metadata["request_json_schema_chars"] = len(schema_blob)
+            metadata["request_json_schema_sha256"] = hashlib.sha256(
+                schema_blob.encode("utf-8")
+            ).hexdigest()
+            metadata["request_json_schema_draft"] = "2020-12"
         except (TypeError, ValueError):
             metadata["request_json_schema_chars"] = 0
     if max_tokens is not None:
@@ -549,6 +645,7 @@ def _json_schema_response_format(
     lean on `_augment_messages_for_json_object` + the tolerant parser to keep
     the output shaped like the requested schema.
     """
+    validate_response_schema(schema, schema_name=schema_name)
     profile = profile or _DEFAULT_PROFILE
     if profile.supports_json_schema:
         return {
@@ -569,26 +666,30 @@ def _augment_messages_for_json_object(
     *,
     profile: "_ProviderProfile | None" = None,
 ) -> list[dict[str, Any]]:
-    """Inline the JSON schema as prose for json_object-only providers.
+    """Attach the named JSON contract to every structured agent prompt.
 
-    Providers without strict `json_schema` do not enforce the shape, so we
-    describe it in the system prompt. This also satisfies DeepSeek's hard
-    requirement that the word "json" appear somewhere in the input when
-    `response_format={"type":"json_object"}` is set.
+    Strict providers receive the full schema through ``response_format`` and
+    a concise no-prose reminder in the system message. Providers without
+    strict ``json_schema`` receive the complete serialized schema in that
+    message as well. This also satisfies DeepSeek's hard requirement that the
+    word "json" appear in the input for ``json_object`` mode.
     """
     profile = profile or _DEFAULT_PROFILE
-    if profile.supports_json_schema:
-        return messages
-    try:
-        schema_blob = json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
-    except (TypeError, ValueError):
-        schema_blob = "{}"
+    validate_response_schema(schema, schema_name=schema_name)
     instruction = (
-        "Output contract: respond with exactly one JSON object and nothing else "
-        "(no prose, no markdown fences). The object must conform to this JSON "
-        f"Schema named {schema_name!r}:\n{schema_blob}\n"
-        "Include every required property; do not emit properties outside the schema."
+        "Runtime output contract: respond with exactly one JSON object matching "
+        f"the response schema named {schema_name!r}. Return no prose, markdown "
+        "fences, or commentary outside the object. Include every required "
+        "property and do not emit undeclared properties."
     )
+    if not profile.supports_json_schema:
+        schema_blob = json.dumps(
+            schema,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        instruction += f"\nAuthoritative JSON Schema:\n{schema_blob}"
     copied = [dict(message) for message in messages]
     for message in copied:
         if message.get("role") == "system" and isinstance(message.get("content"), str):
@@ -621,7 +722,11 @@ def _with_structured_text_contract(messages: list[dict[str, Any]]) -> list[dict[
 
 
 def _extract_structured_text(raw_text: str, *, schema_name: str = "morpheuswire_text_response") -> str:
-    payload = _parse_json_response(raw_text, context=schema_name)
+    payload = validate_response_payload(
+        _parse_json_response(raw_text, context=schema_name),
+        schema=STRUCTURED_TEXT_SCHEMA,
+        schema_name=schema_name,
+    )
     text = payload.get("text")
     if not isinstance(text, str):
         raise ValueError(f"{schema_name} response missing string 'text' field")
@@ -1152,6 +1257,7 @@ class XAIClient(_BaseXAIClient):
                 request_kind="chat",
                 cache_key=cache_key,
                 metadata=usage_metadata,
+                provider=self.profile.name,
             )
             raw_text = _extract_chat_text(response)
             if structured_text:
@@ -1179,6 +1285,7 @@ class XAIClient(_BaseXAIClient):
                 request_kind="chat",
                 cache_key=cache_key,
                 metadata=usage_metadata,
+                provider=self.profile.name,
             )
             raw_text = _extract_chat_text(response)
             agent_run.set_response(raw_text)
@@ -1203,6 +1310,7 @@ class XAIClient(_BaseXAIClient):
         schema_name: str = "morpheuswire_output",
         **kwargs: Any,
     ) -> dict[str, Any]:
+        validate_response_schema(schema, schema_name=schema_name)
         if not self.profile.supports_vision and _messages_have_images(messages):
             return await _get_vision_client_async().generate_json(
                 schema=schema, prompt=prompt, system_prompt=system_prompt,
@@ -1252,8 +1360,13 @@ class XAIClient(_BaseXAIClient):
                 request_kind="chat",
                 cache_key=cache_key,
                 metadata=usage_metadata,
+                provider=self.profile.name,
             )
-            return _parse_json_response(_extract_chat_text(response), context=schema_name)
+            return validate_response_payload(
+                _parse_json_response(_extract_chat_text(response), context=schema_name),
+                schema=schema,
+                schema_name=schema_name,
+            )
 
         async with record_agent_run_async(
             agent_name=schema_name,
@@ -1276,10 +1389,19 @@ class XAIClient(_BaseXAIClient):
                 request_kind="chat",
                 cache_key=cache_key,
                 metadata=usage_metadata,
+                provider=self.profile.name,
             )
             raw_text = _extract_chat_text(response)
             agent_run.set_response(raw_text)
-            payload = _parse_json_response(raw_text, context=schema_name)
+            try:
+                payload = validate_response_payload(
+                    _parse_json_response(raw_text, context=schema_name),
+                    schema=schema,
+                    schema_name=schema_name,
+                )
+            except (StructuredOutputSchemaError, StructuredOutputValidationError):
+                agent_run.set_parse_result(success=False, success_rate=0.0)
+                raise
             agent_run.set_parse_result(success=True, success_rate=1.0)
             return payload
 
@@ -1497,6 +1619,7 @@ class SyncXAIClient(_BaseXAIClient):
                 request_kind="chat",
                 cache_key=cache_key,
                 metadata=usage_metadata,
+                provider=self.profile.name,
             )
             raw_text = _extract_chat_text(response)
             if structured_text:
@@ -1524,6 +1647,7 @@ class SyncXAIClient(_BaseXAIClient):
                 request_kind="chat",
                 cache_key=cache_key,
                 metadata=usage_metadata,
+                provider=self.profile.name,
             )
             raw_text = _extract_chat_text(response)
             agent_run.set_response(raw_text)
@@ -1548,6 +1672,7 @@ class SyncXAIClient(_BaseXAIClient):
         schema_name: str = "morpheuswire_output",
         **kwargs: Any,
     ) -> dict[str, Any]:
+        validate_response_schema(schema, schema_name=schema_name)
         if not self.profile.supports_vision and _messages_have_images(messages):
             return _get_vision_client_sync().generate_json(
                 schema=schema, prompt=prompt, system_prompt=system_prompt,
@@ -1595,8 +1720,13 @@ class SyncXAIClient(_BaseXAIClient):
                 request_kind="chat",
                 cache_key=cache_key,
                 metadata=usage_metadata,
+                provider=self.profile.name,
             )
-            return _parse_json_response(_extract_chat_text(response), context=schema_name)
+            return validate_response_payload(
+                _parse_json_response(_extract_chat_text(response), context=schema_name),
+                schema=schema,
+                schema_name=schema_name,
+            )
 
         with record_agent_run(
             agent_name=schema_name,
@@ -1619,10 +1749,19 @@ class SyncXAIClient(_BaseXAIClient):
                 request_kind="chat",
                 cache_key=cache_key,
                 metadata=usage_metadata,
+                provider=self.profile.name,
             )
             raw_text = _extract_chat_text(response)
             agent_run.set_response(raw_text)
-            payload = _parse_json_response(raw_text, context=schema_name)
+            try:
+                payload = validate_response_payload(
+                    _parse_json_response(raw_text, context=schema_name),
+                    schema=schema,
+                    schema_name=schema_name,
+                )
+            except (StructuredOutputSchemaError, StructuredOutputValidationError):
+                agent_run.set_parse_result(success=False, success_rate=0.0)
+                raise
             agent_run.set_parse_result(success=True, success_rate=1.0)
             return payload
 
@@ -1734,6 +1873,7 @@ class SyncXAIClient(_BaseXAIClient):
             system_prompt=system_prompt,
             model=resolved_model,
             task_hint=task_hint,
+            schema_name="morpheus_action_synthesis_text",
             cache_key=f"{cache_key}:synthesis" if cache_key else "",
         )
 

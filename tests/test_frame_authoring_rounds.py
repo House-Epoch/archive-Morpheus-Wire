@@ -20,6 +20,7 @@ without the directional engine.
 from __future__ import annotations
 
 import asyncio
+import re
 from pathlib import Path
 
 import pytest
@@ -92,34 +93,28 @@ class _RecordingLLM:
         self.calls: list[dict] = []
         self.fail = fail or set()
 
-    def _fid(self, cache_key: str) -> str:
-        # cache_key is "frame_contract:{frame_id}" or ":{frame_id}:rNofM"
-        parts = cache_key.split(":")
-        return parts[1] if len(parts) > 1 else "frame"
+    def _fid(self, prompt: str) -> str:
+        # Provider cache keys are opaque hashes; the authored id is in the prompt.
+        match = re.search(r"^frame_id:\s*(\S+)", prompt, re.MULTILINE)
+        return match.group(1) if match else "frame"
 
-    def _round(self, cache_key: str) -> int:
-        # ...:rNofM -> N-1 (0-based); single-pass -> 0
-        if ":r" in cache_key:
-            tail = cache_key.rsplit(":r", 1)[1]
-            try:
-                return int(tail.split("of")[0]) - 1
-            except ValueError:
-                return 0
-        return 0
+    def _round(self, prompt: str) -> int:
+        match = re.search(r"Authoring round\s+(\d+)\s+of", prompt)
+        return int(match.group(1)) - 1 if match else 0
 
-    def _respond(self, cache_key: str, images: int) -> dict:
-        fid = self._fid(cache_key)
-        rnd = self._round(cache_key)
+    def _respond(self, prompt: str, images: int) -> dict:
+        fid = self._fid(prompt)
+        rnd = self._round(prompt)
         self.calls.append({"frame_id": fid, "round": rnd, "images": images})
         if (fid, rnd) in self.fail:
             return {"bad": "shape"}  # validator rejects (no frame_id)
         return _mk_contract(fid, fid.split("_f")[0] if "_f" in fid else "s1")
 
-    async def generate_json(self, *, cache_key: str = "", **kwargs) -> dict:
-        return self._respond(cache_key, 0)
+    async def generate_json(self, *, prompt: str = "", **kwargs) -> dict:
+        return self._respond(prompt, 0)
 
-    async def generate_json_with_images(self, *, image_paths, cache_key: str = "", **kwargs) -> dict:
-        return self._respond(cache_key, len(image_paths or []))
+    async def generate_json_with_images(self, *, image_paths, prompt: str = "", **kwargs) -> dict:
+        return self._respond(prompt, len(image_paths or []))
 
 
 def _fast_grounding(frame_spawn, intents_by_frame, t0_result, *, out_dir, provider, with_camera_view):

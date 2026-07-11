@@ -161,6 +161,10 @@ from web.routes.internal import (
     XAIImageRequest,
     create_internal_generation_router,
 )
+from web.routes.observability import (
+    ObservabilityRouteDependencies,
+    create_observability_router,
+)
 from web.routes.project_files import (
     ProjectFileRouteDependencies,
     create_project_file_router,
@@ -281,7 +285,13 @@ PROJECT_DIR = ProjectDirProxy(_current_project_dir)
 REPLICATE_API_TOKEN = os.getenv("REPLICATE_API_TOKEN", "")
 XAI_API_KEY = os.getenv("XAI_API_KEY", "")
 ENABLE_MANIFEST_QUEUE = os.getenv("MORPHEUSWIRE_ENABLE_MANIFEST_QUEUE", "").strip().lower() in {"1", "true", "yes", "on"}
-QUEUE_EXECUTION_MODE_LABEL = "queue"
+LOCAL_PIPELINE_EXECUTION = str(
+    os.getenv("MORPHEUSWIRE_LOCAL_PIPELINE_EXECUTION") or ""
+).strip().lower() in {"1", "true", "yes", "on"}
+LOCAL_PIPELINE_SYNC_TO_SUPABASE = str(
+    os.getenv("MORPHEUSWIRE_LOCAL_PIPELINE_SYNC_TO_SUPABASE") or ""
+).strip().lower() in {"1", "true", "yes", "on"}
+QUEUE_EXECUTION_MODE_LABEL = "local_subprocess" if LOCAL_PIPELINE_EXECUTION else "queue"
 
 # Two-tier safety hold for prelaunch jobs (frame_generation / video_generation).
 # These jobs run a background prelaunch coroutine (applying review edits, rebuilding
@@ -407,6 +417,8 @@ def _extract_project_id_from_path(path: str) -> str | None:
 
 
 def _queue_execution_enabled() -> bool:
+    if LOCAL_PIPELINE_EXECUTION:
+        return False
     return get_pipeline_jobs_persistence(http_client) is not None
 
 
@@ -2596,7 +2608,11 @@ async def _spawn_pipeline_phase_job(
     # on handoff failure; it must never fall through to this subprocess path.
     # Persistence is still used opportunistically so manual local runs can sync
     # artifacts, but production/parity runs should use queue mode instead.
-    persistence = get_assets_persistence(http_client)
+    persistence = (
+        get_assets_persistence(http_client)
+        if not LOCAL_PIPELINE_EXECUTION or LOCAL_PIPELINE_SYNC_TO_SUPABASE
+        else None
+    )
 
     dirty_preproduction_phase = _dirty_preproduction_start_phase(target_phase)
     if dirty_preproduction_phase is not None:
@@ -2667,6 +2683,17 @@ async def _spawn_pipeline_phase_job(
             child_env["MORPHEUSWIRE_SKIP_SERVER_BOOT"] = "1"
             child_env["MORPHEUSWIRE_PROJECTS_ROOT"] = str(PROJECT_DIR.parent)
             child_env["SW_SERVER_URL"] = f"http://127.0.0.1:{current_port}"
+            # Explicit local-execution branch: record the real frontend-driven
+            # phase process in the per-project shadow ledger.  This does not
+            # alter queue/claim authority (queue mode returned above).  Respect
+            # an explicit shadow/primary value, but heal unset/off/legacy
+            # values to shadow so local Studio testing is observable by
+            # default.
+            if str(child_env.get("MORPHEUSWIRE_WORKFLOW_LEDGER") or "").strip().lower() not in {
+                "shadow",
+                "primary",
+            }:
+                child_env["MORPHEUSWIRE_WORKFLOW_LEDGER"] = "shadow"
             # Force UTF-8 stdout/stderr so the subprocess can print Unicode
             # glyphs (arrows, emojis, box-drawing chars used in banners) even
             # when the host console is cp1252 (Windows default). Without this
@@ -2791,6 +2818,11 @@ app.include_router(
             ensure_pipeline_catchup=_ensure_pipeline_catchup,
             workspace_snapshot=_workspace_snapshot_async,
         )
+    )
+)
+app.include_router(
+    create_observability_router(
+        ObservabilityRouteDependencies(assert_project=_assert_project)
     )
 )
 app.include_router(

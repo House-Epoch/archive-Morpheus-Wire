@@ -10,6 +10,32 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 
+_BLOCKED_PHASE_RETRY_TARGETS: dict[int, tuple[str, int]] = {
+    1: ("skeleton_generation", 1),
+    2: ("preproduction_build", 3),
+    3: ("preproduction_build", 3),
+    4: ("reference_build", 4),
+    5: ("frame_generation", 5),
+    6: ("video_generation", 6),
+    7: ("video_generation", 6),
+}
+
+
+def _blocked_manifest_retry_target(manifest: dict[str, Any], worker_id: str) -> int | None:
+    phases = manifest.get("phases") if isinstance(manifest, dict) else None
+    if not isinstance(phases, dict):
+        return None
+    for phase_number in range(7, 0, -1):
+        phase = phases.get(f"phase_{phase_number}")
+        if not isinstance(phase, dict):
+            continue
+        if str(phase.get("status") or "").strip().lower() != "blocked":
+            continue
+        expected_worker, target_phase = _BLOCKED_PHASE_RETRY_TARGETS[phase_number]
+        return target_phase if worker_id == expected_worker else None
+    return None
+
+
 @dataclass(frozen=True)
 class WorkerRouteDependencies:
     assert_project: Callable[[str], Path]
@@ -324,7 +350,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
 
     @router.post("/api/projects/{project_id}/workers/{worker_id}/retry")
     async def retry_worker(project_id: str, worker_id: str) -> dict[str, Any]:
-        deps.assert_project(project_id)
+        project_dir = deps.assert_project(project_id)
 
         if deps.queue_execution_enabled():
             failed_job = await deps.failed_queue_job(project_id, worker_id)
@@ -354,14 +380,42 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             )
 
         job = deps.ui_pipeline_jobs.get(worker_id)
-        if job is None:
-            raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
-        if str(job.get("status") or "").strip().lower() != "error":
-            raise HTTPException(
-                status_code=409,
-                detail=f"Worker '{worker_id}' is not in a retryable failed state",
-            )
-        target_phase = int(job.get("targetPhase") or 0)
+        if job is not None:
+            if str(job.get("status") or "").strip().lower() != "error":
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Worker '{worker_id}' is not in a retryable failed state",
+                )
+            target_phase = int(job.get("targetPhase") or 0)
+        else:
+            # Local-subprocess state is intentionally in memory while a job
+            # is live, but a sidecar restart must not erase the operator's
+            # ability to retry a terminal failure. Recover the target from
+            # the durable mirrored row first, then from an explicit blocked
+            # manifest for installations where local Supabase sync is off.
+            persisted_job: dict[str, Any] | None = None
+            persistence = deps.get_pipeline_jobs_persistence()
+            get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
+            if get_pipeline_job is not None:
+                persisted_job = await get_pipeline_job(project_id, worker_id)
+
+            if (
+                isinstance(persisted_job, dict)
+                and str(persisted_job.get("status") or "").strip().lower() == "error"
+            ):
+                target_phase = int(persisted_job.get("target_phase") or 0)
+            else:
+                manifest = deps.load_json(project_dir / "project_manifest.json", {})
+                target_phase = _blocked_manifest_retry_target(manifest, worker_id) or 0
+
+            if target_phase <= 0:
+                if persisted_job is None:
+                    raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Worker '{worker_id}' is not in a retryable failed state",
+                )
+
         if target_phase <= 0:
             raise HTTPException(
                 status_code=409,

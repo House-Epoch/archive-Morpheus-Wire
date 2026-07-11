@@ -567,6 +567,7 @@ OPERATIONAL:
                 system_prompt=full_system_prompt,
                 model=self.CONVERSATE_MODEL,
                 task_hint="morpheus-response-stitch",
+                schema_name="morpheus_response_text",
                 cache_key=f"{cache_key}:stitch" if cache_key else "",
             )
         LOGGER.info(

@@ -92,6 +92,7 @@ def test_build_grid_prompt_uses_floorplan_panels_and_conditioning_note() -> None
         template_type="interior",
         floorplan=fp,
         rough_grid_path="/tmp/rough_location_loc_hall_grid.png",
+        grid_mode="cardinal_2x2",
     )
     # Floorplan wall text wins over the generic interior preset text.
     assert "stained-glass window wall" in prompt
@@ -107,21 +108,30 @@ def test_build_grid_prompt_uses_floorplan_panels_and_conditioning_note() -> None
     assert "separator" in prompt
     assert "mechanically cut" in prompt
     # The skeleton defines geometry only, not final art style.
-    assert "defines the geometry, not the final art style" in prompt
+    assert "skeleton defines geometry" in prompt
+    assert "upgrade materials" in prompt
     # The fixed N/E/W/S corner labels are still requested on the returned grid.
     assert "N/E/W/S corner label" in prompt
 
 
 def test_build_grid_prompt_legacy_path_unchanged_without_floorplan() -> None:
     # No floorplan + no rough grid → exactly the legacy preset behaviour.
-    legacy = build_grid_prompt(base_prompt="a windmill", template_type="exterior")
+    legacy = build_grid_prompt(
+        base_prompt="a windmill",
+        template_type="exterior",
+        grid_mode="cardinal_2x2",
+    )
     # Uses generic preset panel text...
     assert "front-facing wide establishing shot" in legacy
     # ...and adds no conditioning-reference note.
     assert "reference image is attached" not in legacy
-    # Unknown template with no floorplan still raises (legacy contract).
-    with pytest.raises(ValueError):
-        build_grid_prompt(base_prompt="x", template_type="does_not_exist")
+    # Unknown legacy tags fall back to the neutral interior panels.
+    fallback = build_grid_prompt(
+        base_prompt="x",
+        template_type="does_not_exist",
+        grid_mode="cardinal_2x2",
+    )
+    assert "interior view looking toward the north wall" in fallback
 
 
 def test_build_grid_prompt_floorplan_overrides_unknown_template() -> None:
@@ -131,6 +141,7 @@ def test_build_grid_prompt_floorplan_overrides_unknown_template() -> None:
         base_prompt="the hall",
         template_type="does_not_exist",
         floorplan=_floorplan_dict(),
+        grid_mode="cardinal_2x2",
     )
     assert "bookshelves" in prompt
 
@@ -142,7 +153,7 @@ def test_build_env_from_floorplan_maps_geometry() -> None:
     env = build_env_from_floorplan(Floorplan(**_floorplan_dict()), "loc_hall")
     assert env is not None
     assert env["id"] == "loc_hall"
-    assert env["grid"] == {"width": 8.0, "depth": 6.0}
+    assert env["grid"] == {"width": 8.0, "depth": 7.0}
     assert {w["side"] for w in env["walls"]} == {"north", "south", "east", "west"}
     north = next(w for w in env["walls"] if w["side"] == "north")
     assert [o["desc"] for o in north["openings"]] == ["rose window", "side door"]
@@ -192,11 +203,11 @@ def test_cardinal_camera_anchor_shifts_perpendicular_axis() -> None:
     z_anchor = {"x": 0.0, "z": 0.5}
     base_e = cardinal_camera(env, "east")
     cam_e = cardinal_camera(env, "east", z_anchor)
-    assert cam_e["pos"]["z"] == pytest.approx(-1.5)
+    assert cam_e["pos"]["z"] == pytest.approx(-1.75)
     assert cam_e["pos"]["x"] == pytest.approx(base_e["pos"]["x"])
     base_w = cardinal_camera(env, "west")
     cam_w = cardinal_camera(env, "west", z_anchor)
-    assert cam_w["pos"]["z"] == pytest.approx(-1.5)
+    assert cam_w["pos"]["z"] == pytest.approx(-1.75)
     assert cam_w["pos"]["x"] == pytest.approx(base_w["pos"]["x"])
 
 
@@ -223,7 +234,12 @@ def test_cardinal_camera_no_anchor_identical_to_before() -> None:
 
 
 def test_render_rough_floorplan_grid_writes_named_png(tmp_path: Path) -> None:
-    out = render_rough_floorplan_grid(_floorplan_dict(), "loc_hall", tmp_path)
+    out = render_rough_floorplan_grid(
+        _floorplan_dict(),
+        "loc_hall",
+        tmp_path,
+        grid_mode="cardinal_2x2",
+    )
     # Engine render (3D capture, else SVG raster, else placeholder) must always
     # yield a 2x2 PNG at the documented path — never break the run.
     assert out is not None
@@ -260,7 +276,11 @@ def test_render_rough_floorplan_grid_failsafe_on_engine_error(tmp_path: Path) ->
             raise RuntimeError("no node")
 
     out = render_rough_floorplan_grid(
-        _floorplan_dict(), "loc_hall", tmp_path, provider=_Boom()
+        _floorplan_dict(),
+        "loc_hall",
+        tmp_path,
+        provider=_Boom(),
+        grid_mode="cardinal_2x2",
     )
     assert out is not None and out.exists()
     from PIL import Image

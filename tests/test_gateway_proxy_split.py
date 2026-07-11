@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import asyncio
+import logging
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import Response
 from fastapi.testclient import TestClient
+from starlette.requests import ClientDisconnect
 
-from web.proxy import RuntimeProxyContext, register_runtime_proxy_routes
+from web.proxy import RuntimeProxyContext, proxy_runtime_http, register_runtime_proxy_routes
 
 
 class _FakeHttpClient:
@@ -110,4 +114,74 @@ def test_runtime_proxy_route_forwards_auth_context_and_strips_hop_headers(tmp_pa
             "args": ("project-a", "user-a", "user@example.com", "session-a"),
             "kwargs": {"claim_if_missing": True, "renew": True},
         }
+    ]
+
+
+def test_runtime_proxy_treats_client_disconnect_as_terminal_client_outcome(
+    tmp_path: Path,
+) -> None:
+    fake_client = _FakeHttpClient()
+    backend_calls: list[str] = []
+    lease_calls: list[str] = []
+    log_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    class _DisconnectedRequest:
+        method = "POST"
+        headers: dict[str, str] = {}
+        url = SimpleNamespace(query="")
+
+        async def body(self) -> bytes:
+            raise ClientDisconnect()
+
+    async def require_authenticated_user(_request: Request) -> dict[str, str]:
+        return {"id": "user-a", "email": "user@example.com"}
+
+    async def resolve_authorized_project_dir(_owner_user_id: str, _project_id: str) -> Path:
+        return tmp_path
+
+    async def ensure_runtime_backend(*_args: Any, **_kwargs: Any) -> int:
+        backend_calls.append("called")
+        return 4321
+
+    context = RuntimeProxyContext(
+        require_authenticated_user=require_authenticated_user,
+        session_id_from_request=lambda _request: "session-a",
+        implicit_session_id=lambda user_id: f"implicit-{user_id}",
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        ensure_runtime_backend=ensure_runtime_backend,
+        get_http_client=lambda: fake_client,  # type: ignore[return-value]
+        current_correlation_id=lambda: "cid-disconnect",
+        runtime_workspace_request=lambda *_args: False,
+        runtime_mutation_request=lambda _method: True,
+        upsert_write_lease=lambda *_args, **_kwargs: lease_calls.append("called"),
+        writer_lease_conflict_response=lambda *_args: Response(status_code=409),
+        write_lease_headers=lambda *_args: {},
+        gateway_log=lambda *args, **kwargs: log_calls.append((args, kwargs)),
+        hop_by_hop_headers=set(),
+    )
+
+    response = asyncio.run(
+        proxy_runtime_http(
+            "project-a",
+            "api/projects/project-a/chat/focus",
+            _DisconnectedRequest(),  # type: ignore[arg-type]
+            context=context,
+        )
+    )
+
+    assert response.status_code == 499
+    assert response.headers["x-correlation-id"] == "cid-disconnect"
+    assert backend_calls == []
+    assert lease_calls == []
+    assert fake_client.calls == []
+    assert log_calls == [
+        (
+            (logging.INFO, "proxy_runtime_http_client_disconnected"),
+            {
+                "project_id": "project-a",
+                "target_path": "api/projects/project-a/chat/focus",
+                "method": "POST",
+                "correlation_id": "cid-disconnect",
+            },
+        )
     ]

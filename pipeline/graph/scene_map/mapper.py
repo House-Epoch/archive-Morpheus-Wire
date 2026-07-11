@@ -31,6 +31,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 from pathlib import Path
 from typing import Any
 
@@ -255,7 +256,10 @@ def _budget_guidance(onboarding: dict[str, Any] | None) -> dict[str, Any]:
         }
 
     if numeric_budget <= 15:
-        target, max_scenes, fps = "3-5", 5, "2-4"
+        max_scenes = max(1, min(5, numeric_budget))
+        min_scenes = max(1, min(max_scenes, math.ceil(numeric_budget / 4)))
+        target = f"{min_scenes}-{max_scenes}"
+        fps = "1-4"
     elif numeric_budget <= 20:
         target, max_scenes, fps = "4-6", 6, "2-4"
     elif numeric_budget <= 30:

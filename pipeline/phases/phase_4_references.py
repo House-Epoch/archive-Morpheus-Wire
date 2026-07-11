@@ -54,7 +54,11 @@ class Phase4ReferencesContext:
     reference_block_exit_code: int = 42
 
 
-def _build_directional_location_variants(project_dir: Path) -> dict[str, list[str]]:
+def _build_location_view_variants(
+    project_dir: Path,
+    *,
+    legacy_fallback_mode: str | None = None,
+) -> dict[str, list[str]]:
     """STEP 4(a) — cut location-grid cells from each PHOTOGRAPHIC primary.
 
     Phase 4a generates every location via ``LocationGridHandler``. Primaries are
@@ -106,18 +110,19 @@ def _build_directional_location_variants(project_dir: Path) -> dict[str, list[st
         location_ids = sorted(p.stem for p in primary_dir.glob("*.png"))
 
     # PERSIST the cut cells onto each (sub)location node as first-class
-    # direction_variants (canonical, durable across unlink-after-sync) so that
+    # direction_variants (legacy serialized name; canonical view-cell records,
+    # durable across unlink-after-sync) so that
     # _resolve_location and the Locations tab PREFER them over the ephemeral
     # on-disk crops. Additive + fail-safe; a missing graph simply skips this.
     try:
-        from pipeline.graph.runtime_state import mark_location_direction_variant_asset
+        from pipeline.graph.runtime_state import mark_location_view_variant_asset
     except Exception:  # noqa: BLE001
-        mark_location_direction_variant_asset = None
+        mark_location_view_variant_asset = None
     stamped = False
 
     # Prefer provenance sidecar grid_mode when present; else env default.
     try:
-        default_mode = location_grid_mode()
+        default_mode = legacy_fallback_mode or location_grid_mode()
     except Exception:  # noqa: BLE001
         default_mode = "shot_spectrum_3x3"
 
@@ -148,10 +153,12 @@ def _build_directional_location_variants(project_dir: Path) -> dict[str, list[st
         ]
         if names:
             produced[str(loc_id)] = names
-        if graph is not None and mark_location_direction_variant_asset is not None:
-            for direction in variants.keys():
+        if graph is not None and mark_location_view_variant_asset is not None:
+            for view_key in variants.keys():
                 try:
-                    if mark_location_direction_variant_asset(graph, str(loc_id), str(direction)):
+                    if mark_location_view_variant_asset(
+                        graph, str(loc_id), str(view_key)
+                    ):
                         stamped = True
                 except Exception:  # noqa: BLE001 - one bad variant must not break the rest
                     continue
@@ -162,6 +169,15 @@ def _build_directional_location_variants(project_dir: Path) -> dict[str, list[st
         except Exception:  # noqa: BLE001 - persistence is additive; never break Phase 4
             pass
     return produced
+
+
+def _build_directional_location_variants(project_dir: Path) -> dict[str, list[str]]:
+    """Legacy 2x2 cutter retained for explicit compatibility callers."""
+
+    return _build_location_view_variants(
+        project_dir,
+        legacy_fallback_mode="cardinal_2x2",
+    )
 
 
 def _reference_ready_counts(manifest: dict[str, Any]) -> tuple[int, int, dict[str, int]]:
@@ -267,7 +283,7 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
         # STEP 4(a): split photographic location grids into per-cell variants
         # (spectrum 3×3 mid_eye/… or legacy N/E/W/S). Soft-fail.
         try:
-            produced = _build_directional_location_variants(context.project_dir)
+            produced = _build_location_view_variants(context.project_dir)
             if produced:
                 total_variants = sum(len(v) for v in produced.values())
                 context.log_ok(

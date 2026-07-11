@@ -1,14 +1,8 @@
-"""Northstar P3 — preferred MapCog / act_frame path (soft-fail retained).
+"""Native spatial handoff after graph construction.
 
-After Stage 1 topology + Stage 2 graph field fills, the product path prefers:
-
-1. Gate B world construct when MapCog is healthy (or mock pin when not)
-2. Per-frame act_frame stamps (MapCog place/cam when available)
-3. Otherwise **FCW shells from FrameNode fields** so Phase 5 still has
-   ``act_frame.json`` + stamp-ready camera_facing from the graph
-
-Never hard-blocks the pipeline (Q-A / G-H8). See
-``docs/LUCID_SUITE_ENGINE_NORTHSTAR.md`` §6 P3.
+The preferred product path is packaged and in-process: compile location
+constructs, solve exact authored frame acts, render clean previs, persist hashes.
+Text-only shells exist only for an explicitly selected degraded mode.
 """
 
 from __future__ import annotations
@@ -51,7 +45,7 @@ def ensure_fcw_shell_act_frames(
 ) -> dict[str, Any]:
     """Write act_frame.json shells from FrameNode fields for frames lacking stamps.
 
-    Source ``fcw_shell`` — preferred soft path when MapCog acts did not stamp.
+    This compatibility writer is used only in explicit degraded text-only mode.
     """
     from pipeline.spatial.act_frame import (
         ActFramePayload,
@@ -94,15 +88,17 @@ def ensure_fcw_shell_act_frames(
                 frame_id=frame_id,
                 ref=existing_ref,
             )
-            if existing is not None and str(existing.source or "") in {
-                "mapcog",
-                "mapcog_live",
-                "place_cam",
-            }:
+            if existing is not None and str(existing.source or "") == "native3d":
                 skipped.append(frame_id)
                 continue
-            # Refresh shells when mapcog missing so graph fields win after Stage 2
-            if existing is not None and existing.source not in {"", "fcw_shell", "draft", "manual"}:
+            # Refresh only a previously degraded shell; never replace native lineage.
+            if existing is not None and existing.source not in {
+                "",
+                "fcw_shell",
+                "degraded_text_only",
+                "draft",
+                "manual",
+            }:
                 skipped.append(frame_id)
                 continue
 
@@ -158,9 +154,10 @@ def ensure_fcw_shell_act_frames(
             cast_ids=cast_ids,
             prop_ids=prop_ids,
             location_id=str(getattr(frame, "location_id", "") or ""),
-            source="fcw_shell",
+            source="degraded_text_only",
             meta={
-                "preferredPath": True,
+                "preferredPath": False,
+                "degraded": True,
                 "from": "stage2_graph_fields",
             },
         )
@@ -203,122 +200,93 @@ def run_preferred_spatial_path(
     ensure_shells: bool = True,
     force_mock_world: bool = False,
 ) -> dict[str, Any]:
-    """Preferred spatial path after Stage 2 graph fill (soft-fail).
-
-    Steps:
-      1. Load graph if needed
-      2. Optionally run Gate B world+acts when not already approved/pinned
-      3. Ensure FCW shell act_frames for any frame still without MapCog stamp
-    """
+    """Run the packaged native construct + exact act-frame handoff."""
+    del run_gate_b
     project_dir = Path(project_dir)
+    enabled = preferred_spatial_enabled()
+    try:
+        from pipeline.spatial.runtime_defaults import native_spatial_required
+
+        required = native_spatial_required()
+    except Exception:  # noqa: BLE001
+        required = True
     summary: dict[str, Any] = {
-        "enabled": preferred_spatial_enabled(),
+        "enabled": enabled,
+        "required": required,
+        "backend": "native3d",
+        "nativeGrounding": None,
         "gateB": None,
         "shells": None,
-        "mapcogConfigured": False,
         "blocking": False,
     }
-    if not summary["enabled"]:
-        summary["skipped_reason"] = "MORPHEUSWIRE_PREFERRED_SPATIAL disabled"
+    if not enabled:
+        summary.update({
+            "ok": not required,
+            "blocking": required,
+            "skipped_reason": "MORPHEUSWIRE_PREFERRED_SPATIAL disabled",
+        })
         return summary
-
-    try:
-        from pipeline.spatial.gates import mapcog_configured, load_gate_state
-
-        summary["mapcogConfigured"] = mapcog_configured()
-    except Exception:
-        pass
 
     if graph is None:
         try:
             from pipeline.graph.store import GraphStore
 
             store = GraphStore(project_dir)
-            if store.exists():
-                graph = store.load()
+            graph = store.load() if store.exists() else None
         except Exception as exc:  # noqa: BLE001
-            summary["skipped_reason"] = f"graph load failed: {exc}"
+            summary.update({
+                "ok": False,
+                "blocking": required,
+                "skipped_reason": f"graph load failed: {exc}",
+            })
             return summary
-
     if graph is None:
-        summary["skipped_reason"] = "no narrative graph"
+        summary.update({
+            "ok": False,
+            "blocking": required,
+            "skipped_reason": "no narrative graph",
+        })
         return summary
 
-    # Native MapCog grounding (in-process previs) when backend resolves to
-    # mapcog_native — produces cam/plan PNGs + lead instructions for agents.
+    if force_mock_world:
+        if ensure_shells:
+            summary["shells"] = ensure_fcw_shell_act_frames(
+                project_dir, graph, only_missing=False, save_graph=True
+            )
+        summary.update({
+            "ok": True,
+            "blocking": False,
+            "degraded": True,
+            "skipped_reason": "explicit degraded mock/text-only mode",
+        })
+        return summary
+
     try:
-        from pipeline.spatial.backend import resolve_spatial_backend
+        from pipeline.spatial.grounding_pipeline import run_native_grounding
 
-        be = resolve_spatial_backend(probe=True)
-        summary["spatialBackend"] = be
-        if be.get("active") == "mapcog_native":
-            from pipeline.spatial.grounding_pipeline import run_native_grounding
-
-            # Full episode: no frame cap (was 40 — left most frames without cam previs).
-            summary["nativeGrounding"] = run_native_grounding(
-                project_dir,
-                graph=graph,
-                save_graph=True,
-                max_frames=0,
-            )
-            # Reload graph after stamps
-            try:
-                from pipeline.graph.store import GraphStore
-
-                store = GraphStore(project_dir)
-                if store.exists():
-                    graph = store.load()
-            except Exception:  # noqa: BLE001
-                pass
+        native = run_native_grounding(
+            project_dir,
+            graph=graph,
+            save_graph=True,
+            max_frames=0,
+        )
+        summary["nativeGrounding"] = native
+        summary["gateB"] = {
+            "ok": bool((native.get("constructs") or {}).get("ok")),
+            "provider": "native3d",
+            "world_version": (native.get("constructs") or {}).get("world_version"),
+            "constructs": (native.get("constructs") or {}).get("written", 0),
+        }
     except Exception as exc:  # noqa: BLE001
-        summary["nativeGroundingError"] = str(exc)[:240]
+        native = {
+            "ok": False,
+            "written": 0,
+            "errors": [f"{type(exc).__name__}: {exc}"],
+        }
+        summary["nativeGrounding"] = native
+        logger.exception("native spatial handoff failed")
 
-    # Gate B when not already approved (preferred MapCog world pin)
-    if run_gate_b:
-        try:
-            from pipeline.spatial.gates import (
-                GATE_B_APPROVED,
-                GATE_B_SKIPPED_SPATIAL,
-                approve_graph_gate_b,
-                load_gate_state,
-            )
-
-            state = load_gate_state(project_dir)
-            gate_b = state.get("gateB") or {}
-            status = str(gate_b.get("status") or "").strip().lower()
-            if status not in {GATE_B_APPROVED, GATE_B_SKIPPED_SPATIAL, "approved"}:
-                mode = "mock" if force_mock_world else None
-                summary["gateB"] = approve_graph_gate_b(
-                    project_dir,
-                    graph=graph,
-                    force_spatial_mode=mode,
-                    run_acts=True,
-                )
-                # Reload graph — acts wave may have mutated it
-                try:
-                    from pipeline.graph.store import GraphStore
-
-                    store = GraphStore(project_dir)
-                    if store.exists():
-                        graph = store.load()
-                except Exception:
-                    pass
-            else:
-                summary["gateB"] = {
-                    "ok": True,
-                    "skipped": True,
-                    "status": status,
-                    "note": "Gate B already settled",
-                }
-        except Exception as exc:  # noqa: BLE001
-            summary["gateB"] = {
-                "ok": False,
-                "error": f"{type(exc).__name__}: {exc}",
-                "blocking": False,
-            }
-            logger.warning("preferred_path Gate B soft-failed: %s", exc)
-
-    if ensure_shells:
+    if not native.get("ok") and ensure_shells and not required:
         try:
             summary["shells"] = ensure_fcw_shell_act_frames(
                 project_dir, graph, only_missing=True, save_graph=True
@@ -328,11 +296,10 @@ def run_preferred_spatial_path(
                 "written": 0,
                 "error": f"{type(exc).__name__}: {exc}",
             }
-            logger.warning("preferred_path shells soft-failed: %s", exc)
 
-    summary["ok"] = True
+    summary["ok"] = bool(native.get("ok"))
+    summary["blocking"] = bool(required and not summary["ok"])
     return summary
-
 
 __all__ = [
     "ensure_fcw_shell_act_frames",

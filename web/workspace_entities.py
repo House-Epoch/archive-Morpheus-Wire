@@ -2,8 +2,18 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
+
+from media.paths import location_grid_provenance_path, location_variant_path
+from pipeline.spatial.location_contract import (
+    CARDINAL_2X2,
+    LOCATION_GRID_CONTRACT_VERSION,
+    infer_location_grid_mode,
+    location_grid_dimensions,
+    location_view_specs,
+)
 
 from web.workspace_assets import project_file_url as _project_file_url
 from web.workspace_media import (
@@ -290,53 +300,139 @@ def _build_cast_state_variants(
     return variants
 
 
-_DIRECTIONAL_CELL_ORDER = ("north", "east", "west", "south")
-_DIRECTIONAL_CELL_LABELS = {
-    "north": "North",
-    "east": "East",
-    "west": "West",
-    "south": "South",
-}
-
-
-def _build_location_directional_cells(
+def _build_location_grid_artifact(
     project_dir: Path,
     location_id: str,
     *,
-    grid_available: bool = False,
+    primary_rel_path: str = "",
+    primary_storage_path: str = "",
     direction_variants: dict[str, Any] | None = None,
-) -> list[dict[str, Any]]:
-    """Build the four cardinal direction cells (N/E/W/S) for a location or
-    sub-location's Locations-tab 2x2.
+) -> dict[str, Any]:
+    """Project persisted grid artifacts into the versioned Studio contract."""
 
-    Prefers the node's PERSISTED ``direction_variants[facing].media_path`` (the
-    first-class canonical pointer written by mark_location_direction_variant_asset)
-    and otherwise falls back to the canonical dissected path via
-    ``location_variant_path`` (the same writer/reader contract the tagger + per-frame
-    resolver use). A cell is ``available`` when: its node variant is recorded, OR the
-    local file exists, OR its (sub)location grid is present (locally/in storage) — the
-    runtime file-proxy serves it from storage even after local files are unlinked
-    post-sync, so cloud/cold-pod cells stay visible.
-    """
-    from media.paths import location_variant_path
+    variants = direction_variants if isinstance(direction_variants, dict) else {}
+    provenance_rel = location_grid_provenance_path(location_id)
+    provenance_path = project_dir / provenance_rel
+    provenance: dict[str, Any] = {}
+    try:
+        if provenance_path.is_file():
+            loaded = json.loads(provenance_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                provenance = loaded
+    except Exception:
+        provenance = {}
 
-    dv = direction_variants if isinstance(direction_variants, dict) else {}
+    persisted_cells = [str(key) for key in provenance.get("cells") or []]
+    mode = infer_location_grid_mode(
+        persisted_mode=provenance.get("grid_mode"),
+        variant_keys=tuple(variants) + tuple(persisted_cells),
+    )
+    columns, rows = location_grid_dimensions(mode)
+    primary_rel = str(primary_rel_path or f"locations/primary/{location_id}.png")
+    primary_available = _asset_available(
+        project_dir,
+        primary_rel,
+        primary_storage_path or None,
+    )
+
     cells: list[dict[str, Any]] = []
-    for facing in _DIRECTIONAL_CELL_ORDER:
-        rec = dv.get(facing) if isinstance(dv.get(facing), dict) else None
-        persisted_rel = str((rec or {}).get("media_path") or "").strip()
-        rel = persisted_rel or location_variant_path(location_id, facing)
-        local = _asset_available(project_dir, rel, None)
+    for spec in location_view_specs(mode):
+        record = variants.get(spec.key) if isinstance(variants.get(spec.key), dict) else {}
+        persisted_rel = str(
+            (record or {}).get("media_path")
+            or (record or {}).get("image_path")
+            or ""
+        ).strip()
+        rel = persisted_rel or location_variant_path(location_id, spec.key)
+        available = bool(
+            _asset_available(project_dir, rel, None)
+            or persisted_rel
+            or spec.key in persisted_cells
+            or (mode == CARDINAL_2X2 and not provenance and primary_available)
+        )
         cells.append(
             {
-                "direction": facing,
-                "label": _DIRECTIONAL_CELL_LABELS[facing],
+                "key": spec.key,
+                "label": spec.label,
+                "column": spec.column,
+                "row": spec.row,
+                "shotScale": spec.shot_scale or None,
+                "elevation": spec.elevation or None,
+                "cardinal": spec.cardinal or None,
                 "relPath": rel,
                 "imageUrl": _project_file_url(project_dir, rel),
-                "available": bool(local or grid_available or bool(persisted_rel)),
+                "available": available,
             }
         )
-    return cells
+
+    rough_rel = f"locations/rough_location_{location_id}_grid.png"
+    rough_available = _asset_available(project_dir, rough_rel, None)
+    ready_count = sum(1 for cell in cells if cell["available"])
+    if cells and ready_count == len(cells):
+        status = "ready"
+    elif primary_available or ready_count:
+        status = "degraded"
+    else:
+        status = "pending"
+
+    return {
+        "contractVersion": LOCATION_GRID_CONTRACT_VERSION,
+        "mode": mode,
+        "status": status,
+        "columns": columns,
+        "rows": rows,
+        "primary": {
+            "relPath": primary_rel,
+            "imageUrl": _project_file_url(project_dir, primary_rel),
+            "available": primary_available,
+        },
+        "buildUp": {
+            "kind": "media3d_solid_lit",
+            "relPath": rough_rel,
+            "imageUrl": _project_file_url(project_dir, rough_rel),
+            "available": rough_available,
+        },
+        "cells": cells,
+        "provenance": {
+            "relPath": provenance_rel,
+            "available": provenance_path.is_file(),
+            "cutAt": provenance.get("cut_at"),
+            "declaredCells": persisted_cells,
+        },
+    }
+
+
+def _location_grid_entity_fields(
+    project_dir: Path,
+    location_id: str,
+    *,
+    primary_rel_path: str = "",
+    primary_storage_path: str = "",
+    direction_variants: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    artifact = _build_location_grid_artifact(
+        project_dir,
+        location_id,
+        primary_rel_path=primary_rel_path,
+        primary_storage_path=primary_storage_path,
+        direction_variants=direction_variants,
+    )
+    legacy_cells: list[dict[str, Any]] = []
+    if artifact["mode"] == CARDINAL_2X2:
+        legacy_cells = [
+            {
+                "direction": cell["key"],
+                "label": cell["label"],
+                "relPath": cell["relPath"],
+                "imageUrl": cell["imageUrl"],
+                "available": cell["available"],
+            }
+            for cell in artifact["cells"]
+        ]
+    return {
+        "locationGrid": artifact,
+        "directionalCells": legacy_cells,
+    }
 
 
 def _build_prop_state_variants(
@@ -493,7 +589,13 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "storySummary": _entity_story_summary("location", graph_item, item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": item.get("imageStatus") or graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
-                "directionalCells": _build_location_directional_cells(project_dir, location_id, grid_available=_asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")), direction_variants=graph_item.get("direction_variants")),
+                **_location_grid_entity_fields(
+                    project_dir,
+                    location_id,
+                    primary_rel_path=ready_rel_path,
+                    primary_storage_path=str(graph_item.get("storage_object_path") or ""),
+                    direction_variants=graph_item.get("direction_variants"),
+                ),
                 "metadata": graph_item,
             }
         )
@@ -525,7 +627,13 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "storySummary": _entity_story_summary("location", graph_item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
-                "directionalCells": _build_location_directional_cells(project_dir, location_id, grid_available=_asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")), direction_variants=graph_item.get("direction_variants")),
+                **_location_grid_entity_fields(
+                    project_dir,
+                    location_id,
+                    primary_rel_path=ready_rel_path,
+                    primary_storage_path=str(graph_item.get("storage_object_path") or ""),
+                    direction_variants=graph_item.get("direction_variants"),
+                ),
                 "metadata": graph_item,
             }
         )
@@ -566,7 +674,13 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "storySummary": _entity_story_summary("location", graph_item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": graph_item.get("image_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
-                "directionalCells": _build_location_directional_cells(project_dir, sublocation_id, grid_available=_asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")), direction_variants=graph_item.get("direction_variants")),
+                **_location_grid_entity_fields(
+                    project_dir,
+                    sublocation_id,
+                    primary_rel_path=ready_rel_path,
+                    primary_storage_path=str(graph_item.get("storage_object_path") or ""),
+                    direction_variants=graph_item.get("direction_variants"),
+                ),
                 "metadata": metadata,
             }
         )

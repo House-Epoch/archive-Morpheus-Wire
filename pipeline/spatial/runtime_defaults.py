@@ -1,7 +1,9 @@
 """Pipeline visual standards — defaults applied at process boot.
 
-These are the production standards for location grids + frame cam previs so a
-fresh deploy on ``dev`` does not require operator env flags.
+Group A (spatial construction / camera previs) defaults to the packaged,
+required native3d handoff. Bypass is an explicit degraded product mode.
+
+Group B (location grid product) keeps spectrum 3×3 + skeleton_first density.
 
 Override any key explicitly via environment (``setdefault`` never clobbers).
 """
@@ -12,12 +14,66 @@ import os
 from typing import Any
 
 
-# Canonical product defaults (2026-07 spatial grounding R&D)
+# Group B — location grid product (independent of MapCog / scene construction)
 LOCATION_GRID_MODE_DEFAULT = "shot_spectrum_3x3"
 LOCATION_PREVIS_DEFAULT = "solid_lit"
 LOCATION_PROMPT_DENSITY_DEFAULT = "skeleton_first"
+# Group A — spatial construction safe defaults (ENGINE_COMPLETENESS_DESIGN KD-1)
 PREFERRED_SPATIAL_DEFAULT = "1"
-SPATIAL_BACKEND_DEFAULT = "mapcog_native"
+SPATIAL_BACKEND_DEFAULT = "native3d"
+REQUIRE_FRAME_SPATIAL_REFERENCE_DEFAULT = "1"
+NATIVE3D_REQUIRED_DEFAULT = "1"
+
+
+def _env_truthy(raw: str | None, *, default: bool = False) -> bool:
+    text = str(raw if raw is not None else ("1" if default else "0")).strip().lower()
+    if not text:
+        return default
+    return text not in {"0", "false", "no", "off"}
+
+
+def preferred_spatial_on() -> bool:
+    """True when preferred spatial path is enabled (after standards setdefault)."""
+    ensure_pipeline_visual_standards()
+    return _env_truthy(os.getenv("MORPHEUSWIRE_PREFERRED_SPATIAL"), default=True)
+
+
+def native_spatial_required() -> bool:
+    """Whether missing constructs/act frames are a blocking contract failure."""
+    ensure_pipeline_visual_standards()
+    try:
+        from pipeline.graph.directional import scene_construction_bypassed
+
+        if scene_construction_bypassed():
+            return False
+    except Exception:  # noqa: BLE001
+        pass
+    return _env_truthy(
+        os.getenv("MORPHEUSWIRE_NATIVE3D_REQUIRED"),
+        default=True,
+    )
+
+
+def require_frame_spatial_reference() -> bool:
+    """Whether Phase 5 may hard-fail on incomplete cam previs.
+
+    Always False when scene construction is bypassed or preferred spatial is off
+    (defense in depth per design PR-01 hard contract).
+    """
+    ensure_pipeline_visual_standards()
+    try:
+        from pipeline.graph.directional import scene_construction_bypassed
+
+        if scene_construction_bypassed():
+            return False
+    except Exception:  # noqa: BLE001
+        pass
+    if not preferred_spatial_on():
+        return native_spatial_required()
+    return _env_truthy(
+        os.getenv("MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE"),
+        default=True,
+    )
 
 
 def ensure_pipeline_visual_standards() -> dict[str, str]:
@@ -31,6 +87,11 @@ def ensure_pipeline_visual_standards() -> dict[str, str]:
         ("MORPHEUSWIRE_LOCATION_PROMPT_DENSITY", LOCATION_PROMPT_DENSITY_DEFAULT),
         ("MORPHEUSWIRE_PREFERRED_SPATIAL", PREFERRED_SPATIAL_DEFAULT),
         ("MORPHEUSWIRE_SPATIAL_BACKEND", SPATIAL_BACKEND_DEFAULT),
+        ("MORPHEUSWIRE_NATIVE3D_REQUIRED", NATIVE3D_REQUIRED_DEFAULT),
+        (
+            "MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE",
+            REQUIRE_FRAME_SPATIAL_REFERENCE_DEFAULT,
+        ),
     )
     applied: dict[str, str] = {}
     for key, default in pairs:
@@ -50,10 +111,9 @@ def ensure_frame_cam_previs(
 ) -> dict[str, Any]:
     """Ensure solid-lit camera previs exists under ``frames/grounding/*_cam.png``.
 
-    Batch path for Phase 5: generate any missing plates before frame composition
-    so ``reference_images`` always includes the POV cam as slot 1.
-
-    Soft-fail: returns a summary; never raises into the pipeline.
+    Batch path for Phase 5 when native spatial is active. Explicit bypass is
+    non-blocking; disabling the preferred path while native3d is required is a
+    contract failure reported as ``ok=False``.
     """
     from pathlib import Path
 
@@ -67,6 +127,30 @@ def ensure_frame_cam_previs(
     }
     try:
         ensure_pipeline_visual_standards()
+
+        try:
+            from pipeline.graph.directional import scene_construction_bypassed
+
+            if scene_construction_bypassed():
+                summary["ok"] = True
+                summary["skipped_reason"] = "bypass"
+                summary["missing_before"] = 0
+                summary["written"] = 0
+                return summary
+        except Exception:  # noqa: BLE001
+            pass
+
+        if not preferred_spatial_on():
+            summary["ok"] = not native_spatial_required()
+            summary["skipped_reason"] = "preferred_off"
+            summary["missing_before"] = 0
+            summary["written"] = 0
+            if not summary["ok"]:
+                summary["errors"].append(
+                    "native3d is required but preferred spatial is disabled"
+                )
+            return summary
+
         if graph is None:
             from pipeline.graph.store import GraphStore
 
@@ -89,11 +173,29 @@ def ensure_frame_cam_previs(
         gdir.mkdir(parents=True, exist_ok=True)
 
         def _cam_ok(fid: str) -> bool:
-            for name in (f"{fid}_cam.png", f"{fid}_cam_color.png"):
-                p = gdir / name
-                if p.is_file() and p.stat().st_size > 2048:
-                    return True
-            return False
+            try:
+                from pipeline.spatial.act_frame import (
+                    load_act_frame,
+                    validate_act_frame_lineage,
+                )
+
+                frame = frames.get(fid)
+                ref = getattr(frame, "act_frame", None) if frame is not None else None
+                payload = load_act_frame(
+                    project_dir,
+                    frame_id=fid,
+                    scene_id=str(getattr(frame, "scene_id", "") or ""),
+                    beat_id=str(getattr(frame, "parent_beat_id", "") or ""),
+                    ref=ref,
+                )
+                if payload is None or validate_act_frame_lineage(
+                    project_dir, payload, ref=ref
+                ):
+                    return False
+                p = project_dir / (payload.clean_pov_path or payload.pov_path)
+                return p.is_file() and p.stat().st_size > 2048
+            except Exception:  # noqa: BLE001
+                return False
 
         missing = [fid for fid in want if force or not _cam_ok(str(fid))]
         summary["missing_before"] = len(missing)
@@ -120,7 +222,7 @@ def ensure_frame_cam_previs(
         summary["written"] = int(result.get("written") or 0)
         still = [fid for fid in missing if not _cam_ok(str(fid))]
         summary["missing_after"] = len(still)
-        summary["ok"] = len(still) == 0 or summary["written"] > 0
+        summary["ok"] = len(still) == 0
         if still:
             summary["still_missing_sample"] = still[:12]
         return summary
@@ -132,7 +234,13 @@ def ensure_frame_cam_previs(
 __all__ = [
     "LOCATION_GRID_MODE_DEFAULT",
     "LOCATION_PREVIS_DEFAULT",
+    "NATIVE3D_REQUIRED_DEFAULT",
     "LOCATION_PROMPT_DENSITY_DEFAULT",
+    "PREFERRED_SPATIAL_DEFAULT",
+    "REQUIRE_FRAME_SPATIAL_REFERENCE_DEFAULT",
     "ensure_frame_cam_previs",
     "ensure_pipeline_visual_standards",
+    "native_spatial_required",
+    "preferred_spatial_on",
+    "require_frame_spatial_reference",
 ]

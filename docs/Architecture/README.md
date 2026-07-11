@@ -45,15 +45,44 @@ Pipeline snapshot rule: the active story-to-graph contract is the Phase 1
 hermetic manifest writer, which asks `grok-latest` for strict JSON construction
 blocks in a skeleton pass plus per-beat frame waves. The runtime deterministically
 projects those blocks to `creative_output/manifest.md` for the current parser;
-model-authored delimiter/DSL output is retired. Retired outline/prose artifacts
+the marker-DSL skeleton remains only as the declared weak-provider/explicit
+format fallback and is deterministically gated. Retired outline/prose artifacts
 are compatibility data only and should not be described as the active graph
 source in refreshed architecture reports. Phase 2 is mandatory Stage 2
 node-REP frame-contract authoring; the retired prose REP fallback, graph
 healers, schema auto-coercion, entity enricher, guiding agents, QA tidy agent,
-and prose counterwave stack are removed. Phase 3 owns deterministic parse plus
-prompt assembly/materialization only; project cover art is generated in Phase 4
-with the reference pack. Phase 5 does not inject previous-frame continuity
-ladder/lookback media into frame prompts.
+and prose counterwave stack are removed. Phase 3 owns deterministic parse,
+native construct/ActFrame compilation, then prompt assembly/materialization;
+project cover art is generated in Phase 4 with the reference pack. Phase 5 does
+not inject previous-frame continuity
+ladder/lookback media by default. If the experimental prior-frame option is
+explicitly enabled, that image is optional and last; it never replaces or
+precedes the clean native camera POV and canonical entity/location references.
+
+Native spatial snapshot rule: scene construction defaults to
+`full` + `native3d` + required. Phase 2 authors explicit set geometry, camera,
+and every visible cast/prop placement. Phase 3 compiles a content-addressed
+`LocationConstruct` and exact `ActFrame` before prompt materialization. Phase 4
+location assets retain construct lineage; Phase 5 uses only the verified clean
+POV as its spatial generation reference. Review-label and top-plan plates are
+audit artifacts. The runtime is in-process and must not depend on MapCog HTTP,
+a Node/Chromium sidecar, or a sibling repository. See
+`docs/Architecture/NATIVE_3D_ENGINE.md`.
+
+Workflow observability snapshot rule: local frontend-driven runs enable a
+per-project shadow SQLite ledger that records run/stage/work-item/attempt,
+artifact hashes, and declared lineage without changing job claim authority.
+Portable JSON/Markdown integrity reports reconcile the ledger against the
+manifest, quality gates, telemetry, filesystem, and native-3D handoff. Studio's
+project-level Integrity panel is the operator surface. See
+`docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`.
+
+Agent-output contract rule: every live structured agent has a stable schema
+name in `agent_prompts/contracts.json`. The runtime validates each Draft 2020-12
+schema before provider contact and validates the parsed response against the
+same schema before application. Text agents use the strict `{text: string}`
+wrapper; only the documented Phase-1 weak-provider marker-DSL route is exempt.
+See `docs/Architecture/AGENT_OUTPUT_CONTRACTS.md`.
 
 Pipeline dispatch rule: server and worker subprocesses enter through
 `pipeline/orchestrator.py`. Compatibility helpers remain internal to the phase
@@ -85,8 +114,9 @@ stops instead of issuing the same remaining-dialogue prompt again.
 Rebuild architecture snapshot rule: `docs/AGENT_READ_HERE_FIRST/` is now the
 small first-read instruction surface aligned to the Morpheus redesign document
 and REP definition. Architecture reports should describe Phase 3 prompt
-assembly as direct `FrameNode` / prompt-node flow. Deleted packet/storyboard
-concepts must not be documented as active runtime architecture.
+assembly as direct `FrameNode` / prompt-node flow after the native spatial
+handoff. Deleted packet/storyboard concepts must not be documented as active
+runtime architecture.
 
 Admin Console reporting rule: LLM/API/media generation spend is
 project-attributed from `screenwire_token_usage`, not inferred from handler

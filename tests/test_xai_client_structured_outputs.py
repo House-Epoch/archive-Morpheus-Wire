@@ -5,7 +5,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from pipeline.llm.xai_client import STRUCTURED_TEXT_SCHEMA, SyncXAIClient, _request_usage_metadata
+from pipeline.llm.xai_client import (
+    STRUCTURED_TEXT_SCHEMA,
+    StructuredOutputSchemaError,
+    StructuredOutputValidationError,
+    SyncXAIClient,
+    _request_usage_metadata,
+)
 
 
 def _chat_response(content: str):
@@ -50,7 +56,7 @@ def test_generate_text_uses_strict_json_schema_and_extracts_text() -> None:
 
     assert result == "hello from wrapper"
     request = fake.chat.completions.request
-    assert request["model"] == "grok-latest"
+    assert request["model"] == "grok-4.3"
     assert request["response_format"] == {
         "type": "json_schema",
         "json_schema": {
@@ -85,7 +91,7 @@ def test_generate_json_uses_strict_xai_json_schema() -> None:
 
     assert result == {"ok": True}
     request = fake.chat.completions.request
-    assert request["model"] == "grok-latest"
+    assert request["model"] == "grok-4.3"
     assert request["response_format"] == {
         "type": "json_schema",
         "json_schema": {
@@ -94,7 +100,44 @@ def test_generate_json_uses_strict_xai_json_schema() -> None:
             "strict": True,
         },
     }
+    assert "schema named 'unit_schema'" in request["messages"][0]["content"]
     assert request["extra_headers"] == {"x-grok-conv-id": "cache-key"}
+
+
+def test_generate_json_rejects_invalid_schema_before_provider_contact() -> None:
+    client = SyncXAIClient(api_key="test")
+    fake = _FakeSDK(chat_content=json.dumps({"ok": True}))
+    client.client = fake  # type: ignore[assignment]
+
+    with pytest.raises(StructuredOutputSchemaError, match="not valid Draft 2020-12"):
+        client.generate_json(
+            prompt="Return ok.",
+            schema={"type": "definitely_not_a_json_schema_type"},
+            schema_name="invalid_contract",
+            model="grok-4.3",
+        )
+
+    assert fake.chat.completions.request == {}
+
+
+def test_generate_json_rejects_schema_invalid_provider_payload() -> None:
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {"ok": {"type": "boolean"}},
+        "required": ["ok"],
+    }
+    client = SyncXAIClient(api_key="test")
+    fake = _FakeSDK(chat_content=json.dumps({"ok": "yes", "extra": 1}))
+    client.client = fake  # type: ignore[assignment]
+
+    with pytest.raises(StructuredOutputValidationError, match="violates JSON Schema"):
+        client.generate_json(
+            prompt="Return ok.",
+            schema=schema,
+            schema_name="unit_schema",
+            model="grok-4.3",
+        )
 
 
 def test_request_usage_metadata_counts_prompt_schema_and_images() -> None:
@@ -126,6 +169,8 @@ def test_request_usage_metadata_counts_prompt_schema_and_images() -> None:
     assert metadata["request_image_count"] == 1
     assert metadata["request_image_bytes_estimate"] == 3
     assert metadata["request_json_schema_chars"] > 0
+    assert len(metadata["request_json_schema_sha256"]) == 64
+    assert metadata["request_json_schema_draft"] == "2020-12"
     assert metadata["schema_name"] == "unit_schema"
     assert metadata["structured_output"] is True
     assert metadata["max_output_tokens"] == 123

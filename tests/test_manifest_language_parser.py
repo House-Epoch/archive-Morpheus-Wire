@@ -64,6 +64,58 @@ def test_manifest_auto_frame_allocation_honors_beat_frame_count_hints():
     }
 
 
+def test_low_frame_budget_groups_cover_every_beat_without_overlapping_source():
+    beats = [
+        {"id": f"beat_{index}", "source_anchor": f"ANCHOR_{index}"}
+        for index in range(1, 6)
+    ]
+    source = "\n".join(
+        f"ANCHOR_{index} unique_event_{index}" for index in range(1, 6)
+    )
+
+    slices = manifest_language._manifest_source_slices_for_beats(source, beats)
+    targets = manifest_language._manifest_allocate_frame_targets(beats, slices, 2)
+    groups = manifest_language._manifest_budget_groups(beats, targets)
+
+    assert sum(targets.values()) == 2
+    assert [beat_id for beat_id, target in targets.items() if target] == [
+        "beat_1",
+        "beat_4",
+    ]
+    covered_ids = [str(beat["id"]) for group in groups.values() for beat in group]
+    assert covered_ids == [f"beat_{index}" for index in range(1, 6)]
+
+    dispatched = "\n".join(
+        manifest_language._manifest_group_source_slice(group, slices)
+        for group in groups.values()
+    )
+    for index in range(1, 6):
+        assert dispatched.count(f"unique_event_{index}") == 1
+
+
+def test_single_frame_budget_uses_middle_beat_as_full_story_representative():
+    beats = [{"id": f"beat_{index}"} for index in range(1, 6)]
+    slices = {str(beat["id"]): str(beat["id"]) for beat in beats}
+
+    targets = manifest_language._manifest_allocate_frame_targets(beats, slices, 1)
+    groups = manifest_language._manifest_budget_groups(beats, targets)
+
+    assert targets == {
+        "beat_1": 0,
+        "beat_2": 0,
+        "beat_3": 1,
+        "beat_4": 0,
+        "beat_5": 0,
+    }
+    assert [beat["id"] for beat in groups["beat_3"]] == [
+        "beat_1",
+        "beat_2",
+        "beat_3",
+        "beat_4",
+        "beat_5",
+    ]
+
+
 def test_manifest_language_parses_without_legacy_outputs(tmp_path):
     creative_dir = tmp_path / "creative_output"
     creative_dir.mkdir(parents=True)
@@ -681,7 +733,7 @@ def test_manifest_agent_generate_uses_schema_json_for_grok_fast(monkeypatch):
                 "prompt": "prompt",
                 "system_prompt": "system",
                 "schema": manifest_language.MANIFEST_SKELETON_SCHEMA,
-                "model": "grok-latest",
+                    "model": "grok-4-1-fast",
                 "cache_key": "cache",
                 "max_tokens": 24000,
                 "temperature": manifest_language.PHASE_1_MANIFEST_TEMPERATURE,
@@ -726,7 +778,7 @@ def test_manifest_agent_generate_routes_legacy_model_name_through_schema_json(mo
                 "prompt": "prompt",
                 "system_prompt": "system",
                 "schema": manifest_language.MANIFEST_SKELETON_SCHEMA,
-                "model": "grok-latest",
+                    "model": "grok-4.3",
                 "cache_key": "cache",
                 "max_tokens": 8000,
                 "temperature": manifest_language.PHASE_1_MANIFEST_TEMPERATURE,
@@ -1456,7 +1508,11 @@ def test_manifest_parser_strips_state_token_from_action_value(tmp_path):
     assert "flickering" in frame.lighting
 
 
-def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path):
+def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path, monkeypatch):
+    # This assertion exercises the full-density location prompt contract. The
+    # product default is skeleton_first, which intentionally omits repeated
+    # world prose from the image request.
+    monkeypatch.setenv("MORPHEUSWIRE_LOCATION_PROMPT_DENSITY", "full")
     creative_dir = tmp_path / "creative_output"
     creative_dir.mkdir(parents=True)
     (creative_dir / "manifest.md").write_text(

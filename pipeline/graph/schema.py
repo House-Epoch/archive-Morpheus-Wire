@@ -55,6 +55,7 @@ from pipeline.graph.schema_migrations import (
     migrate_legacy_scenes_to_beats,
 )
 from pipeline.graph.schema_support import (
+    ActFrameRef,
     CastAgeVariant,
     CastStateVariant,
     CastVoice,
@@ -68,6 +69,8 @@ from pipeline.graph.schema_support import (
     GraphEdge,
     LandmarkRecord,
     LocationDirectionVariant,
+    LocationConstructRef,
+    LocationViewVariant,
     PropStateVariant,
     Provenance,
     SpeciesRecord,
@@ -431,6 +434,9 @@ class LocationNode(BaseModel):
     # grid and solves all screen geometry from it. Replaces the legacy screen-space
     # directional path. Defaulted only so pre-refactor snapshots still load.
     floorplan: Optional[Floorplan] = None
+    # Content-addressed native geometry compiled from ``floorplan``. The
+    # construct, not an inferred grid, is the spatial authority downstream.
+    spatial_construct: Optional[LocationConstructRef] = None
     # DEPRECATED
     atmosphere: str = Field(default="", exclude=True)
     narrative_purpose: str = Field(default="", exclude=True)
@@ -474,7 +480,13 @@ class LocationNode(BaseModel):
     # mark_location_direction_variant_asset after the directional grid is cut;
     # ReferenceImageCollector._resolve_location prefers these over the ephemeral
     # grid-cut crops. See LocationDirectionVariant. Absent → grid-cut fallback.
-    direction_variants: dict[str, LocationDirectionVariant] = Field(default_factory=dict)
+    #
+    # LEGACY bag: may still hold spectrum keys until dual-read migration completes.
+    # Prefer cardinal_views / coverage_views for new writes.
+    direction_variants: dict[str, LocationViewVariant] = Field(default_factory=dict)
+    # First-class split (ENGINE_COMPLETENESS KD-3): identity vs shot coverage.
+    cardinal_views: dict[str, LocationViewVariant] = Field(default_factory=dict)
+    coverage_views: dict[str, LocationViewVariant] = Field(default_factory=dict)
 
     provenance: Provenance = Field(default_factory=Provenance)
 
@@ -531,13 +543,17 @@ class SubLocationNode(BaseModel):
     # generated room-centered from it — giving each sub-location a DISTINCT grid.
     # Absent → the sub borrows the parent root's floorplan + its position anchor.
     floorplan: Optional[Floorplan] = None
+    spatial_construct: Optional[LocationConstructRef] = None
 
     # Persisted CANONICAL directional views (cardinal facing → cell), first-class
     # node state mirroring cast/prop state_variants. Populated by
     # mark_location_direction_variant_asset after this sub's directional grid is
     # cut; _resolve_location prefers these over the ephemeral grid-cut crops. See
     # LocationDirectionVariant. Absent → grid-cut fallback (backward compatible).
-    direction_variants: dict[str, LocationDirectionVariant] = Field(default_factory=dict)
+    # LEGACY bag may still hold spectrum keys; prefer cardinal_views/coverage_views.
+    direction_variants: dict[str, LocationViewVariant] = Field(default_factory=dict)
+    cardinal_views: dict[str, LocationViewVariant] = Field(default_factory=dict)
+    coverage_views: dict[str, LocationViewVariant] = Field(default_factory=dict)
 
     # Architectural / scenic features pinned to this sub-location. Adopted
     # from PR-86 `LandmarkRecord` (§3.3) so cinematographers reference
@@ -965,6 +981,10 @@ class FrameNode(BaseModel):
     # legacy LLM screen-space authoring (screen_position/facing enums +
     # cam_direction). Defaulted only so pre-refactor snapshots still load.
     scene_intent: Optional[FrameSceneIntent] = None
+
+    # Exact persisted camera + figure/prop realization compiled from
+    # ``scene_intent`` against the referenced location construct.
+    act_frame: Optional[ActFrameRef] = None
 
     # Solver-derived spatial grounding for the frame prompt: imperative lines
     # stating per-cast distance-to-camera / elevation / apparent size and

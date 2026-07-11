@@ -331,7 +331,7 @@ function getWorkerIcon(worker: WorkerStatus, size = 14) {
 }
 
 export function WorkerOverlay() {
-  const { currentProject, workers } = useMorpheusStore();
+  const { currentProject, workers, pipelineBlocked } = useMorpheusStore();
   const [isVisible, setIsVisible] = useState(true);
   const [displayProgress, setDisplayProgress] = useState(0);
   const animationFrameRef = useRef<number | null>(null);
@@ -348,7 +348,7 @@ export function WorkerOverlay() {
     headline,
     supportingMessage,
     isQueuedOnly,
-  } = getWorkerDisplayState(currentProject, workers);
+  } = getWorkerDisplayState(currentProject, workers, pipelineBlocked);
   const projectKey = currentProject?.id ?? 'no-project';
 
   useEffect(() => {

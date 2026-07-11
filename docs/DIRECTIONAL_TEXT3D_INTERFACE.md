@@ -3,7 +3,13 @@
 The directional engine is the pipeline's deterministic previs system: LLM
 agents author a compact textual scene description; the engine solves exact
 geometry from it; the renderer produces the camera-POV storyboard frame that
-conditions image generation (always the FIRST labeled reference image).
+conditions image generation (always the FIRST spatial reference image).
+
+The implementation is the packaged, in-process `pipeline/spatial/native3d/`
+kernel. It does not call a spatial HTTP service, Node/Chromium sidecar,
+subprocess, or sibling repository. The authoritative runtime architecture,
+schemas, hashes, pipeline order, and failure policy are documented in
+`docs/Architecture/NATIVE_3D_ENGINE.md`.
 
 This document is the authoring contract — every field an agent can write and
 what the engine/renderer does with it. All distances are METERS.
@@ -106,12 +112,15 @@ optional fields. Props render as their logical solid (shape/size/height).
 Engine guarantees:
 - **Framing-tier minimum distance** (`min_dist` from the frame's tier/shot
   head): close_up ≥ 1.2, medium ≥ 2.4, wide ≥ 4.5 — no macro-camera solves.
-- **In-room clamp**: the camera slides along its look ray back inside the wall
-  shell; the renderer's readability pullback is also bounded by the shell.
-- **Stage-2 double check** (`validate_and_correct_solve`): if any placed cast
-  solves off-screen the camera is deterministically corrected (reposition
-  preserving the authored facing first, re-aim as last resort; focus cameras
-  widen via the two-shot fit) and `solve.previs_validation` records it.
+- **Authoring diagnostics may propose corrections.** Phase 2 preview helpers can
+  identify off-screen targets, wall collisions, or inadequate framing so the
+  authored contract can be revised before persistence.
+- **The final native handoff is exact and fail-closed.** For a global camera or
+  rig with an explicit position, the solve must preserve the authored x/z and
+  facing. All required focus/rig/look-at cast targets must be on screen. The
+  provider raises `SpatialContractError` instead of silently moving, re-aiming,
+  or flattening that authored camera. Auto-placement remains valid only when a
+  rig intentionally omits `position`.
 
 ## 4. Solve outputs the prompts consume
 
@@ -124,11 +133,13 @@ Engine guarantees:
 
 ## 5. Where it lands in generation
 
-`frames/blocking/{frame_id}_cam.png` is attached as the FIRST image input
-with a role label ("CAMERA BLOCKING SCHEMATIC of THIS exact shot ... match its
-camera position, camera angle, and each labeled subject's position and size in
-frame EXACTLY — geometry only"), and the hidden-instruction PREVIS rule binds
-composition to it. The top-down `_topdown.png` is observability-only.
+`frames/grounding/{frame_id}_cam.png` is the clean, unlabeled native POV and is
+attached as the FIRST image input with the CLEAN NATIVE 3D PREVIS instruction.
+It binds camera position, angle, subject placement, scale, and set geometry.
+`{frame_id}_review.png` is the labeled reviewer plate and
+`{frame_id}_plan.png` is the true top-down plan with exact placements and camera
+cone; both are persisted observability artifacts and are never model inputs.
+The ActFrame, grounding pack, and prompt all carry the clean POV lineage.
 
 ## 6. RIG mode — the unified camera (preferred)
 

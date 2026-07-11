@@ -1,4 +1,4 @@
-"""D2b — Build POST /v1/scope/scene body from graph scene/beat."""
+"""Build the legacy-shaped local S0 scope audit payload from graph state."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ def build_scope_scene_request(
     run_id: str = "",
     frame_ids: Optional[Sequence[str]] = None,
 ) -> dict[str, Any]:
-    """Assemble Gate A S0 payload for MapCog scope/scene."""
+    """Assemble a serializable local Gate A scope draft; no request is sent."""
     sid = str(scene_id or "").strip()
     world = getattr(graph, "world", None)
     w: dict[str, Any] = {}

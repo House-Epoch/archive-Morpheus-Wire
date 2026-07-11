@@ -463,6 +463,7 @@ def build_project_cover_summary(
             prompt=summary_prompt,
             model=DEFAULT_REASONING_MODEL,
             task_hint="project_cover_summary",
+            schema_name="project_cover_summary_text",
             temperature=0.4,
             max_tokens=220,
             cache_key=build_prompt_cache_key("project-cover-summary", project_dir.name, project_name),

@@ -1,4 +1,5 @@
 import os
+import socket
 import sys
 import time
 from pathlib import Path
@@ -11,28 +12,57 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-# The 3D scene-construction layer defaults to BYPASS in production; the text-only
-# path uses cardinal view descriptions and skips floorplan attachment / engine
-# solves unless MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE=full is explicitly set.
-# The pin below keeps broad unit suites in full mode so the retained 3D machinery
-# is still exercised deliberately.
+# Unit tests must not touch real cloud services unless explicitly opted in.
+# Set MORPHEUSWIRE_ALLOW_NETWORK_TESTS=1 for live integration/smoke suites.
+_ALLOW_NETWORK = (os.getenv("MORPHEUSWIRE_ALLOW_NETWORK_TESTS") or "").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+
+
+@pytest.fixture(autouse=True)
+def _deny_network_by_default(request, monkeypatch):
+    """Block outbound sockets for unit tests unless live-test flag is set."""
+    if _ALLOW_NETWORK:
+        return
+    # Live / e2e markers opt out
+    if request.node.get_closest_marker("live") or request.node.get_closest_marker("network"):
+        return
+    if request.node.get_closest_marker("e2e"):
+        return
+
+    real_connect = socket.socket.connect
+
+    def _blocked_connect(self, address):  # type: ignore[no-untyped-def]
+        host = None
+        if isinstance(address, tuple) and address:
+            host = address[0]
+        elif isinstance(address, str):
+            host = address
+        # Allow loopback for local test servers; block external cloud.
+        if host in {"127.0.0.1", "localhost", "::1"}:
+            return real_connect(self, address)
+        raise RuntimeError(
+            f"Network disabled in unit tests (attempted connect to {address!r}). "
+            "Set MORPHEUSWIRE_ALLOW_NETWORK_TESTS=1 for live tests."
+        )
+
+    monkeypatch.setattr(socket.socket, "connect", _blocked_connect)
+    yield
+
+# The packaged 3D scene-construction layer is the production default. Pin the
+# broad unit suite to the same contract; bypass-specific tests override it.
 # Bypass-specific tests (tests/test_scene_construction_bypass.py)
 # monkeypatch.setenv/delenv per test, which overrides this default.
 os.environ.setdefault("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", "full")
 
 
 # ── Directional-engine test quarantine (2026-07-01, CI-gating enablement) ─────
-# Enabling CI on `dev` surfaced 26 pre-existing failures in the directional /
-# spatial-layout suites. The directional renderer was overhauled (commit
-# 0b5f19a3, 2026-06-26) AFTER these tests were written, and the layer is being
-# extracted into a separate service (see MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE
-# above); the geometry/contract expectations are stale relative to that work.
-# Quarantined as non-strict xfail so CI can gate the REST of the suite and catch
-# NEW regressions. This is tracked DEBT, not a fix — reconcile each test against
-# the current engine (intended drift → update expectation; real regression →
-# fix engine) and delete it from this map. Tracking + full list:
-# docs/PRODUCTION_READINESS.md ("Directional test quarantine").
-_DIRECTIONAL_XFAIL: dict[str, set[str]] = {
+# Historical quarantine list. Every entry was reconciled against the packaged
+# native kernel; the map is documentary only and collection ignores it.
+_RETIRED_DIRECTIONAL_XFAIL: dict[str, set[str]] = {
     "test_directional_engine_node.py": {
         "test_focus_facing_sets_authored_background_wall",
         "test_master_shot_places_cast_left_and_right",
@@ -85,15 +115,8 @@ _DIRECTIONAL_XFAIL_REASON = (
 
 
 def pytest_collection_modifyitems(config, items):
-    """Mark the quarantined directional tests xfail (non-strict, still run)."""
-    for item in items:
-        path = getattr(item, "path", None) or getattr(item, "fspath", None)
-        funcs = _DIRECTIONAL_XFAIL.get(os.path.basename(str(path))) if path else None
-        if not funcs:
-            continue
-        name = getattr(item, "originalname", None) or item.name.split("[", 1)[0]
-        if name in funcs:
-            item.add_marker(pytest.mark.xfail(reason=_DIRECTIONAL_XFAIL_REASON, strict=False))
+    """No directional quarantine: native3d parity tests are ordinary CI tests."""
+    return None
 
 
 # ── Observability: mechanical all-contact reports as part of the test harness ──

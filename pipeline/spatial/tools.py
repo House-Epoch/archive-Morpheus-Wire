@@ -1,7 +1,8 @@
-"""D8 — Morpheus spatial tools: re-S-PLACE / re-S-CAM without full world rebuild.
+"""D8 — native re-place / re-camera tools without a full construct rebuild.
 
-Used by dual-approval agent tools and Studio dirty resolve. Soft-fail always
-(Q-A / G-H8). Never invents MapCog world pins.
+Used by dual-approval agent tools and Studio dirty resolve. Native-required
+failures are blocking and never invent geometry; explicit degraded mode is the
+only non-spatial escape hatch.
 """
 
 from __future__ import annotations

@@ -6,12 +6,20 @@ It replaces the prior accumulated notes with the current rebuild contract.
 ## Read Order
 
 1. `CANONICAL_REBUILD_ARCHITECTURE.md`
-2. `REP_COORDINATION_PROTOCOL.md`
-3. `AGENT_OPERATING_RULES.md`
+2. `../Architecture/NATIVE_3D_ENGINE.md`
+3. `../Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
+4. `REP_COORDINATION_PROTOCOL.md`
+5. `AGENT_OPERATING_RULES.md`
 
 ## Source Of Truth
 
 - Rebuild design: `$MORPHEUS_DOCS_ROOT/morpheus_redesign.md`
+- Native spatial runtime: `docs/Architecture/NATIVE_3D_ENGINE.md`
+- Workflow ledger and integrity runtime:
+  `docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
+- Historical engine-completeness proposal:
+  `docs/Architecture/ENGINE_COMPLETENESS_DESIGN.md` (superseded for spatial
+  runtime policy)
 - REP definition: `$MORPHEUS_DOCS_ROOT/REP.pdf`
 - Stable repo snapshot: `docs/Architectural_Report.md`
 
@@ -55,6 +63,16 @@ intermediate adapter objects, renamed field layers, legacy prompt packets, or
 fallback construction paths. Phase 3 project-cover generation, Phase 3 late
 graph enrichment, and Phase 5 previous-frame continuity lookback are retired
 from the core pipeline. Cover art belongs to Phase 4 reference-pack generation.
+
+Native spatial construction is the required product path. Phase 2 authors an
+explicit location floorplan plus exact camera and visible entity coordinates;
+Phase 3 compiles and persists the location construct and per-frame ActFrame
+before prompt materialization. Phase 4 location references retain construct
+lineage and Phase 5 attaches the verified clean camera POV first. The engine is
+packaged in-process under `pipeline/spatial/native3d/`; do not introduce an
+HTTP service, browser/Node sidecar, sibling checkout, or heuristic coordinate
+fallback. `bypass` and `mock` are explicit degraded/test selections, never the
+unset default.
 
 ## Admin Console Reporting
 

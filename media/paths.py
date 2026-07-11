@@ -26,6 +26,7 @@ KIND_BY_PREFIX: tuple[tuple[str, str], ...] = (
     ("locations/", "locations"),
     ("props/variants/", "props"),
     ("props/", "props"),
+    ("frames/grounding/", "directional"),
     ("frames/blocking/", "directional"),
     ("frames/composed/", "frames"),
     ("video/clips/", "clips"),

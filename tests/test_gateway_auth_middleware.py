@@ -72,6 +72,18 @@ def test_bearer_token_prefers_authorization_header_and_supports_query_fallback()
     assert access_token_from_request(query_request) == "query-token"
 
 
+def test_bearer_token_supports_websocket_subprotocol_without_url_credential() -> None:
+    websocket_request = _RequestStub(
+        headers={
+            "sec-websocket-protocol": (
+                "morpheuswire-v1, morpheuswire-bearer.websocket-token"
+            )
+        }
+    )
+
+    assert bearer_token_from_request(websocket_request) == "websocket-token"
+
+
 def test_fetch_supabase_user_returns_user_payload() -> None:
     client = _FakeHttpClient([httpx.Response(200, json={"id": "user-a", "email": "u@example.com"})])
 

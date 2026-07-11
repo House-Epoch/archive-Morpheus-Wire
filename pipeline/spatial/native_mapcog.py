@@ -1,11 +1,8 @@
 """Native MapCog spatial path — in-process world + act + camera previs.
 
-Uses the MapCog.ai checkout on disk (``MORPHEUSWIRE_MAPCOG_REPO``) so Morpheus
-can render grounding PNGs without the HTTP mapcog-spatial service.
-
-Env:
-  MORPHEUSWIRE_MAPCOG_REPO  absolute path to MapCog.ai root
-  MORPHEUSWIRE_SPATIAL_BACKEND=mapcog_native
+This module keeps older import names working while delegating to the packaged
+``pipeline.spatial.native3d`` kernel. It performs no checkout discovery,
+``sys.path`` mutation, HTTP call, or process launch.
 """
 
 from __future__ import annotations
@@ -13,9 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
 import re
-import sys
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
@@ -43,55 +38,27 @@ _WALL_XZ: dict[str, tuple[float, float]] = {
     "counter": (0.55, 0.2),
 }
 
-_DEFAULT_MAPCOG = Path(
-    r"C:\Users\Nikoles\Documents\0.Blackbox\0.creation_engine\MapCog.ai"
-)
-
-
 def mapcog_repo_path() -> Path:
-    raw = (
-        os.getenv("MORPHEUSWIRE_MAPCOG_REPO")
-        or os.getenv("MAPCOG_REPO")
-        or ""
-    ).strip()
-    if raw:
-        return Path(raw)
-    return _DEFAULT_MAPCOG
+    """Compatibility alias for the packaged native3d kernel directory."""
+    return Path(__file__).resolve().parent / "native3d"
 
 
 def ensure_mapcog_on_path() -> Path:
-    """Insert MapCog root on sys.path once; return the path used."""
+    """Compatibility no-op: the native kernel ships inside Morpheuse."""
     root = mapcog_repo_path()
     if not root.is_dir():
-        raise FileNotFoundError(
-            f"MapCog repo not found at {root} "
-            f"(set MORPHEUSWIRE_MAPCOG_REPO)"
-        )
-    root_s = str(root.resolve())
-    if root_s not in sys.path:
-        sys.path.insert(0, root_s)
+        raise FileNotFoundError(f"packaged native3d kernel missing at {root}")
     return root
 
 
 def native_mapcog_available() -> dict[str, Any]:
-    """Health probe for native path (no HTTP)."""
-    try:
-        root = ensure_mapcog_on_path()
-        from directional_engine import engine as de  # noqa: F401
+    """Compatibility health probe for the packaged native3d provider."""
+    from pipeline.spatial.native_provider import native3d_health
 
-        ping = de.ping()
-        return {
-            "ok": True,
-            "backend": "mapcog_native",
-            "repo": str(root),
-            "ops": ping.get("ops") or [],
-        }
-    except Exception as exc:  # noqa: BLE001
-        return {
-            "ok": False,
-            "backend": "mapcog_native",
-            "error": f"{type(exc).__name__}: {exc}"[:300],
-        }
+    health = native3d_health()
+    health["compatibility_alias"] = "native_mapcog"
+    health["kernel_path"] = str(mapcog_repo_path())
+    return health
 
 
 def _as_dict(obj: Any) -> dict[str, Any]:
@@ -1064,11 +1031,10 @@ def render_frame_grounding(
     except Exception as exc:  # noqa: BLE001
         result["errors"].append(f"media3d: {type(exc).__name__}: {exc}")
 
-    # --- Fallback: MapCog capture (thin boxes) ---
+    # --- Packaged native-kernel capture fallback (thin boxes) ---
     if not solid_ok:
         try:
-            ensure_mapcog_on_path()
-            from directional_engine import engine as de
+            from pipeline.spatial.native3d import engine as de
 
             try:
                 solve = de.solve_frame(env, entities, camera)
@@ -1097,8 +1063,7 @@ def render_frame_grounding(
 
     # --- Plan / top-down (MapCog when available; else solid top-ish fallback) ---
     try:
-        ensure_mapcog_on_path()
-        from directional_engine import engine as de
+        from pipeline.spatial.native3d import engine as de
 
         solve = result.get("solve")
         if solve is None:

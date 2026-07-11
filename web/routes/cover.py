@@ -44,7 +44,9 @@ def create_cover_router(deps: CoverRouteDependencies) -> APIRouter:
         return {
             "applied": True,
             "path": "reports/project_cover.png",
-            "imageUrl": deps.project_file_url(target.relative_to(project_dir)),
+            "imageUrl": deps.project_file_url(
+                target.relative_to(project_dir).as_posix()
+            ),
             "storageObjectPath": (asset_row or {}).get("storage_object_path"),
             "bytes": target.stat().st_size,
         }

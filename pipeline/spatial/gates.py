@@ -1,26 +1,22 @@
-"""G-H1 — Gate A / Gate B state + Q-F auto S0 on scene approve.
+"""Native Gate A / Gate B state and local scene-scope drafts.
 
 Persists lightweight gate state under::
 
     {project}/spatial/gates.json
     {project}/spatial/draft/{scene_id}/scope.json   # S0 draft metadata
 
-**Q-F (locked):** every scene Gate A approve **auto-fires S0** (MapCog scope
-draft). Soft-fail when MapCog is unavailable: warn, skip draft, continue —
-never blocks the pipeline (pairs with G-H8 / Q-A matrix).
+Every scene Gate A approval creates a local S0 scope draft. Gate B compiles
+content-addressed location constructs and, when requested, exact native acts.
 
-**Gate B:** full-graph approve. On MapCog down → skip spatial (no world pin);
-status ``skipped_spatial``; Phase 2+ still allowed.
-
-No MapCog HTTP client here (D0/D1). S0 records an attempt + soft-skip until
-a client is wired; tests can force ``force_s0_status``.
+Native-required failures block advancement. A mock pin is accepted only when
+``force_spatial_mode='mock'`` explicitly requests degraded operation. No HTTP
+client, external checkout, or process launcher exists on this path.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Optional
@@ -34,7 +30,7 @@ SCOPE_FILENAME = "scope.json"
 GATE_A_PENDING = "pending"
 GATE_A_APPROVED = "approved"
 
-# mapcog_scope_status values (design §8.3.0)
+# Serialized legacy field name: values now describe local native scope drafts.
 SCOPE_NONE = "none"
 SCOPE_DRAFT = "draft"
 SCOPE_SKIPPED = "skipped"
@@ -117,14 +113,13 @@ def save_gate_state(project_dir: Path | str, state: Mapping[str, Any]) -> Path:
 
 
 def mapcog_configured() -> bool:
-    """True when a MapCog base URL/token is present (client may still be down)."""
-    url = (
-        os.getenv("MORPHEUSWIRE_MAPCOG_URL")
-        or os.getenv("MAPCOG_URL")
-        or os.getenv("MAPCOG_BASE_URL")
-        or ""
-    ).strip()
-    return bool(url)
+    """Legacy name: native packaged spatial capability is always local."""
+    try:
+        from pipeline.spatial.native_provider import native3d_health
+
+        return bool(native3d_health().get("ok"))
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def run_scope_s0(
@@ -135,147 +130,39 @@ def run_scope_s0(
     locations: Optional[list[Any]] = None,
     frame_ids: Optional[list[str]] = None,
 ) -> dict[str, Any]:
-    """Attempt MapCog S0 scope draft for a scene (Gate A auto step).
-
-    Soft-fail matrix (Q-A / G-H8 precursor):
-    - MapCog not configured / down → status ``skipped``, warning, continue
-    - Success → status ``draft`` + scope ref under spatial/draft/{scene_id}/
-
-    Returns a public result dict (never raises for MapCog unavailability).
-    """
+    """Persist a local native scene-scope draft; no service call is made."""
     root = Path(project_dir)
     sid = str(scene_id or "").strip()
     warnings: list[str] = []
-    status = (force_status or "").strip().lower()
-
-    mapcog_response: dict[str, Any] = {}
-    if not status:
-        if not mapcog_configured():
-            status = SCOPE_SKIPPED
-            warnings.append(
-                "MapCog not configured — S0 scope draft skipped (Gate A continues)."
-            )
-        else:
-            # Live POST /v1/scope/scene when healthy; soft-skip when down (G-H8).
-            try:
-                from pipeline.spatial.mapcog_client import (
-                    MapCogClient,
-                    MapCogError,
-                    MapCogUnavailable,
-                )
-                from pipeline.spatial.scope_export import build_scope_scene_request
-
-                client = MapCogClient(
-                    project_id=root.name,
-                    run_id=f"s0_{_safe_seg(sid) or 'scene'}",
-                )
-                health = client.health()
-                if not health.ok:
-                    status = SCOPE_SKIPPED
-                    warnings.append(
-                        f"MapCog health {health.status}: S0 skipped — "
-                        f"{health.error or 'unavailable'} (soft-fail; Gate A continues)."
-                    )
-                else:
-                    # Need graph for body — load if not in kwargs
-                    graph_for_scope = None
-                    try:
-                        from pipeline.graph.store import GraphStore
-
-                        gs = GraphStore(root)
-                        if gs.exists():
-                            graph_for_scope = gs.load()
-                    except Exception:  # noqa: BLE001
-                        graph_for_scope = None
-                    if graph_for_scope is None:
-                        status = SCOPE_SKIPPED
-                        warnings.append(
-                            "S0 skipped — graph not loadable for scope payload (soft-fail)."
-                        )
-                    else:
-                        body = build_scope_scene_request(
-                            graph_for_scope,
-                            sid,
-                            project_id=root.name,
-                            run_id=client.run_id,
-                            frame_ids=frame_ids,
-                        )
-                        try:
-                            mapcog_response = client.scope_scene(body)
-                            status = str(mapcog_response.get("status") or SCOPE_DRAFT).lower()
-                            if status not in {
-                                SCOPE_DRAFT,
-                                SCOPE_SKIPPED,
-                                SCOPE_STALE,
-                                SCOPE_SUPERSEDED,
-                            }:
-                                status = SCOPE_DRAFT
-                            warnings.append("MapCog S0 scope/scene OK.")
-                        except (MapCogError, MapCogUnavailable) as exc:
-                            status = SCOPE_SKIPPED
-                            warnings.append(
-                                f"MapCog scope/scene failed — S0 skipped ({exc}); soft-fail."
-                            )
-            except Exception as exc:  # noqa: BLE001
-                status = SCOPE_SKIPPED
-                warnings.append(
-                    f"MapCog S0 path failed — skipped ({exc}); soft-fail continue."
-                )
-
-    if status not in {SCOPE_DRAFT, SCOPE_SKIPPED, SCOPE_STALE, SCOPE_SUPERSEDED, SCOPE_NONE}:
-        status = SCOPE_SKIPPED
-        warnings.append(f"Unknown S0 status forced; treating as {SCOPE_SKIPPED}.")
-
-    scope_ref = ""
-    rel_dir = ""
+    status = str(force_status or SCOPE_DRAFT).strip().lower()
+    valid = {SCOPE_DRAFT, SCOPE_SKIPPED, SCOPE_STALE, SCOPE_SUPERSEDED, SCOPE_NONE}
+    if status not in valid:
+        warnings.append(f"Unknown S0 status {status!r}; using {SCOPE_DRAFT}.")
+        status = SCOPE_DRAFT
+    rel_dir = f"spatial/draft/{_safe_seg(sid)}" if sid else ""
+    scope_ref = f"{rel_dir}/{SCOPE_FILENAME}" if rel_dir else ""
     if sid:
         ddir = draft_scope_dir(root, sid)
         ddir.mkdir(parents=True, exist_ok=True)
-        rel_dir = f"spatial/draft/{_safe_seg(sid)}"
-        scope_ref = str(
-            mapcog_response.get("scope_ref")
-            or mapcog_response.get("scopeRef")
-            or f"{rel_dir}/{SCOPE_FILENAME}"
-        )
         scope_payload = {
-            "schemaVersion": 1,
+            "schemaVersion": 2,
             "sceneId": sid,
             "status": status,
             "mode": "draft",
+            "provider": "native3d",
+            "inProcess": True,
             "autoS0": True,
             "createdAt": _now_iso(),
             "locations": list(locations or []),
             "frameIds": list(frame_ids or []),
             "warnings": warnings,
-            "mapcogConfigured": mapcog_configured(),
-            "mapcogResponse": {
-                k: mapcog_response.get(k)
-                for k in ("ok", "scope_ref", "scene_id", "status", "meta")
-                if k in mapcog_response
-            }
-            if mapcog_response
-            else {},
-            "note": (
-                "S0 soft-skipped (MapCog down/unconfigured/error)."
-                if status != SCOPE_DRAFT
-                else "S0 draft from MapCog POST /v1/scope/scene (or force)."
-            ),
+            "note": "Local scope draft; location constructs are pinned at Gate B/Phase 3.",
         }
-        # Persist full response for agent rewrite loop
-        if mapcog_response:
-            (ddir / "scope_response.json").write_text(
-                json.dumps(mapcog_response, indent=2, ensure_ascii=False) + "\n",
-                encoding="utf-8",
-            )
         draft_scope_path(root, sid).write_text(
             json.dumps(scope_payload, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
-
-    for w in warnings:
-        logger.warning("s0_scope scene_id=%s %s", sid, w)
-
-    result = {
+    return {
         "sceneId": sid,
         "mapcogScopeStatus": status,
         "mapcogScopeRef": scope_ref,
@@ -283,17 +170,10 @@ def run_scope_s0(
         "warnings": warnings,
         "autoS0": True,
         "blocking": False,
+        "continuePipeline": True,
+        "provider": "native3d",
         "stepType": "spatial.scope_beat",
     }
-    # G-H8: attach locked soft-fail decision (Gate A S0 never blocks)
-    try:
-        from pipeline.spatial.soft_fail import annotate_gate_a_s0_result
-
-        result = annotate_gate_a_s0_result(result)
-    except Exception:  # noqa: BLE001
-        result["continuePipeline"] = True
-    return result
-
 
 def approve_scene_gate_a(
     project_dir: Path | str,
@@ -396,11 +276,10 @@ def approve_graph_gate_b(
     graph: Any = None,
     run_acts: bool = True,
 ) -> dict[str, Any]:
-    """Gate B: approve full graph; S-BUILD pin + optional place/cam wave (D3–D5).
+    """Approve the full graph after native construct and optional act build.
 
-    Soft-fail (Q-A / G-H8): when MapCog is down/unconfigured, still writes a
-    **mock** world pin + act_frame stamps so Phase 5 stamp lock is testable.
-    Never blocks Phase 2+.
+    ``force_spatial_mode='mock'`` is the sole explicit degraded pin path.
+    Any implicit native failure is returned as blocking.
     """
     root = Path(project_dir)
     state = load_gate_state(root)
@@ -429,20 +308,22 @@ def approve_graph_gate_b(
         gate_status = GATE_B_SKIPPED_SPATIAL
         warnings.append("Gate B spatial explicitly skipped.")
     else:
-        # D3: always attempt world export (mock when MapCog down)
+        # D3: compile the native world, or mock only when explicitly requested.
         if graph is not None:
             try:
                 from pipeline.spatial.world_export import run_world_build
                 from pipeline.spatial.location_map import validate_construct_ref_map
 
-                # Live BUILD when MapCog up; force_mock only if explicitly skipped mode
-                # or MORPHEUSWIRE_MAPCOG_FORCE_MOCK=1
-                force_mock = (
-                    mode in {"mock"}
-                    or (os.getenv("MORPHEUSWIRE_MAPCOG_FORCE_MOCK") or "").strip().lower()
-                    in {"1", "true", "yes", "on"}
-                )
+                # Mock construction exists only as an explicit degraded caller mode.
+                force_mock = mode in {"mock"}
                 build_result = run_world_build(root, graph, force_mock=force_mock)
+                if not build_result.get("ok"):
+                    errors = (
+                        (build_result.get("native") or {}).get("errors")
+                        or (build_result.get("response") or {}).get("errors")
+                        or ["native world build failed"]
+                    )
+                    raise RuntimeError("; ".join(str(item) for item in errors))
                 pin = build_result.get("pin") or {}
                 world_version = pin.get("world_version")
                 # G-M3: validate locations (warn, don't hard-block unless forced)
@@ -457,13 +338,13 @@ def approve_graph_gate_b(
                     warnings.append(f"construct_ref_map validation: {vexc}")
 
                 if pin.get("mock"):
-                    spatial_mode = "mock_pin"
-                    gate_status = GATE_B_SKIPPED_SPATIAL if not mapcog_configured() else GATE_B_APPROVED
+                    spatial_mode = "degraded_mock"
+                    gate_status = GATE_B_APPROVED
                     warnings.append(
-                        "World pin via mock soft path (MapCog soft-fail / offline) — Phase 2+ allowed."
+                        "Explicit degraded mock world pin selected; native geometry is not authoritative for this run."
                     )
                 else:
-                    spatial_mode = "mapcog"
+                    spatial_mode = "native3d"
                     gate_status = GATE_B_APPROVED
 
                 # D4+D5 place + camera wave
@@ -471,13 +352,25 @@ def approve_graph_gate_b(
                     from pipeline.spatial.camera_wave import run_place_and_camera_wave
                     from pipeline.graph.store import GraphStore
 
-                    acts_result = run_place_and_camera_wave(root, graph, pin=pin)
+                    acts_result = run_place_and_camera_wave(
+                        root,
+                        graph,
+                        pin=pin,
+                        force_mock=force_mock,
+                    )
+                    if not acts_result.get("ok"):
+                        raise RuntimeError(
+                            "; ".join(
+                                str(item)
+                                for item in (acts_result.get("errors") or ["native frame act wave failed"])
+                            )
+                        )
                     try:
                         GraphStore(root).save(graph)
                     except Exception as save_exc:  # noqa: BLE001
                         warnings.append(f"graph save after acts wave: {save_exc}")
-            except Exception as exc:  # noqa: BLE001 — never block Gate B
-                warnings.append(f"Gate B spatial pipeline soft-failed: {exc}")
+            except Exception as exc:  # noqa: BLE001
+                warnings.append(f"Gate B native spatial pipeline failed: {exc}")
                 spatial_mode = "skipped"
                 gate_status = GATE_B_SKIPPED_SPATIAL
         else:
@@ -517,14 +410,15 @@ def approve_graph_gate_b(
         logger.warning("gate_b %s", w)
 
     result = {
-        "ok": True,
+        "ok": gate_status == GATE_B_APPROVED,
         "gate": "B",
         "status": gate_status,
         "approvedAt": approved_at,
         "worldVersion": world_version,
         "spatialMode": spatial_mode,
         "warnings": warnings,
-        "blocking": False,
+        "blocking": gate_status != GATE_B_APPROVED,
+        "degraded": spatial_mode == "degraded_mock",
         "stepType": "stage1.gate_b",
         "gateState": state,
         "build": {
@@ -533,16 +427,20 @@ def approve_graph_gate_b(
         },
         "acts": acts_result,
     }
-    # G-H8: Gate B MapCog down / skip spatial must not block Phase 2+
+    # Apply native-required vs explicit project-level degraded policy.
     try:
         from pipeline.spatial.soft_fail import annotate_gate_b_result
 
         annotated = annotate_gate_b_result(result)
         result.update({k: v for k, v in annotated.items() if k != "gateState"})
-        result["phase2Allowed"] = True
     except Exception:  # noqa: BLE001
-        result["phase2Allowed"] = True
-        result["continuePipeline"] = True
+        from pipeline.spatial.runtime_defaults import native_spatial_required
+
+        required = native_spatial_required()
+        result["phase2Allowed"] = not required
+        result["continuePipeline"] = not required
+        result["blocking"] = required
+        result["ok"] = not required
     return result
 
 

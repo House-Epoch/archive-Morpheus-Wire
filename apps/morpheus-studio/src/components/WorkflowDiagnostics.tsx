@@ -1,0 +1,376 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Activity,
+  AlertTriangle,
+  Box,
+  Camera,
+  CheckCircle2,
+  Database,
+  Download,
+  FileCheck2,
+  GitBranch,
+  Loader2,
+  RefreshCw,
+  ScanSearch,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+import API from '../services/api';
+import type {
+  WorkflowObservabilityAnomaly,
+  WorkflowObservabilityArtifact,
+  WorkflowObservabilityReport,
+  WorkflowObservabilityStage,
+} from '../types';
+import { errorMessageFromUnknown } from '../lib/errorToast';
+
+interface WorkflowDiagnosticsButtonProps {
+  projectId: string;
+}
+
+const LIVE_REFRESH_MS = 4_000;
+
+function formatDuration(value?: number | null): string {
+  const seconds = Number(value ?? 0);
+  if (!Number.isFinite(seconds) || seconds <= 0) return '—';
+  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+  const minutes = Math.floor(seconds / 60);
+  const remainder = Math.round(seconds % 60);
+  if (minutes < 60) return `${minutes}m ${remainder}s`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+function formatBytes(value?: number | null): string {
+  const bytes = Number(value ?? 0);
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+}
+
+function formatTimestamp(value?: string | null): string {
+  if (!value) return '—';
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return value;
+  return new Date(timestamp).toLocaleString();
+}
+
+function stageStatusClass(stage: WorkflowObservabilityStage): string {
+  const status = stage.status.toLowerCase();
+  if (status === 'completed' || status === 'complete' || status === 'skipped') return 'is-complete';
+  if (status === 'running' || status === 'queued') return 'is-running';
+  if (status === 'failed' || status === 'blocked' || status === 'cancelled') return 'is-error';
+  return 'is-idle';
+}
+
+function StageTimeline({ stages }: { stages: WorkflowObservabilityStage[] }) {
+  return (
+    <div className="workflow-diag-stage-list" data-testid="workflow-diag-stages">
+      {stages.map((stage) => (
+        <article className={`workflow-diag-stage ${stageStatusClass(stage)}`} key={`${stage.phaseNumber}:${stage.stageKey}`}>
+          <div className="workflow-diag-stage-rail" aria-hidden="true">
+            <span>{stage.phaseNumber}</span>
+          </div>
+          <div className="workflow-diag-stage-copy">
+            <div className="workflow-diag-stage-title">
+              <strong>{stage.label || stage.stageKey}</strong>
+              <em>{stage.status.replace(/_/g, ' ')}</em>
+            </div>
+            <div className="workflow-diag-stage-meta">
+              <span>{formatDuration(stage.durationSeconds)}</span>
+              <span>{stage.inputArtifactCount ?? 0} inputs</span>
+              <span>{stage.outputArtifactCount ?? 0} outputs</span>
+              {stage.issues?.length ? <span className="is-error">{stage.issues.length} gate issue(s)</span> : null}
+            </div>
+            {stage.errorMessage ? <p className="workflow-diag-inline-error">{stage.errorMessage}</p> : null}
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+function Finding({ finding }: { finding: WorkflowObservabilityAnomaly }) {
+  return (
+    <article className={`workflow-diag-finding is-${finding.severity}`} data-anomaly-code={finding.code}>
+      <div className="workflow-diag-finding-icon">
+        {finding.severity === 'critical' ? <AlertTriangle size={16} /> : <Activity size={16} />}
+      </div>
+      <div>
+        <div className="workflow-diag-finding-title">
+          <strong>{finding.title}</strong>
+          <code>{finding.code}</code>
+        </div>
+        <p>{finding.message}</p>
+        {finding.evidence && Object.keys(finding.evidence).length > 0 ? (
+          <details>
+            <summary>Evidence</summary>
+            <pre>{JSON.stringify(finding.evidence, null, 2)}</pre>
+          </details>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
+function ArtifactTable({ artifacts, totalCount }: { artifacts: WorkflowObservabilityArtifact[]; totalCount: number }) {
+  const [filter, setFilter] = useState('');
+  const filtered = useMemo(() => {
+    const needle = filter.trim().toLowerCase();
+    const rows = needle
+      ? artifacts.filter((artifact) =>
+          `${artifact.relPath} ${artifact.artifactKind} ${artifact.stageKey} ${artifact.role}`.toLowerCase().includes(needle),
+        )
+      : artifacts;
+    return rows.slice(0, 150);
+  }, [artifacts, filter]);
+
+  return (
+    <div>
+      <label className="workflow-diag-filter">
+        <span>Filter evidence</span>
+        <input
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+          placeholder="ActFrame, grounding, frame id, path…"
+          data-testid="workflow-diag-artifact-filter"
+        />
+      </label>
+      <div className="workflow-diag-table-wrap">
+        <table className="workflow-diag-table">
+          <thead>
+            <tr><th>Artifact</th><th>Kind</th><th>Stage / role</th><th>Size</th><th>Integrity</th></tr>
+          </thead>
+          <tbody>
+            {filtered.map((artifact) => (
+              <tr key={`${artifact.artifactId}:${artifact.role}`}>
+                <td title={artifact.relPath}>{artifact.relPath}</td>
+                <td>{artifact.artifactKind.replace(/_/g, ' ')}</td>
+                <td>{artifact.stageKey.replace(/^phase_/, 'P').replace(/_/g, ' ')} · {artifact.role}</td>
+                <td>{formatBytes(artifact.sizeBytes)}</td>
+                <td>
+                  <span className={`workflow-diag-integrity ${artifact.existsNow ? 'is-ok' : 'is-error'}`}>
+                    {artifact.existsNow ? (artifact.contentSha256 ? artifact.contentSha256.slice(0, 10) : artifact.hashState || 'observed') : 'missing'}
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {totalCount > filtered.length ? (
+        <p className="workflow-diag-table-note">Showing {filtered.length} of {totalCount} recorded artifacts. Refine the filter to inspect a specific handoff.</p>
+      ) : null}
+    </div>
+  );
+}
+
+function WorkflowDiagnosticsModal({
+  projectId,
+  report,
+  loading,
+  scanning,
+  error,
+  onClose,
+  onRefresh,
+  onScan,
+}: {
+  projectId: string;
+  report: WorkflowObservabilityReport | null;
+  loading: boolean;
+  scanning: boolean;
+  error: string | null;
+  onClose(): void;
+  onRefresh(): void;
+  onScan(): void;
+}) {
+  const native = report?.native3d;
+  const frames = native?.frames;
+  const prompts = native?.image_prompts;
+  const running = report?.run?.status === 'running';
+  const health = report?.health;
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return createPortal(
+    <div className="workflow-diag-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <section className="workflow-diag-modal" role="dialog" aria-modal="true" aria-label="Pipeline ledger and integrity diagnostics" data-testid="workflow-diagnostics-modal">
+        <header className="workflow-diag-header">
+          <div>
+            <span className="workflow-diag-kicker"><Database size={13} /> Local workflow ledger</span>
+            <h2>Pipeline integrity</h2>
+            <p>Run → stage → attempt → artifact evidence, with native 3D handoff checks.</p>
+          </div>
+          <div className="workflow-diag-header-actions">
+            {report?.links?.json ? <a href={report.links.json} target="_blank" rel="noreferrer" title="Open JSON report"><Download size={15} /> JSON</a> : null}
+            {report?.links?.markdown ? <a href={report.links.markdown} target="_blank" rel="noreferrer" title="Open Markdown report"><FileCheck2 size={15} /> Report</a> : null}
+            <button type="button" onClick={onClose} aria-label="Close diagnostics"><X size={18} /></button>
+          </div>
+        </header>
+
+        <div className="workflow-diag-toolbar">
+          <div className="workflow-diag-live-state">
+            <span className={`workflow-diag-health-dot is-${health?.status || 'unavailable'}`} />
+            <strong>{health ? `${health.score}/100 · ${health.status}` : 'Loading health'}</strong>
+            <em>{report?.recording.enabled ? `${report.recording.mode} recorder` : 'inventory scan'} · {report?.recording.claimAuthority || 'jobs'} authority</em>
+            {running ? <span className="workflow-diag-live"><Loader2 size={12} /> Live</span> : null}
+          </div>
+          <div className="workflow-diag-toolbar-actions">
+            <button type="button" onClick={onRefresh} disabled={loading || scanning}><RefreshCw size={14} className={loading ? 'btn-spinner' : ''} /> Refresh</button>
+            <button type="button" className="is-primary" onClick={onScan} disabled={loading || scanning} data-testid="workflow-diag-scan">
+              {scanning ? <Loader2 size={14} className="btn-spinner" /> : <ScanSearch size={14} />}
+              {running ? 'Scan live evidence' : 'Verify integrity'}
+            </button>
+          </div>
+        </div>
+
+        {error ? <div className="workflow-diag-error"><AlertTriangle size={16} /> {error}</div> : null}
+        {!report && loading ? <div className="workflow-diag-loading"><Loader2 size={22} className="btn-spinner" /> Reading ledger and project artifacts…</div> : null}
+
+        {report ? (
+          <div className="workflow-diag-body">
+            <div className="workflow-diag-summary-grid">
+              <article><Activity size={16} /><span>Run</span><strong>{report.run?.status || 'inventory'}</strong><em>{formatDuration(report.run?.durationSeconds)}</em></article>
+              <article><GitBranch size={16} /><span>Stages</span><strong>{report.counts.completedStages ?? 0}/{report.counts.stages ?? 0}</strong><em>{report.counts.attempts ?? 0} attempt(s)</em></article>
+              <article><Box size={16} /><span>Artifacts</span><strong>{report.counts.artifacts ?? 0}</strong><em>{formatBytes(report.counts.artifactBytes)}</em></article>
+              <article className={(report.health.critical || report.health.warning) ? 'is-warning' : 'is-ok'}><ShieldCheck size={16} /><span>Findings</span><strong>{report.counts.anomalies ?? 0}</strong><em>{report.health.critical} critical · {report.health.warning} warning</em></article>
+            </div>
+
+            <section className={`workflow-diag-native ${native?.ready ? 'is-ready' : 'is-attention'}`} data-testid="workflow-diag-native3d">
+              <div className="workflow-diag-section-heading">
+                <div><Camera size={17} /><h3>Native 3D handoff</h3></div>
+                <span>{native ? (native.ready ? <><CheckCircle2 size={13} /> Complete</> : <><AlertTriangle size={13} /> Needs attention</>) : 'Awaiting graph'}</span>
+              </div>
+              <div className="workflow-diag-native-grid">
+                <div><span>ActFrames</span><strong>{frames?.with_act_frame ?? 0}/{frames?.total ?? 0}</strong></div>
+                <div><span>Spatial grounding</span><strong>{frames?.with_spatial_grounding ?? 0}/{frames?.total ?? 0}</strong></div>
+                <div><span>Camera mismatches</span><strong>{native?.camera_facing?.mismatch_count ?? 0}</strong></div>
+                <div><span>Prompts with previs</span><strong>{prompts?.with_native_previs ?? 0}/{prompts?.found ?? 0}</strong></div>
+              </div>
+              {!native ? <p>The graph has not been authored yet. This panel will begin checking camera, placement, construct, ActFrame, grounding, and prompt lineage after graphing.</p> : null}
+            </section>
+
+            <div className="workflow-diag-columns">
+              <section className="workflow-diag-card">
+                <div className="workflow-diag-section-heading"><div><GitBranch size={17} /><h3>Stage ledger</h3></div><span>{formatTimestamp(report.generatedAt)}</span></div>
+                <StageTimeline stages={report.stages} />
+              </section>
+              <section className="workflow-diag-card">
+                <div className="workflow-diag-section-heading"><div><AlertTriangle size={17} /><h3>Integrity findings</h3></div><span>{report.anomalies.length}</span></div>
+                <div className="workflow-diag-findings" data-testid="workflow-diag-findings">
+                  {report.anomalies.length ? report.anomalies.map((finding) => <Finding key={finding.anomalyId} finding={finding} />) : (
+                    <div className="workflow-diag-empty"><CheckCircle2 size={20} /><strong>No mismatches detected</strong><span>Recorded lifecycle, artifacts, manifest, and handoff evidence agree.</span></div>
+                  )}
+                </div>
+              </section>
+            </div>
+
+            <section className="workflow-diag-card workflow-diag-artifacts">
+              <div className="workflow-diag-section-heading"><div><Database size={17} /><h3>Artifact and lineage evidence</h3></div><span>{report.counts.edges ?? 0} edge(s)</span></div>
+              <ArtifactTable artifacts={report.artifacts} totalCount={report.counts.artifacts ?? report.artifacts.length} />
+            </section>
+
+            <footer className="workflow-diag-footer">
+              <span>Project {projectId}</span>
+              <span>Run {report.run?.runId ? report.run.runId.slice(0, 12) : 'inventory'}</span>
+              <span>Generated {formatTimestamp(report.generatedAt)}</span>
+            </footer>
+          </div>
+        ) : null}
+      </section>
+    </div>,
+    document.body,
+  );
+}
+
+export function WorkflowDiagnosticsButton({ projectId }: WorkflowDiagnosticsButtonProps) {
+  const [open, setOpen] = useState(false);
+  const [report, setReport] = useState<WorkflowObservabilityReport | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const generationRef = useRef(0);
+
+  const load = useCallback(async (scan = false) => {
+    const generation = ++generationRef.current;
+    if (scan) {
+      setScanning(true);
+    } else {
+      setLoading(true);
+    }
+    setError(null);
+    try {
+      const next = scan
+        ? await API.observability.scan(projectId, report?.run?.status !== 'running')
+        : await API.observability.get(projectId, false);
+      if (generation === generationRef.current) setReport(next);
+    } catch (loadError) {
+      if (generation === generationRef.current) {
+        setError(errorMessageFromUnknown(loadError, 'Could not read the workflow ledger.'));
+      }
+    } finally {
+      if (generation === generationRef.current) {
+        setLoading(false);
+        setScanning(false);
+      }
+    }
+  }, [projectId, report?.run?.status]);
+
+  useEffect(() => {
+    setReport(null);
+    setError(null);
+    generationRef.current += 1;
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!open) return;
+    void load(false);
+  }, [open, load]);
+
+  useEffect(() => {
+    if (!open || report?.run?.status !== 'running') return;
+    const id = window.setInterval(() => void load(false), LIVE_REFRESH_MS);
+    return () => window.clearInterval(id);
+  }, [open, report?.run?.status, load]);
+
+  const anomalyCount = report?.health.critical || report?.health.warning
+    ? report.health.critical + report.health.warning
+    : 0;
+
+  return (
+    <>
+      <button
+        type="button"
+        className={`nav-observability-btn ${anomalyCount ? 'has-findings' : report ? 'is-healthy' : ''}`.trim()}
+        onClick={() => setOpen(true)}
+        aria-label="Open pipeline integrity diagnostics"
+        title="Pipeline integrity: lifecycle, artifacts, native 3D handoff, and silent-error checks"
+        data-testid="workflow-diagnostics-open"
+      >
+        <Activity size={16} />
+        <span className="nav-observability-label">Integrity</span>
+        {anomalyCount ? <em>{anomalyCount > 99 ? '99+' : anomalyCount}</em> : null}
+      </button>
+      {open ? (
+        <WorkflowDiagnosticsModal
+          projectId={projectId}
+          report={report}
+          loading={loading}
+          scanning={scanning}
+          error={error}
+          onClose={() => setOpen(false)}
+          onRefresh={() => void load(false)}
+          onScan={() => void load(true)}
+        />
+      ) : null}
+    </>
+  );
+}

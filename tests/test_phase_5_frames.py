@@ -64,13 +64,28 @@ def test_run_phase_5_frames_dry_run_generates_and_advances(tmp_path: Path) -> No
     assert not any(call[0] == "stream" for call in calls)
 
 
-def test_run_phase_5_frames_warns_missing_world_lock_and_continues(tmp_path: Path) -> None:
+def test_run_phase_5_frames_warns_missing_world_lock_and_continues(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE", "0")
     calls: list[Any] = []
 
     run_phase_5_frames(_context(tmp_path, calls, manifest={"worldGrounding": {}}), dry_run=False)
 
     assert any(call[0] == "warn" and "world-lock check soft-skipped" in call[1] for call in calls)
     assert ("advance", 5, 6, False) in calls
+
+
+def test_run_phase_5_frames_blocks_when_required_spatial_plate_is_missing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    # Hard-fail only when Group A spatial is fully active (mode=full + preferred).
+    monkeypatch.setenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", "full")
+    monkeypatch.setenv("MORPHEUSWIRE_PREFERRED_SPATIAL", "1")
+    monkeypatch.setenv("MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE", "1")
+
+    with pytest.raises(RuntimeError, match="Frame cam previs incomplete"):
+        run_phase_5_frames(_context(tmp_path, []), dry_run=False)
 
 
 def test_run_phase_5_frames_does_not_advance_when_generation_fails(tmp_path: Path) -> None:

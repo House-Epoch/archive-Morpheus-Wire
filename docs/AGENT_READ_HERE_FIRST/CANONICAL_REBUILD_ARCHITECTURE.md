@@ -9,8 +9,9 @@ Required flow:
 ```text
 Phase 1 grok-latest JSON construction blocks
 -> deterministic compatibility projection
--> parser
--> canonical graph nodes
+-> Phase 2 explicit floorplan + camera + entity placement authoring
+-> parser and canonical graph nodes
+-> content-addressed LocationConstruct + exact per-frame ActFrame
 -> prompt nodes
 -> Phase 4 reference pack + project cover art
 -> frame/video generation
@@ -46,22 +47,41 @@ The active graph shape is the schema described in the redesign document:
 - `FramePromptNode`
 - `VideoPromptNode`
 
+The graph also owns the canonical native spatial records
+`SpatialArtifactRef`, `LocationConstructRef`, `ActFrameRef`, and
+`SpatialWorldState`. `LocationNode` / `SubLocationNode` point to their construct;
+each `FrameNode` points to its exact ActFrame and prompt grounding pack.
+
 Anything outside this list is a deletion candidate unless it is runtime state, persistence infrastructure, or a narrow validator/helper around these nodes.
 
 ## Phase Boundary Rules
 
 - Phase 2 contract/graph healers and schema auto-coercion are retired from the
   core path. A failed REP/checkpoint blocks instead of silently mutating output.
-- Phase 3 owns deterministic parser, prompt assembly, materialization, graph
-  snapshot persistence, and no project cover or late graph-enrichment pass.
+- Phase 3 owns deterministic parser, native construct/ActFrame compilation,
+  prompt assembly, materialization, graph snapshot persistence, and no project
+  cover or late graph-enrichment pass. Native compilation and persistence occur
+  before prompt materialization; the postcondition blocks if any frame lacks
+  validated grounding or native previs.
 - Phase 4 owns reference generation, reference-pack reporting, quality gate,
   and project cover art.
 - Phase 5 consumes FrameNode/FramePromptNode prompt data directly. It does not
   inject a previous rendered frame through a continuity ladder or lookback.
+  `MORPHEUSWIRE_PRIOR_FRAME_REF` defaults to **0**; prior-frame texture is an
+  experimental opt-in recorded in provenance, not product continuity.
+- Scene construction defaults to **full**, the backend defaults to packaged
+  **native3d**, and spatial references are required. There is no service or
+  sibling-checkout dependency. Explicit `bypass` and `mock` selections are
+  degraded/test-only modes and must be recorded as such. Location coverage
+  products remain independent of exact ActFrame geometry. See
+  `docs/Architecture/NATIVE_3D_ENGINE.md`.
 
 ## Frame Generation Contract
 
-Phase 5 frame generation is driven by `FrameNode` plus optional `FramePromptNode` reference media.
+Phase 5 frame generation is driven by `FrameNode`, its validated native
+`ActFrame`, and optional `FramePromptNode` reference media. The clean native POV
+is the first composition reference; labeled review and top-plan plates are
+never model references.
 
 Image prompts use visual fields only:
 

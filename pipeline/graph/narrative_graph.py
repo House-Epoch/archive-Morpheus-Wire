@@ -13,7 +13,12 @@ from pipeline.graph.schema_migrations import (
     migrate_legacy_frame_sidecars,
     migrate_legacy_scenes_to_beats,
 )
-from pipeline.graph.schema_support import GraphEdge, Provenance, canonical_edge_id
+from pipeline.graph.schema_support import (
+    GraphEdge,
+    Provenance,
+    SpatialWorldState,
+    canonical_edge_id,
+)
 from pipeline.graph.schema import (
     GRAPH_SCHEMA_VERSION,
     BeatNode,
@@ -51,6 +56,10 @@ class NarrativeGraph(BaseModel):
     # World & Visual — standalone top-level nodes (seeded before cast)
     world: WorldContext = Field(default_factory=WorldContext)
     visual: VisualDirection = Field(default_factory=VisualDirection)
+
+    # Native spatial index. Empty on legacy projects until the Phase 3 handoff
+    # compiles location constructs and exact act frames.
+    spatial_world: SpatialWorldState = Field(default_factory=SpatialWorldState)
 
     # Entity registries (base identity — static or slowly evolving)
     cast: dict[str, CastNode] = Field(default_factory=dict)

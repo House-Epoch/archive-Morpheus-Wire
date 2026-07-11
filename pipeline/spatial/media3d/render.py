@@ -321,6 +321,7 @@ def add_mannequin(
     look_yaw: Optional[float] = None,
     *,
     limb_identity: bool = True,
+    base_y: float = 0.0,
 ) -> tuple[np.ndarray, np.ndarray]:
     """MapCog-inspired solid mannequin with L/R limbs + face plate + facing wedge.
 
@@ -343,7 +344,7 @@ def add_mannequin(
         c, s = math.cos(yaw), math.sin(yaw)
         wx = cx + c * lx + s * lz
         wz = cz + -s * lx + c * lz
-        add_box(tris, wx, ly, wz, sx, sy, sz, col, yaw=yaw + local_yaw)
+        add_box(tris, wx, base_y + ly, wz, sx, sy, sz, col, yaw=yaw + local_yaw)
 
     if sitting:
         place_box(0, 0.0, 0.0, 0.42, 0.42, 0.40, color)  # seat
@@ -359,11 +360,11 @@ def add_mannequin(
         hc, hs = math.cos(hyaw), math.sin(hyaw)
         face_x = cx + hc * 0.0 + hs * 0.12
         face_z = cz + -hs * 0.0 + hc * 0.12
-        add_box(tris, face_x, hy, face_z, 0.14, 0.12, 0.04, face, yaw=hyaw)
+        add_box(tris, face_x, base_y + hy, face_z, 0.14, 0.12, 0.04, face, yaw=hyaw)
         # floor facing wedge
         place_box(0, 0.02, 0.28, 0.12, 0.03, 0.22, wedge)
-        head = np.array([cx, 1.20, cz])
-        chest = np.array([cx, 0.78, cz])
+        head = np.array([cx, base_y + 1.20, cz])
+        chest = np.array([cx, base_y + 0.78, cz])
         return head, chest
 
     # standing
@@ -377,10 +378,10 @@ def add_mannequin(
     hc, hs = math.cos(hyaw), math.sin(hyaw)
     face_x = cx + hs * 0.13
     face_z = cz + hc * 0.13
-    add_box(tris, face_x, 1.48, face_z, 0.15, 0.13, 0.04, face, yaw=hyaw)
+    add_box(tris, face_x, base_y + 1.48, face_z, 0.15, 0.13, 0.04, face, yaw=hyaw)
     place_box(0, 0.02, 0.32, 0.14, 0.03, 0.28, wedge)
-    head = np.array([cx, 1.68, cz])
-    chest = np.array([cx, 1.15, cz])
+    head = np.array([cx, base_y + 1.68, cz])
+    chest = np.array([cx, base_y + 1.15, cz])
     return head, chest
 
 
@@ -726,17 +727,21 @@ def render_labeled_frame(
     width: int = 960,
     height: int = 540,
     conditioning: bool = False,
+    show_labels: bool = True,
+    clamp_camera: bool = True,
 ) -> Image.Image:
     """Render scene.
 
-    conditioning=True → MapCog Nano Banana recipe mode:
-    greyscale massing, yellow labels, no compass/footer HUD (avoids glyph leak).
+    ``conditioning=True`` selects neutral massing. ``show_labels=False`` is the
+    clean image-model conditioning plate; labels remain available on a separate
+    review render and never need to be painted into the final frame.
     """
     env = scene3d.get("env") or {}
     grid = env.get("grid") or {"width": 6.0, "depth": 5.0}
     w_m = float(grid.get("width", 6.0))
     d_m = float(grid.get("depth", 5.0))
-    camera = _clamp_camera_inside(camera, w_m, d_m)
+    if clamp_camera:
+        camera = _clamp_camera_inside(camera, w_m, d_m)
     cam = CameraFrame.from_dict(camera, width, height)
 
     tris: list[Tri] = []
@@ -858,8 +863,9 @@ def render_labeled_frame(
         pos = st.get("pos") or {"x": 0, "z": 0}
         cx = float(pos.get("x", 0))
         cz = float(pos.get("z", 0))
+        base_y = float(pos.get("y", st.get("base_y", st.get("elevation", 0.0))) or 0.0)
         sw, sd, sh, shape = _struct_dims(st)
-        top = add_box(tris, cx, 0.0, cz, sw, sh, sd, struct_c)
+        top = add_box(tris, cx, base_y, cz, sw, sh, sd, struct_c)
         desc = str(st.get("desc") or st.get("name") or st.get("id") or "object")
         labels.append(
             Label3D(top, _wrap_lines(desc, 34), "desc", np.array([0.0, 1.0, 0.0]))
@@ -925,6 +931,7 @@ def render_labeled_frame(
             yaw=yaw,
             look_yaw=look_yaw if look_yaw is not None else yaw,
             limb_identity=limb_identity,
+            base_y=float(pos.get("y", 0.0) or 0.0),
         )
 
         name = str(act.get("name") or act.get("cast_id") or "actor")
@@ -969,12 +976,13 @@ def render_labeled_frame(
 
     # force yellow-on-dark for all labels in conditioning (MapCog recipe)
     footer_h = 0 if conditioning else 26
-    for lab in labels:
-        if cam.project(lab.contact) is None:
-            continue
-        if conditioning:
-            lab.kind = "desc"  # yellow metadata style for all
-        _draw_label_plate(draw, cam, lab, font, footer_h=footer_h)
+    if show_labels:
+        for lab in labels:
+            if cam.project(lab.contact) is None:
+                continue
+            if conditioning:
+                lab.kind = "desc"  # yellow metadata style for all
+            _draw_label_plate(draw, cam, lab, font, footer_h=footer_h)
 
     if not conditioning:
         draw.rectangle([0, height - 26, width, height], fill=(36, 38, 42))

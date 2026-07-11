@@ -127,17 +127,31 @@ def _setdesigner_payload(*, stable_layer: bool) -> dict:
         "rationale": "the focal surface",
         "shape": "low_box",
         "size": "small",
+        "w_m": 1.2,
+        "d_m": 1.2,
+        "h_m": 0.3,
+        "zone": "center",
+        "yaw_deg": 0.0,
+        "mount_y_m": 0.0,
         "claimed_props": [],
     }
     floorplan: dict = {
         "grid_width": 8.0,
         "grid_depth": 6.0,
+        "wall_height": 3.0,
         "walls": [
             {"side": "north", "desc": "shoji screen",
+             "kind": "wall", "height_m": 3.0,
              "openings": [{"type": "passage", "desc": "open archway", "offset": 0.0}]},
         ],
         "objects": [obj],
         "marks": [],
+        "zones": [],
+        "barriers": [],
+        "paths": [],
+        "floor_patches": [],
+        "buildings": [],
+        "stairs": [],
     }
     if stable_layer:
         obj["claimed_props"] = [
