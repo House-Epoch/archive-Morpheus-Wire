@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { recordConsent } from '../lib/auth';
-import type { ConsentStatus } from '../types/auth';
+import { recordConsent, recordImprovementPreference } from '../lib/auth';
+import type { ConsentStatus, PrivacyPreferences } from '../types/auth';
 
 interface ConsentGateProps {
   accessToken: string;
   supportEmail: string;
-  onAccepted: (consent: ConsentStatus) => void;
+  improvementOptInAvailable: boolean;
+  onAccepted: (consent: ConsentStatus, privacyPreferences?: PrivacyPreferences) => void;
   onSignOut: () => void;
 }
 
@@ -14,8 +15,15 @@ interface ConsentGateProps {
  * accepted the current legal-document versions. The studio does not render
  * until acceptance is recorded server-side.
  */
-export function ConsentGate({ accessToken, supportEmail, onAccepted, onSignOut }: ConsentGateProps) {
+export function ConsentGate({
+  accessToken,
+  supportEmail,
+  improvementOptInAvailable,
+  onAccepted,
+  onSignOut,
+}: ConsentGateProps) {
   const [agreed, setAgreed] = useState(false);
+  const [improvementOptIn, setImprovementOptIn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -27,7 +35,10 @@ export function ConsentGate({ accessToken, supportEmail, onAccepted, onSignOut }
     setError(null);
     try {
       const result = await recordConsent(accessToken);
-      onAccepted(result.consent);
+      const privacyPreferences = improvementOptIn
+        ? await recordImprovementPreference(accessToken, true, 'beta_onboarding')
+        : undefined;
+      onAccepted(result.consent, privacyPreferences);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not record your acceptance. Please try again.');
       setBusy(false);
@@ -72,6 +83,20 @@ export function ConsentGate({ accessToken, supportEmail, onAccepted, onSignOut }
             I understand that my prompts and uploads are processed by third-party AI providers as described.
           </span>
         </label>
+        {improvementOptInAvailable ? (
+          <label className="consent-check">
+            <input
+              type="checkbox"
+              checked={improvementOptIn}
+              onChange={(event) => setImprovementOptIn(event.target.checked)}
+            />
+            <span>
+              <strong>Submit data for improvement (optional)</strong><br />
+              Allow staff to review the exact prompts, provider inputs, and outputs from my beta
+              runs for up to 7 days. This is off by default and can be turned off in my profile.
+            </span>
+          </label>
+        ) : null}
         {error ? <p className="consent-error">{error}</p> : null}
         <div className="consent-actions">
           <button

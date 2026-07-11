@@ -15,10 +15,13 @@ from pipeline.graph.v4.models import (
     NarrativeGraphV4,
     content_hash_payload,
 )
+from pipeline.graph.v4.adapters import audit_v3_overlaps, v3_to_v4
 
 __all__ = [
     "GRAPH_SCHEMA_VERSION_V4",
     "FrameSpecV4",
     "NarrativeGraphV4",
     "content_hash_payload",
+    "audit_v3_overlaps",
+    "v3_to_v4",
 ]

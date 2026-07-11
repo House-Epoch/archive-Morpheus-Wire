@@ -965,12 +965,24 @@ async def generate_video_transition(req: Any, *, deps: InternalGenerationHandler
             if pred_data.get("status") not in ("succeeded", "failed", "canceled"):
                 pred_data = await deps.poll_replicate_prediction(prediction_id, headers)
         except httpx.HTTPError as exc:
-            detail = exc.response.text if getattr(exc, "response", None) is not None else str(exc)
-            raise HTTPException(status_code=502, detail=detail) from exc
+            response = getattr(exc, "response", None)
+            raise HTTPException(
+                status_code=502,
+                detail={
+                    "error": "Video transition provider request failed",
+                    "upstream_status": response.status_code if response is not None else None,
+                },
+            ) from exc
 
     if pred_data.get("status") != "succeeded":
-        detail = pred_data.get("error") or pred_data
-        raise HTTPException(status_code=502, detail=detail)
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "error": "Video transition generation failed",
+                "prediction_id": prediction_id,
+                "provider_status": pred_data.get("status"),
+            },
+        )
 
     out = pred_data.get("output")
     if isinstance(out, list):
@@ -1116,12 +1128,24 @@ async def extend_video(req: Any, *, deps: InternalGenerationHandlerDependencies)
             if pred_data.get("status") not in ("succeeded", "failed", "canceled"):
                 pred_data = await deps.poll_replicate_prediction(prediction_id, headers)
         except httpx.HTTPError as exc:
-            detail = exc.response.text if getattr(exc, "response", None) is not None else str(exc)
-            raise HTTPException(status_code=502, detail=detail) from exc
+            response = getattr(exc, "response", None)
+            raise HTTPException(
+                status_code=502,
+                detail={
+                    "error": "Video extension provider request failed",
+                    "upstream_status": response.status_code if response is not None else None,
+                },
+            ) from exc
 
     if pred_data.get("status") != "succeeded":
-        detail = pred_data.get("error") or pred_data
-        raise HTTPException(status_code=502, detail=detail)
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "error": "Video extension generation failed",
+                "prediction_id": prediction_id,
+                "provider_status": pred_data.get("status"),
+            },
+        )
 
     out = pred_data.get("output")
     if isinstance(out, list):

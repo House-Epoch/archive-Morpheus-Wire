@@ -6,9 +6,10 @@ what that authoritative execution did.  A per-project SQLite database keeps
 the live, queryable history while :mod:`observability.workflow_report` exports
 portable JSON and Markdown snapshots for the Studio and incident bundles.
 
-Nothing in this module may make a pipeline fail.  Callers should still use the
-``safe_*`` methods (or catch errors around the lower-level methods) so disk
-pressure or a corrupt diagnostic database cannot change user-visible work.
+Ordinary shadow recording remains fail-open through the ``safe_*`` methods.
+The fenced transaction adapter intentionally uses the lower-level lease/commit
+methods as a Stage-2 success boundary; a missing authoritative commit must fail
+that stage instead of being mistaken for observability-only success.
 """
 
 from __future__ import annotations
@@ -24,132 +25,23 @@ import sys
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
+from pipeline.contracts.models import StageDefinition
+from pipeline.contracts.registry import STAGES_BY_PHASE
 from pipeline.kernel.workflow_flags import workflow_ledger_mode
 
 LOGGER = logging.getLogger("morpheuswire.workflow-ledger")
 
-LEDGER_SCHEMA_VERSION = 1
+LEDGER_SCHEMA_VERSION = 3
 LEDGER_REL_PATH = Path("observability/workflow_ledger.sqlite3")
 REPORT_JSON_REL_PATH = Path("observability/workflow_report.json")
 REPORT_MD_REL_PATH = Path("observability/workflow_report.md")
 
 
-@dataclass(frozen=True, slots=True)
-class StageDefinition:
-    phase_number: int
-    key: str
-    label: str
-    input_patterns: tuple[str, ...]
-    output_patterns: tuple[str, ...]
-
-
-STAGE_DEFINITIONS: dict[int, StageDefinition] = {
-    0: StageDefinition(
-        0,
-        "phase_0_onboard",
-        "Onboard",
-        ("source_files/onboarding_config.json", "source_files/*"),
-        ("project_manifest.json",),
-    ),
-    1: StageDefinition(
-        1,
-        "phase_1_outline",
-        "Hermetic Manifest",
-        ("source_files/onboarding_config.json", "source_files/*"),
-        (
-            "creative_output/outline_skeleton.md",
-            "creative_output/manifest.md",
-            # Frame spatial intents written by phase-1 hermetic frame expansion.
-            # Without this pattern the stage can finish "successfully" with only
-            # the markdown manifest and silent zero visibility into frame counts.
-            "creative_output/frame_intent.json",
-            "bible/*.json",
-            "scene_packs/manifest.json",
-        ),
-    ),
-    2: StageDefinition(
-        2,
-        "phase_2_writer",
-        "Stage 2 node-REP Frame Contracts",
-        ("creative_output/outline_skeleton.md", "creative_output/manifest.md"),
-        (
-            "creative_output/scenes/*.md",
-            "creative_output/creative_output.md",
-            "creative_output/phase2_node_rep_*.json",
-            "creative_output/stage2_grounding/**/*",
-            "dialogue.json",
-        ),
-    ),
-    3: StageDefinition(
-        3,
-        "phase_3_graph",
-        "Graphing and native spatial solve",
-        (
-            "creative_output/outline_skeleton.md",
-            "creative_output/manifest.md",
-            "creative_output/scenes/*.md",
-        ),
-        (
-            "graph/narrative_graph.json",
-            "frames/prompts/*_image.json",
-            "video/prompts/*_video.json",
-            "frames/grounding/**/*",
-            "spatial/constructs/**/*",
-            "spatial/acts/**/*",
-            "spatial/world/**/*",
-        ),
-    ),
-    4: StageDefinition(
-        4,
-        "phase_4_references",
-        "Reference Image Populate",
-        ("graph/narrative_graph.json", "frames/prompts/*_image.json"),
-        (
-            "cast/prompts/*.json",
-            "cast/composites/**/*",
-            "locations/prompts/*.json",
-            "locations/primary/**/*",
-            "locations/variants/**/*",
-            "props/prompts/*.json",
-            "props/generated/**/*",
-            "frames/ref_packs/**/*",
-        ),
-    ),
-    5: StageDefinition(
-        5,
-        "phase_5_frames",
-        "Frame Generation",
-        (
-            "graph/narrative_graph.json",
-            "frames/prompts/*_image.json",
-            "frames/grounding/**/*",
-            "frames/ref_packs/**/*",
-        ),
-        ("frames/composed/**/*", "frames/qc/**/*"),
-    ),
-    6: StageDefinition(
-        6,
-        "phase_6_video",
-        "Video Generation",
-        (
-            "graph/narrative_graph.json",
-            "frames/composed/**/*",
-            "video/prompts/*_video.json",
-        ),
-        ("video/clips/**/*", "video/ref_packs/**/*", "video/prompts/**/*"),
-    ),
-    7: StageDefinition(
-        7,
-        "phase_7_export",
-        "Video Export",
-        ("video/clips/**/*",),
-        ("video/export/**/*", "reports/**/*", "project_manifest.json"),
-    ),
-}
+STAGE_DEFINITIONS: dict[int, StageDefinition] = dict(STAGES_BY_PHASE)
 
 
 _SCHEMA_SQL = """
@@ -303,6 +195,49 @@ CREATE TABLE IF NOT EXISTS anomalies (
 );
 CREATE INDEX IF NOT EXISTS idx_anomalies_run_severity
     ON anomalies(run_id, severity, detected_at DESC);
+
+CREATE TABLE IF NOT EXISTS stage_leases (
+    run_id TEXT NOT NULL REFERENCES pipeline_runs(run_id) ON DELETE CASCADE,
+    stage_key TEXT NOT NULL,
+    fence_version INTEGER NOT NULL,
+    lease_token TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    status TEXT NOT NULL,
+    acquired_at TEXT NOT NULL,
+    heartbeat_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    PRIMARY KEY(run_id, stage_key)
+);
+
+CREATE TABLE IF NOT EXISTS stage_commits (
+    commit_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES pipeline_runs(run_id) ON DELETE CASCADE,
+    stage_run_id TEXT NOT NULL REFERENCES stage_runs(stage_run_id) ON DELETE CASCADE,
+    stage_key TEXT NOT NULL,
+    fence_version INTEGER NOT NULL,
+    input_hash TEXT NOT NULL,
+    contract_hash TEXT NOT NULL,
+    manifest_path TEXT NOT NULL,
+    manifest_sha256 TEXT NOT NULL,
+    manifest_json TEXT NOT NULL,
+    committed_at TEXT NOT NULL,
+    UNIQUE(run_id, stage_key, fence_version)
+);
+CREATE INDEX IF NOT EXISTS idx_stage_commits_run_stage
+    ON stage_commits(run_id, stage_key, committed_at DESC);
+
+CREATE TABLE IF NOT EXISTS outbox_events (
+    outbox_event_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES pipeline_runs(run_id) ON DELETE CASCADE,
+    stage_run_id TEXT REFERENCES stage_runs(stage_run_id) ON DELETE SET NULL,
+    stage_key TEXT,
+    event_type TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    published_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_outbox_events_unpublished
+    ON outbox_events(created_at) WHERE published_at IS NULL;
 """
 
 
@@ -456,6 +391,24 @@ class StageHandle:
     input_artifact_ids: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class StageLease:
+    run_id: str
+    stage_key: str
+    fence_version: int
+    lease_token: str
+    owner: str
+    expires_at: str
+
+
+class StageLeaseBusyError(RuntimeError):
+    """Another non-expired owner holds the stage lease."""
+
+
+class StageFenceLostError(RuntimeError):
+    """The caller's lease token/version is no longer authoritative."""
+
+
 class LocalWorkflowLedger:
     """SQLite-backed lifecycle and artifact recorder for one project/run."""
 
@@ -499,6 +452,50 @@ class LocalWorkflowLedger:
         with self._connect() as connection:
             connection.execute("PRAGMA journal_mode=WAL")
             connection.executescript(_SCHEMA_SQL)
+            version_row = connection.execute(
+                "SELECT value FROM workflow_meta WHERE key='schema_version'"
+            ).fetchone()
+            try:
+                prior_version = int(version_row["value"]) if version_row else LEDGER_SCHEMA_VERSION
+            except (TypeError, ValueError):
+                prior_version = 1
+            if prior_version < 3:
+                # v2 keyed commits by input+contract and overwrote evidence on
+                # a later fence. v3 preserves one immutable commit per fenced
+                # attempt while artifacts remain the latest-state read model.
+                connection.executescript(
+                    """
+                    DROP INDEX IF EXISTS idx_stage_commits_run_stage;
+                    ALTER TABLE stage_commits RENAME TO stage_commits_v2;
+                    CREATE TABLE stage_commits (
+                        commit_id TEXT PRIMARY KEY,
+                        run_id TEXT NOT NULL REFERENCES pipeline_runs(run_id) ON DELETE CASCADE,
+                        stage_run_id TEXT NOT NULL REFERENCES stage_runs(stage_run_id) ON DELETE CASCADE,
+                        stage_key TEXT NOT NULL,
+                        fence_version INTEGER NOT NULL,
+                        input_hash TEXT NOT NULL,
+                        contract_hash TEXT NOT NULL,
+                        manifest_path TEXT NOT NULL,
+                        manifest_sha256 TEXT NOT NULL,
+                        manifest_json TEXT NOT NULL,
+                        committed_at TEXT NOT NULL,
+                        UNIQUE(run_id, stage_key, fence_version)
+                    );
+                    INSERT INTO stage_commits(
+                        commit_id, run_id, stage_run_id, stage_key, fence_version,
+                        input_hash, contract_hash, manifest_path, manifest_sha256,
+                        manifest_json, committed_at
+                    )
+                    SELECT
+                        commit_id, run_id, stage_run_id, stage_key, fence_version,
+                        input_hash, contract_hash, manifest_path, manifest_sha256,
+                        manifest_json, committed_at
+                    FROM stage_commits_v2;
+                    DROP TABLE stage_commits_v2;
+                    CREATE INDEX idx_stage_commits_run_stage
+                        ON stage_commits(run_id, stage_key, committed_at DESC);
+                    """
+                )
             connection.execute(
                 "INSERT INTO workflow_meta(key, value) VALUES('schema_version', ?) "
                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -599,6 +596,318 @@ class LocalWorkflowLedger:
                 """,
                 (start_phase, end_phase, only_phase, self.run_id),
             )
+
+    def acquire_stage_lease(
+        self,
+        stage_key: str,
+        *,
+        owner: str,
+        ttl_seconds: int = 120,
+    ) -> StageLease:
+        """Acquire a monotonically fenced lease under ``BEGIN IMMEDIATE``."""
+        now_dt = datetime.now(timezone.utc)
+        now = now_dt.isoformat()
+        expires_at = (now_dt + timedelta(seconds=max(15, ttl_seconds))).isoformat()
+        token = uuid.uuid4().hex
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            current = connection.execute(
+                "SELECT * FROM stage_leases WHERE run_id=? AND stage_key=?",
+                (self.run_id, stage_key),
+            ).fetchone()
+            prior_fence = int(current["fence_version"] or 0) if current else 0
+            if current and str(current["status"]) == "held":
+                try:
+                    current_expiry = datetime.fromisoformat(str(current["expires_at"]))
+                except ValueError:
+                    current_expiry = now_dt - timedelta(seconds=1)
+                if current_expiry > now_dt:
+                    raise StageLeaseBusyError(
+                        f"stage lease is held for {stage_key} by {current['owner']}"
+                    )
+            fence_version = prior_fence + 1
+            connection.execute(
+                """
+                INSERT INTO stage_leases(
+                    run_id, stage_key, fence_version, lease_token, owner, status,
+                    acquired_at, heartbeat_at, expires_at
+                ) VALUES(?, ?, ?, ?, ?, 'held', ?, ?, ?)
+                ON CONFLICT(run_id, stage_key) DO UPDATE SET
+                    fence_version=excluded.fence_version,
+                    lease_token=excluded.lease_token,
+                    owner=excluded.owner,
+                    status='held',
+                    acquired_at=excluded.acquired_at,
+                    heartbeat_at=excluded.heartbeat_at,
+                    expires_at=excluded.expires_at
+                """,
+                (
+                    self.run_id,
+                    stage_key,
+                    fence_version,
+                    token,
+                    str(owner or "unknown")[:200],
+                    now,
+                    now,
+                    expires_at,
+                ),
+            )
+        return StageLease(
+            run_id=self.run_id,
+            stage_key=stage_key,
+            fence_version=fence_version,
+            lease_token=token,
+            owner=str(owner or "unknown")[:200],
+            expires_at=expires_at,
+        )
+
+    def assert_stage_lease(self, lease: StageLease) -> None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM stage_leases WHERE run_id=? AND stage_key=?",
+                (lease.run_id, lease.stage_key),
+            ).fetchone()
+        now = datetime.now(timezone.utc)
+        if (
+            row is None
+            or str(row["status"]) != "held"
+            or str(row["lease_token"]) != lease.lease_token
+            or int(row["fence_version"]) != lease.fence_version
+        ):
+            raise StageFenceLostError(f"stage fence lost for {lease.stage_key}")
+        try:
+            expires = datetime.fromisoformat(str(row["expires_at"]))
+        except ValueError as exc:
+            raise StageFenceLostError(f"stage lease expiry invalid for {lease.stage_key}") from exc
+        if expires <= now:
+            raise StageFenceLostError(f"stage lease expired for {lease.stage_key}")
+
+    def release_stage_lease(self, lease: StageLease) -> bool:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                """
+                UPDATE stage_leases SET status='released', heartbeat_at=?
+                WHERE run_id=? AND stage_key=? AND lease_token=? AND fence_version=?
+                  AND status='held'
+                """,
+                (
+                    _utc_now(),
+                    lease.run_id,
+                    lease.stage_key,
+                    lease.lease_token,
+                    lease.fence_version,
+                ),
+            )
+        return cursor.rowcount == 1
+
+    def commit_stage_transaction(
+        self,
+        handle: StageHandle,
+        lease: StageLease,
+        *,
+        contract_hash: str,
+        manifest_path: str,
+        manifest_sha256: str,
+        manifest: Mapping[str, Any],
+        artifacts: Sequence[Mapping[str, Any]],
+    ) -> str:
+        """Atomically record artifacts, completion, attempt, and outbox.
+
+        Filesystem bytes are immutable in the content-addressed object store
+        before this call. This transaction is the authoritative commit point.
+        """
+        now_dt = datetime.now(timezone.utc)
+        now = now_dt.isoformat()
+        duration = max(0.0, time.monotonic() - handle.started_monotonic)
+        commit_id = "commit_" + _hash_text(
+            f"{self.run_id}\0{handle.stage_key}\0{contract_hash}\0{manifest_sha256}"
+        )[:32]
+        artifact_ids: list[str] = []
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            current = connection.execute(
+                "SELECT * FROM stage_leases WHERE run_id=? AND stage_key=?",
+                (lease.run_id, lease.stage_key),
+            ).fetchone()
+            if (
+                current is None
+                or str(current["status"]) != "held"
+                or str(current["lease_token"]) != lease.lease_token
+                or int(current["fence_version"]) != lease.fence_version
+            ):
+                raise StageFenceLostError(f"stage fence lost for {lease.stage_key}")
+            try:
+                expiry = datetime.fromisoformat(str(current["expires_at"]))
+            except ValueError as exc:
+                raise StageFenceLostError(f"invalid lease expiry for {lease.stage_key}") from exc
+            if expiry <= now_dt:
+                raise StageFenceLostError(f"stage lease expired for {lease.stage_key}")
+
+            stage_row = connection.execute(
+                "SELECT input_hash FROM stage_runs WHERE stage_run_id=? AND run_id=?",
+                (handle.stage_run_id, self.run_id),
+            ).fetchone()
+            if stage_row is None:
+                raise RuntimeError("stage run does not exist for transactional commit")
+            input_hash = str(stage_row["input_hash"] or "")
+            manifest_json = _json(dict(manifest))
+            existing_commit = connection.execute(
+                """
+                SELECT * FROM stage_commits
+                WHERE run_id=? AND stage_key=? AND fence_version=?
+                """,
+                (self.run_id, handle.stage_key, lease.fence_version),
+            ).fetchone()
+            if existing_commit is not None:
+                if (
+                    str(existing_commit["input_hash"]) != input_hash
+                    or str(existing_commit["contract_hash"]) != contract_hash
+                    or str(existing_commit["manifest_sha256"]) != manifest_sha256
+                    or str(existing_commit["manifest_json"]) != manifest_json
+                ):
+                    raise RuntimeError("stage fence already committed different evidence")
+                commit_id = str(existing_commit["commit_id"])
+            else:
+                connection.execute(
+                    """
+                    INSERT INTO stage_commits(
+                        commit_id, run_id, stage_run_id, stage_key, fence_version,
+                        input_hash, contract_hash, manifest_path, manifest_sha256,
+                        manifest_json, committed_at
+                    ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        commit_id,
+                        self.run_id,
+                        handle.stage_run_id,
+                        handle.stage_key,
+                        lease.fence_version,
+                        input_hash,
+                        contract_hash,
+                        manifest_path,
+                        manifest_sha256,
+                        manifest_json,
+                        now,
+                    ),
+                )
+            for artifact in artifacts:
+                rel_path = str(artifact["logical_path"])
+                content_sha256 = str(artifact["sha256"])
+                artifact_id = "art_" + _hash_text(
+                    f"{self.run_id}\0{handle.stage_key}\0output\0{rel_path}"
+                )[:32]
+                artifact_ids.append(artifact_id)
+                connection.execute(
+                    """
+                    INSERT INTO artifacts(
+                        artifact_id, run_id, stage_run_id, work_item_id, stage_key,
+                        role, rel_path, artifact_kind, content_sha256, hash_state,
+                        size_bytes, modified_at, exists_now, created_at, metadata_json
+                    ) VALUES(?, ?, ?, ?, ?, 'output', ?, ?, ?, 'full', ?, ?, 1, ?, ?)
+                    ON CONFLICT(run_id, stage_key, role, rel_path) DO UPDATE SET
+                        stage_run_id=excluded.stage_run_id,
+                        work_item_id=excluded.work_item_id,
+                        artifact_kind=excluded.artifact_kind,
+                        content_sha256=excluded.content_sha256,
+                        hash_state='full',
+                        size_bytes=excluded.size_bytes,
+                        modified_at=excluded.modified_at,
+                        exists_now=1,
+                        created_at=excluded.created_at,
+                        metadata_json=excluded.metadata_json
+                    """,
+                    (
+                        artifact_id,
+                        self.run_id,
+                        handle.stage_run_id,
+                        handle.work_item_id,
+                        handle.stage_key,
+                        rel_path,
+                        str(artifact.get("kind") or _artifact_kind(rel_path)),
+                        content_sha256,
+                        int(artifact.get("size_bytes") or 0),
+                        now,
+                        now,
+                        _json(
+                            {
+                                "objectPath": artifact.get("object_path"),
+                                "contractName": artifact.get("contract_name"),
+                                "commitId": commit_id,
+                            }
+                        ),
+                    ),
+                )
+            connection.execute(
+                """
+                UPDATE stage_runs SET status='completed', output_artifact_count=?,
+                    finished_at=?, duration_seconds=?, error_type=NULL,
+                    error_message=NULL, issues_json='[]'
+                WHERE stage_run_id=?
+                """,
+                (len(artifact_ids), now, duration, handle.stage_run_id),
+            )
+            connection.execute(
+                """
+                UPDATE work_items SET status='succeeded',
+                    result_artifact_ids_json=?, error_code=NULL,
+                    error_message=NULL, updated_at=?
+                WHERE work_item_id=?
+                """,
+                (_json(artifact_ids), now, handle.work_item_id),
+            )
+            connection.execute(
+                """
+                UPDATE work_attempts SET status='succeeded', finished_at=?,
+                    duration_seconds=?, error_code=NULL, error_type=NULL,
+                    error_message=NULL, diagnostics_json=?
+                WHERE attempt_id=? AND work_item_id=?
+                """,
+                (
+                    now,
+                    duration,
+                    _json({"commitId": commit_id, "fenceVersion": lease.fence_version}),
+                    handle.attempt_id,
+                    handle.work_item_id,
+                ),
+            )
+            outbox_id = "outbox_" + _hash_text(f"{commit_id}\0stage.committed")[:32]
+            connection.execute(
+                """
+                INSERT OR IGNORE INTO outbox_events(
+                    outbox_event_id, run_id, stage_run_id, stage_key,
+                    event_type, payload_json, created_at
+                ) VALUES(?, ?, ?, ?, 'stage.committed', ?, ?)
+                """,
+                (
+                    outbox_id,
+                    self.run_id,
+                    handle.stage_run_id,
+                    handle.stage_key,
+                    _json(
+                        {
+                            "commitId": commit_id,
+                            "contractHash": contract_hash,
+                            "fenceVersion": lease.fence_version,
+                            "artifactCount": len(artifact_ids),
+                        }
+                    ),
+                    now,
+                ),
+            )
+            connection.execute(
+                """
+                UPDATE stage_leases SET status='committed', heartbeat_at=?
+                WHERE run_id=? AND stage_key=? AND lease_token=? AND fence_version=?
+                """,
+                (
+                    now,
+                    lease.run_id,
+                    lease.stage_key,
+                    lease.lease_token,
+                    lease.fence_version,
+                ),
+            )
+        return commit_id
 
     def _record_artifact(
         self,
@@ -713,7 +1022,6 @@ class LocalWorkflowLedger:
         stage_run_id = str(row["stage_run_id"] if row else stage_run_id)
 
         input_ids: list[str] = []
-        input_fingerprints: list[str] = []
         # Use a temporary work-item id, then create the item with the resulting
         # input hash and update artifact ownership to it.
         provisional_item_id = "pending_" + uuid.uuid4().hex
@@ -727,7 +1035,38 @@ class LocalWorkflowLedger:
             )
             if artifact_id:
                 input_ids.append(artifact_id)
-                input_fingerprints.append(artifact_id)
+        # The old hash used artifact IDs, whose identity is intentionally path
+        # stable. Rewriting an input in place therefore reused the same work
+        # item and could make a stale success look idempotent. Fingerprint the
+        # recorded bytes (or deferred-hash evidence) instead.
+        input_fingerprints: list[str] = []
+        if input_ids:
+            placeholders = ",".join("?" for _ in input_ids)
+            with self._connect() as connection:
+                rows = connection.execute(
+                    f"""
+                    SELECT rel_path, content_sha256, hash_state, size_bytes, modified_at
+                    FROM artifacts
+                    WHERE artifact_id IN ({placeholders})
+                    ORDER BY rel_path
+                    """,
+                    input_ids,
+                ).fetchall()
+            input_fingerprints = []
+            for row in rows:
+                hash_state = str(row["hash_state"] or "")
+                content_proof = str(row["content_sha256"] or "")
+                if not content_proof:
+                    content_proof = "\0".join(
+                        (
+                            hash_state,
+                            str(row["size_bytes"] or 0),
+                            str(row["modified_at"] or ""),
+                        )
+                    )
+                input_fingerprints.append(
+                    "\0".join((str(row["rel_path"] or ""), content_proof))
+                )
         input_hash = _hash_text("\n".join(input_fingerprints) or f"{definition.key}:no-input")
 
         with self._connect() as connection:
@@ -1161,7 +1500,10 @@ __all__ = [
     "STAGE_DEFINITIONS",
     "LocalWorkflowLedger",
     "StageDefinition",
+    "StageFenceLostError",
     "StageHandle",
+    "StageLease",
+    "StageLeaseBusyError",
     "create_local_workflow_ledger",
     "ledger_database_path",
 ]

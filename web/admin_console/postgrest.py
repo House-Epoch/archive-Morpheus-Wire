@@ -2,12 +2,25 @@
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
 import httpx
 from fastapi import HTTPException
 
 from web.admin_console.state import logger
+
+
+def _error_evidence(response: httpx.Response) -> tuple[str | None, int, str | None]:
+    code: str | None = None
+    try:
+        payload = response.json()
+        if isinstance(payload, dict):
+            code = str(payload.get("code") or "").strip() or None
+    except ValueError:
+        pass
+    content = response.content or b""
+    return code, len(content), hashlib.sha256(content).hexdigest() if content else None
 
 
 def _supabase_config() -> tuple[str, str]:
@@ -66,12 +79,15 @@ async def _pgrest_write(
             json=body,
         )
     if response.status_code >= 400:
+        code, response_bytes, response_sha256 = _error_evidence(response)
         logger.warning(
-            "admin_console_pgrest_write_failed method=%s path=%s status=%s body=%s",
+            "admin_console_pgrest_write_failed method=%s path=%s status=%s code=%s response_bytes=%s response_sha256=%s",
             method,
             path,
             response.status_code,
-            response.text[:400],
+            code,
+            response_bytes,
+            response_sha256,
         )
         raise HTTPException(status_code=response.status_code, detail="supabase_write_failed")
     try:
@@ -95,11 +111,14 @@ async def _pgrest_service_get(
             params=params or {},
         )
     if response.status_code >= 400:
+        code, response_bytes, response_sha256 = _error_evidence(response)
         logger.warning(
-            "admin_console_pgrest_service_get_failed path=%s status=%s body=%s",
+            "admin_console_pgrest_service_get_failed path=%s status=%s code=%s response_bytes=%s response_sha256=%s",
             path,
             response.status_code,
-            response.text[:400],
+            code,
+            response_bytes,
+            response_sha256,
         )
         raise HTTPException(status_code=response.status_code, detail="supabase_read_failed")
     return response.json()
@@ -119,7 +138,15 @@ async def _pgrest_get(
     async with httpx.AsyncClient(timeout=15.0) as client:
         response = await client.get(f"{url_base}/rest/v1/{path.lstrip('/')}", headers=headers, params=params or {})
     if response.status_code >= 400:
-        logger.warning("admin_console_pgrest_failed path=%s status=%s body=%s", path, response.status_code, response.text[:400])
+        code, response_bytes, response_sha256 = _error_evidence(response)
+        logger.warning(
+            "admin_console_pgrest_failed path=%s status=%s code=%s response_bytes=%s response_sha256=%s",
+            path,
+            response.status_code,
+            code,
+            response_bytes,
+            response_sha256,
+        )
         raise HTTPException(status_code=response.status_code, detail="supabase_read_failed")
     if accept.startswith("application/json"):
         return response.json()
@@ -141,7 +168,15 @@ async def _pgrest_rpc(
             json=payload or {},
         )
     if response.status_code >= 400:
-        logger.warning("admin_console_rpc_failed fn=%s status=%s body=%s", function_name, response.status_code, response.text[:400])
+        code, response_bytes, response_sha256 = _error_evidence(response)
+        logger.warning(
+            "admin_console_rpc_failed fn=%s status=%s code=%s response_bytes=%s response_sha256=%s",
+            function_name,
+            response.status_code,
+            code,
+            response_bytes,
+            response_sha256,
+        )
         raise HTTPException(status_code=response.status_code, detail="supabase_rpc_failed")
     return response.json()
 

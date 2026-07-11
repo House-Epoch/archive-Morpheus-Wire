@@ -198,7 +198,7 @@ def test_signed_url_location_includes_video_response_content_type() -> None:
     assert params["response-content-type"] == ["video/mp4"]
 
 
-def test_default_csp_allows_supabase_video_media() -> None:
+def test_default_csp_allows_supabase_media_and_stripe_checkout() -> None:
     csp = security_headers._build_default_csp("https://example.supabase.co")
 
     assert "media-src 'self' blob:" in csp
@@ -206,6 +206,12 @@ def test_default_csp_allows_supabase_video_media() -> None:
     assert "connect-src 'self' https://example.supabase.co wss://*.supabase.co" in csp
     assert "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com" in csp
     assert "font-src 'self' data: https://fonts.gstatic.com" in csp
+    assert "https://js.stripe.com" in csp
+    assert "https://*.js.stripe.com" in csp
+    assert "https://api.stripe.com" in csp
+    assert "https://checkout.stripe.com" in csp
+    assert "https://hooks.stripe.com" in csp
+    assert "frame-src " in csp
 
 
 def test_bridge_media_signed_url_preserves_project_asset_content_type(monkeypatch, tmp_path) -> None:

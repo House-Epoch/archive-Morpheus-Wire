@@ -1,4 +1,4 @@
-import type { UserProfile } from '../types/auth';
+import type { PrivacyPreferences, UserProfile } from '../types/auth';
 
 let authHeader: (() => string | null) | null = null;
 
@@ -26,7 +26,35 @@ export interface ProfileUpdate {
   social_handle?: string;
   avatar_url?: string | null;
   newsletter_opt_in?: boolean;
-  data_share_opt_in?: boolean;
+}
+
+export async function fetchPrivacyPreferences(signal?: AbortSignal): Promise<PrivacyPreferences | null> {
+  const response = await fetch('/api/account/privacy-preferences', { headers: authHeaders(), signal });
+  if (response.status === 401) return null;
+  if (!response.ok) throw new Error(`Privacy preferences API ${response.status}`);
+  return (await response.json()) as PrivacyPreferences;
+}
+
+export async function updatePrivacyPreferences(
+  enabled: boolean,
+  source: 'beta_onboarding' | 'profile' = 'profile',
+): Promise<PrivacyPreferences> {
+  const response = await fetch('/api/account/privacy-preferences', {
+    method: 'PUT',
+    headers: { ...authHeaders(), 'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify({
+      submit_data_for_improvement: enabled,
+      policy_version: 'improvement-v1',
+      source,
+    }),
+  });
+  const payload = await response.json().catch(() => null) as
+    | { detail?: string; privacyPreferences?: PrivacyPreferences }
+    | null;
+  if (!response.ok || !payload?.privacyPreferences) {
+    throw new Error(payload?.detail || `Privacy preference update failed (${response.status})`);
+  }
+  return payload.privacyPreferences;
 }
 
 export async function updateProfile(patch: ProfileUpdate): Promise<UserProfile | null> {

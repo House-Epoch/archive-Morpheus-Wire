@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 import tempfile
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -28,8 +29,9 @@ from typing import Any
 from fastapi import HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
+from pipeline.contracts.registry import STAGES as PIPELINE_STAGE_CONTRACTS
 from web.admin_console.api import router
-from web.admin_console.auth import _require_admin_viewer, _viewer_is_super_admin
+from web.admin_console.auth import _require_admin_viewer
 from web.admin_console.postgrest import (
     _ensure_team_member,
     _pgrest_service_get,
@@ -195,17 +197,13 @@ async def _fetch_project_bundle(
     *,
     include_payloads: bool = False,
 ) -> dict[str, list[dict[str, Any]]]:
-    """All debug source rows for a project, one fetch per table. Sanitized
-    payload bodies (4KB-capped jsonb each) are only pulled when the caller
-    will actually surface them (stage detail for super admins)."""
+    """All content-free operations rows plus separately gated beta samples."""
     api_select = (
         "id,job_key,run_id,correlation_id,provider,api_name,method,endpoint,"
         "status_code,success,latency_ms,request_id,error_type,error_message,"
-        "raw_payload_captured,metadata,phase,input_assets,prompt_text,"
+        "raw_payload_captured,metadata,phase,"
         "output_asset_path,created_at"
     )
-    if include_payloads:
-        api_select += ",request_payload_sanitized,response_payload_sanitized"
     api_logs = await _fetch_rows(
         "morpheuswire_api_call_logs",
         params={
@@ -221,15 +219,81 @@ async def _fetch_project_bundle(
             "morpheuswire_api_call_logs",
             params={
                 "project_id": f"eq.{project_id}",
-                "select": api_select.replace(
-                    ",phase,input_assets,prompt_text,output_asset_path", ""
-                ),
+                "select": api_select.replace(",phase,output_asset_path", ""),
                 "order": "created_at.asc",
                 "limit": str(_MAX_PROJECT_IO_ROWS),
             },
         )
+    workflow_runs = await _fetch_rows(
+        "morpheuswire_pipeline_runs",
+        params={
+            "project_id": f"eq.{project_id}",
+            "select": (
+                "id,project_id,job_id,status,configured_mode,effective_mode,"
+                "claim_authority,graph_revision,graph_content_hash,started_at,"
+                "finished_at,error_type,created_at,updated_at"
+            ),
+            "order": "created_at.desc",
+            "limit": "50",
+        },
+    )
+    run_ids = [str(row.get("id")) for row in workflow_runs if row.get("id")]
+    run_filter = f"in.({','.join(run_ids)})" if run_ids else "eq.00000000-0000-0000-0000-000000000000"
     return {
         "api_logs": api_logs,
+        "improvement_samples": await _fetch_rows(
+            "morpheuswire_improvement_samples",
+            params={
+                "project_id": f"eq.{project_id}",
+                "deleted_at": "is.null",
+                "expires_at": f"gt.{datetime.now(timezone.utc).isoformat()}",
+                "select": (
+                    "id,consent_event_id,user_id,project_id,execution_id,stage_key,"
+                    "attempt_id,provider_request_id,provider,model,api_name,"
+                    "request_payload,response_payload,prompt_text,input_assets,"
+                    "content_hashes,captured_at,expires_at"
+                ),
+                "order": "captured_at.asc",
+                "limit": str(_MAX_PROJECT_IO_ROWS),
+            },
+        )
+        if include_payloads
+        else [],
+        "workflow_runs": workflow_runs,
+        "workflow_stages": await _fetch_rows(
+            "morpheuswire_stage_runs",
+            params={
+                "run_id": run_filter,
+                "select": (
+                    "id,run_id,stage_key,phase_number,label,status,input_hash,"
+                    "input_artifact_count,output_artifact_count,fence_version,"
+                    "contract_hash,commit_id,started_at,finished_at,error_type,issues,metadata"
+                ),
+                "order": "created_at.desc",
+                "limit": "400",
+            },
+        ),
+        "workflow_commits": await _fetch_rows(
+            "morpheuswire_stage_commits",
+            params={
+                "run_id": run_filter,
+                "select": (
+                    "id,run_id,stage_run_id,stage_key,fence_version,input_hash,"
+                    "contract_hash,manifest_path,manifest_sha256,committed_at"
+                ),
+                "order": "committed_at.desc",
+                "limit": "400",
+            },
+        ),
+        "workflow_anomalies": await _fetch_rows(
+            "morpheuswire_workflow_anomalies",
+            params={
+                "project_id": f"eq.{project_id}",
+                "select": "id,run_id,stage_run_id,severity,code,title,message,evidence,detected_at,resolved_at",
+                "order": "detected_at.desc",
+                "limit": "200",
+            },
+        ),
         "jobs": await _fetch_rows(
             "morpheuswire_pipeline_jobs",
             params={
@@ -445,11 +509,81 @@ def _build_stage_summaries(
     return stages
 
 
-def _project_settings(project: dict[str, Any]) -> dict[str, Any]:
+async def _project_settings(project: dict[str, Any]) -> dict[str, Any]:
+    user_id = str(project.get("owner_user_id") or "").strip()
+    email = str(project.get("owner_email") or "").strip().lower()
+    events = (
+        await _fetch_rows(
+            "morpheuswire_improvement_consent_events",
+            params={
+                "user_id": f"eq.{user_id}",
+                "select": "id,enabled,policy_version,source,occurred_at,created_at",
+                "order": "occurred_at.desc,created_at.desc",
+                "limit": "1",
+            },
+        )
+        if user_id
+        else []
+    )
+    grants = (
+        await _fetch_rows(
+            "access_grants",
+            params={
+                "email": f"eq.{email}",
+                "role": "eq.beta_user",
+                "revoked_at": "is.null",
+                "select": "id,expires_at,revoked_at",
+                "limit": "5",
+            },
+        )
+        if email
+        else []
+    )
+    now = datetime.now(timezone.utc)
+
+    def _active_grant(row: dict[str, Any]) -> bool:
+        expires = str(row.get("expires_at") or "").strip()
+        if not expires:
+            return True
+        try:
+            parsed = datetime.fromisoformat(expires.replace("Z", "+00:00"))
+            return parsed > now
+        except ValueError:
+            return False
+
+    eligible = any(_active_grant(row) for row in grants)
+    latest = events[0] if events else {}
+    active = bool(
+        eligible
+        and latest.get("enabled") is True
+        and latest.get("policy_version") == "improvement-v1"
+    )
+    samples = await _fetch_rows(
+        "morpheuswire_improvement_samples",
+        params={
+            "project_id": f"eq.{project.get('id')}",
+            "deleted_at": "is.null",
+            "expires_at": f"gt.{now.isoformat()}",
+            "select": "id,expires_at",
+            "limit": str(_MAX_PROJECT_IO_ROWS),
+        },
+    )
+    latest_expiry = max(
+        (str(row.get("expires_at") or "") for row in samples),
+        default="",
+    ) or None
     return {
-        "debug_retention": bool(project.get("debug_retention", True)),
-        "raw_capture": bool(project.get("beta_observability_enabled")),
-        "raw_capture_expires_at": project.get("beta_observability_expires_at"),
+        # Back-compatible names now reflect user consent, never project flags.
+        "debug_retention": False,
+        "raw_capture": active,
+        "raw_capture_expires_at": latest_expiry,
+        "improvement_capture_active": active,
+        "improvement_capture_eligible": eligible,
+        "improvement_capture_source": latest.get("source"),
+        "improvement_capture_updated_at": latest.get("occurred_at") or latest.get("created_at"),
+        "improvement_sample_count": len(samples),
+        "improvement_retention_days": 7,
+        "staff_can_enable": False,
     }
 
 
@@ -663,11 +797,17 @@ def _build_frame_rollup(
 def _serialize_ledger_row(
     row: dict[str, Any],
     *,
+    improvement_sample: dict[str, Any] | None,
     logical_paths: list[str],
     urls: dict[str, dict[str, str]],
     include_payloads: bool,
 ) -> dict[str, Any]:
     input_assets, prompt_text, output_asset_path = _ledger_fields(row)
+    if improvement_sample is not None:
+        sample_inputs = improvement_sample.get("input_assets")
+        if isinstance(sample_inputs, list):
+            input_assets = sample_inputs
+        prompt_text = str(improvement_sample.get("prompt_text") or "") or None
     inputs: list[dict[str, Any]] = []
     for position, item in enumerate(input_assets, start=1):
         if not isinstance(item, dict):
@@ -710,11 +850,15 @@ def _serialize_ledger_row(
         "output_logical_path": output_logical,
         "output_thumb_url": (urls.get(output_logical) or {}).get("thumb_url") if output_logical else None,
         "output_url": (urls.get(output_logical) or {}).get("url") if output_logical else None,
-        "raw_payload_captured": bool(row.get("raw_payload_captured")),
+        "raw_payload_captured": improvement_sample is not None,
+        "improvement_sample_expires_at": (
+            improvement_sample.get("expires_at") if improvement_sample else None
+        ),
     }
-    if include_payloads:
-        serialized["request_payload"] = row.get("request_payload_sanitized")
-        serialized["response_payload"] = row.get("response_payload_sanitized")
+    if include_payloads and improvement_sample is not None:
+        serialized["request_payload"] = improvement_sample.get("request_payload")
+        serialized["response_payload"] = improvement_sample.get("response_payload")
+        serialized["content_hashes"] = improvement_sample.get("content_hashes") or {}
     return serialized
 
 
@@ -743,7 +887,26 @@ async def project_debug_overview(team_id: str, project_id: str, request: Request
         "active_phase": active_phase,
         "jobs": bundle["jobs"][:50],
         "recent_errors": unresolved_errors[:25],
-        "settings": _project_settings(project),
+        "settings": await _project_settings(project),
+        "workflow": {
+            "runs": bundle["workflow_runs"][:20],
+            "stages": bundle["workflow_stages"][:100],
+            "commits": bundle["workflow_commits"][:100],
+            "anomalies": bundle["workflow_anomalies"][:50],
+            "contracts": [
+                {
+                    "phase": contract.phase_number,
+                    "key": contract.key,
+                    "version": contract.version,
+                    "label": contract.label,
+                    "contract_hash": contract.contract_hash,
+                    "transactional": contract.transactional,
+                    "requires_native_3d": contract.requires_native_3d,
+                    "prior_frame_conditioning": contract.prior_frame_conditioning,
+                }
+                for contract in PIPELINE_STAGE_CONTRACTS
+            ],
+        },
         "totals": {
             "cost_usd": round(total_cost, 4),
             "token_count": int(total_tokens),
@@ -778,9 +941,9 @@ async def project_debug_stage(
     project = await _load_project(project_id)
     canonical_id = str(project.get("id") or project_id)
 
-    # Payload bodies are super-admin only, mirroring the observability
-    # api-call-logs endpoint's gate.
-    payloads_allowed = include_payloads and _viewer_is_super_admin(viewer)
+    # Admin staff may inspect only current, consent-backed seven-day samples.
+    # Operational API rows never contain payload bodies.
+    payloads_allowed = include_payloads
 
     bundle = await _fetch_project_bundle(canonical_id, include_payloads=payloads_allowed)
 
@@ -818,9 +981,15 @@ async def project_debug_stage(
     ]
     urls = await _signed_asset_urls(sign_targets)
 
+    improvement_by_attempt = {
+        str(sample.get("attempt_id")): sample
+        for sample in bundle["improvement_samples"]
+        if sample.get("attempt_id")
+    }
     ledger = [
         _serialize_ledger_row(
             row,
+            improvement_sample=improvement_by_attempt.get(str(row.get("id"))),
             logical_paths=all_logical,
             urls=urls,
             include_payloads=payloads_allowed,
@@ -894,6 +1063,7 @@ async def project_debug_stage(
 
     io_rows = []
     for row in api_rows:
+        sample = improvement_by_attempt.get(str(row.get("id")))
         serialized = {
             key: row.get(key)
             for key in (
@@ -903,9 +1073,11 @@ async def project_debug_stage(
                 "created_at",
             )
         }
-        if payloads_allowed:
-            serialized["request_payload"] = row.get("request_payload_sanitized")
-            serialized["response_payload"] = row.get("response_payload_sanitized")
+        serialized["raw_payload_captured"] = sample is not None
+        if payloads_allowed and sample is not None:
+            serialized["request_payload"] = sample.get("request_payload")
+            serialized["response_payload"] = sample.get("response_payload")
+            serialized["improvement_sample_expires_at"] = sample.get("expires_at")
         io_rows.append(serialized)
     io_total = len(io_rows)
     io_rows = io_rows[offset : offset + limit]
@@ -962,6 +1134,25 @@ async def project_debug_stage(
         "assets": assets_payload,
         "events": events,
         "graph": graph,
+        "workflow": {
+            "stages": [
+                row for row in bundle["workflow_stages"]
+                if _phase_index(row.get("phase_number") or row.get("stage_key")) == stage
+            ],
+            "commits": [
+                row for row in bundle["workflow_commits"]
+                if _phase_index(row.get("stage_key")) == stage
+            ],
+            "anomalies": [
+                row for row in bundle["workflow_anomalies"]
+                if not row.get("resolved_at")
+            ],
+            "contract": {
+                "key": PIPELINE_STAGE_CONTRACTS[stage].key,
+                "version": PIPELINE_STAGE_CONTRACTS[stage].version,
+                "contract_hash": PIPELINE_STAGE_CONTRACTS[stage].contract_hash,
+            },
+        },
         "payloads_included": payloads_allowed,
         "generated_at": datetime.now(timezone.utc).isoformat(),
     })
@@ -983,33 +1174,67 @@ async def patch_project_debug_settings(
     if not isinstance(body, dict):
         body = {}
 
-    patch: dict[str, Any] = {}
+    for key in ("suppress_capture", "purge_improvement_samples", "raw_capture"):
+        if key in body and not isinstance(body[key], bool):
+            raise HTTPException(status_code=422, detail=f"{key}_must_be_boolean")
+    if body.get("raw_capture") is True:
+        raise HTTPException(
+            status_code=403,
+            detail="staff_cannot_enable_user_improvement_submission",
+        )
     if "debug_retention" in body:
-        patch["debug_retention"] = bool(body["debug_retention"])
-    if "raw_capture" in body:
-        enabled = bool(body["raw_capture"])
-        patch["beta_observability_enabled"] = enabled
-        if enabled:
-            patch["beta_observability_granted_at"] = datetime.now(timezone.utc).isoformat()
-            patch["beta_observability_granted_by"] = viewer.get("user_id") or None
-            patch["beta_observability_expires_at"] = None
-    if not patch:
-        raise HTTPException(status_code=400, detail="no_settings_provided")
+        raise HTTPException(status_code=410, detail="indefinite_debug_retention_retired")
 
-    rows = await _pgrest_write(
-        "PATCH",
-        "user_projects",
-        params={"id": f"eq.{canonical_id}"},
-        body=patch,
-    )
-    updated = rows[0] if isinstance(rows, list) and rows else {**project, **patch}
+    suppress = body.get("suppress_capture") is True or body.get("raw_capture") is False
+    purge = body.get("purge_improvement_samples") is True
+    if not suppress and not purge:
+        raise HTTPException(status_code=400, detail="no_supported_privacy_action")
+
+    now = datetime.now(timezone.utc).isoformat()
+    owner_user_id = str(project.get("owner_user_id") or "").strip()
+    actions: list[str] = []
+    if suppress:
+        if not owner_user_id:
+            raise HTTPException(status_code=409, detail="project_owner_user_id_missing")
+        await _pgrest_write(
+            "POST",
+            "rpc/morpheuswire_set_improvement_consent",
+            body={
+                "p_user_id": owner_user_id,
+                "p_enabled": False,
+                "p_policy_version": "improvement-v1",
+                "p_source": "admin_suppression",
+                "p_actor_user_id": viewer.get("user_id") or None,
+                "p_request_id": f"admin-suppress:{uuid.uuid4()}",
+                "p_ip_address": request.client.host if request.client else None,
+                "p_user_agent": (request.headers.get("user-agent") or "")[:1000] or None,
+            },
+            prefer="return=representation",
+        )
+        actions.append("capture_suppressed")
+    if purge:
+        await _pgrest_write(
+            "PATCH",
+            "morpheuswire_improvement_samples",
+            params={"project_id": f"eq.{canonical_id}", "deleted_at": "is.null"},
+            body={"deleted_at": now},
+            prefer="return=minimal",
+        )
+        actions.append("samples_marked_for_purge")
+
     logger.info(
-        "project_debug_settings_updated project=%s by=%s patch=%s",
+        "project_debug_privacy_action project=%s by=%s actions=%s",
         canonical_id,
         viewer.get("email"),
-        sorted(patch.keys()),
+        actions,
     )
-    return JSONResponse({"settings": _project_settings(updated), "project_id": canonical_id})
+    return JSONResponse(
+        {
+            "settings": await _project_settings(project),
+            "project_id": canonical_id,
+            "actions": actions,
+        }
+    )
 
 
 @router.post("/{team_id}/admin/projects/{project_id}/debug/media-urls")

@@ -23,17 +23,23 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 
 # Bump CONSENT_VERSION whenever any of these documents materially change; users
 # will then be re-prompted to accept the new version at their next bootstrap.
 CONSENT_VERSION = "2026-05-25"
+
+# Optional product-improvement submission is deliberately versioned separately
+# from mandatory legal consent. A new policy version requires a fresh opt-in.
+IMPROVEMENT_POLICY_VERSION = "improvement-v1"
+IMPROVEMENT_SAMPLE_RETENTION_DAYS = 7
 
 REQUIRED_CONSENT_DOCUMENTS: dict[str, str] = {
     "terms-of-service": CONSENT_VERSION,
@@ -65,6 +71,8 @@ REDACTED_EMAIL = "redacted@account-deleted.invalid"
 _DELETE_BY_UID: tuple[tuple[str, str], ...] = (
     ("alpha_feedback", "user_id"),
     ("user_consents", "user_id"),
+    ("morpheuswire_improvement_samples", "user_id"),
+    ("morpheuswire_improvement_consent_events", "user_id"),
 )
 _DELETE_BY_EMAIL: tuple[tuple[str, str], ...] = (
     ("beta_signups", "requester_email"),
@@ -105,6 +113,8 @@ _EXPORT_BY_UID: tuple[tuple[str, str], ...] = (
     ("screenwire_project_checkpoint_log", "actor_user_id"),
     ("alpha_feedback", "user_id"),
     ("user_consents", "user_id"),
+    ("morpheuswire_improvement_samples", "user_id"),
+    ("morpheuswire_improvement_consent_events", "user_id"),
 )
 
 _PROFILE_FIELDS = (
@@ -129,6 +139,16 @@ class ConsentRequest(BaseModel):
     accept_all: bool = False
 
 
+class ImprovementPreferenceRequest(BaseModel):
+    """A user-authored optional capture decision; coercive booleans are rejected."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    submit_data_for_improvement: StrictBool
+    policy_version: Literal[IMPROVEMENT_POLICY_VERSION] = IMPROVEMENT_POLICY_VERSION
+    source: Literal["beta_onboarding", "profile"] = "profile"
+
+
 @dataclass(frozen=True)
 class PrivacyRouteDependencies:
     require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
@@ -138,6 +158,212 @@ class PrivacyRouteDependencies:
     normalize_email: Callable[[str | None], str]
     now_utc: Callable[[], Any]
     gateway_log: Callable[..., None]
+
+
+def _parse_timestamp(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _grant_is_active(grant: dict[str, Any], now: datetime) -> bool:
+    if grant.get("revoked_at"):
+        return False
+    expires_at = _parse_timestamp(grant.get("expires_at"))
+    return expires_at is None or expires_at > now
+
+
+async def fetch_improvement_preference(
+    user_id: str,
+    email: str,
+    *,
+    supabase_rest_select: Callable[..., Awaitable[list[dict[str, Any]]]],
+    now_utc: Callable[[], datetime] | None = None,
+) -> dict[str, Any]:
+    """Return the effective optional preference, failing closed on any error.
+
+    Legacy profile/project booleans are intentionally ignored. Only the latest
+    event for the current policy and an active beta_user grant can enable exact
+    input/output submission.
+    """
+
+    status: dict[str, Any] = {
+        "policyVersion": IMPROVEMENT_POLICY_VERSION,
+        "eligible": False,
+        "submitDataForImprovement": False,
+        "consentEventId": None,
+        "source": None,
+        "updatedAt": None,
+        "retentionDays": IMPROVEMENT_SAMPLE_RETENTION_DAYS,
+    }
+    if not user_id or not email:
+        return status
+    now = (now_utc or (lambda: datetime.now(timezone.utc)))()
+    try:
+        grants = await supabase_rest_select(
+            "access_grants",
+            {
+                "select": "id,role,expires_at,revoked_at",
+                "email": f"eq.{email}",
+                "role": "eq.beta_user",
+                "order": "created_at.desc",
+                "limit": "10",
+            },
+        )
+        eligible = any(_grant_is_active(row, now) for row in grants)
+        status["eligible"] = eligible
+        rows = await supabase_rest_select(
+            "morpheuswire_improvement_consent_events",
+            {
+                "select": "id,enabled,policy_version,source,occurred_at,created_at",
+                "user_id": f"eq.{user_id}",
+                "order": "occurred_at.desc,created_at.desc",
+                "limit": "1",
+            },
+        )
+    except Exception:
+        return status
+    if not rows:
+        return status
+    latest = rows[0]
+    current_policy = latest.get("policy_version") == IMPROVEMENT_POLICY_VERSION
+    enabled = bool(eligible and current_policy and latest.get("enabled") is True)
+    status.update(
+        {
+            "submitDataForImprovement": enabled,
+            "consentEventId": str(latest.get("id") or "") if enabled else None,
+            "source": latest.get("source"),
+            "updatedAt": latest.get("occurred_at") or latest.get("created_at"),
+        }
+    )
+    return status
+
+
+async def improvement_preference_status(
+    request: Request,
+    *,
+    deps: PrivacyRouteDependencies,
+) -> dict[str, Any]:
+    user = await deps.require_authenticated_user(request)
+    return await fetch_improvement_preference(
+        str(user.get("id") or ""),
+        deps.normalize_email(str(user.get("email") or "")),
+        supabase_rest_select=deps.supabase_rest_select,
+        now_utc=deps.now_utc,
+    )
+
+
+async def record_improvement_preference(
+    payload: ImprovementPreferenceRequest,
+    request: Request,
+    *,
+    deps: PrivacyRouteDependencies,
+) -> dict[str, Any]:
+    user = await deps.require_authenticated_user(request)
+    user_id = str(user.get("id") or "")
+    email = deps.normalize_email(str(user.get("email") or ""))
+    if not user_id or not email:
+        raise HTTPException(status_code=401, detail="Authenticated user identity is incomplete.")
+
+    request_id = str(request.headers.get("idempotency-key") or "").strip()
+    if not request_id:
+        raise HTTPException(status_code=400, detail="Idempotency-Key header is required.")
+    if len(request_id) > 200:
+        raise HTTPException(status_code=400, detail="Idempotency-Key is too long.")
+
+    current = await fetch_improvement_preference(
+        user_id,
+        email,
+        supabase_rest_select=deps.supabase_rest_select,
+        now_utc=deps.now_utc,
+    )
+    if payload.submit_data_for_improvement and not current["eligible"]:
+        raise HTTPException(
+            status_code=403,
+            detail="Product-improvement submission is available only to active beta users.",
+        )
+
+    try:
+        prior = await deps.supabase_rest_select(
+            "morpheuswire_improvement_consent_events",
+            {
+                "select": "id,enabled,policy_version,source",
+                "user_id": f"eq.{user_id}",
+                "request_id": f"eq.{request_id}",
+                "limit": "1",
+            },
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Privacy preferences are temporarily unavailable.") from exc
+    if prior:
+        original = prior[0]
+        if (
+            original.get("enabled") is not payload.submit_data_for_improvement
+            or original.get("policy_version") != payload.policy_version
+            or original.get("source") != payload.source
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Idempotency-Key was already used for a different privacy preference.",
+            )
+    else:
+        # The RPC locks the owning user row, appends the decision, and marks
+        # samples deleted on opt-out in one transaction. Sample insertion uses
+        # the same lock, so a concurrent provider completion cannot escape the
+        # opt-out boundary.
+        await deps.supabase_rest_write(
+            "POST",
+            "rpc/morpheuswire_set_improvement_consent",
+            body={
+                "p_user_id": user_id,
+                "p_enabled": bool(payload.submit_data_for_improvement),
+                "p_policy_version": payload.policy_version,
+                "p_source": payload.source,
+                "p_actor_user_id": user_id,
+                "p_request_id": request_id,
+                "p_ip_address": request.client.host if request.client else None,
+                "p_user_agent": (request.headers.get("user-agent") or "")[:1000] or None,
+            },
+            prefer="return=representation",
+        )
+
+        # Compatibility projection only. This field is no longer capture
+        # authority and a failure here must not invalidate the append-only event.
+        now = deps.now_utc().isoformat()
+        try:
+            await deps.supabase_rest_write(
+                "POST",
+                "user_profiles",
+                body={
+                    "user_id": user_id,
+                    "data_share_opt_in": bool(payload.submit_data_for_improvement),
+                    "updated_at": now,
+                },
+                params={"on_conflict": "user_id"},
+                prefer="resolution=merge-duplicates,return=minimal",
+            )
+        except Exception as exc:  # noqa: BLE001
+            deps.gateway_log(
+                logging.WARNING,
+                "improvement_preference_projection_failed",
+                user_id=user_id,
+                error=str(exc)[:300],
+            )
+
+    updated = await fetch_improvement_preference(
+        user_id,
+        email,
+        supabase_rest_select=deps.supabase_rest_select,
+        now_utc=deps.now_utc,
+    )
+    return {"ok": True, "privacyPreferences": updated}
 
 
 async def fetch_consent_status(
@@ -405,6 +631,17 @@ def register_privacy_routes(
     @app.get("/api/account/consent")
     async def consent_status_route(request: Request) -> dict[str, Any]:
         return await consent_status(request, deps=deps_factory())
+
+    @app.get("/api/account/privacy-preferences")
+    async def improvement_preference_status_route(request: Request) -> dict[str, Any]:
+        return await improvement_preference_status(request, deps=deps_factory())
+
+    @app.put("/api/account/privacy-preferences")
+    async def record_improvement_preference_route(
+        payload: ImprovementPreferenceRequest,
+        request: Request,
+    ) -> dict[str, Any]:
+        return await record_improvement_preference(payload, request, deps=deps_factory())
 
     @app.get("/api/account/export")
     async def export_account_route(request: Request) -> JSONResponse:

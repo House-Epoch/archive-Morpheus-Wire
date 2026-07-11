@@ -151,9 +151,24 @@ def _run_phase_2_node_rep(dry_run: bool, phase_timers: dict[str, Any]) -> None:
                 log_warn(f"  agent error: {err}")
         node_rep_issues = quality_gate_phase_2(base)
         if not node_rep_issues:
+            from pipeline.contracts.stage2_bundle import publish_stage2_bundle
+
+            stage2_bundle = publish_stage2_bundle(
+                base,
+                run_id=(
+                    os.getenv("MORPHEUSWIRE_CURRENT_RUN_ID")
+                    or os.getenv("MORPHEUSWIRE_RUN_ID")
+                    or "local"
+                ),
+            )
+            log_ok(
+                "Stage 2 handoff committed: "
+                f"{stage2_bundle.counts.scenes} scene(s), "
+                f"{stage2_bundle.counts.frames} frame contract(s), "
+                f"contract={stage2_bundle.stage_contract_hash[:12]}"
+            )
             created_files = _pipeline_reporting.collect_files_in(base / "creative_output")
             cfg.save_phase_report_fn(2, timer, "phase_2_node_rep", None, created_files)
-            advance_phase(2, 3, dry_run)
             log_ok(f"Phase 2 Creative Writer node-REP complete in {timer.elapsed_str()}")
             return
         block_phase(

@@ -361,6 +361,50 @@ class GraphStore:
                 pass
             raise
 
+        graph_schema_mode = str(os.getenv("MORPHEUSWIRE_GRAPH_SCHEMA") or "3").strip().lower()
+        if graph_schema_mode in {"4", "v4", "dual"}:
+            # v3 remains the compatibility read model while consumers migrate.
+            # v4 is the strict authored source with projection references only.
+            from pipeline.graph.v4.adapters import audit_v3_overlaps, v3_to_v4
+
+            authored_v4 = v3_to_v4(g)
+            v4_path = self.graph_dir / "narrative_graph.v4.json"
+            fd_v4, tmp_v4 = tempfile.mkstemp(
+                dir=str(self.graph_dir), suffix=".tmp", prefix="graph_v4_"
+            )
+            try:
+                with os.fdopen(fd_v4, "w", encoding="utf-8") as stream:
+                    stream.write(authored_v4.model_dump_json(indent=2))
+                    stream.write("\n")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(tmp_v4, v4_path)
+            except BaseException:
+                Path(tmp_v4).unlink(missing_ok=True)
+                raise
+
+            overlap_path = self.graph_dir / "schema_v4_overlap_audit.json"
+            overlap_payload = {
+                "schema": "morpheuswire.graph_overlap_audit.v1",
+                "sourceSchemaVersion": GRAPH_SCHEMA_VERSION,
+                "targetSchemaVersion": 4,
+                "authoredContentHash": authored_v4.content_hash,
+                "findings": audit_v3_overlaps(g),
+            }
+            fd_audit, tmp_audit = tempfile.mkstemp(
+                dir=str(self.graph_dir), suffix=".tmp", prefix="graph_v4_audit_"
+            )
+            try:
+                with os.fdopen(fd_audit, "w", encoding="utf-8") as stream:
+                    json.dump(overlap_payload, stream, indent=2, ensure_ascii=False)
+                    stream.write("\n")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(tmp_audit, overlap_path)
+            except BaseException:
+                Path(tmp_audit).unlink(missing_ok=True)
+                raise
+
         self._graph = g
 
         # Cache the serialized fingerprint so checkpoint() can skip the

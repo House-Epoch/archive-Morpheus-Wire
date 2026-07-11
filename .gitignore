@@ -83,6 +83,7 @@ docs/Architecture/*
 !docs/Architecture/NATIVE_3D_ENGINE.md
 !docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md
 !docs/Architecture/AGENT_OUTPUT_CONTRACTS.md
+!docs/Architecture/PRODUCTION_OPERATIONS.md
 !docs/Architecture/run_architecture_reports.sh
 !docs/Architecture/run_architecture_reports.bat
 !docs/contracts/

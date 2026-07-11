@@ -237,8 +237,36 @@ def usage_job_forward_headers() -> dict[str, str]:
     Resolves from the active UsageContext, then the worker-planted env var.
     Returns {} when no pipeline run is active (UI/agent traffic), so callers
     can pass the result unconditionally."""
+    headers: dict[str, str] = {}
     usage_job_id = _current_usage_job_id()
-    return {USAGE_JOB_ID_HEADER: usage_job_id} if usage_job_id else {}
+    if usage_job_id:
+        headers[USAGE_JOB_ID_HEADER] = usage_job_id
+
+    # Internal generation calls are authenticated independently of browser
+    # identity. The secret is never logged and is forwarded only by callers
+    # that explicitly use this internal-API helper.
+    internal_secret = str(os.getenv("MORPHEUSWIRE_INTERNAL_SHARED_SECRET") or "").strip()
+    if internal_secret:
+        headers["X-MorpheusWire-Internal-Secret"] = internal_secret
+
+    capture_enabled = str(os.getenv("MORPHEUSWIRE_IMPROVEMENT_CAPTURE") or "").strip() == "1"
+    capture_fields = {
+        "X-MorpheusWire-Improvement-Consent-Event": str(
+            os.getenv("MORPHEUSWIRE_IMPROVEMENT_CONSENT_EVENT_ID") or ""
+        ).strip(),
+        "X-MorpheusWire-Improvement-Policy": str(
+            os.getenv("MORPHEUSWIRE_IMPROVEMENT_POLICY_VERSION") or ""
+        ).strip(),
+        "X-MorpheusWire-User-Id": str(os.getenv("MORPHEUSWIRE_CURRENT_USER_ID") or "").strip(),
+        "X-MorpheusWire-Project-Id": str(
+            os.getenv("MORPHEUSWIRE_CURRENT_PROJECT_ID") or ""
+        ).strip(),
+        "X-MorpheusWire-Run-Id": str(os.getenv("MORPHEUSWIRE_CURRENT_RUN_ID") or "").strip(),
+    }
+    if capture_enabled and all(capture_fields.values()) and internal_secret:
+        headers["X-MorpheusWire-Improvement-Capture"] = "1"
+        headers.update(capture_fields)
+    return headers
 
 
 def _trace_metadata(

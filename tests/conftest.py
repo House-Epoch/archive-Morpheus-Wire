@@ -158,6 +158,7 @@ def pytest_configure(config):
     # Only set if the operator hasn't pinned their own capture dirs.
     os.environ.setdefault("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", str(run_dir))
     os.environ.setdefault("MORPHEUSWIRE_PROMPT_TRACE_DIR", str(run_dir))
+    os.environ.setdefault("MORPHEUSWIRE_PROMPT_TRACE_TEST_MODE", "1")
     config._mw_obs_run_dir = str(run_dir)
     # Stamp the session start so sessionfinish can find the pipeline project(s)
     # this run produced and emit the rich Test_report over the freshest one.

@@ -3504,10 +3504,9 @@ def make_project_tool_executor(
                 ),
             }, ensure_ascii=False, indent=2)
         except httpx.HTTPStatusError as exc:
-            detail = exc.response.text[:500] if exc.response is not None else str(exc)
             return json.dumps({
                 "ok": False,
-                "error": f"Internal API call {route} failed with HTTP {exc.response.status_code}: {detail}",
+                "error": f"Internal API call {route} failed with HTTP {exc.response.status_code}.",
             }, ensure_ascii=False, indent=2)
 
     def _generate_image_with_nanobanana(

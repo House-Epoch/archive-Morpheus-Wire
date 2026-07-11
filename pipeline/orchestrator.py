@@ -1101,6 +1101,24 @@ def main() -> None:
             if workflow_ledger is not None
             else None
         )
+
+        def _commit_stage_2_handoff() -> None:
+            if dry_run or n != 2:
+                return
+            if workflow_ledger is None or ledger_stage is None:
+                if os.getenv("MORPHEUSWIRE_STAGE_CONTRACTS_REQUIRED") == "1":
+                    raise RuntimeError(
+                        "Stage 2 transactional commit requires MORPHEUSWIRE_WORKFLOW_LEDGER=shadow"
+                    )
+                return
+            from pipeline.kernel.transactional_stage import commit_existing_stage_outputs
+
+            commit = commit_existing_stage_outputs(workflow_ledger, ledger_stage)
+            log_ok(
+                "Stage 2 transaction committed: "
+                f"fence={commit.fence_version}, artifacts={len(commit.artifacts)}, "
+                f"contract={commit.contract_hash[:12]}"
+            )
         emit_event(
             PROJECT_DIR,
             event="phase_started",
@@ -1113,6 +1131,15 @@ def main() -> None:
                 reusable, issues = _phase_reuse_status(n, PROJECT_DIR)
                 if reusable:
                     log_ok(f"Skipping phase {n} — existing outputs are intact and reusable")
+                    if n == 2 and not dry_run:
+                        from pipeline.contracts.stage2_bundle import publish_stage2_bundle
+
+                        bundle = publish_stage2_bundle(PROJECT_DIR, run_id=PIPELINE_RUN_ID)
+                        log_ok(
+                            "Published Stage 2 handoff before reuse: "
+                            f"contract={bundle.stage_contract_hash[:12]}"
+                        )
+                        _commit_stage_2_handoff()
                     emit_event(
                         PROJECT_DIR,
                         event="phase_skipped",
@@ -1164,6 +1191,11 @@ def main() -> None:
                 dry_run=dry_run,
                 phase_timers=phase_timers,
             )
+            _commit_stage_2_handoff()
+            if n == 2 and not dry_run:
+                # The project lifecycle marker advances only after the fenced,
+                # content-addressed Stage 2 commit is authoritative.
+                advance_phase(2, 3, dry_run)
             if n == 7:
                 if workflow_ledger is not None:
                     workflow_ledger.safe_finish_stage(

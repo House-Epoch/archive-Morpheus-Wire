@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import os
 import socket
@@ -278,6 +279,23 @@ def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _upstream_error_evidence(response: httpx.Response) -> dict[str, Any]:
+    """Content-free evidence for a failed upstream persistence response."""
+    error_code: str | None = None
+    try:
+        payload = response.json()
+        if isinstance(payload, dict):
+            error_code = str(payload.get("code") or "").strip() or None
+    except ValueError:
+        pass
+    content = response.content or b""
+    return {
+        "upstream_error_code": error_code,
+        "response_bytes": len(content),
+        "response_sha256": hashlib.sha256(content).hexdigest() if content else None,
+    }
+
+
 async def supabase_rest_write(
     method: str,
     table: str,
@@ -312,10 +330,8 @@ async def supabase_rest_write(
     if response.status_code >= 400:
         # HIGH-1 (inspection §4) — do NOT embed response.text in the
         # HTTPException.detail. PostgREST payloads routinely echo column names,
-        # constraint names, and row values into error responses; surfacing that
-        # to the browser leaks DB-internal schema (and occasionally another
-        # session's user data on concurrent-conflict 502s). Keep the full body
-        # server-side, return an opaque message + correlation_id to the client.
+        # constraint names, and row values into error responses. Keep only a
+        # non-reversible fingerprint and the PostgREST error code.
         cid = current_correlation_id()
         gateway_log(
             logging.ERROR,
@@ -323,8 +339,8 @@ async def supabase_rest_write(
             method=method.upper(),
             table=table,
             status_code=response.status_code,
-            body=response.text[:2000],
             correlation_id=cid,
+            **_upstream_error_evidence(response),
         )
         raise HTTPException(
             status_code=502,
@@ -376,17 +392,16 @@ async def supabase_rest_select(
 
     if response.status_code >= 400:
         # HIGH-1 (inspection §4) — do NOT leak the upstream body into the
-        # client-visible detail. Keep the full body in the structured
-        # server-side log; return opaque message + correlation_id.
+        # client-visible detail or operational logs.
         cid = current_correlation_id()
         gateway_log(
             logging.ERROR,
             "supabase_rest_select_failed",
             table=table,
             status_code=response.status_code,
-            params=params,
-            body=response.text[:2000],
+            param_keys=sorted(params),
             correlation_id=cid,
+            **_upstream_error_evidence(response),
         )
         raise HTTPException(
             status_code=502,
@@ -429,8 +444,8 @@ async def supabase_admin_delete_user(user_id: str) -> None:
             logging.ERROR,
             "supabase_admin_delete_user_failed",
             status_code=response.status_code,
-            body=response.text[:2000],
             correlation_id=cid,
+            **_upstream_error_evidence(response),
         )
         raise HTTPException(
             status_code=502,
@@ -2098,6 +2113,12 @@ def _gateway_auth_dependencies() -> _gateway_auth.GatewayAuthDependencies:
         ),
         gateway_log=gateway_log,
         fetch_profile=_gateway_profile.fetch_profile_for_bootstrap,
+        fetch_improvement_preference=lambda user_id, email: _gateway_privacy.fetch_improvement_preference(
+            user_id,
+            email,
+            supabase_rest_select=supabase_rest_select,
+            now_utc=now_utc,
+        ),
     )
 
 

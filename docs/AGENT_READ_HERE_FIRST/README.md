@@ -6,10 +6,12 @@ It replaces the prior accumulated notes with the current rebuild contract.
 ## Read Order
 
 1. `CANONICAL_REBUILD_ARCHITECTURE.md`
-2. `../Architecture/NATIVE_3D_ENGINE.md`
-3. `../Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
-4. `REP_COORDINATION_PROTOCOL.md`
-5. `AGENT_OPERATING_RULES.md`
+2. `PIPELINE_STAGE_CONTRACTS.md`
+3. `../Architecture/NATIVE_3D_ENGINE.md`
+4. `../Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
+5. `../Architecture/PRODUCTION_OPERATIONS.md`
+6. `REP_COORDINATION_PROTOCOL.md`
+7. `AGENT_OPERATING_RULES.md`
 
 ## Source Of Truth
 
@@ -17,6 +19,8 @@ It replaces the prior accumulated notes with the current rebuild contract.
 - Native spatial runtime: `docs/Architecture/NATIVE_3D_ENGINE.md`
 - Workflow ledger and integrity runtime:
   `docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
+- Production, privacy, deployment, and staff-operations contract:
+  `docs/Architecture/PRODUCTION_OPERATIONS.md`
 - Historical engine-completeness proposal:
   `docs/Architecture/ENGINE_COMPLETENESS_DESIGN.md` (superseded for spatial
   runtime policy)

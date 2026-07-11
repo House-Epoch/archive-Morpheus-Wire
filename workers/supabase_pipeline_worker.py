@@ -11,6 +11,8 @@ import socket
 import subprocess
 import sys
 import time
+import uuid
+import hashlib
 from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -150,8 +152,9 @@ MID_PHASE_SYNC_INTERVAL_SECONDS = float(
 # under Supabase's 1 MiB row limit on long projects (hundreds of frames).
 MAX_COMPLETED_ITEMS = int(os.getenv("MORPHEUSWIRE_WORKER_CHECKPOINT_HISTORY") or "200")
 FULL_PIPELINE_OUTPUTS_REPORTS_ENABLED = str(
-    os.getenv("MORPHEUSWIRE_FULL_PIPELINE_OUTPUTS_REPORTS") or "1"
+    os.getenv("MORPHEUSWIRE_FULL_PIPELINE_OUTPUTS_REPORTS") or "0"
 ).strip().lower() not in {"0", "false", "no", "off"}
+IMPROVEMENT_POLICY_VERSION = "improvement-v1"
 
 
 def _parse_int_set_csv(raw: str, *, default: set[int]) -> set[int]:
@@ -1573,7 +1576,11 @@ async def _stream_subprocess_output(
             event,
             project_id=project_id,
             job_key=job_key,
-            line=text,
+            # Subprocess output can contain authored text or provider bodies.
+            # Keep exact lines in the bounded in-memory tail for mechanical
+            # classification only; operational logs receive fingerprints.
+            line_sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            line_chars=len(text),
         )
 
 
@@ -2790,12 +2797,11 @@ async def _run_claimed_job_with_usage(
     # this job so the next claim starts fresh. team_id is left unset —
     # UsageTracker.record_token_usage resolves it from project_id via
     # _team_for_project at write time.
-    raw_payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
-    full_observability = await _job_full_observability_enabled(
+    capture_decision = await _job_improvement_capture_decision(
         persistence,
-        project_id=project_id,
-        payload=raw_payload,
+        owner_user_id=str(job.get("owner_user_id") or "").strip(),
     )
+    full_observability = bool(capture_decision.get("enabled"))
     with activate_usage_context(
         project_id=project_id,
         user_id=(str(job.get("owner_user_id") or "").strip() or None),
@@ -2807,6 +2813,8 @@ async def _run_claimed_job_with_usage(
         job_key=job_key,
         run_id=job_key,
         user_id=(str(job.get("owner_user_id") or "").strip() or None),
+        consent_event_id=str(capture_decision.get("consent_event_id") or "") or None,
+        policy_version=str(capture_decision.get("policy_version") or "") or None,
     ):
         await _run_claimed_job_body(
             job,
@@ -2815,6 +2823,7 @@ async def _run_claimed_job_with_usage(
             job_key,
             target_phase,
             full_observability_enabled=full_observability,
+            improvement_capture_decision=capture_decision,
         )
 
 
@@ -2867,69 +2876,236 @@ async def _append_worker_lifecycle_event(
                 await flush_result
 
 
-def _payload_requests_full_observability(payload: dict[str, Any]) -> bool:
-    truthy = {"1", "true", "yes", "on", "enabled"}
-    for key in (
-        "full_pipeline_observability",
-        "fullPipelineObservability",
-        "beta_observability_enabled",
-        "betaObservabilityEnabled",
-    ):
-        value = payload.get(key)
-        if value is True:
-            return True
-        if isinstance(value, str) and value.strip().lower() in truthy:
-            return True
-    return False
+async def _job_improvement_capture_decision(
+    persistence,
+    *,
+    owner_user_id: str,
+) -> dict[str, Any]:
+    """Resolve raw improvement capture from user consent only.
 
-
-def _beta_observability_row_active(row: dict[str, Any]) -> bool:
-    if not row.get("beta_observability_enabled"):
-        return False
-    expires_at = str(row.get("beta_observability_expires_at") or "").strip()
-    if not expires_at:
-        return True
+    Payload flags, project switches, and process environment variables are not
+    authorization. The database RPC is the source of truth for both the latest
+    event and the active beta_user grant.
+    """
+    decision: dict[str, Any] = {
+        "enabled": False,
+        "user_id": owner_user_id or None,
+        "consent_event_id": None,
+        "policy_version": IMPROVEMENT_POLICY_VERSION,
+    }
+    if not persistence or not owner_user_id:
+        return decision
     try:
-        normalized = expires_at.replace("Z", "+00:00")
-        parsed = datetime.fromisoformat(normalized)
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
-        return parsed.astimezone(timezone.utc) > datetime.now(timezone.utc)
+        rows = await persistence.select_rows(
+            "morpheuswire_improvement_consent_events",
+            filters={
+                "user_id": f"eq.{owner_user_id}",
+                "order": "occurred_at.desc,created_at.desc",
+                "limit": "1",
+            },
+            columns="id,enabled,policy_version,occurred_at,created_at",
+        )
+        if not rows:
+            return decision
+        event = rows[0]
+        if event.get("enabled") is not True:
+            return decision
+        if str(event.get("policy_version") or "") != IMPROVEMENT_POLICY_VERSION:
+            return decision
+        event_id = str(event.get("id") or "").strip()
+        if not event_id:
+            return decision
+        allowed = await persistence.rpc(
+            "morpheuswire_improvement_capture_allowed",
+            {
+                "p_user_id": owner_user_id,
+                "p_consent_event_id": event_id,
+                "p_policy_version": IMPROVEMENT_POLICY_VERSION,
+            },
+        )
+        if allowed is True:
+            decision.update({"enabled": True, "consent_event_id": event_id})
+    except Exception as exc:  # noqa: BLE001 - capture fails closed
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "improvement_capture_decision_failed",
+            user_id=owner_user_id,
+            error_type=type(exc).__name__,
+        )
+    return decision
+
+
+async def _improvement_capture_still_allowed(persistence, decision: dict[str, Any]) -> bool:
+    if not decision.get("enabled"):
+        return False
+    try:
+        allowed = await persistence.rpc(
+            "morpheuswire_improvement_capture_allowed",
+            {
+                "p_user_id": decision.get("user_id"),
+                "p_consent_event_id": decision.get("consent_event_id"),
+                "p_policy_version": decision.get("policy_version"),
+            },
+        )
+        return allowed is True
     except Exception:
         return False
 
 
-async def _job_full_observability_enabled(
+def _workflow_run_uuid(job: dict[str, Any], project_id: str, job_key: str) -> str:
+    candidate = str(job.get("id") or "").strip()
+    try:
+        return str(uuid.UUID(candidate))
+    except (ValueError, TypeError, AttributeError):
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, f"morpheuswire:{project_id}:{job_key}"))
+
+
+async def _begin_hosted_stage2_transaction(
     persistence,
     *,
+    job: dict[str, Any],
+    project_dir: Path,
     project_id: str,
-    payload: dict[str, Any],
+    job_key: str,
+) -> dict[str, Any]:
+    """Atomically open the hosted Stage 2 attempt and acquire its fence."""
+    run_id = _workflow_run_uuid(job, project_id, job_key)
+    from pipeline.contracts.registry import get_stage
+    from pipeline.contracts.validation import validate_stage_io
+
+    stage_contract = get_stage(2)
+    input_report = validate_stage_io(project_dir, stage_contract, role="inputs")
+    if not input_report.satisfied:
+        codes = sorted({issue.code for issue in input_report.issues})
+        raise RuntimeError(
+            "hosted_stage2_input_contract_failed: " + ",".join(codes[:8])
+        )
+    input_material = {
+        "stage_key": stage_contract.key,
+        "contract_hash": stage_contract.contract_hash,
+        "artifacts": [
+            {
+                "contract_name": artifact.contract_name,
+                "logical_path": artifact.logical_path,
+                "sha256": artifact.sha256,
+                "size_bytes": artifact.size_bytes,
+            }
+            for artifact in input_report.artifacts
+        ],
+    }
+    input_hash = hashlib.sha256(
+        json.dumps(input_material, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    lease = await persistence.rpc(
+        "morpheuswire_begin_stage",
+        {
+            "p_run_id": run_id,
+            "p_project_id": project_id,
+            "p_job_id": run_id,
+            "p_stage_key": stage_contract.key,
+            "p_phase_number": stage_contract.phase_number,
+            "p_label": stage_contract.label,
+            "p_owner": f"{WORKER_NAME}:{os.getpid()}",
+            "p_ttl_seconds": 180,
+            "p_input_hash": input_hash,
+            "p_contract_hash": stage_contract.contract_hash,
+            "p_metadata": {"jobKey": job_key, "stageContract": stage_contract.key},
+        },
+    )
+    if not isinstance(lease, dict) or not lease.get("lease_token"):
+        raise RuntimeError("hosted_stage2_lease_not_acquired")
+    return {**lease, "run_id": run_id}
+
+
+async def _heartbeat_hosted_stage2_transaction(
+    persistence,
+    lease: dict[str, Any],
 ) -> bool:
-    if os.getenv("MORPHEUSWIRE_FULL_PIPELINE_OBSERVABILITY", "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-        "enabled",
-    }:
-        return True
-    if _payload_requests_full_observability(payload):
-        return True
-    for table in ("user_projects", "morpheuswire_projects"):
-        try:
-            rows = await persistence.select_rows(
-                table,
-                filters={"id": f"eq.{project_id}", "limit": "1"},
-                columns=(
-                    "id,beta_observability_enabled,"
-                    "beta_observability_expires_at"
-                ),
-            )
-        except Exception:
-            rows = []
-        if rows and _beta_observability_row_active(rows[0]):
-            return True
-    return False
+    return bool(
+        await persistence.rpc(
+            "morpheuswire_heartbeat_stage_lease",
+            {
+                "p_run_id": lease.get("run_id"),
+                "p_stage_key": "phase_2_writer",
+                "p_lease_token": lease.get("lease_token"),
+                "p_fence_version": lease.get("fence_version"),
+                "p_ttl_seconds": 180,
+            },
+        )
+    )
+
+
+async def _release_hosted_stage2_transaction(
+    persistence,
+    lease: dict[str, Any],
+) -> bool:
+    return bool(
+        await persistence.rpc(
+            "morpheuswire_release_stage_lease",
+            {
+                "p_run_id": lease.get("run_id"),
+                "p_stage_key": "phase_2_writer",
+                "p_lease_token": lease.get("lease_token"),
+                "p_fence_version": lease.get("fence_version"),
+            },
+        )
+    )
+
+
+async def _commit_hosted_stage2_transaction(
+    persistence,
+    *,
+    project_dir: Path,
+    lease: dict[str, Any],
+) -> str:
+    run_id = str(lease.get("run_id") or "")
+    manifest_rel = Path(".pipeline") / "commits" / run_id / "phase_2_writer.json"
+    manifest_path = project_dir / manifest_rel
+    raw = manifest_path.read_bytes()
+    from pipeline.kernel.transactional_stage import StageCommitManifest
+
+    manifest = StageCommitManifest.model_validate_json(raw)
+    if manifest.run_id != run_id:
+        raise RuntimeError("hosted_stage2_manifest_run_mismatch")
+    if manifest.stage_key != "phase_2_writer":
+        raise RuntimeError("hosted_stage2_manifest_stage_mismatch")
+    if manifest.fence_version != int(lease.get("fence_version") or 0):
+        raise RuntimeError("hosted_stage2_manifest_fence_mismatch")
+    if manifest.contract_hash != str(lease.get("contract_hash") or ""):
+        raise RuntimeError("hosted_stage2_manifest_contract_mismatch")
+    root = project_dir.resolve()
+    for artifact in manifest.artifacts:
+        for relative in (artifact.logical_path, artifact.object_path):
+            candidate = (root / relative).resolve()
+            try:
+                candidate.relative_to(root)
+            except ValueError as exc:
+                raise RuntimeError("hosted_stage2_artifact_path_escape") from exc
+            if (
+                not candidate.is_file()
+                or candidate.stat().st_size != artifact.size_bytes
+                or hashlib.sha256(candidate.read_bytes()).hexdigest() != artifact.sha256
+            ):
+                raise RuntimeError("hosted_stage2_artifact_verification_failed")
+    manifest_payload = manifest.model_dump(mode="json")
+    commit_id = await persistence.rpc(
+        "morpheuswire_commit_stage",
+        {
+            "p_run_id": run_id,
+            "p_stage_key": "phase_2_writer",
+            "p_lease_token": lease.get("lease_token"),
+            "p_fence_version": lease.get("fence_version"),
+            "p_contract_hash": manifest.contract_hash,
+            "p_manifest_path": manifest_rel.as_posix(),
+            "p_manifest_sha256": hashlib.sha256(raw).hexdigest(),
+            "p_manifest": manifest_payload,
+            "p_artifacts": manifest_payload.get("artifacts") or [],
+        },
+    )
+    if not commit_id:
+        raise RuntimeError("hosted_stage2_commit_rejected")
+    return str(commit_id)
 
 
 async def _run_claimed_job_body(
@@ -2940,6 +3116,7 @@ async def _run_claimed_job_body(
     target_phase: int,
     *,
     full_observability_enabled: bool = False,
+    improvement_capture_decision: dict[str, Any] | None = None,
 ) -> None:
 
     # Attribution inputs for every LLM / Replicate call this job will make.
@@ -2950,6 +3127,7 @@ async def _run_claimed_job_body(
     # than blocking job execution.
     owner_user_id = str(job.get("owner_user_id") or "").strip() or None
     job_started_at = _job_started_at(job)
+    hosted_stage2_lease: dict[str, Any] | None = None
 
     # Circuit breaker: refuse to spawn the subprocess if this (project, job_key)
     # has already failed CIRCUIT_BREAKER_MAX_SAME_FAILURES times in a row with
@@ -3187,6 +3365,9 @@ async def _run_claimed_job_body(
     env.setdefault("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", "full")
     env.setdefault("MORPHEUSWIRE_PREFERRED_SPATIAL", "1")
     env.setdefault("MORPHEUSWIRE_NATIVE3D_REQUIRED", "1")
+    env.setdefault("MORPHEUSWIRE_STAGE_CONTRACTS_REQUIRED", "1")
+    env.setdefault("MORPHEUSWIRE_WORKFLOW_LEDGER", "shadow")
+    env.setdefault("MORPHEUSWIRE_GRAPH_SCHEMA", "4")
     env.setdefault("MORPHEUSWIRE_FRAME_SPATIAL_REFERENCE", "1")
     env.setdefault("MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE", "1")
     env.setdefault("MORPHEUSWIRE_PRIOR_FRAME_REF", "0")
@@ -3213,6 +3394,8 @@ async def _run_claimed_job_body(
     env["MORPHEUSWIRE_CURRENT_PROJECT_ID"] = project_id
     env["MORPHEUSWIRE_CURRENT_RUN_ID"] = job_key
     env["MORPHEUSWIRE_CURRENT_PHASE"] = f"phase_{target_phase}"
+    if target_phase == 2:
+        env["MORPHEUSWIRE_RUN_ID"] = _workflow_run_uuid(job, project_id, job_key)
     if usage_handle is not None:
         # Internal-API clients forward this to the sidecar as the
         # X-MorpheusWire-Usage-Job-Id header so media cost rows carry
@@ -3220,7 +3403,22 @@ async def _run_claimed_job_body(
         # attach media spend to this pipeline_run. The id itself must
         # travel: usage_jobs.run_id holds the job_key, not a join key.
         env["MORPHEUSWIRE_CURRENT_USAGE_JOB_ID"] = usage_handle.id
-    env["MORPHEUSWIRE_FULL_PIPELINE_OBSERVABILITY"] = "1" if full_observability_enabled else "0"
+    # Only the worker's database-validated consent decision crosses the process
+    # boundary. Clear the legacy flag so a Railway/operator environment cannot
+    # accidentally authorize raw content capture.
+    env["MORPHEUSWIRE_FULL_PIPELINE_OBSERVABILITY"] = "0"
+    decision = improvement_capture_decision or {}
+    env["MORPHEUSWIRE_IMPROVEMENT_CAPTURE"] = "1" if full_observability_enabled else "0"
+    if full_observability_enabled:
+        env["MORPHEUSWIRE_IMPROVEMENT_CONSENT_EVENT_ID"] = str(
+            decision.get("consent_event_id") or ""
+        )
+        env["MORPHEUSWIRE_IMPROVEMENT_POLICY_VERSION"] = str(
+            decision.get("policy_version") or IMPROVEMENT_POLICY_VERSION
+        )
+    else:
+        env.pop("MORPHEUSWIRE_IMPROVEMENT_CONSENT_EVENT_ID", None)
+        env.pop("MORPHEUSWIRE_IMPROVEMENT_POLICY_VERSION", None)
     if target_phase == 6 and (
         payload.get("forcePhase6Regeneration")
         or payload.get("force_phase6_regeneration")
@@ -3403,6 +3601,20 @@ async def _run_claimed_job_body(
             job_key=job_key,
         )
         return
+    if target_phase == 2:
+        hosted_stage2_lease = await _begin_hosted_stage2_transaction(
+            persistence,
+            job=job,
+            project_dir=project_dir,
+            project_id=project_id,
+            job_key=job_key,
+        )
+        env["MORPHEUSWIRE_HOSTED_FENCE_VERSION"] = str(
+            hosted_stage2_lease.get("fence_version") or ""
+        )
+        env["MORPHEUSWIRE_HOSTED_LEASE_TOKEN"] = str(
+            hosted_stage2_lease.get("lease_token") or ""
+        )
     log_event(
         LOGGER,
         logging.INFO,
@@ -3516,6 +3728,7 @@ async def _run_claimed_job_body(
     last_sync_at = time.monotonic()
     next_sync_not_before = 0.0
     sync_failures = 0
+    last_hosted_stage_heartbeat = 0.0
     try:
         while not wait_task.done():
             current = await _current_job_row(persistence, project_id, job_key)
@@ -3590,6 +3803,17 @@ async def _run_claimed_job_body(
                 # the local subprocess instead of stamping the row back.
                 await _abort_for_ownership_loss(current, source="mid_job_poll")
                 return
+
+            if hosted_stage2_lease is not None:
+                heartbeat_now = time.monotonic()
+                if heartbeat_now - last_hosted_stage_heartbeat >= 30:
+                    last_hosted_stage_heartbeat = heartbeat_now
+                    if not await _heartbeat_hosted_stage2_transaction(
+                        persistence,
+                        hosted_stage2_lease,
+                    ):
+                        proc.terminate()
+                        raise RuntimeError("hosted_stage2_fence_lost")
 
             active_phase, progress, message = _project_manifest_progress(project_dir, target_phase)
             payload = progress_state.snapshot_payload(target_phase=target_phase)
@@ -3878,6 +4102,39 @@ async def _run_claimed_job_body(
                     issues=contract_issues,
                 )
 
+        if effective_returncode == 0 and target_phase == 2:
+            try:
+                if hosted_stage2_lease is None:
+                    raise RuntimeError("hosted_stage2_lease_missing")
+                hosted_commit_id = await _commit_hosted_stage2_transaction(
+                    persistence,
+                    project_dir=project_dir,
+                    lease=hosted_stage2_lease,
+                )
+                log_event(
+                    LOGGER,
+                    logging.INFO,
+                    "hosted_stage2_transaction_committed",
+                    project_id=project_id,
+                    job_key=job_key,
+                    commit_id=hosted_commit_id,
+                    fence_version=hosted_stage2_lease.get("fence_version"),
+                )
+            except Exception as exc:  # noqa: BLE001 - commit is part of success
+                effective_returncode = 1
+                stdout_tail.append(
+                    "FAIL: hosted Stage 2 transaction commit failed: "
+                    f"{type(exc).__name__}"
+                )
+                log_event(
+                    LOGGER,
+                    logging.ERROR,
+                    "hosted_stage2_transaction_failed",
+                    project_id=project_id,
+                    job_key=job_key,
+                    error_type=type(exc).__name__,
+                )
+
         if effective_returncode == 0:
             _clear_successful_job_invalidations(project_dir, target_phase, job_started_at)
             # unlink_uploaded=True keeps the worker's ephemeral disk bounded
@@ -4075,7 +4332,13 @@ async def _run_claimed_job_body(
                     error=str(_row_exc),
                 )
 
-            if FULL_PIPELINE_OUTPUTS_REPORTS_ENABLED:
+            if (
+                FULL_PIPELINE_OUTPUTS_REPORTS_ENABLED
+                and await _improvement_capture_still_allowed(
+                    persistence,
+                    improvement_capture_decision or {},
+                )
+            ):
                 full_report_filename = f"full_pipeline_outputs_log_{job_key}_{_utc_iso()}.pdf"
                 full_report_path = report_dir / full_report_filename
                 full_findings_summary: dict[str, Any] = {
@@ -4529,8 +4792,18 @@ async def _run_claimed_job_body(
             stderr_summary = _last_stderr_line_summary(stderr_tail, stdout_tail)
             stderr_tail_snippet = "\n".join(stderr_tail[-5:]) if stderr_tail else ""
             stdout_tail_snippet = "\n".join(stdout_tail[-5:]) if stdout_tail else ""
-            failure_payload["stderr_tail_summary"] = stderr_tail_snippet[:2000] or None
-            failure_payload["stdout_tail_summary"] = stdout_tail_snippet[:2000] or None
+            failure_payload["stderr_tail_summary"] = None
+            failure_payload["stdout_tail_summary"] = None
+            failure_payload["output_fingerprints"] = {
+                "stderr_line_count": len(stderr_tail),
+                "stdout_line_count": len(stdout_tail),
+                "stderr_sha256": hashlib.sha256(stderr_tail_snippet.encode("utf-8")).hexdigest()
+                if stderr_tail_snippet
+                else None,
+                "stdout_sha256": hashlib.sha256(stdout_tail_snippet.encode("utf-8")).hexdigest()
+                if stdout_tail_snippet
+                else None,
+            }
             # User-facing message — phrased by failure class. Recoverable
             # validator gates (graph_validation, phase_4_references_blocked,
             # phase_6_video_generation_blocked) read as "needs your input"
@@ -4659,8 +4932,16 @@ async def _run_claimed_job_body(
                     details={
                         "return_code": effective_returncode,
                         "stderr_signature": new_signature,
-                        "stderr_tail_summary": stderr_tail_snippet[:2000] or None,
-                        "stdout_tail_summary": stdout_tail_snippet[:2000] or None,
+                        "stderr_tail_sha256": hashlib.sha256(
+                            stderr_tail_snippet.encode("utf-8")
+                        ).hexdigest()
+                        if stderr_tail_snippet
+                        else None,
+                        "stdout_tail_sha256": hashlib.sha256(
+                            stdout_tail_snippet.encode("utf-8")
+                        ).hexdigest()
+                        if stdout_tail_snippet
+                        else None,
                         "failure_cause": failure_cause,
                         "failure_detail": failure_detail,
                         "circuit_breaker": breaker_state,
@@ -4680,6 +4961,12 @@ async def _run_claimed_job_body(
             await proc.wait()
         stdout_task.cancel()
         stderr_task.cancel()
+        if hosted_stage2_lease is not None:
+            with suppress(Exception):
+                await _release_hosted_stage2_transaction(
+                    persistence,
+                    hosted_stage2_lease,
+                )
 
 
 async def main() -> None:
@@ -4766,6 +5053,25 @@ async def main() -> None:
     last_rep_health_publish = 0.0
     last_worker_heartbeat = 0.0
     last_stale_running_repair = 0.0
+    last_privacy_purge = 0.0
+
+    async def _purge_expired_privacy_data_if_due() -> None:
+        nonlocal last_privacy_purge
+        now = time.monotonic()
+        if now - last_privacy_purge < 3600:
+            return
+        last_privacy_purge = now
+        try:
+            await persistence.rpc("purge_expired_morpheuswire_improvement_samples")
+            await persistence.rpc("purge_expired_morpheuswire_api_call_logs")
+        except Exception as exc:  # noqa: BLE001 - maintenance is retried hourly
+            log_exception(
+                LOGGER,
+                "worker_privacy_purge_failed",
+                exc,
+                level=logging.WARNING,
+                worker_name=WORKER_NAME,
+            )
 
     async def _publish_rep_health_if_due() -> None:
         nonlocal last_rep_health_publish
@@ -5148,6 +5454,7 @@ async def main() -> None:
         while not shutdown_event.is_set():
             await _publish_rep_health_if_due()
             await _publish_worker_heartbeat_if_due()
+            await _purge_expired_privacy_data_if_due()
             if local_claims_blocked:
                 await asyncio.sleep(max(POLL_INTERVAL_SECONDS, 5.0))
                 continue

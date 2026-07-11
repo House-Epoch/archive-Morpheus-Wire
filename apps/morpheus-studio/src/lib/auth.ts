@@ -1,5 +1,11 @@
 import { createClient, type AuthChangeEvent, type SupabaseClient } from '@supabase/supabase-js';
-import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, ConsentStatus } from '../types/auth';
+import type {
+  AuthBootstrapPayload,
+  AuthEmailLookup,
+  AuthRuntimeConfig,
+  ConsentStatus,
+  PrivacyPreferences,
+} from '../types/auth';
 
 let cachedConfigKey = '';
 let cachedClient: SupabaseClient | null = null;
@@ -156,6 +162,30 @@ export async function recordConsent(accessToken: string): Promise<ConsentRecordR
     },
     body: JSON.stringify({ accept_all: true }),
   });
+}
+
+export async function recordImprovementPreference(
+  accessToken: string,
+  enabled: boolean,
+  source: 'beta_onboarding' | 'profile',
+): Promise<PrivacyPreferences> {
+  const result = await fetchJson<{ ok: boolean; privacyPreferences: PrivacyPreferences }>(
+    '/api/account/privacy-preferences',
+    {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        'Idempotency-Key': crypto.randomUUID(),
+      },
+      body: JSON.stringify({
+        submit_data_for_improvement: enabled,
+        policy_version: 'improvement-v1',
+        source,
+      }),
+    },
+  );
+  return result.privacyPreferences;
 }
 
 export function createBrowserSupabaseClient(config: AuthRuntimeConfig): SupabaseClient {

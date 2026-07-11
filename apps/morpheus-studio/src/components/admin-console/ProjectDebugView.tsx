@@ -565,17 +565,14 @@ export function ProjectDebugView({
     return map;
   }, [overview]);
 
-  const toggleSetting = async (key: 'debug_retention' | 'raw_capture') => {
+  const runPrivacyAction = async (action: 'suppress_capture' | 'purge_improvement_samples') => {
     if (!overview || settingsBusy) return;
     setSettingsBusy(true);
     try {
-      const next = !(key === 'debug_retention'
-        ? overview.settings.debug_retention
-        : overview.settings.raw_capture);
       const { settings } = await updateProjectDebugSettings(
         teamId,
         projectId,
-        { [key]: next },
+        { [action]: true },
         { accessToken },
       );
       setOverview((current) => (current ? { ...current, settings } : current));
@@ -643,28 +640,30 @@ export function ProjectDebugView({
             {typeof overview.totals.unattributed_cost_usd === 'number' && overview.totals.unattributed_cost_usd > 0
               ? ` · ${formatUsd(overview.totals.unattributed_cost_usd, 4)} unattributed`
               : ''}
-            {' '} · raw IO capture <strong>{overview.settings.raw_capture ? 'ON' : 'OFF'}</strong> ·
-            {' '}retention hold <strong>{overview.settings.debug_retention ? 'ON' : 'OFF'}</strong>
+            {' '} · improvement submission <strong>{overview.settings.improvement_capture_active ? 'USER OPTED IN' : 'OFF'}</strong> ·
+            {' '}{overview.settings.improvement_sample_count} sample(s), {overview.settings.improvement_retention_days}-day maximum
+            {' '} · <strong>{overview.workflow.commits.length}</strong> transactional commit(s)
+            {overview.workflow.anomalies.length ? ` · ${overview.workflow.anomalies.length} workflow anomaly(s)` : ''}
           </p>
         </div>
         <div className="admin-console-usage-header-controls">
           <button
             type="button"
             className="admin-console-back"
-            onClick={() => void toggleSetting('raw_capture')}
-            disabled={settingsBusy}
-            title="Toggle full request/response payload capture for this project's future API calls"
+            onClick={() => void runPrivacyAction('suppress_capture')}
+            disabled={settingsBusy || !overview.settings.improvement_capture_active}
+            title="Stop future improvement samples. Staff cannot enable user submission."
           >
-            <Settings2 size={14} /> Raw capture: {overview.settings.raw_capture ? 'on' : 'off'}
+            <Settings2 size={14} /> Suppress capture
           </button>
           <button
             type="button"
             className="admin-console-back"
-            onClick={() => void toggleSetting('debug_retention')}
-            disabled={settingsBusy}
-            title="Exempt this project's IO logs from expiry purge"
+            onClick={() => void runPrivacyAction('purge_improvement_samples')}
+            disabled={settingsBusy || overview.settings.improvement_sample_count < 1}
+            title="Mark current improvement samples for immediate purge"
           >
-            <Settings2 size={14} /> Retention: {overview.settings.debug_retention ? 'hold' : 'default'}
+            <Settings2 size={14} /> Purge samples
           </button>
           <button
             type="button"

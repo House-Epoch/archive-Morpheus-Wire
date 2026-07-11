@@ -1,8 +1,9 @@
-"""Structured API call logging with beta-gated sanitized payload capture."""
+"""Content-free API operations logging plus beta-gated improvement samples."""
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import inspect
 import json
 import os
@@ -13,18 +14,18 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, AsyncIterator, Callable, Iterator
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from core.logging import configure_logging
-from observability.pii_redactor import redact_payload
 
 LOGGER = configure_logging("morpheuswire-runtime")
 
 API_CALL_LOGS_TABLE = "morpheuswire_api_call_logs"
+IMPROVEMENT_RECORD_RPC = "morpheuswire_record_improvement_sample"
+IMPROVEMENT_POLICY_VERSION = "improvement-v1"
 _API_CALL_LOGS_DISABLED_UNTIL: float = 0.0
 _API_CALL_LOGS_COOLDOWN_SECONDS = 300
-_MAX_PAYLOAD_JSON_CHARS = 4096
-_MAX_PROMPT_TEXT_CHARS = 20000
-_DEFAULT_RETENTION_DAYS = 90
+_DEFAULT_RETENTION_DAYS = 30
 
 # Generation-ledger fields promoted from `metadata` into dedicated columns
 # (migration 20260708090000_debug_io_recording.sql). When the columns are
@@ -71,12 +72,44 @@ def _bool_env(name: str) -> bool:
 def full_pipeline_observability_enabled() -> bool:
     context = _FULL_OBSERVABILITY_CONTEXT.get() or {}
     if "enabled" in context:
-        return bool(context.get("enabled"))
-    return _bool_env("MORPHEUSWIRE_FULL_PIPELINE_OBSERVABILITY")
+        return bool(
+            context.get("enabled")
+            and _nonempty(context.get("user_id"))
+            and _nonempty(context.get("consent_event_id"))
+            and context.get("policy_version") == IMPROVEMENT_POLICY_VERSION
+        )
+    # A subprocess may receive a trusted decision from its worker. The legacy
+    # operator flag alone can never enable content capture.
+    return bool(
+        _bool_env("MORPHEUSWIRE_IMPROVEMENT_CAPTURE")
+        and _nonempty(os.getenv("MORPHEUSWIRE_CURRENT_USER_ID"))
+        and _nonempty(os.getenv("MORPHEUSWIRE_IMPROVEMENT_CONSENT_EVENT_ID"))
+        and os.getenv("MORPHEUSWIRE_IMPROVEMENT_POLICY_VERSION") == IMPROVEMENT_POLICY_VERSION
+    )
 
 
 def current_observability_context() -> dict[str, Any]:
-    return dict(_FULL_OBSERVABILITY_CONTEXT.get() or {})
+    context = dict(_FULL_OBSERVABILITY_CONTEXT.get() or {})
+    if context:
+        return context
+    return {
+        key: value
+        for key, value in {
+            "enabled": _bool_env("MORPHEUSWIRE_IMPROVEMENT_CAPTURE"),
+            "project_id": _nonempty(os.getenv("MORPHEUSWIRE_CURRENT_PROJECT_ID")),
+            "job_key": _nonempty(os.getenv("MORPHEUSWIRE_CURRENT_JOB_KEY")),
+            "run_id": _nonempty(os.getenv("MORPHEUSWIRE_CURRENT_RUN_ID")),
+            "team_id": _nonempty(os.getenv("MORPHEUSWIRE_CURRENT_TEAM_ID")),
+            "user_id": _nonempty(os.getenv("MORPHEUSWIRE_CURRENT_USER_ID")),
+            "consent_event_id": _nonempty(
+                os.getenv("MORPHEUSWIRE_IMPROVEMENT_CONSENT_EVENT_ID")
+            ),
+            "policy_version": _nonempty(
+                os.getenv("MORPHEUSWIRE_IMPROVEMENT_POLICY_VERSION")
+            ),
+        }.items()
+        if value is not None
+    }
 
 
 @contextmanager
@@ -88,6 +121,8 @@ def activate_full_pipeline_observability(
     run_id: str | None = None,
     team_id: str | None = None,
     user_id: str | None = None,
+    consent_event_id: str | None = None,
+    policy_version: str | None = None,
 ) -> Iterator[dict[str, Any]]:
     context = {
         "enabled": bool(enabled),
@@ -96,6 +131,8 @@ def activate_full_pipeline_observability(
         "run_id": _nonempty(run_id),
         "team_id": _nonempty(team_id),
         "user_id": _nonempty(user_id),
+        "consent_event_id": _nonempty(consent_event_id),
+        "policy_version": _nonempty(policy_version),
     }
     token = _FULL_OBSERVABILITY_CONTEXT.set({k: v for k, v in context.items() if v is not None})
     try:
@@ -159,46 +196,123 @@ def _attribution() -> tuple[str | None, str | None, str | None]:
         )
 
 
-def _safe_payload(value: Any, *, capture_raw: bool) -> dict[str, Any] | None:
+_SECRET_FIELDS = frozenset(
+    {
+        "authorization",
+        "api_key",
+        "apikey",
+        "access_token",
+        "refresh_token",
+        "password",
+        "secret",
+        "token",
+    }
+)
+_URL_SECRET_FIELDS = frozenset(
+    {
+        "access_token",
+        "api_key",
+        "apikey",
+        "authorization",
+        "key",
+        "sig",
+        "signature",
+        "token",
+        "x-amz-credential",
+        "x-amz-security-token",
+        "x-amz-signature",
+        "x-goog-credential",
+        "x-goog-signature",
+    }
+)
+
+
+def _mask_url_secrets(value: str) -> str:
+    if not value.lower().startswith(("http://", "https://")):
+        return value
+    try:
+        parsed = urlsplit(value)
+        hostname = parsed.hostname or ""
+        parsed_port = parsed.port
+    except ValueError:
+        return value
+    if not hostname:
+        return value
+    port = f":{parsed_port}" if parsed_port else ""
+    netloc = f"{hostname}{port}"
+    if parsed.username is not None or parsed.password is not None:
+        netloc = f"[REDACTED_SECRET]@{netloc}"
+    query = urlencode(
+        [
+            (key, "[REDACTED_SECRET]" if key.lower() in _URL_SECRET_FIELDS else child)
+            for key, child in parse_qsl(parsed.query, keep_blank_values=True)
+        ],
+        doseq=True,
+    )
+    return urlunsplit((parsed.scheme, netloc, parsed.path, query, parsed.fragment))
+
+
+def _safe_payload(value: Any, *, capture_raw: bool) -> Any | None:
+    """Make opted-in content JSON-safe while preserving user-authored data.
+
+    This is not an operational-log sanitizer: the result is written only to
+    the service-only improvement table after a database consent check. Provider
+    credentials are always removed, even from an opted-in sample.
+    """
     if not capture_raw:
         return None
     if value is None:
         return None
 
     def normalize(item: Any, depth: int = 0) -> Any:
-        if depth > 5:
+        if depth > 20:
             return "<max-depth>"
         if isinstance(item, dict):
-            return {str(k): normalize(v, depth + 1) for k, v in item.items()}
+            normalized: dict[str, Any] = {}
+            for key, child in item.items():
+                text_key = str(key)
+                if text_key.lower().strip() in _SECRET_FIELDS:
+                    normalized[text_key] = "[REDACTED_SECRET]"
+                else:
+                    normalized[text_key] = normalize(child, depth + 1)
+            return normalized
         if isinstance(item, (list, tuple)):
-            return [normalize(v, depth + 1) for v in item[:100]]
+            return [normalize(v, depth + 1) for v in item]
         if isinstance(item, bytes):
-            return f"<bytes:{len(item)}>"
+            return {
+                "_binary_bytes": len(item),
+                "sha256": hashlib.sha256(item).hexdigest(),
+            }
         if isinstance(item, str):
-            if item.startswith("data:image/"):
-                return f"<data-image:{len(item)} chars>"
-            if len(item) > 1000:
-                return item[:1000] + f"...<truncated {len(item) - 1000} chars>"
-            return item
+            return _mask_url_secrets(item)
         if item is None or isinstance(item, (bool, int, float)):
             return item
+        model_dump = getattr(item, "model_dump", None)
+        if callable(model_dump):
+            try:
+                return normalize(model_dump(mode="json"), depth + 1)
+            except Exception:  # noqa: BLE001
+                pass
         return str(item)
 
     normalized = normalize(value)
-    if not isinstance(normalized, dict):
-        normalized = {"value": normalized}
-    redacted = redact_payload(normalized)
     try:
-        encoded = json.dumps(redacted, ensure_ascii=False, default=str)
+        json.dumps(normalized, ensure_ascii=False, default=str)
     except Exception:
         return {"value": "<unserializable>"}
-    if len(encoded) <= _MAX_PAYLOAD_JSON_CHARS:
-        return redacted
-    return {
-        "_truncated": True,
-        "_original_len": len(encoded),
-        "preview": encoded[:_MAX_PAYLOAD_JSON_CHARS],
-    }
+    return normalized
+
+
+def _content_hash(value: Any) -> str | None:
+    if value is None:
+        return None
+    try:
+        encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode(
+            "utf-8"
+        )
+    except Exception:
+        return None
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def _fold_ledger_columns(row: dict[str, Any]) -> dict[str, Any]:
@@ -261,6 +375,38 @@ async def _write_api_call(row: dict[str, Any], *, writer: Writer | None = None) 
         LOGGER.warning("api_call_log_write_exception: %s", exc)
 
 
+async def _write_improvement_sample(
+    sample: dict[str, Any] | None,
+    *,
+    writer: Writer | None = None,
+) -> None:
+    if not sample:
+        return
+    if not all(
+        _nonempty(sample.get(key))
+        for key in ("user_id", "consent_event_id", "policy_version")
+    ):
+        return
+    if writer is not None:
+        result = writer(sample)
+        if inspect.isawaitable(result):
+            await result
+        return
+    try:
+        from persistence import get_pipeline_events_persistence
+
+        persistence = get_pipeline_events_persistence()
+        if persistence is None:
+            return
+        # Authorization and insert occur inside one database transaction, so an
+        # opt-out racing this write cannot pass a stale application-side check.
+        await persistence.rpc(IMPROVEMENT_RECORD_RPC, {"p_sample": sample})
+    except Exception as exc:  # noqa: BLE001 - observability cannot break a run
+        # Never include the sample or exception body: provider errors can echo
+        # user content. The event name is sufficient for the health dashboard.
+        LOGGER.warning("improvement_sample_write_failed: %s", type(exc).__name__)
+
+
 def _schedule(coro: Any) -> None:
     try:
         loop = asyncio.get_running_loop()
@@ -277,6 +423,8 @@ def _schedule(coro: Any) -> None:
 class ApiCallHandle:
     row: dict[str, Any]
     capture_raw: bool
+    capture_context: dict[str, Any] = field(default_factory=dict)
+    content_context: dict[str, Any] = field(default_factory=dict)
     request_payload: Any = None
     response_payload: Any = None
     started_monotonic: float = field(default_factory=time.monotonic)
@@ -300,7 +448,7 @@ class ApiCallHandle:
 
     def fail(self, exc: BaseException, *, status_code: int | None = None) -> None:
         self.error_type = type(exc).__name__
-        self.error_message = str(exc)[:1000]
+        self.error_message = "Provider call failed; use status and request ID for investigation."
         if status_code is not None:
             self.status_code = int(status_code)
 
@@ -314,14 +462,56 @@ class ApiCallHandle:
             finished["error_type"] = self.error_type
         if self.error_message:
             finished["error_message"] = self.error_message
-        request_payload = _safe_payload(self.request_payload, capture_raw=self.capture_raw)
-        response_payload = _safe_payload(self.response_payload, capture_raw=self.capture_raw)
-        if request_payload is not None:
-            finished["request_payload_sanitized"] = request_payload
-        if response_payload is not None:
-            finished["response_payload_sanitized"] = response_payload
-        finished["raw_payload_captured"] = bool(request_payload is not None or response_payload is not None)
+        # Content is never copied into the operational row. Capture state is
+        # represented by a separate, service-only sample linked via attempt_id.
+        finished["raw_payload_captured"] = False
         return finished
+
+    def finish_sample(self) -> dict[str, Any] | None:
+        if not self.capture_raw:
+            return None
+        request_payload = _safe_payload(self.request_payload, capture_raw=True)
+        response_payload = _safe_payload(self.response_payload, capture_raw=True)
+        prompt_text = _nonempty(self.content_context.get("prompt_text"))
+        input_assets = self.content_context.get("input_assets")
+        safe_input_assets = _safe_payload(input_assets, capture_raw=True)
+        if request_payload is None and response_payload is None and not prompt_text and not safe_input_assets:
+            return None
+        model = None
+        if isinstance(request_payload, dict):
+            model = _nonempty(request_payload.get("model"))
+        model = model or _nonempty((self.row.get("metadata") or {}).get("model"))
+        hashes = {
+            key: digest
+            for key, digest in {
+                "request_sha256": _content_hash(request_payload),
+                "response_sha256": _content_hash(response_payload),
+                "prompt_sha256": hashlib.sha256(prompt_text.encode("utf-8")).hexdigest()
+                if prompt_text
+                else None,
+                "input_assets_sha256": _content_hash(safe_input_assets),
+            }.items()
+            if digest
+        }
+        return {
+            "id": str(uuid.uuid4()),
+            "consent_event_id": _nonempty(self.capture_context.get("consent_event_id")),
+            "policy_version": _nonempty(self.capture_context.get("policy_version")),
+            "user_id": _nonempty(self.capture_context.get("user_id")),
+            "project_id": self.row.get("project_id"),
+            "execution_id": self.row.get("run_id"),
+            "stage_key": self.row.get("phase"),
+            "attempt_id": self.row.get("id"),
+            "provider_request_id": self.request_id,
+            "provider": self.row.get("provider") or "unknown",
+            "model": model,
+            "api_name": self.row.get("api_name"),
+            "request_payload": request_payload,
+            "response_payload": response_payload,
+            "prompt_text": prompt_text,
+            "input_assets": safe_input_assets,
+            "content_hashes": hashes,
+        }
 
 
 def _build_row(
@@ -352,11 +542,9 @@ def _build_row(
     )
     meta = dict(metadata or {})
     ledger = current_generation_ledger()
-    # Generation-ledger promotion: callers stamp phase / input_assets /
-    # prompt_text / output_asset_path into metadata (or the ambient
-    # generation_ledger() context); lift them into their dedicated columns so
-    # the admin Debug View can group by stage and render the input-images ->
-    # prompt -> output ledger without unpacking jsonb.
+    # Content remains in the ambient ledger only long enough to build a gated
+    # improvement sample. Operational rows retain non-reversible fingerprints
+    # and counts so staff can correlate attempts without seeing user content.
     phase = (
         _nonempty(meta.pop("phase", None))
         or _nonempty(ledger.get("phase"))
@@ -365,11 +553,20 @@ def _build_row(
     )
     input_assets = meta.pop("input_assets", None) or ledger.get("input_assets")
     prompt_text = _nonempty(meta.pop("prompt_text", None)) or _nonempty(ledger.get("prompt_text"))
-    if prompt_text and len(prompt_text) > _MAX_PROMPT_TEXT_CHARS:
-        prompt_text = prompt_text[:_MAX_PROMPT_TEXT_CHARS] + "...<truncated>"
     output_asset_path = _nonempty(meta.pop("output_asset_path", None)) or _nonempty(
         ledger.get("output_asset_path")
     )
+    fingerprints: dict[str, Any] = {}
+    if prompt_text:
+        fingerprints["prompt_sha256"] = hashlib.sha256(prompt_text.encode("utf-8")).hexdigest()
+        fingerprints["prompt_chars"] = len(prompt_text)
+    if isinstance(input_assets, list):
+        fingerprints["input_asset_count"] = len(input_assets)
+        fingerprints["input_assets_sha256"] = _content_hash(
+            _safe_payload(input_assets, capture_raw=True)
+        )
+    if fingerprints:
+        meta["content_fingerprints"] = fingerprints
     try:
         retention_days = int(os.getenv("MORPHEUSWIRE_API_LOG_RETENTION_DAYS") or _DEFAULT_RETENTION_DAYS)
     except ValueError:
@@ -389,9 +586,10 @@ def _build_row(
         "success": False,
         "metadata": meta,
         "phase": phase,
-        "input_assets": input_assets if isinstance(input_assets, list) else None,
-        "prompt_text": prompt_text,
+        "input_assets": None,
+        "prompt_text": None,
         "output_asset_path": output_asset_path,
+        "raw_payload_captured": False,
         "expires_at": _iso(_utc_now() + timedelta(days=retention_days)),
         "created_at": _iso(_utc_now()),
     }
@@ -413,8 +611,14 @@ async def record_api_call_async(
     metadata: dict[str, Any] | None = None,
     capture_raw: bool | None = None,
     writer: Writer | None = None,
+    improvement_writer: Writer | None = None,
 ) -> AsyncIterator[ApiCallHandle]:
-    capture = full_pipeline_observability_enabled() if capture_raw is None else bool(capture_raw)
+    capture = full_pipeline_observability_enabled() and capture_raw is not False
+    capture_context = current_observability_context()
+    content_context = current_generation_ledger()
+    if isinstance(metadata, dict):
+        content_context.setdefault("prompt_text", metadata.get("prompt_text"))
+        content_context.setdefault("input_assets", metadata.get("input_assets"))
     handle = ApiCallHandle(
         _build_row(
             provider=provider,
@@ -429,6 +633,8 @@ async def record_api_call_async(
             metadata=metadata,
         ),
         capture_raw=capture,
+        capture_context=capture_context,
+        content_context=content_context,
         request_payload=request_payload,
     )
     try:
@@ -439,6 +645,10 @@ async def record_api_call_async(
         raise
     finally:
         await _write_api_call(handle.finish_row(), writer=writer)
+        await _write_improvement_sample(
+            handle.finish_sample(),
+            writer=improvement_writer,
+        )
 
 
 @contextmanager
@@ -457,8 +667,14 @@ def record_api_call(
     metadata: dict[str, Any] | None = None,
     capture_raw: bool | None = None,
     writer: Writer | None = None,
+    improvement_writer: Writer | None = None,
 ) -> Iterator[ApiCallHandle]:
-    capture = full_pipeline_observability_enabled() if capture_raw is None else bool(capture_raw)
+    capture = full_pipeline_observability_enabled() and capture_raw is not False
+    capture_context = current_observability_context()
+    content_context = current_generation_ledger()
+    if isinstance(metadata, dict):
+        content_context.setdefault("prompt_text", metadata.get("prompt_text"))
+        content_context.setdefault("input_assets", metadata.get("input_assets"))
     handle = ApiCallHandle(
         _build_row(
             provider=provider,
@@ -473,6 +689,8 @@ def record_api_call(
             metadata=metadata,
         ),
         capture_raw=capture,
+        capture_context=capture_context,
+        content_context=content_context,
         request_payload=request_payload,
     )
     try:
@@ -483,6 +701,12 @@ def record_api_call(
         raise
     finally:
         _schedule(_write_api_call(handle.finish_row(), writer=writer))
+        _schedule(
+            _write_improvement_sample(
+                handle.finish_sample(),
+                writer=improvement_writer,
+            )
+        )
 
 
 __all__ = [

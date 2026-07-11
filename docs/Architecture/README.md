@@ -69,13 +69,28 @@ audit artifacts. The runtime is in-process and must not depend on MapCog HTTP,
 a Node/Chromium sidecar, or a sibling repository. See
 `docs/Architecture/NATIVE_3D_ENGINE.md`.
 
-Workflow observability snapshot rule: local frontend-driven runs enable a
-per-project shadow SQLite ledger that records run/stage/work-item/attempt,
-artifact hashes, and declared lineage without changing job claim authority.
-Portable JSON/Markdown integrity reports reconcile the ledger against the
-manifest, quality gates, telemetry, filesystem, and native-3D handoff. Studio's
-project-level Integrity panel is the operator surface. See
+Workflow transaction and observability snapshot rule: jobs remain queue/claim
+authority. Every worker subprocess uses the canonical Stage 0-7 registry and a
+shadow ledger. Stage 2 additionally requires a fenced lease, strict handoff
+bundle, content-addressed output objects, and one atomic commit covering the
+stage, work item, attempt, artifact evidence, lease, run, and outbox event.
+Portable reports and the Admin Console reconcile those facts against the
+manifest, quality gates, telemetry, filesystem, and native-3D handoff. See
+`docs/AGENT_READ_HERE_FIRST/PIPELINE_STAGE_CONTRACTS.md` and
 `docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`.
+
+Schema snapshot rule: schema v4 separates authored narrative/spatial facts from
+derived prompt/media projections. The v3 graph remains a compatibility read
+model during cutover; `graph/narrative_graph.v4.json` and
+`graph/schema_v4_overlap_audit.json` are required Stage-3 evidence. New authored
+fields must not duplicate media paths, prompts, or retired presence aliases.
+
+Improvement-data snapshot rule: exact provider inputs/outputs are off by
+default and may be submitted only by an active beta user with a current,
+versioned opt-in event. Operational logs are content-free. Consent changes and
+sample insertion serialize in the database; opt-out marks samples for immediate
+purge. Staff can suppress capture or purge samples but cannot enable it. See
+`docs/Architecture/PRODUCTION_OPERATIONS.md`.
 
 Agent-output contract rule: every live structured agent has a stable schema
 name in `agent_prompts/contracts.json`. The runtime validates each Draft 2020-12
@@ -124,3 +139,9 @@ names on usage jobs. Mechanical project reporting lives in
 `web/admin_console_mechanics.py` and combines token cost, image/video generation
 metadata, prompt-input metadata, onboarding/source text size, pipeline events,
 usage jobs, and infra sessions for the Costs and Projects tabs.
+
+Admin Console operations rule: the staff navigation is organized as Overview,
+Pipeline, Health & IT, Costs & Finance, Users & Access, Analytics, and
+Administration. These are read/repair surfaces over authoritative queue,
+workflow, cost, access, and consent records; project debug toggles must never
+become capture authority.

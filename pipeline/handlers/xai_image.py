@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import logging
 import os
 import time
@@ -160,22 +161,28 @@ class XAIImageHandler(BaseHandler):
         except Exception as exc:
             response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
             logger.warning(
-                "xai_image_generation_failed model=%s status=%s response=%s",
+                "xai_image_generation_failed model=%s status=%s response_bytes=%s response_sha256=%s",
                 model,
                 response.status_code if response is not None else None,
-                _tail_text(response.text if response is not None else ""),
+                len(response.content) if response is not None else 0,
+                hashlib.sha256(response.content).hexdigest()
+                if response is not None and response.content
+                else None,
                 exc_info=True,
             )
             return XAIImageOutput(
                 success=False,
                 model_used=model,
-                error=f"{type(exc).__name__}: {exc}",
+                error=f"{type(exc).__name__}: upstream image generation failed",
                 elapsed_s=time.monotonic() - t0,
                 error_detail={
-                    "error": str(exc),
+                    "error": "Upstream image generation failed.",
                     "failure_type": "XAI_IMAGE_ERROR",
                     "upstream_status": response.status_code if response is not None else None,
-                    "response_preview": _tail_text(response.text if response is not None else ""),
+                    "response_bytes": len(response.content) if response is not None else 0,
+                    "response_sha256": hashlib.sha256(response.content).hexdigest()
+                    if response is not None and response.content
+                    else None,
                 },
             )
 

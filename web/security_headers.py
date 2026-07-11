@@ -52,12 +52,28 @@ def _build_default_csp(supabase_origin: str) -> str:
         # hashes at frontend build time (or inject a per-response nonce where
         # index.html is served) and drop 'unsafe-inline' then. Operators can
         # tighten this today via the MORPHEUSWIRE_CSP override.
-        "script-src 'self' 'unsafe-inline'",
+        (
+            "script-src 'self' 'unsafe-inline' "
+            "https://js.stripe.com https://*.js.stripe.com "
+            "https://checkout.stripe.com https://maps.googleapis.com"
+        ),
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' data: https://fonts.gstatic.com",
-        f"img-src 'self' data: blob: {supabase_origin}".strip(),
+        (
+            f"img-src 'self' data: blob: {supabase_origin} "
+            "https://*.stripe.com https://*.link.com"
+        ).strip(),
         f"media-src 'self' blob: {supabase_origin}".strip(),
-        f"connect-src 'self' {supabase_origin} wss://*.supabase.co".strip(),
+        (
+            f"connect-src 'self' {supabase_origin} wss://*.supabase.co "
+            "https://api.stripe.com https://checkout.stripe.com "
+            "https://maps.googleapis.com https://link.com https://*.link.com"
+        ).strip(),
+        (
+            "frame-src https://js.stripe.com https://*.js.stripe.com "
+            "https://hooks.stripe.com https://checkout.stripe.com "
+            "https://link.com https://*.link.com"
+        ),
         "frame-ancestors 'none'",
         "base-uri 'self'",
         "form-action 'self'",

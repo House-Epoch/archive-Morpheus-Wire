@@ -588,18 +588,31 @@ def _request_usage_metadata(
 
 
 def _api_response_summary(response: Any) -> dict[str, Any]:
+    model_dump = getattr(response, "model_dump", None)
+    if callable(model_dump):
+        try:
+            dumped = model_dump(mode="json")
+            if isinstance(dumped, dict):
+                return dumped
+        except Exception:  # noqa: BLE001 - capture is best effort
+            pass
     usage: dict[str, Any] = {}
     if extract_usage_from_response is not None:
         try:
             usage = extract_usage_from_response(response)
         except Exception:
             usage = {}
-    return {
+    summary: dict[str, Any] = {
         "id": getattr(response, "id", None),
         "model": getattr(response, "model", None),
         "usage": usage,
         "choice_count": len(getattr(response, "choices", []) or []),
     }
+    choices = getattr(response, "choices", None) or []
+    if choices:
+        message = getattr(choices[0], "message", None)
+        summary["output_text"] = getattr(message, "content", None)
+    return summary
 
 
 def _agent_prompt_identity(

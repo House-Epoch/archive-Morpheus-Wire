@@ -1415,7 +1415,11 @@ async def test_extend_video_rejects_failed_prediction(tmp_path: Path) -> None:
         )
 
     assert exc_info.value.status_code == 502
-    assert exc_info.value.detail == "blocked"
+    assert exc_info.value.detail == {
+        "error": "Video extension generation failed",
+        "prediction_id": "pred_1",
+        "provider_status": "failed",
+    }
 
 
 @pytest.mark.asyncio

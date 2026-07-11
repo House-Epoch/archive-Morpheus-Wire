@@ -37,6 +37,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from media.ffmpeg_runner import run_ffmpeg, run_ffprobe
+from core.usage_tracking import usage_job_forward_headers
 from pipeline.agent.operations.media_tools.revisions import ensure_media_head_local_sync
 from pipeline.agent.skills.media_tools._schema import MediaRef
 
@@ -133,6 +134,7 @@ async def _upload_via_sidecar(sidecar_url: str, abs_path: str, client: httpx.Asy
     resp = await client.post(
         f"{sidecar_url}/internal/upload-to-replicate",
         json={"file_path": abs_path},
+        headers=usage_job_forward_headers(),
     )
     resp.raise_for_status()
     payload = resp.json()

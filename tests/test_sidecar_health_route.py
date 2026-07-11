@@ -41,7 +41,7 @@ def test_health_route_reports_ok_after_dependency_probe() -> None:
     assert response.json() == {
         "status": "ok",
         "service": "web",
-        "dependencies": {"supabase": "ok"},
+        "dependencies": {"supabase": "ok", "internalApiAuthentication": "ok"},
         "mode": "hosted",
         "executionMode": "queue",
         "supabaseConfigured": True,
@@ -70,5 +70,30 @@ def test_health_route_reports_degraded_without_persistence() -> None:
 
     assert response.status_code == 503
     assert response.json()["status"] == "degraded"
-    assert response.json()["dependencies"] == {"supabase": "error: not_configured"}
+    assert response.json()["dependencies"] == {
+        "supabase": "error: not_configured",
+        "internalApiAuthentication": "ok",
+    }
     assert response.json()["mode"] == "single-project"
+
+
+def test_health_route_fails_readiness_when_internal_secret_is_required() -> None:
+    persistence = _FakePipelineJobsPersistence()
+    client = _client_for(
+        HealthRouteDependencies(
+            get_pipeline_jobs_persistence=lambda _client: persistence,
+            get_http_client=lambda: object(),
+            pipeline_jobs_table="pipeline_jobs",
+            hosted_mode=True,
+            execution_mode_label="queue",
+            replicate_configured=True,
+            xai_configured=True,
+            internal_secret_required=True,
+            internal_secret_configured=False,
+        )
+    )
+
+    response = client.get("/health")
+
+    assert response.status_code == 503
+    assert response.json()["dependencies"]["internalApiAuthentication"] == "error: not_configured"

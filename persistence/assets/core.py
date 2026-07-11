@@ -253,6 +253,13 @@ def should_persist_rel_path(rel_path: str | Path) -> bool:
         return False
     if rel.startswith((".cache/", "cache/", "__pycache__/")):
         return False
+    # Runtime logs can contain provider/user text from older code paths. Health
+    # and lifecycle metadata is persisted through structured database tables;
+    # raw log files are never project assets.
+    if rel.startswith("logs/"):
+        return False
+    if rel.startswith(".pipeline/staging/"):
+        return False
     if rel.startswith("dispatch/manifest_queue/"):
         return False
     if rel.startswith("graph/assembly_queue/"):

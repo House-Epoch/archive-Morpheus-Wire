@@ -2,11 +2,11 @@
 
 ## Outcome
 
-Frontend-driven local pipeline runs now produce a durable, queryable execution
-ledger and portable integrity reports without changing execution authority.
+Pipeline runs now produce a durable, queryable shadow execution ledger and
+portable integrity reports without changing queue/claim authority.
 `morpheuswire_pipeline_jobs` remains the only queue/claim/lease authority. The
-ledger is a shadow recorder used to prove what a run, stage, attempt, and
-artifact actually did.
+workflow ledger proves what a run, stage, attempt, and artifact actually did;
+its stage lease fences compiler completion and does not claim queue jobs.
 
 This closes a different failure class than ordinary logging: a process can
 return success while dropping authored spatial data, omitting an artifact, or
@@ -58,6 +58,10 @@ The local schema is versioned by `workflow_meta.schema_version` and contains:
 - `artifact_edges`: declared input-to-output lineage.
 - `workflow_events`: recorder lifecycle events.
 - `anomalies`: reconciled integrity findings and evidence.
+- `stage_leases`: monotonic fence versions and terminal lease state.
+- `stage_commits`: immutable manifest identity keyed by input and contract
+  hashes.
+- `outbox_events`: atomic downstream notification evidence.
 
 Secrets are never enumerated from the environment. The recorder uses an
 allowlist of non-secret runtime settings, excludes common secret/key files from
@@ -78,9 +82,10 @@ every phase it:
 6. reruns the phase reuse/quality contract after success;
 7. exports a live report after each terminal stage and after the run.
 
-Ledger write/report failures are fail-open and can never convert valid pipeline
-work into a user-visible pipeline failure. Conversely, a pipeline exception is
-recorded before it is re-raised.
+Report/export failures are fail-open. A required transactional Stage-2 commit is
+not observability-only: if its validation, fence, object verification, or atomic
+database commit fails, the job cannot be reported successful. Conversely, a
+pipeline exception is recorded before it is re-raised.
 
 ## Integrity findings
 
@@ -188,23 +193,27 @@ ceiling (default 128 MiB). Larger files retain path/size/mtime and an explicit
 
 ## Supabase path
 
-The repository contains two unapplied ledger migrations for later hosted
-shadow persistence:
+The hosted shadow/transaction path is defined by these ordered migrations:
 
 - `20260710090000_workflow_ledger_baseline.sql`
 - `20260710193000_workflow_observability_extensions.sql`
+- `20260711130000_fenced_transactional_stage_commits.sql`
 
-The extension adds rich timing/error/config columns, an artifact registry, and
-workflow anomaly rows. RLS is enabled with no public policies. Applying the
-migrations alone does not enable a remote sink or change claim authority.
+The extension adds timing/error/config columns, artifact evidence, and anomaly
+rows. The fenced migration adds service-only lease/begin/heartbeat/commit/release
+RPCs. Stage 2 dual-records its locally verified commit through those RPCs. RLS
+is enabled with no public access. None of these functions claims a pipeline job;
+the existing jobs table remains authoritative.
 
-Hosted rollout remains:
+Hosted rollout/check remains:
 
-1. apply/verify migrations;
-2. implement an idempotent Supabase shadow sink/outbox reconciliation;
-3. keep `MORPHEUSWIRE_WORKFLOW_LEDGER=shadow` and jobs authoritative;
-4. prove terminal status, item, artifact, write-failure, and lag parity;
-5. only then implement and separately canary primary claim semantics.
+1. apply and verify the ordered migrations;
+2. configure `MORPHEUSWIRE_WORKFLOW_LEDGER=shadow` and keep jobs authoritative;
+3. run a Stage-2 canary and verify matching run, stage, item, attempt, commit,
+   artifact, lease, and outbox rows;
+4. verify a forced abort becomes terminal and a stale fence cannot commit;
+5. reconcile outbox lag and open-stage anomalies in Admin Console;
+6. only then consider a separately designed primary claim cutover.
 
 ## Operator commands
 

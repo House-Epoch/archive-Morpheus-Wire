@@ -1464,7 +1464,10 @@ function App() {
           <ConsentGate
             accessToken={session.access_token}
             supportEmail={supportEmail}
-            onAccepted={(consent) => setBootstrap((prev) => (prev ? { ...prev, consent } : prev))}
+            improvementOptInAvailable={bootstrap.viewer.role === 'beta_user'}
+            onAccepted={(consent, privacyPreferences) => setBootstrap((prev) => (
+              prev ? { ...prev, consent, privacyPreferences: privacyPreferences ?? prev.privacyPreferences } : prev
+            ))}
             onSignOut={() => {
               void resetAccessFlow();
             }}
@@ -1531,6 +1534,7 @@ function App() {
             viewer={bootstrap.viewer}
             supportEmail={supportEmail}
             initialProfile={profileOverride ?? bootstrap.profile ?? null}
+            initialPrivacyPreferences={bootstrap.privacyPreferences ?? null}
             onBack={() => moveToSurface('studio')}
           />
         </Suspense>

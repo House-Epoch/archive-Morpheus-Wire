@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, AtSign, Loader2, Mail, Save, Trash2, Upload, UserCircle } from 'lucide-react';
-import type { AuthViewerState, UserProfile } from '../types/auth';
-import { deleteAvatar, fetchProfile, updateProfile, uploadAvatar } from '../lib/profileApi';
+import type { AuthViewerState, PrivacyPreferences, UserProfile } from '../types/auth';
+import {
+  deleteAvatar,
+  fetchPrivacyPreferences,
+  fetchProfile,
+  updatePrivacyPreferences,
+  updateProfile,
+  uploadAvatar,
+} from '../lib/profileApi';
 import { formatRoleLabel } from '../lib/permissions';
 
 const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
@@ -11,15 +18,27 @@ interface ProfilePageProps {
   viewer: AuthViewerState;
   supportEmail: string;
   initialProfile?: UserProfile | null;
+  initialPrivacyPreferences?: PrivacyPreferences | null;
   onBack(): void;
 }
 
-export function ProfilePage({ viewer, supportEmail, initialProfile = null, onBack }: ProfilePageProps) {
+export function ProfilePage({
+  viewer,
+  supportEmail,
+  initialProfile = null,
+  initialPrivacyPreferences = null,
+  onBack,
+}: ProfilePageProps) {
   const [profile, setProfile] = useState<UserProfile | null>(initialProfile);
   const [displayName, setDisplayName] = useState(initialProfile?.display_name || '');
   const [socialHandle, setSocialHandle] = useState(initialProfile?.social_handle || '');
   const [newsletter, setNewsletter] = useState(initialProfile?.newsletter_opt_in || false);
-  const [dataShare, setDataShare] = useState(initialProfile?.data_share_opt_in || false);
+  const [privacyPreferences, setPrivacyPreferences] = useState<PrivacyPreferences | null>(
+    initialPrivacyPreferences,
+  );
+  const [dataShare, setDataShare] = useState(
+    initialPrivacyPreferences?.submitDataForImprovement || false,
+  );
   const [loading, setLoading] = useState(!initialProfile);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -71,7 +90,6 @@ export function ProfilePage({ viewer, supportEmail, initialProfile = null, onBac
         setDisplayName(next.display_name || '');
         setSocialHandle(next.social_handle || '');
         setNewsletter(next.newsletter_opt_in);
-        setDataShare(next.data_share_opt_in);
       })
       .catch(() => {
         // swallow — the form is still editable with empty defaults
@@ -85,6 +103,25 @@ export function ProfilePage({ viewer, supportEmail, initialProfile = null, onBac
     };
   }, [initialProfile]);
 
+  useEffect(() => {
+    if (initialPrivacyPreferences || viewer.role !== 'beta_user') return;
+    const controller = new AbortController();
+    let active = true;
+    fetchPrivacyPreferences(controller.signal)
+      .then((next) => {
+        if (!active || !next) return;
+        setPrivacyPreferences(next);
+        setDataShare(next.submitDataForImprovement);
+      })
+      .catch(() => {
+        // Optional capture fails closed; profile fields remain editable.
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [initialPrivacyPreferences, viewer.role]);
+
   const handleSave = async () => {
     setSaving(true);
     setSaveError(null);
@@ -93,9 +130,15 @@ export function ProfilePage({ viewer, supportEmail, initialProfile = null, onBac
         display_name: displayName.trim(),
         social_handle: socialHandle.trim(),
         newsletter_opt_in: newsletter,
-        data_share_opt_in: dataShare,
       });
       if (next) setProfile(next);
+      if (
+        privacyPreferences?.eligible
+        && privacyPreferences.submitDataForImprovement !== dataShare
+      ) {
+        const updatedPrivacy = await updatePrivacyPreferences(dataShare, 'profile');
+        setPrivacyPreferences(updatedPrivacy);
+      }
       setSavedAt(Date.now());
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : 'Could not save profile.');
@@ -242,20 +285,24 @@ export function ProfilePage({ viewer, supportEmail, initialProfile = null, onBac
                 <em>Product updates + roadmap notes. About one email per month.</em>
               </span>
             </label>
-            <label className="profile-toggle">
-              <input
-                type="checkbox"
-                checked={dataShare}
-                onChange={(e) => setDataShare(e.target.checked)}
-              />
-              <span>
-                <strong>Data share for improvements</strong>
-                <em>
-                  Lets the team review anonymized projects to improve pipeline quality. You
-                  can opt out at any time.
-                </em>
-              </span>
-            </label>
+            {viewer.role === 'beta_user' ? (
+              <label className="profile-toggle">
+                <input
+                  type="checkbox"
+                  checked={dataShare}
+                  disabled={!privacyPreferences?.eligible}
+                  onChange={(e) => setDataShare(e.target.checked)}
+                />
+                <span>
+                  <strong>Submit data for improvement</strong>
+                  <em>
+                    Lets staff review the exact prompts, provider inputs, and outputs from beta
+                    runs for up to {privacyPreferences?.retentionDays ?? 7} days. Off by default;
+                    you can turn it off at any time.
+                  </em>
+                </span>
+              </label>
+            ) : null}
           </fieldset>
 
           <div className="profile-actions">

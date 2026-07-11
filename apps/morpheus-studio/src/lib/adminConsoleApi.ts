@@ -2522,6 +2522,13 @@ export interface DebugSettings {
   debug_retention: boolean;
   raw_capture: boolean;
   raw_capture_expires_at: string | null;
+  improvement_capture_active: boolean;
+  improvement_capture_eligible: boolean;
+  improvement_capture_source: 'beta_onboarding' | 'profile' | 'admin_suppression' | null;
+  improvement_capture_updated_at: string | null;
+  improvement_sample_count: number;
+  improvement_retention_days: number;
+  staff_can_enable: false;
 }
 
 export interface DebugProjectRow {
@@ -2583,6 +2590,22 @@ export interface ProjectDebugOverview {
   jobs: DebugJobRow[];
   recent_errors: DebugEventRow[];
   settings: DebugSettings;
+  workflow: {
+    runs: Record<string, unknown>[];
+    stages: Record<string, unknown>[];
+    commits: Record<string, unknown>[];
+    anomalies: Record<string, unknown>[];
+    contracts: Array<{
+      phase: number;
+      key: string;
+      version: string;
+      label: string;
+      contract_hash: string;
+      transactional: boolean;
+      requires_native_3d: boolean;
+      prior_frame_conditioning: boolean;
+    }>;
+  };
   totals: {
     cost_usd: number;
     token_count?: number;
@@ -2731,6 +2754,12 @@ export interface ProjectDebugStageDetail {
     snapshots: Record<string, unknown>[];
     recent_ops: Record<string, unknown>[];
   } | null;
+  workflow: {
+    stages: Record<string, unknown>[];
+    commits: Record<string, unknown>[];
+    anomalies: Record<string, unknown>[];
+    contract: { key: string; version: string; contract_hash: string };
+  };
   payloads_included: boolean;
   generated_at: string;
 }
@@ -2765,7 +2794,7 @@ export async function fetchProjectDebugStage(
 export async function updateProjectDebugSettings(
   teamId: string,
   projectId: string,
-  payload: { debug_retention?: boolean; raw_capture?: boolean },
+  payload: { suppress_capture?: boolean; purge_improvement_samples?: boolean },
   opts: AdminConsoleApiOptions,
 ): Promise<{ settings: DebugSettings; project_id: string }> {
   return request(

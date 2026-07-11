@@ -661,6 +661,14 @@ app.include_router(
             execution_mode_label=QUEUE_EXECUTION_MODE_LABEL,
             replicate_configured=bool(REPLICATE_API_TOKEN),
             xai_configured=bool(XAI_API_KEY),
+            internal_secret_required=str(
+                os.getenv("MORPHEUSWIRE_REQUIRE_INTERNAL_SHARED_SECRET")
+                or ("1" if os.getenv("RAILWAY_ENVIRONMENT_NAME") else "0")
+            ).strip().lower()
+            in {"1", "true", "yes", "on"},
+            internal_secret_configured=bool(
+                str(os.getenv("MORPHEUSWIRE_INTERNAL_SHARED_SECRET") or "").strip()
+            ),
         )
     )
 )
@@ -735,11 +743,22 @@ app.middleware("http")(_sidecar_internal_generation.usage_job_binding_middleware
 # usage context is resolved.
 _INTERNAL_SHARED_SECRET = (os.getenv("MORPHEUSWIRE_INTERNAL_SHARED_SECRET") or "").strip()
 _INTERNAL_SECRET_HEADER = "x-morpheuswire-internal-secret"
+_REQUIRE_INTERNAL_SHARED_SECRET = str(
+    os.getenv("MORPHEUSWIRE_REQUIRE_INTERNAL_SHARED_SECRET")
+    or ("1" if os.getenv("RAILWAY_ENVIRONMENT_NAME") else "0")
+).strip().lower() in {"1", "true", "yes", "on"}
 
 
 @app.middleware("http")
 async def _internal_shared_secret_guard(request: Request, call_next):
-    if _INTERNAL_SHARED_SECRET and request.url.path.startswith("/internal/"):
+    internal_request = request.url.path.startswith("/internal/")
+    trusted_internal_request = False
+    if internal_request and _REQUIRE_INTERNAL_SHARED_SECRET and not _INTERNAL_SHARED_SECRET:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "internal_shared_secret_not_configured"},
+        )
+    if _INTERNAL_SHARED_SECRET and internal_request:
         provided = (request.headers.get(_INTERNAL_SECRET_HEADER) or "").strip()
         # Constant-time compare so a mismatch length/prefix can't be timed.
         if not hmac.compare_digest(provided, _INTERNAL_SHARED_SECRET):
@@ -747,6 +766,34 @@ async def _internal_shared_secret_guard(request: Request, call_next):
                 status_code=401,
                 content={"detail": "invalid_internal_shared_secret"},
             )
+        trusted_internal_request = True
+
+    if trusted_internal_request and request.headers.get(
+        "X-MorpheusWire-Improvement-Capture"
+    ) == "1":
+        user_id = str(request.headers.get("X-MorpheusWire-User-Id") or "").strip()
+        consent_event_id = str(
+            request.headers.get("X-MorpheusWire-Improvement-Consent-Event") or ""
+        ).strip()
+        policy_version = str(
+            request.headers.get("X-MorpheusWire-Improvement-Policy") or ""
+        ).strip()
+        if user_id and consent_event_id and policy_version == "improvement-v1":
+            from observability.api_call_logger import activate_full_pipeline_observability
+
+            with activate_full_pipeline_observability(
+                True,
+                project_id=str(
+                    request.headers.get("X-MorpheusWire-Project-Id") or ""
+                ).strip()
+                or None,
+                run_id=str(request.headers.get("X-MorpheusWire-Run-Id") or "").strip()
+                or None,
+                user_id=user_id,
+                consent_event_id=consent_event_id,
+                policy_version=policy_version,
+            ):
+                return await call_next(request)
     return await call_next(request)
 
 

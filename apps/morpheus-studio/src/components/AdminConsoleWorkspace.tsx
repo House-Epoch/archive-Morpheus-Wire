@@ -25,12 +25,12 @@ import { listTeams } from '../lib/adminConsoleApi';
 // Admin console redesign: 15 tabs -> 7 sections (plan §2).
 type ConsoleTabId =
   | 'overview'
-  | 'projects'
-  | 'live_ops'
-  | 'errors'
-  | 'users'
-  | 'finance'
-  | 'content';
+  | 'pipeline'
+  | 'health_it'
+  | 'costs_finance'
+  | 'users_access'
+  | 'analytics'
+  | 'administration';
 
 interface ConsoleTabDef {
   id: ConsoleTabId;
@@ -52,24 +52,24 @@ const GROUPS: ConsoleGroupDef[] = [
     label: 'Operate',
     tabs: [
       { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-      { id: 'projects', label: 'Projects', icon: BriefcaseBusiness },
-      { id: 'live_ops', label: 'Live Ops', icon: Activity },
-      { id: 'errors', label: 'Errors', icon: AlertTriangle },
+      { id: 'pipeline', label: 'Pipeline', icon: BriefcaseBusiness },
+      { id: 'health_it', label: 'Health & IT', icon: Activity },
     ],
   },
   {
     id: 'business',
-    label: 'Business',
+    label: 'Manage',
     tabs: [
-      { id: 'users', label: 'Users & Wallets', icon: Users },
-      { id: 'finance', label: 'Finance', icon: DollarSign },
+      { id: 'costs_finance', label: 'Costs & Finance', icon: DollarSign },
+      { id: 'users_access', label: 'Users & Access', icon: Users },
+      { id: 'analytics', label: 'Analytics', icon: AlertTriangle },
     ],
   },
   {
     id: 'content',
-    label: 'Content',
+    label: 'Govern',
     tabs: [
-      { id: 'content', label: 'Content', icon: Newspaper },
+      { id: 'administration', label: 'Administration', icon: Newspaper },
     ],
   },
 ];
@@ -292,13 +292,13 @@ function mapLegacyDestination(destination: string): ConsoleTabId {
     case 'operations':
     case 'system_health':
     case 'reports':
-      return 'live_ops';
+      return 'health_it';
     case 'usage':
-      return 'finance';
+      return 'costs_finance';
     case 'members':
-      return 'users';
+      return 'users_access';
     case 'projects':
-      return 'projects';
+      return 'pipeline';
     default:
       return 'overview';
   }
@@ -321,7 +321,7 @@ function TabContent({
   supportEmail: string;
   onNavigate: (tabId: ConsoleTabId) => void;
 }) {
-  if (tab === 'content') {
+  if (tab === 'administration') {
     return <ContentHub teamId={teamId} accessToken={accessToken} supportEmail={supportEmail} />;
   }
 
@@ -336,10 +336,10 @@ function TabContent({
           teamId={teamId}
           accessToken={accessToken}
           canSeeAdminOnly={canSeeAdminOnly}
-          onNavigate={onNavigate}
+          onNavigate={(destination) => onNavigate(mapLegacyDestination(destination))}
         />
       );
-    case 'projects':
+    case 'pipeline':
       return (
         <ProjectsSection
           teamId={teamId}
@@ -347,16 +347,16 @@ function TabContent({
           isSuperAdmin={viewer.isSuperAdmin}
         />
       );
-    case 'live_ops':
+    case 'health_it':
       return <LiveOpsHub accessToken={accessToken} />;
-    case 'errors':
+    case 'analytics':
       return (
         <ObservabilityHub
           accessToken={accessToken}
           onNavigate={(destination) => onNavigate(mapLegacyDestination(destination))}
         />
       );
-    case 'users':
+    case 'users_access':
       return (
         <UsersWalletsHub
           teamId={teamId}
@@ -366,7 +366,7 @@ function TabContent({
           canReviewTrials={viewer.canGrantTrialAccess || viewer.permissions.includes('advertising_trials')}
         />
       );
-    case 'finance':
+    case 'costs_finance':
       return (
         <FinanceHub
           teamId={teamId}
