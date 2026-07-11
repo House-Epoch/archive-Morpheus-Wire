@@ -128,9 +128,12 @@ def _parse_json_response(raw_text: str, *, context: str = "") -> dict[str, Any]:
        trailing text.
     4. If raw_decode returns a non-dict (preamble scenario), scan for the
        first `{` that begins a balanced JSON object and retry from there.
-    5. Re-raise the original JSONDecodeError if nothing resembling a dict
-       can be recovered. A single ERROR-level preview is logged so the
-       offending response shape can be inspected without a redeploy.
+    5. Complete a truncated object/array wrapper when every delimiter seen so
+       far is structurally valid and only closing delimiters are missing.
+    6. Try json_repair for other malformed provider output.
+    7. Re-raise the original JSONDecodeError if nothing resembling a dict can
+       be recovered. A single ERROR-level preview is logged so the offending
+       response shape can be inspected without a redeploy.
     """
     text = (raw_text or "").strip()
     fence_match = _JSON_FENCE_RE.match(text)
@@ -215,6 +218,61 @@ def _parse_json_response(raw_text: str, *, context: str = "") -> dict[str, Any]:
                     trailing[:200],
                 )
             return payload
+
+        # Deterministic truncated-wrapper repair. Python/json-repair versions
+        # disagree on whether a fully valid object missing only its final `}`
+        # is recoverable. Balance delimiters ourselves, but only when strings
+        # are closed and every closing delimiter already present matches the
+        # most recent opener. This cannot rewrite values or punctuation.
+        def _complete_truncated_container(candidate: str) -> dict[str, Any] | None:
+            stack: list[str] = []
+            in_string = False
+            escape = False
+            matching_open = {"}": "{", "]": "["}
+            for ch in candidate:
+                if escape:
+                    escape = False
+                    continue
+                if ch == "\\" and in_string:
+                    escape = True
+                    continue
+                if ch == '"':
+                    in_string = not in_string
+                    continue
+                if in_string:
+                    continue
+                if ch in "{[":
+                    stack.append(ch)
+                    continue
+                if ch in "}]":
+                    if not stack or stack[-1] != matching_open[ch]:
+                        return None
+                    stack.pop()
+
+            if in_string or escape or not stack:
+                return None
+            suffix = "".join("}" if opener == "{" else "]" for opener in reversed(stack))
+            try:
+                completed = json.loads(candidate + suffix)
+            except json.JSONDecodeError:
+                return None
+            return completed if isinstance(completed, dict) and completed else None
+
+        truncated_candidates = [
+            text[idx:]
+            for idx in (i for i, ch in enumerate(text) if ch == "{")
+            if _is_top_level_candidate(idx)
+        ]
+        for candidate in truncated_candidates:
+            completed = _complete_truncated_container(candidate)
+            if completed is None:
+                continue
+            logger.warning(
+                "Recovered JSON object by completing truncated delimiters%s (len=%d)",
+                f" ({context})" if context else "",
+                len(candidate),
+            )
+            return completed
 
         # Final fallback: structurally repair malformed JSON. Providers without
         # strict json_schema enforcement (e.g. DeepSeek's json_object mode) can

@@ -151,7 +151,8 @@ def test_manifest_block_details_replace_generic_system_exit(tmp_path: Path) -> N
 
     assert report["run"]["errorType"] == "RuntimeError"
     assert report["stages"][0]["errorType"] == "RuntimeError"
-    assert report["stages"][0]["errorMessage"].endswith("<project>\\creative_output\\checkpoint.json.tmp")
+    normalized_error = report["stages"][0]["errorMessage"].replace("\\", "/")
+    assert normalized_error.endswith("<project>/creative_output/checkpoint.json.tmp")
     assert str(project) not in report["stages"][0]["errorMessage"]
     assert "stage_terminal_failure" in {item["code"] for item in report["anomalies"]}
 
