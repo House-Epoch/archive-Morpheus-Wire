@@ -60,6 +60,8 @@ export interface TeamOverview {
   open_alerts: UsageAlert[];
 }
 
+export type UsageJobCostClass = 'billable' | 'platform_loss' | 'in_flight' | 'unknown' | string;
+
 export interface UsageJobRow {
   id: string;
   project_id: string | null;
@@ -69,13 +71,27 @@ export interface UsageJobRow {
   frame_id: string | null;
   asset_id: string | null;
   handler: string | null;
-  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'paused' | 'canceled' | string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'paused' | 'canceled' | 'interrupted' | string;
+  /** Derived charge class: billable to user vs platform loss (error-recovery redos). */
+  cost_class?: UsageJobCostClass;
   started_at: string | null;
   completed_at: string | null;
   duration_ms: number | null;
   estimated_cost_usd: number;
   metadata: Record<string, unknown> | null;
   created_at: string;
+  run_id?: string | null;
+}
+
+export interface TeamJobsResponse {
+  jobs: UsageJobRow[];
+  limit: number;
+  offset: number;
+  totals?: {
+    billable_usd: number;
+    platform_loss_usd: number;
+    api_cost_usd: number;
+  };
 }
 
 export interface TokenBreakdownResolutionSlot {
@@ -216,7 +232,7 @@ export async function fetchTeamJobs(
     projectId?: string;
     jobType?: string;
   },
-): Promise<{ jobs: UsageJobRow[]; limit: number; offset: number }> {
+): Promise<TeamJobsResponse> {
   const params = new URLSearchParams();
   if (opts.limit != null) params.set('limit', String(opts.limit));
   if (opts.offset != null) params.set('offset', String(opts.offset));
@@ -2071,10 +2087,20 @@ export interface CostsOverviewResponse {
   infra_by_service: Record<string, number>;
   totals: {
     external_api: number;
+    billable_api?: number;
+    platform_loss_api?: number;
+    unattributed_api?: number;
     infra: number;
     project_attributed_infra?: number;
     unattributed_infra?: number;
     grand_total: number;
+  };
+  /** User-billable vs platform-loss (error-recovery redos) API spend. */
+  charge_split?: {
+    billable_usd: number;
+    platform_loss_usd: number;
+    unattributed_usd: number;
+    note: string;
   };
   cost_reconciliation?: {
     project_attributed_infra: number;

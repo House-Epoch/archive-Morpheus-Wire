@@ -270,7 +270,7 @@ async def team_jobs(
 
     params: dict[str, Any] = {
         "team_id": f"eq.{team_id}",
-        "select": "id,project_id,pipeline_job_id,job_type,phase,frame_id,asset_id,handler,status,started_at,completed_at,duration_ms,estimated_cost_usd,metadata,created_at",
+        "select": "id,project_id,pipeline_job_id,job_type,phase,frame_id,asset_id,handler,status,started_at,completed_at,duration_ms,estimated_cost_usd,metadata,created_at,run_id",
         "order": "created_at.desc",
         "limit": str(limit),
         "offset": str(offset),
@@ -282,7 +282,36 @@ async def team_jobs(
     if job_type:
         params["job_type"] = f"eq.{job_type}"
     rows = await _pgrest_get("morpheuswire_usage_jobs", token=viewer["token"], params=params)
-    return JSONResponse({"jobs": rows, "limit": limit, "offset": offset})
+
+    # Overlay real per-call cost + charge class so the admin jobs table can
+    # show billable vs platform-loss (error-recovery redo) spend.
+    job_cost = await _job_cost_overlay(rows)
+    enriched: list[dict[str, Any]] = []
+    billable_total = 0.0
+    platform_loss_total = 0.0
+    for row in rows:
+        item = dict(row)
+        jid = str(item.get("id") or "")
+        cost = float(job_cost.get(jid, 0.0) or 0.0)
+        item["estimated_cost_usd"] = round(cost, 6)
+        cost_class = _usage_job_cost_class(item)
+        item["cost_class"] = cost_class
+        if cost_class == "billable":
+            billable_total += cost
+        elif cost_class == "platform_loss":
+            platform_loss_total += cost
+        enriched.append(item)
+
+    return JSONResponse({
+        "jobs": enriched,
+        "limit": limit,
+        "offset": offset,
+        "totals": {
+            "billable_usd": round(billable_total, 6),
+            "platform_loss_usd": round(platform_loss_total, 6),
+            "api_cost_usd": round(billable_total + platform_loss_total, 6),
+        },
+    })
 
 
 @router.get("/{team_id}/tokens")
@@ -560,11 +589,12 @@ async def team_export_csv(
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow([
-        "id", "project_id", "job_type", "phase", "handler", "status",
+        "id", "project_id", "job_type", "phase", "handler", "status", "cost_class",
         "started_at", "completed_at", "duration_ms", "estimated_cost_usd",
         "frame_id", "asset_id", "run_id",
     ])
     for row in jobs:
+        cost = round(csv_job_cost.get(str(row.get("id")), 0.0), 6)
         writer.writerow([
             row.get("id", ""),
             row.get("project_id", ""),
@@ -572,10 +602,11 @@ async def team_export_csv(
             row.get("phase", ""),
             row.get("handler", ""),
             row.get("status", ""),
+            _usage_job_cost_class(row),
             row.get("started_at", ""),
             row.get("completed_at", ""),
             row.get("duration_ms", ""),
-            round(csv_job_cost.get(str(row.get("id")), 0.0), 6),
+            cost,
             row.get("frame_id", ""),
             row.get("asset_id", ""),
             row.get("run_id", ""),
@@ -2743,6 +2774,7 @@ async def cost_recommendations_endpoint(
                 "team_id": f"eq.{team_id}",
                 "created_at": f"gte.{since_30d}",
                 "select": "id,job_type,status,estimated_cost_usd,handler,metadata",
+                "order": "created_at.desc",
                 "limit": "5000",
             },
         )
@@ -2755,22 +2787,26 @@ async def cost_recommendations_endpoint(
             return _job_cost.get(str(r.get("id")), 0.0)
 
         total_cost = sum(_cost_of(r) for r in usage_rows)
-        failed_cost = sum(
-            _cost_of(r) for r in usage_rows if r.get("status") in ("failed", "error")
+        # Platform loss = failed + interrupted + canceled (error-recovery redos)
+        # — not charged to users; this is the ops loss line.
+        loss_cost = sum(
+            _cost_of(r)
+            for r in usage_rows
+            if _usage_job_cost_class(r) == "platform_loss"
         )
-        if total_cost > 0 and failed_cost / total_cost > 0.05:
+        if total_cost > 0 and loss_cost / total_cost > 0.05:
             recommendations.append({
                 "id": "high_failure_waste",
                 "category": "waste_reduction",
-                "severity": "warning" if failed_cost / total_cost > 0.15 else "info",
-                "title": "High failure rate is wasting spend",
+                "severity": "warning" if loss_cost / total_cost > 0.15 else "info",
+                "title": "High platform loss from error-recovery redos",
                 "description": (
-                    f"${failed_cost:.2f} of ${total_cost:.2f} (30d) was spent on "
-                    f"failed jobs ({failed_cost / total_cost:.1%}). Investigate "
-                    f"recurring failure patterns to reduce waste."
+                    f"${loss_cost:.2f} of ${total_cost:.2f} (30d) is platform loss "
+                    f"on failed/interrupted attempts ({loss_cost / total_cost:.1%}) "
+                    f"— not charged to users. Investigate recurring recovery patterns."
                 ),
-                "estimated_savings_usd": round(failed_cost * 0.7, 2),
-                "action": "Review error report for recurring failures",
+                "estimated_savings_usd": round(loss_cost * 0.7, 2),
+                "action": "Review Usage hub platform-loss jobs and error report",
             })
 
         # Handler-level analysis
@@ -2778,12 +2814,12 @@ async def cost_recommendations_endpoint(
         for r in usage_rows:
             handler = str(r.get("handler") or r.get("job_type") or "unknown")
             cost = _cost_of(r)
-            failed = r.get("status") in ("failed", "error")
+            is_loss = _usage_job_cost_class(r) == "platform_loss"
             if handler not in handler_costs:
                 handler_costs[handler] = {"total": 0, "failed": 0, "count": 0}
             handler_costs[handler]["total"] += cost
             handler_costs[handler]["count"] += 1
-            if failed:
+            if is_loss:
                 handler_costs[handler]["failed"] += cost
 
         for handler, stats in handler_costs.items():
@@ -2794,10 +2830,10 @@ async def cost_recommendations_endpoint(
                         "id": f"handler_failure_{handler}",
                         "category": "handler_optimization",
                         "severity": "warning",
-                        "title": f"Handler '{handler}' has high failure cost",
+                        "title": f"Handler '{handler}' has high platform-loss cost",
                         "description": (
                             f"{fail_rate:.0%} of spend on '{handler}' "
-                            f"(${stats['total']:.2f}) went to failed jobs."
+                            f"(${stats['total']:.2f}) is platform loss from redos."
                         ),
                         "estimated_savings_usd": round(stats["failed"] * 0.6, 2),
                         "action": f"Review failure patterns for handler '{handler}'",
@@ -3557,6 +3593,66 @@ def _cost_by_job(token_rows: list[dict[str, Any]]) -> dict[str, float]:
     return out
 
 
+def _usage_job_cost_class(job_row: dict[str, Any]) -> str:
+    """Billable vs platform-loss classification for a usage_job row."""
+    try:
+        from persistence.usage import usage_job_cost_class
+    except Exception:  # pragma: no cover
+        usage_job_cost_class = None  # type: ignore[assignment]
+    meta = job_row.get("metadata") if isinstance(job_row.get("metadata"), dict) else {}
+    explicit = str(meta.get("cost_class") or "").strip().lower()
+    if explicit in {"billable", "platform_loss", "in_flight"}:
+        return explicit
+    if usage_job_cost_class is not None:
+        return usage_job_cost_class(job_row.get("status"))
+    status = str(job_row.get("status") or "").strip().lower()
+    if status == "succeeded":
+        return "billable"
+    if status in {"failed", "error", "interrupted", "canceled"}:
+        return "platform_loss"
+    if status in {"running", "queued"}:
+        return "in_flight"
+    return "unknown"
+
+
+def _split_api_cost_by_class(
+    token_rows: list[dict[str, Any]],
+    usage_job_rows: list[dict[str, Any]],
+) -> dict[str, float]:
+    """Split token_usage spend into billable vs platform_loss via parent job status."""
+    class_by_job: dict[str, str] = {}
+    for job in usage_job_rows:
+        jid = str(job.get("id") or "")
+        if jid:
+            class_by_job[jid] = _usage_job_cost_class(job)
+
+    billable = 0.0
+    platform_loss = 0.0
+    unattributed = 0.0
+    for row in token_rows:
+        cost = float(row.get("estimated_cost_usd") or 0)
+        jid = str(row.get("usage_job_id") or "")
+        cost_class = class_by_job.get(jid) if jid else None
+        if cost_class == "billable":
+            billable += cost
+        elif cost_class == "platform_loss":
+            platform_loss += cost
+        elif cost_class == "in_flight":
+            # In-flight spend is not yet settled; treat as potential billable
+            # for operator visibility (hold still open).
+            billable += cost
+        else:
+            # No parent job or unknown status — still real spend; surface as
+            # unattributed so totals reconcile, not silently dropped.
+            unattributed += cost
+    return {
+        "billable_usd": round(billable, 6),
+        "platform_loss_usd": round(platform_loss, 6),
+        "unattributed_usd": round(unattributed, 6),
+        "total_usd": round(billable + platform_loss + unattributed, 6),
+    }
+
+
 def _cost_by_day(token_rows: list[dict[str, Any]]) -> dict[str, float]:
     """Sum token_usage cost grouped by YYYY-MM-DD (created_at)."""
     out: dict[str, float] = defaultdict(float)
@@ -3631,7 +3727,7 @@ async def _cost_reporting_rows(
         "created_at": f"gte.{month_start.isoformat()}",
         "and": f"(created_at.lt.{month_end.isoformat()})",
         "select": (
-            "id,project_id,team_id,provider,model,request_kind,input_tokens,output_tokens,"
+            "id,usage_job_id,project_id,team_id,provider,model,request_kind,input_tokens,output_tokens,"
             "reasoning_tokens,cached_input_tokens,estimated_cost_usd,metadata,created_at"
         ),
         "order": "created_at.desc",
@@ -3646,7 +3742,7 @@ async def _cost_reporting_rows(
         "team_id": f"eq.{team_id}",
         "created_at": f"gte.{month_start.isoformat()}",
         "and": f"(created_at.lt.{month_end.isoformat()})",
-        "select": "id,project_id,job_type,handler,status,estimated_cost_usd,created_at",
+        "select": "id,project_id,job_type,handler,status,estimated_cost_usd,metadata,created_at",
         "order": "created_at.desc",
         "limit": "50000",
     }
@@ -3819,6 +3915,9 @@ async def costs_overview(
     project_attributed_infra = round(float((mechanical.get("totals") or {}).get("infra_cost") or 0), 4)
     unattributed_infra = round(max(0.0, infra_total - project_attributed_infra), 4)
 
+    # User-billable vs platform-loss (error-recovery redos / failed attempts).
+    api_charge_split = _split_api_cost_by_class(token_rows, job_rows)
+
     return JSONResponse({
         "period": period_label,
         "month_start": month_start.isoformat(),
@@ -3831,10 +3930,23 @@ async def costs_overview(
         "infra_by_service": {k: round(v, 4) for k, v in sorted(infra_by_service.items(), key=lambda x: x[1], reverse=True)},
         "totals": {
             "external_api": round(total_external, 4),
+            "billable_api": api_charge_split["billable_usd"],
+            "platform_loss_api": api_charge_split["platform_loss_usd"],
+            "unattributed_api": api_charge_split["unattributed_usd"],
             "infra": round(infra_total, 4),
             "project_attributed_infra": project_attributed_infra,
             "unattributed_infra": unattributed_infra,
             "grand_total": grand_total,
+        },
+        "charge_split": {
+            "billable_usd": api_charge_split["billable_usd"],
+            "platform_loss_usd": api_charge_split["platform_loss_usd"],
+            "unattributed_usd": api_charge_split["unattributed_usd"],
+            "note": (
+                "Billable API spend is charged to users on successful job settlement. "
+                "Platform loss is error-recovery redos, interrupted deploys, and failed "
+                "attempts — tracked for ops, not charged to the user."
+            ),
         },
         "cost_reconciliation": {
             "project_attributed_infra": project_attributed_infra,
