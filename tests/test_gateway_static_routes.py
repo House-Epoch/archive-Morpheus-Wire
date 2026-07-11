@@ -3,7 +3,32 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from web.routes.gateway_static import GatewayStaticDependencies, frontend
+from web.routes.gateway_static import GatewayStaticDependencies, _is_api_or_infra_path, frontend
+
+
+def test_api_and_infra_paths_are_not_spa_fallbacks() -> None:
+    assert _is_api_or_infra_path("api/projects")
+    assert _is_api_or_infra_path("api/billing/credits")
+    assert _is_api_or_infra_path("bridge/health")
+    assert _is_api_or_infra_path("runtime/foo/api/x")
+    assert _is_api_or_infra_path("health")
+    assert _is_api_or_infra_path("ready")
+    assert not _is_api_or_infra_path("assets/index.js")
+    assert not _is_api_or_infra_path("about")
+    assert not _is_api_or_infra_path("")
+
+
+def test_frontend_returns_json_404_for_unknown_api_paths(tmp_path: Path) -> None:
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("index", encoding="utf-8")
+
+    response = asyncio.run(
+        frontend("api/projects", deps=GatewayStaticDependencies(frontend_dist=dist))
+    )
+
+    assert response.status_code == 404
+    assert response.body and b"Route not found" in response.body
 
 
 def test_frontend_rejects_prefix_matched_sibling_directory(tmp_path: Path) -> None:

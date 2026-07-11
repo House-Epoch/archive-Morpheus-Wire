@@ -146,7 +146,26 @@ if [[ "${ROLE}" == "worker" ]]; then
   # POST /internal/generate-image. Without this the
   # worker claims jobs but every asset generation call fails with connection refused.
   export SW_PORT="${SW_PORT:-8000}"
-  export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"
+  # Always force loopback 127.0.0.1 for the co-located sidecar. A mis-set
+  # SW_SERVER_URL (or redacted-looking 127.0.0.0) would make preflight fail
+  # even when uvicorn is healthy on :SW_PORT.
+  case "${SW_SERVER_URL:-}" in
+    ""|*"127.0.0.0"*|*"0.0.0.0"*)
+      export SW_SERVER_URL="http://127.0.0.1:${SW_PORT}"
+      ;;
+    *)
+      export SW_SERVER_URL="${SW_SERVER_URL}"
+      ;;
+  esac
+  # Worker public health must not steal the sidecar port. Railway injects PORT
+  # for the public domain; default worker health to that when provided, else 8080.
+  if [[ -z "${MORPHEUSWIRE_WORKER_HEALTH_PORT:-}" ]]; then
+    if [[ -n "${PORT:-}" && "${PORT}" != "${SW_PORT}" ]]; then
+      export MORPHEUSWIRE_WORKER_HEALTH_PORT="${PORT}"
+    else
+      export MORPHEUSWIRE_WORKER_HEALTH_PORT="8080"
+    fi
+  fi
 
   spawn_server() {
     log_jsonl info worker_sidecar_spawn "Starting web.sidecar_app sidecar on port ${SW_PORT}"

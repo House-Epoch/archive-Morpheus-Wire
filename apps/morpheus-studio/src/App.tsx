@@ -198,6 +198,14 @@ function readSurfaceFromLocation(): AppSurface {
   if (pathname === '/admin-console' || pathname === '/adminconsole') {
     return 'admin_console';
   }
+  // Deep link /?project=<id> (and share tokens) should open the studio shell
+  // rather than the marketing landing — otherwise authenticated users land on
+  // "Open studio" and never enter the workspace without surface=studio.
+  const projectId = url.searchParams.get('project')?.trim();
+  const shareToken = url.searchParams.get('share')?.trim();
+  if (projectId || shareToken) {
+    return 'studio';
+  }
   return 'landing';
 }
 

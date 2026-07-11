@@ -2077,7 +2077,7 @@ async def _wait_for_internal_sidecar(
     attempts: int = 40,
     delay_seconds: float = 1.0,
 ) -> bool:
-    """Block until server.py's /health endpoint responds.
+    """Block until the co-located sidecar process answers on loopback.
 
     pipeline/orchestrator.py fans out to skills that POST to SW_SERVER_URL/internal/*.
     If we enter the pipeline before the sidecar is bound the first skill gets
@@ -2085,6 +2085,16 @@ async def _wait_for_internal_sidecar(
     full of red herrings. Poll briefly so the usual case (sidecar ready within
     2-3s of container start) proceeds silently, but surface a structured event
     when it really is down so the ops view makes the cause obvious.
+
+    Reachability contract (2026-07 live incident):
+    Sidecar ``GET /health`` is a *deep readiness* probe and returns **503**
+    when dependencies are degraded (e.g. missing
+    ``MORPHEUSWIRE_INTERNAL_SHARED_SECRET`` on Railway). Preflight previously
+    required ``response.is_success`` (2xx only), so a live uvicorn process
+    that returned 503 was reported as "sidecar unreachable" and every
+    skeleton_generation job failed. Preflight only needs the process to be
+    listening — any HTTP response (including 4xx/5xx) proves the bind is up.
+    Dependency readiness is the pipeline's problem after spawn.
 
     httpx timeout was raised 2.0s -> 5.0s after live evidence: a busy main
     sidecar (event loop saturated by concurrent workspace polls + per-project
@@ -2094,30 +2104,52 @@ async def _wait_for_internal_sidecar(
     unreachable. 5.0s fits the observed worst-case while still capping the
     total wait at ~3 minutes (40 × ≤ 5s).
     """
-    url = server_url.rstrip("/") + "/health"
+    # Normalize accidental 127.0.0.0 / localhost typos from env overrides.
+    normalized = str(server_url or "").strip().rstrip("/")
+    if "127.0.0.0" in normalized:
+        normalized = normalized.replace("127.0.0.0", "127.0.0.1")
+    url = normalized + "/health"
+    last_status: int | None = None
+    last_error: str | None = None
     async with httpx.AsyncClient(timeout=5.0) as client:
         for attempt in range(1, attempts + 1):
             try:
                 response = await client.get(url)
-                if response.is_success:
-                    log_event(
-                        LOGGER,
-                        logging.INFO,
-                        _SIDECAR_READY_EVENT,
-                        sidecar_url=server_url,
-                        attempt=attempt,
-                    )
-                    return True
+                last_status = int(response.status_code)
+                # Any HTTP response means the process is bound and accepting
+                # connections. 2xx = fully ready; 503 degraded is still up.
+                log_event(
+                    LOGGER,
+                    logging.INFO if response.is_success else logging.WARNING,
+                    _SIDECAR_READY_EVENT,
+                    sidecar_url=normalized,
+                    attempt=attempt,
+                    http_status=last_status,
+                    degraded=not response.is_success,
+                )
+                return True
             except Exception as exc:
+                last_error = f"{type(exc).__name__}: {exc}"
                 if attempt == attempts:
                     log_exception(
                         LOGGER,
                         _SIDECAR_UNREACHABLE_EVENT,
                         exc,
-                        sidecar_url=server_url,
+                        sidecar_url=normalized,
                         attempts=attempts,
+                        last_status=last_status,
                     )
             await asyncio.sleep(delay_seconds)
+    if last_error or last_status is not None:
+        log_event(
+            LOGGER,
+            logging.ERROR,
+            _SIDECAR_UNREACHABLE_EVENT,
+            sidecar_url=normalized,
+            attempts=attempts,
+            last_status=last_status,
+            last_error=last_error,
+        )
     return False
 
 
