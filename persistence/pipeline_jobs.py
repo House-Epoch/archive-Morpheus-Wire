@@ -13,13 +13,16 @@ MORPHEUSWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_morpheuswire_pipeline_job"
 
 
 def _current_service_build_revision() -> str:
+    # Prefer git SHAs shared by web + worker. Never stamp RAILWAY_DEPLOYMENT_ID
+    # here: that id differs per Railway service redeploy, so web-enqueued jobs
+    # with deployment-id pins are claimed then immediately released by workers
+    # on a different revision string (live incident 2026-07-11).
     return (
         str(
             os.getenv("MORPHEUSWIRE_BUILD_REVISION")
             or os.getenv("RAILWAY_GIT_COMMIT_SHA")
             or os.getenv("GIT_COMMIT_SHA")
             or os.getenv("SOURCE_COMMIT")
-            or os.getenv("RAILWAY_DEPLOYMENT_ID")
             or ""
         ).strip()[:12]
         or "dev"

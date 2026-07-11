@@ -251,12 +251,14 @@ WORKER_ORIGIN = str(
     )
 )
 WORKER_BUILD_REVISION = (
+    # Keep aligned with persistence.pipeline_jobs._current_service_build_revision:
+    # git SHAs only. RAILWAY_DEPLOYMENT_ID differs per service and caused
+    # claim→stale-release thrash on Railway (web pin vs worker pin mismatch).
     str(
         os.getenv("MORPHEUSWIRE_BUILD_REVISION")
         or os.getenv("RAILWAY_GIT_COMMIT_SHA")
         or os.getenv("GIT_COMMIT_SHA")
         or os.getenv("SOURCE_COMMIT")
-        or os.getenv("RAILWAY_DEPLOYMENT_ID")
         or ""
     ).strip()[:12]
     or "dev"
@@ -2794,20 +2796,25 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
     dispatch_revision = _job_dispatch_revision(job)
     worker_revision = _normalise_revision(WORKER_BUILD_REVISION)
     release_payload = dict(payload)
+    # Drop the pin entirely. Keeping required_worker_revision == a web
+    # RAILWAY_DEPLOYMENT_ID that no worker will ever stamp causes infinite
+    # claim→release thrash while the UI says "slot available". Clear + short
+    # cooldown lets the *current* worker fleet run the job.
+    release_payload = _clear_dispatch_revision_metadata(release_payload)
     release_payload["stale_revision_claim_released_at"] = _utc_iso()
     release_payload["stale_revision_claim_released_by"] = WORKER_NAME
     release_payload["stale_worker_revision"] = worker_revision
-    release_payload["required_worker_revision"] = dispatch_revision
-    release_payload["wait_reason"] = "stale_revision"
-    cooldown_sec = int(_STALE_REVISION_RELEASE_COOLDOWN_SECONDS)
+    release_payload["cleared_dispatch_revision"] = dispatch_revision or None
+    release_payload["wait_reason"] = "stale_revision_cleared"
+    cooldown_sec = min(15, int(_STALE_REVISION_RELEASE_COOLDOWN_SECONDS))
     eligible_at = (
         datetime.now(timezone.utc)
-        + timedelta(seconds=_STALE_REVISION_RELEASE_COOLDOWN_SECONDS)
+        + timedelta(seconds=cooldown_sec)
     ).isoformat()
     operator_message = (
-        "Waiting for a worker on the job's build revision "
-        f"(required {dispatch_revision or 'unknown'}, this worker {worker_revision or 'unknown'}) "
-        f"— requeued for ~{cooldown_sec}s. Not a free-slot delay."
+        "Cleared stale build-revision pin "
+        f"(was {dispatch_revision or 'unknown'}; this worker {worker_revision or 'unknown'}) "
+        f"— requeued ~{cooldown_sec}s for any current worker. Not a free-slot delay."
     )
     try:
         await persistence.update_pipeline_job(

@@ -113,14 +113,28 @@ async def proxy_runtime_ws(
             return
         except Exception as exc:
             correlation_id = context.current_correlation_id()
+            # Client navigates away / reloads mid-proxy: ConnectionClosed* and
+            # CancelledError are expected, not infra faults. Keep them off the
+            # operator warning feed so real WS failures stay visible.
+            exc_name = type(exc).__name__
+            benign = exc_name in {
+                "ConnectionClosed",
+                "ConnectionClosedOK",
+                "ConnectionClosedError",
+                "CancelledError",
+                "ClientDisconnected",
+            } or "ConnectionClosed" in exc_name
             context.gateway_log(
-                logging.WARNING,
+                logging.DEBUG if benign else logging.WARNING,
                 "proxy_runtime_ws_unhandled",
                 project_id=project_id,
-                error_type=type(exc).__name__,
+                error_type=exc_name,
                 error=str(exc)[:500],
                 correlation_id=correlation_id,
+                benign=benign,
             )
+            if benign:
+                return
             reason = f"internal error cid={correlation_id}" if correlation_id else "internal error"
             try:
                 await websocket.close(code=1011, reason=reason[:120])

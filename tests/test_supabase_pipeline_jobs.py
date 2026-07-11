@@ -92,7 +92,9 @@ def test_queued_job_stamps_current_dispatch_revision(monkeypatch):
     assert captured[0]["payload"]["dispatch_revision"] == "abcdef123456"
 
 
-def test_service_build_revision_falls_back_to_railway_deployment(monkeypatch):
+def test_service_build_revision_ignores_railway_deployment_id(monkeypatch):
+    # Deployment IDs differ per Railway service and must not be used as the
+    # shared web/worker dispatch pin (claim→stale-release thrash).
     for name in (
         "MORPHEUSWIRE_BUILD_REVISION",
         "RAILWAY_GIT_COMMIT_SHA",
@@ -102,7 +104,7 @@ def test_service_build_revision_falls_back_to_railway_deployment(monkeypatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("RAILWAY_DEPLOYMENT_ID", "deployment-abcdef123456")
 
-    assert _current_service_build_revision() == "deployment-a"
+    assert _current_service_build_revision() == "dev"
 
 
 def test_queued_job_preserves_explicit_dispatch_revision(monkeypatch):
