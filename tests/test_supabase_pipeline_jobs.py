@@ -336,7 +336,11 @@ def _client_with_captured_patches(*, patch_result):
     )
     captured = []
 
-    async def fake_update_rows(table, payload, *, filters):
+    async def fake_update_rows(table, *args, payload=None, filters=None):
+        if args and payload is None:
+            payload = args[0]
+        if payload is None or filters is None:
+            raise TypeError("payload and filters required")
         captured.append({"table": table, "payload": payload, "filters": filters})
         return list(patch_result)
 

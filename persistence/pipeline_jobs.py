@@ -326,7 +326,11 @@ class PipelineJobs(GraphSnapshots):
             "status": f"eq.{status}",
             "worker_name": f"eq.{worker_name}" if worker_name else "is.null",
         }
-        rows = await self.update_rows(MORPHEUSWIRE_PIPELINE_JOBS_TABLE, row, filters=filters)
+        rows = await self.update_rows(
+            MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+            payload=row,
+            filters=filters,
+        )
         return bool(rows)
 
     _PROJECT_OWNER_CACHE_TTL_SECONDS = 300.0

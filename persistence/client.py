@@ -419,9 +419,9 @@ class SupabaseClient:
     async def update_rows(
         self,
         table: str,
-        payload: dict[str, Any],
-        *,
-        filters: dict[str, str],
+        *args: Any,
+        payload: dict[str, Any] | None = None,
+        filters: dict[str, str] | None = None,
     ) -> list[dict[str, Any]]:
         """Filtered PATCH. Returns the updated rows (empty when no row matched).
 
@@ -429,7 +429,47 @@ class SupabaseClient:
         an optimistic-concurrency condition, so callers can detect "0 rows
         matched" (e.g. a job row no longer owned by this worker) from the
         empty representation.
+
+        Calling conventions accepted (legacy + current):
+          - update_rows(table, payload, filters=filters)
+          - update_rows(table, filters=filters, payload=payload)
+          - update_rows(table, filters_dict, payload_dict)  # old positional
+        Keyword-only is preferred. Mixed dual binding of ``filters`` is what
+        produced live ``got multiple values for argument 'filters'`` when a
+        rolling deploy mixed old/new call shapes.
         """
+        # Resolve legacy positional shapes without colliding with keywords.
+        if args:
+            if len(args) == 1:
+                only = args[0]
+                if payload is None and filters is not None:
+                    # update_rows(table, payload, filters=...)
+                    payload = only  # type: ignore[assignment]
+                elif filters is None and payload is not None:
+                    # update_rows(table, filters, payload=...)
+                    filters = only  # type: ignore[assignment]
+                elif payload is None and filters is None:
+                    # Ambiguous single positional — treat as payload (current).
+                    payload = only  # type: ignore[assignment]
+                else:
+                    raise TypeError(
+                        "update_rows() got unexpected positional argument "
+                        "with both payload= and filters= already set"
+                    )
+            elif len(args) == 2:
+                if payload is not None or filters is not None:
+                    raise TypeError(
+                        "update_rows() got multiple values for payload/filters"
+                    )
+                # Old: update_rows(table, filters, payload)
+                filters, payload = args[0], args[1]  # type: ignore[assignment]
+            else:
+                raise TypeError(
+                    f"update_rows() takes 1..2 positional args after table, got {len(args)}"
+                )
+        if payload is None or filters is None:
+            raise TypeError("update_rows() requires both payload and filters")
+
         headers = self._headers({"Prefer": "return=representation"})
         response = await self._request(
             "PATCH",
