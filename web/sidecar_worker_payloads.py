@@ -252,6 +252,26 @@ def local_project_workers_payload(
     return workers
 
 
+def _is_operator_wait_reason(message: str) -> bool:
+    """True when the job row message is a specific wait reason (not generic queue copy)."""
+    text = str(message or "").strip().lower()
+    if not text:
+        return False
+    markers = (
+        "not a free-slot",
+        "build revision",
+        "worker revision",
+        "sidecar preflight",
+        "preflight",
+        "requeued",
+        "next_eligible",
+        "backoff",
+        "waiting for local sidecar",
+        "waiting for a worker on the job",
+    )
+    return any(marker in text for marker in markers)
+
+
 def supabase_job_to_worker_payload(
     row: dict[str, Any],
     *,
@@ -291,7 +311,13 @@ def supabase_job_to_worker_payload(
         sub_stage = None
         current_activity = None
         last_completed = None
-        if queue_position is not None and queue_position <= 0:
+        # Prefer operator wait reasons written by the worker (stale revision
+        # pin, sidecar preflight, next_eligible backoff) over generic
+        # "slot available" copy — that string was the main live-incident
+        # UX lie when claims thrash or preflight stalls.
+        if _is_operator_wait_reason(original_message):
+            message = original_message
+        elif queue_position is not None and queue_position <= 0:
             message = "Starting shortly — a worker slot is available"
         elif queue_position is None or queue_position == 1:
             message = "Waiting in queue — next up when a worker slot frees up"
@@ -375,6 +401,11 @@ def supabase_job_to_worker_payload(
         "queuePosition": queue_position,
         "workerName": worker_name,
         "workerOrigin": worker_origin,
+        "waitReason": (
+            str(payload.get("wait_reason") or payload.get("waitReason") or "").strip() or None
+        )
+        if isinstance(payload, dict)
+        else None,
     }
 
 

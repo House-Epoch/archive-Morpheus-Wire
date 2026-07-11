@@ -631,6 +631,9 @@ export interface WorkerStatus {
   // the service overrides MORPHEUSWIRE_WORKER_ORIGIN.
   workerName?: string | null;
   workerOrigin?: string | null;
+  // Operator wait reason from the worker (stale_revision, sidecar_preflight, …).
+  // When set, the UI prefers message over generic "slot available" copy.
+  waitReason?: string | null;
 }
 
 export interface CreativityLevelDefinition {

@@ -14,6 +14,7 @@ import time
 import uuid
 import hashlib
 from contextlib import suppress
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable, TypeVar
@@ -1584,8 +1585,8 @@ async def _stream_subprocess_output(
         )
 
 
-_SIDECAR_READY_EVENT = "worker_sidecar_ready"
-_SIDECAR_UNREACHABLE_EVENT = "worker_sidecar_unreachable"
+# Event name strings are inlined at log_event call sites so the registry
+# scan in tests/test_event_name_registry.py can see them as literals.
 
 # Circuit breaker: after N consecutive failures with the same stderr
 # fingerprint the worker refuses to re-run the job. Three is deliberate —
@@ -2071,12 +2072,26 @@ def _extract_pydantic_failure_detail(
     return None
 
 
+@dataclass(frozen=True)
+class SidecarPreflightResult:
+    """Outcome of loopback sidecar preflight for operator telemetry."""
+
+    ready: bool
+    wait_ms: float
+    attempts: int
+    http_status: int | None = None
+    last_error: str | None = None
+    degraded: bool = False
+
+
 async def _wait_for_internal_sidecar(
     server_url: str,
     *,
     attempts: int = 40,
     delay_seconds: float = 1.0,
-) -> bool:
+    project_id: str | None = None,
+    job_key: str | None = None,
+) -> SidecarPreflightResult:
     """Block until the co-located sidecar process answers on loopback.
 
     pipeline/orchestrator.py fans out to skills that POST to SW_SERVER_URL/internal/*.
@@ -2096,6 +2111,10 @@ async def _wait_for_internal_sidecar(
     listening — any HTTP response (including 4xx/5xx) proves the bind is up.
     Dependency readiness is the pipeline's problem after spawn.
 
+    Always emits ``worker_sidecar_preflight_wait`` with ``preflight_wait_ms``
+    so operators can tell "slot free but still waiting on sidecar" from a
+    true queue backlog.
+
     httpx timeout was raised 2.0s -> 5.0s after live evidence: a busy main
     sidecar (event loop saturated by concurrent workspace polls + per-project
     on-demand sidecar spawns) can take 2-4s to render /health. With the old
@@ -2111,46 +2130,100 @@ async def _wait_for_internal_sidecar(
     url = normalized + "/health"
     last_status: int | None = None
     last_error: str | None = None
+    started = time.monotonic()
+    attempt_used = 0
+    degraded = False
     async with httpx.AsyncClient(timeout=5.0) as client:
         for attempt in range(1, attempts + 1):
+            attempt_used = attempt
             try:
                 response = await client.get(url)
                 last_status = int(response.status_code)
+                degraded = not response.is_success
+                wait_ms = round((time.monotonic() - started) * 1000.0, 1)
                 # Any HTTP response means the process is bound and accepting
                 # connections. 2xx = fully ready; 503 degraded is still up.
                 log_event(
                     LOGGER,
                     logging.INFO if response.is_success else logging.WARNING,
-                    _SIDECAR_READY_EVENT,
+                    "worker_sidecar_ready",
                     sidecar_url=normalized,
                     attempt=attempt,
                     http_status=last_status,
-                    degraded=not response.is_success,
+                    degraded=degraded,
+                    preflight_wait_ms=wait_ms,
+                    project_id=project_id,
+                    job_key=job_key,
                 )
-                return True
+                log_event(
+                    LOGGER,
+                    logging.INFO if wait_ms < 5000 else logging.WARNING,
+                    "worker_sidecar_preflight_wait",
+                    sidecar_url=normalized,
+                    attempt=attempt,
+                    http_status=last_status,
+                    degraded=degraded,
+                    preflight_wait_ms=wait_ms,
+                    ready=True,
+                    project_id=project_id,
+                    job_key=job_key,
+                )
+                return SidecarPreflightResult(
+                    ready=True,
+                    wait_ms=wait_ms,
+                    attempts=attempt,
+                    http_status=last_status,
+                    degraded=degraded,
+                )
             except Exception as exc:
                 last_error = f"{type(exc).__name__}: {exc}"
                 if attempt == attempts:
                     log_exception(
                         LOGGER,
-                        _SIDECAR_UNREACHABLE_EVENT,
+                        "worker_sidecar_unreachable",
                         exc,
                         sidecar_url=normalized,
                         attempts=attempts,
                         last_status=last_status,
+                        preflight_wait_ms=round((time.monotonic() - started) * 1000.0, 1),
+                        project_id=project_id,
+                        job_key=job_key,
                     )
             await asyncio.sleep(delay_seconds)
-    if last_error or last_status is not None:
-        log_event(
-            LOGGER,
-            logging.ERROR,
-            _SIDECAR_UNREACHABLE_EVENT,
-            sidecar_url=normalized,
-            attempts=attempts,
-            last_status=last_status,
-            last_error=last_error,
-        )
-    return False
+    wait_ms = round((time.monotonic() - started) * 1000.0, 1)
+    log_event(
+        LOGGER,
+        logging.ERROR,
+        "worker_sidecar_unreachable",
+        sidecar_url=normalized,
+        attempts=attempts,
+        last_status=last_status,
+        last_error=last_error,
+        preflight_wait_ms=wait_ms,
+        project_id=project_id,
+        job_key=job_key,
+    )
+    log_event(
+        LOGGER,
+        logging.WARNING,
+        "worker_sidecar_preflight_wait",
+        sidecar_url=normalized,
+        attempt=attempt_used,
+        http_status=last_status,
+        preflight_wait_ms=wait_ms,
+        ready=False,
+        last_error=last_error,
+        project_id=project_id,
+        job_key=job_key,
+    )
+    return SidecarPreflightResult(
+        ready=False,
+        wait_ms=wait_ms,
+        attempts=attempt_used or attempts,
+        http_status=last_status,
+        last_error=last_error,
+        degraded=True,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -2705,6 +2778,10 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
     Python worker sees it. Requeue with a cooldown window so a stale
     worker on the old revision does not immediately re-claim the same row
     and flood the event log with release events.
+
+    Operator visibility: job.message + pipeline_events carry an explicit
+    wait reason so the studio does not show a misleading
+    "Starting shortly — a worker slot is available" while claims thrash.
     """
     project_id = str(job.get("project_id") or "").strip()
     job_key = str(job.get("job_key") or job.get("id") or "").strip()
@@ -2715,22 +2792,30 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
     active_phase = int(job.get("active_phase") or target_phase or 0)
     payload = dict(job.get("payload") or {}) if isinstance(job.get("payload"), dict) else {}
     dispatch_revision = _job_dispatch_revision(job)
+    worker_revision = _normalise_revision(WORKER_BUILD_REVISION)
     release_payload = dict(payload)
     release_payload["stale_revision_claim_released_at"] = _utc_iso()
     release_payload["stale_revision_claim_released_by"] = WORKER_NAME
-    release_payload["stale_worker_revision"] = _normalise_revision(WORKER_BUILD_REVISION)
+    release_payload["stale_worker_revision"] = worker_revision
     release_payload["required_worker_revision"] = dispatch_revision
+    release_payload["wait_reason"] = "stale_revision"
+    cooldown_sec = int(_STALE_REVISION_RELEASE_COOLDOWN_SECONDS)
     eligible_at = (
         datetime.now(timezone.utc)
         + timedelta(seconds=_STALE_REVISION_RELEASE_COOLDOWN_SECONDS)
     ).isoformat()
+    operator_message = (
+        "Waiting for a worker on the job's build revision "
+        f"(required {dispatch_revision or 'unknown'}, this worker {worker_revision or 'unknown'}) "
+        f"— requeued for ~{cooldown_sec}s. Not a free-slot delay."
+    )
     try:
         await persistence.update_pipeline_job(
             project_id=project_id,
             job_key=job_key,
             status="queued",
             progress=int(job.get("progress") or 0),
-            message="Queued for current worker revision",
+            message=operator_message,
             active_phase=active_phase,
             target_phase=target_phase,
             cancel_requested=False,
@@ -2747,7 +2832,7 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
             exc,
             project_id=project_id,
             job_key=job_key,
-            worker_revision=_normalise_revision(WORKER_BUILD_REVISION),
+            worker_revision=worker_revision,
             dispatch_revision=dispatch_revision,
         )
         return
@@ -2759,13 +2844,41 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
         job_key=job_key,
         worker_name=WORKER_NAME,
         worker_origin=WORKER_ORIGIN,
-        worker_revision=_normalise_revision(WORKER_BUILD_REVISION),
+        worker_revision=worker_revision,
         dispatch_revision=dispatch_revision,
-        message=(
-            "Worker released a claimed job because the row was dispatched "
-            "by a different build revision."
-        ),
+        message=operator_message,
     )
+    # Canonical operator event name for feeds/search.
+    log_event(
+        LOGGER,
+        logging.WARNING,
+        "worker_claim_released_stale_revision",
+        project_id=project_id,
+        job_key=job_key,
+        worker_name=WORKER_NAME,
+        worker_origin=WORKER_ORIGIN,
+        worker_revision=worker_revision,
+        dispatch_revision=dispatch_revision,
+        cooldown_seconds=cooldown_sec,
+        message=operator_message,
+    )
+    with suppress(Exception):
+        await persistence.append_pipeline_event(
+            project_id=project_id,
+            event="worker_claim_released_stale_revision",
+            level="warning",
+            job_key=job_key,
+            message=operator_message,
+            details={
+                "wait_reason": "stale_revision",
+                "dispatch_revision": dispatch_revision or None,
+                "worker_revision": worker_revision or None,
+                "worker_name": WORKER_NAME,
+                "worker_origin": WORKER_ORIGIN,
+                "cooldown_seconds": cooldown_sec,
+                "next_eligible_at": eligible_at,
+            },
+        )
 
 
 async def run_claimed_job(job: dict) -> None:
@@ -3513,7 +3626,59 @@ async def _run_claimed_job_body(
     env.setdefault("PROJECT_DIR", str(project_dir))
 
     sidecar_url = env["SW_SERVER_URL"]
-    if not await _wait_for_internal_sidecar(sidecar_url):
+    # Surface preflight wait to the studio while the slot is "taken" but
+    # work has not started — otherwise UI shows progress=7 with a stale
+    # "Queued: …" message and looks like a free-slot hang.
+    persistence_client = get_persistence_client()
+    if persistence_client is not None:
+        with suppress(Exception):
+            preflight_payload = dict(job.get("payload") or {})
+            preflight_payload["wait_reason"] = "sidecar_preflight"
+            await persistence_client.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status="running",
+                progress=int(job.get("progress") or 0),
+                message="Waiting for local sidecar preflight (not a free-slot delay)…",
+                active_phase=target_phase,
+                target_phase=target_phase,
+                payload=preflight_payload,
+                worker_name=WORKER_NAME,
+            )
+    preflight = await _wait_for_internal_sidecar(
+        sidecar_url,
+        project_id=project_id,
+        job_key=job_key,
+    )
+    if persistence_client is not None:
+        with suppress(Exception):
+            await persistence_client.append_pipeline_event(
+                project_id=project_id,
+                event="worker_sidecar_preflight_wait",
+                level=(
+                    "info"
+                    if preflight.ready and preflight.wait_ms < 5000
+                    else "warning"
+                ),
+                job_key=job_key,
+                message=(
+                    f"Sidecar preflight {'ok' if preflight.ready else 'failed'} "
+                    f"in {preflight.wait_ms:.0f}ms "
+                    f"(attempts={preflight.attempts}, http={preflight.http_status})."
+                ),
+                details={
+                    "wait_reason": "sidecar_preflight",
+                    "preflight_wait_ms": preflight.wait_ms,
+                    "attempts": preflight.attempts,
+                    "http_status": preflight.http_status,
+                    "ready": preflight.ready,
+                    "degraded": preflight.degraded,
+                    "last_error": preflight.last_error,
+                    "sidecar_url": sidecar_url,
+                },
+            )
+            # Keep structured stdout aligned with the pipeline_events row.
+    if not preflight.ready:
         # Sidecar didn't respond within the preflight window. Treat as
         # an INTERRUPT (transient unavailability), not a hard error:
         # mark the row back to status=queued so the next worker tick
@@ -3533,23 +3698,26 @@ async def _run_claimed_job_body(
             project_id=project_id,
             job_key=job_key,
             sidecar_url=sidecar_url,
+            preflight_wait_ms=preflight.wait_ms,
+            attempts=preflight.attempts,
         )
-        persistence_client = get_persistence_client()
         if persistence_client is not None:
             interrupt_payload: dict[str, Any] = dict(job.get("payload") or {})
             interrupt_payload["interrupted_at"] = _utc_iso()
             interrupt_payload["interrupted_by"] = WORKER_NAME
             interrupt_payload["interrupt_reason"] = "sidecar_preflight_unreachable"
             interrupt_payload["interrupt_sidecar_url"] = sidecar_url
+            interrupt_payload["preflight_wait_ms"] = preflight.wait_ms
+            interrupt_payload["wait_reason"] = "sidecar_preflight"
             await persistence_client.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,
                 status="queued",
                 progress=0,
                 message=(
-                    f"Sidecar preflight slow/unreachable at {sidecar_url} — "
-                    "requeued for the next worker tick. (Will not count "
-                    "against attempt_count.)"
+                    f"Sidecar preflight unreachable after {preflight.wait_ms:.0f}ms "
+                    f"({preflight.attempts} attempts) — requeued ~30s. "
+                    "Not a free-slot delay."
                 ),
                 active_phase=target_phase,
                 target_phase=target_phase,

@@ -113,6 +113,30 @@ def test_worker_runtime_projects_supabase_queue_rows() -> None:
     assert payload["message"] == "Waiting in queue — 1 job ahead"
 
 
+def test_worker_runtime_prefers_operator_wait_reason_over_slot_copy() -> None:
+    reason = (
+        "Waiting for a worker on the job's build revision "
+        "(required abc123, this worker def456) — requeued for ~60s. "
+        "Not a free-slot delay."
+    )
+    payload = _runtime(Path("/tmp/project")).supabase_job_to_worker_payload(
+        {
+            "job_key": "skeleton_generation",
+            "status": "queued",
+            "progress": 0,
+            "target_phase": 1,
+            "message": reason,
+            "payload": {"wait_reason": "stale_revision"},
+        },
+        queue_position=0,
+    )
+
+    assert payload["status"] == "queued"
+    assert payload["message"] == reason
+    assert payload["waitReason"] == "stale_revision"
+    assert "slot is available" not in payload["message"]
+
+
 @pytest.mark.asyncio
 async def test_local_runtime_recovers_terminal_workers_after_sidecar_restart(tmp_path: Path) -> None:
     persistence = FakePipelineJobsPersistence(tmp_path)

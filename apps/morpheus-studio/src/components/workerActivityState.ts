@@ -159,15 +159,31 @@ export function getWorkerDisplayState(
     return clampProgress(primaryWorker.progress);
   })();
 
+  const hasOperatorWaitReason = Boolean(
+    primaryWorker?.waitReason ||
+      (primaryWorker?.message &&
+        /not a free-slot|build revision|sidecar preflight|preflight|requeued|waiting for/i.test(
+          primaryWorker.message,
+        )),
+  );
+
   const statusLabel =
     allComplete
       ? 'Complete'
       : primaryWorker?.status === 'running'
-        ? 'In progress'
+        ? hasOperatorWaitReason && /preflight/i.test(primaryWorker?.message || '')
+          ? 'Waiting (preflight)'
+          : 'In progress'
         : primaryWorker?.status === 'queued'
-          ? (primaryWorker.queuePosition ?? null) !== null && (primaryWorker.queuePosition ?? 0) <= 0
-            ? 'Starting shortly'
-            : 'Waiting in queue'
+          ? hasOperatorWaitReason
+            ? /revision/i.test(primaryWorker?.message || '')
+              ? 'Waiting (revision)'
+              : /preflight/i.test(primaryWorker?.message || '')
+                ? 'Waiting (preflight)'
+                : 'Waiting'
+            : (primaryWorker.queuePosition ?? null) !== null && (primaryWorker.queuePosition ?? 0) <= 0
+              ? 'Starting shortly'
+              : 'Waiting in queue'
           : primaryWorker?.status === 'idle'
             ? 'Queued'
             : primaryWorker?.status === 'paused'
@@ -181,22 +197,31 @@ export function getWorkerDisplayState(
       : primaryWorker?.name || 'Worker queue';
 
   // Queued jobs get a specific supporting message that includes the
-  // queue position when the backend supplied one. This is the primary
-  // "don't think work is happening yet" signal the user asked for.
+  // queue position when the backend supplied one. Prefer operator wait
+  // reasons (revision pin, sidecar preflight, backoff) over generic
+  // "slot available" copy — that string hid multi-minute thrash.
   let supportingMessage: string;
-  if (primaryWorker?.status === 'queued') {
-    const pos = primaryWorker.queuePosition ?? null;
-    if (pos !== null && pos <= 0) {
-      supportingMessage = 'Starting shortly — a worker slot is available.';
-    } else if (pos && pos > 1) {
-      const ahead = pos - 1;
-      // Copy is deliberately vague about *how many* workers run in
-      // parallel — the cap lives in MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS
-      // and can change per deploy. "Will start shortly" matches reality
-      // whether the backend has 1 or N slots.
-      supportingMessage = `Waiting in queue — ${ahead} job${ahead === 1 ? '' : 's'} ahead.`;
+  if (primaryWorker?.status === 'queued' || primaryWorker?.status === 'running') {
+    if (hasOperatorWaitReason && primaryWorker?.message) {
+      supportingMessage = primaryWorker.message;
+    } else if (primaryWorker?.status === 'queued') {
+      const pos = primaryWorker.queuePosition ?? null;
+      if (pos !== null && pos <= 0) {
+        supportingMessage = 'Starting shortly — a worker slot is available.';
+      } else if (pos && pos > 1) {
+        const ahead = pos - 1;
+        // Copy is deliberately vague about *how many* workers run in
+        // parallel — the cap lives in MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS
+        // and can change per deploy. "Will start shortly" matches reality
+        // whether the backend has 1 or N slots.
+        supportingMessage = `Waiting in queue — ${ahead} job${ahead === 1 ? '' : 's'} ahead.`;
+      } else {
+        supportingMessage = 'Next up — starting as soon as a slot frees up.';
+      }
     } else {
-      supportingMessage = 'Next up — starting as soon as a slot frees up.';
+      supportingMessage =
+        primaryWorker?.message ||
+        `${activeWorkers.length} worker${activeWorkers.length === 1 ? '' : 's'} active`;
     }
   } else {
     supportingMessage =
