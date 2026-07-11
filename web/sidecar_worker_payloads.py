@@ -27,6 +27,9 @@ class ProjectWorkerPayloadDependencies:
 
 
 def service_build_revision() -> str:
+    # Prefer git commit SHAs so web-stamped dispatch_revision matches the
+    # worker's WORKER_BUILD_REVISION. RAILWAY_DEPLOYMENT_ID differs per
+    # service redeploy and caused claim→stale-release loops on Railway.
     return (
         str(
             os.getenv("MORPHEUSWIRE_BUILD_REVISION")

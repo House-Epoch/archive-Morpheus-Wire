@@ -277,12 +277,22 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 "failure_cause",
                 "attempt_count",
                 "last_claim_at",
+                # Drop build-revision pins so a web-service retry after a
+                # worker redeploy is claimable. Web stamps RAILWAY_DEPLOYMENT_ID
+                # (or git sha); worker may have a different concrete revision
+                # and would otherwise claim→release-stale in a loop.
+                "dispatch_revision",
+                "dispatchRevision",
+                "required_worker_revision",
+                "stale_worker_revision",
+                "stale_revision_released_at",
             }
         }
         if prior_failure_cause:
             cleared_payload["prior_failure_cause"] = prior_failure_cause
         cleared_payload["failure_cleared_at"] = datetime.now(timezone.utc).isoformat()
         cleared_payload["failure_cleared_prior_attempts"] = prior_attempt_count
+        cleared_payload["revision_pin_cleared_at"] = cleared_payload["failure_cleared_at"]
         if not cleared_payload.get("worker_origin"):
             cleared_payload["worker_origin"] = deps.resolve_worker_origin()
 
