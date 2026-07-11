@@ -223,7 +223,7 @@ def _build_worker_name() -> str:
         suffix_parts.append(replica[:8])
     try:
         host = socket.gethostname()
-    except Exception:  # pragma: no cover - hostile container fs
+    except Exception:  # pragma: no cover - hostile container fs  # noqa: bare-except-ok
         host = ""
     if host:
         suffix_parts.append(host)
@@ -940,7 +940,7 @@ def _project_manifest_progress(project_dir: Path, target_phase: int) -> tuple[in
 
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return target_phase, 5, f"Running pipeline phase {target_phase}"
 
     details = pipeline_runtime_progress(project_dir, manifest, target_phase)
@@ -970,7 +970,7 @@ def _read_json_file(path: Path) -> dict[str, Any]:
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -1305,6 +1305,15 @@ async def _requeue_transient_supabase_job(
             },
         )
     return True
+
+
+class SidecarPreflightInterrupt(RuntimeError):
+    """Raised after a sidecar preflight failure has already requeued the job.
+
+    The row is back to status=queued when this is raised, so the supervisor
+    must not run its generic error path (which would overwrite the row with
+    status=error and strand the job).
+    """
 
 
 class JobProgressState:
@@ -2949,7 +2958,7 @@ async def _improvement_capture_still_allowed(persistence, decision: dict[str, An
             },
         )
         return allowed is True
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return False
 
 
@@ -3225,7 +3234,7 @@ async def _run_claimed_job_body(
     if tracker is not None:
         try:
             resolved_team_id = await tracker._team_for_project(project_id)  # noqa: SLF001
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             resolved_team_id = None
     usage_handle = None
     if tracker is not None:
@@ -3439,7 +3448,7 @@ async def _run_claimed_job_body(
     try:
         from observability.otel_setup import get_traceparent as _get_traceparent
         worker_traceparent = _get_traceparent() or ""
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         worker_traceparent = ""
     if worker_traceparent:
         env["OTEL_TRACE_PARENT"] = worker_traceparent
@@ -3530,10 +3539,10 @@ async def _run_claimed_job_body(
                 # to add a 30s backoff so multiple workers don't stampede the
                 # same job while the sidecar is down.
             )
-        # Raise so the supervisor's task-level error path runs (it
-        # records the exception event) — but the row is already back
-        # to queued, so the next claim-RPC cycle picks it up cleanly.
-        raise RuntimeError(
+        # Raise the dedicated interrupt so the supervisor releases the
+        # slot without marking the row status=error — the row is already
+        # back to queued, so the next claim-RPC cycle picks it up cleanly.
+        raise SidecarPreflightInterrupt(
             f"server.py sidecar unreachable at {sidecar_url}; "
             "row requeued for next worker tick."
         )
@@ -4364,7 +4373,7 @@ async def _run_claimed_job_body(
                         for row in event_rows
                         if not row.get("job_key") or str(row.get("job_key")) == job_key
                     ]
-                except Exception:
+                except Exception:  # noqa: bare-except-ok
                     event_rows = []
                 try:
                     api_rows = await persistence.select_rows(
@@ -4381,7 +4390,7 @@ async def _run_claimed_job_body(
                             "error_message,raw_payload_captured,created_at"
                         ),
                     )
-                except Exception:
+                except Exception:  # noqa: bare-except-ok
                     api_rows = []
                 try:
                     events_json_path.write_text(json.dumps(event_rows, default=str), encoding="utf-8")
@@ -5191,6 +5200,39 @@ async def main() -> None:
     async def _supervise_job(job: dict) -> None:
         try:
             await run_claimed_job(job)
+        except SidecarPreflightInterrupt as exc:
+            project_id = str(job.get("project_id") or "")
+            job_key = str(job.get("job_key") or job.get("id") or "")
+            LOGGER.warning(
+                "Sidecar preflight interrupt; job already requeued",
+                extra={
+                    "event": "worker_sidecar_preflight_requeued",
+                    "project_id": project_id or None,
+                    "fields": {"job_key": job_key, "worker_name": WORKER_NAME},
+                },
+            )
+            if project_id and job_key:
+                try:
+                    await persistence.append_pipeline_event(
+                        project_id=project_id,
+                        event="worker_sidecar_preflight_requeued",
+                        level="warning",
+                        job_key=job_key,
+                        message=str(exc)[:1000],
+                        details={
+                            "target_phase": int(job.get("target_phase") or 0),
+                            "worker_name": WORKER_NAME,
+                        },
+                    )
+                except Exception as event_exc:  # pragma: no cover
+                    log_exception(
+                        LOGGER,
+                        "worker_sidecar_requeue_event_emit_failed",
+                        event_exc,
+                        project_id=project_id,
+                        job_key=job_key,
+                    )
+            return
         except Exception as exc:
             project_id = str(job.get("project_id") or "")
             job_key = str(job.get("job_key") or job.get("id") or "")
@@ -5595,5 +5637,5 @@ if __name__ == "__main__":
             from persistence.runtime import shutdown_persistence
 
             shutdown_persistence()
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pass
