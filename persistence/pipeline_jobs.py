@@ -192,11 +192,21 @@ class PipelineJobs(GraphSnapshots):
         if status == "queued":
             for key in ("dead_lettered", "dead_lettered_at", "dead_lettered_by", "prior_failure_cause"):
                 payload_out.pop(key, None)
-            dispatch_revision = _pipeline_payload_revision(payload_out)
-            if dispatch_revision:
-                payload_out.setdefault("dispatch_revision", dispatch_revision)
+            # Shutdown / recovery requeues set this marker so a dying deploy
+            # does not leave its own build pin on the row — the replacement
+            # worker (new RAILWAY_GIT_COMMIT_SHA) would otherwise never claim.
+            clear_revision_pin = bool(
+                payload_out.pop(_CLEAR_DISPATCH_REVISION_METADATA_KEY, False)
+            )
+            if clear_revision_pin:
+                for key in _PIPELINE_DISPATCH_REVISION_KEYS:
+                    payload_out.pop(key, None)
             else:
-                payload_out["dispatch_revision"] = _current_service_build_revision()
+                dispatch_revision = _pipeline_payload_revision(payload_out)
+                if dispatch_revision:
+                    payload_out.setdefault("dispatch_revision", dispatch_revision)
+                else:
+                    payload_out["dispatch_revision"] = _current_service_build_revision()
         elif payload is not None:
             try:
                 existing_rows = await self.select_rows(

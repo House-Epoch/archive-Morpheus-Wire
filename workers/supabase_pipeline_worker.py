@@ -4822,11 +4822,17 @@ async def _run_claimed_job_body(
                 signal_name="SIGTERM" if effective_returncode == -15 else "SIGINT",
             )
             interrupt_payload = dict(payload or {})
+            # Drop build-revision pin: the next claim is almost always a
+            # *new* deploy (Railway SIGTERM on roll). Keeping this worker's
+            # SHA leaves the row unclaimable until manual ops clear it.
+            interrupt_payload = _clear_dispatch_revision_metadata(interrupt_payload)
+            interrupt_payload["_clear_dispatch_revision_metadata"] = True
             interrupt_payload["interrupted_at"] = _utc_iso()
             interrupt_payload["interrupted_by"] = WORKER_NAME
             interrupt_payload["interrupt_signal"] = (
                 "SIGTERM" if effective_returncode == -15 else "SIGINT"
             )
+            interrupt_payload["wait_reason"] = "shutdown_requeue"
             # Preserve the worker_origin tag and correlation_id so the
             # next claim by the same worker class lands on the same row
             # without re-routing or losing the trace chain.
@@ -4835,7 +4841,10 @@ async def _run_claimed_job_body(
                 job_key=job_key,
                 status="queued",
                 progress=0,
-                message="Interrupted by shutdown — requeued for the next worker",
+                message=(
+                    "Interrupted by shutdown — requeued for the next worker "
+                    "(revision pin cleared)."
+                ),
                 active_phase=active_phase,
                 target_phase=target_phase,
                 cancel_requested=False,
@@ -5554,9 +5563,15 @@ async def main() -> None:
             active_phase = int(job.get("active_phase") or target_phase or 0) or target_phase
             existing_payload = job.get("payload")
             interrupt_payload = dict(existing_payload) if isinstance(existing_payload, dict) else {}
+            # Clear dispatch_revision so the post-deploy worker (new git SHA)
+            # can claim immediately. Without this, live ops saw rows stuck
+            # queued forever after every Railway rolling deploy.
+            interrupt_payload = _clear_dispatch_revision_metadata(interrupt_payload)
+            interrupt_payload["_clear_dispatch_revision_metadata"] = True
             interrupt_payload["interrupted_at"] = _utc_iso()
             interrupt_payload["interrupted_by"] = WORKER_NAME
             interrupt_payload["interrupt_signal"] = signal_name
+            interrupt_payload["wait_reason"] = "shutdown_requeue"
             try:
                 # Mirror the subprocess -15/-2 requeue path (status='queued',
                 # progress=0, worker_name cleared). update_pipeline_job zeros
@@ -5568,7 +5583,10 @@ async def main() -> None:
                     job_key=job_key,
                     status="queued",
                     progress=0,
-                    message="Interrupted by worker shutdown — requeued for the next worker",
+                    message=(
+                        "Interrupted by worker shutdown — requeued for the next "
+                        "worker (revision pin cleared)."
+                    ),
                     active_phase=active_phase,
                     target_phase=target_phase,
                     cancel_requested=False,

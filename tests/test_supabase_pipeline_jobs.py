@@ -127,6 +127,36 @@ def test_queued_job_preserves_explicit_dispatch_revision(monkeypatch):
     assert captured[0]["payload"]["dispatch_revision"] == "customrev0000"
 
 
+def test_queued_job_clear_revision_marker_drops_pin(monkeypatch):
+    """Shutdown requeue must not leave the dying worker's pin on the row."""
+    client, captured = _client_with_captured_upserts()
+    monkeypatch.setenv("MORPHEUSWIRE_BUILD_REVISION", "abcdef1234567890")
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="preproduction_build",
+            status="queued",
+            progress=0,
+            message="Interrupted by shutdown",
+            active_phase=3,
+            target_phase=3,
+            payload={
+                "dispatch_revision": "oldrevdead00",
+                "required_worker_revision": "oldrevdead00",
+                "_clear_dispatch_revision_metadata": True,
+                "worker_origin": "deploy-hermetic-v2",
+            },
+        )
+    )
+
+    payload = captured[0]["payload"]
+    assert "dispatch_revision" not in payload
+    assert "required_worker_revision" not in payload
+    assert "_clear_dispatch_revision_metadata" not in payload
+    assert payload.get("worker_origin") == "deploy-hermetic-v2"
+
+
 def test_running_job_payload_preserves_dispatch_metadata():
     client, captured = _client_with_captured_upserts()
 
