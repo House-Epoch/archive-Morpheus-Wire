@@ -323,6 +323,8 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "worker_rescue_claim_adopt_failed",
     "worker_rescue_claim_adopted",
     "worker_sidecar_preflight_interrupt",
+    "worker_sidecar_preflight_requeued",
+    "worker_sidecar_requeue_event_emit_failed",
     "worker_stale_revision_claim_released",
     "worker_stale_revision_release_failed",
     "worker_start",
