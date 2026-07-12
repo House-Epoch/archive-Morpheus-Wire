@@ -410,7 +410,8 @@ export function HomeScreen() {
         // redundant and often skipped.
         description: '',
         creativityLevel: 'balanced',
-        frameBudget: 'auto',
+        projectScope: 'film',
+        beatBudget: 'auto',
         mediaStyle: 'live_clear',
       });
       if (!created) {

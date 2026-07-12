@@ -13,6 +13,10 @@ def test_workspace_api_reexports_outline_helpers_for_compatibility():
         "_graph_outline_frames_by_beat",
         "_legacy_outline_beat_lines",
         "_location_name_map_from_bible",
+        "_manifest_field_refs",
+        "_manifest_field_value",
+        "_manifest_outline_frames",
+        "_manifest_outline_items",
         "_merge_outline_main_fields",
         "_outline_block_after_tag",
         "_outline_bool",
@@ -26,6 +30,7 @@ def test_workspace_api_reexports_outline_helpers_for_compatibility():
         "_outline_frame_dialogue_text",
         "_outline_scene_blocks",
         "_outline_section_text",
+        "_outline_scene_projection",
         "_outline_summary_conditions",
         "_parse_outline_embedded_fields",
         "_parse_outline_frames",
@@ -80,3 +85,53 @@ def test_parse_scene_drafts_keeps_beat_tag_fallback(tmp_path):
             "estimatedFrames": 0,
         }
     ]
+
+
+def test_manifest_only_phase_one_projects_render_outline_cards(tmp_path):
+    manifest_dir = tmp_path / "creative_output"
+    manifest_dir.mkdir()
+    (manifest_dir / "manifest.md").write_text(
+        """///Locations
+/:id=loc_archive
+/:name=Archive
+///Cast
+/:id=cast_nova
+/:name=Nova
+///Props
+/:id=prop_key
+/:name=Key
+///Beats
+/:id=beat_arrival
+/:title=Arrival
+/:time_of_day=night
+/:cast_present::cast_nova
+/:primary_location::loc_archive
+/:props_present::prop_key
+//:Frames
+/:id=frame_001
+/:cast_visible::cast_nova::frame_center=opens the archive door
+/:location::loc_archive
+/:action_summary=Nova enters the archive and studies the key.
+/:dialogue::cast_nova=This lock remembers me.
+//:Frames
+/:id=frame_002
+/:cast_visible::cast_nova::frame_center=holds the key to the lock
+/:location::loc_archive
+/:action_summary=The archive lock opens.
+""",
+        encoding="utf-8",
+    )
+
+    plan = workspace_outline._build_skeleton_plan(tmp_path)
+
+    assert plan["totalScenes"] == 1
+    scene = plan["scenes"][0]
+    assert scene["heading"] == "Arrival"
+    assert scene["presentEntityIds"] == ["cast_nova", "prop_key", "loc_archive"]
+    assert scene["start"] == "Nova enters the archive and studies the key."
+    assert scene["events"] == [
+        "Nova enters the archive and studies the key.",
+        "The archive lock opens.",
+    ]
+    assert scene["end"] == "The archive lock opens."
+    assert scene["dialogueExcerpt"] == {"speaker": "cast_nova", "text": "This lock remembers me."}

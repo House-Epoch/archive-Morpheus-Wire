@@ -270,14 +270,14 @@ LIVE_ENV = "MORPHEUSWIRE_LIVE"
 
 # Phase names for reporting
 PHASE_NAMES = {
-    0: "Onboard",
-    1: "Hermetic Manifest",
-    2: "Stage 2 node-REP Frame Contracts",
-    3: "Graphing",
-    4: "Reference Image Populate",
-    5: "Frame Generation",
-    6: "Video Generation",
-    7: "Video Export",
+    0: "Project Setup",
+    1: "Outline",
+    2: "Spatial Scene Plan",
+    3: "Spatial Scene Graph",
+    4: "Entity References",
+    5: "Spatial Camera Frames",
+    6: "Film Render",
+    7: "Film Export",
 }
 
 # ---------------------------------------------------------------------------

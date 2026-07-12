@@ -14,6 +14,7 @@ from core.visual_references import (
     IMAGE_SUFFIXES,
     apply_visual_references_to_onboarding,
 )
+from pipeline.source_normalization import persist_normalized_source
 
 
 @dataclass(frozen=True)
@@ -76,12 +77,30 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
 
         is_image = target.suffix.lower() in IMAGE_SUFFIXES
         extracted_text = "" if is_image else deps.read_source_document_text(target)
+        normalized_source = None
+        if extracted_text.strip():
+            normalized_source = persist_normalized_source(project_dir, target, extracted_text)
+            normalized_sources = [
+                item
+                for item in (onboarding.get("normalizedSources") or [])
+                if isinstance(item, dict)
+                and item.get("document_id") != normalized_source.get("document_id")
+            ]
+            onboarding["normalizedSources"] = [*normalized_sources, normalized_source]
+            onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
+            for normalized_rel in (
+                normalized_source["normalized_path"],
+                "source_files/source_index.json",
+                onboarding_path.relative_to(project_dir),
+            ):
+                await deps.sync_project_asset_if_needed(project_dir, normalized_rel)
 
         return {
             "text": extracted_text,
             "path": rel_text,
             "isImage": is_image,
             "imageUrl": deps.project_file_url(rel_path) if is_image else None,
+            "normalizedSource": normalized_source,
         }
 
     @router.post("/api/projects/{project_id}/concept")
@@ -130,16 +149,42 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
                 onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE[style_slug]
             elif not onboarding.get("mediaStylePrefix"):
                 onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE.get("live_clear", "")
-        if payload.get("frameCount") is not None:
+        beat_count = payload.get("beatCount")
+        if beat_count is not None:
+            if beat_count in ("", None, "auto"):
+                onboarding["beatBudget"] = "auto"
+                onboarding["frameBudget"] = "auto"
+            else:
+                try:
+                    normalized_beats = max(1, int(beat_count))
+                except (TypeError, ValueError):
+                    normalized_beats = 1
+                onboarding["beatBudget"] = normalized_beats
+                onboarding["frameBudget"] = normalized_beats * 6
+            onboarding["framesPerBeat"] = 6
+        elif payload.get("frameCount") is not None:
+            # Compatibility for archived v1 clients: frameCount retains its
+            # original meaning while we expose a display-only derived beat cap.
             frame_count = payload.get("frameCount")
-            onboarding["frameBudget"] = (
-                frame_count
-                if frame_count not in ("", None)
-                else onboarding.get("frameBudget", "auto")
-            )
+            if frame_count in ("", None, "auto"):
+                onboarding["frameBudget"] = "auto"
+                onboarding["beatBudget"] = "auto"
+            else:
+                try:
+                    normalized_frames = max(1, int(frame_count))
+                except (TypeError, ValueError):
+                    normalized_frames = 1
+                onboarding["frameBudget"] = normalized_frames
+                onboarding["beatBudget"] = (normalized_frames + 5) // 6
+            onboarding["framesPerBeat"] = 6
+        if payload.get("projectScope") is not None:
+            requested_scope = str(payload.get("projectScope") or "film").strip().lower()
+            onboarding["projectScope"] = "film" if requested_scope != "film" else requested_scope
         if payload.get("creativityLevel"):
             creativity = str(payload["creativityLevel"]).strip().lower()
-            if creativity not in {"strict", "balanced", "creative", "unbounded"}:
+            if creativity == "unbounded":
+                creativity = "creative"
+            if creativity not in {"strict", "balanced", "creative"}:
                 creativity = "balanced"
             from core.morpheuswire_contracts import creative_freedom_contract, default_dialogue_workflow
 
@@ -185,9 +230,25 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
         source_text = payload.get("sourceText") or payload.get("synopsis") or ""
         if source_text:
             pitch_path.write_text(str(source_text).strip() + "\n", encoding="utf-8")
+            normalized_source = persist_normalized_source(
+                project_dir, pitch_path, pitch_path.read_text(encoding="utf-8")
+            )
+            normalized_sources = [
+                item
+                for item in (onboarding.get("normalizedSources") or [])
+                if isinstance(item, dict)
+                and item.get("document_id") != normalized_source.get("document_id")
+            ]
+            onboarding["normalizedSources"] = [*normalized_sources, normalized_source]
+            onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
             rel_pitch = pitch_path.relative_to(project_dir)
             deps.mark_project_file_change(project_dir, rel_pitch, source="ui_concept_update")
             await deps.sync_project_asset_if_needed(project_dir, rel_pitch)
+            await deps.sync_project_asset_if_needed(
+                project_dir, normalized_source["normalized_path"]
+            )
+            await deps.sync_project_asset_if_needed(project_dir, "source_files/source_index.json")
+            await deps.sync_project_asset_if_needed(project_dir, rel_onboarding)
 
         persistence = deps.get_projects_persistence(deps.get_http_client())
         if persistence is not None:

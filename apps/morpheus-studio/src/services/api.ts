@@ -8,6 +8,7 @@ import type {
   Entity,
   StoryboardFrame,
   TimelineFrame,
+  BeatFrameSet,
   DialogueBlock,
   WorkerStatus,
   VideoExport,
@@ -351,6 +352,8 @@ export interface SharedProjectPayload {
     createdAt: string | null;
     updatedAt: string | null;
     creativityLevel: string | null;
+    projectScope: string | null;
+    beatBudget: string | number | null;
     generationMode: string | null;
     coverSummary: string | null;
   };
@@ -973,8 +976,17 @@ function isProjectLike(value: unknown): value is Project {
 }
 
 function normalizeProject(project: Project): Project {
+  const legacyCreativity = String(project.creativityLevel || '').toLowerCase();
+  const creativityLevel: CreativityLevel = legacyCreativity === 'strict'
+    ? 'strict'
+    : legacyCreativity === 'creative' || legacyCreativity === 'unbounded'
+      ? 'creative'
+      : 'balanced';
   return {
     ...project,
+    creativityLevel,
+    projectScope: project.projectScope ?? 'film',
+    beatBudget: project.beatBudget ?? 'auto',
     createdAt: new Date(project.createdAt),
     updatedAt: new Date(project.updatedAt),
     coverImageUrl: normalizeAssetUrl(project.coverImageUrl),
@@ -1280,6 +1292,14 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
         ).then((entries) => Object.fromEntries(entries))
       : Promise.resolve(snapshot.reports),
   ]);
+  const frameById = new Map(timelineFrames.map((frame) => [frame.id, frame]));
+  const beatFrameSets: BeatFrameSet[] = (snapshot.beatFrameSets || []).map((beatSet) => ({
+    ...beatSet,
+    expectedFrameCount: 6,
+    frames: beatSet.frameIds
+      .map((frameId) => frameById.get(frameId))
+      .filter((frame): frame is TimelineFrame => Boolean(frame)),
+  }));
   return {
     ...snapshot,
     project,
@@ -1287,6 +1307,8 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
     entities,
     storyboardFrames,
     timelineFrames,
+    beatFrameSets,
+    timelineBeatSlots: snapshot.timelineBeatSlots || [],
     messages: (snapshot.messages || []).map(normalizeAgentMessage),
     reports,
   };
@@ -1376,7 +1398,8 @@ export const CreativeConceptAPI = {
   set: (projectId: string, data: {
     sourceText: string;
     mediaStyle: string;
-    frameCount: number | string;
+    projectScope: Project['projectScope'];
+    beatCount: number | string;
     creativityLevel: CreativityLevel;
     visualReferences?: VisualReferenceSeed[];
   }): Promise<CreativeConcept> =>
@@ -1617,6 +1640,12 @@ export const TimelineAPI = {
   // POST /api/projects/:id/timeline/approve - Approve timeline
   approve: (projectId: string): Promise<void> =>
     fetchApi(`/api/projects/${projectId}/timeline/approve`, { method: 'POST' }),
+
+  selectHeroFrame: (projectId: string, beatId: string, frameId: string): Promise<BeatFrameSet> =>
+    fetchApi<BeatFrameSet>(`/api/projects/${projectId}/timeline/beats/${encodeURIComponent(beatId)}/hero-frame`, {
+      method: 'PUT',
+      body: JSON.stringify({ frameId }),
+    }),
 
   // PUT /api/projects/:id/timeline/:frameId - Update frame
   updateFrame: (projectId: string, frameId: string, data: {

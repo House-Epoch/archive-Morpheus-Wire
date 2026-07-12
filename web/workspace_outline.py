@@ -172,6 +172,180 @@ def _location_name_map_from_bible(bible: dict[str, Any]) -> dict[str, str]:
     return out
 
 
+def _outline_scene_projection(
+    frames: list[dict[str, Any]],
+    *,
+    start: Any = "",
+    end: Any = "",
+    entity_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    """Produce the card-facing scene flow without changing the source artifact."""
+    events = [
+        str(frame.get("actionSummary") or frame.get("narrativeBeat") or frame.get("description") or "").strip()
+        for frame in frames
+    ]
+    events = [event for event in events if event]
+    dialogue: dict[str, str] | None = None
+    for frame in frames:
+        for record in frame.get("dialogueLines") or []:
+            if not isinstance(record, dict):
+                continue
+            text = str(record.get("line") or record.get("text") or record.get("dialogue") or "").strip()
+            if text:
+                dialogue = {
+                    "speaker": str(record.get("speaker") or record.get("castId") or record.get("speaker_id") or "Dialogue").strip(),
+                    "text": text,
+                }
+                break
+        if dialogue is None:
+            text = str(frame.get("dialogue") or "").strip()
+            if text:
+                dialogue = {"speaker": "Dialogue", "text": text}
+        if dialogue is not None:
+            break
+    return {
+        "start": str(start or events[0] if events else "").strip() or None,
+        "events": events[:5],
+        "end": str(end or events[-1] if events else "").strip() or None,
+        "presentEntityIds": list(dict.fromkeys(item for item in (entity_ids or []) if item)),
+        "dialogueExcerpt": dialogue,
+    }
+
+
+def _manifest_field_value(entity: Any, *names: str) -> str:
+    for name in names:
+        field = entity.field(name) if entity is not None else None
+        value = str(getattr(field, "value", "") or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def _manifest_field_refs(entity: Any, *names: str) -> list[str]:
+    out: list[str] = []
+    for name in names:
+        fields = entity.fields_named(name) if entity is not None else []
+        for field in fields:
+            out.extend(str(slot).strip() for slot in getattr(field, "slots", []) if str(slot).strip())
+            if not getattr(field, "slots", []) and getattr(field, "value", ""):
+                out.extend(_outline_csv(getattr(field, "value", "")))
+    return list(dict.fromkeys(out))
+
+
+def _manifest_outline_frames(beat: Any) -> list[dict[str, Any]]:
+    frames: list[dict[str, Any]] = []
+    for index, frame in enumerate(getattr(beat, "embeds", []), start=1):
+        if getattr(frame, "kind", "") != "frame":
+            continue
+        cast = [
+            str(field.slots[0]).strip()
+            for name in ("cast_visible", "cast")
+            for field in frame.fields_named(name)
+            if getattr(field, "slots", []) and str(field.slots[0]).strip()
+        ]
+        props = [
+            str(field.slots[0]).strip()
+            for name in ("props", "prop")
+            for field in frame.fields_named(name)
+            if getattr(field, "slots", []) and str(field.slots[0]).strip()
+        ]
+        dialogue_field = frame.field("dialogue")
+        dialogue_text = str(getattr(dialogue_field, "value", "") or "").strip()
+        dialogue_speaker = (getattr(dialogue_field, "slots", []) or ["Dialogue"])[0]
+        action = _manifest_field_value(
+            frame,
+            "action_summary", "action", "narrative_beat", "description",
+        )
+        # Current phase-one manifests store character action as a cast state
+        # field. Its prose value is still the most faithful scene event.
+        if not action:
+            action = next(
+                (
+                    str(field.value).strip()
+                    for field in frame.fields_named("cast_frame_state")
+                    if "action" in getattr(field, "slots", []) and str(getattr(field, "value", "")).strip()
+                ),
+                "",
+            )
+        if not action:
+            action = _manifest_field_value(frame, "background_visual_description", "shot_description")
+        frames.append({
+            "localFrame": index,
+            "frameId": str(getattr(frame, "id", "") or f"frame_{index:03d}"),
+            "description": action,
+            "actionSummary": action,
+            "narrativeBeat": action,
+            "camera": _outline_cam(_manifest_field_value(frame, "camera", "camera_direction", "shot_description"), index - 1),
+            "shotTypeTag": _manifest_field_value(frame, "shot_type_tag", "shot_description"),
+            "locationId": (_manifest_field_refs(frame, "location") or [""])[0],
+            "cast": list(dict.fromkeys(cast)),
+            "castVariants": {},
+            "props": list(dict.fromkeys(props)),
+            "hasDialogue": bool(dialogue_text),
+            "dialogue": dialogue_text,
+            "dialogueLines": ([{"speaker": str(dialogue_speaker), "line": dialogue_text}] if dialogue_text else []),
+            "blocking": "",
+            "source": "phase1_manifest_v3",
+        })
+    return frames
+
+
+def _manifest_outline_items(project_dir: Path, bible: dict[str, Any]) -> list[dict[str, Any]]:
+    """Project a completed Phase 1 manifest into Outline cards.
+
+    Phase 1 commits its manifest before the graph compiler has materialized
+    ``graph/narrative_graph.json``. Reading the committed artifact here keeps
+    the Outline tab live throughout that transactional boundary.
+    """
+    manifest = read_text(project_dir / "creative_output" / "manifest.md")
+    if not manifest.strip():
+        return []
+    try:
+        from pipeline.graph.manifest_parser_v3 import parse_manifest_v3
+        document = parse_manifest_v3(manifest)
+    except Exception:
+        return []
+    location_names = _location_name_map_from_bible(bible)
+    for location in document.by_kind.get("location", []):
+        if getattr(location, "id", ""):
+            location_names.setdefault(str(location.id), str(getattr(location, "name", "") or location.id))
+    items: list[dict[str, Any]] = []
+    for beat in document.by_kind.get("beat", []):
+        beat_id = str(getattr(beat, "id", "") or f"beat_{len(items) + 1:02d}")
+        location_id = (_manifest_field_refs(beat, "primary_location", "location") or [""])[0]
+        characters = _manifest_field_refs(beat, "cast_present", "cast")
+        props = _manifest_field_refs(beat, "props_present", "props", "prop")
+        frames = _manifest_outline_frames(beat)
+        flow = _outline_scene_projection(
+            frames,
+            start=_manifest_field_value(beat, "scene_start", "start", "initial_action", "entry_conditions"),
+            end=_manifest_field_value(beat, "scene_end", "end", "resolving_action", "exit_conditions"),
+            entity_ids=[*characters, *props, location_id],
+        )
+        items.append({
+            "id": beat_id,
+            "beatId": beat_id,
+            "sceneId": beat_id,
+            "number": len(items) + 1,
+            "heading": _manifest_field_value(beat, "title", "name") or beat_id,
+            "title": _manifest_field_value(beat, "title", "name"),
+            "description": _manifest_field_value(beat, "summary", "description") or (flow["events"][0] if flow["events"] else ""),
+            "location": location_names.get(location_id, location_id),
+            "locationId": location_id,
+            "characters": characters,
+            "propsPresent": props,
+            "estimatedFrames": len(frames) or _safe_int(_manifest_field_value(beat, "frame_count_hint"), 0),
+            "timeOfDay": _manifest_field_value(beat, "time_of_day") or None,
+            "intExt": _manifest_field_value(beat, "int_ext"),
+            "entryConditions": flow["start"],
+            "exitConditions": flow["end"],
+            "continuityNotes": None,
+            "frames": frames,
+            **flow,
+        })
+    return items
+
+
 def _parse_outline_tag_fields(body: str) -> dict[str, str]:
     fields: dict[str, str] = {}
     for segment in (body.split(" | ") if " | " in body else body.split("|")):
@@ -922,6 +1096,12 @@ def _scene_items_from_scene_packs(scene_packs: list[dict[str, Any]], bible: dict
                 "exitConditions": None,
                 "continuityNotes": None,
                 "scenePack": pack,
+                **_outline_scene_projection(
+                    [],
+                    start=contract.get("entry_conditions") or contract.get("scene_start"),
+                    end=contract.get("exit_conditions") or contract.get("scene_end"),
+                    entity_ids=[*(contract.get("cast_present") or []), *(contract.get("props_present") or []), location_id],
+                ),
             }
         )
     return items
@@ -954,6 +1134,12 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
             location_node = locations.get(location_id, {})
             location_name = location_node.get("name") or location_id or ""
             frames_for_beat = outline_frames_by_scene.get(str(beat_id), [])
+            flow = _outline_scene_projection(
+                frames_for_beat,
+                start=beat.get("scene_start") or beat.get("initial_action") or beat.get("entry_conditions"),
+                end=beat.get("scene_end") or beat.get("resolving_action") or beat.get("exit_conditions"),
+                entity_ids=[*(beat.get("cast_present") or []), *(beat.get("props_present") or []), location_id],
+            )
             items.append(
                 {
                     "id": beat_id,
@@ -982,6 +1168,7 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                     "continuityNotes": None,
                     "scenePack": scene_pack_by_id.get(str(beat_id)),
                     "frames": frames_for_beat,
+                    **flow,
                 }
             )
 
@@ -995,6 +1182,13 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
             scene_pack = scene_pack_by_id.get(str(scene_id))
             pack_summary = str((scene_pack or {}).get("summary") or "").strip()
             pack_contract = (scene_pack or {}).get("contract") if isinstance((scene_pack or {}).get("contract"), dict) else {}
+            frames_for_scene = outline_frames_by_scene.get(str(scene_id), [])
+            flow = _outline_scene_projection(
+                frames_for_scene,
+                start=scene.get("entry_conditions") or pack_contract.get("entry_conditions"),
+                end=scene.get("exit_conditions") or pack_contract.get("exit_conditions"),
+                entity_ids=[*(scene.get("cast_present") or []), *(scene.get("props_present") or []), str(location_id or "")],
+            )
             items.append(
                 {
                     "id": scene_id,
@@ -1015,16 +1209,18 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                     "exitConditions": scene.get("exit_conditions") or None,
                     "continuityNotes": scene.get("continuity_notes") or None,
                     "scenePack": scene_pack,
-                    "frames": outline_frames_by_scene.get(str(scene_id), []),
+                    "frames": frames_for_scene,
+                    **flow,
                 }
             )
 
     # Fallback: Phase 1 review happens before graphing; Scene Packs are the
     # authoritative structured outline in that window.
     if not items:
-        items = _scene_items_from_scene_packs(scene_packs, bible) or _parse_scene_drafts(project_dir)
+        items = _manifest_outline_items(project_dir, bible) or _scene_items_from_scene_packs(scene_packs, bible) or _parse_scene_drafts(project_dir)
         for item in items:
-            item["frames"] = outline_frames_by_scene.get(str(item.get("id") or ""), [])
+            if not item.get("frames"):
+                item["frames"] = outline_frames_by_scene.get(str(item.get("id") or ""), [])
 
     return {
         "scenes": items,

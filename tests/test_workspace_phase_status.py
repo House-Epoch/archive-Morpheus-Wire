@@ -75,6 +75,21 @@ def test_pipeline_artifact_progress_counts_local_media(tmp_path):
     }
 
 
+def test_materialized_frames_are_the_delivery_denominator_not_planning_alternates(tmp_path):
+    _touch(tmp_path / "frames/composed/f_001_gen.png")
+    intent = tmp_path / "creative_output/frame_intent.json"
+    intent.parent.mkdir(parents=True)
+    intent.write_text('{"f_001": {}, "planned_alternate": {}}', encoding="utf-8")
+
+    progress = workspace_phase_status.pipeline_artifact_progress(
+        tmp_path,
+        {"frames": [{"frameId": "f_001"}]},
+    )
+
+    assert progress["expectedFrameCount"] == 1
+    assert progress["allComposedFramesReady"] is True
+
+
 def test_phase6_progress_counts_clips_before_transitions(tmp_path):
     manifest = {
         "frames": [
@@ -183,7 +198,7 @@ def test_phase_status_resolvers_and_blocked_inference():
     )
     assert blocked == {
         "phase": 6,
-        "phaseLabel": "Video Generation",
+        "phaseLabel": "Film Render",
         "reason": "video_clips_incomplete",
         "blockedAt": None,
         "details": {"expected_clips": 2, "produced_clips": 1},

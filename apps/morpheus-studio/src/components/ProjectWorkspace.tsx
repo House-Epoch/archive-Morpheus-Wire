@@ -92,6 +92,8 @@ export function ProjectWorkspace() {
     updateWorkerStatus,
     updateProjectStatus,
     updateProjectProgress,
+    uploadEntityImage,
+    updateFrameImage,
     addMessage,
     selectProject,
     setCurrentView,
@@ -165,7 +167,7 @@ export function ProjectWorkspace() {
     }>> = {
       skeleton_review: {
         gate: 'skeleton',
-        content: 'Outline is ready. Review the story outline — beats, cast, and locations — on the Idea tab, request changes, or accept it to start script writing.',
+        content: 'Outline is ready. Review the scenes, present entities, dialogue excerpts, and scene flow on the Outline tab, request changes, or accept it to continue.',
         actions: ['new_seed', 'edit', 'accept'],
       },
 	      reference_review: {
@@ -510,6 +512,16 @@ export function ProjectWorkspace() {
       }
       updateWorkerStatus(worker.id, worker);
     });
+    const offEntityImage = API.ws.on<{ entityId: string; imageUrl: string }>('entity_image_generated', (asset) => {
+      if (!cancelled && asset?.entityId && asset.imageUrl) {
+        uploadEntityImage(asset.entityId, asset.imageUrl);
+      }
+    });
+    const offFrameImage = API.ws.on<{ frameId: string; imageUrl: string }>('frame_generated', (asset) => {
+      if (!cancelled && asset?.frameId && asset.imageUrl) {
+        updateFrameImage(asset.frameId, asset.imageUrl, asset.imageUrl);
+      }
+    });
     return () => {
       cancelled = true;
       wsConnectedRef.current = false;
@@ -528,9 +540,11 @@ export function ProjectWorkspace() {
       offDisconnected();
       offProjectUpdate();
       offWorkerUpdate();
+      offEntityImage();
+      offFrameImage();
       API.ws.disconnect();
     };
-  }, [projectId, refreshWorkspace, hydrateWorkspace, setWorkers, updateProjectProgress, updateProjectStatus, updateWorkerStatus]);
+  }, [projectId, refreshWorkspace, hydrateWorkspace, setWorkers, updateFrameImage, updateProjectProgress, updateProjectStatus, updateWorkerStatus, uploadEntityImage]);
 
   // C3 audit finding: `refreshIntervalMs` is derived from `workers[].status`,
   // which mutates on every `worker_update` event (~multiple Hz during a

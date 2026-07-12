@@ -64,7 +64,7 @@ def run_phase_7_export(context: Phase7ExportContext, *, dry_run: bool = False) -
       7. Close the manifest.
     """
     context.log_header("PHASE 7 -- Export (ffmpeg)")
-    context.emit_substage(phase=7, stage="7", label="Exporting final video")
+    context.emit_substage(phase=7, stage="7", label="Exporting the film")
     timer = context.timer_factory()
     context.phase_timers["phase_7"] = timer
 

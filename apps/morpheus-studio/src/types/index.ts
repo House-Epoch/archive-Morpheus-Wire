@@ -13,7 +13,11 @@ export type ProjectStatus =
   | 'generating_video'
   | 'complete';
 
-export type CreativityLevel = 'strict' | 'balanced' | 'creative' | 'unbounded';
+export type CreativityLevel = 'strict' | 'balanced' | 'creative';
+
+export type ProjectScope = 'film' | 'comic' | 'trailer';
+
+export type BeatBudget = 'auto' | number;
 
 export type EntityType = 'cast' | 'cast_variant' | 'location' | 'prop';
 
@@ -56,6 +60,8 @@ export interface Project {
   updatedAt: Date;
   lastOpenedAt?: Date | null;
   creativityLevel: CreativityLevel;
+  projectScope: ProjectScope;
+  beatBudget: BeatBudget;
   generationMode: GenerationMode;
   progress: number;
   coverImageUrl?: string | null;
@@ -187,6 +193,18 @@ export interface Scene {
   entryConditions?: string | null;
   exitConditions?: string | null;
   continuityNotes?: string | null;
+  /** Canonical v2 outline boundary and event summaries. Older projects may
+   * omit these fields; the Outline projection then derives a faithful display
+   * from the existing scene description/conditions without mutating source. */
+  start?: string | null;
+  events?: string[];
+  end?: string | null;
+  presentEntityIds?: string[];
+  dialogueExcerpt?: {
+    speaker: string;
+    text: string;
+    sourceSpanId?: string | null;
+  } | null;
   scenePack?: ScenePack | null;
   frames?: OutlineFrame[];
 }
@@ -334,6 +352,11 @@ export interface TimelineFrame {
   id: string;
   storyboardId: string;
   sceneId?: string;
+  /** Stable semantic group for the six deterministic camera alternatives. */
+  beatId?: string;
+  cameraRole?: string;
+  cameraOrdinal?: number;
+  isHero?: boolean;
   sequence: number;
   imageUrl?: string;
   thumbnailUrl?: string;
@@ -363,6 +386,27 @@ export interface TimelineFrame {
   trimEnd?: number;
   sourceFrameId?: string;
   isExpanded?: boolean;
+}
+
+export interface BeatFrameSet {
+  beatId: string;
+  sequence: number;
+  sceneId?: string;
+  frameIds: string[];
+  frames: TimelineFrame[];
+  selectedFrameId: string | null;
+  expectedFrameCount: 6;
+  readyFrameCount: number;
+  boardApproved: boolean;
+  ready: boolean;
+}
+
+export interface TimelineBeatSlot {
+  beatId: string;
+  sequence: number;
+  frameIds: string[];
+  selectedFrameId: string | null;
+  ready: boolean;
 }
 
 export interface GraphCastFrameState {
@@ -838,6 +882,8 @@ export interface WorkspaceSnapshot {
   entities: Entity[];
   storyboardFrames: StoryboardFrame[];
   timelineFrames: TimelineFrame[];
+  beatFrameSets?: BeatFrameSet[];
+  timelineBeatSlots?: TimelineBeatSlot[];
   dialogueBlocks: DialogueBlock[];
   workers: WorkerStatus[];
   messages: AgentMessage[];

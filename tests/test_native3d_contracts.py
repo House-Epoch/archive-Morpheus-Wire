@@ -32,6 +32,7 @@ from pipeline.spatial.constructs import (
     load_location_construct,
     persist_location_construct,
 )
+from pipeline.spatial.native_provider import _canonicalize_conflicting_rig_camera
 
 
 def _location() -> SimpleNamespace:
@@ -57,6 +58,28 @@ def _location() -> SimpleNamespace:
 
 def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def test_native_handoff_canonicalizes_conflicting_cast_rig() -> None:
+    camera = CameraIntent(
+        mode="rig", x=0.0, z=-1.0, facing="north",
+        targets=["cast_ada", "prop_key"], position="cast_ada:behind:1.2",
+    )
+    frame = SimpleNamespace(
+        scene_intent=FrameSceneIntent(
+            camera=camera,
+            placements=[
+                EntityPlacement(entity_id="cast_ada", x=0.0, z=0.0),
+                EntityPlacement(entity_id="prop_key", x=0.1, z=0.0),
+            ],
+        ),
+    )
+
+    assert _canonicalize_conflicting_rig_camera(frame) is True
+    assert camera.mode == "focus"
+    assert camera.on == "cast_ada"
+    assert camera.targets == []
+    assert camera.position == ""
 
 
 def test_native3d_runtime_is_hermetic_and_has_no_service_imports() -> None:

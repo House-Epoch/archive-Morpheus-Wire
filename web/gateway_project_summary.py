@@ -54,9 +54,31 @@ def slugify_project_id(name: str) -> str:
 
 
 def normalize_creativity(value: str | None) -> str:
-    if value in {"strict", "balanced", "creative", "unbounded"}:
+    if value == "unbounded":
+        return "creative"
+    if value in {"strict", "balanced", "creative"}:
         return value
     return "balanced"
+
+
+def normalize_project_scope(value: str | None) -> str:
+    normalized = str(value or "film").strip().lower()
+    return normalized if normalized in {"film", "comic", "trailer"} else "film"
+
+
+def normalize_beat_budget(value: Any, *, legacy_frame_budget: Any = None) -> str | int:
+    raw = value if value not in (None, "") else None
+    if raw is None and legacy_frame_budget not in (None, "", "auto"):
+        try:
+            return max(1, (int(legacy_frame_budget) + 5) // 6)
+        except (TypeError, ValueError):
+            return "auto"
+    if raw in (None, "", "auto"):
+        return "auto"
+    try:
+        return max(1, int(raw))
+    except (TypeError, ValueError):
+        return "auto"
 
 
 def latest_completed_at(manifest: dict[str, Any]) -> str | None:
@@ -324,6 +346,11 @@ def build_project_summary_from_dir(
         "createdAt": created_at,
         "updatedAt": updated_at,
         "creativityLevel": normalize_creativity(onboarding.get("creativeFreedom")),
+        "projectScope": normalize_project_scope(onboarding.get("projectScope")),
+        "beatBudget": normalize_beat_budget(
+            onboarding.get("beatBudget"),
+            legacy_frame_budget=onboarding.get("frameBudget"),
+        ),
         "generationMode": "assisted",
         "progress": phase_summary["progress"],
         "currentGate": current_gate_for_status(phase_summary["status"]),

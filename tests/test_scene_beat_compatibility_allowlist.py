@@ -33,6 +33,10 @@ SCAN_TARGETS = (
 ALLOWED_DIRECT_LEGACY_PATHS = {
     Path("pipeline/graph/materializer.py"),
     Path("pipeline/graph/schema.py"),
+    # V5 deliberately restores Scene as a first-class canonical node rather
+    # than using the v3 scene-as-beat compatibility alias guarded here.
+    Path("pipeline/graph/v5/models.py"),
+    Path("pipeline/graph/v5/adapters.py"),
 }
 
 

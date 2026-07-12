@@ -283,7 +283,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
     """Phase 1 -- hermetic skeleton + per-beat frame waves -> manifest.md."""
     cfg = _require_active()
     log_header("PHASE 1 -- Hermetic Manifest")
-    emit_substage(phase=1, stage="1", label="Drafting the story outline")
+    emit_substage(phase=1, stage="1", label="Drafting the scene outline")
     timer = Timer()
     phase_timers["phase_1"] = timer
 
@@ -846,7 +846,7 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict[str, Any]) -> None:
     """
     cfg = _require_active()
     log_header("PHASE 1 -- Legacy Narrative Contracts")
-    emit_substage(phase=1, stage="1", label="Writing the script")
+    emit_substage(phase=1, stage="1", label="Finalizing the scene outline")
     timer = Timer()
     phase_timers["phase_1"] = timer
 

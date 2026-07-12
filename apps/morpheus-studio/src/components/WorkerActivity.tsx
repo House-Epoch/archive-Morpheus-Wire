@@ -19,6 +19,7 @@ import type { WorkerStatus } from '../types';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import { errorMessageFromUnknown, showFullErrorToast } from '../lib/errorToast';
+import { pipelineOperationCopy } from '../lib/pipelineDisplay';
 
 function getWorkerIcon(worker: WorkerStatus, size = 14) {
   // Running → always show a spinner so the nav strip reads as "work in
@@ -168,11 +169,12 @@ export function WorkerNavStrip() {
   // ("edit cast_mei:game", "generate loc_lu_xian") which leaks internal
   // slugs. The substage already names what's happening and the
   // sub-counter shows how far, so the activity adds noise.
-  const lineCopy = subStage?.label
-    ? subStage.label
-    : activity
+  const formattedSubStage = pipelineOperationCopy(subStage?.label);
+  const lineCopy = formattedSubStage || (
+    activity
       ? `${activity.action.replace(/[_-]+/g, ' ')} ${activity.id || activity.kind || 'asset'}`.trim()
-      : (supportingMessage || headline);
+      : (supportingMessage || headline)
+  );
 
   // Stale-review-gate override — if the last worker status update is
   // >60 s old AND the project is parked at a *_review gate, the frozen

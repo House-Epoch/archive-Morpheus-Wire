@@ -113,6 +113,7 @@ from web.workspace_media import (
     _video_push_base_id,
 )
 from web.workspace_timeline import (
+    _build_beat_frame_sets,
     _build_storyboard_frames,
     _build_timeline_frames,
     _materialized_manifest_frames,
@@ -130,6 +131,10 @@ from web.workspace_outline import (
     _graph_outline_frames_by_beat,
     _legacy_outline_beat_lines,
     _location_name_map_from_bible,
+    _manifest_field_refs,
+    _manifest_field_value,
+    _manifest_outline_frames,
+    _manifest_outline_items,
     _merge_outline_main_fields,
     _outline_block_after_tag,
     _outline_bool,
@@ -143,6 +148,7 @@ from web.workspace_outline import (
     _outline_frame_dialogue_text,
     _outline_scene_blocks,
     _outline_section_text,
+    _outline_scene_projection,
     _outline_summary_conditions,
     _parse_outline_embedded_fields,
     _parse_outline_frames,

@@ -9,6 +9,8 @@ import type {
   Entity,
   StoryboardFrame,
   TimelineFrame,
+  BeatFrameSet,
+  TimelineBeatSlot,
   DialogueBlock,
   AgentMessage,
   WorkerStatus,
@@ -183,6 +185,8 @@ interface MorpheusState {
 
   // Timeline
   timelineFrames: TimelineFrame[];
+  beatFrameSets: BeatFrameSet[];
+  timelineBeatSlots: TimelineBeatSlot[];
   dialogueBlocks: DialogueBlock[];
   selectedFrameId: string | null;
   setSelectedFrameId: (id: string | null) => void;
@@ -253,6 +257,8 @@ interface MorpheusState {
     entities: Entity[];
     storyboardFrames: StoryboardFrame[];
     timelineFrames: TimelineFrame[];
+    beatFrameSets?: BeatFrameSet[];
+    timelineBeatSlots?: TimelineBeatSlot[];
     dialogueBlocks: DialogueBlock[];
     workers?: WorkerStatus[];
     messages?: AgentMessage[];
@@ -388,6 +394,8 @@ export const useMorpheusStore = create<MorpheusState>()(
           createdAt: new Date(),
           updatedAt: new Date(),
           creativityLevel: 'balanced',
+          projectScope: 'film',
+          beatBudget: 'auto',
           generationMode: 'assisted',
           progress: 0,
         };
@@ -402,6 +410,7 @@ export const useMorpheusStore = create<MorpheusState>()(
           const switchingProject = state.currentProject?.id !== project?.id;
           return {
             currentProject: project,
+            creativityLevel: project?.creativityLevel ?? 'balanced',
             ...(switchingProject
               ? {
                   creativeConcept: null,
@@ -410,6 +419,8 @@ export const useMorpheusStore = create<MorpheusState>()(
                   entities: [],
                   storyboardFrames: [],
                   timelineFrames: [],
+                  beatFrameSets: [],
+                  timelineBeatSlots: [],
                   dialogueBlocks: [],
                   selectedFrameId: null,
                   workers: [],
@@ -460,7 +471,17 @@ export const useMorpheusStore = create<MorpheusState>()(
 
       // Creativity Level
       creativityLevel: 'balanced',
-      setCreativityLevel: (level) => set({ creativityLevel: level }),
+      setCreativityLevel: (level) => set((state) => ({
+        creativityLevel: level,
+        currentProject: state.currentProject
+          ? { ...state.currentProject, creativityLevel: level }
+          : state.currentProject,
+        projects: state.projects.map((project) =>
+          project.id === state.currentProject?.id
+            ? { ...project, creativityLevel: level }
+            : project
+        ),
+      })),
 
       // Generation Mode
       generationMode: 'assisted',
@@ -501,6 +522,8 @@ export const useMorpheusStore = create<MorpheusState>()(
 
       // Timeline
       timelineFrames: [],
+      beatFrameSets: [],
+      timelineBeatSlots: [],
       dialogueBlocks: [],
       selectedFrameId: null,
       setSelectedFrameId: (id) => set({ selectedFrameId: id }),
@@ -715,11 +738,18 @@ export const useMorpheusStore = create<MorpheusState>()(
           }
 
           shouldPrecache = true;
+          const incomingFrameIds = new Set(snapshot.timelineFrames.map((frame) => frame.id));
+          const selectedFrameId = state.selectedFrameId && incomingFrameIds.has(state.selectedFrameId)
+            ? state.selectedFrameId
+            : snapshot.beatFrameSets?.find((beatSet) => beatSet.selectedFrameId)?.selectedFrameId
+              ?? snapshot.timelineFrames[0]?.id
+              ?? null;
           return {
             // Shallow-merge into the existing currentProject so partial WS
             // snapshots (status/progress absent) do not overwrite those fields
             // with undefined and stale the getContinueGate check.
             currentProject: { ...state.currentProject, ...snapshot.project },
+            creativityLevel: snapshot.project.creativityLevel,
             projects,
             creativeConcept: snapshot.creativeConcept,
             skeletonPlan: snapshot.skeletonPlan,
@@ -727,6 +757,9 @@ export const useMorpheusStore = create<MorpheusState>()(
             entities: snapshot.entities,
             storyboardFrames: snapshot.storyboardFrames,
             timelineFrames: snapshot.timelineFrames,
+            beatFrameSets: snapshot.beatFrameSets || [],
+            timelineBeatSlots: snapshot.timelineBeatSlots || [],
+            selectedFrameId,
             dialogueBlocks: snapshot.dialogueBlocks,
             workers: snapshot.workers || [],
             // Conversation history is owned by /chat/conversations now. A
@@ -881,6 +914,8 @@ export const useMorpheusStore = create<MorpheusState>()(
             entities: [],
             storyboardFrames: [],
             timelineFrames: [],
+            beatFrameSets: [],
+            timelineBeatSlots: [],
             dialogueBlocks: [],
             videoExports: [],
             reports: {} as PersistedMorpheusState['reports'],
@@ -900,6 +935,8 @@ export const useMorpheusStore = create<MorpheusState>()(
         delete lean.entities;
         delete lean.storyboardFrames;
         delete lean.timelineFrames;
+        delete lean.beatFrameSets;
+        delete lean.timelineBeatSlots;
         delete lean.dialogueBlocks;
         delete lean.videoExports;
         delete lean.reports;

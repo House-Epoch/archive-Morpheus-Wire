@@ -35,7 +35,7 @@ from pipeline.kernel.workflow_flags import workflow_ledger_mode
 
 LOGGER = logging.getLogger("morpheuswire.workflow-ledger")
 
-LEDGER_SCHEMA_VERSION = 3
+LEDGER_SCHEMA_VERSION = 4
 LEDGER_REL_PATH = Path("observability/workflow_ledger.sqlite3")
 REPORT_JSON_REL_PATH = Path("observability/workflow_report.json")
 REPORT_MD_REL_PATH = Path("observability/workflow_report.md")
@@ -238,6 +238,52 @@ CREATE TABLE IF NOT EXISTS outbox_events (
 );
 CREATE INDEX IF NOT EXISTS idx_outbox_events_unpublished
     ON outbox_events(created_at) WHERE published_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS graph_revisions (
+    revision_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    run_id TEXT REFERENCES pipeline_runs(run_id) ON DELETE SET NULL,
+    revision_number INTEGER NOT NULL,
+    content_hash TEXT NOT NULL,
+    graph_rel_path TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    UNIQUE(project_id, revision_number),
+    UNIQUE(project_id, content_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_graph_revisions_project_created
+    ON graph_revisions(project_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS approval_events (
+    approval_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    run_id TEXT NOT NULL REFERENCES pipeline_runs(run_id) ON DELETE CASCADE,
+    gate TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    graph_content_hash TEXT,
+    feedback TEXT,
+    actor_id TEXT,
+    idempotency_key TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    UNIQUE(project_id, run_id, gate, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS idx_approval_events_run_created
+    ON approval_events(run_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS timeline_selections (
+    selection_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    run_id TEXT REFERENCES pipeline_runs(run_id) ON DELETE SET NULL,
+    beat_id TEXT NOT NULL,
+    frame_id TEXT NOT NULL,
+    graph_content_hash TEXT,
+    selected_at TEXT NOT NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    UNIQUE(project_id, beat_id)
+);
+CREATE INDEX IF NOT EXISTS idx_timeline_selections_run
+    ON timeline_selections(run_id, selected_at DESC);
 """
 
 
@@ -354,12 +400,16 @@ def _graph_identity(project_dir: Path) -> tuple[str, str]:
         payload = {}
     digest, _state = _hash_file(graph_path, max_bytes=0)
     revision = str(
-        (payload.get("content_hash") if isinstance(payload, Mapping) else "")
+        (payload.get("revision") if isinstance(payload, Mapping) else "")
         or (payload.get("graph_revision") if isinstance(payload, Mapping) else "")
+        or ""
+    )
+    content_hash = str(
+        (payload.get("content_hash") if isinstance(payload, Mapping) else "")
         or digest
         or ""
     )
-    return revision, str(digest or "")
+    return revision, content_hash
 
 
 def _runtime_config() -> dict[str, Any]:
@@ -1415,6 +1465,173 @@ class LocalWorkflowLedger:
                 ),
             )
 
+    def approval_by_idempotency(self, gate: str, idempotency_key: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                SELECT * FROM approval_events
+                WHERE project_id=? AND run_id=? AND gate=? AND idempotency_key=?
+                """,
+                (self.project_id, self.run_id, str(gate), str(idempotency_key)),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def assert_graph_pin(self, graph_content_hash: str = "") -> str:
+        with self._connect() as connection:
+            run = connection.execute(
+                "SELECT graph_content_hash FROM pipeline_runs WHERE run_id=? AND project_id=?",
+                (self.run_id, self.project_id),
+            ).fetchone()
+        if run is None:
+            raise KeyError(f"workflow run not found: {self.run_id}")
+        pinned_hash = str(run["graph_content_hash"] or "")
+        supplied_hash = str(graph_content_hash or "")
+        if supplied_hash and pinned_hash and supplied_hash != pinned_hash:
+            raise ValueError("graph content hash no longer matches the workflow run")
+        return pinned_hash
+
+    def record_approval(
+        self,
+        *,
+        gate: str,
+        decision: str,
+        idempotency_key: str,
+        graph_content_hash: str = "",
+        feedback: str = "",
+        actor_id: str = "",
+        metadata: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        normalized_gate = str(gate).strip().lower()
+        normalized_decision = str(decision).strip().lower()
+        if not normalized_gate or normalized_decision not in {"approved", "changes_requested"}:
+            raise ValueError("invalid approval gate or decision")
+        if not str(idempotency_key).strip():
+            raise ValueError("idempotency_key is required")
+        approval_id = "approval_" + _hash_text(
+            f"{self.project_id}\0{self.run_id}\0{normalized_gate}\0{idempotency_key}"
+        )[:32]
+        now = _utc_now()
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            run = connection.execute(
+                "SELECT graph_content_hash FROM pipeline_runs WHERE run_id=? AND project_id=?",
+                (self.run_id, self.project_id),
+            ).fetchone()
+            if run is None:
+                raise KeyError(f"workflow run not found: {self.run_id}")
+            pinned_hash = str(run["graph_content_hash"] or "")
+            supplied_hash = str(graph_content_hash or "")
+            if supplied_hash and pinned_hash and supplied_hash != pinned_hash:
+                raise ValueError("graph content hash no longer matches the workflow run")
+            existing = connection.execute(
+                """
+                SELECT * FROM approval_events
+                WHERE project_id=? AND run_id=? AND gate=? AND idempotency_key=?
+                """,
+                (self.project_id, self.run_id, normalized_gate, str(idempotency_key)),
+            ).fetchone()
+            if existing is not None:
+                if (
+                    str(existing["decision"]) != normalized_decision
+                    or str(existing["graph_content_hash"] or "") != (supplied_hash or pinned_hash)
+                    or str(existing["feedback"] or "") != str(feedback or "")
+                ):
+                    raise ValueError("idempotency key was already used for different approval data")
+                return dict(existing)
+            connection.execute(
+                """
+                INSERT INTO approval_events(
+                    approval_id, project_id, run_id, gate, decision,
+                    graph_content_hash, feedback, actor_id, idempotency_key,
+                    created_at, metadata_json
+                ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    approval_id,
+                    self.project_id,
+                    self.run_id,
+                    normalized_gate,
+                    normalized_decision,
+                    supplied_hash or pinned_hash or None,
+                    str(feedback or "")[:8000] or None,
+                    str(actor_id or "")[:200] or None,
+                    str(idempotency_key)[:240],
+                    now,
+                    _json(dict(metadata or {})),
+                ),
+            )
+            row = connection.execute(
+                "SELECT * FROM approval_events WHERE approval_id=?", (approval_id,)
+            ).fetchone()
+        self.record_event(
+            "approval_recorded",
+            details={"gate": normalized_gate, "decision": normalized_decision, "approvalId": approval_id},
+        )
+        return dict(row) if row is not None else {"approval_id": approval_id}
+
+    def record_timeline_selection(
+        self,
+        *,
+        beat_id: str,
+        frame_id: str,
+        graph_content_hash: str = "",
+        metadata: Mapping[str, Any] | None = None,
+    ) -> str:
+        if not str(beat_id).strip() or not str(frame_id).strip():
+            raise ValueError("beat_id and frame_id are required")
+        selection_id = "selection_" + _hash_text(f"{self.project_id}\0{beat_id}")[:32]
+        with self._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO timeline_selections(
+                    selection_id, project_id, run_id, beat_id, frame_id,
+                    graph_content_hash, selected_at, metadata_json
+                ) VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(project_id, beat_id) DO UPDATE SET
+                    selection_id=excluded.selection_id,
+                    run_id=excluded.run_id,
+                    frame_id=excluded.frame_id,
+                    graph_content_hash=excluded.graph_content_hash,
+                    selected_at=excluded.selected_at,
+                    metadata_json=excluded.metadata_json
+                """,
+                (
+                    selection_id,
+                    self.project_id,
+                    self.run_id,
+                    str(beat_id),
+                    str(frame_id),
+                    str(graph_content_hash or "") or None,
+                    _utc_now(),
+                    _json(dict(metadata or {})),
+                ),
+            )
+        return selection_id
+
+    def transaction_snapshot(self) -> dict[str, Any]:
+        with self._connect() as connection:
+            run = connection.execute(
+                "SELECT * FROM pipeline_runs WHERE run_id=? AND project_id=?",
+                (self.run_id, self.project_id),
+            ).fetchone()
+            if run is None:
+                raise KeyError(f"workflow run not found: {self.run_id}")
+            stages = connection.execute(
+                "SELECT * FROM stage_runs WHERE run_id=? ORDER BY phase_number", (self.run_id,)
+            ).fetchall()
+            approvals = connection.execute(
+                "SELECT * FROM approval_events WHERE run_id=? ORDER BY created_at", (self.run_id,)
+            ).fetchall()
+            selections = connection.execute(
+                "SELECT * FROM timeline_selections WHERE run_id=? ORDER BY selected_at", (self.run_id,)
+            ).fetchall()
+        return {
+            "run": dict(run),
+            "stages": [dict(item) for item in stages],
+            "approvals": [dict(item) for item in approvals],
+            "timelineSelections": [dict(item) for item in selections],
+        }
+
     def export_report(self) -> dict[str, Any]:
         from observability.workflow_report import refresh_workflow_report
 
@@ -1492,6 +1709,40 @@ def ledger_database_path(project_dir: str | Path) -> Path:
     return Path(project_dir) / LEDGER_REL_PATH
 
 
+def record_latest_timeline_selection(
+    project_dir: str | Path,
+    *,
+    project_id: str,
+    beat_id: str,
+    frame_id: str,
+    graph_content_hash: str = "",
+) -> bool:
+    """Best-effort bridge while the hosted selection RPC is rolling out."""
+    db_path = ledger_database_path(project_dir)
+    if not db_path.is_file():
+        return False
+    try:
+        with sqlite3.connect(str(db_path), timeout=10.0) as connection:
+            row = connection.execute(
+                "SELECT run_id FROM pipeline_runs WHERE project_id=? ORDER BY started_at DESC LIMIT 1",
+                (str(project_id),),
+            ).fetchone()
+        if row is None:
+            return False
+        LocalWorkflowLedger(
+            project_dir, run_id=str(row[0]), project_id=project_id
+        ).record_timeline_selection(
+            beat_id=beat_id,
+            frame_id=frame_id,
+            graph_content_hash=graph_content_hash,
+            metadata={"source": "studio_timeline"},
+        )
+        return True
+    except Exception as exc:  # noqa: BLE001 - timeline state remains authoritative during rollout
+        LOGGER.warning("timeline_selection_ledger_write_failed project=%s error=%s", project_id, exc)
+        return False
+
+
 __all__ = [
     "LEDGER_REL_PATH",
     "LEDGER_SCHEMA_VERSION",
@@ -1506,4 +1757,5 @@ __all__ = [
     "StageLeaseBusyError",
     "create_local_workflow_ledger",
     "ledger_database_path",
+    "record_latest_timeline_selection",
 ]

@@ -19,14 +19,14 @@ class ChatContextDependencies:
 
 
 PHASE_NAMES = {
-    0: "Onboard",
-    1: "Creative Outline",
-    2: "Stage 2 node-REP Frame Contracts",
-    3: "Story Assembly",
-    4: "Reference Image Populate",
-    5: "Frame Generation",
-    6: "Video Generation",
-    7: "Video Export",
+    0: "Project Setup",
+    1: "Outline",
+    2: "Spatial Scene Plan",
+    3: "Spatial Scene Graph",
+    4: "Entity References",
+    5: "Spatial Camera Frames",
+    6: "Film Render",
+    7: "Film Export",
 }
 
 USER_FACING_PROJECT_STATUSES = {

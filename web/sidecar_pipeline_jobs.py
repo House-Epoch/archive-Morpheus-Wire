@@ -18,49 +18,49 @@ def pipeline_status_for_phase(phase_number: int) -> str:
 
 def default_job_name(job_name: str, target_phase: int) -> str:
     if job_name == "skeleton_generation":
-        return "Creative Outline"
+        return "Outline Generation"
     if job_name == "preproduction_build" or target_phase == 3:
-        return "Script Build"
+        return "Spatial Scene Plan"
     if job_name == "reference_build" or target_phase == 4:
-        return "Reference Image Populate"
+        return "Entity Reference Rendering"
     if job_name == "frame_generation" or target_phase == 5:
-        return "Frame Generation"
+        return "Spatial Camera Frames"
     if job_name == "video_generation" or target_phase == 6:
-        return "Video Generation"
+        return "Film Render"
     return job_name.replace("_", " ").title()
 
 
 def default_job_running_message(job_name: str, target_phase: int, active_phase: int) -> str:
     if job_name == "skeleton_generation":
-        return "Building creative outline..."
+        return "Drafting the scene outline..."
     if job_name == "preproduction_build" or target_phase == 3:
         if active_phase <= 0:
-            return "Initializing creative build..."
+            return "Preparing the spatial scene plan..."
         if active_phase == 1:
-            return "Building creative outline..."
+            return "Drafting the scene outline..."
         if active_phase == 2:
-            return "Running Stage 2 frame contracts..."
-        return "Preparing writer-authored frame contracts..."
+            return "Building the spatial scene plan..."
+        return "Validating the spatial scene graph..."
     if job_name == "reference_build" or target_phase == 4:
-        return "Populating reference images..."
+        return "Rendering entity reference images..."
     if job_name == "frame_generation" or target_phase == 5:
-        return "Generating approved frames..."
+        return "Generating six spatial camera frames per beat..."
     if job_name == "video_generation" or target_phase == 6:
-        return "Generating approved video clips..."
+        return "Rendering film clips from approved frames..."
     return f"Running pipeline phase {active_phase}"
 
 
 def default_job_complete_message(job_name: str, target_phase: int) -> str:
     if job_name == "skeleton_generation":
-        return "Creative outline completed"
+        return "Outline completed"
     if job_name == "preproduction_build" or target_phase == 3:
-        return "Script build completed"
+        return "Spatial scene plan completed"
     if job_name == "reference_build" or target_phase == 4:
-        return "Reference image populate completed"
+        return "Entity reference rendering completed"
     if job_name == "frame_generation" or target_phase == 5:
-        return "Frame generation completed"
+        return "Spatial camera frames completed"
     if job_name == "video_generation" or target_phase == 6:
-        return "Video generation completed"
+        return "Film render completed"
     if target_phase >= 0:
         return f"Phase {target_phase} completed"
     return "Pipeline phases completed"

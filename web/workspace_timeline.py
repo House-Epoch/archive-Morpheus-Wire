@@ -116,6 +116,12 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
                 materialized["generatedImagePath"] = graph_frame.get("composed_image_path")
             if not materialized.get("videoPath") and graph_frame.get("video_path"):
                 materialized["videoPath"] = graph_frame.get("video_path")
+            if not materialized.get("beatId"):
+                materialized["beatId"] = (
+                    graph_frame.get("parent_beat_id")
+                    or graph_frame.get("beat_id")
+                    or frame.get("parentBeatId")
+                )
             for key in (
                 "storage_object_path",
                 "storage_bucket",
@@ -147,6 +153,7 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
             {
                 "frameId": frame_id,
                 "sceneId": frame.get("scene_id"),
+                "beatId": frame.get("parent_beat_id") or frame.get("beat_id") or frame.get("scene_id"),
                 "sequenceIndex": frame.get("sequence_index") or fallback_index,
                 "castIds": cast_ids,
                 "locationId": frame.get("location_id"),
@@ -247,6 +254,7 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             "id": frame_id,
             "storyboardId": frame_id,
             "sceneId": frame.get("sceneId") or "",
+            "beatId": frame.get("beatId") or frame.get("parentBeatId") or frame.get("sceneId") or "",
             "sequence": _sequence_for_frame(frame, len(timeline) + 1),
             "imageUrl": _project_file_url(project_dir, image_display_rel),
             "thumbnailUrl": _project_thumbnail_url(project_dir, image_display_rel),
@@ -275,6 +283,7 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
         if not source_frame_id or source_frame_id not in base_by_id:
             continue
         expanded_frame = _build_expanded_frame(project_dir, base_by_id[source_frame_id], override)
+        expanded_frame["beatId"] = base_by_id[source_frame_id].get("beatId") or ""
         bucket = expanded_before if override.get("direction") == "before" else expanded_after
         bucket.setdefault(source_frame_id, []).append(expanded_frame)
 
@@ -290,9 +299,64 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
     for index, frame in enumerate(timeline, start=1):
         frame["sequence"] = index
 
+    # Hero selection is a persisted production decision, not transient UI
+    # state. Group semantically by beat id; only legacy frames with no beat or
+    # scene identity fall back to deterministic six-frame buckets.
+    hero_by_beat = dict(overrides.get("heroFrameByBeat") or {})
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for frame in timeline:
+        beat_id = str(frame.get("beatId") or frame.get("sceneId") or "").strip()
+        if not beat_id:
+            beat_id = f"legacy_beat_{((int(frame.get('sequence') or 1) - 1) // 6) + 1:04d}"
+            frame["beatId"] = beat_id
+        grouped.setdefault(beat_id, []).append(frame)
+    for beat_id, beat_frames in grouped.items():
+        selected_id = str(hero_by_beat.get(beat_id) or "").strip()
+        candidate_ids = {str(item.get("id") or "") for item in beat_frames}
+        if selected_id not in candidate_ids:
+            ready = next((item for item in beat_frames if item.get("status") == "complete" and item.get("imageUrl")), None)
+            selected_id = str((ready or beat_frames[0]).get("id") or "")
+        for camera_ordinal, item in enumerate(beat_frames, start=1):
+            item["cameraOrdinal"] = camera_ordinal
+            item["cameraRole"] = item.get("cameraRole") or f"camera_{camera_ordinal:02d}"
+            item["isHero"] = item.get("id") == selected_id
+
     _annotate_timeline_video_pushes(timeline)
 
     return timeline
+
+
+def _build_beat_frame_sets(timeline: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for frame in timeline:
+        beat_id = str(frame.get("beatId") or "").strip()
+        if not beat_id:
+            continue
+        grouped.setdefault(beat_id, []).append(frame)
+
+    result: list[dict[str, Any]] = []
+    for sequence, (beat_id, frames) in enumerate(grouped.items(), start=1):
+        selected = next((frame for frame in frames if frame.get("isHero")), None)
+        ready_count = sum(
+            1 for frame in frames
+            if frame.get("status") == "complete" and bool(frame.get("imageUrl"))
+        )
+        result.append(
+            {
+                "beatId": beat_id,
+                "sequence": sequence,
+                "sceneId": next((str(frame.get("sceneId") or "") for frame in frames if frame.get("sceneId")), ""),
+                "frameIds": [str(frame.get("id") or "") for frame in frames if frame.get("id")],
+                "selectedFrameId": str(selected.get("id") or "") if selected else None,
+                "expectedFrameCount": 6,
+                "readyFrameCount": ready_count,
+                # Existing projects predate explicit board events. V2 runs can
+                # override this when the board-approval ledger is available.
+                "boardApproved": True,
+                "ready": len(frames) == 6 and ready_count == 6 and selected is not None,
+            }
+        )
+    return result
 
 
 def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
