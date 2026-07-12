@@ -19644,13 +19644,68 @@ button.outline-section-item {
   word-break: break-word;
 }
 
+.admin-console-media-browser {
+  display: grid;
+  gap: 12px;
+}
+
+.admin-console-media-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--text-secondary, #a4b5c8);
+}
+
+.admin-console-media-hint code {
+  font-size: 0.72rem;
+  color: #9ecbff;
+}
+
+.admin-console-media-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-console-media-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border-subtle, rgba(215, 234, 255, 0.12));
+  background: rgba(15, 23, 35, 0.55);
+  color: var(--text-secondary, #a4b5c8);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.admin-console-media-filter.is-active {
+  border-color: rgba(101, 211, 255, 0.55);
+  color: #e8f6ff;
+  background: rgba(40, 96, 140, 0.35);
+}
+
+.admin-console-media-filter.is-buildup.is-active {
+  border-color: rgba(250, 204, 21, 0.55);
+  background: rgba(120, 90, 20, 0.35);
+  color: #fde68a;
+}
+
+.admin-console-media-filter-count {
+  min-width: 1.2em;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
 .admin-console-media-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 10px;
 }
 
 .admin-console-media-cell {
+  position: relative;
   display: grid;
   gap: 4px;
   background: var(--bg-elevated, rgba(15, 23, 35, 0.82));
@@ -19660,13 +19715,56 @@ button.outline-section-item {
   cursor: pointer;
   color: var(--text-secondary, #a4b5c8);
   font-size: 0.68rem;
+  text-align: left;
+}
+
+.admin-console-media-cell.role-build_up {
+  border-color: rgba(250, 204, 21, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.08);
 }
 
 .admin-console-media-cell img {
   width: 100%;
-  height: 84px;
+  height: 96px;
   object-fit: cover;
   border-radius: 6px;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.admin-console-media-role-badge {
+  justify-self: start;
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 0.62rem;
+  letter-spacing: 0.02em;
+  background: rgba(100, 140, 180, 0.22);
+  color: #c8d9ec;
+}
+
+.admin-console-media-role-badge.role-build_up {
+  background: rgba(250, 204, 21, 0.18);
+  color: #fde68a;
+}
+
+.admin-console-media-role-badge.role-photo_grid {
+  background: rgba(52, 211, 153, 0.16);
+  color: #a7f3d0;
+}
+
+.admin-console-media-cell-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary, #e8f0fa);
+  font-weight: 500;
+}
+
+.admin-console-media-cell-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.65;
+  font-size: 0.62rem;
 }
 
 .admin-console-media-cell span {

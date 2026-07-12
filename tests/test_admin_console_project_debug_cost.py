@@ -6,8 +6,10 @@ from web.admin_console.project_debug import (
     _asset_stage,
     _build_stage_summaries,
     _cost_by_phase,
+    _sort_debug_assets,
     _token_row_phase,
     _token_totals,
+    classify_debug_media_asset,
 )
 
 
@@ -16,6 +18,35 @@ def test_asset_stage_maps_creative_output_to_phase_1() -> None:
     assert _asset_stage("creative_output/frame_intent.json") == 1
     assert _asset_stage("source_files/ep1.txt") == 0
     assert _asset_stage("graph/narrative_graph.json") == 3
+
+
+def test_classify_debug_media_asset_location_roles() -> None:
+    rough = classify_debug_media_asset("locations/rough_location_loc_hall_grid.png")
+    assert rough["media_role"] == "build_up"
+    assert rough["entity_id"] == "loc_hall"
+    assert "build-up" in rough["display_label"].lower()
+
+    primary = classify_debug_media_asset("locations/primary/loc_hall.png")
+    assert primary["media_role"] == "photo_grid"
+    assert primary["entity_id"] == "loc_hall"
+
+    legacy = classify_debug_media_asset("locations/loc_hall_grid.png")
+    assert legacy["media_role"] == "photo_grid"
+
+    variant = classify_debug_media_asset("locations/variants/loc_hall_mid_eye.png")
+    assert variant["media_role"] == "variant"
+    assert variant["cell_key"] == "mid_eye"
+    assert variant["entity_id"] == "loc_hall"
+
+
+def test_sort_debug_assets_puts_build_up_first() -> None:
+    rows = [
+        {"logical_path": "locations/primary/a.png", "media_role": "photo_grid", "entity_id": "a"},
+        {"logical_path": "locations/rough_location_a_grid.png", "media_role": "build_up", "entity_id": "a"},
+        {"logical_path": "locations/variants/a_north.png", "media_role": "variant", "entity_id": "a"},
+    ]
+    ordered = _sort_debug_assets(rows)
+    assert [r["media_role"] for r in ordered] == ["build_up", "photo_grid", "variant"]
 
 
 def test_cost_by_phase_attributes_via_metadata_when_job_missing() -> None:

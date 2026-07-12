@@ -2727,6 +2727,15 @@ export interface DebugIoRow {
   response_payload?: Record<string, unknown> | null;
 }
 
+/** Role tags from admin project_debug classify_debug_media_asset. */
+export type DebugMediaRole =
+  | 'build_up'
+  | 'photo_grid'
+  | 'variant'
+  | 'cast'
+  | 'prop'
+  | 'other';
+
 export interface DebugAssetRow {
   id: string;
   logical_path: string;
@@ -2738,6 +2747,21 @@ export interface DebugAssetRow {
   updated_at: string;
   url: string | null;
   thumb_url: string | null;
+  /** Studio-parity role for Phase-4 location media browser. */
+  media_role?: DebugMediaRole | string;
+  display_label?: string | null;
+  entity_id?: string | null;
+  cell_key?: string | null;
+}
+
+export interface DebugMediaSummary {
+  total: number;
+  build_up: number;
+  photo_grid: number;
+  variant: number;
+  cast: number;
+  prop: number;
+  other: number;
 }
 
 export interface DebugFrameRow {
@@ -2775,6 +2799,8 @@ export interface ProjectDebugStageDetail {
   frames: DebugFrameRow[] | null;
   io: { rows: DebugIoRow[]; total: number; limit: number; offset: number };
   assets: DebugAssetRow[];
+  /** Role counts for media browser filters (Phase 4 location/cast/prop). */
+  media_summary?: DebugMediaSummary | null;
   events: DebugEventRow[];
   graph: {
     snapshots: Record<string, unknown>[];

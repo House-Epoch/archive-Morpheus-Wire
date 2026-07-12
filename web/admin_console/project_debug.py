@@ -98,6 +98,183 @@ def _asset_stage(logical_path: str) -> int | None:
     return None
 
 
+# Location media roles for Admin Phase-4 media browser (Studio parity).
+# Studio DetailPanel: "1 · 3D spatial build-up" + "2 · Final photographic grid".
+_ROUGH_LOCATION_RE = re.compile(
+    r"^locations/rough_location_(?P<id>.+?)_grid\.(?P<ext>png|jpg|jpeg|webp)$",
+    re.IGNORECASE,
+)
+_LOCATION_PRIMARY_RE = re.compile(
+    r"^locations/primary/(?P<id>.+?)(?:_grid)?\.(?P<ext>png|jpg|jpeg|webp)$",
+    re.IGNORECASE,
+)
+_LOCATION_LEGACY_GRID_RE = re.compile(
+    r"^locations/(?P<id>(?!rough_location_)[^/]+)_grid\.(?P<ext>png|jpg|jpeg|webp)$",
+    re.IGNORECASE,
+)
+_LOCATION_VARIANT_RE = re.compile(
+    r"^locations/variants/(?P<stem>.+)\.(?P<ext>png|jpg|jpeg|webp)$",
+    re.IGNORECASE,
+)
+# Known shot-spectrum + cardinal cell suffixes (longest-first split).
+_LOCATION_CELL_SUFFIXES: tuple[str, ...] = (
+    "wide_high",
+    "mid_high",
+    "close_high",
+    "wide_eye",
+    "mid_eye",
+    "close_eye",
+    "wide_low",
+    "mid_low",
+    "close_low",
+    "north",
+    "east",
+    "west",
+    "south",
+)
+
+_MEDIA_ROLE_SORT = {
+    "build_up": 0,
+    "photo_grid": 1,
+    "variant": 2,
+    "cast": 3,
+    "prop": 4,
+    "other": 5,
+}
+
+
+def classify_debug_media_asset(logical_path: str) -> dict[str, Any]:
+    """Classify a project asset for the Admin media browser.
+
+    Returns keys used by the Phase-4 browser filters and labels:
+    ``media_role``, ``display_label``, ``entity_id``, ``cell_key``.
+    """
+    path = str(logical_path or "").replace("\\", "/").lstrip("/")
+    lower = path.lower()
+
+    rough = _ROUGH_LOCATION_RE.match(path)
+    if rough:
+        loc_id = rough.group("id")
+        return {
+            "media_role": "build_up",
+            "display_label": f"3D build-up · {loc_id}",
+            "entity_id": loc_id,
+            "cell_key": None,
+        }
+
+    primary = _LOCATION_PRIMARY_RE.match(path)
+    if primary:
+        loc_id = primary.group("id")
+        return {
+            "media_role": "photo_grid",
+            "display_label": f"Photo grid · {loc_id}",
+            "entity_id": loc_id,
+            "cell_key": None,
+        }
+
+    legacy = _LOCATION_LEGACY_GRID_RE.match(path)
+    if legacy:
+        loc_id = legacy.group("id")
+        return {
+            "media_role": "photo_grid",
+            "display_label": f"Photo grid · {loc_id}",
+            "entity_id": loc_id,
+            "cell_key": None,
+        }
+
+    variant = _LOCATION_VARIANT_RE.match(path)
+    if variant:
+        stem = variant.group("stem")
+        loc_id = stem
+        cell: str | None = None
+        lower_stem = stem.lower()
+        for suffix in _LOCATION_CELL_SUFFIXES:
+            token = f"_{suffix}"
+            if lower_stem.endswith(token):
+                loc_id = stem[: -len(token)]
+                cell = suffix
+                break
+        else:
+            # Fallback: last underscore segment is the cell key.
+            if "_" in stem:
+                loc_id, cell = stem.rsplit("_", 1)
+        return {
+            "media_role": "variant",
+            "display_label": f"{loc_id} · {cell}" if cell else loc_id,
+            "entity_id": loc_id,
+            "cell_key": cell,
+        }
+
+    if lower.startswith("cast/"):
+        name = path.rsplit("/", 1)[-1]
+        stem = name.rsplit(".", 1)[0] if "." in name else name
+        return {
+            "media_role": "cast",
+            "display_label": f"Cast · {stem}",
+            "entity_id": stem.replace("_ref", ""),
+            "cell_key": None,
+        }
+
+    if lower.startswith("props/"):
+        name = path.rsplit("/", 1)[-1]
+        stem = name.rsplit(".", 1)[0] if "." in name else name
+        return {
+            "media_role": "prop",
+            "display_label": f"Prop · {stem}",
+            "entity_id": stem,
+            "cell_key": None,
+        }
+
+    name = path.rsplit("/", 1)[-1] if path else "asset"
+    return {
+        "media_role": "other",
+        "display_label": name,
+        "entity_id": None,
+        "cell_key": None,
+    }
+
+
+def _serialize_debug_asset(
+    asset: dict[str, Any],
+    urls: dict[str, dict[str, str]],
+) -> dict[str, Any]:
+    logical = str(asset.get("logical_path") or "")
+    classified = classify_debug_media_asset(logical)
+    signed = urls.get(logical) or {}
+    return {
+        **{
+            k: asset.get(k)
+            for k in (
+                "id",
+                "logical_path",
+                "asset_kind",
+                "file_name",
+                "content_type",
+                "byte_size",
+                "created_at",
+                "updated_at",
+            )
+        },
+        "url": signed.get("url"),
+        "thumb_url": signed.get("thumb_url"),
+        **classified,
+    }
+
+
+def _sort_debug_assets(assets: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Build-up first, then photo grids, then variants — Studio stage order."""
+
+    def key(row: dict[str, Any]) -> tuple[int, str, str]:
+        role = str(row.get("media_role") or "other")
+        return (
+            _MEDIA_ROLE_SORT.get(role, 99),
+            str(row.get("entity_id") or ""),
+            str(row.get("logical_path") or ""),
+        )
+
+    return sorted(assets, key=key)
+
+
 def _row_phase(row: dict[str, Any]) -> int | None:
     """Phase of an api_call_logs / usage_jobs / events row, however recorded."""
     index = _phase_index(row.get("phase"))
@@ -1101,14 +1278,18 @@ async def project_debug_stage(
             "recent_ops": graph_ops,
         }
 
-    assets_payload = [
-        {
-            **{k: a.get(k) for k in ("id", "logical_path", "asset_kind", "file_name", "content_type", "byte_size", "created_at", "updated_at")},
-            "url": (urls.get(str(a.get("logical_path"))) or {}).get("url"),
-            "thumb_url": (urls.get(str(a.get("logical_path"))) or {}).get("thumb_url"),
-        }
-        for a in stage_assets
-    ]
+    assets_payload = _sort_debug_assets(
+        [_serialize_debug_asset(a, urls) for a in stage_assets]
+    )
+    media_summary = {
+        "total": len(assets_payload),
+        "build_up": sum(1 for a in assets_payload if a.get("media_role") == "build_up"),
+        "photo_grid": sum(1 for a in assets_payload if a.get("media_role") == "photo_grid"),
+        "variant": sum(1 for a in assets_payload if a.get("media_role") == "variant"),
+        "cast": sum(1 for a in assets_payload if a.get("media_role") == "cast"),
+        "prop": sum(1 for a in assets_payload if a.get("media_role") == "prop"),
+        "other": sum(1 for a in assets_payload if a.get("media_role") == "other"),
+    }
 
     frames = _build_frame_rollup(bundle, urls) if stage in (5, 6) else None
 
@@ -1132,6 +1313,7 @@ async def project_debug_stage(
         "frames": frames,
         "io": {"rows": io_rows, "total": io_total, "limit": limit, "offset": offset},
         "assets": assets_payload,
+        "media_summary": media_summary,
         "events": events,
         "graph": graph,
         "workflow": {

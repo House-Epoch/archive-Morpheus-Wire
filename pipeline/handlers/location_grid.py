@@ -6,10 +6,11 @@ Aspect: 3:2 | Quality: high.
 
 Grid modes (control variable 1 — ``MORPHEUSWIRE_LOCATION_GRID_MODE``):
   * ``shot_spectrum_3x3`` (default) — interior shot spectrum
-    wide/mid/close × high/eye/low (9 cells). Previs stitches ~2K with a
-    location text strip; photo grid targets ~4K-class structure so frames
-    can pull granular view cells (``mid_eye``, ``close_low``, …) instead of
-    only N/E/W/S cardinals.
+    wide/mid/close × high/eye/low (9 cells) with **orbiting camera facings**
+    (NW/N/NE · W/N/E · SW/S/SE) so plates rotate around the location instead
+    of sharing one static look. Previs stitches ~2K with a location text strip;
+    photo grid targets ~4K-class structure so frames can pull granular view
+    cells (``mid_eye``, ``close_low``, …) instead of only N/E/W/S cardinals.
   * ``cardinal_2x2`` — legacy NORTH/EAST/WEST/SOUTH directional grid.
 
 Previs (control variable 2 — ``MORPHEUSWIRE_LOCATION_PREVIS``):
@@ -86,17 +87,12 @@ _SS_PHOTO_CANVAS_W = _SS_PHOTO_SEP * 4 + _SS_PHOTO_CELL_W * 3  # 3904
 _SS_PHOTO_CANVAS_H = _SS_PHOTO_SEP * 4 + _SS_PHOTO_CELL_H * 3  # 2224
 _SS_LABEL_BAND = 36
 
-# Shot optics for media3d previs cameras (interior, looking into room massing)
-_SS_SHOT_OPTICS: dict[str, dict[str, float]] = {
-    "wide": {"fov": 72.0, "dist_scale": 0.92},
-    "mid": {"fov": 48.0, "dist_scale": 0.72},
-    "close": {"fov": 32.0, "dist_scale": 0.48},
-}
-_SS_HEIGHT: dict[str, float] = {
-    "high": 2.15,
-    "eye": 1.55,
-    "low": 0.92,
-}
+# Shot optics live in pipeline.spatial.spectrum_grid (orbiting azimuth + scale/height).
+# Re-export local aliases for any legacy callers that read these constants.
+from pipeline.spatial.spectrum_grid import (  # noqa: E402
+    SPECTRUM_HEIGHT_Y as _SS_HEIGHT,
+    SPECTRUM_SHOT_OPTICS as _SS_SHOT_OPTICS,
+)
 
 
 def location_grid_mode(template_type: str = "") -> str:
@@ -127,6 +123,22 @@ def location_previs_enabled() -> bool:
 
     raw = (os.getenv("MORPHEUSWIRE_LOCATION_PREVIS") or "solid_lit").strip().lower()
     return raw not in {"off", "0", "false", "none", "disabled", "text_only"}
+
+
+def location_previs_layout() -> str:
+    """Layout of the solid-lit build-up skeleton (independent of photo grid mode).
+
+    ``MORPHEUSWIRE_LOCATION_PREVIS_LAYOUT``:
+      * ``orbit`` (default) — 9 direction-facing orbit cameras
+      * ``spectrum`` — legacy scale×height spectrum cameras
+    Photo grid mode (``shot_spectrum_3x3`` / ``cardinal_2x2``) is unchanged.
+    """
+    import os
+
+    raw = (os.getenv("MORPHEUSWIRE_LOCATION_PREVIS_LAYOUT") or "orbit").strip().lower()
+    if raw in {"spectrum", "shot_spectrum", "shot_spectrum_3x3", "scale"}:
+        return "spectrum"
+    return "orbit"
 
 
 def location_prompt_density() -> str:
@@ -277,40 +289,40 @@ _SS_HEIGHT_ORDER = ("high", "eye", "low")
 
 _SS_PANEL_VIEW_DESC: dict[str, str] = {
     "wide_high": (
-        "WIDE HIGH-ANGLE establishing interior — camera elevated, looking down into the full room; "
+        "WIDE HIGH-ANGLE from NORTHWEST — elevated camera looking SE into the room; "
         "maximum architectural context, ceiling plane and full floor footprint visible"
     ),
     "mid_high": (
-        "MEDIUM HIGH-ANGLE interior — elevated camera, subject-distance mid coverage of the room massing; "
+        "MEDIUM HIGH-ANGLE from NORTH — elevated camera looking south into room massing; "
         "furniture clusters and wall architecture readable"
     ),
     "close_high": (
-        "CLOSE HIGH-ANGLE interior detail — elevated tight coverage of a key work surface / landmark "
-        "cluster; material and prop density dominate"
+        "CLOSE HIGH-ANGLE from NORTHEAST — elevated tight coverage looking SW onto a key "
+        "landmark cluster; material and prop density dominate"
     ),
     "wide_eye": (
-        "WIDE EYE-LEVEL establishing interior — camera at standing eye height; full room volume, "
-        "opposing walls and circulation readable"
+        "WIDE EYE-LEVEL from WEST — camera at standing eye height looking east; full room "
+        "volume, opposing walls and circulation readable"
     ),
     "mid_eye": (
-        "MEDIUM EYE-LEVEL interior — natural conversational coverage of the room; mid-distance "
+        "MEDIUM EYE-LEVEL from NORTH — hero mid coverage looking south; mid-distance "
         "furniture and wall detail balanced"
     ),
     "close_eye": (
-        "CLOSE EYE-LEVEL interior — tight coverage of primary workstation / focal landmark; "
-        "shallow environmental context, high material fidelity"
+        "CLOSE EYE-LEVEL from EAST — tight coverage looking west onto primary workstation / "
+        "focal landmark; shallow environmental context, high material fidelity"
     ),
     "wide_low": (
-        "WIDE LOW-ANGLE interior — camera near floor looking up; ceiling architecture, tall "
-        "volumes, and room scale emphasized"
+        "WIDE LOW-ANGLE from SOUTHWEST — camera near floor looking NE/up; ceiling architecture, "
+        "tall volumes, and room scale emphasized"
     ),
     "mid_low": (
-        "MEDIUM LOW-ANGLE interior — low camera, mid coverage; furniture undersides and "
+        "MEDIUM LOW-ANGLE from SOUTH — low camera looking north; furniture undersides and "
         "vertical structure emphasized"
     ),
     "close_low": (
-        "CLOSE LOW-ANGLE interior detail — low tight coverage of a landmark base / floor "
-        "interface; dramatic scale on nearby props"
+        "CLOSE LOW-ANGLE from SOUTHEAST — low tight coverage looking NW onto a landmark base / "
+        "floor interface; dramatic scale on nearby props"
     ),
 }
 
@@ -963,6 +975,16 @@ def render_rough_floorplan_grid(
             return None
 
         if mode == "shot_spectrum_3x3":
+            # Hybrid: photo mode stays spectrum; skeleton defaults to orbit facings.
+            if location_previs_layout() == "orbit":
+                return render_rough_orbit_grid(
+                    env,
+                    location_id,
+                    output_dir,
+                    location_seed=location_seed,
+                    cardinal_views=cardinal_views,
+                    base_prompt=base_prompt,
+                )
             return render_rough_spectrum_grid(
                 env,
                 location_id,
@@ -1007,6 +1029,167 @@ def render_rough_floorplan_grid(
         return None
 
 
+def render_rough_orbit_grid(
+    env: dict,
+    location_id: str,
+    output_dir: Path,
+    *,
+    location_seed: dict | None = None,
+    cardinal_views: dict | None = None,
+    base_prompt: str = "",
+) -> Path | None:
+    """Stitch 9 solid-lit **orbit-facing** previs plates into a ~2K skeleton.
+
+    Photo grid remains shot-spectrum for cell keys; this is build-up only.
+
+    Layout (direction ring)::
+
+        nw_high | n_eye  | ne_high
+        w_eye   | top    | e_eye
+        sw_mid  | s_eye  | se_mid
+    """
+    try:
+        from pipeline.spatial.orbit_grid import ORBIT_PANEL_ORDER, orbit_eye_look
+
+        locations_dir = Path(output_dir) / "locations"
+        locations_dir.mkdir(parents=True, exist_ok=True)
+        out_path = locations_dir / f"rough_location_{location_id}_grid.png"
+
+        text_form = _location_text_form(
+            location_id,
+            location_seed=location_seed,
+            cardinal_views=cardinal_views,
+            base_prompt=base_prompt,
+        )
+        text_band_h = 72
+        canvas_h = _SS_PREV_CANVAS_H + text_band_h
+        grid = Image.new("RGB", (_SS_PREV_CANVAS_W, canvas_h), _GRID_SEP_COLOR)
+
+        panels = _render_orbit_panels(env, _SS_PREV_CELL_W, _SS_PREV_CELL_H)
+        if not panels:
+            return None
+
+        for shot_key, (col, row) in ORBIT_PANEL_ORDER.items():
+            img = panels.get(shot_key)
+            if img is None:
+                continue
+            l, t, _r, _b = _spectrum_cell_box(
+                col, row, cell_w=_SS_PREV_CELL_W, cell_h=_SS_PREV_CELL_H, sep=_SS_PREV_SEP
+            )
+            grid.paste(img, (l, t))
+        _burn_orbit_labels(grid)
+        _burn_location_text_strip(grid, text_form, band_h=text_band_h)
+        grid.save(out_path)
+
+        try:
+            from observability.continuity_report import record_contact
+
+            record_contact(
+                "location_grid_cut",
+                source="media3d_solid_lit_orbit",
+                location_id=str(location_id),
+                rough_grid=out_path.name,
+                panels=sorted(panels.keys()),
+                grid_mode="shot_spectrum_3x3",
+                previs_mode="orbit_facing_3x3",
+                canvas=f"{_SS_PREV_CANVAS_W}x{canvas_h}",
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        return out_path
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("rough orbit grid render skipped for %s: %s", location_id, exc)
+        return None
+
+
+def _burn_orbit_labels(grid: "Image.Image") -> None:
+    try:
+        from PIL import ImageDraw, ImageFont
+        from pipeline.spatial.orbit_grid import ORBIT_PANEL_ORDER
+
+        draw = ImageDraw.Draw(grid)
+        try:
+            font = ImageFont.load_default()
+        except Exception:  # noqa: BLE001
+            font = None
+        chip_h = max(18, _SS_LABEL_BAND - 10)
+        for shot_key, (col, row) in ORBIT_PANEL_ORDER.items():
+            l, t, _r, _b = _spectrum_cell_box(
+                col, row, cell_w=_SS_PREV_CELL_W, cell_h=_SS_PREV_CELL_H, sep=_SS_PREV_SEP
+            )
+            label = shot_key.upper().replace("_", " ")
+            chip_w = min(_SS_PREV_CELL_W - 16, 8 + 7 * len(label))
+            cx, cy = l + 6, t + 6
+            draw.rectangle((cx, cy, cx + chip_w, cy + chip_h), fill=_GRID_LABEL_BG)
+            draw.text((cx + 4, cy + 2), label, fill=_GRID_LABEL_FG, font=font)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _media3d_orbit_panel(
+    env: dict, shot_key: str, width: int, height: int
+) -> "Image.Image | None":
+    """One solid-lit panel for an orbit-facing cell."""
+    try:
+        from pipeline.spatial.media3d.render import render_labeled_frame
+        from pipeline.spatial.orbit_grid import orbit_eye_look
+    except Exception:  # noqa: BLE001
+        return None
+
+    try:
+        cam_spec = orbit_eye_look(env, key=shot_key)
+    except Exception:  # noqa: BLE001
+        return None
+
+    walls = []
+    for w in env.get("walls") or []:
+        if not isinstance(w, dict):
+            continue
+        ww = dict(w)
+        if not ww.get("design"):
+            ww["design"] = ww.get("desc") or f"{ww.get('side', 'wall')} wall"
+        walls.append(ww)
+    scene3d = {
+        "location_id": str(env.get("id") or "room"),
+        "units": "m",
+        "env": {
+            "grid": env.get("grid") or {"width": 8.0, "depth": 8.0},
+            "walls": walls,
+            "structures": env.get("structures") or [],
+            "buildings": env.get("buildings") or [],
+            "paths": env.get("paths") or [],
+            "floor_design": "",
+        },
+    }
+    cam = {
+        "eye": cam_spec["eye"],
+        "look": cam_spec["look"],
+        "fov_deg": float(cam_spec.get("fov_deg") or 55.0),
+    }
+    try:
+        img = render_labeled_frame(
+            scene3d, [], cam, width=width, height=height, conditioning=False
+        )
+        return img.convert("RGB").resize((width, height))
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("media3d orbit panel failed %s/%s: %s", env.get("id"), shot_key, exc)
+        return None
+
+
+def _render_orbit_panels(
+    env: dict, width: int, height: int
+) -> dict[str, "Image.Image"]:
+    from pipeline.spatial.orbit_grid import orbit_cell_keys
+
+    out: dict[str, Image.Image] = {}
+    for shot_key in orbit_cell_keys():
+        img = _media3d_orbit_panel(env, shot_key, width, height)
+        if img is None:
+            img = Image.new("RGB", (width, height), (27, 34, 48))
+        out[shot_key] = img
+    return out
+
+
 def render_rough_spectrum_grid(
     env: dict,
     location_id: str,
@@ -1018,11 +1201,12 @@ def render_rough_spectrum_grid(
 ) -> Path | None:
     """Stitch 9 solid-lit spectrum previs plates into a ~2K skeleton + text strip.
 
-    Layout (cols = scale wide→close, rows = height high→eye→low)::
+    Layout (cols = scale wide→close, rows = height high→eye→low) with orbiting
+    facings aligned to the compass ring (NW/N/NE · W/N/E · SW/S/SE)::
 
-        wide_high | mid_high | close_high
-        wide_eye  | mid_eye  | close_eye
-        wide_low  | mid_low  | close_low
+        wide_high (NW) | mid_high (N) | close_high (NE)
+        wide_eye (W)   | mid_eye (N)  | close_eye (E)
+        wide_low (SW)  | mid_low (S)  | close_low (SE)
 
     Bottom text band carries the location definition form so the photo model
     and human reviewers share the same spatial contract.
@@ -1130,26 +1314,17 @@ def _burn_location_text_strip(grid: "Image.Image", text_form: str, *, band_h: in
 def _media3d_spectrum_panel(
     env: dict, shot_key: str, width: int, height: int
 ) -> "Image.Image | None":
-    """One solid-lit panel for a spectrum cell (scale × height)."""
+    """One solid-lit panel for a spectrum cell (orbiting scale × height)."""
     try:
         from pipeline.spatial.media3d.render import render_labeled_frame
+        from pipeline.spatial.spectrum_grid import spectrum_eye_look
     except Exception:  # noqa: BLE001
         return None
 
-    parts = (shot_key or "mid_eye").split("_", 1)
-    scale = parts[0] if parts and parts[0] in _SS_SHOT_OPTICS else "mid"
-    height_key = parts[1] if len(parts) > 1 and parts[1] in _SS_HEIGHT else "eye"
-    optics = _SS_SHOT_OPTICS[scale]
-    eye_y = _SS_HEIGHT[height_key]
-    look_y = max(0.35, eye_y - (0.55 if height_key == "high" else (-0.25 if height_key == "low" else 0.15)))
-
-    grid = env.get("grid") or {}
-    half_w = float(grid.get("width") or 8.0) * 0.5
-    half_d = float(grid.get("depth") or 8.0) * 0.5
-    # Pull camera back toward south rim looking north into room massing
-    dist = max(1.2, min(half_w, half_d) * float(optics["dist_scale"]))
-    eye = {"x": 0.0, "y": eye_y, "z": dist * 0.85}
-    look = {"x": 0.0, "y": look_y, "z": -dist * 0.15}
+    try:
+        cam_spec = spectrum_eye_look(env, key=shot_key or "mid_eye")
+    except Exception:  # noqa: BLE001
+        return None
 
     walls = []
     for w in env.get("walls") or []:
@@ -1166,10 +1341,16 @@ def _media3d_spectrum_panel(
             "grid": env.get("grid") or {"width": 8.0, "depth": 8.0},
             "walls": walls,
             "structures": env.get("structures") or [],
+            "buildings": env.get("buildings") or [],
+            "paths": env.get("paths") or [],
             "floor_design": "",
         },
     }
-    cam = {"eye": eye, "look": look, "fov_deg": float(optics["fov"])}
+    cam = {
+        "eye": cam_spec["eye"],
+        "look": cam_spec["look"],
+        "fov_deg": float(cam_spec.get("fov_deg") or 48.0),
+    }
     try:
         img = render_labeled_frame(
             scene3d, [], cam, width=width, height=height, conditioning=False
@@ -1243,6 +1424,8 @@ def _media3d_cardinal_panel(
             "grid": env.get("grid") or {"width": 8.0, "depth": 8.0},
             "walls": walls,
             "structures": env.get("structures") or [],
+            "buildings": env.get("buildings") or [],
+            "paths": env.get("paths") or [],
             "floor_design": "",
         },
     }
@@ -1388,38 +1571,67 @@ def build_spectrum_grid_prompt(
                 f"Small corner label text exactly '{shot_key}'."
             )
     else:
-        # Short cell keys only — FOV/height already encoded in skeleton plates
+        # Short keys + orbit facings (cameras MUST rotate; not one static look)
         panel_lines = [
-            "Cell labels (top→bottom high|eye|low, left→right wide|mid|close): "
-            "wide_high, mid_high, close_high, wide_eye, mid_eye, close_eye, "
-            "wide_low, mid_low, close_low. Keep small corner label per cell."
+            "Cell labels (top→bottom high|eye|low, left→right wide|mid|close) with "
+            "ORBITING camera facings — do NOT face all cells the same way: "
+            "wide_high=NW, mid_high=N, close_high=NE, "
+            "wide_eye=W, mid_eye=N hero, close_eye=E, "
+            "wide_low=SW, mid_low=S, close_low=SE. "
+            "Keep small corner label per cell."
         ]
+
+    _ORBIT_ANGLE_RULE = (
+        "CAMERA ANGLES: each cell uses a DIFFERENT compass facing (orbit ring). "
+        "Columns change FOV/distance (wide|mid|close); rows change height "
+        "(high|eye|low). Never render nine panels from a single static direction."
+    )
 
     # skeleton_first without an attached rough grid degrades to slim.
     use_skeleton_first = density == "skeleton_first" and bool(rough_grid_path)
     use_slim = density in {"slim", "skeleton_first"} and not use_skeleton_first
 
     if use_skeleton_first:
-        parts = [
-            (
+        orbit_skel = location_previs_layout() == "orbit"
+        if orbit_skel:
+            skeleton_note = (
+                "IMAGE-TO-IMAGE: upgrade the attached 3x3 SOLID-LIT ORBIT SKELETON into "
+                "photoreal production design. The skeleton shows nine DIRECTION-FACING "
+                "massing views (NW/N/NE · W/top/E · SW/S/SE) of the SAME location — "
+                "it is the SPATIAL AUTHORITY for architecture, buildings, furniture "
+                "masses, and landmark placement. The FINAL sheet is a SHOT SPECTRUM "
+                "layout with cell keys wide_high…close_low: PRESERVE each cell's orbit "
+                "camera facing from the matching skeleton position (do not collapse to "
+                "one look direction). Apply scale as FOV/distance (wide|mid|close "
+                "left→right) and height (high|eye|low top→bottom). Center skeleton "
+                "birdseye → mid_eye north-facing hero at eye level using the same plan "
+                "massing. Text only materials/domain."
+            )
+        else:
+            skeleton_note = (
                 "IMAGE-TO-IMAGE: upgrade the attached 3x3 SOLID-LIT SKELETON into "
                 "photoreal production design. The skeleton is the SPATIAL AUTHORITY — "
-                "copy furniture positions, wall spans, landmark placement, and camera "
-                "scale/height of each cell. Text only supplies materials and domain."
-            ),
+                "copy furniture positions, wall spans, landmark placement, and each "
+                "cell's orbiting camera facing + scale/height. Text only supplies "
+                "materials and domain."
+            )
+        parts = [
+            skeleton_note,
             f"Domain/materials (not layout): {base_prompt}",
             f"Compact id form: {text_form}",
             _SPECTRUM_CONTINUITY_RULE,
+            _ORBIT_ANGLE_RULE,
             "",
             *panel_lines,
             "",
             (
                 "CRITICAL spatial rules: do NOT invent a different room layout. "
-                "Do NOT rearrange desks, doors, windows, or racks relative to the "
-                "skeleton. Do NOT add new major furniture clusters. Upgrade surfaces "
-                "only (materials, lighting, wear, set-dressing density on existing "
-                "masses). Return the same 3x3 grid with bold separators. Empty of "
-                "people. No yellow label glyphs or bottom text strip in final art."
+                "Do NOT rearrange desks, doors, windows, buildings, or racks relative "
+                "to the skeleton massing. Do NOT add new major furniture clusters. "
+                "Upgrade surfaces only (materials, lighting, wear, set-dressing density "
+                "on existing masses). Return a 3x3 SPECTRUM grid with bold separators "
+                "and cell keys wide_high…close_low — each cell a distinct orbit angle. "
+                "Empty of people. No yellow label glyphs or bottom text strip in final art."
             ),
         ]
         if media_style:
@@ -1435,17 +1647,20 @@ def build_spectrum_grid_prompt(
             f"Domain/materials: {base_prompt}",
             f"ID form: {text_form}",
             _SPECTRUM_CONTINUITY_RULE,
+            _ORBIT_ANGLE_RULE,
             "",
-            "Grid: wide|mid|close × high|eye|low (left→right, top→bottom).",
+            "Grid: wide|mid|close × high|eye|low (left→right, top→bottom) with "
+            "orbiting facings NW/N/NE · W/N/E · SW/S/SE.",
             *panel_lines,
             "",
             "Empty of people. No extra titles/watermarks beyond cell labels.",
-            "All nine panels show the same location with consistent lighting and materials.",
+            "All nine panels show the same location with consistent lighting and materials, "
+            "viewed from rotating camera positions around the set.",
         ]
         if rough_grid_path:
             parts.append(
-                "Attached skeleton is spatial ground truth — match massing and "
-                "landmark positions; text is materials/domain only."
+                "Attached skeleton is spatial ground truth — match massing, "
+                "landmark positions, and per-cell camera facing; text is materials/domain only."
             )
         if media_style:
             parts.append(media_style)
@@ -1462,19 +1677,21 @@ def build_spectrum_grid_prompt(
         "",
         f"Photoreal production design of: {base_prompt}",
         _SPECTRUM_CONTINUITY_RULE,
+        _ORBIT_ANGLE_RULE,
         "",
         "Grid layout is FIXED (columns = scale left→right wide|mid|close; "
-        "rows = height top→bottom high|eye|low):",
-        "  wide_high | mid_high | close_high",
-        "  wide_eye  | mid_eye  | close_eye",
-        "  wide_low  | mid_low  | close_low",
+        "rows = height top→bottom high|eye|low; each cell ORBITS a different facing):",
+        "  wide_high (NW) | mid_high (N) | close_high (NE)",
+        "  wide_eye (W)   | mid_eye (N)  | close_eye (E)",
+        "  wide_low (SW)  | mid_low (S)  | close_low (SE)",
         "",
         *panel_lines,
         "",
         (
             "Do not swap cells. Do not merge cells into a collage without separators. "
             "Do not add a global title banner, watermark, captions, or signage beyond "
-            "the nine small shot-key corner labels. Empty of people — environment only."
+            "the nine small shot-key corner labels. Empty of people — environment only. "
+            "Do not make every cell face the same wall."
         ),
         "",
     ]
@@ -1482,22 +1699,23 @@ def build_spectrum_grid_prompt(
         parts.append(media_style)
     parts.append(
         "All nine panels show the same location with consistent lighting, "
-        "time of day, materials, and architectural details."
+        "time of day, materials, and architectural details, from rotating angles."
     )
     if rough_grid_path:
         parts.append(
             "A 3x3 shot-spectrum SKELETON is attached as the reference image. "
             "It is a SOLID-LIT 3D previs blockout (~2K stitched) of this exact room "
-            "with the same wide/mid/close × high/eye/low layout, bold separators, "
+            "with orbiting wide/mid/close × high/eye/low cameras, bold separators, "
             "shot-key corner labels, yellow landmark labels, and a bottom text strip "
-            "defining the location. Match the spatial layout, furniture massing, and "
-            "landmark positions of each cell — the skeleton defines geometry; you upgrade "
-            "materials to photoreal live-action with FULL set-dressing density. "
+            "defining the location. Match the spatial layout, furniture massing, "
+            "landmark positions, and camera facing of each cell — the skeleton defines "
+            "geometry and angle; you upgrade materials to photoreal live-action with "
+            "FULL set-dressing density. "
             "CRITICAL — RETURN a 3x3 grid that PRESERVES the skeleton structure: "
-            "same nine cells, same positions, same bold separators. Re-render only "
-            "photographic content INSIDE each cell. The result is mechanically cut "
-            "along those separators, so no landmark may cross a cell boundary. "
-            "Do not paint yellow glyphs or the "
+            "same nine cells, same positions, same bold separators, same rotating "
+            "facings. Re-render only photographic content INSIDE each cell. The result "
+            "is mechanically cut along those separators, so no landmark may cross a "
+            "cell boundary. Do not paint yellow glyphs or the "
             "bottom text strip into final art."
         )
     return "\n".join(parts)

@@ -17,6 +17,7 @@ from typing import Any
 # Group B — location grid product (independent of MapCog / scene construction)
 LOCATION_GRID_MODE_DEFAULT = "shot_spectrum_3x3"
 LOCATION_PREVIS_DEFAULT = "solid_lit"
+LOCATION_PREVIS_LAYOUT_DEFAULT = "orbit"  # orbit-facing skeleton; photo stays spectrum
 LOCATION_PROMPT_DENSITY_DEFAULT = "skeleton_first"
 # Group A — spatial construction safe defaults (ENGINE_COMPLETENESS_DESIGN KD-1)
 PREFERRED_SPATIAL_DEFAULT = "1"
@@ -84,6 +85,7 @@ def ensure_pipeline_visual_standards() -> dict[str, str]:
     pairs = (
         ("MORPHEUSWIRE_LOCATION_GRID_MODE", LOCATION_GRID_MODE_DEFAULT),
         ("MORPHEUSWIRE_LOCATION_PREVIS", LOCATION_PREVIS_DEFAULT),
+        ("MORPHEUSWIRE_LOCATION_PREVIS_LAYOUT", LOCATION_PREVIS_LAYOUT_DEFAULT),
         ("MORPHEUSWIRE_LOCATION_PROMPT_DENSITY", LOCATION_PROMPT_DENSITY_DEFAULT),
         ("MORPHEUSWIRE_PREFERRED_SPATIAL", PREFERRED_SPATIAL_DEFAULT),
         ("MORPHEUSWIRE_SPATIAL_BACKEND", SPATIAL_BACKEND_DEFAULT),
@@ -234,6 +236,7 @@ def ensure_frame_cam_previs(
 __all__ = [
     "LOCATION_GRID_MODE_DEFAULT",
     "LOCATION_PREVIS_DEFAULT",
+    "LOCATION_PREVIS_LAYOUT_DEFAULT",
     "NATIVE3D_REQUIRED_DEFAULT",
     "LOCATION_PROMPT_DENSITY_DEFAULT",
     "PREFERRED_SPATIAL_DEFAULT",
