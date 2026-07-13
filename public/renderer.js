@@ -397,6 +397,10 @@ export class MapcogRenderer {
     this.shots = [];
     this.shotIndex = 0;
     this.shotLocked = false; // when true, orbit drag temporarily overrides until next shot apply
+    this.lastSceneIr = null;
+    this.degradationLevel = 0;
+    this.contextLost = false;
+    this.pausedHidden = false;
     this.overlayDirty = true;
     this.overlayTimer = null;
     this.labelCanvas.dataset.labelCount = '0';
@@ -460,15 +464,106 @@ export class MapcogRenderer {
     }
     this.pointer = new THREE.Vector2();
     this.bindInput();
+    this.bindContextLoss();
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) {
+      this.pausedHidden = document.hidden;
+      if (!document.hidden && !this.contextLost) {
         this.markOverlayDirty();
         this.render();
       }
     });
     callbacks.onCapability?.(true);
+  }
+
+  bindContextLoss() {
+    this.canvas.addEventListener(
+      'webglcontextlost',
+      (event) => {
+        event.preventDefault();
+        this.contextLost = true;
+        this.callbacks.onContext?.({ state: 'lost' });
+      },
+      false,
+    );
+    this.canvas.addEventListener(
+      'webglcontextrestored',
+      () => {
+        this.contextLost = false;
+        // Rebuild GPU resources from last Scene IR — exactly one copy (no duplicate caches).
+        this.geometryCache.clear();
+        this.materialCache.clear();
+        if (this.lastSceneIr) {
+          const scene = this.lastSceneIr;
+          const deg = this.degradationLevel;
+          this.loadScene(scene, { preserveDegradation: true, degradationLevel: deg });
+        }
+        this.callbacks.onContext?.({ state: 'restored', degradationLevel: this.degradationLevel });
+      },
+      false,
+    );
+  }
+
+  /**
+   * Complete disposal of GPU/CPU renderer resources (no retained duplicates).
+   */
+  dispose() {
+    this.available = false;
+    this.contextLost = true;
+    this.resizeObserver?.disconnect();
+    this.clearWorld();
+    for (const geometry of this.geometryCache.values()) geometry.dispose();
+    for (const material of this.materialCache.values()) material.dispose();
+    this.geometryCache.clear();
+    this.materialCache.clear();
+    this.renderer?.dispose();
+    this.lastSceneIr = null;
+    this.callbacks.onContext?.({ state: 'disposed' });
+  }
+
+  /**
+   * Apply profile-aligned degradation: hide non-protected cosmetic instances.
+   * Protected: people, doors, stairs, rooms, shells.
+   */
+  setDegradationLevel(level = 0) {
+    this.degradationLevel = Math.max(0, Math.min(4, level | 0));
+    const cosmetic = new Set(['window', 'furnishing', 'balcony', 'floor']);
+    const secondary = new Set(['wall', 'hallway', 'road']);
+    for (const mesh of this.selectableMeshes) {
+      const prims = mesh.userData.primitives || [];
+      // InstancedMesh has no per-instance visibility; rebuild groups by filtering primitives.
+      void prims;
+    }
+    // Rebuild from last scene with filtered primitives
+    if (this.lastSceneIr) {
+      const filtered = {
+        ...this.lastSceneIr,
+        primitives: (this.lastSceneIr.primitives || []).filter((p) => {
+          const role = p.role;
+          const kind = p.kind;
+          if (kind === 'person') return true;
+          if (role === 'door' || role === 'stair' || role === 'room' || role === 'shell') return true;
+          if (this.degradationLevel >= 1 && cosmetic.has(role)) return false;
+          if (this.degradationLevel >= 2 && secondary.has(role)) return false;
+          if (this.degradationLevel >= 3 && role === 'module' && String(p.semanticId || '').includes('plaza')) return false;
+          if (this.degradationLevel >= 4 && role && role !== 'shell') return false;
+          return p.visible !== false;
+        }),
+      };
+      const shots = this.shots;
+      const shotIndex = this.shotIndex;
+      this.loadScene(filtered, {
+        preserveDegradation: true,
+        degradationLevel: this.degradationLevel,
+        skipShotReset: true,
+      });
+      this.shots = shots;
+      this.shotIndex = shotIndex;
+      if (this.shots.length) this.applyShot(this.shotIndex);
+    }
+    this.callbacks.onDegradation?.({ level: this.degradationLevel });
+    return this.degradationLevel;
   }
 
   bindInput() {
@@ -667,8 +762,15 @@ export class MapcogRenderer {
     }
   }
 
-  loadScene(sceneIr) {
-    if (!this.available) return;
+  loadScene(sceneIr, options = {}) {
+    if (!this.available || this.contextLost) return;
+    // Keep original IR for context restore / degradation rebuilds.
+    if (!options.preserveDegradation) {
+      this.lastSceneIr = sceneIr;
+      this.degradationLevel = 0;
+    } else if (options.degradationLevel != null) {
+      this.degradationLevel = options.degradationLevel;
+    }
     this.clearWorld();
     this.compiledGpuEstimate = sceneIr.stats?.estimatedGpuBytes ?? 0;
     this.compiledEntityCount = sceneIr.stats?.entities ?? sceneIr.labels?.length ?? sceneIr.primitives.length;
@@ -714,10 +816,27 @@ export class MapcogRenderer {
     }
 
     this.world.updateMatrixWorld(true);
-    this.shots = Array.isArray(sceneIr.cameras) ? sceneIr.cameras.filter((s) => s && s.eye && s.look) : [];
-    this.shotIndex = 0;
-    if (this.shots.length) this.applyShot(0);
-    else this.fitCamera();
+    if (!options.skipShotReset) {
+      this.shots = Array.isArray(sceneIr.cameras)
+        ? sceneIr.cameras.filter((s) => s && s.eye && s.look)
+        : Array.isArray(this.lastSceneIr?.cameras)
+          ? this.lastSceneIr.cameras.filter((s) => s && s.eye && s.look)
+          : [];
+      this.shotIndex = 0;
+      if (this.shots.length) this.applyShot(0);
+      else this.fitCamera();
+    } else {
+      this.fitCamera();
+    }
+    // Auto-degrade when compile-time estimates approach GPU/draw pressure.
+    if (!options.preserveDegradation && sceneIr.resourcePlan?.estimates) {
+      const est = sceneIr.resourcePlan.estimates;
+      let level = 0;
+      if ((est.residentTriangles || 0) > 500_000) level = Math.max(level, 1);
+      if ((est.drawCallsPerFrame || 0) > 120) level = Math.max(level, 1);
+      if ((est.residentTriangles || 0) > 900_000) level = Math.max(level, 2);
+      if (level > 0) this.setDegradationLevel(level);
+    }
     this.overlayDirty = true;
     this.runOverlayPass();
     this.render();
@@ -1378,7 +1497,7 @@ export class MapcogRenderer {
   }
 
   render() {
-    if (!this.available || document.hidden) return;
+    if (!this.available || this.contextLost || this.pausedHidden || document.hidden) return;
     this.renderer.render(this.scene, this.camera);
     if (this.overlayDirty) this.runOverlayPass();
     this.renderLabels();

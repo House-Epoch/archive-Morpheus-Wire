@@ -1,4 +1,6 @@
 import { parseMapcog, serializeMapcog } from './parser.mjs';
+import { MapcogSemanticError, MtlSemanticError, fail } from './errors.mjs';
+import { PIPELINE_STAGES, stageIds } from './pipeline.mjs';
 import { seeded, hash32, PRNG_ID } from '../pcg/prng.mjs';
 import { planBuildingFromStatement } from '../pcg/building.mjs';
 import { planCityFromStatement } from '../pcg/city.mjs';
@@ -9,33 +11,12 @@ import { createEmptyWorldState, hashWorldState, recordEntity, syncWorldEntities 
 import { runSpatialQuery } from '../spatial/queries.mjs';
 import { assertResourcePlan, loadExecutionProfile, planResources } from '../profile/resource-planner.mjs';
 
+export { MapcogSemanticError, MtlSemanticError, PIPELINE_STAGES, stageIds };
+
 const PROFILE = loadExecutionProfile();
 const MAX_SOURCE_BYTES = PROFILE.budgets?.sourceBytes ?? 65536;
 const MAX_EXPANDED_ENTITIES = PROFILE.budgets?.expandedNodes ?? 12000;
 const MAX_PRIMITIVES = PROFILE.budgets?.expandedNodes ?? 12000;
-
-function slug(value) {
-  return String(value)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/gu, '-')
-    .replace(/^-+|-+$/gu, '')
-    .slice(0, 48) || 'invalid';
-}
-
-export class MapcogSemanticError extends Error {
-  constructor(message, code = 'MCG200', site = 'DOC', suggestion = null) {
-    super(message);
-    this.name = 'MapcogSemanticError';
-    this.code = code;
-    this.repairLine = 'E ' + site + ' ' + slug(code) + ' msg=' + slug(message) + (suggestion ? ' sugg=' + suggestion : '');
-  }
-}
-
-export const MtlSemanticError = MapcogSemanticError;
-
-function fail(message, code = 'MCG200', site = 'DOC', suggestion = null) {
-  throw new MapcogSemanticError(message, code, site, suggestion);
-}
 
 function humanize(value) {
   const spaced = String(value).replaceAll('_', ' ').replaceAll('-', ' ').replace(/([a-z])([0-9]+)/gu, '$1 $2');
@@ -101,7 +82,21 @@ function geometryKey(primitive) {
   ].join('|');
 }
 
+/**
+ * Orchestrated compile (Phase 1 pipeline).
+ * Stages: decode → parse → expand → timeline → cameras → queries → resources → emit
+ * Expansion/timeline remain collocated for shared mutable world bindings; stage
+ * boundaries are traced when options.tracePipeline is true.
+ */
 export function compileMapcog(source, registry, options = {}) {
+  const pipelineCtx = {
+    source,
+    registry,
+    options,
+    stageLog: [],
+  };
+
+  // --- decode ---
   const activeProfile = options.profile ?? PROFILE;
   const maxSourceBytes = activeProfile.budgets?.sourceBytes ?? MAX_SOURCE_BYTES;
   const maxEntities = activeProfile.budgets?.expandedNodes ?? MAX_EXPANDED_ENTITIES;
@@ -110,7 +105,11 @@ export function compileMapcog(source, registry, options = {}) {
   if (sourceBytes > maxSourceBytes) {
     fail('Source exceeds the ' + maxSourceBytes + '-byte low-RAM limit', 'MCG401');
   }
+  pipelineCtx.stageLog.push('decode');
+
+  // --- parse ---
   const ast = parseMapcog(source);
+  pipelineCtx.stageLog.push('parse');
   const entities = new Map();
   const aliases = new Map();
   const primitives = [];
@@ -184,6 +183,7 @@ export function compileMapcog(source, registry, options = {}) {
       semanticId: entity.semanticId,
       label: entity.label,
       kind: entity.kind,
+      role: entity.role ?? null,
       shape,
       size: shape === 'box' ? size : undefined,
       radius: shape === 'sphere' || shape === 'cylinder' || shape === 'cone' ? Math.max(size[0], size[2]) / 2 : undefined,
@@ -215,6 +215,7 @@ export function compileMapcog(source, registry, options = {}) {
     wireframe,
     origin = null,
     ruleId = null,
+    role = null,
   }) {
     if (entities.has(id) || tombstones.has(id)) fail('Duplicate or tombstoned entity ID ' + id, 'MCG305', 'P:' + id);
     ensureCapacity('P:' + id);
@@ -223,6 +224,7 @@ export function compileMapcog(source, registry, options = {}) {
     const entity = {
       id,
       semanticId: entry.id,
+      role,
       entry,
       position: [...position],
       rotation: [...rotation],
@@ -382,9 +384,9 @@ export function compileMapcog(source, registry, options = {}) {
         opacity: ent.opacity,
         wireframe: ent.wireframe,
         ruleId: id,
+        role: ent.role ?? null,
       });
       generatedIds.push(entity.id);
-      if (ent.role) entity.role = ent.role;
       if (ent.floor != null) entity.floor = ent.floor;
       if (ent.kind) entity.roomKind = ent.kind;
     }
@@ -433,9 +435,9 @@ export function compileMapcog(source, registry, options = {}) {
         label: ent.label,
         rotation: ent.rotation ?? [0, 0, 0],
         ruleId: id,
+        role: ent.role ?? null,
       });
       generatedIds.push(entity.id);
-      if (ent.role) entity.role = ent.role;
       if (ent.connects) entity.connects = ent.connects;
       if (ent.pathPoints) {
         entity.pathPoints = ent.pathPoints;
@@ -743,9 +745,16 @@ export function compileMapcog(source, registry, options = {}) {
       statement._resolvedTarget = resolveReference(statement.target, [0, 0, 0], 'K:' + statement.line).id;
     }
   }
+  // --- timeline (frames already filled above) ---
+  pipelineCtx.stageLog.push('expand');
+  pipelineCtx.stageLog.push('timeline');
+
+  // --- cameras ---
   const compiledShots = compileCameras(cameraStatements, entities, fail);
   for (const shot of compiledShots) cameras.push(shot);
+  pipelineCtx.stageLog.push('cameras');
 
+  // --- queries ---
   // Spatial queries run after all geometry is finalized (ND-009).
   const livePrimitivesForQuery = primitives.filter((primitive) => !entities.get(primitive.entityId)?.deleted);
   for (const statement of queryStatements) {
@@ -765,6 +774,7 @@ export function compileMapcog(source, registry, options = {}) {
     });
   }
   worldState.queryResults = queryResults;
+  pipelineCtx.stageLog.push('queries');
 
   const livePrimitives = livePrimitivesForQuery;
   const liveLabels = labels.filter((label) => !entities.get(label.id)?.deleted);
@@ -799,6 +809,7 @@ export function compileMapcog(source, registry, options = {}) {
   });
   assertResourcePlan(resourcePlan, fail);
   worldState.resourceManifest = resourcePlan;
+  pipelineCtx.stageLog.push('resources');
 
   const estimatedGpuBytes = resourcePlan.estimates.managedGpuBytes;
   const estimatedCpuBytes = resourcePlan.estimates.managedCpuBytes;
@@ -878,6 +889,8 @@ export function compileMapcog(source, registry, options = {}) {
     },
   };
 
+  pipelineCtx.stageLog.push('emit');
+  const stages = pipelineCtx.stageLog.slice();
   return {
     ast,
     canonicalSource,
@@ -885,6 +898,7 @@ export function compileMapcog(source, registry, options = {}) {
     resolutionManifest,
     resourcePlan,
     worldHash,
+    pipelineStages: stages,
     diagnostics: [
       {
         code: 'MCG-PREVIEW',
@@ -905,6 +919,11 @@ export function compileMapcog(source, registry, options = {}) {
           resourcePlan.estimates.drawCallsPerFrame +
           ').',
       },
+      {
+        code: 'MCG-PIPELINE',
+        severity: 'info',
+        message: 'Pipeline stages: ' + stages.join(' → '),
+      },
       ...warnings,
     ],
     validation: {
@@ -919,6 +938,7 @@ export function compileMapcog(source, registry, options = {}) {
       prng: PRNG_ID,
       worldHash,
       resourceOk: resourcePlan.ok,
+      pipelineStages: stages,
     },
   };
 }

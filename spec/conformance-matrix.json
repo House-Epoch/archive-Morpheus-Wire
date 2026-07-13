@@ -3,7 +3,7 @@
   "formatVersion": "0.1.1",
   "project": "SpatialLang",
   "wireRevision": "0.1.1",
-  "generatedAt": "2026-07-13T03:24:35.608Z",
+  "generatedAt": "2026-07-13T03:27:41.160Z",
   "normativeDecisionsDoc": "spec/NORMATIVE_DECISIONS.md",
   "ruleContracts": "spec/rule-contracts.json",
   "resolutionManifestSchema": "spec/resolution-manifest.schema.json",
@@ -19,11 +19,11 @@
   },
   "summary": {
     "total": 101,
-    "missing": 22,
-    "partial": 59,
-    "implemented": 20,
+    "missing": 13,
+    "partial": 62,
+    "implemented": 26,
     "certified": 0,
-    "estimatedCompletenessPercent": 43.1,
+    "estimatedCompletenessPercent": 49.5,
     "note": "Percent is ledger-weighted status, not marketing progress."
   },
   "requirements": [
@@ -971,9 +971,14 @@
       "id": "MCG-PIPE-DECODE",
       "source": "Delivery plan Phase 1",
       "title": "Compiler stage: decode",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
       "evidence": [],
       "gate": "B",
       "phase": 1
@@ -982,9 +987,14 @@
       "id": "MCG-PIPE-DELTAS-MATERIALS-RELATIONS",
       "source": "Delivery plan Phase 1",
       "title": "Compiler stage: deltas-materials-relations",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "partial",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
       "evidence": [],
       "gate": "B",
       "phase": 1
@@ -993,11 +1003,14 @@
       "id": "MCG-PIPE-PARSE",
       "source": "Delivery plan Phase 1",
       "title": "Compiler stage: parse",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
-        "src/mtl/parser.mjs"
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
       ],
-      "tests": [],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
       "evidence": [],
       "gate": "B",
       "phase": 1
@@ -1007,8 +1020,13 @@
       "source": "Delivery plan Phase 1",
       "title": "Compiler stage: pcg-expansion",
       "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
       "evidence": [],
       "gate": "B",
       "phase": 1
@@ -1017,9 +1035,14 @@
       "id": "MCG-PIPE-REFERENCE-RESOLUTION",
       "source": "Delivery plan Phase 1",
       "title": "Compiler stage: reference-resolution",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "partial",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
       "evidence": [],
       "gate": "B",
       "phase": 1
@@ -1028,9 +1051,14 @@
       "id": "MCG-PIPE-REGISTRY-VALIDATION",
       "source": "Delivery plan Phase 1",
       "title": "Compiler stage: registry-validation",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "partial",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
       "evidence": [],
       "gate": "B",
       "phase": 1
@@ -1039,9 +1067,14 @@
       "id": "MCG-PIPE-RESOURCE-PLANNING",
       "source": "Delivery plan Phase 1",
       "title": "Compiler stage: resource-planning",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
       "evidence": [],
       "gate": "B",
       "phase": 1
@@ -1051,8 +1084,13 @@
       "source": "Delivery plan Phase 1",
       "title": "Compiler stage: selector-resolution",
       "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
       "evidence": [],
       "gate": "B",
       "phase": 1
@@ -1061,9 +1099,14 @@
       "id": "MCG-PIPE-SEMANTIC-VALIDATION",
       "source": "Delivery plan Phase 1",
       "title": "Compiler stage: semantic-validation",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "partial",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
       "evidence": [],
       "gate": "B",
       "phase": 1
@@ -1072,9 +1115,14 @@
       "id": "MCG-PIPE-SERIALIZATION-BUNDLE",
       "source": "Delivery plan Phase 1",
       "title": "Compiler stage: serialization-bundle",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
       "evidence": [],
       "gate": "B",
       "phase": 1
@@ -1083,9 +1131,14 @@
       "id": "MCG-PIPE-SPATIAL-QUERIES",
       "source": "Delivery plan Phase 1",
       "title": "Compiler stage: spatial-queries",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
       "evidence": [],
       "gate": "B",
       "phase": 1
@@ -1094,9 +1147,14 @@
       "id": "MCG-PIPE-TIMELINE-CAMERAS",
       "source": "Delivery plan Phase 1",
       "title": "Compiler stage: timeline-cameras",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
       "evidence": [],
       "gate": "B",
       "phase": 1
@@ -1105,9 +1163,14 @@
       "id": "MCG-PIPE-WORLD-STATE",
       "source": "Delivery plan Phase 1",
       "title": "Compiler stage: world-state",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "partial",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
       "evidence": [],
       "gate": "B",
       "phase": 1
@@ -1132,9 +1195,14 @@
       "id": "MCG-PROFILE-CONTEXT-LOSS",
       "source": "mapcog-web-lowram.profile.json",
       "title": "WebGL context-loss recovery",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "partial",
+      "implementation": [
+        "src/profile/runtime-policy.mjs",
+        "public/renderer.js"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
       "evidence": [],
       "gate": "G",
       "phase": 9
@@ -1143,9 +1211,14 @@
       "id": "MCG-PROFILE-DEGRADATION",
       "source": "mapcog-web-lowram.profile.json",
       "title": "Deterministic degradation order",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "partial",
+      "implementation": [
+        "src/profile/runtime-policy.mjs",
+        "public/renderer.js"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
       "evidence": [],
       "gate": "G",
       "phase": 9

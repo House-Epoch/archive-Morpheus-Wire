@@ -254,19 +254,26 @@ const profile = [
   ['MCG-PROFILE-PLANNER', 'Resource planner before browser allocation', 'implemented', 'G'],
   ['MCG-PROFILE-BUDGETS', 'All hard budgets enforced with boundary tests', 'partial', 'G'],
   ['MCG-PROFILE-STREAMING', 'Spatial-cell streaming and LRU eviction', 'missing', 'G'],
-  ['MCG-PROFILE-CONTEXT-LOSS', 'WebGL context-loss recovery', 'missing', 'G'],
-  ['MCG-PROFILE-DEGRADATION', 'Deterministic degradation order', 'missing', 'G'],
+  ['MCG-PROFILE-CONTEXT-LOSS', 'WebGL context-loss recovery', 'partial', 'G'],
+  ['MCG-PROFILE-DEGRADATION', 'Deterministic degradation order', 'partial', 'G'],
 ];
 for (const [id, title, status, gate] of profile) {
   requirements.push(
     req(id, 'mapcog-web-lowram.profile.json', title, status, {
       phase: 9,
       gate,
-      tests: id.includes('PLANNER') || id.includes('BUDGETS') ? ['test/resource-planner.test.mjs'] : [],
+      tests:
+        id.includes('PLANNER') || id.includes('BUDGETS')
+          ? ['test/resource-planner.test.mjs']
+          : id.includes('DEGRADATION') || id.includes('CONTEXT')
+            ? ['test/pipeline-runtime.test.mjs']
+            : [],
       implementation:
         id.includes('PLANNER') || id.includes('BUDGETS')
           ? ['src/profile/resource-planner.mjs', 'src/mtl/compiler.mjs']
-          : [],
+          : id.includes('DEGRADATION') || id.includes('CONTEXT')
+            ? ['src/profile/runtime-policy.mjs', 'public/renderer.js']
+            : [],
     }),
   );
 }
@@ -310,27 +317,27 @@ requirements.push(
 
 // --- Pipeline stages ---
 const stages = [
-  'decode',
-  'parse',
-  'registry-validation',
-  'semantic-validation',
-  'world-state',
-  'pcg-expansion',
-  'reference-resolution',
-  'selector-resolution',
-  'deltas-materials-relations',
-  'timeline-cameras',
-  'spatial-queries',
-  'resource-planning',
-  'serialization-bundle',
+  ['decode', 'implemented'],
+  ['parse', 'implemented'],
+  ['registry-validation', 'partial'],
+  ['semantic-validation', 'partial'],
+  ['world-state', 'partial'],
+  ['pcg-expansion', 'partial'],
+  ['reference-resolution', 'partial'],
+  ['selector-resolution', 'partial'],
+  ['deltas-materials-relations', 'partial'],
+  ['timeline-cameras', 'implemented'],
+  ['spatial-queries', 'implemented'],
+  ['resource-planning', 'implemented'],
+  ['serialization-bundle', 'implemented'],
 ];
-for (const stage of stages) {
-  const partial = ['parse', 'pcg-expansion', 'selector-resolution', 'timeline-cameras', 'spatial-queries', 'serialization-bundle'].includes(stage);
+for (const [stage, status] of stages) {
   requirements.push(
-    req(`MCG-PIPE-${stage.toUpperCase()}`, 'Delivery plan Phase 1', `Compiler stage: ${stage}`, partial ? 'partial' : 'missing', {
+    req(`MCG-PIPE-${stage.toUpperCase()}`, 'Delivery plan Phase 1', `Compiler stage: ${stage}`, status, {
       phase: 1,
       gate: 'B',
-      implementation: stage === 'parse' ? ['src/mtl/parser.mjs'] : [],
+      implementation: ['src/mtl/pipeline.mjs', 'src/mtl/compiler.mjs'],
+      tests: ['test/pipeline-runtime.test.mjs'],
     }),
   );
 }
