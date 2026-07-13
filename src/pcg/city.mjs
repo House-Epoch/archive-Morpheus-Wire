@@ -152,13 +152,11 @@ export function planCity({
 
   // Materialize each MST edge as a road segment (oriented box).
   let roadIndex = 0;
-  for (const edge of edges) {
+  const pushRoad = (a, b, connects, labelPrefix = 'Road') => {
     roadIndex += 1;
-    const a = nodes[edge.from];
-    const b = nodes[edge.to];
     const mx = (a.x + b.x) / 2;
     const mz = (a.z + b.z) / 2;
-    const length = Math.max(6, edge.length);
+    const length = Math.max(6, Math.hypot(b.x - a.x, b.z - a.z));
     const yaw = (Math.atan2(b.x - a.x, b.z - a.z) * 180) / Math.PI;
     const rid = `city.rd${roadIndex}`;
     const road = {
@@ -167,10 +165,10 @@ export function planCity({
       position: [mx, basePosition[1], mz],
       size: [5.5, 0.08, length],
       rotation: [yaw, 0, 0],
-      label: 'Road ' + roadIndex,
+      label: labelPrefix + ' ' + roadIndex,
       aliases: roadIndex === 1 ? ['main-road'] : [],
       role: 'road',
-      connects: [modules[edge.from].id, modules[edge.to].id],
+      connects,
       pathPoints: [
         [a.x, 0, a.z],
         [b.x, 0, b.z],
@@ -179,6 +177,37 @@ export function planCity({
     entities.push(road);
     roads.push(road);
     generatedIds.push(rid);
+    return road;
+  };
+
+  for (const edge of edges) {
+    const a = nodes[edge.from];
+    const b = nodes[edge.to];
+    pushRoad(a, b, [modules[edge.from].id, modules[edge.to].id]);
+  }
+
+  // Arterial cross through centroid when settlement is large enough (full road graph).
+  if (nodes.length >= 4) {
+    const cx = nodes.reduce((s, n) => s + n.x, 0) / nodes.length;
+    const cz = nodes.reduce((s, n) => s + n.z, 0) / nodes.length;
+    const xs = nodes.map((n) => n.x);
+    const zs = nodes.map((n) => n.z);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minZ = Math.min(...zs);
+    const maxZ = Math.max(...zs);
+    pushRoad(
+      { x: minX - 2, z: cz },
+      { x: maxX + 2, z: cz },
+      ['arterial-ew'],
+      'Arterial',
+    );
+    pushRoad(
+      { x: cx, z: minZ - 2 },
+      { x: cx, z: maxZ + 2 },
+      ['arterial-ns'],
+      'Arterial',
+    );
   }
 
   // Centroid plaza pad if no plazas requested but settlement is large.
@@ -198,15 +227,19 @@ export function planCity({
     generatedIds.push(id);
   }
 
+  const mstRoadCount = edges.length;
   return {
     ruleId,
     density,
     spacing,
     modules: modules.map((m) => m.id),
     roads: roads.map((r) => ({ id: r.id, connects: r.connects, length: r.size[2] })),
+    mstRoadCount,
+    arterialCount: Math.max(0, roads.length - mstRoadCount),
     entities,
     generatedIds,
-    reachable: modules.length <= 1 || roads.length >= modules.length - 1,
+    // Spanning MST guarantees module connectivity; arterials are extras.
+    reachable: modules.length <= 1 || mstRoadCount >= modules.length - 1,
   };
 }
 

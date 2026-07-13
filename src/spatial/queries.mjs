@@ -1,11 +1,20 @@
 /**
  * Spatial truth for dist / vis / clr (ND-009).
  * Results are computed from compiled occupancy proxies — never from model output.
+ * Optional shared spatial index (MCG-SPATIAL-INDEX) narrows occluder candidates.
  */
+
+import {
+  buildSpatialIndex,
+  candidatePrimitives,
+  querySegmentCandidates,
+} from './index.mjs';
 
 export const FACE_HEIGHT_M = 1.55;
 export const ACTOR_RADIUS_M = 0.35;
 export const CLR_HALF_WIDTH_M = ACTOR_RADIUS_M; // corridor half-width = actor radius
+
+export { buildSpatialIndex, querySegmentCandidates, candidatePrimitives };
 
 /**
  * Axis-aligned bounds in world space from a primitive (center + size/radius).
@@ -103,7 +112,12 @@ export function queryVis(left, right, primitives, options = {}) {
   let bestT = Infinity;
   let blocker = null;
 
-  for (const primitive of primitives) {
+  const index = options.spatialIndex ?? null;
+  const candidates = index
+    ? candidatePrimitives(index, querySegmentCandidates(index, a[0], a[1], a[2], b[0], b[1], b[2], 1))
+    : primitives;
+
+  for (const primitive of candidates) {
     const eid = primitive.entityId ?? primitive.id;
     if (exclude.has(eid)) continue;
     const bounds = primitiveBounds(primitive);
@@ -152,7 +166,15 @@ export function queryClr(left, right, primitives, options = {}) {
   let bestT = Infinity;
   let blocker = null;
 
-  for (const primitive of primitives) {
+  const index = options.spatialIndex ?? null;
+  const candidates = index
+    ? candidatePrimitives(
+        index,
+        querySegmentCandidates(index, a[0], a[1], a[2], b[0], b[1], b[2], halfW + 1),
+      )
+    : primitives;
+
+  for (const primitive of candidates) {
     const eid = primitive.entityId ?? primitive.id;
     if (exclude.has(eid)) continue;
     const bounds = primitiveBounds(primitive);
@@ -179,9 +201,9 @@ export function queryDist(left, right) {
   return { meters };
 }
 
-export function runSpatialQuery(kind, left, right, primitives) {
+export function runSpatialQuery(kind, left, right, primitives, options = {}) {
   if (kind === 'dist') return queryDist(left, right);
-  if (kind === 'vis') return queryVis(left, right, primitives);
-  if (kind === 'clr') return queryClr(left, right, primitives);
+  if (kind === 'vis') return queryVis(left, right, primitives, options);
+  if (kind === 'clr') return queryClr(left, right, primitives, options);
   throw new Error('Unknown spatial query ' + kind);
 }

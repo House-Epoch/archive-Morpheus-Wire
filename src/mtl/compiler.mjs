@@ -15,7 +15,8 @@ import {
   syncWorldEntities,
 } from '../world/world-state.mjs';
 import { buildSceneIr } from '../ir/emit.mjs';
-import { runSpatialQuery } from '../spatial/queries.mjs';
+import { buildSpatialIndex, runSpatialQuery } from '../spatial/queries.mjs';
+import { planPath } from '../pcg/path.mjs';
 import { assertResourcePlan, loadExecutionProfile, planResources } from '../profile/resource-planner.mjs';
 import { applyStructuralRelations } from '../world/structural.mjs';
 
@@ -487,51 +488,44 @@ export function compileMapcog(source, registry, options = {}) {
     if (anchor !== 'rd' && anchor !== 'geo') {
       fail('path anchor must be rd or geo', 'MCG310', 'R:' + (statement.line ?? id));
     }
-    // ND-006: anchor=rd sits on the road lattice; anchor=geo offsets for terrain/geo alignment.
-    const position =
+    const token = statement.positional?.[0] != null ? String(statement.positional[0]) : null;
+    const width = typeof statement.args?.w === 'number' ? statement.args.w : 3;
+    const basePosition =
       anchor === 'geo'
         ? [12 + ruleCounter * 2, 0, -8 - ruleCounter]
         : [0, 0, ruleCounter * 2];
-
-    // Deterministic polyline: optional token rd~name or default corridor along +Z.
-    const token = statement.positional?.[0] != null ? String(statement.positional[0]) : null;
-    const random = seeded(statement.seed ?? hash32(String(ast.header.s) + '|path|' + id + '|' + (token || '')));
-    const pathPoints = [];
-    if (token && token.includes('~')) {
-      const steps = 6;
-      for (let i = 0; i <= steps; i += 1) {
-        const t = i / steps;
-        pathPoints.push([
-          position[0] + t * 24 + (random() - 0.5) * 0.4,
-          0,
-          position[2] + Math.sin(t * Math.PI) * 6,
-        ]);
-      }
-    } else {
-      pathPoints.push([position[0], 0, position[2] - 12], [position[0], 0, position[2] + 12]);
+    const controls = Array.isArray(statement.spline)
+      ? statement.spline.map((p) => (Array.isArray(p) ? p : [p.x ?? 0, p.y ?? 0, p.z ?? 0]))
+      : null;
+    let plan;
+    try {
+      plan = planPath({
+        ruleId: id,
+        anchor,
+        width,
+        seed: statement.seed ?? ast.header.s,
+        token,
+        controls,
+        basePosition,
+      });
+    } catch (error) {
+      fail(error.message, error.code ?? 'MCG310', 'R:' + (statement.line ?? id));
     }
-    const length = Math.max(
-      24,
-      Math.hypot(
-        pathPoints[pathPoints.length - 1][0] - pathPoints[0][0],
-        pathPoints[pathPoints.length - 1][2] - pathPoints[0][2],
-      ),
-    );
-    const width = typeof statement.args?.w === 'number' ? statement.args.w : 3;
+    const pathPoints = plan.pathPoints;
     const entity = addGenerated(
       'rd',
       id,
-      position,
+      plan.entity.position,
       [id],
       {
-        size: [width, 0.08, length],
-        label: 'Path ' + ruleCounter + ' (' + anchor + ')',
+        size: plan.entity.size,
+        label: plan.entity.label,
         ruleId: id,
       },
     );
     entity.pathPoints = pathPoints;
     entity.anchor = anchor;
-    // Stamp path metadata onto the primitive for Scene IR consumers / tests
+    entity.spline = pathPoints;
     for (const primitive of primitives) {
       if (primitive.entityId !== id) continue;
       primitive.pathPoints = pathPoints;
@@ -543,7 +537,7 @@ export function compileMapcog(source, registry, options = {}) {
       code: 'path',
       rootId: id,
       sourceLine: statement.line,
-      args: { ...(statement.args || {}), anchor, token },
+      args: { ...(statement.args || {}), anchor, token, controlCount: plan.controls.length },
       storiesAbove: 0,
       storiesBelow: 0,
     });
@@ -775,12 +769,13 @@ export function compileMapcog(source, registry, options = {}) {
   // --- queries ---
   // Spatial queries run after all geometry is finalized (ND-009).
   const livePrimitivesForQuery = primitives.filter((primitive) => !entities.get(primitive.entityId)?.deleted);
+  const spatialIndex = buildSpatialIndex(livePrimitivesForQuery);
   for (const statement of queryStatements) {
     const left = resolveReference(statement.left, [0, 0, 0], 'Q:' + statement.line);
     const right = resolveReference(statement.right, left.position, 'Q:' + statement.line);
     let result;
     try {
-      result = runSpatialQuery(statement.query, left, right, livePrimitivesForQuery);
+      result = runSpatialQuery(statement.query, left, right, livePrimitivesForQuery, { spatialIndex });
     } catch {
       fail('Unknown query ' + statement.query, 'MCG200', 'Q:' + statement.line);
     }
@@ -896,6 +891,8 @@ export function compileMapcog(source, registry, options = {}) {
       residentTriangles: resourcePlan.estimates.residentTriangles,
       prng: PRNG_ID,
       worldHash,
+      spatialCells: spatialIndex.cellCount,
+      spatialIndexed: spatialIndex.indexedCount,
     },
     resourcePlan: {
       profileId: resourcePlan.profileId,
@@ -904,6 +901,14 @@ export function compileMapcog(source, registry, options = {}) {
       violations: resourcePlan.violations,
     },
   });
+  scene.spatialIndex = {
+    format: spatialIndex.format,
+    formatVersion: spatialIndex.formatVersion,
+    cellSizeM: spatialIndex.cellSizeM,
+    cellCount: spatialIndex.cellCount,
+    indexedCount: spatialIndex.indexedCount,
+    primitiveCount: spatialIndex.primitiveCount,
+  };
 
   pipelineCtx.stageLog.push('emit');
   const stages = pipelineCtx.stageLog.slice();

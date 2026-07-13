@@ -82,6 +82,7 @@ export function buildSceneIr({
       timelineIrVersion: TIMELINE_IR_VERSION,
     },
     resourcePlan,
+    spatialIndex: null, // filled by compiler when available
   };
 }
 

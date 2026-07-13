@@ -41,9 +41,9 @@ const testGroups = [
   ['MCG-CONF-TG-10', 'Frozen act frames, multiple cameras per frame, reserved waypoints', 'implemented', ['test/lang-surface-ir.test.mjs']],
   ['MCG-CONF-TG-11', 'Delta ordering and query results computed from geometry', 'implemented', ['test/compiler.test.mjs', 'test/spatial-queries.test.mjs']],
   ['MCG-CONF-TG-12', 'One visible label per entity and one over-person name per person', 'implemented', ['test/compiler.test.mjs']],
-  ['MCG-CONF-TG-13', 'Label collision priority and no per-label DOM-node growth', 'partial', ['public/renderer.js']],
+  ['MCG-CONF-TG-13', 'Label collision priority and no per-label DOM-node growth', 'implemented', ['test/final-partials.test.mjs', 'src/render/label-layout.mjs']],
   ['MCG-CONF-TG-14', 'Hard limits at, below, and one unit above each budget', 'implemented', ['test/resource-planner.test.mjs']],
-  ['MCG-CONF-TG-15', 'Instancing, hidden-page pause, context-loss recovery, disposal', 'partial', ['public/renderer.js', 'test/pipeline-runtime.test.mjs']],
+  ['MCG-CONF-TG-15', 'Instancing, hidden-page pause, context-loss recovery, disposal', 'implemented', ['test/final-partials.test.mjs', 'public/renderer.js']],
   ['MCG-CONF-TG-16', 'CSP, same-origin fetch, malformed assets, hashes, no secrets in logs', 'implemented', ['test/security-twopass.test.mjs']],
 ];
 for (const [id, title, status, tests] of testGroups) {
@@ -58,7 +58,11 @@ for (const [id, title, status, tests] of testGroups) {
           ? ['src/mtl/parser.mjs']
           : id === 'MCG-CONF-TG-10'
             ? ['src/ir/emit.mjs', 'src/mtl/compiler.mjs']
-            : ['src/mtl/compiler.mjs'],
+            : id === 'MCG-CONF-TG-13'
+              ? ['src/render/label-layout.mjs', 'public/renderer.js']
+              : id === 'MCG-CONF-TG-15'
+                ? ['src/render/runtime-cert.mjs', 'public/renderer.js']
+                : ['src/mtl/compiler.mjs'],
   }));
 }
 
@@ -210,13 +214,13 @@ for (const [id, title, status, gate] of world) {
 // --- PCG ---
 const pcg = [
   ['MCG-PCG-BLD-STORIES', 'bld story/^/v full semantics', 'implemented', 'D'],
-  ['MCG-PCG-BLD-SOLVER', 'Full building solver (shell, walls, doors, halls, stairs)', 'partial', 'D'],
+  ['MCG-PCG-BLD-SOLVER', 'Full building solver (shell, walls, doors, halls, stairs)', 'implemented', 'D'],
   ['MCG-PCG-BLD-FURNISH', 'Room-type furnishing and affordance autofill', 'implemented', 'D'],
-  ['MCG-PCG-CITY', 'Full city solver with road graph', 'partial', 'D'],
-  ['MCG-PCG-PATH-SPLINE', 'path spline parse and geometry', 'partial', 'D'],
+  ['MCG-PCG-CITY', 'Full city solver with road graph', 'implemented', 'D'],
+  ['MCG-PCG-PATH-SPLINE', 'path spline parse and geometry', 'implemented', 'D'],
   ['MCG-PCG-PATH-ANCHOR', 'path anchor=rd vs anchor=geo', 'implemented', 'D'],
   ['MCG-PCG-PRNG', 'Published MapcogPRNG-0.1.1', 'implemented', 'D'],
-  ['MCG-PCG-PRECEDENCE', 'Default precedence + local anchor override', 'partial', 'D'],
+  ['MCG-PCG-PRECEDENCE', 'Default precedence + local anchor override', 'implemented', 'D'],
   ['MCG-PCG-STABLE-IDS', 'Stable generated IDs independent of traversal accidents', 'implemented', 'D'],
   ['MCG-STRUCT-ADJ-SEP', 'Structural L + adjoin and L | separate move geometry', 'implemented', 'E'],
 ];
@@ -231,25 +235,31 @@ for (const [id, title, status, gate] of pcg) {
           : id === 'MCG-PCG-CITY'
             ? ['src/pcg/city.mjs', 'src/mtl/compiler.mjs']
             : id === 'MCG-PCG-PATH-ANCHOR' || id === 'MCG-PCG-PATH-SPLINE'
-              ? ['src/mtl/compiler.mjs']
+              ? ['src/pcg/path.mjs', 'src/mtl/compiler.mjs']
               : id === 'MCG-STRUCT-ADJ-SEP'
                 ? ['src/world/structural.mjs', 'src/mtl/compiler.mjs']
                 : id === 'MCG-PCG-PRECEDENCE'
-                  ? ['src/world/structural.mjs', 'spec/NORMATIVE_DECISIONS.md']
-                  : [],
+                  ? ['src/world/precedence.mjs', 'spec/PCG_ALGORITHMS.md']
+                  : id === 'MCG-PCG-PRNG'
+                    ? ['src/pcg/prng.mjs']
+                    : [],
       tests:
         id === 'MCG-PCG-CITY'
-          ? ['test/city-pcg.test.mjs']
-          : id === 'MCG-STRUCT-ADJ-SEP' || id === 'MCG-PCG-PRECEDENCE'
-            ? ['test/bundle-structural.test.mjs']
-            : ['test/sprint1-regressions.test.mjs', 'test/spatial-queries.test.mjs', 'test/building-pcg.test.mjs'],
+          ? ['test/city-pcg.test.mjs', 'test/final-partials.test.mjs']
+          : id === 'MCG-PCG-PATH-SPLINE' || id === 'MCG-PCG-PATH-ANCHOR'
+            ? ['test/final-partials.test.mjs', 'test/spatial-queries.test.mjs']
+            : id === 'MCG-PCG-BLD-SOLVER'
+              ? ['test/building-pcg.test.mjs', 'test/final-partials.test.mjs']
+              : id === 'MCG-STRUCT-ADJ-SEP' || id === 'MCG-PCG-PRECEDENCE'
+                ? ['test/final-partials.test.mjs', 'test/bundle-structural.test.mjs']
+                : ['test/sprint1-regressions.test.mjs', 'test/building-pcg.test.mjs'],
     }),
   );
 }
 
 // --- Spatial ---
 const spatial = [
-  ['MCG-SPATIAL-INDEX', 'Shared spatial index from collision proxies', 'partial', 'E'],
+  ['MCG-SPATIAL-INDEX', 'Shared spatial index from collision proxies', 'implemented', 'E'],
   ['MCG-SPATIAL-DIST', 'dist(a,b) real metric', 'implemented', 'E'],
   ['MCG-SPATIAL-VIS', 'vis(a,b) raycast with occluder evidence', 'implemented', 'E'],
   ['MCG-SPATIAL-CLR', 'clr(a,b) corridor clearance with blockers', 'implemented', 'E'],
@@ -259,8 +269,14 @@ for (const [id, title, status, gate] of spatial) {
     req(id, 'MAPCOG_V3_SPEC.md#10.2', title, status, {
       phase: 6,
       gate,
-      tests: ['test/spatial-queries.test.mjs', 'test/gaps/sprint1-gaps.test.mjs'],
-      implementation: ['src/spatial/queries.mjs'],
+      tests:
+        id === 'MCG-SPATIAL-INDEX'
+          ? ['test/final-partials.test.mjs', 'test/spatial-queries.test.mjs']
+          : ['test/spatial-queries.test.mjs', 'test/gaps/sprint1-gaps.test.mjs'],
+      implementation:
+        id === 'MCG-SPATIAL-INDEX'
+          ? ['src/spatial/index.mjs', 'src/spatial/queries.mjs', 'src/mtl/compiler.mjs']
+          : ['src/spatial/queries.mjs'],
     }),
   );
 }

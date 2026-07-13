@@ -33,16 +33,29 @@ Module: `src/pcg/city.mjs` · contract: `city`
 
 ## Path spline — `path()`
 
-1. Parse control points; optional `anchor=rd|geo`.
-2. Emit route polyline (`pathPoints`) and path mesh proxy.
-3. Geometry is deterministic for the same controls + seed.
+Module: `src/pcg/path.mjs`
+
+1. Control points from explicit spline or deterministic `rd~token` / straight corridor.
+2. **Catmull-Rom** sampling (`sampleSpline`) → `pathPoints` / `spline` on the road entity.
+3. `anchor=rd` vs `anchor=geo` shifts corridor origin (lattice vs geo offset).
+4. Geometry is deterministic for the same controls + seed + anchor.
+
+## City road graph extras
+
+- Prim MST between modules (guarantees reachability).
+- Centroid **arterial cross** (E–W + N–S) when ≥4 modules.
 
 ## Precedence (default)
 
+Machine-readable table: `src/world/precedence.mjs` (`PRECEDENCE_TABLE`).
+
 1. Explicit `P` / `C` / `X` placements.
-2. Structural `L +` adjoin / `L |` separate (see `src/world/structural.mjs`).
-3. Rule expansions (`R`) in source order; local `anchor=` overrides placement origin.
-4. Deltas (`D`) apply last; tombstones never reuse IDs (**MCG305**).
+2. Rule expansions (`R`) in source order; local `anchor=` overrides placement origin.
+3. Structural `L +` adjoin / `L |` separate (`src/world/structural.mjs`).
+4. Materials `M`.
+5. Deltas (`D`) last among mutations; tombstones never reuse IDs (**MCG305**).
+6. Acts/cameras `A`/`K`.
+7. Spatial queries `Q` after geometry finalization (shared spatial index).
 
 ## Generated ID rules
 

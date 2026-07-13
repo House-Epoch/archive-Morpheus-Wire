@@ -17,11 +17,17 @@ test('city plan places all modules and builds a spanning road graph', () => {
   assert.equal(plan.modules.filter((id) => id.startsWith('city.hs')).length, 6);
   assert.equal(plan.modules.filter((id) => id.startsWith('city.sy')).length, 1);
   assert.equal(plan.modules.filter((id) => id.startsWith('city.pz')).length, 1);
-  assert.equal(plan.roads.length, plan.modules.length - 1);
+  assert.equal(plan.mstRoadCount, plan.modules.length - 1);
+  assert.ok(plan.roads.length >= plan.mstRoadCount);
+  assert.ok(plan.arterialCount >= 2, 'centroid arterials on large settlements');
   assert.equal(plan.reachable, true);
-  // Every module appears in at least one road connection (leaves ok via MST)
+  // Every module appears in at least one MST road connection (arterials may add extras)
   const connected = new Set();
-  for (const r of plan.roads) r.connects.forEach((id) => connected.add(id));
+  for (const r of plan.roads) {
+    for (const id of r.connects) {
+      if (plan.modules.includes(id)) connected.add(id);
+    }
+  }
   assert.equal(connected.size, plan.modules.length);
 });
 
@@ -41,7 +47,7 @@ test('compiled city emits module + road entities with stable ids', () => {
   const cityRule = result.resolutionManifest.rules.find((r) => r.code === 'city');
   assert.ok(cityRule);
   assert.equal(cityRule.reachable, true);
-  assert.equal(cityRule.roads.length, cityRule.modules.length - 1);
+  assert.ok(cityRule.roads.length >= cityRule.modules.length - 1);
 });
 
 test('city plans are deterministic for the same seed', () => {

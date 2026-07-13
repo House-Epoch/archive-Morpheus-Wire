@@ -3,7 +3,7 @@
   "formatVersion": "0.1.1",
   "project": "SpatialLang",
   "wireRevision": "0.1.1",
-  "generatedAt": "2026-07-13T04:00:22.220Z",
+  "generatedAt": "2026-07-13T04:06:46.701Z",
   "normativeDecisionsDoc": "spec/NORMATIVE_DECISIONS.md",
   "ruleContracts": "spec/rule-contracts.json",
   "resolutionManifestSchema": "spec/resolution-manifest.schema.json",
@@ -20,10 +20,10 @@
   "summary": {
     "total": 103,
     "missing": 0,
-    "partial": 7,
-    "implemented": 96,
+    "partial": 0,
+    "implemented": 103,
     "certified": 0,
-    "estimatedCompletenessPercent": 82.3,
+    "estimatedCompletenessPercent": 85,
     "note": "Percent is ledger-weighted status, not marketing progress."
   },
   "requirements": [
@@ -399,12 +399,14 @@
       "id": "MCG-CONF-TG-13",
       "source": "MAPCOG_V3_SPEC.md#17",
       "title": "Label collision priority and no per-label DOM-node growth",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
-        "src/mtl/compiler.mjs"
+        "src/render/label-layout.mjs",
+        "public/renderer.js"
       ],
       "tests": [
-        "public/renderer.js"
+        "test/final-partials.test.mjs",
+        "src/render/label-layout.mjs"
       ],
       "evidence": [],
       "gate": "A",
@@ -429,13 +431,14 @@
       "id": "MCG-CONF-TG-15",
       "source": "MAPCOG_V3_SPEC.md#17",
       "title": "Instancing, hidden-page pause, context-loss recovery, disposal",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
-        "src/mtl/compiler.mjs"
+        "src/render/runtime-cert.mjs",
+        "public/renderer.js"
       ],
       "tests": [
-        "public/renderer.js",
-        "test/pipeline-runtime.test.mjs"
+        "test/final-partials.test.mjs",
+        "public/renderer.js"
       ],
       "evidence": [],
       "gate": "A",
@@ -1045,7 +1048,6 @@
       ],
       "tests": [
         "test/sprint1-regressions.test.mjs",
-        "test/spatial-queries.test.mjs",
         "test/building-pcg.test.mjs"
       ],
       "evidence": [],
@@ -1056,15 +1058,14 @@
       "id": "MCG-PCG-BLD-SOLVER",
       "source": "MAPCOG_V3_SPEC.md#6",
       "title": "Full building solver (shell, walls, doors, halls, stairs)",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
         "src/pcg/building.mjs",
         "src/mtl/compiler.mjs"
       ],
       "tests": [
-        "test/sprint1-regressions.test.mjs",
-        "test/spatial-queries.test.mjs",
-        "test/building-pcg.test.mjs"
+        "test/building-pcg.test.mjs",
+        "test/final-partials.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -1081,7 +1082,6 @@
       ],
       "tests": [
         "test/sprint1-regressions.test.mjs",
-        "test/spatial-queries.test.mjs",
         "test/building-pcg.test.mjs"
       ],
       "evidence": [],
@@ -1092,13 +1092,14 @@
       "id": "MCG-PCG-CITY",
       "source": "MAPCOG_V3_SPEC.md#6",
       "title": "Full city solver with road graph",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
         "src/pcg/city.mjs",
         "src/mtl/compiler.mjs"
       ],
       "tests": [
-        "test/city-pcg.test.mjs"
+        "test/city-pcg.test.mjs",
+        "test/final-partials.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -1110,12 +1111,12 @@
       "title": "path anchor=rd vs anchor=geo",
       "status": "implemented",
       "implementation": [
+        "src/pcg/path.mjs",
         "src/mtl/compiler.mjs"
       ],
       "tests": [
-        "test/sprint1-regressions.test.mjs",
-        "test/spatial-queries.test.mjs",
-        "test/building-pcg.test.mjs"
+        "test/final-partials.test.mjs",
+        "test/spatial-queries.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -1125,14 +1126,14 @@
       "id": "MCG-PCG-PATH-SPLINE",
       "source": "MAPCOG_V3_SPEC.md#6",
       "title": "path spline parse and geometry",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
+        "src/pcg/path.mjs",
         "src/mtl/compiler.mjs"
       ],
       "tests": [
-        "test/sprint1-regressions.test.mjs",
-        "test/spatial-queries.test.mjs",
-        "test/building-pcg.test.mjs"
+        "test/final-partials.test.mjs",
+        "test/spatial-queries.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -1142,12 +1143,13 @@
       "id": "MCG-PCG-PRECEDENCE",
       "source": "MAPCOG_V3_SPEC.md#6",
       "title": "Default precedence + local anchor override",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
-        "src/world/structural.mjs",
-        "spec/NORMATIVE_DECISIONS.md"
+        "src/world/precedence.mjs",
+        "spec/PCG_ALGORITHMS.md"
       ],
       "tests": [
+        "test/final-partials.test.mjs",
         "test/bundle-structural.test.mjs"
       ],
       "evidence": [],
@@ -1159,10 +1161,11 @@
       "source": "MAPCOG_V3_SPEC.md#6",
       "title": "Published MapcogPRNG-0.1.1",
       "status": "implemented",
-      "implementation": [],
+      "implementation": [
+        "src/pcg/prng.mjs"
+      ],
       "tests": [
         "test/sprint1-regressions.test.mjs",
-        "test/spatial-queries.test.mjs",
         "test/building-pcg.test.mjs"
       ],
       "evidence": [],
@@ -1177,7 +1180,6 @@
       "implementation": [],
       "tests": [
         "test/sprint1-regressions.test.mjs",
-        "test/spatial-queries.test.mjs",
         "test/building-pcg.test.mjs"
       ],
       "evidence": [],
@@ -1582,13 +1584,15 @@
       "id": "MCG-SPATIAL-INDEX",
       "source": "MAPCOG_V3_SPEC.md#10.2",
       "title": "Shared spatial index from collision proxies",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
-        "src/spatial/queries.mjs"
+        "src/spatial/index.mjs",
+        "src/spatial/queries.mjs",
+        "src/mtl/compiler.mjs"
       ],
       "tests": [
-        "test/spatial-queries.test.mjs",
-        "test/gaps/sprint1-gaps.test.mjs"
+        "test/final-partials.test.mjs",
+        "test/spatial-queries.test.mjs"
       ],
       "evidence": [],
       "gate": "E",
@@ -1620,6 +1624,7 @@
         "src/mtl/compiler.mjs"
       ],
       "tests": [
+        "test/final-partials.test.mjs",
         "test/bundle-structural.test.mjs"
       ],
       "evidence": [],
