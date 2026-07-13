@@ -1,4 +1,4 @@
-﻿"""Compact, deterministic MapCog WorldForm compiler.
+"""Compact, deterministic MapCog WorldForm compiler.
 
 WorldForm is the narrow mechanical boundary after semantic interpretation:
 
@@ -34,7 +34,7 @@ PLAN_SCHEMA = "mapcog.worldform.plan/1"
 ACT_PLAN_SCHEMA = "mapcog.worldform.actplan/1"
 CATALOG_SCHEMA = "mapcog.worldform.catalog/1"
 LOCK_SCHEMA = "mapcog.worldform.catalog-lock/1"
-COMPILER_VERSION = "mapcog.worldform.compiler/7"
+COMPILER_VERSION = "mapcog.worldform.compiler/14"
 TARGET_SCHEMA = "t2pv/1"
 
 _ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,47}$")
@@ -150,6 +150,15 @@ _TRIGGER_CONTRACT: dict[str, dict[str, str]] = {
     "+": {"family": "static", "role": "exact_or_prefab_geometry"},
     "&": {"family": "actor", "role": "mannequin_state"},
     "^": {"family": "camera", "role": "deterministic_camera"},
+    # Unicode / fullwidth aliases (normalized to ASCII before parse)
+    "⌂": {"family": "scene", "role": "domain_recipe_or_pcg", "ascii": "@"},
+    "＠": {"family": "scene", "role": "domain_recipe_or_pcg", "ascii": "@"},
+    "▣": {"family": "static", "role": "exact_or_prefab_geometry", "ascii": "+"},
+    "＋": {"family": "static", "role": "exact_or_prefab_geometry", "ascii": "+"},
+    "☺": {"family": "actor", "role": "mannequin_state", "ascii": "&"},
+    "＆": {"family": "actor", "role": "mannequin_state", "ascii": "&"},
+    "◎": {"family": "camera", "role": "deterministic_camera", "ascii": "^"},
+    "＾": {"family": "camera", "role": "deterministic_camera", "ascii": "^"},
 }
 
 
@@ -159,8 +168,11 @@ def _preset_operations(family: str, spec: Mapping[str, Any]) -> list[str]:
         operations = ["domain", "geometry_recipe"]
         if str(spec.get("shell") or "room") == "plate":
             operations.append("relationship_edges")
-        if spec.get("pcg") or spec.get("terrain"):
+        if spec.get("pcg") or spec.get("terrain") or spec.get("pcg_rules"):
             operations.append("seeded_pcg")
+        if spec.get("relations") or (spec.get("meta") or {}).get("relations"):
+            if "relationship_edges" not in operations:
+                operations.append("relationship_edges")
         if spec.get("terrain"):
             operations.extend(["terrain", "hydrology", "state"])
         if spec.get("includes"):
@@ -224,23 +236,31 @@ def _validate_catalog(payload: Mapping[str, Any]) -> None:
                 if len(str(alias).casefold().strip()) == 1
             ]
             if family == "static":
-                if len(one_chars) != 1:
+                # Legacy shapes keep exactly one [a-z0-9] alias. Extended v2
+                # meshes may omit one-char aliases (alphabet exhausted at 36).
+                if len(one_chars) > 1:
                     raise RuntimeError(
-                        f"static preset {preset_id} must have exactly one "
+                        f"static preset {preset_id} may have at most one "
                         f"single-character alias; got {one_chars!r}"
                     )
-                ch = one_chars[0]
-                if not re.fullmatch(r"[a-z0-9]", ch):
-                    raise RuntimeError(
-                        f"static one-char alias must be lowercase ASCII letter "
-                        f"or digit; got {ch!r} for {preset_id}"
-                    )
-                other = static_one_char.get(ch)
-                if other is not None and other != preset_id:
-                    raise RuntimeError(
-                        f"static one-char alias collision {ch!r}: {other} vs {preset_id}"
-                    )
-                static_one_char[ch] = preset_id
+                if len(one_chars) == 1:
+                    ch = one_chars[0]
+                    if not re.fullmatch(r"[a-z0-9]", ch):
+                        raise RuntimeError(
+                            f"static one-char alias must be lowercase ASCII letter "
+                            f"or digit; got {ch!r} for {preset_id}"
+                        )
+                    other = static_one_char.get(ch)
+                    if other is not None and other != preset_id:
+                        raise RuntimeError(
+                            f"static one-char alias collision {ch!r}: {other} vs {preset_id}"
+                        )
+                    static_one_char[ch] = preset_id
+                aliases_all = [
+                    str(a).casefold().strip() for a in (row.get("aliases") or [])
+                ]
+                if not aliases_all:
+                    raise RuntimeError(f"static preset {preset_id} needs aliases")
             for alias in row.get("aliases") or []:
                 normalized = str(alias).casefold().strip()
                 if not _ALIAS_RE.fullmatch(normalized):
@@ -369,6 +389,9 @@ def _clean_source(source: str) -> str:
     text = source or ""
     if text.startswith("\ufeff"):
         text = text[1:]
+    # Unicode / fullwidth family sigils → ASCII @+&^ before scan/parse.
+    from .form.unicode_sigils import normalize_unicode_sigils
+    text = normalize_unicode_sigils(text)
     lines: list[str] = []
     for raw in text.splitlines():
         stripped = raw.strip()
@@ -661,7 +684,7 @@ def _parse_actor(statement: str, index: int) -> Invocation:
         )
     left, place = body.split("@", 1)
     alias, instance_id = _split_alias_id(left, statement)
-    # Micro bare id: &h@tt:w â†’ default person with id h (unique short cast tokens)
+    # Micro bare id: &h@tt:w → default person with id h (unique short cast tokens)
     try:
         preset_id = _resolve_alias("actor", alias, statement)
     except WorldFormError:
@@ -672,7 +695,7 @@ def _parse_actor(statement: str, index: int) -> Invocation:
             instance_id = alias
         else:
             raise
-    # Expand micro structure anchors in placement (tt â†’ tea_table)
+    # Expand micro structure anchors in placement (tt → tea_table)
     from .form import microform as micro
     if place and not re.fullmatch(r"-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?", place):
         place = micro.expand_place_at(place)
@@ -849,7 +872,7 @@ def parse(source: str) -> WorldPlan:
         str(row["id"])
         for row in (_SCENES[root.preset_id].get("structures") or [])
     }
-    # Plate recipes expand nested room kits â€” furniture anchors like tea_table /
+    # Plate recipes expand nested room kits — furniture anchors like tea_table /
     # desk live inside those rooms, not on the plate root itself.
     nested_ids = _nested_anchor_ids(root.preset_id)
     authored_ids = {item.instance_id for item in statics}
@@ -1271,14 +1294,33 @@ def _base_statics(plan: WorldPlan) -> list[Invocation]:
         size = tuple(int(value) for value in raw.get("size_mm") or spec["size_mm"])
         pos = raw["pos_mm"]
         label = str(raw.get("label") or spec.get("label") or raw["id"])
+        desc = str(
+            raw.get("desc")
+            or spec.get("desc")
+            or _honest_catalog_desc(
+                label=label,
+                kind_id=str(spec.get("kind_id") or "prop.unknown"),
+                shape=str(spec.get("shape") or ""),
+                preset_id=preset_id,
+            )
+        )
+        meta_src: dict[str, Any] = {}
+        if isinstance(raw.get("meta"), dict):
+            # Stored as stable JSON string so Invocation params stay hashable.
+            meta_src.update(copy.deepcopy(raw["meta"]))
+        meta_src.setdefault("geometry", "catalog_proxy")
+        meta_src.setdefault("proxy_of", preset_id)
+        param_kw: dict[str, Any] = {
+            "width_mm": size[0], "depth_mm": size[1], "height_mm": size[2],
+            "label": label,
+            "desc": desc,
+            "meta": _stable_json(meta_src),
+        }
         rows.append(Invocation(
             family="static",
             preset_id=preset_id,
             instance_id=str(raw["id"]),
-            params=_params(
-                width_mm=size[0], depth_mm=size[1], height_mm=size[2],
-                label=label,
-            ),
+            params=_params(**param_kw),
             placement=Placement(kind="point", x_mm=int(pos[0]), z_mm=int(pos[1])),
         ))
     return rows
@@ -1331,7 +1373,7 @@ def _validate_bounds(plan: WorldPlan, statics: Iterable[Invocation],
         actor_height = int(spec["height_mm_by_size"][values["size"]])
         x_mm, z_mm = positions[item.instance_id]
         # Soft clamp: furniture side sockets (e.g. lounge:s) often push large
-        # cast footprints a few cm past the wall â€” keep them inside rather than
+        # cast footprints a few cm past the wall — keep them inside rather than
         # fail-closed on otherwise valid LLM forms.
         cx, cz = _clamp_actor_xy(x_mm, z_mm, footprint, width_mm, depth_mm)
         if (cx, cz) != (x_mm, z_mm):
@@ -1352,7 +1394,113 @@ def _metres(mm: int) -> float:
     return float(Decimal(int(mm)) / Decimal(1000))
 
 
-def _structure(item: Invocation, pos: tuple[int, int]) -> dict[str, Any]:
+def _honest_catalog_desc(
+    *,
+    label: str,
+    kind_id: str,
+    shape: str = "",
+    preset_id: str = "",
+    role: str = "structure",
+) -> str:
+    """Deterministic proxy description that never implies bespoke geometry."""
+    bits = [label]
+    if role:
+        bits.append(f"({role})")
+    bits.append(f"catalog proxy kind={kind_id}")
+    if shape:
+        bits.append(f"shape={shape}")
+    if preset_id:
+        bits.append(f"preset={preset_id}")
+    bits.append("not bespoke geometry")
+    return " ".join(bits)
+
+
+def _parse_param_meta(raw_meta: Any) -> dict[str, Any]:
+    meta: dict[str, Any] = {}
+    if isinstance(raw_meta, dict):
+        meta.update(copy.deepcopy(raw_meta))
+    elif isinstance(raw_meta, str) and raw_meta:
+        try:
+            parsed = json.loads(raw_meta)
+            if isinstance(parsed, dict):
+                meta.update(parsed)
+            else:
+                meta["note"] = raw_meta
+        except (TypeError, ValueError):
+            meta["note"] = raw_meta
+    return meta
+
+
+def _enrich_walls(
+    walls: list[dict[str, Any]],
+    *,
+    room_id: str,
+) -> list[dict[str, Any]]:
+    """Stable namespaced ids + label/desc/meta for walls and openings."""
+    out: list[dict[str, Any]] = []
+    for wall in walls or []:
+        side = str(wall.get("side") or "unknown")
+        wall_id = str(wall.get("id") or f"{room_id}_wall_{side}")
+        label = str(wall.get("label") or f"{room_id} {side} wall")
+        desc = str(
+            wall.get("desc")
+            or f"{label}: room wall (side={side}); catalog envelope, not bespoke mesh"
+        )
+        meta = copy.deepcopy(wall.get("meta")) if isinstance(wall.get("meta"), dict) else {}
+        # Always bind to the enclosing (post-namespace) room — never preserve stale refs.
+        meta["semantic_owner"] = room_id
+        meta["room_id"] = room_id
+        meta.setdefault("side", side)
+        meta.setdefault("semantic_kind", "wall")
+        meta.setdefault("geometry", "catalog_proxy")
+        openings: list[dict[str, Any]] = []
+        for op in wall.get("openings") or []:
+            op = copy.deepcopy(op) if isinstance(op, dict) else {}
+            oid = str(op.get("id") or "opening")
+            # Namespace opening ids under room when not already qualified.
+            if not oid.startswith(f"{room_id}_"):
+                full_oid = f"{room_id}_{oid}"
+            else:
+                full_oid = oid
+            otype = str(op.get("type") or "opening")
+            olabel = str(op.get("label") or f"{room_id} {side} {otype}")
+            odesc = str(
+                op.get("desc")
+                or f"{olabel}: {otype} on {side} wall of {room_id} (catalog opening)"
+            )
+            ometa = copy.deepcopy(op.get("meta")) if isinstance(op.get("meta"), dict) else {}
+            ometa["semantic_owner"] = room_id
+            ometa["room_id"] = room_id
+            ometa["wall_id"] = wall_id
+            ometa.setdefault("side", side)
+            ometa.setdefault("semantic_kind", otype)
+            ometa.setdefault("geometry", "catalog_proxy")
+            openings.append({
+                **op,
+                "id": full_oid,
+                "label": olabel,
+                "desc": odesc,
+                "type": otype,
+                "meta": ometa,
+            })
+        out.append({
+            **copy.deepcopy(wall),
+            "id": wall_id,
+            "label": label,
+            "desc": desc,
+            "side": side,
+            "meta": meta,
+            "openings": openings,
+        })
+    return out
+
+
+def _structure(
+    item: Invocation,
+    pos: tuple[int, int],
+    *,
+    owner: Optional[str] = None,
+) -> dict[str, Any]:
     spec = _STATICS[item.preset_id]
     params = item.param_dict()
     size = {
@@ -1360,12 +1508,23 @@ def _structure(item: Invocation, pos: tuple[int, int]) -> dict[str, Any]:
         "d": _metres(int(params["depth_mm"])),
         "h": _metres(int(params["height_mm"])),
     }
-    label = str(params.get("label") or spec["label"])
-    return {
+    label = str(params.get("label") or spec.get("label") or item.instance_id)
+    authored_desc = params.get("desc") or spec.get("desc")
+    if authored_desc:
+        desc = str(authored_desc)
+    else:
+        desc = _honest_catalog_desc(
+            label=label,
+            kind_id=str(spec.get("kind_id") or "prop.unknown"),
+            shape=str(spec.get("shape") or ""),
+            preset_id=item.preset_id,
+            role="structure",
+        )
+    out: dict[str, Any] = {
         "id": item.instance_id,
         "kind_id": spec["kind_id"],
         "pos": {"x": _metres(pos[0]), "z": _metres(pos[1])},
-        "desc": label,
+        "desc": desc,
         "label": label,
         "shape": spec["shape"],
         "size": size,
@@ -1374,26 +1533,63 @@ def _structure(item: Invocation, pos: tuple[int, int]) -> dict[str, Any]:
         "landmark": False,
         "geometry_mode": "exact",
     }
+    meta = _parse_param_meta(params.get("meta"))
+    # Honest catalog-proxy declaration; never imply bespoke geometry.
+    meta.setdefault("geometry", "catalog_proxy")
+    meta.setdefault("proxy_of", item.preset_id)
+    meta.setdefault("shape", spec.get("shape"))
+    meta.setdefault("kind_id", spec.get("kind_id"))
+    if owner:
+        # Overwrite — composed worlds must not keep pre-namespace owners.
+        meta["semantic_owner"] = owner
+        meta["room_id"] = owner
+    out["meta"] = meta
+    return out
 
 
-def _actor(item: Invocation, pos: tuple[int, int]) -> dict[str, Any]:
+def _actor(
+    item: Invocation,
+    pos: tuple[int, int],
+    *,
+    owner: Optional[str] = None,
+) -> dict[str, Any]:
     values = item.param_dict()
     spec = _ACTORS[item.preset_id]
     color_name = str(values["color"])
     color = spec["color_hex_by_name"].get(color_name, color_name)
     size_name = str(values["size"])
+    bare = item.instance_id.removeprefix("cast_")
+    # Prefer authored label/desc/meta when present; else synthesize honestly.
+    label = str(values.get("label") or bare.replace("_", " ").title())
+    if values.get("desc"):
+        desc = str(values["desc"])
+    elif bare.lower() == "noah":
+        desc = "Noah (character.human); authored hill-home resident cast"
+    else:
+        desc = f"{label} (character.human cast; catalog mannequin, not bespoke mesh)"
+    meta = _parse_param_meta(values.get("meta"))
+    meta.setdefault("semantic", "character.human")
+    meta.setdefault("proxy_of", item.preset_id)
+    meta.setdefault("cast_id", bare)
+    meta.setdefault("geometry", "catalog_proxy")
+    if owner:
+        meta["semantic_owner"] = owner
+        meta["room_id"] = owner
+    # Canonical nested cast taxonomy: character.human (not actor.person fallback).
     return {
         "id": item.instance_id,
         "kind": "cast",
-        "kind_id": "actor.person",
+        "kind_id": "character.human",
         "posture": str(values["posture"]),
         "surface": "floor",
         "color": color,
         "size": {"h": _metres(int(spec["height_mm_by_size"][size_name]))},
-        "label": item.instance_id.removeprefix("cast_").replace("_", " ").title(),
+        "label": label,
+        "desc": desc,
         "pos": {"x": _metres(pos[0]), "z": _metres(pos[1])},
         "facing": "camera",
         "looking_at": "scene",
+        "meta": meta,
     }
 
 
@@ -1492,6 +1688,26 @@ def _camera(
     }
 
 
+def _namespace_structure_id(room_id: str, local_id: str) -> str:
+    """Room-qualified structure id for disambiguating repeated kit anchors."""
+    local = str(local_id)
+    rid = str(room_id)
+    if not rid or rid == "room" or local.startswith(rid + "_"):
+        return local
+    return f"{rid}_{local}"
+
+
+def _strip_room_namespace(room_id: str, ref: Optional[str]) -> Optional[str]:
+    if ref is None:
+        return None
+    rid = str(room_id)
+    key = str(ref)
+    prefix = rid + "_"
+    if rid and rid != "room" and key.startswith(prefix):
+        return key[len(prefix):]
+    return key
+
+
 def _room_payload_from_preset(
     room_preset_id: str,
     room_id: str,
@@ -1500,6 +1716,8 @@ def _room_payload_from_preset(
     actors: tuple[Invocation, ...] = (),
     camera: Optional[Invocation] = None,
     seed: int = 0,
+    namespace_ids: bool = False,
+    namespace_only: Optional[set[str]] = None,
 ) -> dict[str, Any]:
     """Expand a room scene preset (+ optional overlays) into a leaf payload."""
     scene = _SCENES[room_preset_id]
@@ -1510,18 +1728,146 @@ def _room_payload_from_preset(
         instance_id=room_id,
         params=_params(width_mm=dims[0], depth_mm=dims[1], height_mm=dims[2]),
     )
+
+    def _localize_item(item: Invocation) -> Invocation:
+        place = item.placement
+        if place is None or place.kind != "anchor" or not place.ref:
+            return item
+        local_ref = _strip_room_namespace(room_id, place.ref)
+        if local_ref == place.ref:
+            return item
+        return Invocation(
+            family=item.family,
+            preset_id=item.preset_id,
+            instance_id=item.instance_id,
+            params=item.params,
+            placement=Placement(
+                kind="anchor",
+                ref=local_ref,
+                side=place.side,
+                offset_mm=place.offset_mm,
+            ),
+            target=item.target,
+        )
+
+    loc_statics = tuple(_localize_item(s) for s in extra_statics)
+    loc_actors = tuple(_localize_item(a) for a in actors)
+    loc_camera = _localize_item(camera) if camera is not None else None
+
     fake = WorldPlan(
         seed=seed,
         catalog_hash=_CATALOG_HASH,
         root=root,
-        statics=extra_statics,
-        actors=actors,
-        camera=camera,
+        statics=loc_statics,
+        actors=loc_actors,
+        camera=loc_camera,
     )
-    base = _base_statics(fake)
-    statics = tuple(sorted([*base, *extra_statics], key=lambda item: item.instance_id))
-    positions = _resolve_positions(root, statics, actors)
-    _validate_bounds(fake, statics, actors, positions)
+    # Force base statics even when root is a plate room id.
+    # Preserve authored label/desc/meta; synthesize honest proxy text when missing.
+    base_rows: list[Invocation] = []
+    for raw in scene.get("structures") or []:
+        preset_id = str(raw["preset"])
+        spec = _STATICS[preset_id]
+        size = tuple(int(value) for value in raw.get("size_mm") or spec["size_mm"])
+        pos = raw["pos_mm"]
+        label = str(raw.get("label") or spec.get("label") or raw["id"])
+        desc = str(
+            raw.get("desc")
+            or spec.get("desc")
+            or _honest_catalog_desc(
+                label=label,
+                kind_id=str(spec.get("kind_id") or "prop.unknown"),
+                shape=str(spec.get("shape") or ""),
+                preset_id=preset_id,
+            )
+        )
+        meta_src: dict[str, Any] = {}
+        if isinstance(raw.get("meta"), dict):
+            meta_src.update(copy.deepcopy(raw["meta"]))
+        meta_src.setdefault("geometry", "catalog_proxy")
+        meta_src.setdefault("proxy_of", preset_id)
+        meta_src["semantic_owner"] = room_id
+        meta_src["room_id"] = room_id
+        param_kw: dict[str, Any] = {
+            "width_mm": size[0], "depth_mm": size[1], "height_mm": size[2],
+            "label": label,
+            "desc": desc,
+            "meta": _stable_json(meta_src),
+        }
+        local_id = str(raw["id"])
+        should_ns = namespace_ids and (
+            namespace_only is None or local_id in namespace_only
+        )
+        inst_id = (
+            _namespace_structure_id(room_id, local_id) if should_ns else local_id
+        )
+        base_rows.append(Invocation(
+            family="static",
+            preset_id=preset_id,
+            instance_id=inst_id,
+            params=_params(**param_kw),
+            placement=Placement(kind="point", x_mm=int(pos[0]), z_mm=int(pos[1])),
+        ))
+    # When namespaced, rewrite localized anchor refs to namespaced structure ids.
+    if namespace_ids:
+        def _maybe_ns_ref(ref: str) -> str:
+            if namespace_only is not None and ref not in namespace_only:
+                return ref
+            return _namespace_structure_id(room_id, ref)
+
+        remapped_statics: list[Invocation] = []
+        for item in loc_statics:
+            place = item.placement
+            if place is not None and place.kind == "anchor" and place.ref:
+                ns_ref = _maybe_ns_ref(str(place.ref))
+                item = Invocation(
+                    family=item.family, preset_id=item.preset_id,
+                    instance_id=item.instance_id, params=item.params,
+                    placement=Placement(
+                        kind="anchor", ref=ns_ref,
+                        side=place.side, offset_mm=place.offset_mm,
+                    ),
+                    target=item.target,
+                )
+            remapped_statics.append(item)
+        remapped_actors: list[Invocation] = []
+        for item in loc_actors:
+            place = item.placement
+            if place is not None and place.kind == "anchor" and place.ref:
+                ns_ref = _maybe_ns_ref(str(place.ref))
+                item = Invocation(
+                    family=item.family, preset_id=item.preset_id,
+                    instance_id=item.instance_id, params=item.params,
+                    placement=Placement(
+                        kind="anchor", ref=ns_ref,
+                        side=place.side, offset_mm=place.offset_mm,
+                    ),
+                    target=item.target,
+                )
+            remapped_actors.append(item)
+        loc_statics = tuple(remapped_statics)
+        loc_actors = tuple(remapped_actors)
+        if loc_camera is not None and loc_camera.placement is not None:
+            place = loc_camera.placement
+            if place.kind == "anchor" and place.ref:
+                ns_ref = _maybe_ns_ref(str(place.ref))
+                loc_camera = Invocation(
+                    family=loc_camera.family, preset_id=loc_camera.preset_id,
+                    instance_id=loc_camera.instance_id, params=loc_camera.params,
+                    placement=Placement(
+                        kind="anchor", ref=ns_ref,
+                        side=place.side, offset_mm=place.offset_mm,
+                    ),
+                    target=loc_camera.target,
+                )
+        fake = WorldPlan(
+            seed=seed, catalog_hash=_CATALOG_HASH, root=root,
+            statics=loc_statics, actors=loc_actors, camera=loc_camera,
+        )
+
+    statics = tuple(sorted([*base_rows, *loc_statics], key=lambda item: item.instance_id))
+    positions = _resolve_positions(root, statics, loc_actors)
+    _validate_bounds(fake, statics, loc_actors, positions)
     env = {
         "id": room_id,
         "grid": {
@@ -1530,11 +1876,17 @@ def _room_payload_from_preset(
         },
         "height": _metres(dims[2]),
         "exterior": scene["exterior"],
-        "walls": copy.deepcopy(scene["walls"]),
-        "structures": [_structure(item, positions[item.instance_id]) for item in statics],
+        "walls": _enrich_walls(copy.deepcopy(scene["walls"]), room_id=room_id),
+        "structures": [
+            _structure(item, positions[item.instance_id], owner=room_id)
+            for item in statics
+        ],
     }
-    actor_rows = [_actor(item, positions[item.instance_id]) for item in actors]
-    instances = {item.instance_id: item for item in [*statics, *actors]}
+    actor_rows = [
+        _actor(item, positions[item.instance_id], owner=room_id)
+        for item in loc_actors
+    ]
+    instances = {item.instance_id: item for item in [*statics, *loc_actors]}
     cam = _camera(fake, positions, instances)
     return {"env": env, "entities": actor_rows, "camera": cam}
 
@@ -1551,30 +1903,125 @@ def _footprint_display(w_m: float, d_m: float, scale: str) -> dict[str, Any]:
 
 
 def _feature_node(feat: dict[str, Any], *, scale: str) -> dict[str, Any]:
+    """Emit a feature node with a typed geometry contract for renderers.
+
+    Streams carry long-channel extents, bridges spanning decks, roads/paths
+    their ribbon sizes, hills landform footprints, and trees vegetation
+    extents — never identical default cylinders.
+    """
     fid = str(feat["id"])
     pos = feat["pos_mm"]
+    label = str(feat.get("label") or fid)
+    kid = str(feat.get("kind_id") or "utility.well")
+    size = list(feat.get("size_mm") or [1000, 1000])
+    while len(size) < 3:
+        size.append(0)
+    w_m = _metres(int(size[0]))
+    d_m = _metres(int(size[1]))
+    h_m = _metres(int(size[2])) if int(size[2]) else None
+    shape = str(feat.get("shape") or "rect")
+    authored_desc = feat.get("desc")
+    if authored_desc:
+        desc = str(authored_desc)
+    else:
+        desc = _honest_catalog_desc(
+            label=label, kind_id=kid, shape=shape, role="feature",
+        )
     node: dict[str, Any] = {
         "id": fid,
         "scale": scale,
         "kind": "feature",
-        "kind_id": feat.get("kind_id") or "utility.well",
-        "label": feat.get("label") or fid,
+        "kind_id": kid,
+        "label": label,
+        "desc": desc,
         "frame": {
             "origin_uu": {"x": int(pos[0]), "y": 0, "z": int(pos[1])},
             "rot_quarter": 0,
         },
+        "shape": shape,
+        "size_mm": [int(size[0]), int(size[1]), int(size[2])],
+        "size": {"w": w_m, "d": d_m, **({"h": h_m} if h_m is not None else {})},
+        "footprint": _footprint_display(w_m, d_m, scale),
     }
-    size = feat.get("size_mm")
-    if size and len(size) >= 2:
-        node["footprint"] = _footprint_display(
-            _metres(int(size[0])), _metres(int(size[1])), scale,
-        )
+    # Typed geometry contract (renderer adaptation is a separate wave).
+    geom_meta: dict[str, Any] = {}
+    if isinstance(feat.get("meta"), dict):
+        geom_meta = copy.deepcopy(feat["meta"])
+    geometry = geom_meta.get("geometry") if isinstance(geom_meta.get("geometry"), dict) else {}
+    if not geometry:
+        if "stream" in kid or "waterway" in kid or "river" in kid:
+            draw = "long_water_channel"
+            gclass = "water_channel"
+        elif "bridge" in kid:
+            draw = "spanning_deck"
+            gclass = "bridge_deck"
+        elif "street" in kid or "road" in kid or kid.startswith("path."):
+            draw = "road_ribbon" if "trail" not in kid and "lane" not in kid else "path_ribbon"
+            gclass = "road_extent" if draw == "road_ribbon" else "path_extent"
+        elif "hill" in kid or "landform" in kid:
+            draw = "landform_mound"
+            gclass = "landform"
+        elif "tree" in kid or "vegetation" in kid:
+            draw = "tree_canopy"
+            gclass = "vegetation"
+        else:
+            draw = "feature_footprint"
+            gclass = "feature"
+        geometry = {
+            "class": gclass,
+            "draw": draw,
+            "w_m": w_m,
+            "d_m": d_m,
+            "shape": shape,
+        }
+        if h_m is not None:
+            geometry["h_m"] = h_m
+        geom_meta["geometry"] = geometry
+    else:
+        geometry.setdefault("w_m", w_m)
+        geometry.setdefault("d_m", d_m)
+        geometry.setdefault("shape", shape)
+        if h_m is not None:
+            geometry.setdefault("h_m", h_m)
+        geom_meta["geometry"] = geometry
+    geom_meta.setdefault("semantic_owner", fid)
+    geom_meta.setdefault("semantic_kind", "feature")
+    node["geometry"] = copy.deepcopy(geometry)
+    node["meta"] = geom_meta
     return node
 
 
+def _iter_building_room_specs(bld: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Collect room specs from rooms[], floors[].rooms, and floors[].units[].rooms.
+
+    Nested unit rooms (apartment/suburb modular plates) must participate in
+    plate room catalogs, structure-id collision detection, and anchor addressability.
+    """
+    out: list[dict[str, Any]] = []
+    for room in bld.get("rooms") or []:
+        if isinstance(room, Mapping):
+            out.append(dict(room))
+    for floor in bld.get("floors") or []:
+        if not isinstance(floor, Mapping):
+            continue
+        for room in floor.get("rooms") or []:
+            if isinstance(room, Mapping):
+                out.append(dict(room))
+        for unit in floor.get("units") or []:
+            if not isinstance(unit, Mapping):
+                continue
+            for room in unit.get("rooms") or []:
+                if isinstance(room, Mapping):
+                    row = dict(room)
+                    if unit.get("id") and "unit_id" not in row:
+                        row["unit_id"] = unit.get("id")
+                    out.append(row)
+    return out
+
+
 def _building_rooms(bld: dict[str, Any]) -> list[dict[str, Any]]:
-    """Normalize building room list (rooms[] or legacy room_preset)."""
-    rooms = list(bld.get("rooms") or [])
+    """Normalize building room list (rooms[] / floors / units or legacy room_preset)."""
+    rooms = _iter_building_room_specs(bld)
     if rooms:
         return rooms
     if bld.get("room_preset"):
@@ -1684,7 +2131,7 @@ def _derive_subseed(parent_seed: int, slot_id: str, preset_id: str) -> int:
 
 
 def _remap_graph_ref(value: Any, mapping: Mapping[str, str]) -> Any:
-    """Remap only graph-node reference syntax, never labels or local door IDs."""
+    """Remap only graph-node reference syntax, never labels or free-form text."""
     if not isinstance(value, str):
         return value
     prefix = ""
@@ -1693,10 +2140,97 @@ def _remap_graph_ref(value: Any, mapping: Mapping[str, str]) -> Any:
         prefix = "node://"
         raw = raw[len(prefix):]
     base, marker, suffix = raw.partition("#")
-    mapped = mapping.get(base)
-    if mapped is None:
+    mapped = _remap_id_string(base, mapping)
+    if mapped == base and base not in mapping:
         return value
     return f"{prefix}{mapped}{marker}{suffix}" if marker else f"{prefix}{mapped}"
+
+
+# Reference-bearing keys rewritten during child namespacing (not labels/descriptions).
+# Includes structured owner/reference keys (building_id, room_id, …) so composed
+# children never retain pre-namespace ids like ``bld_teahouse`` under ``city_core__``.
+# ``crosses`` / ``serves`` are plate semantic refs (bridge→stream, path→building)
+# and must rewrite with the @s child so namespaced targets resolve.
+_NAMESPACE_REF_KEYS = frozenset({
+    "id",
+    "semantic_owner",
+    "room_id",
+    "building_id",
+    "wall_id",
+    "opening_id",
+    "from_door",
+    "to_door",
+    "owner",
+    "parent",
+    "parent_id",
+    "host_id",
+    "container_id",
+    "anchor_id",
+    "target_id",
+    "level_id",
+    "detail_leaf_id",
+    "detail_building_id",
+    "crosses",
+    "serves",
+    # Equivalents sometimes used for the same semantic edges
+    "crosses_id",
+    "serves_id",
+    "serves_building",
+    "bridge_crosses",
+    "path_serves",
+})
+
+
+def _remap_id_string(value: str, mapping: Mapping[str, str]) -> str:
+    """Exact or longest-prefix id rewrite using old→namespaced node mapping.
+
+    Prefix matches require a boundary (``_``, ``__``, ``#``, ``/``) so
+    ``room_tea`` does not rewrite ``room_teahouse``.
+    """
+    if not value or not mapping:
+        return value
+    if value in mapping:
+        return mapping[value]
+    best_old = ""
+    best_new = ""
+    for old, new in mapping.items():
+        if len(old) <= len(best_old):
+            continue
+        if not value.startswith(old):
+            continue
+        if len(value) == len(old):
+            best_old, best_new = old, new
+            continue
+        boundary = value[len(old)]
+        if boundary in {"_", "#", "/"}:
+            best_old, best_new = old, new
+    if best_old:
+        return best_new + value[len(best_old):]
+    return value
+
+
+def _rewrite_namespace_refs(obj: Any, mapping: Mapping[str, str]) -> Any:
+    """Recursively rewrite reference-bearing keys; leave labels/desc untouched."""
+    if isinstance(obj, dict):
+        out: dict[str, Any] = {}
+        for key, val in obj.items():
+            if key in _NAMESPACE_REF_KEYS and isinstance(val, str):
+                out[key] = _remap_id_string(val, mapping)
+            elif key in {"from", "to"} and isinstance(val, str):
+                # Edge endpoints (and any nested from/to) use graph-ref syntax.
+                out[key] = _remap_graph_ref(val, mapping)
+            elif key in {"children", "features"} and isinstance(val, list):
+                out[key] = [
+                    mapping.get(str(item), str(item)) if not isinstance(item, (dict, list))
+                    else _rewrite_namespace_refs(item, mapping)
+                    for item in val
+                ]
+            else:
+                out[key] = _rewrite_namespace_refs(val, mapping)
+        return out
+    if isinstance(obj, list):
+        return [_rewrite_namespace_refs(item, mapping) for item in obj]
+    return obj
 
 
 def _namespace_child_world(
@@ -1705,7 +2239,13 @@ def _namespace_child_world(
     embedded_root_id: str,
     origin_uu: Mapping[str, int],
 ) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, str]]:
-    """Namespace and rebase a compiled child graph for deterministic composition."""
+    """Namespace and rebase a compiled child graph for deterministic composition.
+
+    Builds the complete old→namespaced node id mapping, then recursively rewrites
+    reference-bearing keys in nodes/payloads/meta/structures/entities/walls/
+    openings and edge portal metadata. Free-form labels/descriptions are left
+    unchanged.
+    """
     old_root = str(child_world.get("root") or "")
     source_nodes = child_world.get("nodes") or {}
     if old_root not in source_nodes:
@@ -1723,11 +2263,8 @@ def _namespace_child_world(
     for old_id, source in source_nodes.items():
         old = str(old_id)
         new_id = mapping[old]
-        node = copy.deepcopy(source)
+        node = _rewrite_namespace_refs(copy.deepcopy(source), mapping)
         node["id"] = new_id
-        for field in ("children", "features"):
-            if field in node:
-                node[field] = [mapping.get(str(value), str(value)) for value in node[field]]
         if old == old_root:
             node["frame"] = {
                 "origin_uu": {
@@ -1745,11 +2282,351 @@ def _namespace_child_world(
 
     edges: list[dict[str, Any]] = []
     for source_edge in child_world.get("edges") or []:
-        edge = copy.deepcopy(source_edge)
+        edge = _rewrite_namespace_refs(copy.deepcopy(source_edge), mapping)
         edge["from"] = _remap_graph_ref(edge.get("from"), mapping)
         edge["to"] = _remap_graph_ref(edge.get("to"), mapping)
         edges.append(edge)
     return nodes, edges, mapping
+
+
+def _build_parent_map(nodes: Mapping[str, Any], root: Optional[str] = None) -> dict[str, str]:
+    """Authoritative parent map from features/children (not the edge list).
+
+    Covers root features/children, building levels/units/rooms, and nested nodes.
+    First declared parent wins when a node appears under multiple parents.
+    """
+    parent: dict[str, str] = {}
+    for nid, node in nodes.items():
+        if not isinstance(node, dict):
+            continue
+        sid = str(nid)
+        for key in ("children", "features"):
+            for child in node.get(key) or []:
+                cid = str(child)
+                if cid and cid not in parent:
+                    parent[cid] = sid
+    return parent
+
+
+def _ancestor_ids(node_id: str, parent: Mapping[str, str]) -> list[str]:
+    """Ordered ancestors from nearest parent to root (excludes self)."""
+    out: list[str] = []
+    seen: set[str] = set()
+    cur = str(node_id)
+    while cur in parent and cur not in seen:
+        seen.add(cur)
+        p = parent[cur]
+        out.append(p)
+        cur = p
+    return out
+
+
+def _is_building_node(node: Mapping[str, Any]) -> bool:
+    """True for building-scale map nodes (floorplan / building kind)."""
+    scale = str(node.get("scale") or "")
+    kind = str(node.get("kind") or "")
+    kid = str(node.get("kind_id") or "")
+    if scale == "floorplan":
+        return True
+    if kind == "building":
+        return True
+    if kid.startswith("building."):
+        return True
+    return False
+
+
+def audit_referential_integrity(world: Mapping[str, Any]) -> dict[str, Any]:
+    """Exhaustive referential-integrity counts for composed/nested worlds.
+
+    Returns stale owner/room/building/wall/door reference counts, true owner
+    containment violations (self or actual ancestor — not merely existence),
+    edge endpoint missing_node counts, portal door endpoint-room membership,
+    crosses/serves resolution, and id collisions. Zero stale is the gate for
+    @v and composites.
+
+    ``building_id`` is audited independently so stale pre-namespace values
+    cannot hide behind ``stale_total=0``. Portal ``from_door``/``to_door`` must
+    belong to the correct endpoint room — global existence alone is not enough.
+    """
+    nodes = world.get("nodes") or {}
+    node_ids = {str(k) for k in nodes}
+    parent = _build_parent_map(nodes, str(world.get("root") or "") or None)
+    stale = {
+        "semantic_owner": 0,
+        "room_id": 0,
+        "building_id": 0,
+        "wall_id": 0,
+        "opening_id": 0,
+        "from_door": 0,
+        "to_door": 0,
+        "owner_invariant": 0,
+        "owner_containment": 0,
+        "id_collisions": 0,
+        "missing_node": 0,
+        "edge_endpoint": 0,
+        "portal_door_endpoint": 0,
+        "crosses": 0,
+        "serves": 0,
+    }
+    examples: list[str] = []
+
+    # Collect emitted wall/opening ids per room for local resolution.
+    room_walls: dict[str, set[str]] = {}
+    room_openings: dict[str, set[str]] = {}
+    all_wall_ids: set[str] = set()
+    all_opening_ids: set[str] = set()
+    structure_ids: list[str] = []
+    for nid, node in nodes.items():
+        if not isinstance(node, dict):
+            continue
+        env = ((node.get("payload") or {}).get("env") or {})
+        wset: set[str] = set()
+        oset: set[str] = set()
+        for wall in env.get("walls") or []:
+            if not isinstance(wall, dict):
+                continue
+            wid = str(wall.get("id") or "")
+            if wid:
+                wset.add(wid)
+                all_wall_ids.add(wid)
+            for op in wall.get("openings") or []:
+                if isinstance(op, dict) and op.get("id"):
+                    oid = str(op["id"])
+                    oset.add(oid)
+                    all_opening_ids.add(oid)
+        room_walls[str(nid)] = wset
+        room_openings[str(nid)] = oset
+        for st in env.get("structures") or []:
+            if isinstance(st, dict) and st.get("id"):
+                structure_ids.append(str(st["id"]))
+
+    # Structure id collisions across the whole world (global uniqueness gate).
+    from collections import Counter as _Counter
+    scounts = _Counter(structure_ids)
+    stale["id_collisions"] = sum(1 for _k, v in scounts.items() if v > 1)
+
+    def _note(kind: str, msg: str) -> None:
+        stale[kind] = stale.get(kind, 0) + 1
+        if len(examples) < 24:
+            examples.append(f"{kind}: {msg}")
+
+    def _enclosing_building(room_id: str) -> Optional[str]:
+        for anc in _ancestor_ids(room_id, parent):
+            n = nodes.get(anc)
+            if isinstance(n, dict) and _is_building_node(n):
+                return anc
+        return None
+
+    def _check_node_owner(nid: str, so: Any) -> None:
+        """Owner must be self or an actual containing ancestor (schema-permitted)."""
+        if so is None:
+            return
+        so_s = str(so)
+        if so_s == str(nid):
+            return
+        if so_s not in node_ids:
+            _note("semantic_owner", f"node {nid} owner {so_s}")
+            return
+        # Exists but not a container ancestor → containment violation
+        # (e.g. room owned by unrelated valley river).
+        ancestors = set(_ancestor_ids(str(nid), parent))
+        if so_s not in ancestors:
+            _note("owner_containment", f"node {nid} owner {so_s} not ancestor")
+            _note("owner_invariant", f"node {nid} owner {so_s} not ancestor")
+
+    def _check_nested_owner(obj_kind: str, obj_id: Any, owner: Any, room_id: str) -> None:
+        if owner is None:
+            return
+        so_s = str(owner)
+        if so_s != str(room_id):
+            # Structures/entities/walls/openings must equal enclosing room.
+            if so_s not in node_ids:
+                _note("semantic_owner", f"{obj_kind} {obj_id} owner {so_s}")
+            else:
+                _note(
+                    "owner_containment",
+                    f"{obj_kind} {obj_id} owner {so_s} != enclosing room {room_id}",
+                )
+                _note(
+                    "semantic_owner",
+                    f"{obj_kind} {obj_id} owner {so_s} != {room_id}",
+                )
+
+    def _check_building_id(obj_kind: str, obj_id: Any, bid: Any, room_id: str) -> None:
+        if bid is None:
+            return
+        bid_s = str(bid)
+        if bid_s not in node_ids:
+            _note("building_id", f"{obj_kind} {obj_id} building_id {bid_s}")
+            return
+        # Must be the enclosing building ancestor of the room (or self if building).
+        expected = _enclosing_building(str(room_id))
+        if expected is None:
+            # Room has no building ancestor; ref must still be an ancestor building node.
+            ancestors = set(_ancestor_ids(str(room_id), parent)) | {str(room_id)}
+            bnode = nodes.get(bid_s)
+            if bid_s not in ancestors or not (
+                isinstance(bnode, dict) and _is_building_node(bnode)
+            ):
+                _note(
+                    "building_id",
+                    f"{obj_kind} {obj_id} building_id {bid_s} not enclosing building",
+                )
+            return
+        if bid_s != expected:
+            # Allow any ancestor building (multi-level nests), not unrelated buildings.
+            ancestors = set(_ancestor_ids(str(room_id), parent))
+            bnode = nodes.get(bid_s)
+            if bid_s not in ancestors or not (
+                isinstance(bnode, dict) and _is_building_node(bnode)
+            ):
+                _note(
+                    "building_id",
+                    f"{obj_kind} {obj_id} building_id {bid_s} != enclosing {expected}",
+                )
+
+    for nid, node in nodes.items():
+        if not isinstance(node, dict):
+            continue
+        sid = str(nid)
+        meta = node.get("meta") if isinstance(node.get("meta"), dict) else {}
+        _check_node_owner(sid, meta.get("semantic_owner"))
+        # Room/building-level building_id must resolve to enclosing building ancestor.
+        if meta.get("building_id") is not None:
+            _check_building_id("node", sid, meta.get("building_id"), sid)
+
+        payload = node.get("payload")
+        if not isinstance(payload, dict):
+            continue
+        env = payload.get("env") if isinstance(payload.get("env"), dict) else {}
+        for st in env.get("structures") or []:
+            if not isinstance(st, dict):
+                continue
+            sm = st.get("meta") if isinstance(st.get("meta"), dict) else {}
+            _check_nested_owner("structure", st.get("id"), sm.get("semantic_owner"), sid)
+            rid = sm.get("room_id")
+            if rid is not None and str(rid) != sid:
+                if str(rid) not in node_ids:
+                    _note("room_id", f"structure {st.get('id')} room_id {rid}")
+                else:
+                    _note("room_id", f"structure {st.get('id')} room_id {rid} != {sid}")
+            if sm.get("building_id") is not None:
+                _check_building_id("structure", st.get("id"), sm.get("building_id"), sid)
+        for ent in payload.get("entities") or []:
+            if not isinstance(ent, dict):
+                continue
+            em = ent.get("meta") if isinstance(ent.get("meta"), dict) else {}
+            _check_nested_owner("entity", ent.get("id"), em.get("semantic_owner"), sid)
+            rid = em.get("room_id")
+            if rid is not None and str(rid) != sid:
+                _note("room_id", f"entity {ent.get('id')} room_id {rid} != {sid}")
+            if em.get("building_id") is not None:
+                _check_building_id("entity", ent.get("id"), em.get("building_id"), sid)
+        for wall in env.get("walls") or []:
+            if not isinstance(wall, dict):
+                continue
+            wm = wall.get("meta") if isinstance(wall.get("meta"), dict) else {}
+            _check_nested_owner("wall", wall.get("id"), wm.get("semantic_owner"), sid)
+            rid = wm.get("room_id")
+            if rid is not None and str(rid) != sid:
+                _note("room_id", f"wall {wall.get('id')} room_id {rid} != {sid}")
+            if wm.get("building_id") is not None:
+                _check_building_id("wall", wall.get("id"), wm.get("building_id"), sid)
+            for op in wall.get("openings") or []:
+                if not isinstance(op, dict):
+                    continue
+                om = op.get("meta") if isinstance(op.get("meta"), dict) else {}
+                _check_nested_owner("opening", op.get("id"), om.get("semantic_owner"), sid)
+                rid = om.get("room_id")
+                if rid is not None and str(rid) != sid:
+                    _note("room_id", f"opening {op.get('id')} room_id {rid} != {sid}")
+                wid = om.get("wall_id")
+                if wid is not None and str(wid) not in room_walls.get(sid, set()):
+                    _note("wall_id", f"opening {op.get('id')} wall_id {wid}")
+                if om.get("building_id") is not None:
+                    _check_building_id(
+                        "opening", op.get("id"), om.get("building_id"), sid
+                    )
+
+    def _edge_endpoint_base(ref: Any) -> str:
+        """Strip graph-ref decorations (#slot, @anchor) to the node id base."""
+        s = str(ref or "")
+        if not s:
+            return s
+        # graph refs may be ``node``, ``node#slot``, ``node@anchor``
+        for sep in ("#", "@"):
+            if sep in s:
+                s = s.split(sep, 1)[0]
+        return s
+
+    for edge in world.get("edges") or []:
+        if not isinstance(edge, dict):
+            continue
+        meta = edge.get("meta") if isinstance(edge.get("meta"), dict) else {}
+        fa_raw, ta_raw = edge.get("from"), edge.get("to")
+        fa, ta = str(fa_raw or ""), str(ta_raw or "")
+        fa_base, ta_base = _edge_endpoint_base(fa_raw), _edge_endpoint_base(ta_raw)
+        # Every graph edge from/to must resolve to an existing node.
+        if fa_base and fa_base not in node_ids:
+            _note("missing_node", f"edge from {fa}")
+            _note("edge_endpoint", f"edge from {fa}")
+        if ta_base and ta_base not in node_ids:
+            _note("missing_node", f"edge to {ta}")
+            _note("edge_endpoint", f"edge to {ta}")
+        fd, td = meta.get("from_door"), meta.get("to_door")
+        # Portal doors must belong to the correct endpoint room (not merely
+        # exist globally). A real door from an unrelated room fails.
+        if fd is not None:
+            fd_s = str(fd)
+            in_from = fd_s in room_openings.get(fa_base, set())
+            if not in_from:
+                _note("from_door", f"edge {fa}->{ta} from_door {fd}")
+                if fd_s in all_opening_ids:
+                    _note(
+                        "portal_door_endpoint",
+                        f"from_door {fd} not in from-room {fa_base}",
+                    )
+                else:
+                    _note("missing_node", f"from_door {fd}")
+        if td is not None:
+            td_s = str(td)
+            in_to = td_s in room_openings.get(ta_base, set())
+            if not in_to:
+                _note("to_door", f"edge {fa}->{ta} to_door {td}")
+                if td_s in all_opening_ids:
+                    _note(
+                        "portal_door_endpoint",
+                        f"to_door {td} not in to-room {ta_base}",
+                    )
+                else:
+                    _note("missing_node", f"to_door {td}")
+
+    # Node meta crosses/serves (and equivalents) must resolve after namespacing.
+    _SEMANTIC_REF_KEYS = (
+        "crosses", "serves", "crosses_id", "serves_id",
+        "serves_building", "bridge_crosses", "path_serves",
+    )
+    for nid, node in nodes.items():
+        if not isinstance(node, dict):
+            continue
+        meta = node.get("meta") if isinstance(node.get("meta"), dict) else {}
+        for key in _SEMANTIC_REF_KEYS:
+            val = meta.get(key)
+            if val is None:
+                continue
+            val_s = str(val)
+            if val_s and val_s not in node_ids:
+                cat = "crosses" if "cross" in key else "serves"
+                _note(cat, f"node {nid} {key}={val_s}")
+                _note("missing_node", f"node {nid} {key}={val_s}")
+
+    stale["examples"] = examples
+    stale["nodes"] = len(nodes)
+    stale["stale_total"] = sum(
+        v for k, v in stale.items()
+        if k not in {"examples", "nodes", "stale_total"} and isinstance(v, int)
+    )
+    return stale
 
 
 def _synthesize_detail_level(
@@ -1824,23 +2701,37 @@ def _compile_composite_plate(plan: WorldPlan, scene: Mapping[str, Any]) -> dict[
         raise WorldFormError(exc.code, exc.message) from exc
 
     scale = str(scene.get("scale") or "regional")
+    root_label = str(scene.get("label") or root_id)
+    root_kind = "biome_region"
+    root_desc = str(
+        scene.get("desc")
+        or _honest_catalog_desc(label=root_label, kind_id=root_kind, role="plate")
+    )
+    root_meta: dict[str, Any] = {
+        "biome": str(terrain_spec.get("biome") or "temperate_forest"),
+        "state": str(terrain_spec.get("state") or "default"),
+        "rules": list(scene.get("rules") or []),
+        "terrain_recipe_id": str(terrain_spec.get("recipe_id") or ""),
+        "semantic_owner": root_id,
+        "semantic_kind": "plate",
+        "geometry": "catalog_proxy",
+        "preset_id": plan.root.preset_id,
+    }
+    if isinstance(scene.get("meta"), dict):
+        root_meta = {**copy.deepcopy(scene["meta"]), **root_meta}
     root_node: dict[str, Any] = {
         "id": root_id,
         "scale": scale,
         "kind": "map",
-        "kind_id": "biome_region",
-        "label": str(scene.get("label") or root_id),
+        "kind_id": root_kind,
+        "label": root_label,
+        "desc": root_desc,
         "frame": {"origin_uu": {"x": 0, "y": 0, "z": 0}, "rot_quarter": 0},
         "footprint": _footprint_display(_metres(width_mm), _metres(depth_mm), scale),
         "features": [],
         "children": [],
         "terrain": terrain,
-        "meta": {
-            "biome": str(terrain_spec.get("biome") or "temperate_forest"),
-            "state": str(terrain_spec.get("state") or "default"),
-            "rules": list(scene.get("rules") or []),
-            "terrain_recipe_id": str(terrain_spec.get("recipe_id") or ""),
-        },
+        "meta": root_meta,
     }
     nodes: dict[str, Any] = {root_id: root_node}
     edges: list[dict[str, Any]] = []
@@ -1855,12 +2746,17 @@ def _compile_composite_plate(plan: WorldPlan, scene: Mapping[str, Any]) -> dict[
     river_w = max_x - min_x + int(river["bed_width_mm"])
     river_d = max_z - min_z + int(river["bed_width_mm"])
     middle = river_points[len(river_points) // 2]
+    river_label = "Valley River"
+    river_kind = "waterway"
     nodes[river_id] = {
         "id": river_id,
         "scale": scale,
         "kind": "feature",
-        "kind_id": "waterway",
-        "label": "Valley River",
+        "kind_id": river_kind,
+        "label": river_label,
+        "desc": _honest_catalog_desc(
+            label=river_label, kind_id=river_kind, shape="polyline", role="feature",
+        ),
         "frame": {
             "origin_uu": {
                 "x": (min_x + max_x) // 2,
@@ -1872,16 +2768,39 @@ def _compile_composite_plate(plan: WorldPlan, scene: Mapping[str, Any]) -> dict[
         "footprint": _footprint_display(_metres(river_w), _metres(river_d), scale),
         "polyline_mm": river_points,
         "flood_corridor": copy.deepcopy(terrain["flood_corridor"]),
-        "meta": {"bed_width_mm": int(river["bed_width_mm"])},
+        "meta": {
+            "bed_width_mm": int(river["bed_width_mm"]),
+            "semantic_owner": river_id,
+            "semantic_kind": "feature",
+            "geometry": {
+                "class": "water_channel",
+                "draw": "long_water_channel",
+                "shape": "polyline",
+            },
+        },
     }
     route_id = f"{root_id}__regional_route"
+    route_label = "Regional Access"
+    route_kind = "path.road"
     nodes[route_id] = {
         "id": route_id,
         "scale": scale,
         "kind": "feature",
-        "kind_id": "path.road",
-        "label": "Regional Access",
+        "kind_id": route_kind,
+        "label": route_label,
+        "desc": _honest_catalog_desc(
+            label=route_label, kind_id=route_kind, shape="path", role="feature",
+        ),
         "frame": {"origin_uu": {"x": 0, "y": 0, "z": 0}, "rot_quarter": 0},
+        "meta": {
+            "semantic_owner": route_id,
+            "semantic_kind": "feature",
+            "geometry": {
+                "class": "road_extent",
+                "draw": "road_ribbon",
+                "shape": "path",
+            },
+        },
     }
     root_node["features"] = [river_id, route_id]
     edges.append({"rel": "water", "from": root_id, "to": river_id})
@@ -2030,32 +2949,50 @@ def _structure_ids_of_preset(preset_id: str) -> set[str]:
 
 
 def _nested_anchor_ids(preset_id: str) -> set[str]:
-    """All addressable ids a plate/room recipe may expose for placement anchors."""
+    """All addressable ids a plate/room recipe may expose for placement anchors.
+
+    Structure ids that repeat across rooms are *not* bare-addressable: only the
+    room-qualified form ``{room_id}_{struct_id}`` is accepted (no silent first match).
+    """
     scene = _SCENES.get(preset_id) or {}
     ids: set[str] = set(_structure_ids_of_preset(preset_id))
     for feat in scene.get("features") or []:
         fid = str(feat.get("id") or "")
         if fid:
             ids.add(fid)
+
+    struct_owners: dict[str, set[str]] = {}
+    room_rows: list[tuple[str, str]] = []
+
+    def _note_room(rid: str, rp: str) -> None:
+        if not rid or not rp:
+            return
+        room_rows.append((rid, rp))
+        for sid in _structure_ids_of_preset(rp):
+            struct_owners.setdefault(sid, set()).add(rid)
+
     for bld in scene.get("buildings") or []:
         bid = str(bld.get("id") or "")
         if bid:
             ids.add(bid)
-        for room in (bld.get("rooms") or []):
+        for room in _iter_building_room_specs(bld):
             rid = str(room.get("id") or "")
             if rid:
                 ids.add(rid)
-            rp = str(room.get("preset") or "")
-            if rp:
-                ids |= _structure_ids_of_preset(rp)
-        for floor in (bld.get("floors") or []):
-            for room in (floor.get("rooms") or []):
-                rid = str(room.get("id") or "")
-                if rid:
-                    ids.add(rid)
-                rp = str(room.get("preset") or "")
-                if rp:
-                    ids |= _structure_ids_of_preset(rp)
+            _note_room(rid, str(room.get("preset") or ""))
+
+    # Room-qualified anchors always. Bare structure ids remain parse-addressable
+    # for backward-compatible city/micro forms (tt/dk/lg), but repeated kit
+    # furniture is also exported under room-qualified ids so room B is exact.
+    # When a structure id collides across rooms, only the namespaced form is
+    # considered uniquely addressable at partition time (MCG-E-REF-006).
+    for rid, rp in room_rows:
+        for sid in _structure_ids_of_preset(rp):
+            ids.add(_namespace_structure_id(rid, sid))
+            # Bare id stays listed for unique kit aliases; ambiguous ones fail
+            # closed in _pick_overlay_room via multi-owner detection.
+            ids.add(sid)
+
     for include in scene.get("includes") or []:
         child = str(include.get("preset") or "")
         if child:
@@ -2068,14 +3005,15 @@ def _nested_anchor_ids(preset_id: str) -> set[str]:
 
 
 def _plate_room_catalog(scene: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Ordered room index for overlay routing (building recipe order)."""
-    rows: list[dict[str, Any]] = []
+    """Ordered room index for overlay routing (building recipe order).
+
+    Traverses floors[].rooms and floors[].units[].rooms so nested modular
+    units (apartment/suburb) participate in collision/namespace detection.
+    """
+    draft: list[dict[str, Any]] = []
     for bld in scene.get("buildings") or []:
         bid = str(bld.get("id") or "")
-        room_specs = list(bld.get("rooms") or [])
-        if not room_specs and bld.get("floors"):
-            for floor in bld.get("floors") or []:
-                room_specs.extend(list(floor.get("rooms") or []))
+        room_specs = _iter_building_room_specs(bld)
         if not room_specs and bld.get("room_preset"):
             room_specs = [{
                 "preset": bld.get("room_preset"),
@@ -2086,12 +3024,28 @@ def _plate_room_catalog(scene: Mapping[str, Any]) -> list[dict[str, Any]]:
             rp = str(room.get("preset") or "")
             if not rid or not rp or rp not in _SCENES:
                 continue
-            rows.append({
+            local = _structure_ids_of_preset(rp)
+            draft.append({
                 "room_id": rid,
                 "preset_id": rp,
                 "building_id": bid,
-                "anchors": _structure_ids_of_preset(rp) | {rid, "room"},
+                "local_structs": local,
             })
+    rows: list[dict[str, Any]] = []
+    for row in draft:
+        rid = str(row["room_id"])
+        local: set[str] = set(row["local_structs"])
+        anchors = {rid, "room"}
+        for sid in local:
+            anchors.add(_namespace_structure_id(rid, sid))
+            anchors.add(sid)
+        rows.append({
+            "room_id": rid,
+            "preset_id": row["preset_id"],
+            "building_id": row["building_id"],
+            "anchors": anchors,
+            "local_structs": local,
+        })
     return rows
 
 
@@ -2100,17 +3054,61 @@ def _pick_overlay_room(
     catalog: list[dict[str, Any]],
     *,
     fallback: Optional[str] = None,
+    allow_ambiguous: bool = False,
 ) -> Optional[str]:
-    """Choose the first room that hosts the placement ref (structure or room id)."""
+    """Choose the room that uniquely hosts the placement ref.
+
+    Ambiguous bare kit anchors (e.g. practice_mat in two dojo rooms) do not
+    silently resolve to the first match — callers must use room-qualified ids.
+    """
     if not catalog:
         return fallback
     if not ref:
         return fallback or str(catalog[0]["room_id"])
     key = str(ref)
+    # Exact room id
     for row in catalog:
-        if key in row["anchors"] or key == row["room_id"]:
+        if key == row["room_id"]:
             return str(row["room_id"])
-    return fallback or str(catalog[0]["room_id"])
+    # Prefer room-qualified / unique anchors. For bare ids that collide across
+    # rooms, only room-qualified forms are unambiguous; bare first-match is
+    # allowed only when allow_ambiguous=True (plate overlay partition keeps
+    # city micro-anchors working). Exact room-B placement must use
+    # ``{room_id}_{struct_id}``.
+    matches = [str(row["room_id"]) for row in catalog if key in row["anchors"]]
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        # Public compile fails closed on any multi-room anchor (bare kit ids
+        # and non-unique aliases). Room-qualified / instance-namespaced forms
+        # resolve to a single match above.
+        local_hits = [
+            str(row["room_id"])
+            for row in catalog
+            if key in (row.get("local_structs") or set())
+        ]
+        if not allow_ambiguous:
+            hits = local_hits if len(local_hits) > 1 else matches
+            sample = str(hits[-1])
+            is_local = any(
+                key in (row.get("local_structs") or set()) for row in catalog
+            )
+            hint = f"{sample}_{key}" if is_local else sample
+            raise WorldFormError(
+                "MCG-E-REF-006",
+                f"ambiguous placement reference {key!r} matches rooms {hits}; "
+                f"use a room-qualified id like {hint}",
+            )
+        return matches[0]
+    # Prefix match: room_dojo_practice_b_practice_mat
+    for row in catalog:
+        rid = str(row["room_id"])
+        prefix = rid + "_"
+        if key.startswith(prefix):
+            local = key[len(prefix):]
+            if local in (row.get("local_structs") or set()) or local in row["anchors"]:
+                return rid
+    return fallback
 
 
 def _partition_plate_overlays(
@@ -2129,7 +3127,11 @@ def _partition_plate_overlays(
     def _room_for(item: Invocation) -> Optional[str]:
         place = item.placement
         ref = place.ref if place is not None and place.kind == "anchor" else None
-        return _pick_overlay_room(ref, catalog, fallback=fallback)
+        # Public partition is fail-closed: multi-room anchors raise MCG-E-REF-006.
+        # Truly unique city/room aliases (e.g. tea_table) still resolve.
+        return _pick_overlay_room(
+            ref, catalog, fallback=fallback, allow_ambiguous=False,
+        )
 
     for item in plan.actors:
         rid = _room_for(item)
@@ -2146,7 +3148,9 @@ def _partition_plate_overlays(
     if plan.camera is not None:
         place = plan.camera.placement
         if place is not None and place.kind == "anchor":
-            cam_room = _pick_overlay_room(place.ref, catalog, fallback=fallback)
+            cam_room = _pick_overlay_room(
+                place.ref, catalog, fallback=fallback, allow_ambiguous=False,
+            )
         elif plan.camera.target:
             # Focus camera: host room of the named cast/static if present.
             target = str(plan.camera.target)
@@ -2183,32 +3187,72 @@ def _compile_plate(plan: WorldPlan) -> dict[str, Any]:
     pcg_cfg = dict(scene.get("pcg") or {})
     if plan.seed:
         pcg_cfg["seed"] = int(plan.seed)
-    kind_id = (
-        "settlement.city" if plate_scale == "city"
-        else "settlement.neighborhood"
+    kind_id = str(
+        scene.get("kind_id")
+        or (
+            "settlement.city" if plate_scale == "city"
+            else "settlement.neighborhood"
+        )
     )
-    nodes: dict[str, Any] = {
-        root_id: {
-            "id": root_id,
-            "scale": plate_scale,
-            "kind": "map",
-            "kind_id": kind_id,
-            "label": scene["label"],
-            "frame": {"origin_uu": {"x": 0, "y": 0, "z": 0}, "rot_quarter": 0},
-            "footprint": _footprint_display(w_m, d_m, plate_scale),
-            "features": [],
-            "children": [],
-        },
+    root_label = str(scene.get("label") or root_id)
+    root_desc = str(
+        scene.get("desc")
+        or _honest_catalog_desc(label=root_label, kind_id=kind_id, role="plate")
+    )
+    root_node: dict[str, Any] = {
+        "id": root_id,
+        "scale": plate_scale,
+        "kind": "map",
+        "kind_id": kind_id,
+        "label": root_label,
+        "desc": root_desc,
+        "frame": {"origin_uu": {"x": 0, "y": 0, "z": 0}, "rot_quarter": 0},
+        "footprint": _footprint_display(w_m, d_m, plate_scale),
+        "features": [],
+        "children": [],
     }
+    root_meta: dict[str, Any] = {}
+    if scene.get("meta"):
+        root_meta.update(copy.deepcopy(scene["meta"]))
+    root_meta["semantic_owner"] = root_id
+    root_meta.setdefault("semantic_kind", "plate")
+    root_meta.setdefault("geometry", "catalog_proxy")
+    root_meta.setdefault("preset_id", plan.root.preset_id)
+    root_node["meta"] = root_meta
+    nodes: dict[str, Any] = {root_id: root_node}
     feature_ids: list[str] = []
+    all_edges: list[dict[str, Any]] = []
+    # Hierarchy is authoritative on nodes (root.features / children). Do not
+    # also emit contains edges that duplicate membership, and never encode
+    # root→feature membership as road/water (those become false radial lines).
     for feat in scene.get("features") or []:
         fid = str(feat["id"])
         feature_ids.append(fid)
         nodes[fid] = _feature_node(feat, scale=plate_scale)
+        kid = str(feat.get("kind_id") or "")
+        fmeta = feat.get("meta") if isinstance(feat.get("meta"), dict) else {}
+        # Bridge crosses stream: nondrawable typed ref (not a water polyline).
+        if "bridge" in kid:
+            crosses = fmeta.get("crosses")
+            if crosses:
+                all_edges.append({
+                    "rel": "ref", "from": fid, "to": str(crosses),
+                    "meta": {"semantics": "crosses", "kind": "bridge_crosses_stream"},
+                })
+        # Access path → destination building: nondrawable serves/connects.
+        serves = fmeta.get("serves")
+        if serves:
+            all_edges.append({
+                "rel": "ref", "from": fid, "to": str(serves),
+                "meta": {
+                    "semantics": "serves",
+                    "kind": "path_serves_building",
+                    "connects": True,
+                },
+            })
     nodes[root_id]["features"] = feature_ids
 
     child_ids: list[str] = []
-    all_edges: list[dict[str, Any]] = []
     occupied: list[tuple[float, float, float, float]] = []
     portal_count = 0
     level_count = 0
@@ -2241,12 +3285,20 @@ def _compile_plate(plan: WorldPlan) -> dict[str, Any]:
             act = plan.actors if hit else ()
             st = plan.statics if hit else ()
             cam = plan.camera if hit else None
+        # Only namespace structure ids that collide across rooms on this plate.
+        ambig = {
+            sid for row in room_catalog
+            for sid in (row.get('local_structs') or set())
+            if sum(1 for r in room_catalog if sid in (r.get('local_structs') or set())) > 1
+        }
         return _room_payload_from_preset(
             preset_id, room_id,
             extra_statics=st,
             actors=act,
             camera=cam,
             seed=plan.seed,
+            namespace_ids=bool(ambig),
+            namespace_only=ambig or None,
         )
 
     for bld in scene.get("buildings") or []:
@@ -2275,6 +3327,7 @@ def _compile_plate(plan: WorldPlan) -> dict[str, Any]:
                 raise WorldFormError(exc.code, str(exc)) from exc
             nodes.update(assembled["nodes"])
             all_edges.extend(assembled["edges"])
+            # Containment lives on root.children / building.children only.
             occupied.extend(assembled["occupied"])
             portal_count += int(assembled.get("portals") or 0)
             level_count += int(assembled.get("levels") or 0)
@@ -2284,12 +3337,21 @@ def _compile_plate(plan: WorldPlan) -> dict[str, Any]:
         bw = _metres(int(size[0]))
         bd = _metres(int(size[1]))
         room_specs = _building_rooms(bld)
+        bld_label = str(bld.get("label") or bid)
+        bld_kind = str(bld.get("kind_id") or "building.residence")
+        bld_desc = str(
+            bld.get("desc")
+            or _honest_catalog_desc(
+                label=bld_label, kind_id=bld_kind, role="building",
+            )
+        )
         bld_node: dict[str, Any] = {
             "id": bid,
             "scale": "floorplan",
             "kind": "map",
-            "kind_id": bld.get("kind_id") or "building.residence",
-            "label": bld.get("label") or bid,
+            "kind_id": bld_kind,
+            "label": bld_label,
+            "desc": bld_desc,
             "frame": {
                 "origin_uu": {"x": int(pos[0]), "y": 0, "z": int(pos[1])},
                 "rot_quarter": 0,
@@ -2297,6 +3359,13 @@ def _compile_plate(plan: WorldPlan) -> dict[str, Any]:
             "footprint": {"shape": "rect", "w": bw, "d": bd},
             "children": [],
         }
+        bld_meta: dict[str, Any] = {}
+        if bld.get("meta"):
+            bld_meta.update(copy.deepcopy(bld["meta"]))
+        bld_meta["semantic_owner"] = bid
+        bld_meta.setdefault("semantic_kind", "building")
+        bld_meta.setdefault("geometry", "catalog_proxy")
+        bld_node["meta"] = bld_meta
         room_child_ids: list[str] = []
         for room_spec in room_specs:
             room_preset = str(room_spec["preset"])
@@ -2305,13 +3374,28 @@ def _compile_plate(plan: WorldPlan) -> dict[str, Any]:
             if overlay_target is None:
                 overlay_target = room_id
             payload = _payload_for(room_preset, room_id)
-            room_dims = _SCENES[room_preset]["dimensions_mm"]
-            nodes[room_id] = {
+            preset_scene = _SCENES[room_preset]
+            room_dims = preset_scene["dimensions_mm"]
+            room_label = str(
+                room_spec.get("label") or preset_scene.get("label") or room_id
+            )
+            room_desc = str(
+                room_spec.get("desc")
+                or preset_scene.get("desc")
+                or room_label
+            )
+            room_kind = str(
+                room_spec.get("kind_id")
+                or preset_scene.get("kind_id")
+                or "interior_space.room"
+            )
+            room_node: dict[str, Any] = {
                 "id": room_id,
                 "scale": "room",
                 "kind": "room",
-                "kind_id": "interior_space.room",
-                "label": _SCENES[room_preset]["label"],
+                "kind_id": room_kind,
+                "label": room_label,
+                "desc": room_desc,
                 "frame": {
                     "origin_uu": {
                         "x": int(origin[0]),
@@ -2327,9 +3411,23 @@ def _compile_plate(plan: WorldPlan) -> dict[str, Any]:
                 },
                 "payload": payload,
             }
+            room_meta: dict[str, Any] = {}
+            if preset_scene.get("meta"):
+                room_meta.update(copy.deepcopy(preset_scene["meta"]))
+            if room_spec.get("meta"):
+                room_meta.update(copy.deepcopy(room_spec["meta"]))
+            room_meta["semantic_owner"] = room_id
+            room_meta.setdefault("semantic_kind", "room")
+            room_meta.setdefault("geometry", "catalog_proxy")
+            room_meta.setdefault("preset_id", room_preset)
+            room_meta.setdefault("building_id", bid)
+            room_node["meta"] = room_meta
+            nodes[room_id] = room_node
             room_child_ids.append(room_id)
+            # Hierarchy: building.children only (no duplicate contains edge).
         bld_node["children"] = room_child_ids
         nodes[bid] = bld_node
+        # Hierarchy: root.children only (no duplicate contains edge).
         cx, cz = _metres(int(pos[0])), _metres(int(pos[1]))
         occupied.append((cx - bw / 2, cz - bd / 2, cx + bw / 2, cz + bd / 2))
 
@@ -2371,13 +3469,9 @@ def _compile_plate(plan: WorldPlan) -> dict[str, Any]:
             )
             fillers = parcel["fillers"]
             streets = parcel["streets"]
-            for p in network.paths:
-                all_edges.append({
-                    "rel": "road",
-                    "from": root_id,
-                    "to": p.id,
-                    "meta": {"kind": p.kind, "width_m": p.width_m},
-                })
+            # Path geometry is already on feature nodes; do not emit
+            # root→path membership as road edges (false radial spokes).
+            _ = network.paths  # network still drives parcelization
         else:
             fillers, streets = _pcg_fillers(
                 seed=int(pcg_cfg.get("seed", plan.seed or 7)),
@@ -2394,12 +3488,21 @@ def _compile_plate(plan: WorldPlan) -> dict[str, Any]:
         for fill in fillers:
             fid = str(fill["id"])
             child_ids.append(fid)
+            fill_label = f"Block {fid.split('_')[-1]}"
+            fill_kind = "building.residence"
+            fill_desc = _honest_catalog_desc(
+                label=fill_label,
+                kind_id=fill_kind,
+                shape="rect",
+                role="pcg_building",
+            )
             nodes[fid] = {
                 "id": fid,
                 "scale": "floorplan",
                 "kind": "map",
-                "kind_id": "building.residence",
-                "label": f"Block {fid.split('_')[-1]}",
+                "kind_id": fill_kind,
+                "label": fill_label,
+                "desc": fill_desc,
                 "pcg": True,
                 "floors": int(fill["floors"]),
                 "height_m": float(fill["h_m"]),
@@ -2417,32 +3520,243 @@ def _compile_plate(plan: WorldPlan) -> dict[str, Any]:
                     "d": float(fill["d_m"]),
                 },
                 "children": [],
+                "meta": {
+                    "semantic_owner": fid,
+                    "semantic_kind": "pcg_building",
+                    "geometry": "catalog_proxy",
+                    "pcg": True,
+                    "floors": int(fill["floors"]),
+                    "height_m": float(fill["h_m"]),
+                    "shape": "rect",
+                    "kind_id": fill_kind,
+                },
             }
             pcg_count += 1
         nodes[root_id]["children"] = child_ids
 
+    # Deterministic road/path network adjacency among path/bridge feature
+    # nodes only (AABB touch/overlap). Never involve the plate root.
+    def _feat_aabb_m(feat: Mapping[str, Any]) -> tuple[float, float, float, float]:
+        pos = feat.get("pos_mm") or [0, 0]
+        size = feat.get("size_mm") or [1000, 1000]
+        cx, cz = _metres(int(pos[0])), _metres(int(pos[1]))
+        bw, bd = _metres(int(size[0])), _metres(int(size[1]))
+        return (cx - bw / 2, cz - bd / 2, cx + bw / 2, cz + bd / 2)
+
+    def _aabb_touch(a: tuple[float, float, float, float],
+                    b: tuple[float, float, float, float],
+                    pad: float = 0.0) -> bool:
+        # Exact touch/overlap (zero positive gap); pad reserved for float noise.
+        return (a[0] - pad <= b[2] and a[2] + pad >= b[0]
+                and a[1] - pad <= b[3] and a[3] + pad >= b[1])
+
+    pathish = []
+    for feat in scene.get("features") or []:
+        kid = str(feat.get("kind_id") or "")
+        if kid.startswith("path."):
+            pathish.append(feat)
+    seen_links: set[tuple[str, str]] = set()
+    for i, fa in enumerate(pathish):
+        for fb in pathish[i + 1:]:
+            if _aabb_touch(_feat_aabb_m(fa), _feat_aabb_m(fb), pad=1e-9):
+                a_id, b_id = str(fa["id"]), str(fb["id"])
+                key = (a_id, b_id) if a_id < b_id else (b_id, a_id)
+                if key in seen_links:
+                    continue
+                seen_links.add(key)
+                all_edges.append({
+                    "rel": "road", "from": a_id, "to": b_id,
+                    "meta": {"kind": "network_link", "connects": True},
+                })
+
+    # Authoritative detail leaf: camera/actor overlay routing, then declared leaf.
+    declared_detail = str(scene.get("detail_leaf") or "")
+    if camera_room and camera_room in nodes:
+        detail_leaf_id: Optional[str] = camera_room
+    elif has_routed and overlay_target and overlay_target in nodes:
+        detail_leaf_id = overlay_target
+    elif declared_detail and declared_detail in nodes:
+        detail_leaf_id = declared_detail
+    elif overlay_target and overlay_target in nodes:
+        detail_leaf_id = overlay_target
+    else:
+        detail_leaf_id = None
+
+    zoom_targets: list[str] = [root_id]
+    if detail_leaf_id:
+        parent_found = False
+        for bid in child_ids:
+            bnode = nodes.get(bid)
+            if not isinstance(bnode, dict):
+                continue
+            direct = [str(c) for c in (bnode.get("children") or [])]
+            if detail_leaf_id in direct:
+                zoom_targets.extend([bid, detail_leaf_id])
+                parent_found = True
+                break
+            for lid in direct:
+                lnode = nodes.get(lid)
+                if not isinstance(lnode, dict):
+                    continue
+                nested = [str(c) for c in (lnode.get("children") or [])]
+                if detail_leaf_id in nested:
+                    zoom_targets.extend([bid, lid, detail_leaf_id])
+                    parent_found = True
+                    break
+            if parent_found:
+                break
+        if not parent_found:
+            zoom_targets.append(detail_leaf_id)
+
     plan_digest = _sha256_text(canonical_text(plan))
+    meta: dict[str, Any] = {
+        "source": "worldform",
+        "worldform_schema": PLAN_SCHEMA,
+        "worldform_plan_sha256": plan_digest,
+        "preset_catalog_sha256": _CATALOG_HASH,
+        "compiler": COMPILER_VERSION,
+        "seed": plan.seed,
+        "shell": "plate",
+        "pcg_fillers": pcg_count,
+        "declared_buildings": len(scene.get("buildings") or []),
+        "portals": portal_count,
+        "levels": level_count,
+        "units": "integer millimetres in plan; t2pv micro-units in worldgraph",
+    }
+    if detail_leaf_id:
+        meta["detail_leaf_id"] = detail_leaf_id
+        meta["zoom_targets"] = list(dict.fromkeys(zoom_targets))
+    if scene.get("meta"):
+        meta["plate_meta"] = copy.deepcopy(scene["meta"])
     world = {
         "schema": TARGET_SCHEMA,
         "root": root_id,
         "nodes": nodes,
         "edges": all_edges,
-        "meta": {
-            "source": "worldform",
-            "worldform_schema": PLAN_SCHEMA,
-            "worldform_plan_sha256": plan_digest,
-            "preset_catalog_sha256": _CATALOG_HASH,
-            "compiler": COMPILER_VERSION,
-            "seed": plan.seed,
-            "shell": "plate",
-            "pcg_fillers": pcg_count,
-            "declared_buildings": len(scene.get("buildings") or []),
-            "portals": portal_count,
-            "levels": level_count,
-            "units": "integer millimetres in plan; t2pv micro-units in worldgraph",
-        },
+        "meta": meta,
     }
     return {"world": world}
+
+
+def _ensure_semantic_fields(
+    obj: dict[str, Any],
+    *,
+    owner: str,
+    role: str,
+    kind_id_default: str = "",
+    shape: str = "",
+) -> None:
+    """Fill missing id/label/desc/meta/owner/kind_id in place (authored first)."""
+    oid = str(obj.get("id") or owner or role or "object")
+    if not obj.get("id"):
+        obj["id"] = oid
+    label = str(obj.get("label") or oid)
+    if not obj.get("label"):
+        obj["label"] = label
+    kid = str(obj.get("kind_id") or kind_id_default or "")
+    if kid and not obj.get("kind_id"):
+        obj["kind_id"] = kid
+    if not obj.get("desc"):
+        obj["desc"] = _honest_catalog_desc(
+            label=label,
+            kind_id=kid or f"{role}.unknown",
+            shape=shape or str(obj.get("shape") or ""),
+            role=role,
+        )
+    meta = obj.get("meta")
+    if not isinstance(meta, dict):
+        meta = {}
+    else:
+        meta = copy.deepcopy(meta)
+    # Deterministic owner binding: overwrite stale pre-namespace refs (no setdefault).
+    meta["semantic_owner"] = owner or oid
+    meta.setdefault("semantic_kind", role)
+    meta.setdefault("geometry", "catalog_proxy")
+    if kid:
+        meta.setdefault("kind_id", kid)
+    obj["meta"] = meta
+
+
+def enrich_construct_semantic_metadata(construct: dict[str, Any]) -> dict[str, Any]:
+    """Deterministic postcompile semantic contract for every camera-renderable group.
+
+    Applied inside ``compile_plan`` *before* construct hashing so all routes
+    (room/plate/composite) share identical id/label/desc/meta/owner/kind_id
+    guarantees without mutating bytes after hashes are taken.
+
+    Preserves authored fields; synthesizes honest catalog-proxy fallbacks only
+    when missing. Does not invent bespoke geometry claims.
+    """
+    world = construct.get("world")
+    if not isinstance(world, dict):
+        return construct
+    nodes = world.get("nodes")
+    if not isinstance(nodes, dict):
+        return construct
+
+    for nid, node in list(nodes.items()):
+        if not isinstance(node, dict):
+            continue
+        kind = str(node.get("kind") or "")
+        scale = str(node.get("scale") or "")
+        is_pcg = bool(node.get("pcg"))
+        if kind == "feature":
+            role = "feature"
+            kid_default = "utility.well"
+        elif is_pcg:
+            role = "pcg_building"
+            kid_default = "building.residence"
+        elif kind == "map" and scale == "floorplan":
+            role = "building"
+            kid_default = "building.residence"
+        elif kind == "map" and scale == "building_level":
+            role = "level"
+            kid_default = "interior_space.level"
+        elif kind == "room" or scale == "room":
+            role = "room"
+            kid_default = "interior_space.room"
+        elif kind == "map":
+            role = "plate"
+            kid_default = str(node.get("kind_id") or "settlement.neighborhood")
+        else:
+            role = kind or "node"
+            kid_default = str(node.get("kind_id") or "")
+        _ensure_semantic_fields(
+            node,
+            owner=str(nid),
+            role=role,
+            kind_id_default=kid_default,
+            shape=str((node.get("footprint") or {}).get("shape") or node.get("shape") or ""),
+        )
+        payload = node.get("payload")
+        if not isinstance(payload, dict):
+            continue
+        env = payload.get("env")
+        if isinstance(env, dict):
+            for st in env.get("structures") or []:
+                if isinstance(st, dict):
+                    _ensure_semantic_fields(
+                        st,
+                        owner=str(nid),
+                        role="structure",
+                        kind_id_default=str(st.get("kind_id") or "prop.unknown"),
+                        shape=str(st.get("shape") or ""),
+                    )
+            walls = env.get("walls")
+            if isinstance(walls, list):
+                env["walls"] = _enrich_walls(walls, room_id=str(nid))
+        for ent in payload.get("entities") or []:
+            if isinstance(ent, dict):
+                _ensure_semantic_fields(
+                    ent,
+                    owner=str(nid),
+                    role="entity",
+                    kind_id_default=str(ent.get("kind_id") or "character.human"),
+                )
+                meta = ent.get("meta") if isinstance(ent.get("meta"), dict) else {}
+                meta.setdefault("semantic", "character.human")
+                ent["meta"] = meta
+    return construct
 
 
 def compile_plan(plan: WorldPlan) -> dict[str, Any]:
@@ -2467,32 +3781,50 @@ def compile_plan(plan: WorldPlan) -> dict[str, Any]:
 
         scene = _SCENES[plan.root.preset_id]
         root_params = plan.root.param_dict()
+        room_id = plan.root.instance_id
+        room_label = str(scene.get("label") or room_id)
+        room_desc = str(scene.get("desc") or room_label)
+        room_kind = str(scene.get("kind_id") or "interior_space.room")
+        room_meta: dict[str, Any] = {}
+        if isinstance(scene.get("meta"), dict):
+            room_meta.update(copy.deepcopy(scene["meta"]))
+        room_meta["semantic_owner"] = room_id
+        room_meta.setdefault("semantic_kind", "room")
+        room_meta.setdefault("geometry", "catalog_proxy")
+        room_meta.setdefault("preset_id", plan.root.preset_id)
         env = {
-            "id": plan.root.instance_id,
+            "id": room_id,
             "grid": {
                 "width": _metres(int(root_params["width_mm"])),
                 "depth": _metres(int(root_params["depth_mm"])),
             },
             "height": _metres(int(root_params["height_mm"])),
             "exterior": scene["exterior"],
-            "walls": copy.deepcopy(scene["walls"]),
-            "structures": [_structure(item, positions[item.instance_id]) for item in statics],
+            "walls": _enrich_walls(copy.deepcopy(scene["walls"]), room_id=room_id),
+            "structures": [
+                _structure(item, positions[item.instance_id], owner=room_id)
+                for item in statics
+            ],
         }
-        actors = [_actor(item, positions[item.instance_id]) for item in plan.actors]
+        actors = [
+            _actor(item, positions[item.instance_id], owner=room_id)
+            for item in plan.actors
+        ]
         instances = {item.instance_id: item for item in [*statics, *plan.actors]}
         camera = _camera(plan, positions, instances)
 
         plan_digest = _sha256_text(canonical_text(plan))
         world = {
             "schema": TARGET_SCHEMA,
-            "root": plan.root.instance_id,
+            "root": room_id,
             "nodes": {
-                plan.root.instance_id: {
-                    "id": plan.root.instance_id,
+                room_id: {
+                    "id": room_id,
                     "scale": "room",
                     "kind": "room",
-                    "kind_id": "interior_space.room",
-                    "label": scene["label"],
+                    "kind_id": room_kind,
+                    "label": room_label,
+                    "desc": room_desc,
                     "frame": {
                         "origin_uu": {"x": 0, "y": 0, "z": 0},
                         "rot_quarter": 0,
@@ -2503,6 +3835,7 @@ def compile_plan(plan: WorldPlan) -> dict[str, Any]:
                         "d": _metres(int(root_params["depth_mm"])),
                     },
                     "payload": {"env": env, "entities": actors, "camera": camera},
+                    "meta": room_meta,
                 },
             },
             "edges": [],
@@ -2518,6 +3851,11 @@ def compile_plan(plan: WorldPlan) -> dict[str, Any]:
             },
         }
         construct = {"world": world}
+
+    # Centralized semantic contract for all routes (room/plate/composite).
+    # Must run before hashing consumers (compile_text) so construct bytes are
+    # enrichment-stable and identical across entry points.
+    enrich_construct_semantic_metadata(construct)
 
     from pipeline.spatial.native3d import world_construct
     from pipeline.spatial.native3d.model import Scene
@@ -2587,6 +3925,11 @@ def compile_text(source: str) -> dict[str, Any]:
     }
 
 
+def _unicode_primer_block() -> str:
+    from .form.unicode_sigils import primer_unicode_block
+    return primer_unicode_block()
+
+
 def primer(
     *,
     include_catalog: bool = False,
@@ -2594,9 +3937,10 @@ def primer(
 ) -> str:
     """Rich LLM input primer whose required output is only compact WorldForm.
 
-    Ported/extended from experiment/worldform-deterministic: full pinned catalog
-    can be embedded so the encoder never invents geometry. Prefer
-    ``include_catalog=True`` for live LLM emit; omit for short CLI dumps.
+    Catalog content is rebuilt mechanically from the pinned lock on every call
+    (``catalog_lock`` / ``_catalog_payload``). Live form-agent replies pass
+    ``include_catalog=True`` so each LLM turn receives the full current registry;
+    default False keeps the short CLI/primer dump bounded.
     """
     _assert_catalog_integrity()
     scene_rows = ", ".join(
@@ -2608,6 +3952,19 @@ def primer(
         for preset_id in sorted(_STATICS)
     )
     actor_spec = _ACTORS["actor.person@1"]
+    # Dense phase index: every scene alias → specialized geometry recipe id.
+    phase_lines = []
+    for preset_id in sorted(_SCENES):
+        spec = _SCENES[preset_id]
+        aliases = list(spec.get("aliases") or [])
+        label = str(spec.get("label") or preset_id)
+        kind = str(spec.get("kind_id") or "")
+        alias_txt = ",".join(f"@{a}" for a in aliases)
+        phase_lines.append(
+            f"  - {alias_txt} → {preset_id} | {label}"
+            + (f" | kind={kind}" if kind else "")
+        )
+    phase_index = "\n".join(phase_lines)
     micro_block = ""
     if include_micro:
         from .form import microform as micro
@@ -2616,7 +3973,8 @@ def primer(
     if include_catalog:
         catalog_json = _stable_json(_catalog_payload(), pretty=True)
         catalog_block = (
-            "\n\nFULL PINNED CATALOG (digest above covers these exact recipes):\n"
+            "\n\nFULL PINNED CATALOG (mechanically generated from catalog_lock; "
+            f"sha256={_CATALOG_HASH}):\n"
             f"{catalog_json}"
         )
     from .form import symbol_index as _symbol_index
@@ -2624,11 +3982,16 @@ def primer(
     symbol_summary = _symbol_index.primer_summary()
     return f"""MAPCOG WORLDFORM ENCODER PRIMER
 
-Product model: shortest LLM *output* â†’ mechanical deterministic 3D world
-(docs/MAPCOG_PRODUCT_MODEL.md, Mapcog.mmap). Density lives in presets, not form length.
+Product model: registry symbols → mechanical deterministic 3D world
+(docs/MAPCOG_PRODUCT_MODEL.md). Prefer specialized phase kits for common places;
+compose many symbols (often 1k–5k chars) for customized freeform worlds. Prefab
+plates (@v/@c/@s/…) are accelerators when they match — not the only path.
 
-INPUT: You receive rich natural-language prose, references, and the preset
-catalog. Understand that rich input completely before choosing a plan.
+Catalog maintenance: SCENE/STATIC/ACTOR/CAMERA rows and this primer are rebuilt
+from the pinned catalog lock every reply (digest {_CATALOG_HASH[:16]}…).
+
+INPUT: You receive rich natural-language prose plus the mechanically generated
+registry below. Understand the brief, then encode with catalog symbols only.
 
 OUTPUT: Return only one compact {MAGIC} WorldForm program. Do not return prose,
 Markdown, JSON, explanations, or invented aliases. The program is mechanically
@@ -2645,12 +4008,15 @@ Grammar (records separated by whitespace; spaces inside tuples OK):
   ^rg[@placement]>target[(fov)]     rig camera
 
 Prefixes have one meaning each: @ scene/plate, + static, & mannequin, ^ camera.
-All ids are lowercase ASCII â‰¤48 chars. Unknown or trailing text is an error.
-Defaults and trailing default args may be elided. Metres: plain decimal, â‰¤3
+Unicode sigils also accepted (normalized to ASCII): ⌂＠△→@  ▣＋■→+  ☺＆●→&  ◎＾◉→^.
+All ids are lowercase ASCII ≤48 chars. Unknown or trailing text is an error.
+Defaults and trailing default args may be elided. Metres: plain decimal, ≤3
 fractionals, quantize to 1 mm. Prefer the shortest correct catalog alias.
 Static + aliases may be a lone digit (0-9); multi-character digit-leading names are invalid.
 
 Scene/plate presets: {scene_rows}
+PHASE INDEX (specialized geometry; single-char @ aliases where assigned):
+{phase_index}
 Static presets: {static_rows}
 Actor presets: &p=actor.person@1 (bare &id also defaults to person)
 Actor posture enum: {','.join(sorted(actor_spec['postures']))}
@@ -2659,6 +4025,8 @@ Actor size enum: {','.join(sorted(actor_spec['height_mm_by_size']))}
 Camera presets: ^g=camera.global@1, ^f=camera.focus@1, ^rg=camera.rig@1
 
 {symbol_summary}
+
+{_unicode_primer_block()}
 
 ActForm (timeline on a locked construct):
   !a   (also !a1 / !ma1)
@@ -2758,7 +4126,7 @@ def _scan_act(source: str) -> tuple[str, list[tuple[str, list[str]]]]:
             current_t = statement[1:]
             current_stmts = []
         elif statement.startswith("@"):
-            # @scene not allowed in act form â€” only beat times
+            # @scene not allowed in act form — only beat times
             raise WorldFormError(
                 "MCG-E-ACT-001",
                 "act form uses @seconds for beat times, not scene presets",
@@ -3013,35 +4381,24 @@ def _sha256_file(path: str) -> str:
 
 
 def _implementation_hashes() -> dict[str, str]:
-    """Fingerprint compiler + native3d modules available in this package.
-
-    Optional MapCog delivery/viewer/measure modules are omitted so the
-    in-process Morpheuse port stays self-contained.
-    """
+    """Fingerprint direct compiler, PCG, solver, and renderer modules."""
     from pipeline.spatial.native3d import (
-        engine,
-        figures,
-        geom_profile,
-        geometry,
-        model,
-        render3d,
-        render_map,
-        render_world3d,
-        schema,
-        softgl,
-        world_construct,
-        world_vocab,
+        engine, figures, geom_prefabs, geom_profile, geometry, model, render3d,
+        render_map, render_world3d, schema, softgl, world_construct, world_vocab,
         worldgraph,
     )
-    from . import worldform_catalog
+    from . import construct_world, measure, render as product_render, worldform_catalog
     from .form import modular_building, road_parcel, terrain
+    from mapcog_delivery import viewer_payload
+    from worldloom import export as worldloom_export
 
-    modules: dict[str, str] = {
+    modules = {
         "worldform_compiler": os.path.abspath(__file__),
         "worldform_catalog": os.path.abspath(worldform_catalog.__file__),
         "modular_building": os.path.abspath(modular_building.__file__),
         "road_parcel": os.path.abspath(road_parcel.__file__),
         "terrain": os.path.abspath(terrain.__file__),
+        "zoom_compiler": os.path.abspath(construct_world.__file__),
         "leaf_geometry": os.path.abspath(geometry.__file__),
         "leaf_engine": os.path.abspath(engine.__file__),
         "leaf_model": os.path.abspath(model.__file__),
@@ -3050,26 +4407,20 @@ def _implementation_hashes() -> dict[str, str]:
         "world_construct_validation": os.path.abspath(world_construct.__file__),
         "world_taxonomy": os.path.abspath(world_vocab.__file__),
         "geometry_profiles": os.path.abspath(geom_profile.__file__),
+        "geometry_prefabs": os.path.abspath(geom_prefabs.__file__),
         "software_rasterizer": os.path.abspath(softgl.__file__),
         "actor_figures": os.path.abspath(figures.__file__),
         "map_renderer": os.path.abspath(render_map.__file__),
         "camera_renderer": os.path.abspath(render3d.__file__),
+        "product_renderer": os.path.abspath(product_render.__file__),
         "world_renderer": os.path.abspath(render_world3d.__file__),
+        "measurement": os.path.abspath(measure.__file__),
+        "viewer_export": os.path.abspath(worldloom_export.__file__),
+        "viewer_payload": os.path.abspath(viewer_payload.__file__),
+        "viewer_template": os.path.abspath(os.path.join(
+            os.path.dirname(worldloom_export.__file__), "viewer_template.html"
+        )),
     }
-    # Optional modules (present only when full pack path is wired).
-    for name, modpath in (
-        ("zoom_compiler", "pipeline.spatial.worldform.construct_world"),
-        ("geometry_prefabs", "pipeline.spatial.native3d.geom_prefabs"),
-    ):
-        try:
-            import importlib
-
-            mod = importlib.import_module(modpath)
-            path = getattr(mod, "__file__", None)
-            if path and os.path.isfile(path):
-                modules[name] = os.path.abspath(path)
-        except Exception:  # noqa: BLE001 — optional fingerprint only
-            continue
     return {name: _sha256_file(path) for name, path in sorted(modules.items())}
 
 
@@ -3257,7 +4608,7 @@ def construct(
 
     viewer_error: Optional[str] = None
     try:
-        from pipeline.spatial.worldform._viewer_stub.viewer_payload import build_viewer_data, inject_viewer_html
+        from mapcog_delivery.viewer_payload import build_viewer_data, inject_viewer_html
         root_id = str(world["root"])
         root_node = (world.get("nodes") or {}).get(root_id) or {}
         viewer_data = build_viewer_data(
@@ -3514,4 +4865,5 @@ __all__ = [
     "is_worldform_candidate", "is_actform", "parse", "plan_from_dict",
     "canonical_plan", "canonical_text", "render", "compile_plan",
     "compile_text", "compile_act", "primer", "construct",
+    "audit_referential_integrity", "enrich_construct_semantic_metadata",
 ]

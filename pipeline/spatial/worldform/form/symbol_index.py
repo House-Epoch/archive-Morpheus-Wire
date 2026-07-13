@@ -75,6 +75,14 @@ _TRIGGER_BY_FAMILY: dict[str, str] = {
     "camera": "^",
 }
 
+# Documented Unicode alternatives (normalized to ASCII at parse time).
+_UNICODE_TRIGGERS_BY_FAMILY: dict[str, tuple[str, ...]] = {
+    "scene": ("\u2302", "\uff20", "\u25b3", "\u25b2"),  # ⌂＠△▲
+    "static": ("\u25a3", "\uff0b", "\u25a0", "\u25a1"),  # ▣＋■□
+    "actor": ("\u263a", "\uff06", "\u25cf", "\u25cb"),   # ☺＆●○
+    "camera": ("\u25ce", "\uff3e", "\u25c9", "\u25c8"),  # ◎＾◉◈
+}
+
 _REQUIRED_CATALOG_FAMILIES: tuple[str, ...] = ("scene", "static", "actor", "camera")
 _ONE_CHAR_ALIAS_RE = re.compile(r"^[a-z0-9]$")
 
@@ -114,6 +122,39 @@ _RELEASED_DEWEY_ASSIGNMENT_PAIRS: tuple[tuple[str, str], ...] = (
     ("room.market@1", "1.14"),
     ("room.office@1", "1.15"),
     ("room.teahouse@1", "1.16"),
+    # Twin-stream scenario kits (append-only; stable 1.17–1.23)
+    ("room.hill_home@1", "1.17"),
+    ("room.dojo_courtyard@1", "1.18"),
+    ("room.dojo_practice@1", "1.19"),
+    ("room.barbershop@1", "1.20"),
+    ("room.grocery@1", "1.21"),
+    ("room.drive_through@1", "1.22"),
+    ("plate.twin_stream_town@1", "1.23"),
+    # Diverse common phases (append-only)
+    ("room.garage@1", "1.24"),
+    ("room.parking_lot@1", "1.25"),
+    ("room.warehouse@1", "1.26"),
+    ("room.park@1", "1.27"),
+    ("room.street@1", "1.28"),
+    ("room.path_way@1", "1.29"),
+    ("room.bridge@1", "1.30"),
+    ("room.plaza@1", "1.31"),
+    ("room.alley@1", "1.32"),
+    ("room.classroom@1", "1.33"),
+    ("room.restaurant@1", "1.34"),
+    ("room.cafe@1", "1.35"),
+    ("room.library@1", "1.36"),
+    ("room.clinic@1", "1.37"),
+    ("room.gym@1", "1.38"),
+    ("room.workshop@1", "1.39"),
+    ("room.loft@1", "1.40"),
+    ("room.rooftop@1", "1.41"),
+    ("room.mall@1", "1.42"),
+    ("room.gas_station@1", "1.43"),
+    ("room.shack@1", "1.44"),
+    ("room.house_det@1", "1.45"),
+    ("room.balcony@1", "1.46"),
+    ("room.yard@1", "1.47"),
     # Static presets
     ("fixture.fridge@1", "2.01"),
     ("fixture.sink@1", "2.02"),
@@ -151,6 +192,19 @@ _RELEASED_DEWEY_ASSIGNMENT_PAIRS: tuple[tuple[str, str], ...] = (
     ("structure.building_shell@1", "2.34"),
     ("structure.pillar@1", "2.35"),
     ("structure.well@1", "2.36"),
+    # v2 unique meshes (append-only)
+    ("opening.door@1", "2.37"),
+    ("structure.stairs@1", "2.38"),
+    ("structure.fence@1", "2.39"),
+    ("structure.railing@1", "2.40"),
+    ("vegetation.bush@1", "2.41"),
+    ("vehicle.car@1", "2.42"),
+    ("vehicle.truck@1", "2.43"),
+    ("structure.stage@1", "2.44"),
+    ("structure.skyscraper@1", "2.45"),
+    ("structure.house@1", "2.46"),
+    ("solid.strip@1", "2.47"),
+    ("vehicle.plane@1", "2.48"),
     # Actor / camera
     ("actor.person@1", "3.01"),
     ("camera.focus@1", "4.01"),
@@ -166,6 +220,9 @@ _RELEASED_DEWEY_ASSIGNMENT_PAIRS: tuple[tuple[str, str], ...] = (
     ("rel.portal", "6.02"),
     ("rel.road", "6.03"),
     ("rel.process_pcg", "6.04"),
+    ("rel.enclose_from_relations", "6.05"),
+    ("rel.level_stack", "6.06"),
+    ("rel.opening_role", "6.07"),
     # STRUCT_SHAPES enum view (navigation / descriptive; not + wire tokens)
     ("struct_shape:box", "2.90"),
     ("struct_shape:low_box", "2.91"),
@@ -203,6 +260,18 @@ _RELEASED_DEWEY_ASSIGNMENT_PAIRS: tuple[tuple[str, str], ...] = (
     ("struct_shape:path", "2.123"),
     ("struct_shape:building", "2.124"),
     ("struct_shape:building_shell", "2.125"),
+    ("struct_shape:door", "2.126"),
+    ("struct_shape:stairs", "2.127"),
+    ("struct_shape:fence", "2.128"),
+    ("struct_shape:railing", "2.129"),
+    ("struct_shape:bush", "2.130"),
+    ("struct_shape:car", "2.131"),
+    ("struct_shape:truck", "2.132"),
+    ("struct_shape:stage", "2.133"),
+    ("struct_shape:skyscraper", "2.134"),
+    ("struct_shape:house", "2.135"),
+    ("struct_shape:strip", "2.136"),
+    ("struct_shape:plane", "2.137"),
 )
 
 
@@ -225,13 +294,15 @@ DEWEY_CODE_BY_TARGET: Mapping[str, str] = MappingProxyType(
 
 # Honest geometry classes for STRUCT_SHAPES (not a 232-mesh taxonomy).
 _PRIMITIVE_SOLIDS = frozenset({"box", "low_box", "cylinder", "sphere", "cone"})
-_SURFACE_SOLIDS = frozenset({"slab", "flat", "mat", "path", "road"})
+_SURFACE_SOLIDS = frozenset({"slab", "flat", "mat", "path", "road", "strip"})
 _NICHE_SOLIDS = frozenset({"alcove"})
-_SHELL_SOLIDS = frozenset({"building", "building_shell"})
+_SHELL_SOLIDS = frozenset({"building", "building_shell", "house", "skyscraper"})
 _COMPOUND_PREFABS = frozenset({
     "pillar", "lamp", "chair", "stool", "table", "desk", "bench", "bed",
     "cabinet", "shelf", "counter", "sofa", "crate", "tree", "plant", "sign",
     "stall", "fridge", "stove", "sink", "toilet", "tub", "well",
+    "door", "stairs", "fence", "railing", "bush", "car", "truck", "stage",
+    "plane",
 })
 
 
@@ -288,8 +359,11 @@ def _preset_operations(family: str, spec: Mapping[str, Any]) -> list[str]:
         operations = ["domain", "geometry_recipe"]
         if str(spec.get("shell") or "room") == "plate":
             operations.append("relationship_edges")
-        if spec.get("pcg") or spec.get("terrain"):
+        if spec.get("pcg") or spec.get("terrain") or spec.get("pcg_rules"):
             operations.append("seeded_pcg")
+        if spec.get("relations") or (spec.get("meta") or {}).get("relations"):
+            if "relationship_edges" not in operations:
+                operations.append("relationship_edges")
         if spec.get("terrain"):
             operations.extend(["terrain", "hydrology", "state"])
         if spec.get("includes"):
@@ -314,10 +388,24 @@ def _parameter_contract(family: str, spec: Mapping[str, Any]) -> dict[str, Any]:
         }
     if family == "static":
         return {
-            "slots": ["width_m", "depth_m", "height_m", "instance_id", "placement"],
+            "slots": [
+                "width_m", "depth_m", "height_m",
+                "orientation", "location", "instance_id", "placement",
+            ],
             "units": "metres_input_mm_storage",
             "defaults_mm": list(spec.get("size_mm") or []),
             "shape": str(spec.get("shape") or ""),
+            "parameters": {
+                "height": "size height_m / size_mm[2]",
+                "width": "size width_m / size_mm[0]",
+                "depth": "size depth_m / size_mm[1]",
+                "orientation": "placement facing / rot",
+                "location": "placement x,z or socket",
+            },
+            "note": (
+                "Basic geometry (+strip,+box solids) and unique meshes share the "
+                "same parameter slots; values quantize to 1 mm."
+            ),
         }
     if family == "actor":
         return {
@@ -514,6 +602,54 @@ def _param_and_relationship_rows() -> tuple[list[dict[str, Any]], list[dict[str,
             "surface_status": "indirect",
             "complete_token": "rel:pcg",
         },
+        {
+            "id": "rel.enclose_from_relations",
+            "aliases": ["enclose", "outer_wrap"],
+            "label": "outer wall wrap from related rooms/levels",
+            "slots": ["building", "levels", "rooms"],
+            "parameter_contract": {
+                "slots": ["building_id", "level_ids", "room_ids"],
+                "note": (
+                    "When rooms/levels share a building relation, compute the "
+                    "outer hull per level and emit enclosing wall mesh; punch "
+                    "entry/exit openings; keep internal portal mates open."
+                ),
+                "source": "modular_building_and_phase_meta.pcg_rules",
+            },
+            "operations": ["relationship_edges", "seeded_pcg", "geometry_recipe"],
+            "surface_status": "indirect",
+            "complete_token": "rel:enclose",
+        },
+        {
+            "id": "rel.level_stack",
+            "aliases": ["level_stack", "storey"],
+            "label": "vertical level stacking relation",
+            "slots": ["lower", "upper"],
+            "parameter_contract": {
+                "slots": ["lower_level_id", "upper_level_id", "y_m"],
+                "source": "modular_building floors",
+            },
+            "operations": ["relationship_edges", "module_composition"],
+            "surface_status": "indirect",
+            "complete_token": "rel:level_stack",
+        },
+        {
+            "id": "rel.opening_role",
+            "aliases": ["opening_role", "entry_exit"],
+            "label": "opening role (internal|entry|exit)",
+            "slots": ["opening", "role", "wall"],
+            "parameter_contract": {
+                "slots": ["opening_id", "role", "wall_side"],
+                "roles": ["internal", "entry", "exit", "loading", "building_entry"],
+                "note": (
+                    "Internal mates open to connected rooms; entry/exit punch "
+                    "the outer enclose wrap."
+                ),
+            },
+            "operations": ["relationship_edges", "portal"],
+            "surface_status": "indirect",
+            "complete_token": "rel:opening_role",
+        },
     ]
     return params, rels
 
@@ -523,16 +659,17 @@ def validate_static_shape_ownership(
 ) -> None:
     """Require exact STRUCT_SHAPES ownership before claiming shape coverage.
 
-    Every STRUCT_SHAPES member exactly once, no extras, 36 unique one-character
-    aliases in [a-z0-9], each static row well-formed.
+    Every STRUCT_SHAPES member exactly once, no extras. At most one unique
+    [a-z0-9] one-character alias per static (extended v2 meshes may omit
+    one-char aliases once the 36 slots are exhausted).
     """
     if not isinstance(static_table, Mapping) or not static_table:
         raise ValueError(
             "static family is empty or malformed; cannot claim STRUCT_SHAPES coverage"
         )
-    if len(STRUCT_SHAPES) != 36:
+    if len(STRUCT_SHAPES) < 36:
         raise RuntimeError(
-            f"STRUCT_SHAPES must have 36 members; got {len(STRUCT_SHAPES)}"
+            f"STRUCT_SHAPES unexpectedly short; got {len(STRUCT_SHAPES)}"
         )
 
     by_shape: dict[str, str] = {}
@@ -551,23 +688,26 @@ def validate_static_shape_ownership(
         by_shape[shape] = str(preset_id)
 
         aliases = [str(a) for a in (spec.get("aliases") or [])]
+        if not aliases:
+            raise ValueError(f"static preset {preset_id!r} needs aliases")
         ones = [a for a in aliases if len(a) == 1]
-        if len(ones) != 1:
+        if len(ones) > 1:
             raise ValueError(
-                f"static preset {preset_id!r} must have exactly one "
+                f"static preset {preset_id!r} may have at most one "
                 f"single-character alias; got {ones!r}"
             )
-        ch = ones[0]
-        if not _ONE_CHAR_ALIAS_RE.fullmatch(ch):
-            raise ValueError(
-                f"static one-char alias must be [a-z0-9]; got {ch!r} for {preset_id!r}"
-            )
-        if ch in one_chars:
-            raise ValueError(
-                f"static one-char alias collision {ch!r}: "
-                f"{one_chars[ch]!r} vs {preset_id!r}"
-            )
-        one_chars[ch] = str(preset_id)
+        if len(ones) == 1:
+            ch = ones[0]
+            if not _ONE_CHAR_ALIAS_RE.fullmatch(ch):
+                raise ValueError(
+                    f"static one-char alias must be [a-z0-9]; got {ch!r} for {preset_id!r}"
+                )
+            if ch in one_chars:
+                raise ValueError(
+                    f"static one-char alias collision {ch!r}: "
+                    f"{one_chars[ch]!r} vs {preset_id!r}"
+                )
+            one_chars[ch] = str(preset_id)
 
     expected = set(STRUCT_SHAPES)
     got = set(by_shape)
@@ -578,9 +718,9 @@ def validate_static_shape_ownership(
             "STATIC table does not own STRUCT_SHAPES exactly once; "
             f"missing={missing!r} extra={extra!r}"
         )
-    if len(one_chars) != 36:
+    if len(one_chars) > 36:
         raise ValueError(
-            f"expected 36 unique one-char static aliases; got {len(one_chars)}"
+            f"at most 36 unique one-char static aliases; got {len(one_chars)}"
         )
 
 
@@ -698,7 +838,7 @@ def build_symbol_index(
     """
     caller_supplied = families is not None
     if families is None:
-        from mapcog.worldform_catalog import ACTORS, CAMERAS, SCENES, STATICS
+        from pipeline.spatial.worldform.worldform_catalog import ACTORS, CAMERAS, SCENES, STATICS
 
         families = {
             "scene": SCENES,

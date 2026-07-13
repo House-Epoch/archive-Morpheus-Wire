@@ -2,15 +2,16 @@
 
 Contract (Mapcog product model)::
 
-    SYSTEM (cached): how to use WorldForm / micro dialect / catalog routes
-    USER:            free-form user input (scene brief only)
-    ASSISTANT:       !mc1 prefix form only
+    SYSTEM (mechanical): WorldForm primer + full pinned catalog + symbol index
+    USER:                free-form user input (scene brief only)
+    ASSISTANT:           !mc1 prefix form only
          │
          ▼
     established mechanical route: parse → compile → construct → render
 
-No second LLM after form is accepted. System prompt is built once per
-(catalog digest × options) and reused for every user turn.
+No second LLM after form is accepted. The system prompt is rebuilt from the
+live catalog lock (keyed by catalog digest × options) so every reply carries
+the current registry without hand-maintained prompt prose.
 """
 
 from __future__ import annotations
@@ -34,18 +35,18 @@ The USER message is the scene brief only — do not ask clarifying questions.
 After you emit !mc1, a deterministic pipeline (no LLM) expands presets,
 locks µu geometry, and renders the world. Invented aliases will fail closed.
 
-CRITICAL — CATALOG PACKS ARE REAL GEOMETRY:
-Bare plate aliases (@v @c @t …) expand FIXED pinned recipes (e.g. @v always
-builds the same river-valley + lantern city kit). They are NOT free-form
-story meshes. If the user names people, bridges, a dojo, plaza shops, a
-drive-thru, etc., you must still encode those roles with cast/statics and
-the closest catalog packs — do not collapse a multi-site story to only @v
-unless the brief is purely landscape/region with no town/people focus.
+CRITICAL — CATALOG PHASES ARE REAL SPECIALIZED GEOMETRY:
+Every @ phase / plate alias expands a FIXED pinned recipe (kitchen, garage,
+street, bridge, park, warehouse, living room, plates, …). They are not empty
+labels. Prefer the specialized phase that matches the place; compose many
+symbols for freeform multi-site stories. Bare mega-plates (@v/@c/@s) are
+accelerators only when the brief truly matches — do not collapse named
+people, bridges, shops, or distinct rooms into a single plate alias.
 """
 
 _CACHE_LOCK = threading.Lock()
 # Bump when agent role / output rules change so cached system text refreshes.
-_PROMPT_REVISION = 3
+_PROMPT_REVISION = 7
 # key → {system, sha256, chars, catalog_sha256, include_catalog, include_micro}
 _SYSTEM_CACHE: dict[tuple[Any, ...], dict[str, Any]] = {}
 
@@ -62,10 +63,10 @@ def _cache_key(*, include_catalog: bool, include_micro: bool) -> tuple[Any, ...]
 
 def form_system_prompt(
     *,
-    include_catalog: bool = False,
+    include_catalog: bool = True,
     include_micro: bool = True,
 ) -> str:
-    """Full system prompt: agent role + WorldForm primer + symbol kinds + rules."""
+    """Full system prompt: agent role + mechanically built primer/catalog + rules."""
     primer = worldform.primer(
         include_catalog=include_catalog,
         include_micro=include_micro,
@@ -76,35 +77,62 @@ def form_system_prompt(
         f"{symbol_kind_primer_block()}\n\n"
         "OUTPUT RULES:\n"
         "1. Reply with exactly one !mc1 WorldForm program (first token !mc1).\n"
-        "2. Prefer compact catalog aliases, but NEVER drop named people or distinct\n"
-        "   places just to save characters. Shortest that still covers the brief.\n"
+        "2. Cover every distinct place and named person. Multi-symbol programs of\n"
+        "   ~1k–5k characters are welcome when the brief needs freeform structure.\n"
         "3. Bare cast ids OK: &h@tt:w(i,j) — default person preset. Named person → &id.\n"
-        "4. Only prefixes @ + & ^ on the construct form. Never ~ or !a here.\n"
+        "4. Prefixes @ + & ^ (or Unicode ⌂▣☺◎ / fullwidth ＠＋＆＾). Never ~ or !a here.\n"
         "5. No markdown fences, no prose, no JSON, no explanations.\n"
-        "6. Density lives in presets — do not hand-place every prop if a pack fits.\n"
-        "7. Established routes: @t tea room, @a apartment, @u suburb, @q lantern,\n"
-        "   @c city, @f farm, @v region, @k kitchen, @o office, @b bath, @h hall.\n"
-        "8. Furniture anchors (tt/dk/lg/bd) exist inside room kits. Prefer @t/@o for\n"
-        "   cast at furniture; @c/@v also expand those rooms so &h@tt is valid on @c.\n"
-        "   Prefer :n/:w/:e or bare center over :s when unsure about footprint.\n"
-        "9. Scope pick: town/plaza/shops/dojo/drive-thru/haircut/grocery focus → @c\n"
-        "   or @q (not bare @v). Pure km-scale valley/region landscape → @v.\n"
-        "   Multi-site (hill + two rivers + east town + west dojo): prefer @c with\n"
-        "   cast for the resident, or @v only if regional terrain is primary AND you\n"
-        "   still add cast for named people. Map dojo≈inn/housing, shops≈market/shop.\n"
-        "10. Example multi-site town: !mc1 @c &n@room_market:c ^f>n\n"
+        "6. Use specialized phase kits for common places (@k kitchen, @l living,\n"
+        "   @b bath, @h hall, @g garage, @p parking, @warehouse, @n park,\n"
+        "   @e street, @bridge, @plaza, @mall, @gas, @house_det, @shack, @yard,\n"
+        "   @balcony, @classroom, @restaurant, @cafe, …). Unique meshes: +door,\n"
+        "   +stairs, +fence, +car, +truck, +house, +skyscraper, +bush, +stage.\n"
+        "   Prefab plates (@a/@u/@q/@c/@s/@f/@v) only when they honestly match.\n"
+        "7. Compose rooms with relations in mind: internal doors/mates stay open;\n"
+        "   entry/exit openings are external; related rooms/levels get outer wrap,\n"
+        "   hall-gap fill, outer windows, and multi-level stairs (PCG laws).\n"
+        "8. Furniture anchors (tt/dk/lg/bd) exist inside room kits. Prefer kit-local\n"
+        "   cast placement. Prefer :n/:w/:e or bare center over :s when unsure.\n"
+        "   Repeated kit furniture uses room-qualified ids\n"
+        "   (room_dojo_practice_b_practice_mat) — never bare ambiguous practice_mat.\n"
+        "9. Scope pick: full positive conjunction only for @s — explicit two streams,\n"
+        "   two bridges, east town with barber+grocery+drive-through, west dojo with\n"
+        "   courtyard/practice rooms, and (when named) Noah+hill/home — OR trusted id\n"
+        "   plate.twin_stream_town@1. Negated/quoted/sign-only twin-stream mentions → not @s.\n"
+        "   Bare plurals / generic town+streams+bridges → not @s. Pure km valley → @v.\n"
+        "   Lantern quarter → @q. Generic city/plaza/shops → @c.\n"
+        "   Never invent &h/residents for @s; only explicit Noah yields &noah focus.\n"
+        "   Never invent cast for place-only briefs (dojo courtyard, plaza alone).\n"
+        "   Targeted person intent (not generic clause negation): negation only\n"
+        "   suppresses cast when aimed at person/name/pronoun or include/show/\n"
+        "   feature/appear/present/depict/add/remove/exclude. Negation about\n"
+        "   cars/shops/buildings does not suppress positive person evidence.\n"
+        "   Carry name/pronoun across adjacent clauses (Noah? Never downtown;\n"
+        "   Do not include him: Noah). Bare name without presence → no cast.\n"
+        "   Generic people/residents need with/populated/crowded/featuring/lives.\n"
+        "   Ambiguous/conflicting person intent denies cast.\n"
+        "   Never invent a hill-home cast for unrelated Noah downtown/apartment prose.\n"
+        "   Ambiguous kit anchors (practice_mat) require room-qualified ids; bare\n"
+        "   multi-room anchors fail closed (MCG-E-REF-006).\n"
+        "10. Exact Noah/hill-home product form:\n"
+        "    !mc1 @s &noah@room_hill_home:c ^f>noah\n"
+        "    Full layout without named person: !mc1 @s\n"
+        "    Generic multi-site town: !mc1 @c &n@room_market:c ^f>n\n"
         "    Example tea cast: !mc1 @t &h@tt:w(i,j) &g@tt:e(i,m) ^f>g\n"
-        "    Map: plaza/shops→room_market or bld_market, dojo/practice→inn/housing,\n"
-        "    hill home can stay as cast in town until a dedicated home room exists.\n"
     )
 
 
 def cached_system_prompt(
     *,
-    include_catalog: bool = False,
+    include_catalog: bool = True,
     include_micro: bool = True,
 ) -> dict[str, Any]:
-    """Return cached system prompt metadata + text (thread-safe)."""
+    """Return system prompt rebuilt from the live catalog lock (thread-safe).
+
+    Cache key includes ``catalog_sha256`` so any catalog edit invalidates prior
+    prompt text automatically. Callers still get a fresh mechanical registry
+    view per digest without hand-editing prompt files.
+    """
     key = _cache_key(include_catalog=include_catalog, include_micro=include_micro)
     with _CACHE_LOCK:
         hit = _SYSTEM_CACHE.get(key)
@@ -122,6 +150,7 @@ def cached_system_prompt(
             "compiler": worldform.COMPILER_VERSION,
             "include_catalog": bool(include_catalog),
             "include_micro": bool(include_micro),
+            "mechanical_catalog": True,
             "role": "form_agent",
         }
         _SYSTEM_CACHE[key] = row
@@ -151,7 +180,7 @@ def run_agent(
     *,
     provider: Optional[str] = None,
     model: Optional[str] = None,
-    include_catalog: bool = False,
+    include_catalog: bool = True,
     include_micro: bool = True,
     allow_mock: bool = True,
     repair: bool = True,
@@ -160,7 +189,10 @@ def run_agent(
     out_dir: Optional[str] = None,
     width: int = 900,
 ) -> dict[str, Any]:
-    """Form agent turn: cached system + user input → form → optional construct.
+    """Form agent turn: mechanical catalog system + user input → form → build.
+
+    System prompt always embeds the current pinned catalog (default) so the
+    registry is maintained mechanically for every LLM reply.
 
     When ``build=True``, continues on the established mechanical route
     (``form_emit.emit_and_construct`` / worldform.construct).
@@ -241,12 +273,14 @@ def run_agent(
         "catalog_sha256": cached["catalog_sha256"],
         "user_chars": brief_chars,
         "pipeline": [
-            "cached_system_prompt",
+            "mechanical_catalog_system_prompt",
             "user_input",
             "llm_emit_!mc1",
             "parse_compile",
             *(["construct_render", "default_camera_pack"] if build else []),
         ],
+        "mechanical_catalog": True,
+        "include_catalog": bool(include_catalog),
     }
     return result
 

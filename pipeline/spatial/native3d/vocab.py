@@ -1,5 +1,3 @@
-# Factored from MapCog.ai directional_engine at commit
-# 1d0424f530db229c817ce5950206a3a00fe822fe; kept deterministic and in-process.
 """Controlled output vocabularies for the directional engine.
 
 These mirror the original Morpheus Wire engine (``pipeline/directional/js/
@@ -39,11 +37,18 @@ EYE_DIR_VOCAB: tuple[str, ...] = (
 # Depth bands (subset of SCREEN_POS used for the `depth` field).
 DEPTH_TOKENS: tuple[str, ...] = ("foreground", "midground", "background")
 
-# Logical primitive shapes a structure/prop may take in the 3D render.
+# Logical primitive + compound prefab shapes a structure/prop may take.
 STRUCT_SHAPES: tuple[str, ...] = (
     "box", "low_box", "cylinder", "pillar", "sphere", "cone",
     # taxonomy-driven solids (geom_profile / render3d)
     "slab", "flat", "mat", "shelf", "counter", "alcove",
+    # pretuned compound prefabs (geom_prefabs)
+    "lamp", "chair", "stool", "table", "desk", "bench", "bed", "cabinet",
+    "sofa", "crate", "tree", "plant", "sign", "stall", "fridge", "stove",
+    "sink", "toilet", "tub", "well", "road", "path", "building", "building_shell",
+    # v2 unique meshes (mapcog_v2.mmap) — specialized common items
+    "door", "stairs", "fence", "railing", "bush", "car", "truck",
+    "stage", "skyscraper", "house", "strip", "plane",
 )
 
 # ---------------------------------------------------------------------------

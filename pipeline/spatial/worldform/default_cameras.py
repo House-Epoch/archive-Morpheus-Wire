@@ -1,4 +1,4 @@
-﻿"""Mechanical default camera pack â€” interior orbitals + exterior angles.
+"""Mechanical default camera pack — interior orbitals + exterior angles.
 
 Always deterministic. No LLM. Used after WorldForm construct / zoom ladder to
 produce a standard set of PNG stills:
@@ -235,7 +235,7 @@ def render_default_camera_pack(
                 cameras.append(entry)
 
     # Exterior only when root is larger than a single room shell.
-    # Regional/city exteriors are already in the zoom ladder â€” skip duplicate
+    # Regional/city exteriors are already in the zoom ladder — skip duplicate
     # soft-GL massing shots that previously OOM-killed the delivery process.
     root_is_room = bool(root_node and root_node.get("kind") == "room")
     skip_large_exterior = root_scale in ("regional", "city", "provenance")
