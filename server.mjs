@@ -65,12 +65,14 @@ function sendJson(response, status, body, traceId) {
   response.end(payload);
 }
 
+const REQUESTS_PER_MINUTE = Number(process.env.REQUESTS_PER_MINUTE ?? 30);
+
 function consumeRateLimit(request) {
   const address = request.socket.remoteAddress ?? 'unknown';
   const now = Date.now();
   const prior = rateBuckets.get(address) ?? [];
   const recent = prior.filter((timestamp) => now - timestamp < 60000);
-  if (recent.length >= 4) return false;
+  if (recent.length >= REQUESTS_PER_MINUTE) return false;
   recent.push(now);
   rateBuckets.set(address, recent);
   return true;
@@ -159,7 +161,7 @@ const server = createServer(async (request, response) => {
           limits: {
             promptCharacters: 8000,
             expandedEntities: 5000,
-            requestsPerMinute: 4,
+            requestsPerMinute: REQUESTS_PER_MINUTE,
           },
         },
         traceId,
