@@ -4,19 +4,94 @@ export const XAI_MODEL = 'grok-4.3';
 const XAI_RESPONSES_URL = 'https://api.x.ai/v1/responses';
 const XAI_ATTEMPT_TIMEOUT_MS = 60000;
 const MODEL_EDGE_ARTIFACTS = /^[\s\u200B\u2060\uFEFF]+|[\s\u200B\u2060\uFEFF]+$/gu;
-const WHOLE_SOURCE_FENCE = /^\x60{3}(?:mcg|spatiallang)?[ \t]*\r?\n([\s\S]*?)\r?\n\x60{3}$/iu;
+const WHOLE_SOURCE_FENCE = /^\x60{3}(?:mcg|spatiallang|mtl)?[ \t]*\r?\n([\s\S]*?)\r?\n\x60{3}$/iu;
 const WHOLE_JSON_FENCE = /^\x60{3}json[ \t]*\r?\n([\s\S]*?)\r?\n\x60{3}$/iu;
+const STATEMENT_LINE = /^[ \t]*(?:W|P|R|L|C|X|A|K|M|D|Q)\b/u;
+const WORLD_HEADER_LINE = /^[ \t]*W\b/u;
 
+/**
+ * Strip model wrappers and extract a compile-ready SpatialLang document.
+ * Tolerates preamble, markdown fences, few-shot NL/END markers, and
+ * double-escaped newlines without inventing codes or geometry.
+ */
 export function normalizeModelSource(source) {
   if (typeof source !== 'string') return source;
   let normalized = source.normalize('NFC').replace(MODEL_EDGE_ARTIFACTS, '');
-  const fenced = WHOLE_SOURCE_FENCE.exec(normalized);
-  if (fenced) normalized = fenced[1].replace(MODEL_EDGE_ARTIFACTS, '');
-  normalized = normalized.replace(/^SpatialLang\s*:\s*(?=W\s)/iu, '');
-  return normalized.replace(MODEL_EDGE_ARTIFACTS, '');
+
+  // Some providers/models emit literal "\n" sequences instead of newlines.
+  if (!normalized.includes('\n') && /\\n/.test(normalized)) {
+    normalized = normalized.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n').replace(/\\t/g, '\t');
+  }
+
+  const wholeFence = WHOLE_SOURCE_FENCE.exec(normalized);
+  if (wholeFence) {
+    normalized = wholeFence[1].replace(MODEL_EDGE_ARTIFACTS, '');
+  } else {
+    // Partial fences: drop opening/closing fence lines if present.
+    normalized = normalized
+      .replace(/^\s*\x60{3}(?:mcg|spatiallang|mtl)?[ \t]*\r?\n/iu, '')
+      .replace(/\r?\n\x60{3}[ \t]*\s*$/u, '');
+  }
+
+  normalized = normalized
+    .replace(/^(?:SpatialLang|Mapcog|MapCog|MTL|MCG)\s*:\s*/iu, '')
+    .replace(MODEL_EDGE_ARTIFACTS, '');
+
+  const rawLines = normalized.split(/\r?\n/);
+  const start = rawLines.findIndex((line) => WORLD_HEADER_LINE.test(line));
+  if (start < 0) {
+    return normalized.replace(MODEL_EDGE_ARTIFACTS, '').trim();
+  }
+
+  const cleaned = [];
+  for (let i = start; i < rawLines.length; i += 1) {
+    const line = rawLines[i];
+    const trimmed = line.trim();
+    if (!trimmed) {
+      if (cleaned.length) cleaned.push('');
+      continue;
+    }
+    if (/^END\b/iu.test(trimmed)) break;
+    if (/^NL\b/iu.test(trimmed)) continue;
+    if (/^\x60{3}/u.test(trimmed)) break;
+    if (STATEMENT_LINE.test(line) || trimmed.startsWith('#')) {
+      cleaned.push(line.replace(/^[ \t]+/u, ''));
+      continue;
+    }
+    // Trailing prose after a valid document — stop rather than feed it to the parser.
+    if (cleaned.length) break;
+  }
+
+  return cleaned.join('\n').replace(MODEL_EDGE_ARTIFACTS, '').trim();
 }
 
 export const normalizeModelMtl = normalizeModelSource;
+
+/**
+ * Fix frequent model slips that the grammar rejects hard, without inventing geometry.
+ * Example: `R bed id` → `R bed() id` for known zero-arg assembly rules.
+ */
+export function repairCommonAgentSyntax(source, registry) {
+  if (typeof source !== 'string' || !registry) return source;
+  const rulesByCode = registry.rulesByCode instanceof Map
+    ? registry.rulesByCode
+    : new Map((registry.rules ?? []).map((rule) => [rule.code, rule]));
+
+  return source
+    .split(/\r?\n/)
+    .map((line) => {
+      const match = /^([ \t]*R[ \t]+)([a-z][a-z0-9]*)([ \t]+)([A-Za-z0-9_.*@].*)$/u.exec(line);
+      if (!match) return line;
+      const [, prefix, code, space, rest] = match;
+      if (rest.startsWith('(')) return line;
+      const rule = rulesByCode.get(code);
+      if (!rule) return line;
+      // Only auto-close empty call forms for rules that do not require modifiers.
+      if (rule.mandatoryModifier) return line;
+      return prefix + code + '()' + space + rest;
+    })
+    .join('\n');
+}
 
 export function buildSystemPrompt(registry, profile = 'BUILD') {
   return generatedSystemPrompt(registry, profile);
@@ -28,7 +103,13 @@ const OUTPUT_SCHEMA = {
   properties: {
     title: { type: 'string', minLength: 1, maxLength: 80 },
     summary: { type: 'string', minLength: 1, maxLength: 300 },
-    source: { type: 'string', minLength: 1, maxLength: 2048 },
+    source: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 4096,
+      description:
+        'SpatialLang document only. Must begin with a W world header (W seed=… u=m tod=…). No markdown, no prose, no NL/END markers.',
+    },
     warnings: {
       type: 'array',
       maxItems: 8,
@@ -37,6 +118,13 @@ const OUTPUT_SCHEMA = {
   },
   required: ['title', 'summary', 'source', 'warnings'],
 };
+
+const STRUCTURED_OUTPUT_CONTRACT = [
+  'Return JSON with title, summary, source, and warnings.',
+  'The source field is a SpatialLang document only: first non-empty line MUST be a W world header like "W seed=42 u=m tod=day scope=building".',
+  'Do not put markdown fences, NL/END few-shot labels, explanations, or URLs in source.',
+  'title and summary are short English labels for the UI; they must never appear inside source.',
+].join(' ');
 
 function extractOutputText(payload) {
   for (const item of payload.output ?? []) {
@@ -127,6 +215,7 @@ export async function generateSpatialLangWithGrok({
     const userContent = validationFeedback
       ? [
           'Generate a fresh document from the scene brief below.',
+          STRUCTURED_OUTPUT_CONTRACT,
           'A prior independent draft was rejected by the deterministic validator:',
           validationFeedback.code + ' - ' + validationFeedback.message,
           ...(validationFeedback.repairLine ? ['Machine repair line: ' + validationFeedback.repairLine] : []),
@@ -134,7 +223,7 @@ export async function generateSpatialLangWithGrok({
           'Scene brief:',
           prompt.trim(),
         ].join('\n')
-      : prompt.trim();
+      : [STRUCTURED_OUTPUT_CONTRACT, 'Scene brief:', prompt.trim()].join('\n');
     const response = await fetch(XAI_RESPONSES_URL, {
       method: 'POST',
       headers: {
@@ -148,7 +237,10 @@ export async function generateSpatialLangWithGrok({
         reasoning: { effort: 'low' },
         max_output_tokens: 3000,
         input: [
-          { role: 'system', content: buildSystemPrompt(registry, profile) },
+          {
+            role: 'system',
+            content: buildSystemPrompt(registry, profile) + '\n\n' + STRUCTURED_OUTPUT_CONTRACT,
+          },
           { role: 'user', content: userContent },
         ],
         text: {
@@ -178,7 +270,7 @@ export async function generateSpatialLangWithGrok({
     }
     return {
       ...result,
-      source: normalizeModelSource(result.source),
+      source: repairCommonAgentSyntax(normalizeModelSource(result.source), registry),
       model: payload.model ?? XAI_MODEL,
       responseId: payload.id ?? null,
       usage: responseUsage(payload),

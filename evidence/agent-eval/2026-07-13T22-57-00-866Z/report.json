@@ -1,0 +1,173 @@
+{
+  "generatedAt": "2026-07-13T22:58:23.695Z",
+  "model": "grok-4.3",
+  "outDir": "C:\\Users\\Nikoles\\Documents\\0.Blackbox\\0.creation_engine\\SpatialLang\\evidence\\agent-eval\\2026-07-13T22-57-00-866Z",
+  "total": 10,
+  "succeeded": 0,
+  "failed": 10,
+  "matchPass": 0,
+  "matchPartial": 0,
+  "matchFail": 0,
+  "cases": [
+    {
+      "id": "01-kitchen-dusk",
+      "prompt": "A compact kitchen at dusk with a sink, stove, fridge, a table, and two chairs. Named cook: Mira.",
+      "ok": false,
+      "error": {
+        "code": "ERR_INVALID_ARG_TYPE",
+        "message": "The \"data\" argument must be of type string or an instance of Buffer, TypedArray, or DataView. Received undefined",
+        "repairLine": null,
+        "generationAttempts": null,
+        "sourceHead": ""
+      },
+      "durationMs": 4940,
+      "agent": null,
+      "evaluation": null,
+      "png": null
+    },
+    {
+      "id": "02-reading-nook",
+      "prompt": "A quiet reading room with a chair, table, bookshelf, floor lamp, and a named reader called Beth.",
+      "ok": false,
+      "error": {
+        "code": "ERR_INVALID_ARG_TYPE",
+        "message": "The \"data\" argument must be of type string or an instance of Buffer, TypedArray, or DataView. Received undefined",
+        "repairLine": null,
+        "generationAttempts": null,
+        "sourceHead": ""
+      },
+      "durationMs": 5991,
+      "agent": null,
+      "evaluation": null,
+      "png": null
+    },
+    {
+      "id": "03-two-story-house",
+      "prompt": "A two-story house with a kitchen, living room, and bathroom. Put Ada in the kitchen and Mark in the living room.",
+      "ok": false,
+      "error": {
+        "code": "ERR_INVALID_ARG_TYPE",
+        "message": "The \"data\" argument must be of type string or an instance of Buffer, TypedArray, or DataView. Received undefined",
+        "repairLine": null,
+        "generationAttempts": null,
+        "sourceHead": ""
+      },
+      "durationMs": 5984,
+      "agent": null,
+      "evaluation": null,
+      "png": null
+    },
+    {
+      "id": "04-gas-station-night",
+      "prompt": "A gas station at night with a named attendant Kai and eight background travelers.",
+      "ok": false,
+      "error": {
+        "code": "ERR_INVALID_ARG_TYPE",
+        "message": "The \"data\" argument must be of type string or an instance of Buffer, TypedArray, or DataView. Received undefined",
+        "repairLine": null,
+        "generationAttempts": null,
+        "sourceHead": ""
+      },
+      "durationMs": 4331,
+      "agent": null,
+      "evaluation": null,
+      "png": null
+    },
+    {
+      "id": "05-bedroom-set",
+      "prompt": "A bedroom with a bed, two end tables, a wardrobe, and a window. Resident: Nora.",
+      "ok": false,
+      "error": {
+        "code": "MCG100",
+        "message": "R requires a rule call at 3:1",
+        "repairLine": "E! R:3 syntax msg=r-requires-a-rule-call",
+        "generationAttempts": 3,
+        "sourceHead": "W seed=555 u=m tod=day scope=building\nR rom(type=bedroom) bedroom1 *\nR bed bedroom1.bedset *\nP wr bedroom1.wardrobe @bedroom1\nP wd bedroom1.window @bedroom1\nC nora @bedroom1"
+      },
+      "durationMs": 23010,
+      "agent": null,
+      "evaluation": null,
+      "png": null
+    },
+    {
+      "id": "06-city-plaza",
+      "prompt": "A small town plaza for about 150 people with a central plaza and some crowd extras.",
+      "ok": false,
+      "error": {
+        "code": "ERR_INVALID_ARG_TYPE",
+        "message": "The \"data\" argument must be of type string or an instance of Buffer, TypedArray, or DataView. Received undefined",
+        "repairLine": null,
+        "generationAttempts": null,
+        "sourceHead": ""
+      },
+      "durationMs": 15521,
+      "agent": null,
+      "evaluation": null,
+      "png": null
+    },
+    {
+      "id": "07-office-desk",
+      "prompt": "A simple office with a desk, office chair, monitor, and laptop. Worker named Sam.",
+      "ok": false,
+      "error": {
+        "code": "ERR_INVALID_ARG_TYPE",
+        "message": "The \"data\" argument must be of type string or an instance of Buffer, TypedArray, or DataView. Received undefined",
+        "repairLine": null,
+        "generationAttempts": null,
+        "sourceHead": ""
+      },
+      "durationMs": 6055,
+      "agent": null,
+      "evaluation": null,
+      "png": null
+    },
+    {
+      "id": "08-park-trees",
+      "prompt": "An outdoor lot at dawn with three trees, a bench, a lamp post, and a short fence.",
+      "ok": false,
+      "error": {
+        "code": "ERR_INVALID_ARG_TYPE",
+        "message": "The \"data\" argument must be of type string or an instance of Buffer, TypedArray, or DataView. Received undefined",
+        "repairLine": null,
+        "generationAttempts": null,
+        "sourceHead": ""
+      },
+      "durationMs": 6257,
+      "agent": null,
+      "evaluation": null,
+      "png": null
+    },
+    {
+      "id": "09-dining-scene",
+      "prompt": "A dining arrangement with a table and four chairs. Host named Leo sits at the table.",
+      "ok": false,
+      "error": {
+        "code": "ERR_INVALID_ARG_TYPE",
+        "message": "The \"data\" argument must be of type string or an instance of Buffer, TypedArray, or DataView. Received undefined",
+        "repairLine": null,
+        "generationAttempts": null,
+        "sourceHead": ""
+      },
+      "durationMs": 4531,
+      "agent": null,
+      "evaluation": null,
+      "png": null
+    },
+    {
+      "id": "10-village-tower",
+      "prompt": "A small village for 200 people with one unusually tall tower that must stay where it is placed.",
+      "ok": false,
+      "error": {
+        "code": "ERR_INVALID_ARG_TYPE",
+        "message": "The \"data\" argument must be of type string or an instance of Buffer, TypedArray, or DataView. Received undefined",
+        "repairLine": null,
+        "generationAttempts": null,
+        "sourceHead": ""
+      },
+      "durationMs": 6205,
+      "agent": null,
+      "evaluation": null,
+      "png": null
+    }
+  ]
+}

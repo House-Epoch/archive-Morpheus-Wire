@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeModelSource, parseGrokStructuredOutput } from '../src/agent.mjs';
+import { normalizeModelSource, parseGrokStructuredOutput, repairCommonAgentSyntax } from '../src/agent.mjs';
 import { AgentValidationError, generateValidatedScene } from '../src/agent-pipeline.mjs';
 import { compileSpatialLang } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
@@ -37,9 +37,27 @@ test('normalizes whole model wrappers without weakening the compiler', async () 
   const wrapped = '\u200B' + fence + 'spatiallang\n' + VALID_SOURCE + '\n' + fence + '\u2060';
   assert.equal(normalizeModelSource(wrapped), VALID_SOURCE);
   assert.equal(normalizeModelSource('SpatialLang: ' + VALID_SOURCE), VALID_SOURCE);
+  assert.equal(
+    normalizeModelSource('Here is the document:\n' + VALID_SOURCE + '\nThanks!'),
+    VALID_SOURCE,
+  );
+  assert.equal(
+    normalizeModelSource('NL [room] A room\n' + VALID_SOURCE + '\nEND [room]'),
+    VALID_SOURCE,
+  );
+  assert.equal(
+    normalizeModelSource(VALID_SOURCE.replace(/\n/g, '\\n')),
+    VALID_SOURCE,
+  );
 
   const registry = await loadRegistry();
   assert.throws(() => compileSpatialLang(VALID_SOURCE + '\ntrailing prose', registry), /Unknown statement prefix/);
+  const repaired = repairCommonAgentSyntax(
+    'W seed=1 u=m tod=day\nR bed room1.bedset *\nR rom(type=bedroom) room1 *',
+    registry,
+  );
+  assert.match(repaired, /^R bed\(\) room1\.bedset \*$/mu);
+  assert.match(repaired, /^R rom\(type=bedroom\) room1 \*$/mu);
 });
 
 test('parses a whole fenced structured response and classifies incomplete output', () => {

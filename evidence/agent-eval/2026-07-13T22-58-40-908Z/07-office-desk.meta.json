@@ -1,0 +1,37 @@
+{
+  "title": "Simple Office Scene",
+  "summary": "A simple office with desk, office chair, monitor, laptop and named worker Sam.",
+  "warnings": [],
+  "usage": {
+    "inputTokens": 10836,
+    "outputTokens": 543,
+    "totalTokens": 11379,
+    "cachedTokens": 10816,
+    "costUsdTicks": 35457000,
+    "attempts": 1
+  },
+  "generationAttempts": 1,
+  "worldHash": "56ca4a0311f41bd0b82272a89622f416e912a20e0cb346d51aaf3dad502b05d7",
+  "primitiveCount": 9,
+  "labelCount": 8,
+  "entityCodes": [
+    "rm",
+    "bd",
+    "et",
+    "dk",
+    "ch",
+    "mn",
+    "lt",
+    "person"
+  ],
+  "labels": [
+    "Office",
+    "Bd 1",
+    "Et 1",
+    "Desk",
+    "Chair",
+    "Monitor",
+    "Laptop",
+    "Sam"
+  ]
+}

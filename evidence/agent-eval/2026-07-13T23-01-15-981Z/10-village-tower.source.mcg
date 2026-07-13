@@ -1,0 +1,3 @@
+W seed=42 u=m tod=day scope=region
+R stl(pop=200) village1
+P sy village1.tower @120,0,80 s!=12,48,12

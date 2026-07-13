@@ -1,0 +1,37 @@
+{
+  "title": "Quiet Reading Room",
+  "summary": "A reading room with chair, table, bookshelf, floor lamp, and named reader Beth.",
+  "warnings": [],
+  "usage": {
+    "inputTokens": 10839,
+    "outputTokens": 742,
+    "totalTokens": 11581,
+    "cachedTokens": 10816,
+    "costUsdTicks": 40469500,
+    "attempts": 1
+  },
+  "generationAttempts": 1,
+  "worldHash": "f2cc73e20d1669025e33484b197b927a0d6ebf19e76043b392ef733bced0cda4",
+  "primitiveCount": 9,
+  "labelCount": 8,
+  "entityCodes": [
+    "rm",
+    "bd",
+    "et",
+    "ch",
+    "tb",
+    "sh",
+    "fl",
+    "person"
+  ],
+  "labels": [
+    "Reading",
+    "Bd 1",
+    "Et 1",
+    "Chair",
+    "Table",
+    "Shelf",
+    "Lamp",
+    "Beth"
+  ]
+}

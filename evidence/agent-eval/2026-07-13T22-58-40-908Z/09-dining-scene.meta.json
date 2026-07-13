@@ -1,0 +1,32 @@
+{
+  "title": "Dining Arrangement with Leo",
+  "summary": "A dining table setup with four chairs and named host Leo at the table.",
+  "warnings": [
+    "Grok regenerated after the deterministic SpatialLang validator rejected an earlier draft."
+  ],
+  "usage": {
+    "inputTokens": 32653,
+    "outputTokens": 1989,
+    "totalTokens": 34642,
+    "cachedTokens": 21568,
+    "costUsdTicks": 231423500,
+    "attempts": 3
+  },
+  "generationAttempts": 3,
+  "worldHash": "da2e69b2d09dc6a07427d35eb60d02992a7418949ff731544ce4dd4779ed740c",
+  "primitiveCount": 7,
+  "labelCount": 6,
+  "entityCodes": [
+    "tb",
+    "ch",
+    "person"
+  ],
+  "labels": [
+    "Tb 1",
+    "Ch 1",
+    "Ch 2",
+    "Ch 3",
+    "Ch 4",
+    "Leo"
+  ]
+}

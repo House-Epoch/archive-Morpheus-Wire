@@ -1,0 +1,46 @@
+{
+  "title": "Village with Tall Tower",
+  "summary": "A 200-person settlement preserving one unusually tall tower via explicit placement.",
+  "warnings": [],
+  "usage": {
+    "inputTokens": 10837,
+    "outputTokens": 689,
+    "totalTokens": 11526,
+    "cachedTokens": 128,
+    "costUsdTicks": 151343500,
+    "attempts": 1
+  },
+  "generationAttempts": 1,
+  "worldHash": "c552638e535b5efa9c0efee9f6da07802212690bf3573b0fb8624fb82724de62",
+  "primitiveCount": 21,
+  "labelCount": 21,
+  "entityCodes": [
+    "hs",
+    "pz",
+    "rd",
+    "sy"
+  ],
+  "labels": [
+    "House 1",
+    "House 2",
+    "House 3",
+    "House 4",
+    "House 5",
+    "House 6",
+    "House 7",
+    "House 8",
+    "Plaza 1",
+    "Road 1",
+    "Road 2",
+    "Road 3",
+    "Road 4",
+    "Road 5",
+    "Road 6",
+    "Road 7",
+    "Road 8",
+    "Road 9",
+    "Arterial 10",
+    "Arterial 11",
+    "Tower"
+  ]
+}

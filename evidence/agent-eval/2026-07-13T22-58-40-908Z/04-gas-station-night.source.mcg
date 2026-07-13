@@ -1,0 +1,4 @@
+W seed=118 u=m tod=night scope=lot
+P gs station1 @0,0,0
+C kai @station1
+X 8 @station1

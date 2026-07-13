@@ -1,0 +1,8 @@
+W seed=123 u=m tod=dawn scope=lot
+P lot lot1 @0,0,0
+P tr tr1 @lot1
+P tr tr2 @lot1
+P tr tr3 @lot1
+P bn bench1 @lot1
+P lp lamp1 @lot1
+P fn fence1 @lot1

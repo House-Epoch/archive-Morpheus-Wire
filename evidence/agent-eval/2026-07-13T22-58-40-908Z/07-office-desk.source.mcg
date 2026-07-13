@@ -1,0 +1,7 @@
+W seed=100 u=m tod=day scope=building
+R rom(type=office) office1 *
+P dk office1.desk @office1
+P ch office1.chair @office1
+P mn office1.monitor @office1
+P lt office1.laptop @office1
+C sam @office1

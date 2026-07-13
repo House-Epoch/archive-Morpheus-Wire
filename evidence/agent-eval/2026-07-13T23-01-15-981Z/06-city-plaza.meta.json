@@ -1,0 +1,54 @@
+{
+  "title": "Small Town Plaza",
+  "summary": "A settlement plaza sized for ~150 people with central plaza and crowd fill.",
+  "warnings": [
+    "Grok regenerated after the deterministic SpatialLang validator rejected an earlier draft."
+  ],
+  "usage": {
+    "inputTokens": 21923,
+    "outputTokens": 1097,
+    "totalTokens": 23020,
+    "cachedTokens": 320,
+    "costUsdTicks": 298102500,
+    "attempts": 2
+  },
+  "generationAttempts": 2,
+  "worldHash": "5b8749082b30a4701769dafdd2348b0ecd0d20b425ebbea3d241553ab569e433",
+  "primitiveCount": 35,
+  "labelCount": 27,
+  "entityCodes": [
+    "hs",
+    "pz",
+    "rd",
+    "extra"
+  ],
+  "labels": [
+    "House 1",
+    "House 2",
+    "House 3",
+    "House 4",
+    "House 5",
+    "House 6",
+    "House 7",
+    "Plaza 1",
+    "Road 1",
+    "Road 2",
+    "Road 3",
+    "Road 4",
+    "Road 5",
+    "Road 6",
+    "Road 7",
+    "Road 8",
+    "Arterial 9",
+    "Arterial 10",
+    "Center",
+    "Xt1",
+    "Xt2",
+    "Xt3",
+    "Xt4",
+    "Xt5",
+    "Xt6",
+    "Xt7",
+    "Xt8"
+  ]
+}

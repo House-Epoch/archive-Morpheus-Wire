@@ -1,0 +1,4 @@
+W seed=55 u=m tod=day scope=region
+R stl(pop=150) town1
+P pz town1.center @town1
+X 10 @town1.center

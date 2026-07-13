@@ -1,0 +1,6 @@
+W seed=55 u=m tod=day scope=building
+R rom(type=bedroom) bedroom1 *
+R bed() bedroom1.bedset *
+P wr bedroom1.wardrobe @bedroom1
+P wd bedroom1.window @bedroom1
+C nora @bedroom1

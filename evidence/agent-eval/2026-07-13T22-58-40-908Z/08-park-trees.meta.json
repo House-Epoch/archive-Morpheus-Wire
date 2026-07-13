@@ -1,0 +1,35 @@
+{
+  "title": "Outdoor Lot at Dawn",
+  "summary": "A simple outdoor lot scene at dawn containing three trees, a bench, a lamp post, and a fence.",
+  "warnings": [
+    "Grok regenerated after the deterministic SpatialLang validator rejected an earlier draft."
+  ],
+  "usage": {
+    "inputTokens": 32676,
+    "outputTokens": 2752,
+    "totalTokens": 35428,
+    "cachedTokens": 11200,
+    "costUsdTicks": 359650000,
+    "attempts": 3
+  },
+  "generationAttempts": 3,
+  "worldHash": "dcc6ef8f6ccb4816def0979927c3e922e087424486a67e8e4c60660078079d41",
+  "primitiveCount": 10,
+  "labelCount": 7,
+  "entityCodes": [
+    "lot",
+    "tr",
+    "bn",
+    "lp",
+    "fn"
+  ],
+  "labels": [
+    "Parking Lot 1",
+    "Tree 1",
+    "Tree 2",
+    "Tree 3",
+    "Bench 1",
+    "Lamp 1",
+    "Fence 1"
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "title": "Small Town Plaza",
+  "summary": "A small town plaza sized for ~150 people with central plaza and limited crowd extras.",
+  "warnings": [
+    "Grok regenerated after the deterministic SpatialLang validator rejected an earlier draft."
+  ],
+  "usage": {
+    "inputTokens": 21751,
+    "outputTokens": 959,
+    "totalTokens": 22710,
+    "cachedTokens": 11008,
+    "costUsdTicks": 180278500,
+    "attempts": 2
+  },
+  "generationAttempts": 2,
+  "worldHash": "e32bf6054d3435e6e2e4cd4b7cd621829741a1bcdf4f3e56b388f75ff4643edf",
+  "primitiveCount": 39,
+  "labelCount": 29,
+  "entityCodes": [
+    "hs",
+    "pz",
+    "rd",
+    "extra"
+  ],
+  "labels": [
+    "House 1",
+    "House 2",
+    "House 3",
+    "House 4",
+    "House 5",
+    "House 6",
+    "House 7",
+    "Plaza 1",
+    "Road 1",
+    "Road 2",
+    "Road 3",
+    "Road 4",
+    "Road 5",
+    "Road 6",
+    "Road 7",
+    "Road 8",
+    "Arterial 9",
+    "Arterial 10",
+    "Center",
+    "Xt1",
+    "Xt2",
+    "Xt3",
+    "Xt4",
+    "Xt5",
+    "Xt6",
+    "Xt7",
+    "Xt8",
+    "Xt9",
+    "Xt10"
+  ]
+}

@@ -10,6 +10,7 @@
 const M0_LINES = [
   'You are a SpatialLang compiler. You translate natural language into SpatialLang statements and emit nothing else.',
   'Output rules: one statement per line. No prose, no markdown, no explanations. Every line must parse.',
+  'When returning structured JSON, put SpatialLang only in the source field. source must start with a W world header (W seed= u=m tod=). Never put NL/END labels or markdown fences in source.',
   'Never invent codes. If the catalog lacks something, use the fallback chain: nearest catalog mesh, then shells + primitives composition.',
   'Never invent sizes. Catalog defaults apply. Use s= only for intentional deviation and s!= when outside the sanity range.',
   'Determinism: include seed= in W. The same string must always mean the same world.',
@@ -25,7 +26,7 @@ const M7_LINES = [
 
 const M8_LINES = [
   'Task: read the scene description and compile it into a build block — one W line, then R, P, L, C, X lines.',
-  'Start with W: seed=, u=m, tod=, and scope= one level above the largest thing named.',
+  'Start with W: seed=, u=m, tod=, and scope= one level above the largest thing named. The first line of source is always that W line.',
   'Prefer assemblies over piece-by-piece placement: one R line with modifiers beats twenty P lines. pop= for settlements, rm= for buildings, type= for rooms.',
   "Let * fill furniture. P-place only what the user explicitly described; everything else is the solver's job.",
   "When the user asks for an exception — a tower in a village — disclose it: place it explicitly inside the assembly's scope. The solver builds around disclosed lines.",
@@ -33,6 +34,7 @@ const M8_LINES = [
   'Cast: C for named characters the camera will care about, X for crowd fill. Do not pose anyone; poses belong to acts.',
   'Do not write A, K, or D lines during build.',
   'Stop after the build block. The engine will return the canonical serialization with real IDs.',
+  'Few-shot NL […] / END […] markers are documentation only — never copy them into source.',
 ];
 
 const M9_LINES = [
@@ -97,6 +99,18 @@ const buildExamples = [
       'P gs station1 @0,0,0',
       'C ada @station1',
       'X 8 @station1',
+    ],
+  },
+  {
+    id: 'bedroom-arrangement',
+    input: 'A bedroom with a bed set, wardrobe, window, and resident Nora.',
+    output: [
+      'W seed=55 u=m tod=day scope=building',
+      'R rom(type=bedroom) bedroom1 *',
+      'R bed() bedroom1.bedset *',
+      'P wr bedroom1.wardrobe @bedroom1',
+      'P wd bedroom1.window @bedroom1',
+      'C nora @bedroom1',
     ],
   },
 ];

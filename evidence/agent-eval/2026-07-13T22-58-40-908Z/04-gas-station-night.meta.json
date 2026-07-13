@@ -1,0 +1,34 @@
+{
+  "title": "Night Gas Station Scene",
+  "summary": "Gas station at night with attendant Kai and eight background travelers.",
+  "warnings": [],
+  "usage": {
+    "inputTokens": 10832,
+    "outputTokens": 504,
+    "totalTokens": 11336,
+    "cachedTokens": 10816,
+    "costUsdTicks": 34432000,
+    "attempts": 1
+  },
+  "generationAttempts": 1,
+  "worldHash": "670e57c7100f8c4c7224c0d01b923cc76264d1b43143abd15706d1a84d005c6e",
+  "primitiveCount": 19,
+  "labelCount": 10,
+  "entityCodes": [
+    "gs",
+    "person",
+    "extra"
+  ],
+  "labels": [
+    "Station 1",
+    "Kai",
+    "Xt1",
+    "Xt2",
+    "Xt3",
+    "Xt4",
+    "Xt5",
+    "Xt6",
+    "Xt7",
+    "Xt8"
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "title": "Bedroom with Nora",
+  "summary": "A bedroom containing a bed set with end tables, wardrobe, window, and resident Nora.",
+  "warnings": [],
+  "usage": {
+    "inputTokens": 10924,
+    "outputTokens": 616,
+    "totalTokens": 11540,
+    "cachedTokens": 10880,
+    "costUsdTicks": 37710000,
+    "attempts": 1
+  },
+  "generationAttempts": 1,
+  "worldHash": "02663d38833cb985f9d521cd2ecb55a93b14bbb896d360a8daee99ed8f234180",
+  "primitiveCount": 10,
+  "labelCount": 9,
+  "entityCodes": [
+    "rm",
+    "bd",
+    "et",
+    "wr",
+    "wd",
+    "person"
+  ],
+  "labels": [
+    "Bedroom",
+    "Bd 1",
+    "Et 1",
+    "Bd 1",
+    "Et 1",
+    "Et 2",
+    "Wardrobe",
+    "Window",
+    "Nora"
+  ]
+}

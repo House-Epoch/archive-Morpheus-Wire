@@ -13,9 +13,9 @@
     "executionPlanPath": "15",
     "executionPlanOId": "fPj2kMcBsis2Oc405tTAKKCv",
     "authority": "Section 15 supersedes section 9. This v3.8 matrix is a roadmap and gate audit; spec/conformance-matrix.json remains a lower-level implementation ledger and cannot certify Gate 4.",
-    "sha256": "sha256:96bcc5b64e5a938152bf8ae937d52d0678e0891365e4d411ac5df7d544dadc67"
+    "sha256": "sha256:458b94a727d2ca40107e168f2f6b0e80bf5d6e3c38ac788682bf76a6913e2c05"
   },
-  "evidenceDigest": "sha256:c95c110307ea0694f2b46afee5c7fa696c35ac73a15a54d74a8728f281c7f9e5",
+  "evidenceDigest": "sha256:e175810bff95ea87d5f8c33294d2e058115ba82dc6a06bd7f52dc5d91aa1563a",
   "policy": {
     "statuses": {
       "missing": "One or more required implementation artifacts are absent or lack their declared marker.",

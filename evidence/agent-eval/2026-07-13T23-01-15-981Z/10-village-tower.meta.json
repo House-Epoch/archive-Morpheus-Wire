@@ -1,0 +1,46 @@
+{
+  "title": "Village with Tall Tower",
+  "summary": "Small 200-person village with a disclosed tall tower preserved in place.",
+  "warnings": [],
+  "usage": {
+    "inputTokens": 10923,
+    "outputTokens": 597,
+    "totalTokens": 11520,
+    "cachedTokens": 128,
+    "costUsdTicks": 150118500,
+    "attempts": 1
+  },
+  "generationAttempts": 1,
+  "worldHash": "d0d2d05c5c09078525c7bd41a9983e99a5e3c936d10281555bf787e7212f3bbb",
+  "primitiveCount": 21,
+  "labelCount": 21,
+  "entityCodes": [
+    "hs",
+    "pz",
+    "rd",
+    "sy"
+  ],
+  "labels": [
+    "House 1",
+    "House 2",
+    "House 3",
+    "House 4",
+    "House 5",
+    "House 6",
+    "House 7",
+    "House 8",
+    "Plaza 1",
+    "Road 1",
+    "Road 2",
+    "Road 3",
+    "Road 4",
+    "Road 5",
+    "Road 6",
+    "Road 7",
+    "Road 8",
+    "Road 9",
+    "Arterial 10",
+    "Arterial 11",
+    "Tower"
+  ]
+}

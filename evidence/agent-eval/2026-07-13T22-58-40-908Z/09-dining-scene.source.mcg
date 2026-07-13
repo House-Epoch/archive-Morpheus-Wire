@@ -1,0 +1,3 @@
+W seed=123 u=m tod=day scope=room
+R din() dining1 *
+C leo @dining1

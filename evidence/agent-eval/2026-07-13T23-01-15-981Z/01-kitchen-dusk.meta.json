@@ -1,0 +1,40 @@
+{
+  "title": "Compact Kitchen",
+  "summary": "A compact kitchen at dusk with sink, stove, fridge, table, two chairs and cook Mira.",
+  "warnings": [],
+  "usage": {
+    "inputTokens": 10928,
+    "outputTokens": 793,
+    "totalTokens": 11721,
+    "cachedTokens": 128,
+    "costUsdTicks": 155081000,
+    "attempts": 1
+  },
+  "generationAttempts": 1,
+  "worldHash": "4d3de11562a390693820c863c383668d9ee5314ad854b44c5562b9ec1413545f",
+  "primitiveCount": 11,
+  "labelCount": 10,
+  "entityCodes": [
+    "rm",
+    "bd",
+    "et",
+    "sk",
+    "sv",
+    "fr",
+    "tb",
+    "ch",
+    "person"
+  ],
+  "labels": [
+    "Kitchen",
+    "Bd 1",
+    "Et 1",
+    "Sink",
+    "Stove",
+    "Fridge",
+    "Table",
+    "Chair 1",
+    "Chair 2",
+    "Mira"
+  ]
+}

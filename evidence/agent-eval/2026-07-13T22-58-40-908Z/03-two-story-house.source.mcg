@@ -1,0 +1,4 @@
+W seed=7731 u=m tod=dusk scope=lot
+R hs(rm=1,kit=1,liv=1,bth=1)^2 home1 *
+C ada @home1.kit
+C mark @home1.liv

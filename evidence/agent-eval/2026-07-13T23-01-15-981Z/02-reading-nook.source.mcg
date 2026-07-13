@@ -1,0 +1,7 @@
+W seed=73 u=m tod=day scope=building
+R rom(type=reading,decor=4) reading1 *
+P ch reading1.chair @reading1
+P tb reading1.table @reading1
+P sh reading1.bookshelf @reading1
+P fl reading1.lamp @reading1
+C beth @reading1
