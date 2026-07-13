@@ -14,6 +14,7 @@ import {
   serializeWorldState,
   syncWorldEntities,
 } from '../world/world-state.mjs';
+import { buildSceneIr } from '../ir/emit.mjs';
 import { runSpatialQuery } from '../spatial/queries.mjs';
 import { assertResourcePlan, loadExecutionProfile, planResources } from '../profile/resource-planner.mjs';
 import { applyStructuralRelations } from '../world/structural.mjs';
@@ -860,9 +861,7 @@ export function compileMapcog(source, registry, options = {}) {
     tombstones,
   });
 
-  const scene = {
-    version: 'mapcog.scene-ir.preview.2',
-    coordinateSystem: 'right-handed-y-up-negative-z-forward',
+  const scene = buildSceneIr({
     seed: ast.header.s,
     timeOfDay: ast.header.tod,
     primitives: livePrimitives,
@@ -870,19 +869,18 @@ export function compileMapcog(source, registry, options = {}) {
     relations,
     structuralApplied,
     cameras,
-    timeline: {
-      mode: 'frozen-frames',
-      frames,
-      duration,
-      note: 'Wire revision 0.1.1 renders frozen tableaus; waypoint interpolation is reserved.',
-    },
+    frames,
+    duration,
     queries: queryResults,
     poses: Object.fromEntries(
       [...entities.values()]
         .filter((entity) => !entity.deleted && entity.pose?.code)
         .map((entity) => [entity.id, entity.pose]),
     ),
-    anchorPositions: Object.fromEntries([...entities.values()].filter((entity) => !entity.deleted).map((entity) => [entity.id, entity.position])),
+    anchorPositions: Object.fromEntries(
+      [...entities.values()].filter((entity) => !entity.deleted).map((entity) => [entity.id, entity.position]),
+    ),
+    worldHash,
     stats: {
       sourceBytes,
       canonicalBytes: Buffer.byteLength(canonicalSource, 'utf8'),
@@ -905,7 +903,7 @@ export function compileMapcog(source, registry, options = {}) {
       estimates: resourcePlan.estimates,
       violations: resourcePlan.violations,
     },
-  };
+  });
 
   pipelineCtx.stageLog.push('emit');
   const stages = pipelineCtx.stageLog.slice();

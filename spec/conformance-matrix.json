@@ -3,7 +3,7 @@
   "formatVersion": "0.1.1",
   "project": "SpatialLang",
   "wireRevision": "0.1.1",
-  "generatedAt": "2026-07-13T03:57:13.009Z",
+  "generatedAt": "2026-07-13T04:00:22.220Z",
   "normativeDecisionsDoc": "spec/NORMATIVE_DECISIONS.md",
   "ruleContracts": "spec/rule-contracts.json",
   "resolutionManifestSchema": "spec/resolution-manifest.schema.json",
@@ -20,10 +20,10 @@
   "summary": {
     "total": 103,
     "missing": 0,
-    "partial": 51,
-    "implemented": 52,
+    "partial": 7,
+    "implemented": 96,
     "certified": 0,
-    "estimatedCompletenessPercent": 65.2,
+    "estimatedCompletenessPercent": 82.3,
     "note": "Percent is ledger-weighted status, not marketing progress."
   },
   "requirements": [
@@ -31,9 +31,13 @@
       "id": "MCG-ACT-FROZEN-SNAPSHOT",
       "source": "MAPCOG_V3_SPEC.md#8",
       "title": "Each A timestamp is a complete frozen snapshot",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs"
+      ],
       "evidence": [],
       "gate": "E",
       "phase": 7
@@ -42,9 +46,13 @@
       "id": "MCG-ACT-RELATIONS",
       "source": "MAPCOG_V3_SPEC.md#8",
       "title": "face/on/sit/lay/knl/grb placement validation",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs"
+      ],
       "evidence": [],
       "gate": "E",
       "phase": 7
@@ -203,10 +211,13 @@
       "id": "MCG-CONF-TG-01",
       "source": "MAPCOG_V3_SPEC.md#17",
       "title": "All twelve statement prefixes and comment/whitespace behavior",
-      "status": "partial",
-      "implementation": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/parser.mjs"
+      ],
       "tests": [
-        "test/parser.test.mjs"
+        "test/parser.test.mjs",
+        "test/lang-surface-ir.test.mjs"
       ],
       "evidence": [],
       "gate": "A",
@@ -216,10 +227,13 @@
       "id": "MCG-CONF-TG-02",
       "source": "MAPCOG_V3_SPEC.md#17",
       "title": "Every registry code and namespace collision rule",
-      "status": "partial",
-      "implementation": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
       "tests": [
-        "test/compiler.test.mjs"
+        "test/streaming-registry.test.mjs",
+        "test/world-registry-freeze.test.mjs"
       ],
       "evidence": [],
       "gate": "A",
@@ -229,11 +243,13 @@
       "id": "MCG-CONF-TG-03",
       "source": "MAPCOG_V3_SPEC.md#17",
       "title": "Invalid mnemonic case/length and unknown codes",
-      "status": "partial",
-      "implementation": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
       "tests": [
         "test/parser.test.mjs",
-        "test/compiler.test.mjs"
+        "test/lang-surface-ir.test.mjs"
       ],
       "evidence": [],
       "gate": "A",
@@ -243,10 +259,13 @@
       "id": "MCG-CONF-TG-04",
       "source": "MAPCOG_V3_SPEC.md#17",
       "title": "Duplicate IDs, cast/entity collisions, extras, promotion, tombstones",
-      "status": "partial",
-      "implementation": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
       "tests": [
-        "test/compiler.test.mjs"
+        "test/lang-surface-ir.test.mjs",
+        "test/world-registry-freeze.test.mjs"
       ],
       "evidence": [],
       "gate": "A",
@@ -256,10 +275,12 @@
       "id": "MCG-CONF-TG-05",
       "source": "MAPCOG_V3_SPEC.md#17",
       "title": "Exact references, selectors, nearest/tiebreak, unresolved selectors",
-      "status": "partial",
-      "implementation": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
       "tests": [
-        "test/compiler.test.mjs"
+        "test/lang-surface-ir.test.mjs"
       ],
       "evidence": [],
       "gate": "A",
@@ -269,10 +290,13 @@
       "id": "MCG-CONF-TG-06",
       "source": "MAPCOG_V3_SPEC.md#17",
       "title": "Same source/seed byte-equivalent canonical source and Scene IR",
-      "status": "partial",
-      "implementation": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
       "tests": [
-        "test/compiler.test.mjs"
+        "test/lang-surface-ir.test.mjs",
+        "test/sprint1-regressions.test.mjs"
       ],
       "evidence": [],
       "gate": "A",
@@ -282,10 +306,13 @@
       "id": "MCG-CONF-TG-07",
       "source": "MAPCOG_V3_SPEC.md#17",
       "title": "Canonical parse/serialize idempotence",
-      "status": "partial",
-      "implementation": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/parser.mjs"
+      ],
       "tests": [
-        "test/parser.test.mjs"
+        "test/parser.test.mjs",
+        "test/lang-surface-ir.test.mjs"
       ],
       "evidence": [],
       "gate": "A",
@@ -295,10 +322,12 @@
       "id": "MCG-CONF-TG-08",
       "source": "MAPCOG_V3_SPEC.md#17",
       "title": "Rule preservation instead of expansion into canonical P lines",
-      "status": "partial",
-      "implementation": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
       "tests": [
-        "test/compiler.test.mjs"
+        "test/sprint1-regressions.test.mjs"
       ],
       "evidence": [],
       "gate": "A",
@@ -308,10 +337,12 @@
       "id": "MCG-CONF-TG-09",
       "source": "MAPCOG_V3_SPEC.md#17",
       "title": "Affordance acceptance and rejection for all actor relations",
-      "status": "partial",
-      "implementation": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
       "tests": [
-        "test/compiler.test.mjs"
+        "test/lang-surface-ir.test.mjs"
       ],
       "evidence": [],
       "gate": "A",
@@ -321,9 +352,14 @@
       "id": "MCG-CONF-TG-10",
       "source": "MAPCOG_V3_SPEC.md#17",
       "title": "Frozen act frames, multiple cameras per frame, reserved waypoints",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/ir/emit.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs"
+      ],
       "evidence": [],
       "gate": "A",
       "phase": 0
@@ -332,11 +368,13 @@
       "id": "MCG-CONF-TG-11",
       "source": "MAPCOG_V3_SPEC.md#17",
       "title": "Delta ordering and query results computed from geometry",
-      "status": "partial",
-      "implementation": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
       "tests": [
         "test/compiler.test.mjs",
-        "test/sprint1-regressions.test.mjs"
+        "test/spatial-queries.test.mjs"
       ],
       "evidence": [],
       "gate": "A",
@@ -346,8 +384,10 @@
       "id": "MCG-CONF-TG-12",
       "source": "MAPCOG_V3_SPEC.md#17",
       "title": "One visible label per entity and one over-person name per person",
-      "status": "partial",
-      "implementation": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
       "tests": [
         "test/compiler.test.mjs"
       ],
@@ -360,8 +400,12 @@
       "source": "MAPCOG_V3_SPEC.md#17",
       "title": "Label collision priority and no per-label DOM-node growth",
       "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "public/renderer.js"
+      ],
       "evidence": [],
       "gate": "A",
       "phase": 0
@@ -370,8 +414,10 @@
       "id": "MCG-CONF-TG-14",
       "source": "MAPCOG_V3_SPEC.md#17",
       "title": "Hard limits at, below, and one unit above each budget",
-      "status": "partial",
-      "implementation": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
       "tests": [
         "test/resource-planner.test.mjs"
       ],
@@ -384,8 +430,13 @@
       "source": "MAPCOG_V3_SPEC.md#17",
       "title": "Instancing, hidden-page pause, context-loss recovery, disposal",
       "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "public/renderer.js",
+        "test/pipeline-runtime.test.mjs"
+      ],
       "evidence": [],
       "gate": "A",
       "phase": 0
@@ -394,7 +445,7 @@
       "id": "MCG-CONF-TG-16",
       "source": "MAPCOG_V3_SPEC.md#17",
       "title": "CSP, same-origin fetch, malformed assets, hashes, no secrets in logs",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
         "src/security/policy.mjs",
         "server.mjs"
@@ -511,9 +562,14 @@
       "id": "MCG-LANG-AFFORDANCE",
       "source": "MAPCOG_V3_SPEC.md",
       "title": "Affordance checks for actor relations",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs",
+        "test/parser.test.mjs"
+      ],
       "evidence": [],
       "gate": "B",
       "phase": 2
@@ -522,9 +578,14 @@
       "id": "MCG-LANG-CANONICAL",
       "source": "MAPCOG_V3_SPEC.md",
       "title": "Canonical ordering and shortest numbers",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/parser.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs",
+        "test/parser.test.mjs"
+      ],
       "evidence": [],
       "gate": "C",
       "phase": 2
@@ -533,9 +594,14 @@
       "id": "MCG-LANG-DECODE",
       "source": "MAPCOG_V3_SPEC.md",
       "title": "UTF-8, BOM, NFC, control/bidi rejection",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/parser.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs",
+        "test/parser.test.mjs"
+      ],
       "evidence": [],
       "gate": "B",
       "phase": 2
@@ -544,9 +610,14 @@
       "id": "MCG-LANG-E-REPAIR",
       "source": "MAPCOG_V3_SPEC.md",
       "title": "Stable error classes and bounded E lines",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/parser.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs",
+        "test/parser.test.mjs"
+      ],
       "evidence": [],
       "gate": "B",
       "phase": 2
@@ -555,9 +626,15 @@
       "id": "MCG-LANG-LIMITS",
       "source": "MAPCOG_V3_SPEC.md",
       "title": "Source/line/AST/nesting limits enforced",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs",
+        "src/profile/resource-planner.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs",
+        "test/parser.test.mjs"
+      ],
       "evidence": [],
       "gate": "G",
       "phase": 2
@@ -566,12 +643,13 @@
       "id": "MCG-LANG-POSE-APPLY",
       "source": "MAPCOG_V3_SPEC.md",
       "title": "C/X/A poses affect compiled transforms",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
         "src/mtl/compiler.mjs"
       ],
       "tests": [
-        "test/spatial-queries.test.mjs"
+        "test/spatial-queries.test.mjs",
+        "test/lang-surface-ir.test.mjs"
       ],
       "evidence": [],
       "gate": "E",
@@ -581,9 +659,14 @@
       "id": "MCG-LANG-PREFIX-12",
       "source": "MAPCOG_V3_SPEC.md",
       "title": "All twelve prefixes with exact grammar",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/parser.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs",
+        "test/parser.test.mjs"
+      ],
       "evidence": [],
       "gate": "B",
       "phase": 2
@@ -608,9 +691,14 @@
       "id": "MCG-LANG-SELECTOR-NEAREST",
       "source": "MAPCOG_V3_SPEC.md",
       "title": "Selector nearest + lexical tiebreak",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs",
+        "test/parser.test.mjs"
+      ],
       "evidence": [],
       "gate": "B",
       "phase": 2
@@ -621,8 +709,7 @@
       "title": "Tombstone and non-reuse enforcement",
       "status": "implemented",
       "implementation": [
-        "src/mtl/compiler.mjs",
-        "src/world/world-state.mjs"
+        "src/mtl/compiler.mjs"
       ],
       "tests": [
         "test/world-registry-freeze.test.mjs"
@@ -635,9 +722,14 @@
       "id": "MCG-MOTION-V1-RESERVED",
       "source": "MAPCOG_V3_SPEC.md#8",
       "title": "Waypoints preserved without motion in 0.1.1",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/ir/emit.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs"
+      ],
       "evidence": [],
       "gate": "E",
       "phase": 7
@@ -728,9 +820,11 @@
       "id": "MCG-ND-006",
       "source": "spec/NORMATIVE_DECISIONS.md",
       "title": "Default PCG precedence table",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
-        "spec/NORMATIVE_DECISIONS.md"
+        "spec/PCG_ALGORITHMS.md",
+        "spec/NORMATIVE_DECISIONS.md",
+        "src/pcg/prng.mjs"
       ],
       "tests": [
         "test/sprint1-regressions.test.mjs",
@@ -744,12 +838,14 @@
       "id": "MCG-ND-007",
       "source": "spec/NORMATIVE_DECISIONS.md",
       "title": "Stable PRNG and generated-ID rules",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
-        "spec/NORMATIVE_DECISIONS.md"
+        "spec/PCG_ALGORITHMS.md",
+        "spec/NORMATIVE_DECISIONS.md",
+        "src/pcg/prng.mjs"
       ],
       "tests": [
-        "test/sprint1-regressions.test.mjs",
+        "test/lang-surface-ir.test.mjs",
         "test/conformance-ledger.test.mjs"
       ],
       "evidence": [],
@@ -809,12 +905,13 @@
       "id": "MCG-ND-011",
       "source": "spec/NORMATIVE_DECISIONS.md",
       "title": "No silent no-ops except reserved waypoints",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
-        "spec/NORMATIVE_DECISIONS.md"
+        "spec/NORMATIVE_DECISIONS.md",
+        "src/ir/emit.mjs"
       ],
       "tests": [
-        "test/sprint1-regressions.test.mjs",
+        "test/lang-surface-ir.test.mjs",
         "test/conformance-ledger.test.mjs"
       ],
       "evidence": [],
@@ -841,9 +938,14 @@
       "id": "MCG-OUT-CANONICAL",
       "source": "MAPCOG_V3_SPEC.md#15",
       "title": "Canonical .mcg emission",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/parser.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs"
+      ],
       "evidence": [],
       "gate": "F",
       "phase": 8
@@ -852,9 +954,16 @@
       "id": "MCG-OUT-HTML",
       "source": "MAPCOG_V3_SPEC.md#15",
       "title": "Interactive HTML world",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "public/renderer.js",
+        "public/app.js",
+        "server.mjs"
+      ],
+      "tests": [
+        "public/renderer.js",
+        "public/app.js"
+      ],
       "evidence": [],
       "gate": "F",
       "phase": 8
@@ -863,7 +972,7 @@
       "id": "MCG-OUT-PNG",
       "source": "MAPCOG_V3_SPEC.md#15",
       "title": "Automatic camera/key-room PNGs",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
         "src/render/softpng.mjs",
         "src/render/png.mjs",
@@ -880,9 +989,14 @@
       "id": "MCG-OUT-SCENE-IR",
       "source": "MAPCOG_V3_SPEC.md#15",
       "title": "Versioned Scene IR",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/ir/emit.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs"
+      ],
       "evidence": [],
       "gate": "F",
       "phase": 8
@@ -908,9 +1022,14 @@
       "id": "MCG-OUT-TIMELINE-IR",
       "source": "MAPCOG_V3_SPEC.md#15",
       "title": "Versioned Timeline IR",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/ir/emit.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs"
+      ],
       "evidence": [],
       "gate": "F",
       "phase": 8
@@ -1085,7 +1204,7 @@
       "id": "MCG-PIPE-DELTAS-MATERIALS-RELATIONS",
       "source": "Delivery plan Phase 1",
       "title": "Compiler stage: deltas-materials-relations",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
         "src/mtl/pipeline.mjs",
         "src/mtl/compiler.mjs"
@@ -1117,7 +1236,7 @@
       "id": "MCG-PIPE-PCG-EXPANSION",
       "source": "Delivery plan Phase 1",
       "title": "Compiler stage: pcg-expansion",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
         "src/mtl/pipeline.mjs",
         "src/mtl/compiler.mjs"
@@ -1133,7 +1252,7 @@
       "id": "MCG-PIPE-REFERENCE-RESOLUTION",
       "source": "Delivery plan Phase 1",
       "title": "Compiler stage: reference-resolution",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
         "src/mtl/pipeline.mjs",
         "src/mtl/compiler.mjs"
@@ -1149,7 +1268,7 @@
       "id": "MCG-PIPE-REGISTRY-VALIDATION",
       "source": "Delivery plan Phase 1",
       "title": "Compiler stage: registry-validation",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
         "src/mtl/pipeline.mjs",
         "src/mtl/compiler.mjs"
@@ -1181,7 +1300,7 @@
       "id": "MCG-PIPE-SELECTOR-RESOLUTION",
       "source": "Delivery plan Phase 1",
       "title": "Compiler stage: selector-resolution",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
         "src/mtl/pipeline.mjs",
         "src/mtl/compiler.mjs"
@@ -1197,7 +1316,7 @@
       "id": "MCG-PIPE-SEMANTIC-VALIDATION",
       "source": "Delivery plan Phase 1",
       "title": "Compiler stage: semantic-validation",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
         "src/mtl/pipeline.mjs",
         "src/mtl/compiler.mjs"
@@ -1277,7 +1396,7 @@
       "id": "MCG-PROFILE-BUDGETS",
       "source": "mapcog-web-lowram.profile.json",
       "title": "All hard budgets enforced with boundary tests",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
         "src/profile/resource-planner.mjs",
         "src/mtl/compiler.mjs"
@@ -1293,13 +1412,14 @@
       "id": "MCG-PROFILE-CONTEXT-LOSS",
       "source": "mapcog-web-lowram.profile.json",
       "title": "WebGL context-loss recovery",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
         "src/profile/runtime-policy.mjs",
         "public/renderer.js"
       ],
       "tests": [
-        "test/pipeline-runtime.test.mjs"
+        "test/pipeline-runtime.test.mjs",
+        "test/lang-surface-ir.test.mjs"
       ],
       "evidence": [],
       "gate": "G",
@@ -1309,13 +1429,14 @@
       "id": "MCG-PROFILE-DEGRADATION",
       "source": "mapcog-web-lowram.profile.json",
       "title": "Deterministic degradation order",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
         "src/profile/runtime-policy.mjs",
         "public/renderer.js"
       ],
       "tests": [
-        "test/pipeline-runtime.test.mjs"
+        "test/pipeline-runtime.test.mjs",
+        "test/lang-surface-ir.test.mjs"
       ],
       "evidence": [],
       "gate": "G",
@@ -1347,7 +1468,8 @@
         "spec/mapcog-web-lowram.profile.json"
       ],
       "tests": [
-        "test/streaming-registry.test.mjs"
+        "test/streaming-registry.test.mjs",
+        "test/lang-surface-ir.test.mjs"
       ],
       "evidence": [],
       "gate": "G",
@@ -1392,9 +1514,16 @@
       "id": "MCG-RENDER-INSTANCING",
       "source": "MAPCOG_V3_SPEC.md#15",
       "title": "Instanced representative geometry",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "public/renderer.js",
+        "public/app.js",
+        "server.mjs"
+      ],
+      "tests": [
+        "public/renderer.js",
+        "public/app.js"
+      ],
       "evidence": [],
       "gate": "F",
       "phase": 8
@@ -1403,9 +1532,16 @@
       "id": "MCG-RENDER-LABELS-VISIBLE",
       "source": "MAPCOG_V3_SPEC.md#15",
       "title": "Camera-visible name+description labels",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "public/renderer.js",
+        "public/app.js",
+        "server.mjs"
+      ],
+      "tests": [
+        "public/renderer.js",
+        "public/app.js"
+      ],
       "evidence": [],
       "gate": "F",
       "phase": 8

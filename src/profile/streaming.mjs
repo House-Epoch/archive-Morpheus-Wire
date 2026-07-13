@@ -316,6 +316,59 @@ function defaultPosition(item) {
 }
 
 /**
+ * Filter a Scene IR to primitives (and labels) inside the active cell ring around focus.
+ * Pure helper for renderer attach without requiring WebGL in tests.
+ *
+ * @param {object} sceneIr
+ * @param {number} focusX
+ * @param {number} focusZ
+ * @param {object} [options] SpatialCellStreamer options
+ * @returns {{ scene: object, streamer: SpatialCellStreamer, focus: object }}
+ */
+export function filterSceneIrForFocus(sceneIr, focusX, focusZ, options = {}) {
+  const streamer = new SpatialCellStreamer(options);
+  const primitives = sceneIr?.primitives || [];
+  streamer.loadItems(primitives, (p) => {
+    const pos = p.position || p.transform?.position || [0, 0, 0];
+    return Array.isArray(pos)
+      ? { x: pos[0] ?? 0, z: pos[2] ?? 0 }
+      : { x: pos.x ?? 0, z: pos.z ?? 0 };
+  });
+  const focus = streamer.setFocus(focusX, focusZ);
+  const activeKeys = new Set(focus.active);
+  const kept = primitives.filter((p) => {
+    const pos = p.position || p.transform?.position || [0, 0, 0];
+    const x = Array.isArray(pos) ? pos[0] : pos.x ?? 0;
+    const z = Array.isArray(pos) ? pos[2] : pos.z ?? 0;
+    return activeKeys.has(cellKey(x, z, streamer.cellSizeM));
+  });
+  const entityIds = new Set(kept.map((p) => p.entityId).filter(Boolean));
+  // Keep person/entity labels whose entity still has at least one prim, or labels with position in ring.
+  const labels = (sceneIr.labels || []).filter((label) => {
+    if (entityIds.has(label.id)) return true;
+    const pos = label.position;
+    if (!pos) return false;
+    const x = Array.isArray(pos) ? pos[0] : pos.x ?? 0;
+    const z = Array.isArray(pos) ? pos[2] : pos.z ?? 0;
+    return activeKeys.has(cellKey(x, z, streamer.cellSizeM));
+  });
+  return {
+    scene: {
+      ...sceneIr,
+      primitives: kept,
+      labels,
+      streaming: {
+        ...streamer.stats(),
+        focus: focus.focus,
+        activeCells: focus.active,
+      },
+    },
+    streamer,
+    focus,
+  };
+}
+
+/**
  * Build a streaming index summary from Scene IR primitives (for compile emit / API).
  */
 export function planStreamingFromScene(sceneIr, profile = loadExecutionProfile()) {

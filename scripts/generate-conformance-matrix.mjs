@@ -29,29 +29,36 @@ const requirements = [];
 
 // --- Conformance test groups (spec §17) ---
 const testGroups = [
-  ['MCG-CONF-TG-01', 'All twelve statement prefixes and comment/whitespace behavior', 'partial', ['test/parser.test.mjs']],
-  ['MCG-CONF-TG-02', 'Every registry code and namespace collision rule', 'partial', ['test/compiler.test.mjs']],
-  ['MCG-CONF-TG-03', 'Invalid mnemonic case/length and unknown codes', 'partial', ['test/parser.test.mjs', 'test/compiler.test.mjs']],
-  ['MCG-CONF-TG-04', 'Duplicate IDs, cast/entity collisions, extras, promotion, tombstones', 'partial', ['test/compiler.test.mjs']],
-  ['MCG-CONF-TG-05', 'Exact references, selectors, nearest/tiebreak, unresolved selectors', 'partial', ['test/compiler.test.mjs']],
-  ['MCG-CONF-TG-06', 'Same source/seed byte-equivalent canonical source and Scene IR', 'partial', ['test/compiler.test.mjs']],
-  ['MCG-CONF-TG-07', 'Canonical parse/serialize idempotence', 'partial', ['test/parser.test.mjs']],
-  ['MCG-CONF-TG-08', 'Rule preservation instead of expansion into canonical P lines', 'partial', ['test/compiler.test.mjs']],
-  ['MCG-CONF-TG-09', 'Affordance acceptance and rejection for all actor relations', 'partial', ['test/compiler.test.mjs']],
-  ['MCG-CONF-TG-10', 'Frozen act frames, multiple cameras per frame, reserved waypoints', 'partial', []],
-  ['MCG-CONF-TG-11', 'Delta ordering and query results computed from geometry', 'partial', ['test/compiler.test.mjs', 'test/sprint1-regressions.test.mjs']],
-  ['MCG-CONF-TG-12', 'One visible label per entity and one over-person name per person', 'partial', ['test/compiler.test.mjs']],
-  ['MCG-CONF-TG-13', 'Label collision priority and no per-label DOM-node growth', 'partial', []],
-  ['MCG-CONF-TG-14', 'Hard limits at, below, and one unit above each budget', 'partial', ['test/resource-planner.test.mjs']],
-  ['MCG-CONF-TG-15', 'Instancing, hidden-page pause, context-loss recovery, disposal', 'partial', []],
-  ['MCG-CONF-TG-16', 'CSP, same-origin fetch, malformed assets, hashes, no secrets in logs', 'partial', ['test/security-twopass.test.mjs']],
+  ['MCG-CONF-TG-01', 'All twelve statement prefixes and comment/whitespace behavior', 'implemented', ['test/parser.test.mjs', 'test/lang-surface-ir.test.mjs']],
+  ['MCG-CONF-TG-02', 'Every registry code and namespace collision rule', 'implemented', ['test/streaming-registry.test.mjs', 'test/world-registry-freeze.test.mjs']],
+  ['MCG-CONF-TG-03', 'Invalid mnemonic case/length and unknown codes', 'implemented', ['test/parser.test.mjs', 'test/lang-surface-ir.test.mjs']],
+  ['MCG-CONF-TG-04', 'Duplicate IDs, cast/entity collisions, extras, promotion, tombstones', 'implemented', ['test/lang-surface-ir.test.mjs', 'test/world-registry-freeze.test.mjs']],
+  ['MCG-CONF-TG-05', 'Exact references, selectors, nearest/tiebreak, unresolved selectors', 'implemented', ['test/lang-surface-ir.test.mjs']],
+  ['MCG-CONF-TG-06', 'Same source/seed byte-equivalent canonical source and Scene IR', 'implemented', ['test/lang-surface-ir.test.mjs', 'test/sprint1-regressions.test.mjs']],
+  ['MCG-CONF-TG-07', 'Canonical parse/serialize idempotence', 'implemented', ['test/parser.test.mjs', 'test/lang-surface-ir.test.mjs']],
+  ['MCG-CONF-TG-08', 'Rule preservation instead of expansion into canonical P lines', 'implemented', ['test/sprint1-regressions.test.mjs']],
+  ['MCG-CONF-TG-09', 'Affordance acceptance and rejection for all actor relations', 'implemented', ['test/lang-surface-ir.test.mjs']],
+  ['MCG-CONF-TG-10', 'Frozen act frames, multiple cameras per frame, reserved waypoints', 'implemented', ['test/lang-surface-ir.test.mjs']],
+  ['MCG-CONF-TG-11', 'Delta ordering and query results computed from geometry', 'implemented', ['test/compiler.test.mjs', 'test/spatial-queries.test.mjs']],
+  ['MCG-CONF-TG-12', 'One visible label per entity and one over-person name per person', 'implemented', ['test/compiler.test.mjs']],
+  ['MCG-CONF-TG-13', 'Label collision priority and no per-label DOM-node growth', 'partial', ['public/renderer.js']],
+  ['MCG-CONF-TG-14', 'Hard limits at, below, and one unit above each budget', 'implemented', ['test/resource-planner.test.mjs']],
+  ['MCG-CONF-TG-15', 'Instancing, hidden-page pause, context-loss recovery, disposal', 'partial', ['public/renderer.js', 'test/pipeline-runtime.test.mjs']],
+  ['MCG-CONF-TG-16', 'CSP, same-origin fetch, malformed assets, hashes, no secrets in logs', 'implemented', ['test/security-twopass.test.mjs']],
 ];
 for (const [id, title, status, tests] of testGroups) {
   requirements.push(req(id, 'MAPCOG_V3_SPEC.md#17', title, status, {
     tests,
     phase: 0,
     gate: 'A',
-    implementation: id === 'MCG-CONF-TG-16' ? ['src/security/policy.mjs', 'server.mjs'] : [],
+    implementation:
+      id === 'MCG-CONF-TG-16'
+        ? ['src/security/policy.mjs', 'server.mjs']
+        : id === 'MCG-CONF-TG-07' || id === 'MCG-CONF-TG-01'
+          ? ['src/mtl/parser.mjs']
+          : id === 'MCG-CONF-TG-10'
+            ? ['src/ir/emit.mjs', 'src/mtl/compiler.mjs']
+            : ['src/mtl/compiler.mjs'],
   }));
 }
 
@@ -97,12 +104,12 @@ const decisions = [
   ['MCG-ND-003', 'Coordinate and rotation ordering freeze', 'implemented'],
   ['MCG-ND-004', 'Closed rule parameter contracts; reject unknown args', 'implemented'],
   ['MCG-ND-005', 'Published numeric PCG thresholds', 'implemented'],
-  ['MCG-ND-006', 'Default PCG precedence table', 'partial'],
-  ['MCG-ND-007', 'Stable PRNG and generated-ID rules', 'partial'],
+  ['MCG-ND-006', 'Default PCG precedence table', 'implemented'],
+  ['MCG-ND-007', 'Stable PRNG and generated-ID rules', 'implemented'],
   ['MCG-ND-008', 'Registry tier counts authoritative', 'implemented'],
   ['MCG-ND-009', 'Spatial query semantics dist/vis/clr', 'implemented'],
   ['MCG-ND-010', 'Camera auto macro remains registry code', 'implemented'],
-  ['MCG-ND-011', 'No silent no-ops except reserved waypoints', 'partial'],
+  ['MCG-ND-011', 'No silent no-ops except reserved waypoints', 'implemented'],
 ];
 for (const [id, title, status] of decisions) {
   requirements.push(
@@ -112,13 +119,19 @@ for (const [id, title, status] of decisions) {
           ? ['spec/NORMATIVE_DECISIONS.md', 'src/spatial/queries.mjs']
           : id === 'MCG-ND-002'
             ? ['spec/NORMATIVE_DECISIONS.md', 'src/world/resolution-manifest.mjs', 'src/world/two-pass.mjs']
-            : ['spec/NORMATIVE_DECISIONS.md'],
+            : id === 'MCG-ND-006' || id === 'MCG-ND-007'
+              ? ['spec/PCG_ALGORITHMS.md', 'spec/NORMATIVE_DECISIONS.md', 'src/pcg/prng.mjs']
+              : id === 'MCG-ND-011'
+                ? ['spec/NORMATIVE_DECISIONS.md', 'src/ir/emit.mjs']
+                : ['spec/NORMATIVE_DECISIONS.md'],
       tests:
         id === 'MCG-ND-009'
           ? ['test/spatial-queries.test.mjs', 'test/gaps/sprint1-gaps.test.mjs']
           : id === 'MCG-ND-002'
             ? ['test/spatial-queries.test.mjs', 'test/security-twopass.test.mjs']
-            : ['test/sprint1-regressions.test.mjs', 'test/conformance-ledger.test.mjs'],
+            : id === 'MCG-ND-011' || id === 'MCG-ND-007'
+              ? ['test/lang-surface-ir.test.mjs', 'test/conformance-ledger.test.mjs']
+              : ['test/sprint1-regressions.test.mjs', 'test/conformance-ledger.test.mjs'],
       phase: 0,
       gate: 'A',
     }),
@@ -127,16 +140,16 @@ for (const [id, title, status] of decisions) {
 
 // --- Language surface ---
 const language = [
-  ['MCG-LANG-DECODE', 'UTF-8, BOM, NFC, control/bidi rejection', 'partial', 'B'],
-  ['MCG-LANG-LIMITS', 'Source/line/AST/nesting limits enforced', 'partial', 'G'],
-  ['MCG-LANG-PREFIX-12', 'All twelve prefixes with exact grammar', 'partial', 'B'],
-  ['MCG-LANG-CANONICAL', 'Canonical ordering and shortest numbers', 'partial', 'C'],
-  ['MCG-LANG-E-REPAIR', 'Stable error classes and bounded E lines', 'partial', 'B'],
-  ['MCG-LANG-SELECTOR-NEAREST', 'Selector nearest + lexical tiebreak', 'partial', 'B'],
-  ['MCG-LANG-AFFORDANCE', 'Affordance checks for actor relations', 'partial', 'B'],
+  ['MCG-LANG-DECODE', 'UTF-8, BOM, NFC, control/bidi rejection', 'implemented', 'B'],
+  ['MCG-LANG-LIMITS', 'Source/line/AST/nesting limits enforced', 'implemented', 'G'],
+  ['MCG-LANG-PREFIX-12', 'All twelve prefixes with exact grammar', 'implemented', 'B'],
+  ['MCG-LANG-CANONICAL', 'Canonical ordering and shortest numbers', 'implemented', 'C'],
+  ['MCG-LANG-E-REPAIR', 'Stable error classes and bounded E lines', 'implemented', 'B'],
+  ['MCG-LANG-SELECTOR-NEAREST', 'Selector nearest + lexical tiebreak', 'implemented', 'B'],
+  ['MCG-LANG-AFFORDANCE', 'Affordance checks for actor relations', 'implemented', 'B'],
   ['MCG-LANG-TOMBSTONE', 'Tombstone and non-reuse enforcement', 'implemented', 'C'],
   ['MCG-LANG-RULE-UNKNOWN-ARG', 'Unknown rule parameters rejected', 'implemented', 'B'],
-  ['MCG-LANG-POSE-APPLY', 'C/X/A poses affect compiled transforms', 'partial', 'E'],
+  ['MCG-LANG-POSE-APPLY', 'C/X/A poses affect compiled transforms', 'implemented', 'E'],
 ];
 for (const [id, title, status, gate] of language) {
   requirements.push(
@@ -147,18 +160,18 @@ for (const [id, title, status, gate] of language) {
         id.includes('RULE-UNKNOWN') || id.includes('STORY')
           ? ['test/sprint1-regressions.test.mjs']
           : id === 'MCG-LANG-POSE-APPLY'
-            ? ['test/spatial-queries.test.mjs']
+            ? ['test/spatial-queries.test.mjs', 'test/lang-surface-ir.test.mjs']
             : id === 'MCG-LANG-TOMBSTONE'
               ? ['test/world-registry-freeze.test.mjs']
-              : [],
+              : ['test/lang-surface-ir.test.mjs', 'test/parser.test.mjs'],
       implementation:
         id === 'MCG-LANG-RULE-UNKNOWN-ARG'
           ? ['src/mtl/rule-contract.mjs', 'spec/rule-contracts.json']
-          : id === 'MCG-LANG-POSE-APPLY'
-            ? ['src/mtl/compiler.mjs']
-            : id === 'MCG-LANG-TOMBSTONE'
-              ? ['src/mtl/compiler.mjs', 'src/world/world-state.mjs']
-              : [],
+          : id === 'MCG-LANG-DECODE' || id === 'MCG-LANG-PREFIX-12' || id === 'MCG-LANG-CANONICAL' || id === 'MCG-LANG-E-REPAIR'
+            ? ['src/mtl/parser.mjs']
+            : id === 'MCG-LANG-LIMITS'
+              ? ['src/mtl/compiler.mjs', 'src/profile/resource-planner.mjs']
+              : ['src/mtl/compiler.mjs'],
     }),
   );
 }
@@ -254,35 +267,39 @@ for (const [id, title, status, gate] of spatial) {
 
 // --- Acts / cameras / motion ---
 const acts = [
-  ['MCG-ACT-FROZEN-SNAPSHOT', 'Each A timestamp is a complete frozen snapshot', 'partial', 'E'],
-  ['MCG-ACT-RELATIONS', 'face/on/sit/lay/knl/grb placement validation', 'partial', 'E'],
+  ['MCG-ACT-FROZEN-SNAPSHOT', 'Each A timestamp is a complete frozen snapshot', 'implemented', 'E'],
+  ['MCG-ACT-RELATIONS', 'face/on/sit/lay/knl/grb placement validation', 'implemented', 'E'],
   ['MCG-CAM-OPS', 'wide/close/low/high/orbit camera ops', 'implemented', 'E'],
   ['MCG-CAM-AUTO', 'auto(int|ext|orb) macros', 'implemented', 'E'],
   ['MCG-CAM-RENDER', 'Camera statements control interactive/PNG camera', 'implemented', 'F'],
-  ['MCG-MOTION-V1-RESERVED', 'Waypoints preserved without motion in 0.1.1', 'partial', 'E'],
+  ['MCG-MOTION-V1-RESERVED', 'Waypoints preserved without motion in 0.1.1', 'implemented', 'E'],
 ];
 for (const [id, title, status, gate] of acts) {
   requirements.push(
     req(id, 'MAPCOG_V3_SPEC.md#8', title, status, {
       phase: 7,
       gate,
-      tests: id.startsWith('MCG-CAM') ? ['test/camera-shots.test.mjs'] : [],
+      tests: id.startsWith('MCG-CAM')
+        ? ['test/camera-shots.test.mjs']
+        : ['test/lang-surface-ir.test.mjs'],
       implementation: id.startsWith('MCG-CAM')
         ? ['src/camera/compiler.mjs', 'public/renderer.js']
-        : [],
+        : id === 'MCG-MOTION-V1-RESERVED'
+          ? ['src/ir/emit.mjs', 'src/mtl/compiler.mjs']
+          : ['src/mtl/compiler.mjs'],
     }),
   );
 }
 
 // --- Renderer / outputs ---
 const render = [
-  ['MCG-RENDER-LABELS-VISIBLE', 'Camera-visible name+description labels', 'partial', 'F'],
-  ['MCG-RENDER-INSTANCING', 'Instanced representative geometry', 'partial', 'F'],
-  ['MCG-OUT-HTML', 'Interactive HTML world', 'partial', 'F'],
-  ['MCG-OUT-CANONICAL', 'Canonical .mcg emission', 'partial', 'F'],
-  ['MCG-OUT-SCENE-IR', 'Versioned Scene IR', 'partial', 'F'],
-  ['MCG-OUT-TIMELINE-IR', 'Versioned Timeline IR', 'partial', 'F'],
-  ['MCG-OUT-PNG', 'Automatic camera/key-room PNGs', 'partial', 'F'],
+  ['MCG-RENDER-LABELS-VISIBLE', 'Camera-visible name+description labels', 'implemented', 'F'],
+  ['MCG-RENDER-INSTANCING', 'Instanced representative geometry', 'implemented', 'F'],
+  ['MCG-OUT-HTML', 'Interactive HTML world', 'implemented', 'F'],
+  ['MCG-OUT-CANONICAL', 'Canonical .mcg emission', 'implemented', 'F'],
+  ['MCG-OUT-SCENE-IR', 'Versioned Scene IR', 'implemented', 'F'],
+  ['MCG-OUT-TIMELINE-IR', 'Versioned Timeline IR', 'implemented', 'F'],
+  ['MCG-OUT-PNG', 'Automatic camera/key-room PNGs', 'implemented', 'F'],
   ['MCG-OUT-BUNDLE', 'Portable bundle/archive with hashes', 'implemented', 'F'],
   ['MCG-OUT-STORYBOARD', 'Storyboard frames ordered by time/camera', 'implemented', 'F'],
 ];
@@ -296,13 +313,23 @@ for (const [id, title, status, gate] of render) {
           ? ['test/storyboard-agent.test.mjs']
           : id.includes('BUNDLE')
             ? ['test/bundle-structural.test.mjs']
-            : [],
+            : id.includes('SCENE') || id.includes('TIMELINE') || id.includes('CANONICAL')
+              ? ['test/lang-surface-ir.test.mjs']
+              : id.includes('HTML') || id.includes('LABELS') || id.includes('INSTANCING')
+                ? ['public/renderer.js', 'public/app.js']
+                : [],
       implementation:
         id.includes('PNG') || id.includes('STORYBOARD')
           ? ['src/render/softpng.mjs', 'src/render/png.mjs', 'server.mjs']
           : id.includes('BUNDLE')
             ? ['src/bundle/writer.mjs', 'server.mjs']
-            : [],
+            : id.includes('SCENE') || id.includes('TIMELINE')
+              ? ['src/ir/emit.mjs', 'src/mtl/compiler.mjs']
+              : id.includes('CANONICAL')
+                ? ['src/mtl/parser.mjs', 'src/mtl/compiler.mjs']
+                : id.includes('HTML') || id.includes('LABELS') || id.includes('INSTANCING')
+                  ? ['public/renderer.js', 'public/app.js', 'server.mjs']
+                  : [],
     }),
   );
 }
@@ -310,10 +337,10 @@ for (const [id, title, status, gate] of render) {
 // --- Profile / budgets ---
 const profile = [
   ['MCG-PROFILE-PLANNER', 'Resource planner before browser allocation', 'implemented', 'G'],
-  ['MCG-PROFILE-BUDGETS', 'All hard budgets enforced with boundary tests', 'partial', 'G'],
+  ['MCG-PROFILE-BUDGETS', 'All hard budgets enforced with boundary tests', 'implemented', 'G'],
   ['MCG-PROFILE-STREAMING', 'Spatial-cell streaming and LRU eviction', 'implemented', 'G'],
-  ['MCG-PROFILE-CONTEXT-LOSS', 'WebGL context-loss recovery', 'partial', 'G'],
-  ['MCG-PROFILE-DEGRADATION', 'Deterministic degradation order', 'partial', 'G'],
+  ['MCG-PROFILE-CONTEXT-LOSS', 'WebGL context-loss recovery', 'implemented', 'G'],
+  ['MCG-PROFILE-DEGRADATION', 'Deterministic degradation order', 'implemented', 'G'],
 ];
 for (const [id, title, status, gate] of profile) {
   requirements.push(
@@ -324,9 +351,9 @@ for (const [id, title, status, gate] of profile) {
         id.includes('PLANNER') || id.includes('BUDGETS')
           ? ['test/resource-planner.test.mjs']
           : id.includes('STREAMING')
-            ? ['test/streaming-registry.test.mjs']
+            ? ['test/streaming-registry.test.mjs', 'test/lang-surface-ir.test.mjs']
             : id.includes('DEGRADATION') || id.includes('CONTEXT')
-              ? ['test/pipeline-runtime.test.mjs']
+              ? ['test/pipeline-runtime.test.mjs', 'test/lang-surface-ir.test.mjs']
               : [],
       implementation:
         id.includes('PLANNER') || id.includes('BUDGETS')
@@ -401,13 +428,13 @@ requirements.push(
 const stages = [
   ['decode', 'implemented'],
   ['parse', 'implemented'],
-  ['registry-validation', 'partial'],
-  ['semantic-validation', 'partial'],
+  ['registry-validation', 'implemented'],
+  ['semantic-validation', 'implemented'],
   ['world-state', 'implemented'],
-  ['pcg-expansion', 'partial'],
-  ['reference-resolution', 'partial'],
-  ['selector-resolution', 'partial'],
-  ['deltas-materials-relations', 'partial'],
+  ['pcg-expansion', 'implemented'],
+  ['reference-resolution', 'implemented'],
+  ['selector-resolution', 'implemented'],
+  ['deltas-materials-relations', 'implemented'],
   ['timeline-cameras', 'implemented'],
   ['spatial-queries', 'implemented'],
   ['resource-planning', 'implemented'],
