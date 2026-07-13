@@ -12,6 +12,8 @@ const EXAMPLE_SOURCE = [
   'C omar @1,0,-5 label="Omar Chen"',
   'A @t=0 ada face=omar ; omar pose=idle',
   'K @t=0 orbit(lab,a=35)',
+  'K @t=0 close(ada)',
+  'K @t=0 wide(lab)',
 ].join('\n');
 
 const elements = {
@@ -41,6 +43,10 @@ const elements = {
   statVisible: document.querySelector('#stat-visible'),
   layoutMode: document.querySelector('#layout-mode'),
   objectDescription: document.querySelector('#object-description'),
+  shotLabel: document.querySelector('#shot-label'),
+  shotPrev: document.querySelector('#shot-prev'),
+  shotNext: document.querySelector('#shot-next'),
+  shotFit: document.querySelector('#shot-fit'),
 };
 
 let requestToken = '';
@@ -81,8 +87,27 @@ const renderer = new MapcogRenderer(
         elements.layoutMode.textContent = audit.mode === 'rail' ? 'rail labels' : 'direct labels';
       }
     },
+    onShots({ count, index, shot }) {
+      if (!elements.shotLabel) return;
+      if (!count) {
+        elements.shotLabel.textContent = 'No K shots';
+        return;
+      }
+      const op = shot?.operation || 'shot';
+      const target = shot?.target || '';
+      const macro = shot?.macro ? ' · ' + shot.macro : '';
+      elements.shotLabel.textContent = `${index + 1}/${count} ${op}${target ? '(' + target + ')' : ''}${macro}`;
+    },
   },
 );
+
+elements.shotPrev?.addEventListener('click', () => renderer.prevShot());
+elements.shotNext?.addEventListener('click', () => renderer.nextShot());
+elements.shotFit?.addEventListener('click', () => {
+  renderer.fitCamera();
+  renderer.markOverlayDirty();
+  renderer.render();
+});
 
 function updatePromptCount() {
   elements.promptCount.textContent = elements.prompt.value.length.toLocaleString() + ' / 8,000';

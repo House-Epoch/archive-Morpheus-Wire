@@ -181,9 +181,15 @@ for (const [id, title, status, gate] of pcg) {
       implementation:
         id.startsWith('MCG-PCG-BLD')
           ? ['src/pcg/building.mjs', 'src/mtl/compiler.mjs']
-          : id === 'MCG-PCG-PATH-ANCHOR' || id === 'MCG-PCG-PATH-SPLINE'
-            ? ['src/mtl/compiler.mjs']
-            : [],
+          : id === 'MCG-PCG-CITY'
+            ? ['src/pcg/city.mjs', 'src/mtl/compiler.mjs']
+            : id === 'MCG-PCG-PATH-ANCHOR' || id === 'MCG-PCG-PATH-SPLINE'
+              ? ['src/mtl/compiler.mjs']
+              : [],
+      tests:
+        id === 'MCG-PCG-CITY'
+          ? ['test/city-pcg.test.mjs']
+          : ['test/sprint1-regressions.test.mjs', 'test/spatial-queries.test.mjs', 'test/building-pcg.test.mjs'],
     }),
   );
 }
@@ -210,13 +216,22 @@ for (const [id, title, status, gate] of spatial) {
 const acts = [
   ['MCG-ACT-FROZEN-SNAPSHOT', 'Each A timestamp is a complete frozen snapshot', 'partial', 'E'],
   ['MCG-ACT-RELATIONS', 'face/on/sit/lay/knl/grb placement validation', 'partial', 'E'],
-  ['MCG-CAM-OPS', 'wide/close/low/high/orbit camera ops', 'partial', 'E'],
-  ['MCG-CAM-AUTO', 'auto(int|ext|orb) macros', 'missing', 'E'],
-  ['MCG-CAM-RENDER', 'Camera statements control interactive/PNG camera', 'missing', 'F'],
+  ['MCG-CAM-OPS', 'wide/close/low/high/orbit camera ops', 'implemented', 'E'],
+  ['MCG-CAM-AUTO', 'auto(int|ext|orb) macros', 'implemented', 'E'],
+  ['MCG-CAM-RENDER', 'Camera statements control interactive/PNG camera', 'partial', 'F'],
   ['MCG-MOTION-V1-RESERVED', 'Waypoints preserved without motion in 0.1.1', 'partial', 'E'],
 ];
 for (const [id, title, status, gate] of acts) {
-  requirements.push(req(id, 'MAPCOG_V3_SPEC.md#8', title, status, { phase: 7, gate }));
+  requirements.push(
+    req(id, 'MAPCOG_V3_SPEC.md#8', title, status, {
+      phase: 7,
+      gate,
+      tests: id.startsWith('MCG-CAM') ? ['test/camera-shots.test.mjs'] : [],
+      implementation: id.startsWith('MCG-CAM')
+        ? ['src/camera/compiler.mjs', 'public/renderer.js']
+        : [],
+    }),
+  );
 }
 
 // --- Renderer / outputs ---

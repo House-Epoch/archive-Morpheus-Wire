@@ -1,6 +1,8 @@
 import { parseMapcog, serializeMapcog } from './parser.mjs';
 import { seeded, hash32, PRNG_ID } from '../pcg/prng.mjs';
 import { planBuildingFromStatement } from '../pcg/building.mjs';
+import { planCityFromStatement } from '../pcg/city.mjs';
+import { compileCameras } from '../camera/compiler.mjs';
 import { validateRuleStatement, resolveStoryCounts } from './rule-contract.mjs';
 import { buildResolutionManifest } from '../world/resolution-manifest.mjs';
 import { createEmptyWorldState, hashWorldState, recordEntity, syncWorldEntities } from '../world/world-state.mjs';
@@ -405,23 +407,59 @@ export function compileMapcog(source, registry) {
 
   function expandCity(statement) {
     ruleCounter += 1;
-    const random = seeded(statement.seed ?? statement.args.seed ?? ast.header.s);
-    const counts = [
-      ['hs', integerArg(statement, 'hs', 8, 80)],
-      ['sy', integerArg(statement, 'sy', 0, 20)],
-      ['pz', integerArg(statement, 'pz', 1, 12)],
-    ];
-    let index = 0;
-    for (const [code, count] of counts) {
-      for (let item = 1; item <= count; item += 1) {
-        const angle = index * 2.399963229728653;
-        const radius = 5 + Math.sqrt(index + 1) * 5;
-        const position = [Math.cos(angle) * radius + (random() - 0.5), 0, Math.sin(angle) * radius + (random() - 0.5)];
-        addGenerated(code, 'city.' + code + item, position);
-        index += 1;
+    const id = 'city' + ruleCounter;
+    let plan;
+    try {
+      plan = planCityFromStatement(statement, {
+        ruleId: id,
+        basePosition: defaultPosition(),
+        seed: statement.seed ?? statement.args?.seed ?? ast.header.s,
+      });
+    } catch (error) {
+      fail(error.message, error.code ?? 'MCG310', 'R:' + (statement.line ?? id));
+    }
+    const generatedIds = [];
+    for (const ent of plan.entities) {
+      const entity = addGenerated(ent.code, ent.id, ent.position, ent.aliases ?? [], {
+        size: ent.size,
+        label: ent.label,
+        rotation: ent.rotation ?? [0, 0, 0],
+        ruleId: id,
+      });
+      generatedIds.push(entity.id);
+      if (ent.role) entity.role = ent.role;
+      if (ent.connects) entity.connects = ent.connects;
+      if (ent.pathPoints) {
+        entity.pathPoints = ent.pathPoints;
+        for (const primitive of primitives) {
+          if (primitive.entityId !== entity.id) continue;
+          primitive.pathPoints = ent.pathPoints;
+          primitive.connects = ent.connects;
+        }
       }
     }
-    if (index > 1) addGenerated('rd', 'city.rd1', [0, 0, 0], ['main-road'], { size: [6, 0.08, Math.max(18, Math.sqrt(index) * 10)] });
+    worldState.ruleActivations.push({
+      ordinal: ruleCounter,
+      code: 'city',
+      rootId: id,
+      sourceLine: statement.line,
+      args: statement.args,
+      storiesAbove: 0,
+      storiesBelow: 0,
+    });
+    ruleManifests.push({
+      ordinal: ruleCounter,
+      code: 'city',
+      rootId: id,
+      sourceLine: statement.line,
+      args: statement.args,
+      storiesAbove: 0,
+      storiesBelow: 0,
+      generatedIds,
+      roads: plan.roads,
+      modules: plan.modules,
+      reachable: plan.reachable,
+    });
   }
 
   function expandPath(statement) {
@@ -693,10 +731,12 @@ export function compileMapcog(source, registry) {
   for (const statement of cameraStatements) {
     const camera = registry.camerasByCode.get(statement.camera);
     if (!camera) fail('Unknown camera ' + statement.camera, 'MCG206', 'K:' + statement.line);
-    let target = statement.target;
-    if (statement.camera !== 'auto') target = resolveReference(statement.target, [0, 0, 0], 'K:' + statement.line).id;
-    cameras.push({ semanticId: camera.id, operation: statement.camera, target, time: statement.time, args: statement.args });
+    if (statement.camera !== 'auto') {
+      statement._resolvedTarget = resolveReference(statement.target, [0, 0, 0], 'K:' + statement.line).id;
+    }
   }
+  const compiledShots = compileCameras(cameraStatements, entities, fail);
+  for (const shot of compiledShots) cameras.push(shot);
 
   // Spatial queries run after all geometry is finalized (ND-009).
   const livePrimitivesForQuery = primitives.filter((primitive) => !entities.get(primitive.entityId)?.deleted);

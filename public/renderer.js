@@ -394,6 +394,9 @@ export class MapcogRenderer {
     this.labels = [];
     this.semanticEntries = new Map(); // entityId -> entry
     this.layoutState = { mode: 'direct', layouts: [], leaders: [], visibleIds: [] };
+    this.shots = [];
+    this.shotIndex = 0;
+    this.shotLocked = false; // when true, orbit drag temporarily overrides until next shot apply
     this.overlayDirty = true;
     this.overlayTimer = null;
     this.labelCanvas.dataset.labelCount = '0';
@@ -489,6 +492,7 @@ export class MapcogRenderer {
       this.drag.lastY = event.clientY;
       this.spherical.theta -= dx * 0.006;
       this.spherical.phi = THREE.MathUtils.clamp(this.spherical.phi + dy * 0.005, 0.18, Math.PI / 2 - 0.02);
+      this.shotLocked = false;
       this.updateCamera();
       this.markOverlayDirty();
       this.render();
@@ -508,6 +512,7 @@ export class MapcogRenderer {
           2.5,
           160,
         );
+        this.shotLocked = false;
         this.updateCamera();
         this.markOverlayDirty();
         this.render();
@@ -579,6 +584,9 @@ export class MapcogRenderer {
     this.selectableMeshes = [];
     this.labels = [];
     this.semanticEntries.clear();
+    this.shots = [];
+    this.shotIndex = 0;
+    this.shotLocked = false;
     this.layoutState = { mode: 'direct', layouts: [], leaders: [], visibleIds: [] };
     this.labelContext.clearRect(0, 0, this.labelCanvas.width, this.labelCanvas.height);
     this.renderer.info.reset();
@@ -706,13 +714,22 @@ export class MapcogRenderer {
     }
 
     this.world.updateMatrixWorld(true);
-    this.fitCamera();
+    this.shots = Array.isArray(sceneIr.cameras) ? sceneIr.cameras.filter((s) => s && s.eye && s.look) : [];
+    this.shotIndex = 0;
+    if (this.shots.length) this.applyShot(0);
+    else this.fitCamera();
     this.overlayDirty = true;
     this.runOverlayPass();
     this.render();
+    this.callbacks.onShots?.({
+      count: this.shots.length,
+      index: this.shotIndex,
+      shot: this.shots[this.shotIndex] ?? null,
+    });
   }
 
   fitCamera() {
+    this.shotLocked = false;
     const bounds = new THREE.Box3().setFromObject(this.world);
     if (bounds.isEmpty()) {
       this.target.set(0, 0, 0);
@@ -731,7 +748,53 @@ export class MapcogRenderer {
     this.updateCamera();
   }
 
+  /**
+   * Apply a compiled K-shot (eye/look/fov) from Scene IR.
+   */
+  applyShot(index) {
+    if (!this.shots.length) return null;
+    const i = ((index % this.shots.length) + this.shots.length) % this.shots.length;
+    this.shotIndex = i;
+    const shot = this.shots[i];
+    this.shotLocked = true;
+    this.camera.fov = shot.fov ?? 48;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.set(shot.eye[0], shot.eye[1], shot.eye[2]);
+    this.target.set(shot.look[0], shot.look[1], shot.look[2]);
+    this.camera.lookAt(this.target);
+    this.camera.updateMatrixWorld(true);
+    // Sync spherical for subsequent orbit drag from this pose
+    const offset = this.camera.position.clone().sub(this.target);
+    this.spherical.radius = Math.max(2.5, offset.length());
+    this.spherical.phi = Math.acos(THREE.MathUtils.clamp(offset.y / this.spherical.radius, -1, 1));
+    this.spherical.theta = Math.atan2(offset.x, offset.z);
+    this.markOverlayDirty();
+    this.render();
+    this.callbacks.onShots?.({ count: this.shots.length, index: this.shotIndex, shot });
+    return shot;
+  }
+
+  nextShot() {
+    return this.applyShot(this.shotIndex + 1);
+  }
+
+  prevShot() {
+    return this.applyShot(this.shotIndex - 1);
+  }
+
   updateCamera() {
+    if (this.shotLocked && this.drag) {
+      // User is orbiting — leave shot lock after first drag move
+      this.shotLocked = false;
+    }
+    if (this.shotLocked && this.shots[this.shotIndex]) {
+      const shot = this.shots[this.shotIndex];
+      this.camera.position.set(shot.eye[0], shot.eye[1], shot.eye[2]);
+      this.target.set(shot.look[0], shot.look[1], shot.look[2]);
+      this.camera.lookAt(this.target);
+      this.camera.updateMatrixWorld(true);
+      return;
+    }
     const { theta, phi, radius } = this.spherical;
     this.camera.position.set(
       this.target.x + radius * Math.sin(phi) * Math.sin(theta),

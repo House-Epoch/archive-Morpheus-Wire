@@ -3,7 +3,7 @@
   "formatVersion": "0.1.1",
   "project": "SpatialLang",
   "wireRevision": "0.1.1",
-  "generatedAt": "2026-07-13T03:21:06.630Z",
+  "generatedAt": "2026-07-13T03:23:27.755Z",
   "normativeDecisionsDoc": "spec/NORMATIVE_DECISIONS.md",
   "ruleContracts": "spec/rule-contracts.json",
   "resolutionManifestSchema": "spec/resolution-manifest.schema.json",
@@ -19,11 +19,11 @@
   },
   "summary": {
     "total": 101,
-    "missing": 26,
+    "missing": 24,
     "partial": 58,
-    "implemented": 17,
+    "implemented": 19,
     "certified": 0,
-    "estimatedCompletenessPercent": 40.1,
+    "estimatedCompletenessPercent": 41.8,
     "note": "Percent is ledger-weighted status, not marketing progress."
   },
   "requirements": [
@@ -123,9 +123,14 @@
       "id": "MCG-CAM-AUTO",
       "source": "MAPCOG_V3_SPEC.md#8",
       "title": "auto(int|ext|orb) macros",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/camera/compiler.mjs",
+        "public/renderer.js"
+      ],
+      "tests": [
+        "test/camera-shots.test.mjs"
+      ],
       "evidence": [],
       "gate": "E",
       "phase": 7
@@ -134,9 +139,14 @@
       "id": "MCG-CAM-OPS",
       "source": "MAPCOG_V3_SPEC.md#8",
       "title": "wide/close/low/high/orbit camera ops",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/camera/compiler.mjs",
+        "public/renderer.js"
+      ],
+      "tests": [
+        "test/camera-shots.test.mjs"
+      ],
       "evidence": [],
       "gate": "E",
       "phase": 7
@@ -145,9 +155,14 @@
       "id": "MCG-CAM-RENDER",
       "source": "MAPCOG_V3_SPEC.md#8",
       "title": "Camera statements control interactive/PNG camera",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "partial",
+      "implementation": [
+        "src/camera/compiler.mjs",
+        "public/renderer.js"
+      ],
+      "tests": [
+        "test/camera-shots.test.mjs"
+      ],
       "evidence": [],
       "gate": "F",
       "phase": 7
@@ -860,11 +875,12 @@
       "source": "MAPCOG_V3_SPEC.md#6",
       "title": "Full city solver with road graph",
       "status": "partial",
-      "implementation": [],
+      "implementation": [
+        "src/pcg/city.mjs",
+        "src/mtl/compiler.mjs"
+      ],
       "tests": [
-        "test/sprint1-regressions.test.mjs",
-        "test/spatial-queries.test.mjs",
-        "test/building-pcg.test.mjs"
+        "test/city-pcg.test.mjs"
       ],
       "evidence": [],
       "gate": "D",

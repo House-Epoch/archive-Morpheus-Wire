@@ -442,6 +442,54 @@ textarea:focus {
   background: currentColor;
 }
 
+.shot-bar {
+  position: absolute;
+  z-index: 2;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(10, 14, 19, 0.82);
+  backdrop-filter: blur(12px);
+  padding: 4px 8px;
+}
+
+.shot-button {
+  min-width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted-bright);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.shot-button:hover {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.shot-fit {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0 10px;
+}
+
+.shot-label {
+  min-width: 140px;
+  text-align: center;
+  color: var(--muted-bright);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+}
+
 .viewer-hint {
   left: 50%;
   bottom: 76px;
