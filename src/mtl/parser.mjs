@@ -314,9 +314,11 @@ function parseRule(parts, line) {
   let storiesUp = 0;
   let storiesDown = 0;
   if (suffix) {
-    if (/^\^[1-9][0-9]*$/u.test(suffix)) storiesUp = parseInteger(suffix.slice(1), line, 'R', 'story count', 1);
-    else if (/^v[1-9][0-9]*$/u.test(suffix)) storiesDown = parseInteger(suffix.slice(1), line, 'R', 'basement count', 1);
-    else fail('Invalid story operator ' + suffix, line, 1, 'R');
+    // Accept ^N, vN, or combined ^NvM (ND-001).
+    const combined = suffix.match(/^(?:\^([1-9][0-9]*))?(?:v([1-9][0-9]*))?$/u);
+    if (!combined || (!combined[1] && !combined[2])) fail('Invalid story operator ' + suffix, line, 1, 'R');
+    if (combined[1]) storiesUp = parseInteger(combined[1], line, 'R', 'story count', 1);
+    if (combined[2]) storiesDown = parseInteger(combined[2], line, 'R', 'basement count', 1);
   }
   const modifiers = { autofill: false, anchor: null, density: null, seed: null, extensions: {} };
   for (const tokenValue of parts.slice(2)) {

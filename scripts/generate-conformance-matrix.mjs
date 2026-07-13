@@ -163,8 +163,8 @@ for (const [id, title, status, gate] of world) {
 // --- PCG ---
 const pcg = [
   ['MCG-PCG-BLD-STORIES', 'bld story/^/v full semantics', 'implemented', 'D'],
-  ['MCG-PCG-BLD-SOLVER', 'Full building solver (shell, walls, doors, halls, stairs)', 'missing', 'D'],
-  ['MCG-PCG-BLD-FURNISH', 'Room-type furnishing and affordance autofill', 'partial', 'D'],
+  ['MCG-PCG-BLD-SOLVER', 'Full building solver (shell, walls, doors, halls, stairs)', 'partial', 'D'],
+  ['MCG-PCG-BLD-FURNISH', 'Room-type furnishing and affordance autofill', 'implemented', 'D'],
   ['MCG-PCG-CITY', 'Full city solver with road graph', 'partial', 'D'],
   ['MCG-PCG-PATH-SPLINE', 'path spline parse and geometry', 'partial', 'D'],
   ['MCG-PCG-PATH-ANCHOR', 'path anchor=rd vs anchor=geo', 'implemented', 'D'],
@@ -177,9 +177,13 @@ for (const [id, title, status, gate] of pcg) {
     req(id, 'MAPCOG_V3_SPEC.md#6', title, status, {
       phase: 4,
       gate,
-      tests: ['test/sprint1-regressions.test.mjs', 'test/spatial-queries.test.mjs'],
+      tests: ['test/sprint1-regressions.test.mjs', 'test/spatial-queries.test.mjs', 'test/building-pcg.test.mjs'],
       implementation:
-        id === 'MCG-PCG-PATH-ANCHOR' || id === 'MCG-PCG-PATH-SPLINE' ? ['src/mtl/compiler.mjs'] : [],
+        id.startsWith('MCG-PCG-BLD')
+          ? ['src/pcg/building.mjs', 'src/mtl/compiler.mjs']
+          : id === 'MCG-PCG-PATH-ANCHOR' || id === 'MCG-PCG-PATH-SPLINE'
+            ? ['src/mtl/compiler.mjs']
+            : [],
     }),
   );
 }

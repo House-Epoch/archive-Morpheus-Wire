@@ -3,7 +3,7 @@
   "formatVersion": "0.1.1",
   "project": "SpatialLang",
   "wireRevision": "0.1.1",
-  "generatedAt": "2026-07-13T03:18:00.891Z",
+  "generatedAt": "2026-07-13T03:21:06.630Z",
   "normativeDecisionsDoc": "spec/NORMATIVE_DECISIONS.md",
   "ruleContracts": "spec/rule-contracts.json",
   "resolutionManifestSchema": "spec/resolution-manifest.schema.json",
@@ -19,11 +19,11 @@
   },
   "summary": {
     "total": 101,
-    "missing": 27,
+    "missing": 26,
     "partial": 58,
-    "implemented": 16,
+    "implemented": 17,
     "certified": 0,
-    "estimatedCompletenessPercent": 39.3,
+    "estimatedCompletenessPercent": 40.1,
     "note": "Percent is ledger-weighted status, not marketing progress."
   },
   "requirements": [
@@ -805,11 +805,15 @@
       "id": "MCG-PCG-BLD-FURNISH",
       "source": "MAPCOG_V3_SPEC.md#6",
       "title": "Room-type furnishing and affordance autofill",
-      "status": "partial",
-      "implementation": [],
+      "status": "implemented",
+      "implementation": [
+        "src/pcg/building.mjs",
+        "src/mtl/compiler.mjs"
+      ],
       "tests": [
         "test/sprint1-regressions.test.mjs",
-        "test/spatial-queries.test.mjs"
+        "test/spatial-queries.test.mjs",
+        "test/building-pcg.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -819,11 +823,15 @@
       "id": "MCG-PCG-BLD-SOLVER",
       "source": "MAPCOG_V3_SPEC.md#6",
       "title": "Full building solver (shell, walls, doors, halls, stairs)",
-      "status": "missing",
-      "implementation": [],
+      "status": "partial",
+      "implementation": [
+        "src/pcg/building.mjs",
+        "src/mtl/compiler.mjs"
+      ],
       "tests": [
         "test/sprint1-regressions.test.mjs",
-        "test/spatial-queries.test.mjs"
+        "test/spatial-queries.test.mjs",
+        "test/building-pcg.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -834,10 +842,14 @@
       "source": "MAPCOG_V3_SPEC.md#6",
       "title": "bld story/^/v full semantics",
       "status": "implemented",
-      "implementation": [],
+      "implementation": [
+        "src/pcg/building.mjs",
+        "src/mtl/compiler.mjs"
+      ],
       "tests": [
         "test/sprint1-regressions.test.mjs",
-        "test/spatial-queries.test.mjs"
+        "test/spatial-queries.test.mjs",
+        "test/building-pcg.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -851,7 +863,8 @@
       "implementation": [],
       "tests": [
         "test/sprint1-regressions.test.mjs",
-        "test/spatial-queries.test.mjs"
+        "test/spatial-queries.test.mjs",
+        "test/building-pcg.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -867,7 +880,8 @@
       ],
       "tests": [
         "test/sprint1-regressions.test.mjs",
-        "test/spatial-queries.test.mjs"
+        "test/spatial-queries.test.mjs",
+        "test/building-pcg.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -883,7 +897,8 @@
       ],
       "tests": [
         "test/sprint1-regressions.test.mjs",
-        "test/spatial-queries.test.mjs"
+        "test/spatial-queries.test.mjs",
+        "test/building-pcg.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -897,7 +912,8 @@
       "implementation": [],
       "tests": [
         "test/sprint1-regressions.test.mjs",
-        "test/spatial-queries.test.mjs"
+        "test/spatial-queries.test.mjs",
+        "test/building-pcg.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -911,7 +927,8 @@
       "implementation": [],
       "tests": [
         "test/sprint1-regressions.test.mjs",
-        "test/spatial-queries.test.mjs"
+        "test/spatial-queries.test.mjs",
+        "test/building-pcg.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -925,7 +942,8 @@
       "implementation": [],
       "tests": [
         "test/sprint1-regressions.test.mjs",
-        "test/spatial-queries.test.mjs"
+        "test/spatial-queries.test.mjs",
+        "test/building-pcg.test.mjs"
       ],
       "evidence": [],
       "gate": "D",

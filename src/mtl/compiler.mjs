@@ -1,5 +1,6 @@
 import { parseMapcog, serializeMapcog } from './parser.mjs';
 import { seeded, hash32, PRNG_ID } from '../pcg/prng.mjs';
+import { planBuildingFromStatement } from '../pcg/building.mjs';
 import { validateRuleStatement, resolveStoryCounts } from './rule-contract.mjs';
 import { buildResolutionManifest } from '../world/resolution-manifest.mjs';
 import { createEmptyWorldState, hashWorldState, recordEntity, syncWorldEntities } from '../world/world-state.mjs';
@@ -351,89 +352,55 @@ export function compileMapcog(source, registry) {
   function expandBuilding(statement) {
     ruleCounter += 1;
     const id = 'bld' + ruleCounter;
-    const roomCount = integerArg(statement, 'rm', 1, 24);
-    const kitchenCount = integerArg(statement, 'kit', 0, 4);
-    const livingCount = integerArg(statement, 'liv', 0, 4);
-    const bathCount = statement.args.bth === undefined && statement.args.bath !== 'auto' ? 0 : integerArg(statement, 'bth', 1, 8);
-    const officeCount = integerArg(statement, 'off', 0, 8);
-    // ND-001: ^N and story=N are total above-ground stories (not additive).
     const story = resolveStoryCounts(statement);
-    const stories = story.totalLevels;
-    const modules = Math.max(1, roomCount + kitchenCount + livingCount + bathCount + officeCount);
-    const columns = Math.max(1, Math.ceil(Math.sqrt(modules)));
-    const width = columns * 4.5 + 1;
-    const depth = Math.ceil(modules / columns) * 4.5 + 1;
-    const height = story.heightM;
-    const base = defaultPosition();
-    const shellEntry = registry.byCode.get('hs');
-    const generatedIds = [id];
-    const shell = addEntity({
-      id,
-      entry: shellEntry,
-      position: base,
-      size: [width, height, depth],
-      label: 'Generated Building ' + ruleCounter,
-      opacity: 0.22,
-      wireframe: true,
-      origin: 'generated',
-      ruleId: id,
-    });
-    registerAlias('building', shell.id);
+    let plan;
+    try {
+      plan = planBuildingFromStatement(statement, {
+        ruleId: id,
+        basePosition: defaultPosition(),
+        seed: statement.seed ?? ast.header.s,
+      });
+    } catch (error) {
+      fail(error.message, error.code ?? 'MCG310', 'R:' + (statement.line ?? id));
+    }
+
+    const generatedIds = [];
+    for (const ent of plan.entities) {
+      const entity = addGenerated(ent.code, ent.id, ent.position, ent.aliases ?? [], {
+        size: ent.size,
+        label: ent.label,
+        opacity: ent.opacity,
+        wireframe: ent.wireframe,
+        ruleId: id,
+      });
+      generatedIds.push(entity.id);
+      if (ent.role) entity.role = ent.role;
+      if (ent.floor != null) entity.floor = ent.floor;
+      if (ent.kind) entity.roomKind = ent.kind;
+    }
+
+    registerAlias('building', id);
     worldState.ruleActivations.push({
       ordinal: ruleCounter,
       code: 'bld',
       rootId: id,
       sourceLine: statement.line,
       args: statement.args,
-      storiesAbove: story.aboveGround,
-      storiesBelow: story.basement,
+      storiesAbove: plan.storiesAbove ?? story.aboveGround,
+      storiesBelow: plan.storiesBelow ?? story.basement,
     });
-    let moduleIndex = 0;
-    const addRooms = (name, count) => {
-      for (let index = 1; index <= count; index += 1) {
-        const short = count === 1 ? name : name + index;
-        const roomId = id + '.' + short;
-        const x = base[0] + ((moduleIndex % columns) - (columns - 1) / 2) * 4.5;
-        const z = base[2] + (Math.floor(moduleIndex / columns) - (Math.ceil(modules / columns) - 1) / 2) * 4.5;
-        const room = addGenerated('rm', roomId, [x, base[1] + 0.02, z], [short], {
-          label: humanize(short),
-          ruleId: id,
-        });
-        generatedIds.push(room.id);
-        registerAlias(short, room.id);
-        if (statement.autofill) {
-          const furnishing = name === 'kit' ? [['ch', 'ch1', [-1, 0, 0]], ['cn', 'cn1', [1, 0, 0]]]
-            : name === 'liv' ? [['sf', 'sf1', [0, 0, 0]], ['ct', 'ct1', [1.2, 0, 0]]]
-              : name === 'bth' ? [['tl', 'tl1', [-0.7, 0, 0]], ['sk', 'sk1', [0.7, 0, 0]]]
-                : name === 'off' ? [['dk', 'dk1', [0, 0, 0]], ['ch', 'ch1', [0.9, 0, 0]]]
-                  : [['bd', 'bd1', [0, 0, 0]], ['et', 'et1', [1.1, 0, 0]]];
-          for (const [code, child, offset] of furnishing) {
-            const childId = roomId + '.' + child;
-            const childEntity = addGenerated(code, childId, addVector([x, base[1], z], offset), [short + '.' + child], {
-              ruleId: id,
-            });
-            generatedIds.push(childEntity.id);
-          }
-        }
-        moduleIndex += 1;
-      }
-    };
-    addRooms('rm', roomCount);
-    addRooms('kit', kitchenCount);
-    addRooms('liv', livingCount);
-    addRooms('bth', bathCount);
-    addRooms('off', officeCount);
     ruleManifests.push({
       ordinal: ruleCounter,
       code: 'bld',
       rootId: id,
       sourceLine: statement.line,
       args: statement.args,
-      storiesAbove: story.aboveGround,
-      storiesBelow: story.basement,
-      generatedIds,
+      storiesAbove: plan.storiesAbove ?? story.aboveGround,
+      storiesBelow: plan.storiesBelow ?? story.basement,
+      generatedIds: [...new Set(generatedIds)],
+      rooms: (plan.rooms || []).map((r) => r.id),
+      shellSize: plan.shellSize,
     });
-    void stories;
   }
 
   function expandCity(statement) {
