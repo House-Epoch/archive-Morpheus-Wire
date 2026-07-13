@@ -3,7 +3,7 @@
   "formatVersion": "0.1.1",
   "project": "SpatialLang",
   "wireRevision": "0.1.1",
-  "generatedAt": "2026-07-13T03:45:39.850Z",
+  "generatedAt": "2026-07-13T03:47:10.953Z",
   "normativeDecisionsDoc": "spec/NORMATIVE_DECISIONS.md",
   "ruleContracts": "spec/rule-contracts.json",
   "resolutionManifestSchema": "spec/resolution-manifest.schema.json",
@@ -19,11 +19,11 @@
   },
   "summary": {
     "total": 103,
-    "missing": 4,
+    "missing": 2,
     "partial": 64,
-    "implemented": 35,
+    "implemented": 37,
     "certified": 0,
-    "estimatedCompletenessPercent": 56.8,
+    "estimatedCompletenessPercent": 58.5,
     "note": "Percent is ledger-weighted status, not marketing progress."
   },
   "requirements": [
@@ -1294,9 +1294,14 @@
       "id": "MCG-PROFILE-STREAMING",
       "source": "mapcog-web-lowram.profile.json",
       "title": "Spatial-cell streaming and LRU eviction",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/profile/streaming.mjs",
+        "spec/mapcog-web-lowram.profile.json"
+      ],
+      "tests": [
+        "test/streaming-registry.test.mjs"
+      ],
       "evidence": [],
       "gate": "G",
       "phase": 9
@@ -1324,9 +1329,14 @@
       "id": "MCG-REG-PLACE-ALL-CODES",
       "source": "MAPCOG_V3_SPEC.md#11",
       "title": "Every registry object code has a placement-and-compile test",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "spec/mapcog-core.registry.json",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/streaming-registry.test.mjs"
+      ],
       "evidence": [],
       "gate": "B",
       "phase": 2

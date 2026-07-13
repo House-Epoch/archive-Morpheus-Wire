@@ -296,7 +296,7 @@ for (const [id, title, status, gate] of render) {
 const profile = [
   ['MCG-PROFILE-PLANNER', 'Resource planner before browser allocation', 'implemented', 'G'],
   ['MCG-PROFILE-BUDGETS', 'All hard budgets enforced with boundary tests', 'partial', 'G'],
-  ['MCG-PROFILE-STREAMING', 'Spatial-cell streaming and LRU eviction', 'missing', 'G'],
+  ['MCG-PROFILE-STREAMING', 'Spatial-cell streaming and LRU eviction', 'implemented', 'G'],
   ['MCG-PROFILE-CONTEXT-LOSS', 'WebGL context-loss recovery', 'partial', 'G'],
   ['MCG-PROFILE-DEGRADATION', 'Deterministic degradation order', 'partial', 'G'],
 ];
@@ -308,15 +308,19 @@ for (const [id, title, status, gate] of profile) {
       tests:
         id.includes('PLANNER') || id.includes('BUDGETS')
           ? ['test/resource-planner.test.mjs']
-          : id.includes('DEGRADATION') || id.includes('CONTEXT')
-            ? ['test/pipeline-runtime.test.mjs']
-            : [],
+          : id.includes('STREAMING')
+            ? ['test/streaming-registry.test.mjs']
+            : id.includes('DEGRADATION') || id.includes('CONTEXT')
+              ? ['test/pipeline-runtime.test.mjs']
+              : [],
       implementation:
         id.includes('PLANNER') || id.includes('BUDGETS')
           ? ['src/profile/resource-planner.mjs', 'src/mtl/compiler.mjs']
-          : id.includes('DEGRADATION') || id.includes('CONTEXT')
-            ? ['src/profile/runtime-policy.mjs', 'public/renderer.js']
-            : [],
+          : id.includes('STREAMING')
+            ? ['src/profile/streaming.mjs', 'spec/mapcog-web-lowram.profile.json']
+            : id.includes('DEGRADATION') || id.includes('CONTEXT')
+              ? ['src/profile/runtime-policy.mjs', 'public/renderer.js']
+              : [],
     }),
   );
 }
@@ -368,9 +372,11 @@ requirements.push(
   }),
 );
 requirements.push(
-  req('MCG-REG-PLACE-ALL-CODES', 'MAPCOG_V3_SPEC.md#11', 'Every registry object code has a placement-and-compile test', 'missing', {
+  req('MCG-REG-PLACE-ALL-CODES', 'MAPCOG_V3_SPEC.md#11', 'Every registry object code has a placement-and-compile test', 'implemented', {
     phase: 2,
     gate: 'B',
+    tests: ['test/streaming-registry.test.mjs'],
+    implementation: ['spec/mapcog-core.registry.json', 'src/mtl/compiler.mjs'],
   }),
 );
 

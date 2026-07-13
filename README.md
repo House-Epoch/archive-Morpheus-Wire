@@ -49,4 +49,4 @@ The reference compiler implements all twelve line types, registry inventory, det
 
 Ledger-weighted completeness is refreshed with `npm run conformance` (see `spec/conformance-matrix.json` summary).
 
-Still open for 100%: production mesh assets, motion interpolation, spatial-cell streaming/LRU, full certified WorldState round-trip, real-model tokenizer benches, and release certification (Gate H remaining).
+Still open for 100%: production mesh assets, motion interpolation, WebGL-bound cell attach for the streamer, full certified WorldState round-trip, real-model tokenizer benches (Gate H), and release certification.
