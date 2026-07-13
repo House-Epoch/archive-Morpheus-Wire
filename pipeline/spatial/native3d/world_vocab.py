@@ -48,9 +48,8 @@ _CAT_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _KIND_RE = re.compile(
     r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$")
 
-# Containment rungs (mapcog.ladder.CONTAINMENT_LADDER). Imported lazily to
-# avoid a circular import (mapcog imports directional_engine); this local
-# tuple is the fallback and is test-pinned against the ladder.
+# Containment rungs (MapCog ladder order). Kept local so native3d stays
+# hermetic — no mapcog.* imports on the production spatial path.
 _FALLBACK_RUNGS = ("world", "region", "settlement", "district", "block",
                    "building", "floor", "unit", "room")
 _PROMPT_CATEGORY_ORDER = (
@@ -61,11 +60,7 @@ _PROMPT_CATEGORY_ORDER = (
 
 
 def _known_rungs() -> tuple[str, ...]:
-    try:
-        from mapcog.ladder import CONTAINMENT_LADDER
-        return tuple(CONTAINMENT_LADDER)
-    except Exception:
-        return _FALLBACK_RUNGS
+    return _FALLBACK_RUNGS
 
 
 def _prompt_category_key(cat: str) -> tuple[int, str]:

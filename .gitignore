@@ -95,6 +95,7 @@ docs/contracts/morpheus_spatial_v1/*
 !docs/contracts/morpheus_spatial_v1/spatial_world.json
 !docs/contracts/morpheus_spatial_v1/act_frame_v2.json
 !docs/contracts/morpheus_spatial_v1/frame_grounding_pack.json
+!docs/contracts/morpheus_spatial_v1/spatial_cmd_result.json
 !docs/contracts/morpheus_spatial_v1/README.md
 # Test observability reports: ONLY the generated Test_report PDF artifacts are
 # ignored. Everything else under docs/tests/ stays TRACKED. The recorder CODE
