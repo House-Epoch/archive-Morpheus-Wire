@@ -1049,7 +1049,7 @@ def render_rough_orbit_grid(
         sw_mid  | s_eye  | se_mid
     """
     try:
-        from pipeline.spatial.orbit_grid import ORBIT_PANEL_ORDER, orbit_eye_look
+        from pipeline.spatial.orbit_grid import ORBIT_PANEL_ORDER
 
         locations_dir = Path(output_dir) / "locations"
         locations_dir.mkdir(parents=True, exist_ok=True)

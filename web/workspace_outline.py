@@ -204,9 +204,9 @@ def _outline_scene_projection(
         if dialogue is not None:
             break
     return {
-        "start": str(start or events[0] if events else "").strip() or None,
+        "start": str(start or (events[0] if events else "")).strip() or None,
         "events": events[:5],
-        "end": str(end or events[-1] if events else "").strip() or None,
+        "end": str(end or (events[-1] if events else "")).strip() or None,
         "presentEntityIds": list(dict.fromkeys(item for item in (entity_ids or []) if item)),
         "dialogueExcerpt": dialogue,
     }

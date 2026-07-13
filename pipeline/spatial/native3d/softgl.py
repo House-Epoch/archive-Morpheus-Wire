@@ -27,10 +27,25 @@ class Mesh:
     verts: np.ndarray              # (N, 3)
     faces: np.ndarray              # (M, 3) int indices
     color: tuple[float, float, float]  # rgb 0..1
+    # Optional semantic annotation metadata (camera labels / product policy).
+    semantic_id: Optional[str] = None
+    label: Optional[str] = None
+    description: Optional[str] = None
+    role: Optional[str] = None
+    annotation_required: bool = False
 
     def transformed(self, mat: np.ndarray) -> "Mesh":
         v = np.c_[self.verts, np.ones(len(self.verts))] @ mat.T
-        return Mesh(v[:, :3], self.faces, self.color)
+        return Mesh(
+            v[:, :3],
+            self.faces,
+            self.color,
+            semantic_id=self.semantic_id,
+            label=self.label,
+            description=self.description,
+            role=self.role,
+            annotation_required=self.annotation_required,
+        )
 
 
 def _T(x: float, y: float, z: float) -> np.ndarray:

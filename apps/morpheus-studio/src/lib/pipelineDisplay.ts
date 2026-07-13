@@ -59,11 +59,11 @@ export function pipelineOperationCopy(value: string | null | undefined): string 
     .replace(/Running Stage 2/gi, 'Building the spatial scene plan')
     .replace(/Building the shot list/gi, 'Solving the spatial scene graph')
     .replace(/Drafting the story outline/gi, 'Drafting the scene outline')
-    .replace(/Reference Image Populate/gi, 'Entity Reference Rendering')
+    .replace(/Reference Image Populate/g, 'Entity Reference Rendering')
     .replace(/reference image populate/gi, 'entity reference rendering')
-    .replace(/Frame Generation/gi, 'Spatial Camera Frames')
+    .replace(/Frame Generation/g, 'Spatial Camera Frames')
     .replace(/frame generation/gi, 'spatial camera frame generation')
-    .replace(/Video Generation/gi, 'Film Render')
+    .replace(/Video Generation/g, 'Film Render')
     .replace(/video generation/gi, 'film rendering');
 }
 

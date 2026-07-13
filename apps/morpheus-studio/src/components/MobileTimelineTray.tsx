@@ -1,6 +1,6 @@
 // Mobile Timeline Tray Component
 import { createPortal } from 'react-dom';
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
 import { useLongPress } from '../hooks/useLongPress';
@@ -179,6 +179,13 @@ export function MobileTimelineTray() {
   } = useMorpheusStore();
   const selectionTimersRef = useRef<Map<string, number>>(new Map());
 
+  useEffect(() => {
+    return () => {
+      selectionTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+      selectionTimersRef.current.clear();
+    };
+  }, []);
+
   const resolvedBeatFrameSets = useMemo<BeatFrameSet[]>(() => {
     if (beatFrameSets.length > 0) return beatFrameSets;
     const grouped = new Map<string, TimelineFrame[]>();
@@ -213,6 +220,7 @@ export function MobileTimelineTray() {
   };
 
   const handleFrameClick = (beatSet: BeatFrameSet, frame: TimelineFrame) => {
+    const previousSelectedId = selectedFrameId;
     setSelectedFrameId(frame.id);
     document.querySelector<HTMLElement>(`[data-mobile-frame-id="${CSS.escape(frame.id)}"]`)
       ?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
@@ -224,7 +232,10 @@ export function MobileTimelineTray() {
       void API.timeline.selectHeroFrame(currentProject.id, beatSet.beatId, frame.id)
         .then(() => API.workspace.get(currentProject.id))
         .then(hydrateWorkspace)
-        .catch(() => undefined);
+        .catch(() => {
+          // Persist failed — restore the prior selection so UI matches server.
+          setSelectedFrameId(previousSelectedId);
+        });
     }, 240);
     selectionTimersRef.current.set(beatSet.beatId, timer);
   };

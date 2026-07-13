@@ -37,6 +37,12 @@ def build_beat_grid_packet(beat_id: str, frame_packets: list[tuple[str, dict[str
     """
     if not frame_packets:
         raise FrameGridError(f"Beat {beat_id} has no frame packets")
+    # Grid contract is fixed 6 authored + 3 alternate panels.
+    if len(frame_packets) != 6:
+        raise FrameGridError(
+            f"Beat {beat_id} must provide exactly 6 frame packets for the 3x3 grid "
+            f"(got {len(frame_packets)})"
+        )
 
     references: list[str] = []
     seen: set[str] = set()

@@ -396,6 +396,12 @@ class WorldTaxonomyRegistry:
         q = _norm(text)
         table = self._match_table(category=category, rung=rung)
 
+        # Prefer exact type-id hits over equal-length aliases (e.g. bare
+        # "fixture" / "structure" must resolve to the core categories, not
+        # furniture/building aliases that reuse the same word).
+        for phrase, tid in table:
+            if q == phrase and _norm(tid) == phrase:
+                return {"id": tid, "method": "exact", "confidence": 1.0}
         for phrase, tid in table:                        # exact / alias
             if q == phrase:
                 return {"id": tid, "method": "alias", "confidence": 1.0}
@@ -833,7 +839,8 @@ def _seed(reg: WorldTaxonomyRegistry) -> None:
                                   "abandoned"], "default_state": "quiet"})
     put(type=E.BUILDING, parent=E.BUILT_ENVIRONMENT,
         description="A roofed structure with levels and a primary function",
-        aliases=["structure"],
+        # "structure" is reserved for the structure.* core category.
+        aliases=["edifice", "built form"],
         subtypes=["residence", "temple", "palace", "tea_house", "shop",
                   "tower", "warehouse", "market_hall", "inn", "workshop",
                   "stable", "gatehouse", "barn"],
@@ -914,7 +921,8 @@ def _seed(reg: WorldTaxonomyRegistry) -> None:
     put(type=E.FURNITURE, parent=E.NARRATIVE_DYNAMIC,
         description="Furniture and architectural interactables with state "
                     "and attachment points for characters",
-        aliases=["furnishing", "fixture", "seat"],
+        # "fixture" is reserved for the fixture.* core category.
+        aliases=["furnishing", "seat"],
         subtypes=["chair", "table", "bed", "shelf", "door", "window",
                   "cabinet", "counter", "bench", "stool", "screen", "sofa"],
         rung_affinity=_R_INDOOR + ["block"],

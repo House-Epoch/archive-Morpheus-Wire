@@ -269,6 +269,13 @@ class NarrativeGraphV5(_Strict):
         for clip in self.video_clips:
             if clip.beat_id not in beat_ids or clip.hero_frame_id not in frame_ids:
                 raise ValueError(f"clip {clip.clip_id} has an invalid beat or hero frame")
+            if not any(
+                frame.frame_id == clip.hero_frame_id
+                for frame in frames_by_beat.get(clip.beat_id, [])
+            ):
+                raise ValueError(
+                    f"clip {clip.clip_id} hero frame does not belong to beat {clip.beat_id}"
+                )
         return self
 
 

@@ -1,6 +1,6 @@
 ﻿from pathlib import Path
-import re
-root = Path(r"C:\Users\Nikoles\Documents\0.Blackbox\morpheuse-wire\pipeline\spatial")
+
+root = Path(__file__).resolve().parents[1] / "pipeline" / "spatial"
 for path in root.rglob("*.py"):
     text = path.read_text(encoding="utf-8")
     orig = text

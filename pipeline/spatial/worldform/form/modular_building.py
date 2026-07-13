@@ -437,24 +437,24 @@ def assemble_building(
                 payload = copy.deepcopy(payload)
                 env = payload["env"]
                 walls = {str(wl.get("side")): wl for wl in (env.get("walls") or [])}
-                for d in r.get("doors") or []:
-                    side = str(d.get("wall") or "south")
+                for door in r.get("doors") or []:
+                    side = str(door.get("wall") or "south")
                     wl = walls.get(side)
                     if not wl:
                         continue
                     openings = list(wl.get("openings") or [])
-                    did = str(d.get("id") or "door")
+                    did = str(door.get("id") or "door")
                     full_id = did if did.startswith(f"{rid}_") else f"{rid}_{did}"
                     door_id_map[(rid, did)] = full_id
-                    dlabel = str(d.get("label") or d.get("role") or f"{rid} {side} door")
+                    dlabel = str(door.get("label") or door.get("role") or f"{rid} {side} door")
                     ddesc = str(
-                        d.get("desc")
+                        door.get("desc")
                         or f"{dlabel}: door on {side} wall of {rid} (catalog opening)"
                     )
                     openings.append({
                         "id": full_id,
                         "type": "door",
-                        "offset": float(d.get("offset") or 0),
+                        "offset": float(door.get("offset") or 0),
                         "label": dlabel,
                         "desc": ddesc,
                         "meta": {

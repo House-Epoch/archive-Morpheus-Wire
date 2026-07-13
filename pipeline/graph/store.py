@@ -362,7 +362,10 @@ class GraphStore:
             raise
 
         graph_schema_mode = str(os.getenv("MORPHEUSWIRE_GRAPH_SCHEMA") or "5").strip().lower()
-        if graph_schema_mode in {"4", "v4", "5", "v5", "dual"}:
+        # v4 artifacts are optional migration tooling — only write them when
+        # explicitly requested (4/v4/dual). Default schema 5 should not pay
+        # the dual convert+write cost on every checkpoint.
+        if graph_schema_mode in {"4", "v4", "dual"}:
             # v3 remains the compatibility read model while consumers migrate.
             # v4 is the strict authored source with projection references only.
             from pipeline.graph.v4.adapters import audit_v3_overlaps, v3_to_v4
