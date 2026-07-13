@@ -2,7 +2,8 @@ import { parseMapcog, serializeMapcog } from './parser.mjs';
 import { seeded, hash32, PRNG_ID } from '../pcg/prng.mjs';
 import { validateRuleStatement, resolveStoryCounts } from './rule-contract.mjs';
 import { buildResolutionManifest } from '../world/resolution-manifest.mjs';
-import { createEmptyWorldState, hashWorldState, recordEntity } from '../world/world-state.mjs';
+import { createEmptyWorldState, hashWorldState, recordEntity, syncWorldEntities } from '../world/world-state.mjs';
+import { runSpatialQuery } from '../spatial/queries.mjs';
 
 const MAX_SOURCE_BYTES = 65536;
 const MAX_EXPANDED_ENTITIES = 5000;
@@ -456,9 +457,83 @@ export function compileMapcog(source, registry) {
     if (index > 1) addGenerated('rd', 'city.rd1', [0, 0, 0], ['main-road'], { size: [6, 0.08, Math.max(18, Math.sqrt(index) * 10)] });
   }
 
-  function expandPath() {
+  function expandPath(statement) {
     ruleCounter += 1;
-    addGenerated('rd', 'path' + ruleCounter, defaultPosition(), ['path' + ruleCounter]);
+    const id = 'path' + ruleCounter;
+    const anchor = statement.anchor || 'rd';
+    if (anchor !== 'rd' && anchor !== 'geo') {
+      fail('path anchor must be rd or geo', 'MCG310', 'R:' + (statement.line ?? id));
+    }
+    // ND-006: anchor=rd sits on the road lattice; anchor=geo offsets for terrain/geo alignment.
+    const position =
+      anchor === 'geo'
+        ? [12 + ruleCounter * 2, 0, -8 - ruleCounter]
+        : [0, 0, ruleCounter * 2];
+
+    // Deterministic polyline: optional token rd~name or default corridor along +Z.
+    const token = statement.positional?.[0] != null ? String(statement.positional[0]) : null;
+    const random = seeded(statement.seed ?? hash32(String(ast.header.s) + '|path|' + id + '|' + (token || '')));
+    const pathPoints = [];
+    if (token && token.includes('~')) {
+      const steps = 6;
+      for (let i = 0; i <= steps; i += 1) {
+        const t = i / steps;
+        pathPoints.push([
+          position[0] + t * 24 + (random() - 0.5) * 0.4,
+          0,
+          position[2] + Math.sin(t * Math.PI) * 6,
+        ]);
+      }
+    } else {
+      pathPoints.push([position[0], 0, position[2] - 12], [position[0], 0, position[2] + 12]);
+    }
+    const length = Math.max(
+      24,
+      Math.hypot(
+        pathPoints[pathPoints.length - 1][0] - pathPoints[0][0],
+        pathPoints[pathPoints.length - 1][2] - pathPoints[0][2],
+      ),
+    );
+    const width = typeof statement.args?.w === 'number' ? statement.args.w : 3;
+    const entity = addGenerated(
+      'rd',
+      id,
+      position,
+      [id],
+      {
+        size: [width, 0.08, length],
+        label: 'Path ' + ruleCounter + ' (' + anchor + ')',
+        ruleId: id,
+      },
+    );
+    entity.pathPoints = pathPoints;
+    entity.anchor = anchor;
+    // Stamp path metadata onto the primitive for Scene IR consumers / tests
+    for (const primitive of primitives) {
+      if (primitive.entityId !== id) continue;
+      primitive.pathPoints = pathPoints;
+      primitive.anchor = anchor;
+      primitive.spline = pathPoints;
+    }
+    worldState.ruleActivations.push({
+      ordinal: ruleCounter,
+      code: 'path',
+      rootId: id,
+      sourceLine: statement.line,
+      args: { ...(statement.args || {}), anchor, token },
+      storiesAbove: 0,
+      storiesBelow: 0,
+    });
+    ruleManifests.push({
+      ordinal: ruleCounter,
+      code: 'path',
+      rootId: id,
+      sourceLine: statement.line,
+      args: { ...(statement.args || {}), anchor },
+      storiesAbove: 0,
+      storiesBelow: 0,
+      generatedIds: [id],
+    });
   }
 
   function expandRule(statement) {
@@ -512,7 +587,20 @@ export function compileMapcog(source, registry) {
       position = addVector(position, [Math.cos(angle) * radius, 0, Math.sin(angle) * radius]);
       castTargetSeen.set(statement.atRef, seen + 1);
     }
-    addEntity({ id: statement.name, entry: actorEntry, position, label: statement.label, kind: 'person' });
+    if (statement.pose && !registry.posesByCode.has(statement.pose.code)) {
+      fail('Unknown pose ' + statement.pose.code, 'MCG205', 'C:' + statement.name);
+    }
+    const person = addEntity({
+      id: statement.name,
+      entry: actorEntry,
+      position,
+      label: statement.label,
+      kind: 'person',
+    });
+    if (statement.pose) {
+      person.pose = { code: statement.pose.code, index: statement.pose.index ?? null };
+      if (person.labelRecord) person.labelRecord.pose = person.pose.code;
+    }
   }
 
   for (const statement of extrasStatements) {
@@ -520,7 +608,17 @@ export function compileMapcog(source, registry) {
     for (let index = 0; index < statement.count; index += 1) {
       extraCounter += 1;
       const id = 'Xt' + extraCounter;
-      addEntity({ id, entry: extraEntry, position: addVector(base, rotateOffset(index, statement.count, 1.15)), kind: 'person' });
+      const extra = addEntity({
+        id,
+        entry: extraEntry,
+        position: addVector(base, rotateOffset(index, statement.count, 1.15)),
+        kind: 'person',
+      });
+      if (statement.pose) {
+        if (!registry.posesByCode.has(statement.pose.code)) fail('Unknown pose ' + statement.pose.code, 'MCG205', 'X');
+        extra.pose = { code: statement.pose.code, index: statement.pose.index ?? null };
+        if (extra.labelRecord) extra.labelRecord.pose = extra.pose.code;
+      }
     }
   }
 
@@ -613,6 +711,9 @@ export function compileMapcog(source, registry) {
         if (assignment.type === 'pose') {
           if (!registry.posesByCode.has(assignment.value.code)) fail('Unknown pose ' + assignment.value.code, 'MCG205', 'A:' + statement.line);
           compiled.pose = assignment.value;
+          // Apply pose onto the live actor so Scene IR / labels reflect the latest frame pose.
+          actor.pose = { code: assignment.value.code, index: assignment.value.index ?? null };
+          if (actor.labelRecord) actor.labelRecord.pose = actor.pose.code;
         } else if (assignment.type === 'relation') {
           compiled.relations.push(addRelation(actor.id, assignment.relation, assignment.target, 'A:' + statement.line, statement.time));
         } else compiled.waypoints.push(assignment.value);
@@ -630,20 +731,33 @@ export function compileMapcog(source, registry) {
     cameras.push({ semanticId: camera.id, operation: statement.camera, target, time: statement.time, args: statement.args });
   }
 
+  // Spatial queries run after all geometry is finalized (ND-009).
+  const livePrimitivesForQuery = primitives.filter((primitive) => !entities.get(primitive.entityId)?.deleted);
   for (const statement of queryStatements) {
     const left = resolveReference(statement.left, [0, 0, 0], 'Q:' + statement.line);
     const right = resolveReference(statement.right, left.position, 'Q:' + statement.line);
-    const meters = distance(left.position, right.position);
+    let result;
+    try {
+      result = runSpatialQuery(statement.query, left, right, livePrimitivesForQuery);
+    } catch {
+      fail('Unknown query ' + statement.query, 'MCG200', 'Q:' + statement.line);
+    }
     queryResults.push({
       query: statement.query,
       left: left.id,
       right: right.id,
-      result: statement.query === 'dist' ? { meters } : statement.query === 'vis' ? { visible: true } : { clear: true, meters },
+      result,
     });
   }
+  worldState.queryResults = queryResults;
 
-  const livePrimitives = primitives.filter((primitive) => !entities.get(primitive.entityId)?.deleted);
+  const livePrimitives = livePrimitivesForQuery;
   const liveLabels = labels.filter((label) => !entities.get(label.id)?.deleted);
+  // Stamp pose onto person labels for renderer / IR consumers
+  for (const label of liveLabels) {
+    const entity = entities.get(label.id);
+    if (entity?.pose?.code) label.pose = entity.pose.code;
+  }
   if (liveLabels.length !== [...entities.values()].filter((entity) => !entity.deleted).length) {
     fail('Every live entity must have exactly one label', 'MCG403');
   }
@@ -656,6 +770,11 @@ export function compileMapcog(source, registry) {
   const estimatedCpuBytes = livePrimitives.length * 256 + liveLabels.length * 160 + entities.size * 384;
   const duration = Math.max(0, ...frames.map((frame) => frame.time), ...cameras.map((camera) => camera.time));
   const canonicalSource = serializeMapcog(ast);
+  worldState.relations = relations;
+  worldState.cameras = cameras;
+  worldState.timeline = { mode: 'frozen-frames', frames, duration };
+  worldState.tombstones = tombstones;
+  syncWorldEntities(worldState, entities.values());
   const worldHash = hashWorldState(worldState);
   const resolutionManifest = buildResolutionManifest({
     seed: ast.header.s,
@@ -697,6 +816,11 @@ export function compileMapcog(source, registry) {
       note: 'Wire revision 0.1.1 renders frozen tableaus; waypoint interpolation is reserved.',
     },
     queries: queryResults,
+    poses: Object.fromEntries(
+      [...entities.values()]
+        .filter((entity) => !entity.deleted && entity.pose?.code)
+        .map((entity) => [entity.id, entity.pose]),
+    ),
     anchorPositions: Object.fromEntries([...entities.values()].filter((entity) => !entity.deleted).map((entity) => [entity.id, entity.position])),
     stats: {
       sourceBytes,

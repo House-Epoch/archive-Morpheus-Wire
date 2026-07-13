@@ -41,8 +41,8 @@ Phase 0 is active. Machine-readable completion ledger:
 | Coverage report | `npm run conformance` |
 | Known-gap red tests | `npm run test:gaps` |
 
-Default `npm test` stays green. Gap suite documents remaining work (vis/clr occlusion, pose application, path solver, full worldHash round-trip).
+Default `npm test` stays green. `npm run test:gaps` tracks the sprint-1 gap suite (now green for vis/clr/poses/path/round-trip).
 
 ## Current slice
 
-The reference compiler implements all twelve line types, the complete corrected-map registry inventory, deterministic representative geometry, three bounded PCG previews, stable labels, frozen timeline validation, material overrides, deltas, basic spatial queries, strict rule-parameter rejection, ND-001 story totals, and a resolution-manifest emission scaffold. Full building/city/path solvers, real vis/clr, production assets, motion, PNG capture, and enforced resource budgets remain later milestones.
+The reference compiler implements all twelve line types, registry inventory, deterministic geometry, PCG previews, labels, frozen timeline validation, materials, deltas, **real dist/vis/clr spatial queries** with blocker evidence, **C/A pose retention**, path `anchor=rd|geo` differentiation with pathPoints, strict rule-parameter rejection, ND-001 story totals, resolution-manifest emission, and stable worldHash round-trip. Full building/city solvers, production assets, motion, PNG capture, and enforced resource budgets remain later milestones.

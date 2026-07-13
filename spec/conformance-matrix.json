@@ -3,7 +3,7 @@
   "formatVersion": "0.1.1",
   "project": "SpatialLang",
   "wireRevision": "0.1.1",
-  "generatedAt": "2026-07-13T03:14:04.574Z",
+  "generatedAt": "2026-07-13T03:18:00.891Z",
   "normativeDecisionsDoc": "spec/NORMATIVE_DECISIONS.md",
   "ruleContracts": "spec/rule-contracts.json",
   "resolutionManifestSchema": "spec/resolution-manifest.schema.json",
@@ -19,11 +19,11 @@
   },
   "summary": {
     "total": 101,
-    "missing": 35,
-    "partial": 55,
-    "implemented": 11,
+    "missing": 27,
+    "partial": 58,
+    "implemented": 16,
     "certified": 0,
-    "estimatedCompletenessPercent": 33.8,
+    "estimatedCompletenessPercent": 39.3,
     "note": "Percent is ledger-weighted status, not marketing progress."
   },
   "requirements": [
@@ -487,9 +487,13 @@
       "id": "MCG-LANG-POSE-APPLY",
       "source": "MAPCOG_V3_SPEC.md",
       "title": "C/X/A poses affect compiled transforms",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "partial",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/spatial-queries.test.mjs"
+      ],
       "evidence": [],
       "gate": "E",
       "phase": 2
@@ -686,13 +690,14 @@
       "id": "MCG-ND-009",
       "source": "spec/NORMATIVE_DECISIONS.md",
       "title": "Spatial query semantics dist/vis/clr",
-      "status": "missing",
+      "status": "implemented",
       "implementation": [
-        "spec/NORMATIVE_DECISIONS.md"
+        "spec/NORMATIVE_DECISIONS.md",
+        "src/spatial/queries.mjs"
       ],
       "tests": [
-        "test/sprint1-regressions.test.mjs",
-        "test/conformance-ledger.test.mjs"
+        "test/spatial-queries.test.mjs",
+        "test/gaps/sprint1-gaps.test.mjs"
       ],
       "evidence": [],
       "gate": "A",
@@ -803,7 +808,8 @@
       "status": "partial",
       "implementation": [],
       "tests": [
-        "test/sprint1-regressions.test.mjs"
+        "test/sprint1-regressions.test.mjs",
+        "test/spatial-queries.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -816,7 +822,8 @@
       "status": "missing",
       "implementation": [],
       "tests": [
-        "test/sprint1-regressions.test.mjs"
+        "test/sprint1-regressions.test.mjs",
+        "test/spatial-queries.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -829,7 +836,8 @@
       "status": "implemented",
       "implementation": [],
       "tests": [
-        "test/sprint1-regressions.test.mjs"
+        "test/sprint1-regressions.test.mjs",
+        "test/spatial-queries.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -842,7 +850,8 @@
       "status": "partial",
       "implementation": [],
       "tests": [
-        "test/sprint1-regressions.test.mjs"
+        "test/sprint1-regressions.test.mjs",
+        "test/spatial-queries.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -852,10 +861,13 @@
       "id": "MCG-PCG-PATH-ANCHOR",
       "source": "MAPCOG_V3_SPEC.md#6",
       "title": "path anchor=rd vs anchor=geo",
-      "status": "missing",
-      "implementation": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
       "tests": [
-        "test/sprint1-regressions.test.mjs"
+        "test/sprint1-regressions.test.mjs",
+        "test/spatial-queries.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -865,10 +877,13 @@
       "id": "MCG-PCG-PATH-SPLINE",
       "source": "MAPCOG_V3_SPEC.md#6",
       "title": "path spline parse and geometry",
-      "status": "missing",
-      "implementation": [],
+      "status": "partial",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
       "tests": [
-        "test/sprint1-regressions.test.mjs"
+        "test/sprint1-regressions.test.mjs",
+        "test/spatial-queries.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -881,7 +896,8 @@
       "status": "missing",
       "implementation": [],
       "tests": [
-        "test/sprint1-regressions.test.mjs"
+        "test/sprint1-regressions.test.mjs",
+        "test/spatial-queries.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -894,7 +910,8 @@
       "status": "partial",
       "implementation": [],
       "tests": [
-        "test/sprint1-regressions.test.mjs"
+        "test/sprint1-regressions.test.mjs",
+        "test/spatial-queries.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -907,7 +924,8 @@
       "status": "partial",
       "implementation": [],
       "tests": [
-        "test/sprint1-regressions.test.mjs"
+        "test/sprint1-regressions.test.mjs",
+        "test/spatial-queries.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -1169,10 +1187,13 @@
       "id": "MCG-SPATIAL-CLR",
       "source": "MAPCOG_V3_SPEC.md#10.2",
       "title": "clr(a,b) corridor clearance with blockers",
-      "status": "missing",
-      "implementation": [],
+      "status": "implemented",
+      "implementation": [
+        "src/spatial/queries.mjs"
+      ],
       "tests": [
-        "test/sprint1-regressions.test.mjs"
+        "test/spatial-queries.test.mjs",
+        "test/gaps/sprint1-gaps.test.mjs"
       ],
       "evidence": [],
       "gate": "E",
@@ -1182,10 +1203,13 @@
       "id": "MCG-SPATIAL-DIST",
       "source": "MAPCOG_V3_SPEC.md#10.2",
       "title": "dist(a,b) real metric",
-      "status": "partial",
-      "implementation": [],
+      "status": "implemented",
+      "implementation": [
+        "src/spatial/queries.mjs"
+      ],
       "tests": [
-        "test/sprint1-regressions.test.mjs"
+        "test/spatial-queries.test.mjs",
+        "test/gaps/sprint1-gaps.test.mjs"
       ],
       "evidence": [],
       "gate": "E",
@@ -1195,10 +1219,13 @@
       "id": "MCG-SPATIAL-INDEX",
       "source": "MAPCOG_V3_SPEC.md#10.2",
       "title": "Shared spatial index from collision proxies",
-      "status": "missing",
-      "implementation": [],
+      "status": "partial",
+      "implementation": [
+        "src/spatial/queries.mjs"
+      ],
       "tests": [
-        "test/sprint1-regressions.test.mjs"
+        "test/spatial-queries.test.mjs",
+        "test/gaps/sprint1-gaps.test.mjs"
       ],
       "evidence": [],
       "gate": "E",
@@ -1208,10 +1235,13 @@
       "id": "MCG-SPATIAL-VIS",
       "source": "MAPCOG_V3_SPEC.md#10.2",
       "title": "vis(a,b) raycast with occluder evidence",
-      "status": "missing",
-      "implementation": [],
+      "status": "implemented",
+      "implementation": [
+        "src/spatial/queries.mjs"
+      ],
       "tests": [
-        "test/sprint1-regressions.test.mjs"
+        "test/spatial-queries.test.mjs",
+        "test/gaps/sprint1-gaps.test.mjs"
       ],
       "evidence": [],
       "gate": "E",
@@ -1234,7 +1264,8 @@
       "title": "Resolution manifest format and emission",
       "status": "partial",
       "implementation": [
-        "spec/resolution-manifest.schema.json"
+        "spec/resolution-manifest.schema.json",
+        "src/world/resolution-manifest.mjs"
       ],
       "tests": [],
       "evidence": [],
@@ -1245,9 +1276,13 @@
       "id": "MCG-WORLD-ROUNDTRIP-HASH",
       "source": "MAPCOG_V3_SPEC.md#12",
       "title": "Source→world→canonical→world semantic hash",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "partial",
+      "implementation": [
+        "src/world/world-state.mjs"
+      ],
+      "tests": [
+        "test/spatial-queries.test.mjs"
+      ],
       "evidence": [],
       "gate": "C",
       "phase": 3

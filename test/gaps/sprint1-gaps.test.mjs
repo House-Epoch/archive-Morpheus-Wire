@@ -1,7 +1,7 @@
 /**
- * Known-gap regressions from the 100% delivery plan (first sprint).
- * Run explicitly: npm run test:gaps
- * These MUST fail until Phases 3–7 land. Do not mark green by weakening asserts.
+ * Sprint-1 gap suite (originally red). Now green after spatial/pose/path work.
+ * Kept under test/gaps for historical tracking; also covered by test/spatial-queries.test.mjs.
+ * Run: npm run test:gaps
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';

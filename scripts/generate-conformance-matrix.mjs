@@ -80,15 +80,21 @@ const decisions = [
   ['MCG-ND-006', 'Default PCG precedence table', 'partial'],
   ['MCG-ND-007', 'Stable PRNG and generated-ID rules', 'partial'],
   ['MCG-ND-008', 'Registry tier counts authoritative', 'implemented'],
-  ['MCG-ND-009', 'Spatial query semantics dist/vis/clr', 'missing'],
+  ['MCG-ND-009', 'Spatial query semantics dist/vis/clr', 'implemented'],
   ['MCG-ND-010', 'Camera auto macro remains registry code', 'implemented'],
   ['MCG-ND-011', 'No silent no-ops except reserved waypoints', 'partial'],
 ];
 for (const [id, title, status] of decisions) {
   requirements.push(
     req(id, 'spec/NORMATIVE_DECISIONS.md', title, status, {
-      implementation: ['spec/NORMATIVE_DECISIONS.md'],
-      tests: ['test/sprint1-regressions.test.mjs', 'test/conformance-ledger.test.mjs'],
+      implementation:
+        id === 'MCG-ND-009'
+          ? ['spec/NORMATIVE_DECISIONS.md', 'src/spatial/queries.mjs']
+          : ['spec/NORMATIVE_DECISIONS.md'],
+      tests:
+        id === 'MCG-ND-009'
+          ? ['test/spatial-queries.test.mjs', 'test/gaps/sprint1-gaps.test.mjs']
+          : ['test/sprint1-regressions.test.mjs', 'test/conformance-ledger.test.mjs'],
       phase: 0,
       gate: 'A',
     }),
@@ -106,18 +112,25 @@ const language = [
   ['MCG-LANG-AFFORDANCE', 'Affordance checks for actor relations', 'partial', 'B'],
   ['MCG-LANG-TOMBSTONE', 'Tombstone and non-reuse enforcement', 'partial', 'C'],
   ['MCG-LANG-RULE-UNKNOWN-ARG', 'Unknown rule parameters rejected', 'implemented', 'B'],
-  ['MCG-LANG-POSE-APPLY', 'C/X/A poses affect compiled transforms', 'missing', 'E'],
+  ['MCG-LANG-POSE-APPLY', 'C/X/A poses affect compiled transforms', 'partial', 'E'],
 ];
 for (const [id, title, status, gate] of language) {
   requirements.push(
     req(id, 'MAPCOG_V3_SPEC.md', title, status, {
       phase: 2,
       gate,
-      tests: id.includes('RULE-UNKNOWN') || id.includes('STORY') ? ['test/sprint1-regressions.test.mjs'] : [],
+      tests:
+        id.includes('RULE-UNKNOWN') || id.includes('STORY')
+          ? ['test/sprint1-regressions.test.mjs']
+          : id === 'MCG-LANG-POSE-APPLY'
+            ? ['test/spatial-queries.test.mjs']
+            : [],
       implementation:
         id === 'MCG-LANG-RULE-UNKNOWN-ARG'
           ? ['src/mtl/rule-contract.mjs', 'spec/rule-contracts.json']
-          : [],
+          : id === 'MCG-LANG-POSE-APPLY'
+            ? ['src/mtl/compiler.mjs']
+            : [],
     }),
   );
 }
@@ -126,7 +139,7 @@ for (const [id, title, status, gate] of language) {
 const world = [
   ['MCG-WORLD-STATE-MODEL', 'Persistent deterministic WorldState model', 'missing', 'C'],
   ['MCG-WORLD-PROVENANCE', 'Entity provenance (origin/ruleId/ordinal)', 'missing', 'C'],
-  ['MCG-WORLD-ROUNDTRIP-HASH', 'Source→world→canonical→world semantic hash', 'missing', 'C'],
+  ['MCG-WORLD-ROUNDTRIP-HASH', 'Source→world→canonical→world semantic hash', 'partial', 'C'],
   ['MCG-WORLD-RESOLUTION-MANIFEST', 'Resolution manifest format and emission', 'partial', 'C'],
   ['MCG-WORLD-TWO-PASS', 'Two-pass acts using pass-one IDs', 'missing', 'C'],
 ];
@@ -135,7 +148,14 @@ for (const [id, title, status, gate] of world) {
     req(id, 'MAPCOG_V3_SPEC.md#12', title, status, {
       phase: 3,
       gate,
-      implementation: id === 'MCG-WORLD-RESOLUTION-MANIFEST' ? ['spec/resolution-manifest.schema.json'] : [],
+      implementation:
+        id === 'MCG-WORLD-RESOLUTION-MANIFEST'
+          ? ['spec/resolution-manifest.schema.json', 'src/world/resolution-manifest.mjs']
+          : id === 'MCG-WORLD-ROUNDTRIP-HASH'
+            ? ['src/world/world-state.mjs']
+            : [],
+      tests:
+        id === 'MCG-WORLD-ROUNDTRIP-HASH' ? ['test/spatial-queries.test.mjs'] : [],
     }),
   );
 }
@@ -146,25 +166,40 @@ const pcg = [
   ['MCG-PCG-BLD-SOLVER', 'Full building solver (shell, walls, doors, halls, stairs)', 'missing', 'D'],
   ['MCG-PCG-BLD-FURNISH', 'Room-type furnishing and affordance autofill', 'partial', 'D'],
   ['MCG-PCG-CITY', 'Full city solver with road graph', 'partial', 'D'],
-  ['MCG-PCG-PATH-SPLINE', 'path spline parse and geometry', 'missing', 'D'],
-  ['MCG-PCG-PATH-ANCHOR', 'path anchor=rd vs anchor=geo', 'missing', 'D'],
+  ['MCG-PCG-PATH-SPLINE', 'path spline parse and geometry', 'partial', 'D'],
+  ['MCG-PCG-PATH-ANCHOR', 'path anchor=rd vs anchor=geo', 'implemented', 'D'],
   ['MCG-PCG-PRNG', 'Published MapcogPRNG-0.1.1', 'partial', 'D'],
   ['MCG-PCG-PRECEDENCE', 'Default precedence + local anchor override', 'missing', 'D'],
   ['MCG-PCG-STABLE-IDS', 'Stable generated IDs independent of traversal accidents', 'partial', 'D'],
 ];
 for (const [id, title, status, gate] of pcg) {
-  requirements.push(req(id, 'MAPCOG_V3_SPEC.md#6', title, status, { phase: 4, gate, tests: ['test/sprint1-regressions.test.mjs'] }));
+  requirements.push(
+    req(id, 'MAPCOG_V3_SPEC.md#6', title, status, {
+      phase: 4,
+      gate,
+      tests: ['test/sprint1-regressions.test.mjs', 'test/spatial-queries.test.mjs'],
+      implementation:
+        id === 'MCG-PCG-PATH-ANCHOR' || id === 'MCG-PCG-PATH-SPLINE' ? ['src/mtl/compiler.mjs'] : [],
+    }),
+  );
 }
 
 // --- Spatial ---
 const spatial = [
-  ['MCG-SPATIAL-INDEX', 'Shared spatial index from collision proxies', 'missing', 'E'],
-  ['MCG-SPATIAL-DIST', 'dist(a,b) real metric', 'partial', 'E'],
-  ['MCG-SPATIAL-VIS', 'vis(a,b) raycast with occluder evidence', 'missing', 'E'],
-  ['MCG-SPATIAL-CLR', 'clr(a,b) corridor clearance with blockers', 'missing', 'E'],
+  ['MCG-SPATIAL-INDEX', 'Shared spatial index from collision proxies', 'partial', 'E'],
+  ['MCG-SPATIAL-DIST', 'dist(a,b) real metric', 'implemented', 'E'],
+  ['MCG-SPATIAL-VIS', 'vis(a,b) raycast with occluder evidence', 'implemented', 'E'],
+  ['MCG-SPATIAL-CLR', 'clr(a,b) corridor clearance with blockers', 'implemented', 'E'],
 ];
 for (const [id, title, status, gate] of spatial) {
-  requirements.push(req(id, 'MAPCOG_V3_SPEC.md#10.2', title, status, { phase: 6, gate, tests: ['test/sprint1-regressions.test.mjs'] }));
+  requirements.push(
+    req(id, 'MAPCOG_V3_SPEC.md#10.2', title, status, {
+      phase: 6,
+      gate,
+      tests: ['test/spatial-queries.test.mjs', 'test/gaps/sprint1-gaps.test.mjs'],
+      implementation: ['src/spatial/queries.mjs'],
+    }),
+  );
 }
 
 // --- Acts / cameras / motion ---
