@@ -7,10 +7,12 @@ import { validateRuleStatement, resolveStoryCounts } from './rule-contract.mjs';
 import { buildResolutionManifest } from '../world/resolution-manifest.mjs';
 import { createEmptyWorldState, hashWorldState, recordEntity, syncWorldEntities } from '../world/world-state.mjs';
 import { runSpatialQuery } from '../spatial/queries.mjs';
+import { assertResourcePlan, loadExecutionProfile, planResources } from '../profile/resource-planner.mjs';
 
-const MAX_SOURCE_BYTES = 65536;
-const MAX_EXPANDED_ENTITIES = 5000;
-const MAX_PRIMITIVES = 12000;
+const PROFILE = loadExecutionProfile();
+const MAX_SOURCE_BYTES = PROFILE.budgets?.sourceBytes ?? 65536;
+const MAX_EXPANDED_ENTITIES = PROFILE.budgets?.expandedNodes ?? 12000;
+const MAX_PRIMITIVES = PROFILE.budgets?.expandedNodes ?? 12000;
 
 function slug(value) {
   return String(value)
@@ -99,9 +101,15 @@ function geometryKey(primitive) {
   ].join('|');
 }
 
-export function compileMapcog(source, registry) {
+export function compileMapcog(source, registry, options = {}) {
+  const activeProfile = options.profile ?? PROFILE;
+  const maxSourceBytes = activeProfile.budgets?.sourceBytes ?? MAX_SOURCE_BYTES;
+  const maxEntities = activeProfile.budgets?.expandedNodes ?? MAX_EXPANDED_ENTITIES;
+  const maxPrimitives = activeProfile.budgets?.expandedNodes ?? MAX_PRIMITIVES;
   const sourceBytes = Buffer.byteLength(source, 'utf8');
-  if (sourceBytes > MAX_SOURCE_BYTES) fail('Source exceeds the 65,536-byte low-RAM limit', 'MCG401');
+  if (sourceBytes > maxSourceBytes) {
+    fail('Source exceeds the ' + maxSourceBytes + '-byte low-RAM limit', 'MCG401');
+  }
   const ast = parseMapcog(source);
   const entities = new Map();
   const aliases = new Map();
@@ -149,8 +157,8 @@ export function compileMapcog(source, registry) {
   });
 
   function ensureCapacity(site) {
-    if (entities.size >= MAX_EXPANDED_ENTITIES) fail('Expanded entity limit exceeded', 'MCG402', site);
-    if (primitives.length >= MAX_PRIMITIVES) fail('Prototype primitive limit exceeded', 'MCG402', site);
+    if (entities.size >= maxEntities) fail('Expanded entity limit exceeded', 'MCG402', site);
+    if (primitives.length >= maxPrimitives) fail('Prototype primitive limit exceeded', 'MCG402', site);
   }
 
   function defaultPosition() {
@@ -773,10 +781,27 @@ export function compileMapcog(source, registry) {
   if (personCount !== personLabelCount) fail('Every person must have an over-person name label', 'MCG403');
 
   const uniqueGeometryKeys = new Set(livePrimitives.map(geometryKey));
-  const estimatedGpuBytes = uniqueGeometryKeys.size * 32768 + livePrimitives.length * 96;
-  const estimatedCpuBytes = livePrimitives.length * 256 + liveLabels.length * 160 + entities.size * 384;
   const duration = Math.max(0, ...frames.map((frame) => frame.time), ...cameras.map((camera) => camera.time));
   const canonicalSource = serializeMapcog(ast);
+
+  // Gate G: plan resources and fail before returning Scene IR for browser use.
+  const resourcePlan = planResources({
+    sourceBytes,
+    astNodes: ast.statements.length,
+    entities: liveLabels.length,
+    labels: liveLabels.length,
+    people: personCount,
+    primitives: livePrimitives,
+    frames,
+    cameras,
+    relations,
+    profile: activeProfile,
+  });
+  assertResourcePlan(resourcePlan, fail);
+  worldState.resourceManifest = resourcePlan;
+
+  const estimatedGpuBytes = resourcePlan.estimates.managedGpuBytes;
+  const estimatedCpuBytes = resourcePlan.estimates.managedCpuBytes;
   worldState.relations = relations;
   worldState.cameras = cameras;
   worldState.timeline = { mode: 'frozen-frames', frames, duration };
@@ -840,8 +865,16 @@ export function compileMapcog(source, registry) {
       uniqueGeometryKeys: uniqueGeometryKeys.size,
       estimatedGpuBytes,
       estimatedCpuBytes,
+      drawCalls: resourcePlan.estimates.drawCallsPerFrame,
+      residentTriangles: resourcePlan.estimates.residentTriangles,
       prng: PRNG_ID,
       worldHash,
+    },
+    resourcePlan: {
+      profileId: resourcePlan.profileId,
+      ok: resourcePlan.ok,
+      estimates: resourcePlan.estimates,
+      violations: resourcePlan.violations,
     },
   };
 
@@ -850,6 +883,7 @@ export function compileMapcog(source, registry) {
     canonicalSource,
     scene,
     resolutionManifest,
+    resourcePlan,
     worldHash,
     diagnostics: [
       {
@@ -857,11 +891,25 @@ export function compileMapcog(source, registry) {
         severity: 'info',
         message: 'Compiled with deterministic representative geometry and one visible label per entity.',
       },
+      {
+        code: 'MCG-PROFILE',
+        severity: 'info',
+        message:
+          'Resource plan ok under ' +
+          resourcePlan.profileId +
+          ' (entities=' +
+          resourcePlan.estimates.entities +
+          ', tris=' +
+          resourcePlan.estimates.residentTriangles +
+          ', draws=' +
+          resourcePlan.estimates.drawCallsPerFrame +
+          ').',
+      },
       ...warnings,
     ],
     validation: {
       registry: registry.id + '@' + registry.version,
-      profile: 'mapcog.web.lowram@0.1.1',
+      profile: resourcePlan.profileId,
       statements: ast.statements.length,
       entities: liveLabels.length,
       labels: liveLabels.length,
@@ -870,6 +918,7 @@ export function compileMapcog(source, registry) {
       canonical: true,
       prng: PRNG_ID,
       worldHash,
+      resourceOk: resourcePlan.ok,
     },
   };
 }

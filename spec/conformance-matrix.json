@@ -3,7 +3,7 @@
   "formatVersion": "0.1.1",
   "project": "SpatialLang",
   "wireRevision": "0.1.1",
-  "generatedAt": "2026-07-13T03:23:27.755Z",
+  "generatedAt": "2026-07-13T03:24:35.608Z",
   "normativeDecisionsDoc": "spec/NORMATIVE_DECISIONS.md",
   "ruleContracts": "spec/rule-contracts.json",
   "resolutionManifestSchema": "spec/resolution-manifest.schema.json",
@@ -19,11 +19,11 @@
   },
   "summary": {
     "total": 101,
-    "missing": 24,
-    "partial": 58,
-    "implemented": 19,
+    "missing": 22,
+    "partial": 59,
+    "implemented": 20,
     "certified": 0,
-    "estimatedCompletenessPercent": 41.8,
+    "estimatedCompletenessPercent": 43.1,
     "note": "Percent is ledger-weighted status, not marketing progress."
   },
   "requirements": [
@@ -338,9 +338,11 @@
       "id": "MCG-CONF-TG-14",
       "source": "MAPCOG_V3_SPEC.md#17",
       "title": "Hard limits at, below, and one unit above each budget",
-      "status": "missing",
+      "status": "partial",
       "implementation": [],
-      "tests": [],
+      "tests": [
+        "test/resource-planner.test.mjs"
+      ],
       "evidence": [],
       "gate": "A",
       "phase": 0
@@ -1114,9 +1116,14 @@
       "id": "MCG-PROFILE-BUDGETS",
       "source": "mapcog-web-lowram.profile.json",
       "title": "All hard budgets enforced with boundary tests",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "partial",
+      "implementation": [
+        "src/profile/resource-planner.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/resource-planner.test.mjs"
+      ],
       "evidence": [],
       "gate": "G",
       "phase": 9
@@ -1147,9 +1154,14 @@
       "id": "MCG-PROFILE-PLANNER",
       "source": "mapcog-web-lowram.profile.json",
       "title": "Resource planner before browser allocation",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/profile/resource-planner.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/resource-planner.test.mjs"
+      ],
       "evidence": [],
       "gate": "G",
       "phase": 9

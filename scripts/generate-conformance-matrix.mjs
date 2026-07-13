@@ -42,7 +42,7 @@ const testGroups = [
   ['MCG-CONF-TG-11', 'Delta ordering and query results computed from geometry', 'partial', ['test/compiler.test.mjs', 'test/sprint1-regressions.test.mjs']],
   ['MCG-CONF-TG-12', 'One visible label per entity and one over-person name per person', 'partial', ['test/compiler.test.mjs']],
   ['MCG-CONF-TG-13', 'Label collision priority and no per-label DOM-node growth', 'partial', []],
-  ['MCG-CONF-TG-14', 'Hard limits at, below, and one unit above each budget', 'missing', []],
+  ['MCG-CONF-TG-14', 'Hard limits at, below, and one unit above each budget', 'partial', ['test/resource-planner.test.mjs']],
   ['MCG-CONF-TG-15', 'Instancing, hidden-page pause, context-loss recovery, disposal', 'partial', []],
   ['MCG-CONF-TG-16', 'CSP, same-origin fetch, malformed assets, hashes, no secrets in logs', 'partial', []],
 ];
@@ -251,14 +251,24 @@ for (const [id, title, status, gate] of render) {
 
 // --- Profile / budgets ---
 const profile = [
-  ['MCG-PROFILE-PLANNER', 'Resource planner before browser allocation', 'partial', 'G'],
-  ['MCG-PROFILE-BUDGETS', 'All hard budgets enforced with boundary tests', 'missing', 'G'],
+  ['MCG-PROFILE-PLANNER', 'Resource planner before browser allocation', 'implemented', 'G'],
+  ['MCG-PROFILE-BUDGETS', 'All hard budgets enforced with boundary tests', 'partial', 'G'],
   ['MCG-PROFILE-STREAMING', 'Spatial-cell streaming and LRU eviction', 'missing', 'G'],
   ['MCG-PROFILE-CONTEXT-LOSS', 'WebGL context-loss recovery', 'missing', 'G'],
   ['MCG-PROFILE-DEGRADATION', 'Deterministic degradation order', 'missing', 'G'],
 ];
 for (const [id, title, status, gate] of profile) {
-  requirements.push(req(id, 'mapcog-web-lowram.profile.json', title, status, { phase: 9, gate }));
+  requirements.push(
+    req(id, 'mapcog-web-lowram.profile.json', title, status, {
+      phase: 9,
+      gate,
+      tests: id.includes('PLANNER') || id.includes('BUDGETS') ? ['test/resource-planner.test.mjs'] : [],
+      implementation:
+        id.includes('PLANNER') || id.includes('BUDGETS')
+          ? ['src/profile/resource-planner.mjs', 'src/mtl/compiler.mjs']
+          : [],
+    }),
+  );
 }
 
 // --- Agent ---
