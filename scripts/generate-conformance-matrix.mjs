@@ -169,15 +169,15 @@ const pcg = [
   ['MCG-PCG-PATH-SPLINE', 'path spline parse and geometry', 'partial', 'D'],
   ['MCG-PCG-PATH-ANCHOR', 'path anchor=rd vs anchor=geo', 'implemented', 'D'],
   ['MCG-PCG-PRNG', 'Published MapcogPRNG-0.1.1', 'partial', 'D'],
-  ['MCG-PCG-PRECEDENCE', 'Default precedence + local anchor override', 'missing', 'D'],
+  ['MCG-PCG-PRECEDENCE', 'Default precedence + local anchor override', 'partial', 'D'],
   ['MCG-PCG-STABLE-IDS', 'Stable generated IDs independent of traversal accidents', 'partial', 'D'],
+  ['MCG-STRUCT-ADJ-SEP', 'Structural L + adjoin and L | separate move geometry', 'implemented', 'E'],
 ];
 for (const [id, title, status, gate] of pcg) {
   requirements.push(
     req(id, 'MAPCOG_V3_SPEC.md#6', title, status, {
       phase: 4,
       gate,
-      tests: ['test/sprint1-regressions.test.mjs', 'test/spatial-queries.test.mjs', 'test/building-pcg.test.mjs'],
       implementation:
         id.startsWith('MCG-PCG-BLD')
           ? ['src/pcg/building.mjs', 'src/mtl/compiler.mjs']
@@ -185,11 +185,17 @@ for (const [id, title, status, gate] of pcg) {
             ? ['src/pcg/city.mjs', 'src/mtl/compiler.mjs']
             : id === 'MCG-PCG-PATH-ANCHOR' || id === 'MCG-PCG-PATH-SPLINE'
               ? ['src/mtl/compiler.mjs']
-              : [],
+              : id === 'MCG-STRUCT-ADJ-SEP'
+                ? ['src/world/structural.mjs', 'src/mtl/compiler.mjs']
+                : id === 'MCG-PCG-PRECEDENCE'
+                  ? ['src/world/structural.mjs', 'spec/NORMATIVE_DECISIONS.md']
+                  : [],
       tests:
         id === 'MCG-PCG-CITY'
           ? ['test/city-pcg.test.mjs']
-          : ['test/sprint1-regressions.test.mjs', 'test/spatial-queries.test.mjs', 'test/building-pcg.test.mjs'],
+          : id === 'MCG-STRUCT-ADJ-SEP' || id === 'MCG-PCG-PRECEDENCE'
+            ? ['test/bundle-structural.test.mjs']
+            : ['test/sprint1-regressions.test.mjs', 'test/spatial-queries.test.mjs', 'test/building-pcg.test.mjs'],
     }),
   );
 }
@@ -243,7 +249,7 @@ const render = [
   ['MCG-OUT-SCENE-IR', 'Versioned Scene IR', 'partial', 'F'],
   ['MCG-OUT-TIMELINE-IR', 'Versioned Timeline IR', 'partial', 'F'],
   ['MCG-OUT-PNG', 'Automatic camera/key-room PNGs', 'partial', 'F'],
-  ['MCG-OUT-BUNDLE', 'Portable bundle/archive with hashes', 'missing', 'F'],
+  ['MCG-OUT-BUNDLE', 'Portable bundle/archive with hashes', 'implemented', 'F'],
   ['MCG-OUT-STORYBOARD', 'Storyboard frames ordered by time/camera', 'implemented', 'F'],
 ];
 for (const [id, title, status, gate] of render) {
@@ -254,11 +260,15 @@ for (const [id, title, status, gate] of render) {
       tests:
         id.includes('PNG') || id.includes('STORYBOARD')
           ? ['test/storyboard-agent.test.mjs']
-          : [],
+          : id.includes('BUNDLE')
+            ? ['test/bundle-structural.test.mjs']
+            : [],
       implementation:
         id.includes('PNG') || id.includes('STORYBOARD')
           ? ['src/render/softpng.mjs', 'src/render/png.mjs', 'server.mjs']
-          : [],
+          : id.includes('BUNDLE')
+            ? ['src/bundle/writer.mjs', 'server.mjs']
+            : [],
     }),
   );
 }

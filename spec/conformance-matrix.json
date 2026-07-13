@@ -3,7 +3,7 @@
   "formatVersion": "0.1.1",
   "project": "SpatialLang",
   "wireRevision": "0.1.1",
-  "generatedAt": "2026-07-13T03:32:07.712Z",
+  "generatedAt": "2026-07-13T03:43:26.156Z",
   "normativeDecisionsDoc": "spec/NORMATIVE_DECISIONS.md",
   "ruleContracts": "spec/rule-contracts.json",
   "resolutionManifestSchema": "spec/resolution-manifest.schema.json",
@@ -18,12 +18,12 @@
     "H": "Validated agent economics and release certification"
   },
   "summary": {
-    "total": 102,
-    "missing": 10,
-    "partial": 63,
-    "implemented": 29,
+    "total": 103,
+    "missing": 8,
+    "partial": 64,
+    "implemented": 31,
     "certified": 0,
-    "estimatedCompletenessPercent": 52,
+    "estimatedCompletenessPercent": 53.5,
     "note": "Percent is ledger-weighted status, not marketing progress."
   },
   "requirements": [
@@ -765,9 +765,14 @@
       "id": "MCG-OUT-BUNDLE",
       "source": "MAPCOG_V3_SPEC.md#15",
       "title": "Portable bundle/archive with hashes",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/bundle/writer.mjs",
+        "server.mjs"
+      ],
+      "tests": [
+        "test/bundle-structural.test.mjs"
+      ],
       "evidence": [],
       "gate": "F",
       "phase": 8
@@ -958,12 +963,13 @@
       "id": "MCG-PCG-PRECEDENCE",
       "source": "MAPCOG_V3_SPEC.md#6",
       "title": "Default precedence + local anchor override",
-      "status": "missing",
-      "implementation": [],
+      "status": "partial",
+      "implementation": [
+        "src/world/structural.mjs",
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
       "tests": [
-        "test/sprint1-regressions.test.mjs",
-        "test/spatial-queries.test.mjs",
-        "test/building-pcg.test.mjs"
+        "test/bundle-structural.test.mjs"
       ],
       "evidence": [],
       "gate": "D",
@@ -1397,6 +1403,22 @@
       "evidence": [],
       "gate": "E",
       "phase": 6
+    },
+    {
+      "id": "MCG-STRUCT-ADJ-SEP",
+      "source": "MAPCOG_V3_SPEC.md#6",
+      "title": "Structural L + adjoin and L | separate move geometry",
+      "status": "implemented",
+      "implementation": [
+        "src/world/structural.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/bundle-structural.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "E",
+      "phase": 4
     },
     {
       "id": "MCG-WORLD-PROVENANCE",

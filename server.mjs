@@ -11,6 +11,7 @@ import { loadRegistry } from './src/registry.mjs';
 import { compileMapcog, MapcogSemanticError } from './src/mtl/compiler.mjs';
 import { MapcogSyntaxError } from './src/mtl/parser.mjs';
 import { buildStoryboard } from './src/render/softpng.mjs';
+import { buildPortableBundle } from './src/bundle/writer.mjs';
 
 const ROOT_DIR = dirname(fileURLToPath(import.meta.url));
 loadPrivateEnv(ROOT_DIR);
@@ -239,6 +240,30 @@ const server = createServer(async (request, response) => {
             validation: compiled.validation,
             canonicalSource: compiled.canonicalSource,
             cameras: compiled.scene.cameras,
+            worldHash: compiled.worldHash,
+          },
+          traceId,
+        );
+        return;
+      }
+      if (pathname === '/api/bundle') {
+        const body = await readJson(request, 300000);
+        const source = typeof body.source === 'string' ? body.source : '';
+        const compiled = compileMapcog(source, registry);
+        const bundle = buildPortableBundle(compiled, {
+          includeStoryboard: body.storyboard !== false,
+          includePngBase64: body.includePngBase64 !== false,
+          storyboardWidth: Math.min(640, Number(body.width) || 320),
+          storyboardHeight: Math.min(360, Number(body.height) || 180),
+          maxShots: Math.min(12, Number(body.maxShots) || 6),
+        });
+        status = 200;
+        sendJson(
+          response,
+          status,
+          {
+            bundle,
+            validation: compiled.validation,
             worldHash: compiled.worldHash,
           },
           traceId,

@@ -10,6 +10,7 @@ import { buildResolutionManifest } from '../world/resolution-manifest.mjs';
 import { createEmptyWorldState, hashWorldState, recordEntity, syncWorldEntities } from '../world/world-state.mjs';
 import { runSpatialQuery } from '../spatial/queries.mjs';
 import { assertResourcePlan, loadExecutionProfile, planResources } from '../profile/resource-planner.mjs';
+import { applyStructuralRelations } from '../world/structural.mjs';
 
 export { MapcogSemanticError, MtlSemanticError, PIPELINE_STAGES, stageIds };
 
@@ -645,7 +646,14 @@ export function compileMapcog(source, registry, options = {}) {
     if (relation.targetAffordance && !target.affordances.has(relation.targetAffordance)) {
       fail(target.id + ' does not provide ' + relation.targetAffordance + ' for ' + relationCode, 'MCG307', site);
     }
-    relations.push({ semanticId: relation.id, source: subject.id, target: target.id, start: time, end: time });
+    relations.push({
+      semanticId: relation.id,
+      code: relationCode,
+      source: subject.id,
+      target: target.id,
+      start: time,
+      end: time,
+    });
     return { relation: relationCode, target: target.id };
   }
 
@@ -715,6 +723,9 @@ export function compileMapcog(source, registry, options = {}) {
       primitive.label = entity.label;
     }
   }
+
+  // Structural + / | adjust geometry after placements and deltas (ND-005).
+  const structuralApplied = applyStructuralRelations(relations, entities, primitives);
 
   for (const statement of actStatements) {
     const frame = { time: statement.time, actors: [] };
@@ -851,6 +862,7 @@ export function compileMapcog(source, registry, options = {}) {
     primitives: livePrimitives,
     labels: liveLabels,
     relations,
+    structuralApplied,
     cameras,
     timeline: {
       mode: 'frozen-frames',
