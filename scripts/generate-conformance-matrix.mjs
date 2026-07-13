@@ -44,10 +44,15 @@ const testGroups = [
   ['MCG-CONF-TG-13', 'Label collision priority and no per-label DOM-node growth', 'partial', []],
   ['MCG-CONF-TG-14', 'Hard limits at, below, and one unit above each budget', 'partial', ['test/resource-planner.test.mjs']],
   ['MCG-CONF-TG-15', 'Instancing, hidden-page pause, context-loss recovery, disposal', 'partial', []],
-  ['MCG-CONF-TG-16', 'CSP, same-origin fetch, malformed assets, hashes, no secrets in logs', 'partial', []],
+  ['MCG-CONF-TG-16', 'CSP, same-origin fetch, malformed assets, hashes, no secrets in logs', 'partial', ['test/security-twopass.test.mjs']],
 ];
 for (const [id, title, status, tests] of testGroups) {
-  requirements.push(req(id, 'MAPCOG_V3_SPEC.md#17', title, status, { tests, phase: 0, gate: 'A' }));
+  requirements.push(req(id, 'MAPCOG_V3_SPEC.md#17', title, status, {
+    tests,
+    phase: 0,
+    gate: 'A',
+    implementation: id === 'MCG-CONF-TG-16' ? ['src/security/policy.mjs', 'server.mjs'] : [],
+  }));
 }
 
 // --- Draft review gates (spec §18) ---
@@ -73,7 +78,7 @@ for (const [id, title, status, evidence] of gates) {
 // --- Normative decisions ---
 const decisions = [
   ['MCG-ND-001', 'Story operators total above-ground (^N) vs additive', 'implemented'],
-  ['MCG-ND-002', 'Resolution manifest vs expanded canonical P lines', 'partial'],
+  ['MCG-ND-002', 'Resolution manifest vs expanded canonical P lines', 'implemented'],
   ['MCG-ND-003', 'Coordinate and rotation ordering freeze', 'implemented'],
   ['MCG-ND-004', 'Closed rule parameter contracts; reject unknown args', 'implemented'],
   ['MCG-ND-005', 'Published numeric PCG thresholds', 'implemented'],
@@ -90,11 +95,15 @@ for (const [id, title, status] of decisions) {
       implementation:
         id === 'MCG-ND-009'
           ? ['spec/NORMATIVE_DECISIONS.md', 'src/spatial/queries.mjs']
-          : ['spec/NORMATIVE_DECISIONS.md'],
+          : id === 'MCG-ND-002'
+            ? ['spec/NORMATIVE_DECISIONS.md', 'src/world/resolution-manifest.mjs', 'src/world/two-pass.mjs']
+            : ['spec/NORMATIVE_DECISIONS.md'],
       tests:
         id === 'MCG-ND-009'
           ? ['test/spatial-queries.test.mjs', 'test/gaps/sprint1-gaps.test.mjs']
-          : ['test/sprint1-regressions.test.mjs', 'test/conformance-ledger.test.mjs'],
+          : id === 'MCG-ND-002'
+            ? ['test/spatial-queries.test.mjs', 'test/security-twopass.test.mjs']
+            : ['test/sprint1-regressions.test.mjs', 'test/conformance-ledger.test.mjs'],
       phase: 0,
       gate: 'A',
     }),
@@ -137,11 +146,11 @@ for (const [id, title, status, gate] of language) {
 
 // --- World state / round trip ---
 const world = [
-  ['MCG-WORLD-STATE-MODEL', 'Persistent deterministic WorldState model', 'missing', 'C'],
-  ['MCG-WORLD-PROVENANCE', 'Entity provenance (origin/ruleId/ordinal)', 'missing', 'C'],
+  ['MCG-WORLD-STATE-MODEL', 'Persistent deterministic WorldState model', 'partial', 'C'],
+  ['MCG-WORLD-PROVENANCE', 'Entity provenance (origin/ruleId/ordinal)', 'partial', 'C'],
   ['MCG-WORLD-ROUNDTRIP-HASH', 'Source→world→canonical→world semantic hash', 'partial', 'C'],
-  ['MCG-WORLD-RESOLUTION-MANIFEST', 'Resolution manifest format and emission', 'partial', 'C'],
-  ['MCG-WORLD-TWO-PASS', 'Two-pass acts using pass-one IDs', 'missing', 'C'],
+  ['MCG-WORLD-RESOLUTION-MANIFEST', 'Resolution manifest format and emission', 'implemented', 'C'],
+  ['MCG-WORLD-TWO-PASS', 'Two-pass acts using pass-one IDs', 'implemented', 'C'],
 ];
 for (const [id, title, status, gate] of world) {
   requirements.push(
@@ -151,11 +160,21 @@ for (const [id, title, status, gate] of world) {
       implementation:
         id === 'MCG-WORLD-RESOLUTION-MANIFEST'
           ? ['spec/resolution-manifest.schema.json', 'src/world/resolution-manifest.mjs']
-          : id === 'MCG-WORLD-ROUNDTRIP-HASH'
-            ? ['src/world/world-state.mjs']
-            : [],
+          : id === 'MCG-WORLD-TWO-PASS'
+            ? ['src/world/two-pass.mjs', 'src/world/resolution-manifest.mjs']
+            : id === 'MCG-WORLD-ROUNDTRIP-HASH' || id === 'MCG-WORLD-STATE-MODEL'
+              ? ['src/world/world-state.mjs']
+              : id === 'MCG-WORLD-PROVENANCE'
+                ? ['src/world/resolution-manifest.mjs', 'src/world/world-state.mjs']
+                : [],
       tests:
-        id === 'MCG-WORLD-ROUNDTRIP-HASH' ? ['test/spatial-queries.test.mjs'] : [],
+        id === 'MCG-WORLD-ROUNDTRIP-HASH'
+          ? ['test/spatial-queries.test.mjs']
+          : id === 'MCG-WORLD-TWO-PASS' || id === 'MCG-WORLD-RESOLUTION-MANIFEST'
+            ? ['test/security-twopass.test.mjs', 'test/spatial-queries.test.mjs']
+            : id === 'MCG-WORLD-STATE-MODEL' || id === 'MCG-WORLD-PROVENANCE'
+              ? ['test/conformance-ledger.test.mjs', 'test/security-twopass.test.mjs']
+              : [],
     }),
   );
 }
@@ -309,7 +328,7 @@ const agent = [
   ['MCG-AGENT-TWO-ATTEMPT', 'Two-attempt validation cap', 'implemented', 'H'],
   ['MCG-AGENT-NO-TRUST-QUERY', 'Never trust model spatial query results', 'partial', 'H'],
   ['MCG-AGENT-TOKEN-BENCH', 'Tokenizer and compression benchmarks', 'partial', 'H'],
-  ['MCG-AGENT-ADVERSARIAL', 'Prompt-injection suite', 'missing', 'H'],
+  ['MCG-AGENT-ADVERSARIAL', 'Prompt-injection suite', 'implemented', 'H'],
 ];
 for (const [id, title, status, gate] of agent) {
   requirements.push(
@@ -319,17 +338,21 @@ for (const [id, title, status, gate] of agent) {
       tests:
         id === 'MCG-AGENT-TWO-ATTEMPT'
           ? ['test/agent-pipeline.test.mjs']
-          : id.includes('EXAMPLE') || id.includes('TOKEN')
-            ? ['test/storyboard-agent.test.mjs']
-            : [],
+          : id === 'MCG-AGENT-ADVERSARIAL'
+            ? ['test/security-twopass.test.mjs']
+            : id.includes('EXAMPLE') || id.includes('TOKEN')
+              ? ['test/storyboard-agent.test.mjs']
+              : [],
       implementation:
         id === 'MCG-AGENT-TWO-ATTEMPT'
           ? ['src/agent-pipeline.mjs']
-          : id.includes('EXAMPLE')
-            ? ['src/agent/examples.mjs', 'src/agent.mjs']
-            : id.includes('TOKEN')
-              ? ['src/agent/token-bench.mjs']
-              : [],
+          : id === 'MCG-AGENT-ADVERSARIAL'
+            ? ['src/agent/adversarial.mjs', 'src/agent-pipeline.mjs', 'src/security/policy.mjs']
+            : id.includes('EXAMPLE')
+              ? ['src/agent/examples.mjs', 'src/agent.mjs']
+              : id.includes('TOKEN')
+                ? ['src/agent/token-bench.mjs']
+                : [],
     }),
   );
 }

@@ -3,7 +3,7 @@
   "formatVersion": "0.1.1",
   "project": "SpatialLang",
   "wireRevision": "0.1.1",
-  "generatedAt": "2026-07-13T03:43:26.156Z",
+  "generatedAt": "2026-07-13T03:45:39.850Z",
   "normativeDecisionsDoc": "spec/NORMATIVE_DECISIONS.md",
   "ruleContracts": "spec/rule-contracts.json",
   "resolutionManifestSchema": "spec/resolution-manifest.schema.json",
@@ -19,11 +19,11 @@
   },
   "summary": {
     "total": 103,
-    "missing": 8,
+    "missing": 4,
     "partial": 64,
-    "implemented": 31,
+    "implemented": 35,
     "certified": 0,
-    "estimatedCompletenessPercent": 53.5,
+    "estimatedCompletenessPercent": 56.8,
     "note": "Percent is ledger-weighted status, not marketing progress."
   },
   "requirements": [
@@ -53,9 +53,15 @@
       "id": "MCG-AGENT-ADVERSARIAL",
       "source": "MAPCOG_V3_SPEC.md",
       "title": "Prompt-injection suite",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/agent/adversarial.mjs",
+        "src/agent-pipeline.mjs",
+        "src/security/policy.mjs"
+      ],
+      "tests": [
+        "test/security-twopass.test.mjs"
+      ],
       "evidence": [],
       "gate": "H",
       "phase": 10
@@ -372,8 +378,13 @@
       "source": "MAPCOG_V3_SPEC.md#17",
       "title": "CSP, same-origin fetch, malformed assets, hashes, no secrets in logs",
       "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "implementation": [
+        "src/security/policy.mjs",
+        "server.mjs"
+      ],
+      "tests": [
+        "test/security-twopass.test.mjs"
+      ],
       "evidence": [],
       "gate": "A",
       "phase": 0
@@ -604,13 +615,15 @@
       "id": "MCG-ND-002",
       "source": "spec/NORMATIVE_DECISIONS.md",
       "title": "Resolution manifest vs expanded canonical P lines",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
-        "spec/NORMATIVE_DECISIONS.md"
+        "spec/NORMATIVE_DECISIONS.md",
+        "src/world/resolution-manifest.mjs",
+        "src/world/two-pass.mjs"
       ],
       "tests": [
-        "test/sprint1-regressions.test.mjs",
-        "test/conformance-ledger.test.mjs"
+        "test/spatial-queries.test.mjs",
+        "test/security-twopass.test.mjs"
       ],
       "evidence": [],
       "gate": "A",
@@ -1424,9 +1437,15 @@
       "id": "MCG-WORLD-PROVENANCE",
       "source": "MAPCOG_V3_SPEC.md#12",
       "title": "Entity provenance (origin/ruleId/ordinal)",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "partial",
+      "implementation": [
+        "src/world/resolution-manifest.mjs",
+        "src/world/world-state.mjs"
+      ],
+      "tests": [
+        "test/conformance-ledger.test.mjs",
+        "test/security-twopass.test.mjs"
+      ],
       "evidence": [],
       "gate": "C",
       "phase": 3
@@ -1435,12 +1454,15 @@
       "id": "MCG-WORLD-RESOLUTION-MANIFEST",
       "source": "MAPCOG_V3_SPEC.md#12",
       "title": "Resolution manifest format and emission",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
         "spec/resolution-manifest.schema.json",
         "src/world/resolution-manifest.mjs"
       ],
-      "tests": [],
+      "tests": [
+        "test/security-twopass.test.mjs",
+        "test/spatial-queries.test.mjs"
+      ],
       "evidence": [],
       "gate": "C",
       "phase": 3
@@ -1464,9 +1486,14 @@
       "id": "MCG-WORLD-STATE-MODEL",
       "source": "MAPCOG_V3_SPEC.md#12",
       "title": "Persistent deterministic WorldState model",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "partial",
+      "implementation": [
+        "src/world/world-state.mjs"
+      ],
+      "tests": [
+        "test/conformance-ledger.test.mjs",
+        "test/security-twopass.test.mjs"
+      ],
       "evidence": [],
       "gate": "C",
       "phase": 3
@@ -1475,9 +1502,15 @@
       "id": "MCG-WORLD-TWO-PASS",
       "source": "MAPCOG_V3_SPEC.md#12",
       "title": "Two-pass acts using pass-one IDs",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/world/two-pass.mjs",
+        "src/world/resolution-manifest.mjs"
+      ],
+      "tests": [
+        "test/security-twopass.test.mjs",
+        "test/spatial-queries.test.mjs"
+      ],
       "evidence": [],
       "gate": "C",
       "phase": 3

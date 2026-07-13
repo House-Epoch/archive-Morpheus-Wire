@@ -45,4 +45,8 @@ Default `npm test` stays green. `npm run test:gaps` tracks the sprint-1 gap suit
 
 ## Current slice
 
-The reference compiler implements all twelve line types, registry inventory, deterministic geometry, **bld() / city() PCG**, **structural L + / | layout**, **K camera shots**, labels, materials, deltas, **real dist/vis/clr**, poses, path anchors, resolution manifests, stable worldHash, staged pipeline, resource planner, runtime degradation/context-loss, **soft PNG storyboards**, **portable bundles** (`POST /api/bundle`), and a **five-example agent prompt** with offline token bench. Production mesh assets, motion interpolation, cell streaming, and published model-tokenizer benches remain later milestones.
+The reference compiler implements all twelve line types, registry inventory, deterministic geometry, **bld() / city() PCG**, **structural L + / | layout**, **K camera shots**, labels, materials, deltas, **real dist/vis/clr**, poses, path anchors, resolution manifests, stable worldHash, staged pipeline, resource planner, runtime degradation/context-loss, **soft PNG storyboards**, **portable bundles** (`POST /api/bundle`), a **five-example agent prompt** with offline token bench, **agent adversarial scan** (MCG501 before compile), **server CSP/origin/log-redaction policy**, and **two-pass authoring** via resolution-manifest IDs.
+
+Ledger-weighted completeness is refreshed with `npm run conformance` (see `spec/conformance-matrix.json` summary).
+
+Still open for 100%: production mesh assets, motion interpolation, spatial-cell streaming/LRU, full certified WorldState round-trip, real-model tokenizer benches, and release certification (Gate H remaining).

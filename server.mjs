@@ -12,6 +12,7 @@ import { compileMapcog, MapcogSemanticError } from './src/mtl/compiler.mjs';
 import { MapcogSyntaxError } from './src/mtl/parser.mjs';
 import { buildStoryboard } from './src/render/softpng.mjs';
 import { buildPortableBundle } from './src/bundle/writer.mjs';
+import { requestOriginAllowed, redactLogFields } from './src/security/policy.mjs';
 
 const ROOT_DIR = dirname(fileURLToPath(import.meta.url));
 loadPrivateEnv(ROOT_DIR);
@@ -62,18 +63,6 @@ function sendJson(response, status, body, traceId) {
   response.setHeader('Content-Length', payload.length);
   response.setHeader('X-Trace-Id', traceId);
   response.end(payload);
-}
-
-function requestOriginAllowed(request) {
-  const fetchSite = request.headers['sec-fetch-site'];
-  if (fetchSite === 'cross-site') return false;
-  const origin = request.headers.origin;
-  if (!origin) return true;
-  try {
-    return new URL(origin).host === request.headers.host;
-  } catch {
-    return false;
-  }
 }
 
 function consumeRateLimit(request) {
@@ -127,7 +116,9 @@ async function serveStatic(pathname, response, traceId) {
 }
 
 function safeLog(fields) {
-  process.stdout.write(JSON.stringify({ timestamp: new Date().toISOString(), ...fields }) + '\n');
+  process.stdout.write(
+    JSON.stringify({ timestamp: new Date().toISOString(), ...redactLogFields(fields) }) + '\n',
+  );
 }
 
 const server = createServer(async (request, response) => {

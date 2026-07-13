@@ -1,6 +1,7 @@
 import { generateMapcogWithGrok } from './agent.mjs';
 import { compileMapcog, MapcogSemanticError } from './mtl/compiler.mjs';
 import { MapcogSyntaxError } from './mtl/parser.mjs';
+import { AgentSecurityError, assertSafeAgentSource, scanUserPrompt } from './agent/adversarial.mjs';
 
 const MAX_GENERATION_ATTEMPTS = 2;
 const VALIDATION_RETRY_WARNING = 'Grok regenerated once after the deterministic Mapcog validator rejected the first draft.';
@@ -60,6 +61,7 @@ export async function generateValidatedScene({
   const retentionRecords = [];
   let validationFeedback = null;
   let retryWarning = null;
+  const promptRisk = scanUserPrompt(prompt);
 
   for (let attempt = 1; attempt <= MAX_GENERATION_ATTEMPTS; attempt += 1) {
     let agent;
@@ -85,12 +87,37 @@ export async function generateValidatedScene({
     retentionRecords.push(agent.zeroDataRetention);
 
     try {
+      // Security scan before compile — never execute hostile model payloads.
+      assertSafeAgentSource(agent.source);
       const compiled = compileMapcog(agent.source, registry);
+      const decorated = decorateAgent(agent, usageRecords, retentionRecords, attempt, retryWarning);
+      if (promptRisk.risky) {
+        decorated.warnings = [
+          'User prompt flagged for injection-like content; output still locally validated.',
+          ...(decorated.warnings ?? []),
+        ];
+        decorated.promptRiskFlags = promptRisk.flags;
+      }
       return {
-        agent: decorateAgent(agent, usageRecords, retentionRecords, attempt, retryWarning),
+        agent: decorated,
         compiled,
       };
     } catch (error) {
+      if (error instanceof AgentSecurityError) {
+        if (attempt === MAX_GENERATION_ATTEMPTS) {
+          throw new AgentValidationError(
+            error,
+            decorateAgent(agent, usageRecords, retentionRecords, attempt, retryWarning),
+          );
+        }
+        retryWarning = VALIDATION_RETRY_WARNING;
+        validationFeedback = {
+          code: error.code,
+          message: String(error.message).slice(0, 500),
+          repairLine: error.repairLine,
+        };
+        continue;
+      }
       if (!(error instanceof MapcogSyntaxError) && !(error instanceof MapcogSemanticError)) throw error;
       if (attempt === MAX_GENERATION_ATTEMPTS) {
         throw new AgentValidationError(
