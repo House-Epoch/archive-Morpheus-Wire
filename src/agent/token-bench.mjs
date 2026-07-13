@@ -1,11 +1,13 @@
 /**
  * Lightweight token / compression benchmarks for Gate H.
- * Uses a deterministic char-proxy tokenizer (not a model tokenizer) so CI stays offline.
- * Real model tokenizers should replace estimateTokens() when available.
+ * Uses deterministic offline proxy tokenizers so CI stays offline.
+ * Live vendor tokenizers can replace estimateTokens() for certified claims.
  */
 
 import { AGENT_EXAMPLES, formatExamplesForPrompt } from './examples.mjs';
 import { registryPromptCatalog } from '../registry.mjs';
+import { inventoryMnemonics, assertMnemonicInventory, countTokens } from './mnemonic-tokens.mjs';
+import { measureContextBenchmarks } from './context-bench.mjs';
 
 /** Rough offline proxy: ~4 chars/token for English-ish text, ~1 token per short mnemonic. */
 export function estimateTokens(text) {
@@ -28,15 +30,23 @@ export function measurePromptCatalog(registry, options = {}) {
   ].join('\n');
   const full = withExamples ? base + '\n' + examples : base;
   const oneExample = base + '\n' + AGENT_EXAMPLES[0].source;
+  const mnemonicInventory = inventoryMnemonics(registry);
+  const contextBench = options.includeContextBench === false ? null : measureContextBenchmarks(registry);
   return {
     format: 'mapcog-token-bench',
-    formatVersion: '0.1.1',
+    formatVersion: '0.1.2',
     tokenizer: 'char-proxy-v1',
-    note: 'Offline proxy only — replace with model tokenizer for published claims.',
+    note: 'Offline multi-proxy suite — replace with vendor tokenizers for published claims.',
     registryId: registry.id + '@' + registry.version,
     exampleCount: withExamples ? AGENT_EXAMPLES.length : 0,
+    catalogSource: 'registryPromptCatalog(published registry)',
     metrics: {
       catalogTokens: estimateTokens(catalog),
+      catalogTokensByProxy: {
+        'char-proxy-v1': countTokens('char-proxy-v1', catalog),
+        'word-proxy-v1': countTokens('word-proxy-v1', catalog),
+        'bpe-proxy-v1': countTokens('bpe-proxy-v1', catalog),
+      },
       oneExamplePromptTokens: estimateTokens(oneExample),
       fiveExamplePromptTokens: estimateTokens(full),
       exampleBlockTokens: estimateTokens(examples),
@@ -54,7 +64,44 @@ export function measurePromptCatalog(registry, options = {}) {
       meanProseProxyTokens:
         AGENT_EXAMPLES.reduce((s, ex) => s + estimateTokens(ex.brief) * 8, 0) / AGENT_EXAMPLES.length,
     },
+    mnemonicInventory: {
+      totalMnemonics: mnemonicInventory.totalMnemonics,
+      namespaces: mnemonicInventory.namespaces,
+      objectCodeUnique: mnemonicInventory.objectCodeUnique,
+      byTokenizer: Object.fromEntries(
+        Object.entries(mnemonicInventory.byTokenizer).map(([id, block]) => [
+          id,
+          {
+            models: block.models,
+            mnemonicCount: block.mnemonicCount,
+            singleTokenCount: block.singleTokenCount,
+            multiTokenCount: block.multiTokenCount,
+            multiTokenCodes: block.multiTokenCodes,
+          },
+        ]),
+      ),
+    },
+    contextBench: contextBench
+      ? {
+          ok: contextBench.ok,
+          summary: contextBench.summary,
+          contexts: contextBench.contexts.map((c) => ({
+            contextId: c.contextId,
+            ok: c.ok,
+            metrics: c.metrics,
+            checks: c.checks,
+          })),
+        }
+      : null,
+    _fullMnemonicInventory: options.includeFullMnemonicRows ? mnemonicInventory : undefined,
   };
+}
+
+/** Run and assert GATE-01 mnemonic inventory (throws on failure). */
+export function runMnemonicGate(registry) {
+  const inv = inventoryMnemonics(registry);
+  assertMnemonicInventory(inv);
+  return inv;
 }
 
 export function assertFiveExamplesPresent() {

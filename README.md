@@ -45,8 +45,6 @@ Default `npm test` stays green. `npm run test:gaps` tracks the sprint-1 gap suit
 
 ## Current slice
 
-The reference compiler implements all twelve line types, registry inventory, deterministic geometry, **bld() / city() PCG**, **structural L + / | layout**, **K camera shots**, labels, materials, deltas, **real dist/vis/clr**, poses, path anchors, resolution manifests, stable worldHash, staged pipeline, resource planner, runtime degradation/context-loss, **soft PNG storyboards**, **portable bundles** (`POST /api/bundle`), a **five-example agent prompt** with offline token bench, **agent adversarial scan** (MCG501 before compile), **server CSP/origin/log-redaction policy**, and **two-pass authoring** via resolution-manifest IDs.
+The reference compiler implements all twelve line types, registry inventory, deterministic geometry, **bld() / city() PCG**, **structural L + / | layout**, **K camera shots**, labels, materials, deltas, **real dist/vis/clr**, poses, path anchors, resolution manifests, stable worldHash, staged pipeline, resource planner, runtime degradation/context-loss, **soft PNG storyboards**, **portable bundles** (`POST /api/bundle`), a **five-example agent prompt**, **offline multi-proxy mnemonic tokenizer inventory** (`npm run bench:tokens`), **room/building/city context benches** with stable canonical outputs, **agent adversarial scan** (MCG501 before compile), **server CSP/origin/log-redaction policy**, **two-pass authoring**, and **spatial-cell LRU streaming** helpers.
 
-Ledger-weighted completeness is refreshed with `npm run conformance` (see `spec/conformance-matrix.json` summary).
-
-Still open for 100%: production mesh assets, motion interpolation, WebGL-bound cell attach for the streamer, full certified WorldState round-trip, real-model tokenizer benches (Gate H), and release certification.
+Ledger-weighted completeness is refreshed with `npm run conformance` (see `spec/conformance-matrix.json` summary). **Missing ledger rows are now zero** — remaining work is raising partial→certified (live vendor tokenizers, production meshes, WebGL streamer attach, certified WorldState, release stamp).

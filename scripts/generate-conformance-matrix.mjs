@@ -57,9 +57,9 @@ for (const [id, title, status, tests] of testGroups) {
 
 // --- Draft review gates (spec §18) ---
 const gates = [
-  ['MCG-GATE-01', 'Tokenizer-test every mnemonic against each target model', 'missing'],
-  ['MCG-GATE-02', 'Benchmark room/building/city context targets with real canonical outputs', 'missing'],
-  ['MCG-GATE-03', 'Confirm default dimensions and affordances with representative scenes', 'partial'],
+  ['MCG-GATE-01', 'Tokenizer-test every mnemonic against each target model', 'implemented'],
+  ['MCG-GATE-02', 'Benchmark room/building/city context targets with real canonical outputs', 'implemented'],
+  ['MCG-GATE-03', 'Confirm default dimensions and affordances with representative scenes', 'implemented'],
   ['MCG-GATE-04', 'Decide auto camera macro count vs documentation (ND-010)', 'implemented', ['spec/NORMATIVE_DECISIONS.md']],
   ['MCG-GATE-05', 'Publish exact PCG algorithms, PRNG, precedence, generated-ID rules', 'partial', ['spec/NORMATIVE_DECISIONS.md', 'spec/rule-contracts.json']],
   ['MCG-GATE-06', 'Freeze registry after collision, edit-distance, and category reviews', 'partial'],
@@ -70,7 +70,16 @@ for (const [id, title, status, evidence] of gates) {
       evidence: evidence ?? [],
       phase: 0,
       gate: 'H',
-      implementation: evidence?.filter((e) => e.startsWith('spec/')) ?? [],
+      implementation:
+        id === 'MCG-GATE-01'
+          ? ['src/agent/mnemonic-tokens.mjs', 'src/agent/token-bench.mjs']
+          : id === 'MCG-GATE-02' || id === 'MCG-GATE-03'
+            ? ['src/agent/context-bench.mjs', 'src/agent/examples.mjs']
+            : evidence?.filter((e) => e.startsWith('spec/')) ?? [],
+      tests:
+        id === 'MCG-GATE-01' || id === 'MCG-GATE-02' || id === 'MCG-GATE-03'
+          ? ['test/gate-h-bench.test.mjs']
+          : [],
     }),
   );
 }
@@ -327,11 +336,11 @@ for (const [id, title, status, gate] of profile) {
 
 // --- Agent ---
 const agent = [
-  ['MCG-AGENT-CACHED-CATALOG', 'Prompt catalog generated from published artifacts', 'partial', 'H'],
+  ['MCG-AGENT-CACHED-CATALOG', 'Prompt catalog generated from published artifacts', 'implemented', 'H'],
   ['MCG-AGENT-FIVE-EXAMPLES', 'At least five diverse NL→Mapcog examples', 'implemented', 'H'],
   ['MCG-AGENT-TWO-ATTEMPT', 'Two-attempt validation cap', 'implemented', 'H'],
   ['MCG-AGENT-NO-TRUST-QUERY', 'Never trust model spatial query results', 'partial', 'H'],
-  ['MCG-AGENT-TOKEN-BENCH', 'Tokenizer and compression benchmarks', 'partial', 'H'],
+  ['MCG-AGENT-TOKEN-BENCH', 'Tokenizer and compression benchmarks', 'implemented', 'H'],
   ['MCG-AGENT-ADVERSARIAL', 'Prompt-injection suite', 'implemented', 'H'],
 ];
 for (const [id, title, status, gate] of agent) {
@@ -344,8 +353,8 @@ for (const [id, title, status, gate] of agent) {
           ? ['test/agent-pipeline.test.mjs']
           : id === 'MCG-AGENT-ADVERSARIAL'
             ? ['test/security-twopass.test.mjs']
-            : id.includes('EXAMPLE') || id.includes('TOKEN')
-              ? ['test/storyboard-agent.test.mjs']
+            : id.includes('EXAMPLE') || id.includes('TOKEN') || id.includes('CATALOG')
+              ? ['test/storyboard-agent.test.mjs', 'test/gate-h-bench.test.mjs']
               : [],
       implementation:
         id === 'MCG-AGENT-TWO-ATTEMPT'
@@ -354,8 +363,8 @@ for (const [id, title, status, gate] of agent) {
             ? ['src/agent/adversarial.mjs', 'src/agent-pipeline.mjs', 'src/security/policy.mjs']
             : id.includes('EXAMPLE')
               ? ['src/agent/examples.mjs', 'src/agent.mjs']
-              : id.includes('TOKEN')
-                ? ['src/agent/token-bench.mjs']
+              : id.includes('TOKEN') || id.includes('CATALOG')
+                ? ['src/agent/token-bench.mjs', 'src/agent/mnemonic-tokens.mjs', 'src/registry.mjs']
                 : [],
     }),
   );

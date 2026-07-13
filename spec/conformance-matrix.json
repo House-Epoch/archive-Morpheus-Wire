@@ -3,7 +3,7 @@
   "formatVersion": "0.1.1",
   "project": "SpatialLang",
   "wireRevision": "0.1.1",
-  "generatedAt": "2026-07-13T03:47:10.953Z",
+  "generatedAt": "2026-07-13T03:51:40.002Z",
   "normativeDecisionsDoc": "spec/NORMATIVE_DECISIONS.md",
   "ruleContracts": "spec/rule-contracts.json",
   "resolutionManifestSchema": "spec/resolution-manifest.schema.json",
@@ -19,11 +19,11 @@
   },
   "summary": {
     "total": 103,
-    "missing": 2,
-    "partial": 64,
-    "implemented": 37,
+    "missing": 0,
+    "partial": 61,
+    "implemented": 42,
     "certified": 0,
-    "estimatedCompletenessPercent": 58.5,
+    "estimatedCompletenessPercent": 61.3,
     "note": "Percent is ledger-weighted status, not marketing progress."
   },
   "requirements": [
@@ -70,9 +70,16 @@
       "id": "MCG-AGENT-CACHED-CATALOG",
       "source": "MAPCOG_V3_SPEC.md",
       "title": "Prompt catalog generated from published artifacts",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/agent/token-bench.mjs",
+        "src/agent/mnemonic-tokens.mjs",
+        "src/registry.mjs"
+      ],
+      "tests": [
+        "test/storyboard-agent.test.mjs",
+        "test/gate-h-bench.test.mjs"
+      ],
       "evidence": [],
       "gate": "H",
       "phase": 10
@@ -87,7 +94,8 @@
         "src/agent.mjs"
       ],
       "tests": [
-        "test/storyboard-agent.test.mjs"
+        "test/storyboard-agent.test.mjs",
+        "test/gate-h-bench.test.mjs"
       ],
       "evidence": [],
       "gate": "H",
@@ -108,12 +116,15 @@
       "id": "MCG-AGENT-TOKEN-BENCH",
       "source": "MAPCOG_V3_SPEC.md",
       "title": "Tokenizer and compression benchmarks",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
-        "src/agent/token-bench.mjs"
+        "src/agent/token-bench.mjs",
+        "src/agent/mnemonic-tokens.mjs",
+        "src/registry.mjs"
       ],
       "tests": [
-        "test/storyboard-agent.test.mjs"
+        "test/storyboard-agent.test.mjs",
+        "test/gate-h-bench.test.mjs"
       ],
       "evidence": [],
       "gate": "H",
@@ -393,9 +404,14 @@
       "id": "MCG-GATE-01",
       "source": "MAPCOG_V3_SPEC.md#18",
       "title": "Tokenizer-test every mnemonic against each target model",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/agent/mnemonic-tokens.mjs",
+        "src/agent/token-bench.mjs"
+      ],
+      "tests": [
+        "test/gate-h-bench.test.mjs"
+      ],
       "evidence": [],
       "gate": "H",
       "phase": 0
@@ -404,9 +420,14 @@
       "id": "MCG-GATE-02",
       "source": "MAPCOG_V3_SPEC.md#18",
       "title": "Benchmark room/building/city context targets with real canonical outputs",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/agent/context-bench.mjs",
+        "src/agent/examples.mjs"
+      ],
+      "tests": [
+        "test/gate-h-bench.test.mjs"
+      ],
       "evidence": [],
       "gate": "H",
       "phase": 0
@@ -415,9 +436,14 @@
       "id": "MCG-GATE-03",
       "source": "MAPCOG_V3_SPEC.md#18",
       "title": "Confirm default dimensions and affordances with representative scenes",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/agent/context-bench.mjs",
+        "src/agent/examples.mjs"
+      ],
+      "tests": [
+        "test/gate-h-bench.test.mjs"
+      ],
       "evidence": [],
       "gate": "H",
       "phase": 0
