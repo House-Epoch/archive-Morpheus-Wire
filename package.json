@@ -14,7 +14,8 @@
     "check": "node --check server.mjs && node --check public/app.js && node --check public/renderer.js",
     "conformance:generate": "node scripts/generate-conformance-matrix.mjs",
     "conformance": "node scripts/generate-conformance-matrix.mjs && node scripts/conformance-report.mjs",
-    "conformance:report": "node scripts/conformance-report.mjs"
+    "conformance:report": "node scripts/conformance-report.mjs",
+    "bench:tokens": "node scripts/token-bench.mjs"
   },
   "dependencies": {
     "three": "0.185.1"

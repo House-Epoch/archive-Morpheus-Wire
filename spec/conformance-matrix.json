@@ -3,7 +3,7 @@
   "formatVersion": "0.1.1",
   "project": "SpatialLang",
   "wireRevision": "0.1.1",
-  "generatedAt": "2026-07-13T03:27:41.160Z",
+  "generatedAt": "2026-07-13T03:32:07.712Z",
   "normativeDecisionsDoc": "spec/NORMATIVE_DECISIONS.md",
   "ruleContracts": "spec/rule-contracts.json",
   "resolutionManifestSchema": "spec/resolution-manifest.schema.json",
@@ -18,12 +18,12 @@
     "H": "Validated agent economics and release certification"
   },
   "summary": {
-    "total": 101,
-    "missing": 13,
-    "partial": 62,
-    "implemented": 26,
+    "total": 102,
+    "missing": 10,
+    "partial": 63,
+    "implemented": 29,
     "certified": 0,
-    "estimatedCompletenessPercent": 49.5,
+    "estimatedCompletenessPercent": 52,
     "note": "Percent is ledger-weighted status, not marketing progress."
   },
   "requirements": [
@@ -75,9 +75,14 @@
       "id": "MCG-AGENT-FIVE-EXAMPLES",
       "source": "MAPCOG_V3_SPEC.md",
       "title": "At least five diverse NL→Mapcog examples",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/agent/examples.mjs",
+        "src/agent.mjs"
+      ],
+      "tests": [
+        "test/storyboard-agent.test.mjs"
+      ],
       "evidence": [],
       "gate": "H",
       "phase": 10
@@ -97,9 +102,13 @@
       "id": "MCG-AGENT-TOKEN-BENCH",
       "source": "MAPCOG_V3_SPEC.md",
       "title": "Tokenizer and compression benchmarks",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "partial",
+      "implementation": [
+        "src/agent/token-bench.mjs"
+      ],
+      "tests": [
+        "test/storyboard-agent.test.mjs"
+      ],
       "evidence": [],
       "gate": "H",
       "phase": 10
@@ -155,7 +164,7 @@
       "id": "MCG-CAM-RENDER",
       "source": "MAPCOG_V3_SPEC.md#8",
       "title": "Camera statements control interactive/PNG camera",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
         "src/camera/compiler.mjs",
         "public/renderer.js"
@@ -789,9 +798,15 @@
       "id": "MCG-OUT-PNG",
       "source": "MAPCOG_V3_SPEC.md#15",
       "title": "Automatic camera/key-room PNGs",
-      "status": "missing",
-      "implementation": [],
-      "tests": [],
+      "status": "partial",
+      "implementation": [
+        "src/render/softpng.mjs",
+        "src/render/png.mjs",
+        "server.mjs"
+      ],
+      "tests": [
+        "test/storyboard-agent.test.mjs"
+      ],
       "evidence": [],
       "gate": "F",
       "phase": 8
@@ -803,6 +818,23 @@
       "status": "partial",
       "implementation": [],
       "tests": [],
+      "evidence": [],
+      "gate": "F",
+      "phase": 8
+    },
+    {
+      "id": "MCG-OUT-STORYBOARD",
+      "source": "MAPCOG_V3_SPEC.md#15",
+      "title": "Storyboard frames ordered by time/camera",
+      "status": "implemented",
+      "implementation": [
+        "src/render/softpng.mjs",
+        "src/render/png.mjs",
+        "server.mjs"
+      ],
+      "tests": [
+        "test/storyboard-agent.test.mjs"
+      ],
       "evidence": [],
       "gate": "F",
       "phase": 8

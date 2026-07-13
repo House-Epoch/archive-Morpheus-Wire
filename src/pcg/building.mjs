@@ -194,6 +194,8 @@ export function planBuilding({
   const entities = [];
   const generatedIds = [ruleId];
   const rooms = [];
+  /** First room of each kind gets a global short alias (kit, liv, …) for cast/selectors. */
+  const kindAliasUsed = new Set();
 
   const push = (ent) => {
     entities.push(ent);
@@ -272,8 +274,11 @@ export function planBuilding({
           : roomId;
 
       const aliases = [];
-      // Ground-floor shorts are globally addressable (kit, liv, …) for cast selectors.
-      if (floor === 0) aliases.push(mod.short);
+      // First occurrence of each module kind is globally addressable (kit, liv, …).
+      if (!kindAliasUsed.has(mod.short)) {
+        aliases.push(mod.short);
+        kindAliasUsed.add(mod.short);
+      }
 
       const room = {
         code: 'rm',
@@ -361,7 +366,7 @@ export function planBuilding({
             id: childId,
             position: [x + offset[0], yFloor + offset[1], cz + offset[2]],
             label: humanize(child),
-            aliases: floor === 0 ? [mod.short + '.' + child] : [],
+            aliases: aliases.includes(mod.short) ? [mod.short + '.' + child] : [],
             role: 'furnishing',
             floor,
           });

@@ -218,7 +218,7 @@ const acts = [
   ['MCG-ACT-RELATIONS', 'face/on/sit/lay/knl/grb placement validation', 'partial', 'E'],
   ['MCG-CAM-OPS', 'wide/close/low/high/orbit camera ops', 'implemented', 'E'],
   ['MCG-CAM-AUTO', 'auto(int|ext|orb) macros', 'implemented', 'E'],
-  ['MCG-CAM-RENDER', 'Camera statements control interactive/PNG camera', 'partial', 'F'],
+  ['MCG-CAM-RENDER', 'Camera statements control interactive/PNG camera', 'implemented', 'F'],
   ['MCG-MOTION-V1-RESERVED', 'Waypoints preserved without motion in 0.1.1', 'partial', 'E'],
 ];
 for (const [id, title, status, gate] of acts) {
@@ -242,11 +242,25 @@ const render = [
   ['MCG-OUT-CANONICAL', 'Canonical .mcg emission', 'partial', 'F'],
   ['MCG-OUT-SCENE-IR', 'Versioned Scene IR', 'partial', 'F'],
   ['MCG-OUT-TIMELINE-IR', 'Versioned Timeline IR', 'partial', 'F'],
-  ['MCG-OUT-PNG', 'Automatic camera/key-room PNGs', 'missing', 'F'],
+  ['MCG-OUT-PNG', 'Automatic camera/key-room PNGs', 'partial', 'F'],
   ['MCG-OUT-BUNDLE', 'Portable bundle/archive with hashes', 'missing', 'F'],
+  ['MCG-OUT-STORYBOARD', 'Storyboard frames ordered by time/camera', 'implemented', 'F'],
 ];
 for (const [id, title, status, gate] of render) {
-  requirements.push(req(id, 'MAPCOG_V3_SPEC.md#15', title, status, { phase: 8, gate }));
+  requirements.push(
+    req(id, 'MAPCOG_V3_SPEC.md#15', title, status, {
+      phase: 8,
+      gate,
+      tests:
+        id.includes('PNG') || id.includes('STORYBOARD')
+          ? ['test/storyboard-agent.test.mjs']
+          : [],
+      implementation:
+        id.includes('PNG') || id.includes('STORYBOARD')
+          ? ['src/render/softpng.mjs', 'src/render/png.mjs', 'server.mjs']
+          : [],
+    }),
+  );
 }
 
 // --- Profile / budgets ---
@@ -281,10 +295,10 @@ for (const [id, title, status, gate] of profile) {
 // --- Agent ---
 const agent = [
   ['MCG-AGENT-CACHED-CATALOG', 'Prompt catalog generated from published artifacts', 'partial', 'H'],
-  ['MCG-AGENT-FIVE-EXAMPLES', 'At least five diverse NL→Mapcog examples', 'missing', 'H'],
+  ['MCG-AGENT-FIVE-EXAMPLES', 'At least five diverse NL→Mapcog examples', 'implemented', 'H'],
   ['MCG-AGENT-TWO-ATTEMPT', 'Two-attempt validation cap', 'implemented', 'H'],
   ['MCG-AGENT-NO-TRUST-QUERY', 'Never trust model spatial query results', 'partial', 'H'],
-  ['MCG-AGENT-TOKEN-BENCH', 'Tokenizer and compression benchmarks', 'missing', 'H'],
+  ['MCG-AGENT-TOKEN-BENCH', 'Tokenizer and compression benchmarks', 'partial', 'H'],
   ['MCG-AGENT-ADVERSARIAL', 'Prompt-injection suite', 'missing', 'H'],
 ];
 for (const [id, title, status, gate] of agent) {
@@ -292,8 +306,20 @@ for (const [id, title, status, gate] of agent) {
     req(id, 'MAPCOG_V3_SPEC.md', title, status, {
       phase: 10,
       gate,
-      tests: status === 'implemented' ? ['test/agent-pipeline.test.mjs'] : [],
-      implementation: status === 'implemented' ? ['src/agent-pipeline.mjs'] : [],
+      tests:
+        id === 'MCG-AGENT-TWO-ATTEMPT'
+          ? ['test/agent-pipeline.test.mjs']
+          : id.includes('EXAMPLE') || id.includes('TOKEN')
+            ? ['test/storyboard-agent.test.mjs']
+            : [],
+      implementation:
+        id === 'MCG-AGENT-TWO-ATTEMPT'
+          ? ['src/agent-pipeline.mjs']
+          : id.includes('EXAMPLE')
+            ? ['src/agent/examples.mjs', 'src/agent.mjs']
+            : id.includes('TOKEN')
+              ? ['src/agent/token-bench.mjs']
+              : [],
     }),
   );
 }

@@ -10,6 +10,7 @@ import { AgentValidationError, generateValidatedScene } from './src/agent-pipeli
 import { loadRegistry } from './src/registry.mjs';
 import { compileMapcog, MapcogSemanticError } from './src/mtl/compiler.mjs';
 import { MapcogSyntaxError } from './src/mtl/parser.mjs';
+import { buildStoryboard } from './src/render/softpng.mjs';
 
 const ROOT_DIR = dirname(fileURLToPath(import.meta.url));
 loadPrivateEnv(ROOT_DIR);
@@ -193,6 +194,15 @@ const server = createServer(async (request, response) => {
         const body = await readJson(request, 300000);
         const source = typeof body.source === 'string' ? body.source : typeof body.mtl === 'string' ? body.mtl : '';
         const compiled = compileMapcog(source, registry);
+        const wantStoryboard = body.storyboard === true || body.includeStoryboard === true;
+        let storyboard = null;
+        if (wantStoryboard) {
+          storyboard = buildStoryboard(compiled.scene, {
+            width: Math.min(640, Number(body.width) || 480),
+            height: Math.min(360, Number(body.height) || 270),
+            maxShots: Math.min(12, Number(body.maxShots) || 8),
+          });
+        }
         status = 200;
         sendJson(
           response,
@@ -202,6 +212,34 @@ const server = createServer(async (request, response) => {
             diagnostics: compiled.diagnostics,
             validation: compiled.validation,
             canonicalSource: compiled.canonicalSource,
+            resolutionManifest: compiled.resolutionManifest,
+            resourcePlan: compiled.resourcePlan,
+            worldHash: compiled.worldHash,
+            storyboard,
+          },
+          traceId,
+        );
+        return;
+      }
+      if (pathname === '/api/storyboard') {
+        const body = await readJson(request, 300000);
+        const source = typeof body.source === 'string' ? body.source : '';
+        const compiled = compileMapcog(source, registry);
+        const storyboard = buildStoryboard(compiled.scene, {
+          width: Math.min(960, Number(body.width) || 640),
+          height: Math.min(540, Number(body.height) || 360),
+          maxShots: Math.min(12, Number(body.maxShots) || compiled.scene.cameras?.length || 4),
+        });
+        status = 200;
+        sendJson(
+          response,
+          status,
+          {
+            storyboard,
+            validation: compiled.validation,
+            canonicalSource: compiled.canonicalSource,
+            cameras: compiled.scene.cameras,
+            worldHash: compiled.worldHash,
           },
           traceId,
         );

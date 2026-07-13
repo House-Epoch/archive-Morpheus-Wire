@@ -1,4 +1,5 @@
 import { registryPromptCatalog } from './registry.mjs';
+import { formatExamplesForPrompt } from './agent/examples.mjs';
 
 export const XAI_MODEL = 'grok-4.3';
 const XAI_RESPONSES_URL = 'https://api.x.ai/v1/responses';
@@ -36,19 +37,9 @@ function systemPrompt(registry) {
     'For PCG-created furniture, use returned exact IDs in a later pass or deterministic selectors such as kit.ch* in a one-pass document.',
     'Keep the expanded scene under 300 entities. Prefer n=count and R rules over repeated P lines.',
     'The source field must start with W and end after its last source line. Do not append explanations, JSON, or markdown inside source.',
-    'Valid compact example:',
-    [
-      'W seed=73 u=m tod=dusk',
-      'P hs lab @0,0,0 s=10,8,4 label="Research Lab"',
-      'P pl tower @8,0,1 s=0.5,0.5,9 label="Communications Tower"',
-      'P tk truck @-7,0,4 label="Utility Truck"',
-      'P ya yard @4,0,-6 s=8,6,0.05 label="Equipment Yard"',
-      'P tr trees @10,0,-4 n=6 label="Desert Tree"',
-      'C ada @lab label="Dr Ada Reyes"',
-      'C omar @lab label="Omar Chen"',
-      'K @t=0 orbit(lab,a=35)',
-    ].join('\n'),
+    formatExamplesForPrompt(),
     'Return a concise title, one-sentence summary, source, and warnings. Warnings must be an empty array when none apply.',
+    'Never invent spatial-query results; Q lines are engine-evaluated only.',
     'Registry catalog:',
     catalog,
   ].join('\n');
