@@ -7,7 +7,13 @@ import { planCityFromStatement } from '../pcg/city.mjs';
 import { compileCameras } from '../camera/compiler.mjs';
 import { validateRuleStatement, resolveStoryCounts } from './rule-contract.mjs';
 import { buildResolutionManifest } from '../world/resolution-manifest.mjs';
-import { createEmptyWorldState, hashWorldState, recordEntity, syncWorldEntities } from '../world/world-state.mjs';
+import {
+  createEmptyWorldState,
+  hashWorldState,
+  recordEntity,
+  serializeWorldState,
+  syncWorldEntities,
+} from '../world/world-state.mjs';
 import { runSpatialQuery } from '../spatial/queries.mjs';
 import { assertResourcePlan, loadExecutionProfile, planResources } from '../profile/resource-planner.mjs';
 import { applyStructuralRelations } from '../world/structural.mjs';
@@ -903,12 +909,14 @@ export function compileMapcog(source, registry, options = {}) {
 
   pipelineCtx.stageLog.push('emit');
   const stages = pipelineCtx.stageLog.slice();
+  const worldStateSnapshot = serializeWorldState(worldState);
   return {
     ast,
     canonicalSource,
     scene,
     resolutionManifest,
     resourcePlan,
+    worldState: worldStateSnapshot,
     worldHash,
     pipelineStages: stages,
     diagnostics: [

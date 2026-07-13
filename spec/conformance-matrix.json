@@ -3,7 +3,7 @@
   "formatVersion": "0.1.1",
   "project": "SpatialLang",
   "wireRevision": "0.1.1",
-  "generatedAt": "2026-07-13T03:51:40.002Z",
+  "generatedAt": "2026-07-13T03:57:13.009Z",
   "normativeDecisionsDoc": "spec/NORMATIVE_DECISIONS.md",
   "ruleContracts": "spec/rule-contracts.json",
   "resolutionManifestSchema": "spec/resolution-manifest.schema.json",
@@ -20,10 +20,10 @@
   "summary": {
     "total": 103,
     "missing": 0,
-    "partial": 61,
-    "implemented": 42,
+    "partial": 51,
+    "implemented": 52,
     "certified": 0,
-    "estimatedCompletenessPercent": 61.3,
+    "estimatedCompletenessPercent": 65.2,
     "note": "Percent is ledger-weighted status, not marketing progress."
   },
   "requirements": [
@@ -105,9 +105,14 @@
       "id": "MCG-AGENT-NO-TRUST-QUERY",
       "source": "MAPCOG_V3_SPEC.md",
       "title": "Never trust model spatial query results",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/agent-pipeline.mjs",
+        "src/spatial/queries.mjs"
+      ],
+      "tests": [
+        "test/world-registry-freeze.test.mjs"
+      ],
       "evidence": [],
       "gate": "H",
       "phase": 10
@@ -136,7 +141,8 @@
       "title": "Two-attempt validation cap",
       "status": "implemented",
       "implementation": [
-        "src/agent-pipeline.mjs"
+        "src/agent-pipeline.mjs",
+        "src/spatial/queries.mjs"
       ],
       "tests": [
         "test/agent-pipeline.test.mjs"
@@ -467,13 +473,18 @@
       "id": "MCG-GATE-05",
       "source": "MAPCOG_V3_SPEC.md#18",
       "title": "Publish exact PCG algorithms, PRNG, precedence, generated-ID rules",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
-        "spec/NORMATIVE_DECISIONS.md",
-        "spec/rule-contracts.json"
+        "spec/PCG_ALGORITHMS.md",
+        "src/pcg/prng.mjs",
+        "src/pcg/building.mjs",
+        "src/pcg/city.mjs"
       ],
-      "tests": [],
+      "tests": [
+        "test/world-registry-freeze.test.mjs"
+      ],
       "evidence": [
+        "spec/PCG_ALGORITHMS.md",
         "spec/NORMATIVE_DECISIONS.md",
         "spec/rule-contracts.json"
       ],
@@ -484,9 +495,14 @@
       "id": "MCG-GATE-06",
       "source": "MAPCOG_V3_SPEC.md#18",
       "title": "Freeze registry after collision, edit-distance, and category reviews",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/registry/freeze.mjs",
+        "spec/mapcog-core.registry.json"
+      ],
+      "tests": [
+        "test/world-registry-freeze.test.mjs"
+      ],
       "evidence": [],
       "gate": "H",
       "phase": 0
@@ -603,9 +619,14 @@
       "id": "MCG-LANG-TOMBSTONE",
       "source": "MAPCOG_V3_SPEC.md",
       "title": "Tombstone and non-reuse enforcement",
-      "status": "partial",
-      "implementation": [],
-      "tests": [],
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs",
+        "src/world/world-state.mjs"
+      ],
+      "tests": [
+        "test/world-registry-freeze.test.mjs"
+      ],
       "evidence": [],
       "gate": "C",
       "phase": 2
@@ -1018,7 +1039,7 @@
       "id": "MCG-PCG-PRNG",
       "source": "MAPCOG_V3_SPEC.md#6",
       "title": "Published MapcogPRNG-0.1.1",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [],
       "tests": [
         "test/sprint1-regressions.test.mjs",
@@ -1033,7 +1054,7 @@
       "id": "MCG-PCG-STABLE-IDS",
       "source": "MAPCOG_V3_SPEC.md#6",
       "title": "Stable generated IDs independent of traversal accidents",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [],
       "tests": [
         "test/sprint1-regressions.test.mjs",
@@ -1240,7 +1261,7 @@
       "id": "MCG-PIPE-WORLD-STATE",
       "source": "Delivery plan Phase 1",
       "title": "Compiler stage: world-state",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
         "src/mtl/pipeline.mjs",
         "src/mtl/compiler.mjs"
@@ -1473,14 +1494,14 @@
       "id": "MCG-WORLD-PROVENANCE",
       "source": "MAPCOG_V3_SPEC.md#12",
       "title": "Entity provenance (origin/ruleId/ordinal)",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
-        "src/world/resolution-manifest.mjs",
-        "src/world/world-state.mjs"
+        "src/world/world-state.mjs",
+        "src/mtl/compiler.mjs"
       ],
       "tests": [
-        "test/conformance-ledger.test.mjs",
-        "test/security-twopass.test.mjs"
+        "test/world-registry-freeze.test.mjs",
+        "test/spatial-queries.test.mjs"
       ],
       "evidence": [],
       "gate": "C",
@@ -1507,11 +1528,13 @@
       "id": "MCG-WORLD-ROUNDTRIP-HASH",
       "source": "MAPCOG_V3_SPEC.md#12",
       "title": "Source→world→canonical→world semantic hash",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
-        "src/world/world-state.mjs"
+        "src/world/world-state.mjs",
+        "src/mtl/compiler.mjs"
       ],
       "tests": [
+        "test/world-registry-freeze.test.mjs",
         "test/spatial-queries.test.mjs"
       ],
       "evidence": [],
@@ -1522,13 +1545,14 @@
       "id": "MCG-WORLD-STATE-MODEL",
       "source": "MAPCOG_V3_SPEC.md#12",
       "title": "Persistent deterministic WorldState model",
-      "status": "partial",
+      "status": "implemented",
       "implementation": [
-        "src/world/world-state.mjs"
+        "src/world/world-state.mjs",
+        "src/mtl/compiler.mjs"
       ],
       "tests": [
-        "test/conformance-ledger.test.mjs",
-        "test/security-twopass.test.mjs"
+        "test/world-registry-freeze.test.mjs",
+        "test/spatial-queries.test.mjs"
       ],
       "evidence": [],
       "gate": "C",

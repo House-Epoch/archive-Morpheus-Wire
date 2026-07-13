@@ -89,8 +89,16 @@ export async function generateValidatedScene({
     try {
       // Security scan before compile — never execute hostile model payloads.
       assertSafeAgentSource(agent.source);
-      const compiled = compileMapcog(agent.source, registry);
-      const decorated = decorateAgent(agent, usageRecords, retentionRecords, attempt, retryWarning);
+      // Strip any model-claimed spatial query answers; engine recompute only (MCG-AGENT-NO-TRUST-QUERY).
+      const safeAgent = {
+        ...agent,
+        queryResults: undefined,
+        queries: undefined,
+        spatialAnswers: undefined,
+      };
+      const compiled = compileMapcog(safeAgent.source, registry);
+      // compiled.scene.queries are always from runSpatialQuery after geometry finalization.
+      const decorated = decorateAgent(safeAgent, usageRecords, retentionRecords, attempt, retryWarning);
       if (promptRisk.risky) {
         decorated.warnings = [
           'User prompt flagged for injection-like content; output still locally validated.',
@@ -98,9 +106,11 @@ export async function generateValidatedScene({
         ];
         decorated.promptRiskFlags = promptRisk.flags;
       }
+      decorated.queryPolicy = 'engine-only';
       return {
         agent: decorated,
         compiled,
+        queryPolicy: 'engine-only',
       };
     } catch (error) {
       if (error instanceof AgentSecurityError) {

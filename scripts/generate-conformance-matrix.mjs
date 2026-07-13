@@ -61,8 +61,8 @@ const gates = [
   ['MCG-GATE-02', 'Benchmark room/building/city context targets with real canonical outputs', 'implemented'],
   ['MCG-GATE-03', 'Confirm default dimensions and affordances with representative scenes', 'implemented'],
   ['MCG-GATE-04', 'Decide auto camera macro count vs documentation (ND-010)', 'implemented', ['spec/NORMATIVE_DECISIONS.md']],
-  ['MCG-GATE-05', 'Publish exact PCG algorithms, PRNG, precedence, generated-ID rules', 'partial', ['spec/NORMATIVE_DECISIONS.md', 'spec/rule-contracts.json']],
-  ['MCG-GATE-06', 'Freeze registry after collision, edit-distance, and category reviews', 'partial'],
+  ['MCG-GATE-05', 'Publish exact PCG algorithms, PRNG, precedence, generated-ID rules', 'implemented', ['spec/PCG_ALGORITHMS.md', 'spec/NORMATIVE_DECISIONS.md', 'spec/rule-contracts.json']],
+  ['MCG-GATE-06', 'Freeze registry after collision, edit-distance, and category reviews', 'implemented'],
 ];
 for (const [id, title, status, evidence] of gates) {
   requirements.push(
@@ -75,11 +75,17 @@ for (const [id, title, status, evidence] of gates) {
           ? ['src/agent/mnemonic-tokens.mjs', 'src/agent/token-bench.mjs']
           : id === 'MCG-GATE-02' || id === 'MCG-GATE-03'
             ? ['src/agent/context-bench.mjs', 'src/agent/examples.mjs']
-            : evidence?.filter((e) => e.startsWith('spec/')) ?? [],
+            : id === 'MCG-GATE-05'
+              ? ['spec/PCG_ALGORITHMS.md', 'src/pcg/prng.mjs', 'src/pcg/building.mjs', 'src/pcg/city.mjs']
+              : id === 'MCG-GATE-06'
+                ? ['src/registry/freeze.mjs', 'spec/mapcog-core.registry.json']
+                : evidence?.filter((e) => e.startsWith('spec/')) ?? [],
       tests:
         id === 'MCG-GATE-01' || id === 'MCG-GATE-02' || id === 'MCG-GATE-03'
           ? ['test/gate-h-bench.test.mjs']
-          : [],
+          : id === 'MCG-GATE-05' || id === 'MCG-GATE-06'
+            ? ['test/world-registry-freeze.test.mjs']
+            : [],
     }),
   );
 }
@@ -128,7 +134,7 @@ const language = [
   ['MCG-LANG-E-REPAIR', 'Stable error classes and bounded E lines', 'partial', 'B'],
   ['MCG-LANG-SELECTOR-NEAREST', 'Selector nearest + lexical tiebreak', 'partial', 'B'],
   ['MCG-LANG-AFFORDANCE', 'Affordance checks for actor relations', 'partial', 'B'],
-  ['MCG-LANG-TOMBSTONE', 'Tombstone and non-reuse enforcement', 'partial', 'C'],
+  ['MCG-LANG-TOMBSTONE', 'Tombstone and non-reuse enforcement', 'implemented', 'C'],
   ['MCG-LANG-RULE-UNKNOWN-ARG', 'Unknown rule parameters rejected', 'implemented', 'B'],
   ['MCG-LANG-POSE-APPLY', 'C/X/A poses affect compiled transforms', 'partial', 'E'],
 ];
@@ -142,22 +148,26 @@ for (const [id, title, status, gate] of language) {
           ? ['test/sprint1-regressions.test.mjs']
           : id === 'MCG-LANG-POSE-APPLY'
             ? ['test/spatial-queries.test.mjs']
-            : [],
+            : id === 'MCG-LANG-TOMBSTONE'
+              ? ['test/world-registry-freeze.test.mjs']
+              : [],
       implementation:
         id === 'MCG-LANG-RULE-UNKNOWN-ARG'
           ? ['src/mtl/rule-contract.mjs', 'spec/rule-contracts.json']
           : id === 'MCG-LANG-POSE-APPLY'
             ? ['src/mtl/compiler.mjs']
-            : [],
+            : id === 'MCG-LANG-TOMBSTONE'
+              ? ['src/mtl/compiler.mjs', 'src/world/world-state.mjs']
+              : [],
     }),
   );
 }
 
 // --- World state / round trip ---
 const world = [
-  ['MCG-WORLD-STATE-MODEL', 'Persistent deterministic WorldState model', 'partial', 'C'],
-  ['MCG-WORLD-PROVENANCE', 'Entity provenance (origin/ruleId/ordinal)', 'partial', 'C'],
-  ['MCG-WORLD-ROUNDTRIP-HASH', 'Source→world→canonical→world semantic hash', 'partial', 'C'],
+  ['MCG-WORLD-STATE-MODEL', 'Persistent deterministic WorldState model', 'implemented', 'C'],
+  ['MCG-WORLD-PROVENANCE', 'Entity provenance (origin/ruleId/ordinal)', 'implemented', 'C'],
+  ['MCG-WORLD-ROUNDTRIP-HASH', 'Source→world→canonical→world semantic hash', 'implemented', 'C'],
   ['MCG-WORLD-RESOLUTION-MANIFEST', 'Resolution manifest format and emission', 'implemented', 'C'],
   ['MCG-WORLD-TWO-PASS', 'Two-pass acts using pass-one IDs', 'implemented', 'C'],
 ];
@@ -171,19 +181,15 @@ for (const [id, title, status, gate] of world) {
           ? ['spec/resolution-manifest.schema.json', 'src/world/resolution-manifest.mjs']
           : id === 'MCG-WORLD-TWO-PASS'
             ? ['src/world/two-pass.mjs', 'src/world/resolution-manifest.mjs']
-            : id === 'MCG-WORLD-ROUNDTRIP-HASH' || id === 'MCG-WORLD-STATE-MODEL'
-              ? ['src/world/world-state.mjs']
-              : id === 'MCG-WORLD-PROVENANCE'
-                ? ['src/world/resolution-manifest.mjs', 'src/world/world-state.mjs']
-                : [],
+            : id === 'MCG-WORLD-ROUNDTRIP-HASH' || id === 'MCG-WORLD-STATE-MODEL' || id === 'MCG-WORLD-PROVENANCE'
+              ? ['src/world/world-state.mjs', 'src/mtl/compiler.mjs']
+              : [],
       tests:
-        id === 'MCG-WORLD-ROUNDTRIP-HASH'
-          ? ['test/spatial-queries.test.mjs']
+        id === 'MCG-WORLD-ROUNDTRIP-HASH' || id === 'MCG-WORLD-STATE-MODEL' || id === 'MCG-WORLD-PROVENANCE'
+          ? ['test/world-registry-freeze.test.mjs', 'test/spatial-queries.test.mjs']
           : id === 'MCG-WORLD-TWO-PASS' || id === 'MCG-WORLD-RESOLUTION-MANIFEST'
             ? ['test/security-twopass.test.mjs', 'test/spatial-queries.test.mjs']
-            : id === 'MCG-WORLD-STATE-MODEL' || id === 'MCG-WORLD-PROVENANCE'
-              ? ['test/conformance-ledger.test.mjs', 'test/security-twopass.test.mjs']
-              : [],
+            : [],
     }),
   );
 }
@@ -196,9 +202,9 @@ const pcg = [
   ['MCG-PCG-CITY', 'Full city solver with road graph', 'partial', 'D'],
   ['MCG-PCG-PATH-SPLINE', 'path spline parse and geometry', 'partial', 'D'],
   ['MCG-PCG-PATH-ANCHOR', 'path anchor=rd vs anchor=geo', 'implemented', 'D'],
-  ['MCG-PCG-PRNG', 'Published MapcogPRNG-0.1.1', 'partial', 'D'],
+  ['MCG-PCG-PRNG', 'Published MapcogPRNG-0.1.1', 'implemented', 'D'],
   ['MCG-PCG-PRECEDENCE', 'Default precedence + local anchor override', 'partial', 'D'],
-  ['MCG-PCG-STABLE-IDS', 'Stable generated IDs independent of traversal accidents', 'partial', 'D'],
+  ['MCG-PCG-STABLE-IDS', 'Stable generated IDs independent of traversal accidents', 'implemented', 'D'],
   ['MCG-STRUCT-ADJ-SEP', 'Structural L + adjoin and L | separate move geometry', 'implemented', 'E'],
 ];
 for (const [id, title, status, gate] of pcg) {
@@ -339,7 +345,7 @@ const agent = [
   ['MCG-AGENT-CACHED-CATALOG', 'Prompt catalog generated from published artifacts', 'implemented', 'H'],
   ['MCG-AGENT-FIVE-EXAMPLES', 'At least five diverse NL→Mapcog examples', 'implemented', 'H'],
   ['MCG-AGENT-TWO-ATTEMPT', 'Two-attempt validation cap', 'implemented', 'H'],
-  ['MCG-AGENT-NO-TRUST-QUERY', 'Never trust model spatial query results', 'partial', 'H'],
+  ['MCG-AGENT-NO-TRUST-QUERY', 'Never trust model spatial query results', 'implemented', 'H'],
   ['MCG-AGENT-TOKEN-BENCH', 'Tokenizer and compression benchmarks', 'implemented', 'H'],
   ['MCG-AGENT-ADVERSARIAL', 'Prompt-injection suite', 'implemented', 'H'],
 ];
@@ -353,12 +359,14 @@ for (const [id, title, status, gate] of agent) {
           ? ['test/agent-pipeline.test.mjs']
           : id === 'MCG-AGENT-ADVERSARIAL'
             ? ['test/security-twopass.test.mjs']
-            : id.includes('EXAMPLE') || id.includes('TOKEN') || id.includes('CATALOG')
-              ? ['test/storyboard-agent.test.mjs', 'test/gate-h-bench.test.mjs']
-              : [],
+            : id === 'MCG-AGENT-NO-TRUST-QUERY'
+              ? ['test/world-registry-freeze.test.mjs']
+              : id.includes('EXAMPLE') || id.includes('TOKEN') || id.includes('CATALOG')
+                ? ['test/storyboard-agent.test.mjs', 'test/gate-h-bench.test.mjs']
+                : [],
       implementation:
-        id === 'MCG-AGENT-TWO-ATTEMPT'
-          ? ['src/agent-pipeline.mjs']
+        id === 'MCG-AGENT-TWO-ATTEMPT' || id === 'MCG-AGENT-NO-TRUST-QUERY'
+          ? ['src/agent-pipeline.mjs', 'src/spatial/queries.mjs']
           : id === 'MCG-AGENT-ADVERSARIAL'
             ? ['src/agent/adversarial.mjs', 'src/agent-pipeline.mjs', 'src/security/policy.mjs']
             : id.includes('EXAMPLE')
@@ -395,7 +403,7 @@ const stages = [
   ['parse', 'implemented'],
   ['registry-validation', 'partial'],
   ['semantic-validation', 'partial'],
-  ['world-state', 'partial'],
+  ['world-state', 'implemented'],
   ['pcg-expansion', 'partial'],
   ['reference-resolution', 'partial'],
   ['selector-resolution', 'partial'],

@@ -155,14 +155,131 @@ export function serializeWorldState(world) {
     header: world.header,
     ruleActivations: world.ruleActivations,
     entities: [...world.entities.values()],
-    aliases: Object.fromEntries(world.aliases),
+    aliases: Object.fromEntries(world.aliases instanceof Map ? world.aliases : Object.entries(world.aliases || {})),
     relations: world.relations,
     materials: world.materials,
-    tombstones: [...world.tombstones],
+    tombstones: [...(world.tombstones instanceof Set ? world.tombstones : world.tombstones || [])].sort(),
     deltaHistory: world.deltaHistory,
     timeline: world.timeline,
     cameras: world.cameras,
     queryResults: world.queryResults,
+    resourceManifest: world.resourceManifest
+      ? {
+          profileId: world.resourceManifest.profileId,
+          ok: world.resourceManifest.ok,
+          estimates: world.resourceManifest.estimates,
+        }
+      : null,
     worldHash: hashWorldState(world),
+  };
+}
+
+/**
+ * Rehydrate a serialized world-state snapshot into Map/Set form for hashing.
+ */
+export function deserializeWorldState(snapshot) {
+  const world = createEmptyWorldState(snapshot.header || {});
+  world.format = snapshot.format ?? world.format;
+  world.formatVersion = snapshot.formatVersion ?? world.formatVersion;
+  world.ruleActivations = snapshot.ruleActivations ?? [];
+  world.relations = snapshot.relations ?? [];
+  world.materials = snapshot.materials ?? [];
+  world.deltaHistory = snapshot.deltaHistory ?? [];
+  world.timeline = snapshot.timeline ?? world.timeline;
+  world.cameras = snapshot.cameras ?? [];
+  world.queryResults = snapshot.queryResults ?? [];
+  world.resourceManifest = snapshot.resourceManifest ?? null;
+  world.tombstones = new Set(snapshot.tombstones || []);
+  world.aliases = new Map(Object.entries(snapshot.aliases || {}));
+  world.entities = new Map();
+  for (const entity of snapshot.entities || []) {
+    world.entities.set(entity.id, {
+      ...entity,
+      position: [...(entity.position || [0, 0, 0])],
+      rotation: entity.rotation ? [...entity.rotation] : [0, 0, 0],
+      size: entity.size ? [...entity.size] : null,
+      aliases: entity.aliases ?? [],
+    });
+  }
+  return world;
+}
+
+/**
+ * Validate entity provenance fields required by ND-002 / Gate C.
+ * @returns {{ ok: boolean, issues: string[] }}
+ */
+export function validateEntityProvenance(entities) {
+  const issues = [];
+  const allowedOrigins = new Set(['explicit', 'generated', 'cast', 'extra', 'promoted']);
+  const list = entities instanceof Map ? [...entities.values()] : [...(entities || [])];
+  for (const e of list) {
+    if (!e?.id) {
+      issues.push('entity-missing-id');
+      continue;
+    }
+    if (!e.origin) issues.push(e.id + ':missing-origin');
+    else if (!allowedOrigins.has(e.origin)) issues.push(e.id + ':unknown-origin:' + e.origin);
+    if (e.origin === 'generated' && (e.ruleId === null || e.ruleId === undefined || e.ruleId === '')) {
+      issues.push(e.id + ':generated-without-ruleId');
+    }
+    if (typeof e.stableOrdinal !== 'number' || e.stableOrdinal < 0) {
+      issues.push(e.id + ':bad-stableOrdinal');
+    }
+    if (!e.semanticId) issues.push(e.id + ':missing-semanticId');
+  }
+  return { ok: issues.length === 0, issues };
+}
+
+/**
+ * Source → world → canonical → world semantic round-trip.
+ * @param {Function} compileMapcog
+ * @param {object} registry
+ * @param {string} source
+ */
+export function roundTripWorldHash(compileMapcog, registry, source, options = {}) {
+  const pass1 = compileMapcog(source, registry, options);
+  const snap1 = pass1.worldState ?? serializeWorldStateFromCompile(pass1);
+  const hash1 = pass1.worldHash ?? snap1.worldHash;
+  const pass2 = compileMapcog(pass1.canonicalSource, registry, options);
+  const hash2 = pass2.worldHash;
+  const rehydrated = deserializeWorldState(
+    typeof snap1.entities?.[0] === 'object' || Array.isArray(snap1.entities)
+      ? snap1
+      : serializeWorldStateFromCompile(pass1),
+  );
+  const hashRehydrated = hashWorldState(rehydrated);
+  return {
+    ok: hash1 === hash2,
+    hash1,
+    hash2,
+    hashRehydrated,
+    rehydrateAgrees: hashRehydrated === hash1 || hashRehydrated === hash2,
+    pass1,
+    pass2,
+  };
+}
+
+/** Best-effort serialize when compile result already carries worldState. */
+function serializeWorldStateFromCompile(compiled) {
+  if (compiled.worldState) return compiled.worldState;
+  return {
+    format: 'mapcog-world-state',
+    formatVersion: '0.1.1',
+    header: {
+      seed: compiled.scene?.seed,
+      unit: 'm',
+      tod: compiled.scene?.timeOfDay,
+    },
+    ruleActivations: compiled.resolutionManifest?.rules ?? [],
+    entities: compiled.resolutionManifest?.entities ?? [],
+    aliases: compiled.resolutionManifest?.aliases ?? {},
+    relations: compiled.scene?.relations ?? [],
+    materials: [],
+    tombstones: compiled.resolutionManifest?.tombstones ?? [],
+    deltaHistory: [],
+    timeline: compiled.scene?.timeline,
+    cameras: compiled.scene?.cameras ?? [],
+    queryResults: compiled.scene?.queries ?? [],
+    worldHash: compiled.worldHash,
   };
 }
