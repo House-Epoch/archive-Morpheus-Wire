@@ -144,7 +144,7 @@ const server = createServer(async (request, response) => {
         {
           status: 'ok',
           api_version: '1.0.0',
-          app: 'mapcog-spatial3d',
+          app: 'spatiallang',
           model: XAI_MODEL,
           agentConfigured: Boolean(process.env.XAI_API_KEY),
         },
