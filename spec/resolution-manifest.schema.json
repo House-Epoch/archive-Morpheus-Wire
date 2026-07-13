@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mapcog:schema:resolution-manifest:0.1.1",
+  "title": "Mapcog resolution manifest",
+  "description": "Exposes stable generated entity IDs without expanding canonical Mapcog source into P lines (ND-002).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "formatVersion",
+    "wireRevision",
+    "seed",
+    "registry",
+    "profile",
+    "worldHash",
+    "rules",
+    "entities"
+  ],
+  "properties": {
+    "format": { "const": "mapcog-resolution-manifest" },
+    "formatVersion": { "const": "0.1.1" },
+    "wireRevision": { "type": "string" },
+    "seed": { "type": "integer", "minimum": 0 },
+    "registry": {
+      "type": "object",
+      "required": ["id", "version"],
+      "properties": {
+        "id": { "type": "string" },
+        "version": { "type": "string" }
+      }
+    },
+    "profile": {
+      "type": "object",
+      "required": ["id", "version"],
+      "properties": {
+        "id": { "type": "string" },
+        "version": { "type": "string" }
+      }
+    },
+    "worldHash": {
+      "type": "string",
+      "description": "Stable hash of semantic world state used for round-trip equivalence."
+    },
+    "canonicalSourceHash": { "type": "string" },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["ordinal", "code", "rootId", "sourceLine"],
+        "properties": {
+          "ordinal": { "type": "integer", "minimum": 1 },
+          "code": { "type": "string" },
+          "rootId": { "type": "string" },
+          "sourceLine": { "type": "integer", "minimum": 1 },
+          "args": { "type": "object" },
+          "storiesAbove": { "type": "integer", "minimum": 0 },
+          "storiesBelow": { "type": "integer", "minimum": 0 },
+          "generatedIds": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "origin", "semanticId", "position"],
+        "properties": {
+          "id": { "type": "string" },
+          "origin": {
+            "type": "string",
+            "enum": ["explicit", "generated", "cast", "extra", "promoted"]
+          },
+          "ruleId": { "type": ["string", "null"] },
+          "semanticId": { "type": "string" },
+          "stableOrdinal": { "type": "integer", "minimum": 1 },
+          "label": { "type": "string" },
+          "kind": { "type": "string" },
+          "position": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": { "type": "number" }
+          },
+          "aliases": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "tombstoned": { "type": "boolean" }
+        }
+      }
+    },
+    "aliases": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "tombstones": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

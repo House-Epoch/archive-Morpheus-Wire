@@ -1,0 +1,313 @@
+/**
+ * Generates / refreshes spec/conformance-matrix.json from frozen catalogs.
+ * Status values: missing | partial | implemented | certified
+ */
+import { writeFile, readFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const OUT = resolve(ROOT, 'spec/conformance-matrix.json');
+
+function req(id, source, title, status, extra = {}) {
+  return {
+    id,
+    source,
+    title,
+    status,
+    implementation: extra.implementation ?? [],
+    tests: extra.tests ?? [],
+    evidence: extra.evidence ?? [],
+    gate: extra.gate ?? null,
+    phase: extra.phase ?? null,
+  };
+}
+
+const registry = JSON.parse(await readFile(resolve(ROOT, 'spec/mapcog-core.registry.json'), 'utf8'));
+
+const requirements = [];
+
+// --- Conformance test groups (spec §17) ---
+const testGroups = [
+  ['MCG-CONF-TG-01', 'All twelve statement prefixes and comment/whitespace behavior', 'partial', ['test/parser.test.mjs']],
+  ['MCG-CONF-TG-02', 'Every registry code and namespace collision rule', 'partial', ['test/compiler.test.mjs']],
+  ['MCG-CONF-TG-03', 'Invalid mnemonic case/length and unknown codes', 'partial', ['test/parser.test.mjs', 'test/compiler.test.mjs']],
+  ['MCG-CONF-TG-04', 'Duplicate IDs, cast/entity collisions, extras, promotion, tombstones', 'partial', ['test/compiler.test.mjs']],
+  ['MCG-CONF-TG-05', 'Exact references, selectors, nearest/tiebreak, unresolved selectors', 'partial', ['test/compiler.test.mjs']],
+  ['MCG-CONF-TG-06', 'Same source/seed byte-equivalent canonical source and Scene IR', 'partial', ['test/compiler.test.mjs']],
+  ['MCG-CONF-TG-07', 'Canonical parse/serialize idempotence', 'partial', ['test/parser.test.mjs']],
+  ['MCG-CONF-TG-08', 'Rule preservation instead of expansion into canonical P lines', 'partial', ['test/compiler.test.mjs']],
+  ['MCG-CONF-TG-09', 'Affordance acceptance and rejection for all actor relations', 'partial', ['test/compiler.test.mjs']],
+  ['MCG-CONF-TG-10', 'Frozen act frames, multiple cameras per frame, reserved waypoints', 'partial', []],
+  ['MCG-CONF-TG-11', 'Delta ordering and query results computed from geometry', 'partial', ['test/compiler.test.mjs', 'test/sprint1-regressions.test.mjs']],
+  ['MCG-CONF-TG-12', 'One visible label per entity and one over-person name per person', 'partial', ['test/compiler.test.mjs']],
+  ['MCG-CONF-TG-13', 'Label collision priority and no per-label DOM-node growth', 'partial', []],
+  ['MCG-CONF-TG-14', 'Hard limits at, below, and one unit above each budget', 'missing', []],
+  ['MCG-CONF-TG-15', 'Instancing, hidden-page pause, context-loss recovery, disposal', 'partial', []],
+  ['MCG-CONF-TG-16', 'CSP, same-origin fetch, malformed assets, hashes, no secrets in logs', 'partial', []],
+];
+for (const [id, title, status, tests] of testGroups) {
+  requirements.push(req(id, 'MAPCOG_V3_SPEC.md#17', title, status, { tests, phase: 0, gate: 'A' }));
+}
+
+// --- Draft review gates (spec §18) ---
+const gates = [
+  ['MCG-GATE-01', 'Tokenizer-test every mnemonic against each target model', 'missing'],
+  ['MCG-GATE-02', 'Benchmark room/building/city context targets with real canonical outputs', 'missing'],
+  ['MCG-GATE-03', 'Confirm default dimensions and affordances with representative scenes', 'partial'],
+  ['MCG-GATE-04', 'Decide auto camera macro count vs documentation (ND-010)', 'implemented', ['spec/NORMATIVE_DECISIONS.md']],
+  ['MCG-GATE-05', 'Publish exact PCG algorithms, PRNG, precedence, generated-ID rules', 'partial', ['spec/NORMATIVE_DECISIONS.md', 'spec/rule-contracts.json']],
+  ['MCG-GATE-06', 'Freeze registry after collision, edit-distance, and category reviews', 'partial'],
+];
+for (const [id, title, status, evidence] of gates) {
+  requirements.push(
+    req(id, 'MAPCOG_V3_SPEC.md#18', title, status, {
+      evidence: evidence ?? [],
+      phase: 0,
+      gate: 'H',
+      implementation: evidence?.filter((e) => e.startsWith('spec/')) ?? [],
+    }),
+  );
+}
+
+// --- Normative decisions ---
+const decisions = [
+  ['MCG-ND-001', 'Story operators total above-ground (^N) vs additive', 'implemented'],
+  ['MCG-ND-002', 'Resolution manifest vs expanded canonical P lines', 'partial'],
+  ['MCG-ND-003', 'Coordinate and rotation ordering freeze', 'implemented'],
+  ['MCG-ND-004', 'Closed rule parameter contracts; reject unknown args', 'implemented'],
+  ['MCG-ND-005', 'Published numeric PCG thresholds', 'implemented'],
+  ['MCG-ND-006', 'Default PCG precedence table', 'partial'],
+  ['MCG-ND-007', 'Stable PRNG and generated-ID rules', 'partial'],
+  ['MCG-ND-008', 'Registry tier counts authoritative', 'implemented'],
+  ['MCG-ND-009', 'Spatial query semantics dist/vis/clr', 'missing'],
+  ['MCG-ND-010', 'Camera auto macro remains registry code', 'implemented'],
+  ['MCG-ND-011', 'No silent no-ops except reserved waypoints', 'partial'],
+];
+for (const [id, title, status] of decisions) {
+  requirements.push(
+    req(id, 'spec/NORMATIVE_DECISIONS.md', title, status, {
+      implementation: ['spec/NORMATIVE_DECISIONS.md'],
+      tests: ['test/sprint1-regressions.test.mjs', 'test/conformance-ledger.test.mjs'],
+      phase: 0,
+      gate: 'A',
+    }),
+  );
+}
+
+// --- Language surface ---
+const language = [
+  ['MCG-LANG-DECODE', 'UTF-8, BOM, NFC, control/bidi rejection', 'partial', 'B'],
+  ['MCG-LANG-LIMITS', 'Source/line/AST/nesting limits enforced', 'partial', 'G'],
+  ['MCG-LANG-PREFIX-12', 'All twelve prefixes with exact grammar', 'partial', 'B'],
+  ['MCG-LANG-CANONICAL', 'Canonical ordering and shortest numbers', 'partial', 'C'],
+  ['MCG-LANG-E-REPAIR', 'Stable error classes and bounded E lines', 'partial', 'B'],
+  ['MCG-LANG-SELECTOR-NEAREST', 'Selector nearest + lexical tiebreak', 'partial', 'B'],
+  ['MCG-LANG-AFFORDANCE', 'Affordance checks for actor relations', 'partial', 'B'],
+  ['MCG-LANG-TOMBSTONE', 'Tombstone and non-reuse enforcement', 'partial', 'C'],
+  ['MCG-LANG-RULE-UNKNOWN-ARG', 'Unknown rule parameters rejected', 'implemented', 'B'],
+  ['MCG-LANG-POSE-APPLY', 'C/X/A poses affect compiled transforms', 'missing', 'E'],
+];
+for (const [id, title, status, gate] of language) {
+  requirements.push(
+    req(id, 'MAPCOG_V3_SPEC.md', title, status, {
+      phase: 2,
+      gate,
+      tests: id.includes('RULE-UNKNOWN') || id.includes('STORY') ? ['test/sprint1-regressions.test.mjs'] : [],
+      implementation:
+        id === 'MCG-LANG-RULE-UNKNOWN-ARG'
+          ? ['src/mtl/rule-contract.mjs', 'spec/rule-contracts.json']
+          : [],
+    }),
+  );
+}
+
+// --- World state / round trip ---
+const world = [
+  ['MCG-WORLD-STATE-MODEL', 'Persistent deterministic WorldState model', 'missing', 'C'],
+  ['MCG-WORLD-PROVENANCE', 'Entity provenance (origin/ruleId/ordinal)', 'missing', 'C'],
+  ['MCG-WORLD-ROUNDTRIP-HASH', 'Source→world→canonical→world semantic hash', 'missing', 'C'],
+  ['MCG-WORLD-RESOLUTION-MANIFEST', 'Resolution manifest format and emission', 'partial', 'C'],
+  ['MCG-WORLD-TWO-PASS', 'Two-pass acts using pass-one IDs', 'missing', 'C'],
+];
+for (const [id, title, status, gate] of world) {
+  requirements.push(
+    req(id, 'MAPCOG_V3_SPEC.md#12', title, status, {
+      phase: 3,
+      gate,
+      implementation: id === 'MCG-WORLD-RESOLUTION-MANIFEST' ? ['spec/resolution-manifest.schema.json'] : [],
+    }),
+  );
+}
+
+// --- PCG ---
+const pcg = [
+  ['MCG-PCG-BLD-STORIES', 'bld story/^/v full semantics', 'implemented', 'D'],
+  ['MCG-PCG-BLD-SOLVER', 'Full building solver (shell, walls, doors, halls, stairs)', 'missing', 'D'],
+  ['MCG-PCG-BLD-FURNISH', 'Room-type furnishing and affordance autofill', 'partial', 'D'],
+  ['MCG-PCG-CITY', 'Full city solver with road graph', 'partial', 'D'],
+  ['MCG-PCG-PATH-SPLINE', 'path spline parse and geometry', 'missing', 'D'],
+  ['MCG-PCG-PATH-ANCHOR', 'path anchor=rd vs anchor=geo', 'missing', 'D'],
+  ['MCG-PCG-PRNG', 'Published MapcogPRNG-0.1.1', 'partial', 'D'],
+  ['MCG-PCG-PRECEDENCE', 'Default precedence + local anchor override', 'missing', 'D'],
+  ['MCG-PCG-STABLE-IDS', 'Stable generated IDs independent of traversal accidents', 'partial', 'D'],
+];
+for (const [id, title, status, gate] of pcg) {
+  requirements.push(req(id, 'MAPCOG_V3_SPEC.md#6', title, status, { phase: 4, gate, tests: ['test/sprint1-regressions.test.mjs'] }));
+}
+
+// --- Spatial ---
+const spatial = [
+  ['MCG-SPATIAL-INDEX', 'Shared spatial index from collision proxies', 'missing', 'E'],
+  ['MCG-SPATIAL-DIST', 'dist(a,b) real metric', 'partial', 'E'],
+  ['MCG-SPATIAL-VIS', 'vis(a,b) raycast with occluder evidence', 'missing', 'E'],
+  ['MCG-SPATIAL-CLR', 'clr(a,b) corridor clearance with blockers', 'missing', 'E'],
+];
+for (const [id, title, status, gate] of spatial) {
+  requirements.push(req(id, 'MAPCOG_V3_SPEC.md#10.2', title, status, { phase: 6, gate, tests: ['test/sprint1-regressions.test.mjs'] }));
+}
+
+// --- Acts / cameras / motion ---
+const acts = [
+  ['MCG-ACT-FROZEN-SNAPSHOT', 'Each A timestamp is a complete frozen snapshot', 'partial', 'E'],
+  ['MCG-ACT-RELATIONS', 'face/on/sit/lay/knl/grb placement validation', 'partial', 'E'],
+  ['MCG-CAM-OPS', 'wide/close/low/high/orbit camera ops', 'partial', 'E'],
+  ['MCG-CAM-AUTO', 'auto(int|ext|orb) macros', 'missing', 'E'],
+  ['MCG-CAM-RENDER', 'Camera statements control interactive/PNG camera', 'missing', 'F'],
+  ['MCG-MOTION-V1-RESERVED', 'Waypoints preserved without motion in 0.1.1', 'partial', 'E'],
+];
+for (const [id, title, status, gate] of acts) {
+  requirements.push(req(id, 'MAPCOG_V3_SPEC.md#8', title, status, { phase: 7, gate }));
+}
+
+// --- Renderer / outputs ---
+const render = [
+  ['MCG-RENDER-LABELS-VISIBLE', 'Camera-visible name+description labels', 'partial', 'F'],
+  ['MCG-RENDER-INSTANCING', 'Instanced representative geometry', 'partial', 'F'],
+  ['MCG-OUT-HTML', 'Interactive HTML world', 'partial', 'F'],
+  ['MCG-OUT-CANONICAL', 'Canonical .mcg emission', 'partial', 'F'],
+  ['MCG-OUT-SCENE-IR', 'Versioned Scene IR', 'partial', 'F'],
+  ['MCG-OUT-TIMELINE-IR', 'Versioned Timeline IR', 'partial', 'F'],
+  ['MCG-OUT-PNG', 'Automatic camera/key-room PNGs', 'missing', 'F'],
+  ['MCG-OUT-BUNDLE', 'Portable bundle/archive with hashes', 'missing', 'F'],
+];
+for (const [id, title, status, gate] of render) {
+  requirements.push(req(id, 'MAPCOG_V3_SPEC.md#15', title, status, { phase: 8, gate }));
+}
+
+// --- Profile / budgets ---
+const profile = [
+  ['MCG-PROFILE-PLANNER', 'Resource planner before browser allocation', 'partial', 'G'],
+  ['MCG-PROFILE-BUDGETS', 'All hard budgets enforced with boundary tests', 'missing', 'G'],
+  ['MCG-PROFILE-STREAMING', 'Spatial-cell streaming and LRU eviction', 'missing', 'G'],
+  ['MCG-PROFILE-CONTEXT-LOSS', 'WebGL context-loss recovery', 'missing', 'G'],
+  ['MCG-PROFILE-DEGRADATION', 'Deterministic degradation order', 'missing', 'G'],
+];
+for (const [id, title, status, gate] of profile) {
+  requirements.push(req(id, 'mapcog-web-lowram.profile.json', title, status, { phase: 9, gate }));
+}
+
+// --- Agent ---
+const agent = [
+  ['MCG-AGENT-CACHED-CATALOG', 'Prompt catalog generated from published artifacts', 'partial', 'H'],
+  ['MCG-AGENT-FIVE-EXAMPLES', 'At least five diverse NL→Mapcog examples', 'missing', 'H'],
+  ['MCG-AGENT-TWO-ATTEMPT', 'Two-attempt validation cap', 'implemented', 'H'],
+  ['MCG-AGENT-NO-TRUST-QUERY', 'Never trust model spatial query results', 'partial', 'H'],
+  ['MCG-AGENT-TOKEN-BENCH', 'Tokenizer and compression benchmarks', 'missing', 'H'],
+  ['MCG-AGENT-ADVERSARIAL', 'Prompt-injection suite', 'missing', 'H'],
+];
+for (const [id, title, status, gate] of agent) {
+  requirements.push(
+    req(id, 'MAPCOG_V3_SPEC.md', title, status, {
+      phase: 10,
+      gate,
+      tests: status === 'implemented' ? ['test/agent-pipeline.test.mjs'] : [],
+      implementation: status === 'implemented' ? ['src/agent-pipeline.mjs'] : [],
+    }),
+  );
+}
+
+// --- Registry entry placement smoke (one requirement covering inventory) ---
+requirements.push(
+  req('MCG-REG-INVENTORY-117', 'mapcog-core.registry.json', 'Registry publishes 117 object codes with unique code/id', 'implemented', {
+    tests: ['test/compiler.test.mjs', 'test/conformance-ledger.test.mjs'],
+    implementation: ['spec/mapcog-core.registry.json', 'src/registry.mjs'],
+    phase: 2,
+    gate: 'B',
+    evidence: [`count=${registry.entries.length}`],
+  }),
+);
+requirements.push(
+  req('MCG-REG-PLACE-ALL-CODES', 'MAPCOG_V3_SPEC.md#11', 'Every registry object code has a placement-and-compile test', 'missing', {
+    phase: 2,
+    gate: 'B',
+  }),
+);
+
+// --- Pipeline stages ---
+const stages = [
+  'decode',
+  'parse',
+  'registry-validation',
+  'semantic-validation',
+  'world-state',
+  'pcg-expansion',
+  'reference-resolution',
+  'selector-resolution',
+  'deltas-materials-relations',
+  'timeline-cameras',
+  'spatial-queries',
+  'resource-planning',
+  'serialization-bundle',
+];
+for (const stage of stages) {
+  const partial = ['parse', 'pcg-expansion', 'selector-resolution', 'timeline-cameras', 'spatial-queries', 'serialization-bundle'].includes(stage);
+  requirements.push(
+    req(`MCG-PIPE-${stage.toUpperCase()}`, 'Delivery plan Phase 1', `Compiler stage: ${stage}`, partial ? 'partial' : 'missing', {
+      phase: 1,
+      gate: 'B',
+      implementation: stage === 'parse' ? ['src/mtl/parser.mjs'] : [],
+    }),
+  );
+}
+
+requirements.sort((a, b) => a.id.localeCompare(b.id));
+
+const counts = { missing: 0, partial: 0, implemented: 0, certified: 0 };
+for (const r of requirements) counts[r.status] = (counts[r.status] ?? 0) + 1;
+const weight = { missing: 0, partial: 0.45, implemented: 0.85, certified: 1 };
+let score = 0;
+for (const r of requirements) score += weight[r.status] ?? 0;
+const completeness = Math.round((1000 * score) / requirements.length) / 10;
+
+const matrix = {
+  format: 'mapcog-conformance-matrix',
+  formatVersion: '0.1.1',
+  project: 'SpatialLang',
+  wireRevision: '0.1.1',
+  generatedAt: new Date().toISOString(),
+  normativeDecisionsDoc: 'spec/NORMATIVE_DECISIONS.md',
+  ruleContracts: 'spec/rule-contracts.json',
+  resolutionManifestSchema: 'spec/resolution-manifest.schema.json',
+  deliveryGates: {
+    A: 'Frozen contracts and complete conformance matrix',
+    B: 'Fully conforming language processor',
+    C: 'Real world-state round trip',
+    D: 'Complete deterministic PCG engine',
+    E: 'Spatial truth, acts, cameras, and motion',
+    F: 'Production renderer and all outputs',
+    G: 'Enforced low-RAM/security profile',
+    H: 'Validated agent economics and release certification',
+  },
+  summary: {
+    total: requirements.length,
+    ...counts,
+    estimatedCompletenessPercent: completeness,
+    note: 'Percent is ledger-weighted status, not marketing progress.',
+  },
+  requirements,
+};
+
+await writeFile(OUT, JSON.stringify(matrix, null, 2) + '\n', 'utf8');
+console.log(`Wrote ${requirements.length} requirements → ${OUT}`);
+console.log(JSON.stringify(matrix.summary, null, 2));

@@ -1,0 +1,1278 @@
+{
+  "format": "mapcog-conformance-matrix",
+  "formatVersion": "0.1.1",
+  "project": "SpatialLang",
+  "wireRevision": "0.1.1",
+  "generatedAt": "2026-07-13T03:14:04.574Z",
+  "normativeDecisionsDoc": "spec/NORMATIVE_DECISIONS.md",
+  "ruleContracts": "spec/rule-contracts.json",
+  "resolutionManifestSchema": "spec/resolution-manifest.schema.json",
+  "deliveryGates": {
+    "A": "Frozen contracts and complete conformance matrix",
+    "B": "Fully conforming language processor",
+    "C": "Real world-state round trip",
+    "D": "Complete deterministic PCG engine",
+    "E": "Spatial truth, acts, cameras, and motion",
+    "F": "Production renderer and all outputs",
+    "G": "Enforced low-RAM/security profile",
+    "H": "Validated agent economics and release certification"
+  },
+  "summary": {
+    "total": 101,
+    "missing": 35,
+    "partial": 55,
+    "implemented": 11,
+    "certified": 0,
+    "estimatedCompletenessPercent": 33.8,
+    "note": "Percent is ledger-weighted status, not marketing progress."
+  },
+  "requirements": [
+    {
+      "id": "MCG-ACT-FROZEN-SNAPSHOT",
+      "source": "MAPCOG_V3_SPEC.md#8",
+      "title": "Each A timestamp is a complete frozen snapshot",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "E",
+      "phase": 7
+    },
+    {
+      "id": "MCG-ACT-RELATIONS",
+      "source": "MAPCOG_V3_SPEC.md#8",
+      "title": "face/on/sit/lay/knl/grb placement validation",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "E",
+      "phase": 7
+    },
+    {
+      "id": "MCG-AGENT-ADVERSARIAL",
+      "source": "MAPCOG_V3_SPEC.md",
+      "title": "Prompt-injection suite",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "H",
+      "phase": 10
+    },
+    {
+      "id": "MCG-AGENT-CACHED-CATALOG",
+      "source": "MAPCOG_V3_SPEC.md",
+      "title": "Prompt catalog generated from published artifacts",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "H",
+      "phase": 10
+    },
+    {
+      "id": "MCG-AGENT-FIVE-EXAMPLES",
+      "source": "MAPCOG_V3_SPEC.md",
+      "title": "At least five diverse NL→Mapcog examples",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "H",
+      "phase": 10
+    },
+    {
+      "id": "MCG-AGENT-NO-TRUST-QUERY",
+      "source": "MAPCOG_V3_SPEC.md",
+      "title": "Never trust model spatial query results",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "H",
+      "phase": 10
+    },
+    {
+      "id": "MCG-AGENT-TOKEN-BENCH",
+      "source": "MAPCOG_V3_SPEC.md",
+      "title": "Tokenizer and compression benchmarks",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "H",
+      "phase": 10
+    },
+    {
+      "id": "MCG-AGENT-TWO-ATTEMPT",
+      "source": "MAPCOG_V3_SPEC.md",
+      "title": "Two-attempt validation cap",
+      "status": "implemented",
+      "implementation": [
+        "src/agent-pipeline.mjs"
+      ],
+      "tests": [
+        "test/agent-pipeline.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "H",
+      "phase": 10
+    },
+    {
+      "id": "MCG-CAM-AUTO",
+      "source": "MAPCOG_V3_SPEC.md#8",
+      "title": "auto(int|ext|orb) macros",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "E",
+      "phase": 7
+    },
+    {
+      "id": "MCG-CAM-OPS",
+      "source": "MAPCOG_V3_SPEC.md#8",
+      "title": "wide/close/low/high/orbit camera ops",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "E",
+      "phase": 7
+    },
+    {
+      "id": "MCG-CAM-RENDER",
+      "source": "MAPCOG_V3_SPEC.md#8",
+      "title": "Camera statements control interactive/PNG camera",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "F",
+      "phase": 7
+    },
+    {
+      "id": "MCG-CONF-TG-01",
+      "source": "MAPCOG_V3_SPEC.md#17",
+      "title": "All twelve statement prefixes and comment/whitespace behavior",
+      "status": "partial",
+      "implementation": [],
+      "tests": [
+        "test/parser.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-02",
+      "source": "MAPCOG_V3_SPEC.md#17",
+      "title": "Every registry code and namespace collision rule",
+      "status": "partial",
+      "implementation": [],
+      "tests": [
+        "test/compiler.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-03",
+      "source": "MAPCOG_V3_SPEC.md#17",
+      "title": "Invalid mnemonic case/length and unknown codes",
+      "status": "partial",
+      "implementation": [],
+      "tests": [
+        "test/parser.test.mjs",
+        "test/compiler.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-04",
+      "source": "MAPCOG_V3_SPEC.md#17",
+      "title": "Duplicate IDs, cast/entity collisions, extras, promotion, tombstones",
+      "status": "partial",
+      "implementation": [],
+      "tests": [
+        "test/compiler.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-05",
+      "source": "MAPCOG_V3_SPEC.md#17",
+      "title": "Exact references, selectors, nearest/tiebreak, unresolved selectors",
+      "status": "partial",
+      "implementation": [],
+      "tests": [
+        "test/compiler.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-06",
+      "source": "MAPCOG_V3_SPEC.md#17",
+      "title": "Same source/seed byte-equivalent canonical source and Scene IR",
+      "status": "partial",
+      "implementation": [],
+      "tests": [
+        "test/compiler.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-07",
+      "source": "MAPCOG_V3_SPEC.md#17",
+      "title": "Canonical parse/serialize idempotence",
+      "status": "partial",
+      "implementation": [],
+      "tests": [
+        "test/parser.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-08",
+      "source": "MAPCOG_V3_SPEC.md#17",
+      "title": "Rule preservation instead of expansion into canonical P lines",
+      "status": "partial",
+      "implementation": [],
+      "tests": [
+        "test/compiler.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-09",
+      "source": "MAPCOG_V3_SPEC.md#17",
+      "title": "Affordance acceptance and rejection for all actor relations",
+      "status": "partial",
+      "implementation": [],
+      "tests": [
+        "test/compiler.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-10",
+      "source": "MAPCOG_V3_SPEC.md#17",
+      "title": "Frozen act frames, multiple cameras per frame, reserved waypoints",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-11",
+      "source": "MAPCOG_V3_SPEC.md#17",
+      "title": "Delta ordering and query results computed from geometry",
+      "status": "partial",
+      "implementation": [],
+      "tests": [
+        "test/compiler.test.mjs",
+        "test/sprint1-regressions.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-12",
+      "source": "MAPCOG_V3_SPEC.md#17",
+      "title": "One visible label per entity and one over-person name per person",
+      "status": "partial",
+      "implementation": [],
+      "tests": [
+        "test/compiler.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-13",
+      "source": "MAPCOG_V3_SPEC.md#17",
+      "title": "Label collision priority and no per-label DOM-node growth",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-14",
+      "source": "MAPCOG_V3_SPEC.md#17",
+      "title": "Hard limits at, below, and one unit above each budget",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-15",
+      "source": "MAPCOG_V3_SPEC.md#17",
+      "title": "Instancing, hidden-page pause, context-loss recovery, disposal",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-16",
+      "source": "MAPCOG_V3_SPEC.md#17",
+      "title": "CSP, same-origin fetch, malformed assets, hashes, no secrets in logs",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-GATE-01",
+      "source": "MAPCOG_V3_SPEC.md#18",
+      "title": "Tokenizer-test every mnemonic against each target model",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "H",
+      "phase": 0
+    },
+    {
+      "id": "MCG-GATE-02",
+      "source": "MAPCOG_V3_SPEC.md#18",
+      "title": "Benchmark room/building/city context targets with real canonical outputs",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "H",
+      "phase": 0
+    },
+    {
+      "id": "MCG-GATE-03",
+      "source": "MAPCOG_V3_SPEC.md#18",
+      "title": "Confirm default dimensions and affordances with representative scenes",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "H",
+      "phase": 0
+    },
+    {
+      "id": "MCG-GATE-04",
+      "source": "MAPCOG_V3_SPEC.md#18",
+      "title": "Decide auto camera macro count vs documentation (ND-010)",
+      "status": "implemented",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "tests": [],
+      "evidence": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "gate": "H",
+      "phase": 0
+    },
+    {
+      "id": "MCG-GATE-05",
+      "source": "MAPCOG_V3_SPEC.md#18",
+      "title": "Publish exact PCG algorithms, PRNG, precedence, generated-ID rules",
+      "status": "partial",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md",
+        "spec/rule-contracts.json"
+      ],
+      "tests": [],
+      "evidence": [
+        "spec/NORMATIVE_DECISIONS.md",
+        "spec/rule-contracts.json"
+      ],
+      "gate": "H",
+      "phase": 0
+    },
+    {
+      "id": "MCG-GATE-06",
+      "source": "MAPCOG_V3_SPEC.md#18",
+      "title": "Freeze registry after collision, edit-distance, and category reviews",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "H",
+      "phase": 0
+    },
+    {
+      "id": "MCG-LANG-AFFORDANCE",
+      "source": "MAPCOG_V3_SPEC.md",
+      "title": "Affordance checks for actor relations",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "B",
+      "phase": 2
+    },
+    {
+      "id": "MCG-LANG-CANONICAL",
+      "source": "MAPCOG_V3_SPEC.md",
+      "title": "Canonical ordering and shortest numbers",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "C",
+      "phase": 2
+    },
+    {
+      "id": "MCG-LANG-DECODE",
+      "source": "MAPCOG_V3_SPEC.md",
+      "title": "UTF-8, BOM, NFC, control/bidi rejection",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "B",
+      "phase": 2
+    },
+    {
+      "id": "MCG-LANG-E-REPAIR",
+      "source": "MAPCOG_V3_SPEC.md",
+      "title": "Stable error classes and bounded E lines",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "B",
+      "phase": 2
+    },
+    {
+      "id": "MCG-LANG-LIMITS",
+      "source": "MAPCOG_V3_SPEC.md",
+      "title": "Source/line/AST/nesting limits enforced",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "G",
+      "phase": 2
+    },
+    {
+      "id": "MCG-LANG-POSE-APPLY",
+      "source": "MAPCOG_V3_SPEC.md",
+      "title": "C/X/A poses affect compiled transforms",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "E",
+      "phase": 2
+    },
+    {
+      "id": "MCG-LANG-PREFIX-12",
+      "source": "MAPCOG_V3_SPEC.md",
+      "title": "All twelve prefixes with exact grammar",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "B",
+      "phase": 2
+    },
+    {
+      "id": "MCG-LANG-RULE-UNKNOWN-ARG",
+      "source": "MAPCOG_V3_SPEC.md",
+      "title": "Unknown rule parameters rejected",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/rule-contract.mjs",
+        "spec/rule-contracts.json"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 2
+    },
+    {
+      "id": "MCG-LANG-SELECTOR-NEAREST",
+      "source": "MAPCOG_V3_SPEC.md",
+      "title": "Selector nearest + lexical tiebreak",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "B",
+      "phase": 2
+    },
+    {
+      "id": "MCG-LANG-TOMBSTONE",
+      "source": "MAPCOG_V3_SPEC.md",
+      "title": "Tombstone and non-reuse enforcement",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "C",
+      "phase": 2
+    },
+    {
+      "id": "MCG-MOTION-V1-RESERVED",
+      "source": "MAPCOG_V3_SPEC.md#8",
+      "title": "Waypoints preserved without motion in 0.1.1",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "E",
+      "phase": 7
+    },
+    {
+      "id": "MCG-ND-001",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "Story operators total above-ground (^N) vs additive",
+      "status": "implemented",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-ND-002",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "Resolution manifest vs expanded canonical P lines",
+      "status": "partial",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-ND-003",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "Coordinate and rotation ordering freeze",
+      "status": "implemented",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-ND-004",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "Closed rule parameter contracts; reject unknown args",
+      "status": "implemented",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-ND-005",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "Published numeric PCG thresholds",
+      "status": "implemented",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-ND-006",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "Default PCG precedence table",
+      "status": "partial",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-ND-007",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "Stable PRNG and generated-ID rules",
+      "status": "partial",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-ND-008",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "Registry tier counts authoritative",
+      "status": "implemented",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-ND-009",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "Spatial query semantics dist/vis/clr",
+      "status": "missing",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-ND-010",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "Camera auto macro remains registry code",
+      "status": "implemented",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-ND-011",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "No silent no-ops except reserved waypoints",
+      "status": "partial",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-OUT-BUNDLE",
+      "source": "MAPCOG_V3_SPEC.md#15",
+      "title": "Portable bundle/archive with hashes",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "F",
+      "phase": 8
+    },
+    {
+      "id": "MCG-OUT-CANONICAL",
+      "source": "MAPCOG_V3_SPEC.md#15",
+      "title": "Canonical .mcg emission",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "F",
+      "phase": 8
+    },
+    {
+      "id": "MCG-OUT-HTML",
+      "source": "MAPCOG_V3_SPEC.md#15",
+      "title": "Interactive HTML world",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "F",
+      "phase": 8
+    },
+    {
+      "id": "MCG-OUT-PNG",
+      "source": "MAPCOG_V3_SPEC.md#15",
+      "title": "Automatic camera/key-room PNGs",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "F",
+      "phase": 8
+    },
+    {
+      "id": "MCG-OUT-SCENE-IR",
+      "source": "MAPCOG_V3_SPEC.md#15",
+      "title": "Versioned Scene IR",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "F",
+      "phase": 8
+    },
+    {
+      "id": "MCG-OUT-TIMELINE-IR",
+      "source": "MAPCOG_V3_SPEC.md#15",
+      "title": "Versioned Timeline IR",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "F",
+      "phase": 8
+    },
+    {
+      "id": "MCG-PCG-BLD-FURNISH",
+      "source": "MAPCOG_V3_SPEC.md#6",
+      "title": "Room-type furnishing and affordance autofill",
+      "status": "partial",
+      "implementation": [],
+      "tests": [
+        "test/sprint1-regressions.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "D",
+      "phase": 4
+    },
+    {
+      "id": "MCG-PCG-BLD-SOLVER",
+      "source": "MAPCOG_V3_SPEC.md#6",
+      "title": "Full building solver (shell, walls, doors, halls, stairs)",
+      "status": "missing",
+      "implementation": [],
+      "tests": [
+        "test/sprint1-regressions.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "D",
+      "phase": 4
+    },
+    {
+      "id": "MCG-PCG-BLD-STORIES",
+      "source": "MAPCOG_V3_SPEC.md#6",
+      "title": "bld story/^/v full semantics",
+      "status": "implemented",
+      "implementation": [],
+      "tests": [
+        "test/sprint1-regressions.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "D",
+      "phase": 4
+    },
+    {
+      "id": "MCG-PCG-CITY",
+      "source": "MAPCOG_V3_SPEC.md#6",
+      "title": "Full city solver with road graph",
+      "status": "partial",
+      "implementation": [],
+      "tests": [
+        "test/sprint1-regressions.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "D",
+      "phase": 4
+    },
+    {
+      "id": "MCG-PCG-PATH-ANCHOR",
+      "source": "MAPCOG_V3_SPEC.md#6",
+      "title": "path anchor=rd vs anchor=geo",
+      "status": "missing",
+      "implementation": [],
+      "tests": [
+        "test/sprint1-regressions.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "D",
+      "phase": 4
+    },
+    {
+      "id": "MCG-PCG-PATH-SPLINE",
+      "source": "MAPCOG_V3_SPEC.md#6",
+      "title": "path spline parse and geometry",
+      "status": "missing",
+      "implementation": [],
+      "tests": [
+        "test/sprint1-regressions.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "D",
+      "phase": 4
+    },
+    {
+      "id": "MCG-PCG-PRECEDENCE",
+      "source": "MAPCOG_V3_SPEC.md#6",
+      "title": "Default precedence + local anchor override",
+      "status": "missing",
+      "implementation": [],
+      "tests": [
+        "test/sprint1-regressions.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "D",
+      "phase": 4
+    },
+    {
+      "id": "MCG-PCG-PRNG",
+      "source": "MAPCOG_V3_SPEC.md#6",
+      "title": "Published MapcogPRNG-0.1.1",
+      "status": "partial",
+      "implementation": [],
+      "tests": [
+        "test/sprint1-regressions.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "D",
+      "phase": 4
+    },
+    {
+      "id": "MCG-PCG-STABLE-IDS",
+      "source": "MAPCOG_V3_SPEC.md#6",
+      "title": "Stable generated IDs independent of traversal accidents",
+      "status": "partial",
+      "implementation": [],
+      "tests": [
+        "test/sprint1-regressions.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "D",
+      "phase": 4
+    },
+    {
+      "id": "MCG-PIPE-DECODE",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: decode",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-DELTAS-MATERIALS-RELATIONS",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: deltas-materials-relations",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-PARSE",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: parse",
+      "status": "partial",
+      "implementation": [
+        "src/mtl/parser.mjs"
+      ],
+      "tests": [],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-PCG-EXPANSION",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: pcg-expansion",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-REFERENCE-RESOLUTION",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: reference-resolution",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-REGISTRY-VALIDATION",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: registry-validation",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-RESOURCE-PLANNING",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: resource-planning",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-SELECTOR-RESOLUTION",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: selector-resolution",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-SEMANTIC-VALIDATION",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: semantic-validation",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-SERIALIZATION-BUNDLE",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: serialization-bundle",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-SPATIAL-QUERIES",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: spatial-queries",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-TIMELINE-CAMERAS",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: timeline-cameras",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-WORLD-STATE",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: world-state",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PROFILE-BUDGETS",
+      "source": "mapcog-web-lowram.profile.json",
+      "title": "All hard budgets enforced with boundary tests",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "G",
+      "phase": 9
+    },
+    {
+      "id": "MCG-PROFILE-CONTEXT-LOSS",
+      "source": "mapcog-web-lowram.profile.json",
+      "title": "WebGL context-loss recovery",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "G",
+      "phase": 9
+    },
+    {
+      "id": "MCG-PROFILE-DEGRADATION",
+      "source": "mapcog-web-lowram.profile.json",
+      "title": "Deterministic degradation order",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "G",
+      "phase": 9
+    },
+    {
+      "id": "MCG-PROFILE-PLANNER",
+      "source": "mapcog-web-lowram.profile.json",
+      "title": "Resource planner before browser allocation",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "G",
+      "phase": 9
+    },
+    {
+      "id": "MCG-PROFILE-STREAMING",
+      "source": "mapcog-web-lowram.profile.json",
+      "title": "Spatial-cell streaming and LRU eviction",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "G",
+      "phase": 9
+    },
+    {
+      "id": "MCG-REG-INVENTORY-117",
+      "source": "mapcog-core.registry.json",
+      "title": "Registry publishes 117 object codes with unique code/id",
+      "status": "implemented",
+      "implementation": [
+        "spec/mapcog-core.registry.json",
+        "src/registry.mjs"
+      ],
+      "tests": [
+        "test/compiler.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [
+        "count=117"
+      ],
+      "gate": "B",
+      "phase": 2
+    },
+    {
+      "id": "MCG-REG-PLACE-ALL-CODES",
+      "source": "MAPCOG_V3_SPEC.md#11",
+      "title": "Every registry object code has a placement-and-compile test",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "B",
+      "phase": 2
+    },
+    {
+      "id": "MCG-RENDER-INSTANCING",
+      "source": "MAPCOG_V3_SPEC.md#15",
+      "title": "Instanced representative geometry",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "F",
+      "phase": 8
+    },
+    {
+      "id": "MCG-RENDER-LABELS-VISIBLE",
+      "source": "MAPCOG_V3_SPEC.md#15",
+      "title": "Camera-visible name+description labels",
+      "status": "partial",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "F",
+      "phase": 8
+    },
+    {
+      "id": "MCG-SPATIAL-CLR",
+      "source": "MAPCOG_V3_SPEC.md#10.2",
+      "title": "clr(a,b) corridor clearance with blockers",
+      "status": "missing",
+      "implementation": [],
+      "tests": [
+        "test/sprint1-regressions.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "E",
+      "phase": 6
+    },
+    {
+      "id": "MCG-SPATIAL-DIST",
+      "source": "MAPCOG_V3_SPEC.md#10.2",
+      "title": "dist(a,b) real metric",
+      "status": "partial",
+      "implementation": [],
+      "tests": [
+        "test/sprint1-regressions.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "E",
+      "phase": 6
+    },
+    {
+      "id": "MCG-SPATIAL-INDEX",
+      "source": "MAPCOG_V3_SPEC.md#10.2",
+      "title": "Shared spatial index from collision proxies",
+      "status": "missing",
+      "implementation": [],
+      "tests": [
+        "test/sprint1-regressions.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "E",
+      "phase": 6
+    },
+    {
+      "id": "MCG-SPATIAL-VIS",
+      "source": "MAPCOG_V3_SPEC.md#10.2",
+      "title": "vis(a,b) raycast with occluder evidence",
+      "status": "missing",
+      "implementation": [],
+      "tests": [
+        "test/sprint1-regressions.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "E",
+      "phase": 6
+    },
+    {
+      "id": "MCG-WORLD-PROVENANCE",
+      "source": "MAPCOG_V3_SPEC.md#12",
+      "title": "Entity provenance (origin/ruleId/ordinal)",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "C",
+      "phase": 3
+    },
+    {
+      "id": "MCG-WORLD-RESOLUTION-MANIFEST",
+      "source": "MAPCOG_V3_SPEC.md#12",
+      "title": "Resolution manifest format and emission",
+      "status": "partial",
+      "implementation": [
+        "spec/resolution-manifest.schema.json"
+      ],
+      "tests": [],
+      "evidence": [],
+      "gate": "C",
+      "phase": 3
+    },
+    {
+      "id": "MCG-WORLD-ROUNDTRIP-HASH",
+      "source": "MAPCOG_V3_SPEC.md#12",
+      "title": "Source→world→canonical→world semantic hash",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "C",
+      "phase": 3
+    },
+    {
+      "id": "MCG-WORLD-STATE-MODEL",
+      "source": "MAPCOG_V3_SPEC.md#12",
+      "title": "Persistent deterministic WorldState model",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "C",
+      "phase": 3
+    },
+    {
+      "id": "MCG-WORLD-TWO-PASS",
+      "source": "MAPCOG_V3_SPEC.md#12",
+      "title": "Two-pass acts using pass-one IDs",
+      "status": "missing",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "gate": "C",
+      "phase": 3
+    }
+  ]
+}

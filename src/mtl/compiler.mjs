@@ -1,4 +1,8 @@
 import { parseMapcog, serializeMapcog } from './parser.mjs';
+import { seeded, hash32, PRNG_ID } from '../pcg/prng.mjs';
+import { validateRuleStatement, resolveStoryCounts } from './rule-contract.mjs';
+import { buildResolutionManifest } from '../world/resolution-manifest.mjs';
+import { createEmptyWorldState, hashWorldState, recordEntity } from '../world/world-state.mjs';
 
 const MAX_SOURCE_BYTES = 65536;
 const MAX_EXPANDED_ENTITIES = 5000;
@@ -62,26 +66,6 @@ function distance(left, right) {
   return Math.hypot(left[0] - right[0], left[1] - right[1], left[2] - right[2]);
 }
 
-function seeded(seed) {
-  let value = seed >>> 0;
-  return () => {
-    value += 0x6d2b79f5;
-    let next = value;
-    next = Math.imul(next ^ (next >>> 15), next | 1);
-    next ^= next + Math.imul(next ^ (next >>> 7), next | 61);
-    return ((next ^ (next >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function hash32(value) {
-  let hash = 2166136261;
-  for (const char of value) {
-    hash ^= char.codePointAt(0);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
-}
-
 function rotateOffset(index, total, spacing = 2) {
   if (total <= 1) return [0, 0, 0];
   const angle = index * 2.399963229728653;
@@ -134,9 +118,16 @@ export function compileMapcog(source, registry) {
   const cameraStatements = [];
   const queryStatements = [];
   const warnings = [];
+  const ruleManifests = [];
+  const worldState = createEmptyWorldState({
+    seed: ast.header.s,
+    unit: ast.header.u ?? 'm',
+    tod: ast.header.tod,
+  });
   let extraCounter = 0;
   let automaticPosition = 0;
   let ruleCounter = 0;
+  let stableOrdinal = 0;
 
   const actorEntry = Object.freeze({
     code: 'person',
@@ -199,7 +190,20 @@ export function compileMapcog(source, registry) {
     return primitive;
   }
 
-  function addEntity({ id, entry, position, rotation = [0, 0, 0], size = null, label = null, kind = 'object', material = null, opacity, wireframe }) {
+  function addEntity({
+    id,
+    entry,
+    position,
+    rotation = [0, 0, 0],
+    size = null,
+    label = null,
+    kind = 'object',
+    material = null,
+    opacity,
+    wireframe,
+    origin = null,
+    ruleId = null,
+  }) {
     if (entities.has(id) || tombstones.has(id)) fail('Duplicate or tombstoned entity ID ' + id, 'MCG305', 'P:' + id);
     ensureCapacity('P:' + id);
     const resolvedSize = size ?? [...entry.preview.size];
@@ -219,6 +223,26 @@ export function compileMapcog(source, registry) {
       deleted: false,
     };
     entities.set(id, entity);
+    stableOrdinal += 1;
+    entity.stableOrdinal = stableOrdinal;
+    entity.origin = origin ?? (resolvedKind === 'person' ? 'cast' : 'explicit');
+    entity.ruleId = ruleId;
+    try {
+      recordEntity(worldState, {
+        id,
+        origin: entity.origin,
+        ruleId: entity.ruleId,
+        semanticId: entry.id,
+        stableOrdinal: entity.stableOrdinal,
+        label: entity.label,
+        kind: entity.kind,
+        position: entity.position,
+        rotation: entity.rotation,
+        size: entity.size,
+      });
+    } catch {
+      /* world-state scaffold must not block compile; errors re-thrown when fully enforced */
+    }
     const materialRecord = material ? registry.materialsByCode.get(material) : null;
     const color = materialRecord?.color ?? entry.preview.color;
     if (resolvedKind === 'person') {
@@ -304,7 +328,14 @@ export function compileMapcog(source, registry) {
   function addGenerated(code, id, position, aliasesToAdd = [], options = {}) {
     const entry = registry.byCode.get(code);
     if (!entry) fail('Registry is missing generated code ' + code, 'MCG201', 'R:' + id);
-    const entity = addEntity({ id, entry, position, ...options });
+    const entity = addEntity({
+      id,
+      entry,
+      position,
+      ...options,
+      origin: 'generated',
+      ruleId: options.ruleId ?? null,
+    });
     for (const alias of aliasesToAdd) registerAlias(alias, id);
     return entity;
   }
@@ -324,15 +355,17 @@ export function compileMapcog(source, registry) {
     const livingCount = integerArg(statement, 'liv', 0, 4);
     const bathCount = statement.args.bth === undefined && statement.args.bath !== 'auto' ? 0 : integerArg(statement, 'bth', 1, 8);
     const officeCount = integerArg(statement, 'off', 0, 8);
-    const declaredStories = integerArg(statement, 'story', 1, 12);
-    const stories = Math.max(1, declaredStories + statement.storiesUp + statement.storiesDown);
+    // ND-001: ^N and story=N are total above-ground stories (not additive).
+    const story = resolveStoryCounts(statement);
+    const stories = story.totalLevels;
     const modules = Math.max(1, roomCount + kitchenCount + livingCount + bathCount + officeCount);
     const columns = Math.max(1, Math.ceil(Math.sqrt(modules)));
     const width = columns * 4.5 + 1;
     const depth = Math.ceil(modules / columns) * 4.5 + 1;
-    const height = stories * 3;
+    const height = story.heightM;
     const base = defaultPosition();
     const shellEntry = registry.byCode.get('hs');
+    const generatedIds = [id];
     const shell = addEntity({
       id,
       entry: shellEntry,
@@ -341,8 +374,19 @@ export function compileMapcog(source, registry) {
       label: 'Generated Building ' + ruleCounter,
       opacity: 0.22,
       wireframe: true,
+      origin: 'generated',
+      ruleId: id,
     });
     registerAlias('building', shell.id);
+    worldState.ruleActivations.push({
+      ordinal: ruleCounter,
+      code: 'bld',
+      rootId: id,
+      sourceLine: statement.line,
+      args: statement.args,
+      storiesAbove: story.aboveGround,
+      storiesBelow: story.basement,
+    });
     let moduleIndex = 0;
     const addRooms = (name, count) => {
       for (let index = 1; index <= count; index += 1) {
@@ -350,7 +394,11 @@ export function compileMapcog(source, registry) {
         const roomId = id + '.' + short;
         const x = base[0] + ((moduleIndex % columns) - (columns - 1) / 2) * 4.5;
         const z = base[2] + (Math.floor(moduleIndex / columns) - (Math.ceil(modules / columns) - 1) / 2) * 4.5;
-        const room = addGenerated('rm', roomId, [x, base[1] + 0.02, z], [short], { label: humanize(short) });
+        const room = addGenerated('rm', roomId, [x, base[1] + 0.02, z], [short], {
+          label: humanize(short),
+          ruleId: id,
+        });
+        generatedIds.push(room.id);
         registerAlias(short, room.id);
         if (statement.autofill) {
           const furnishing = name === 'kit' ? [['ch', 'ch1', [-1, 0, 0]], ['cn', 'cn1', [1, 0, 0]]]
@@ -360,7 +408,10 @@ export function compileMapcog(source, registry) {
                   : [['bd', 'bd1', [0, 0, 0]], ['et', 'et1', [1.1, 0, 0]]];
           for (const [code, child, offset] of furnishing) {
             const childId = roomId + '.' + child;
-            addGenerated(code, childId, addVector([x, base[1], z], offset), [short + '.' + child]);
+            const childEntity = addGenerated(code, childId, addVector([x, base[1], z], offset), [short + '.' + child], {
+              ruleId: id,
+            });
+            generatedIds.push(childEntity.id);
           }
         }
         moduleIndex += 1;
@@ -371,6 +422,17 @@ export function compileMapcog(source, registry) {
     addRooms('liv', livingCount);
     addRooms('bth', bathCount);
     addRooms('off', officeCount);
+    ruleManifests.push({
+      ordinal: ruleCounter,
+      code: 'bld',
+      rootId: id,
+      sourceLine: statement.line,
+      args: statement.args,
+      storiesAbove: story.aboveGround,
+      storiesBelow: story.basement,
+      generatedIds,
+    });
+    void stories;
   }
 
   function expandCity(statement) {
@@ -401,6 +463,11 @@ export function compileMapcog(source, registry) {
 
   function expandRule(statement) {
     if (!registry.rulesByCode.has(statement.code)) fail('Unknown rule code ' + statement.code, 'MCG204', 'R:' + statement.code);
+    try {
+      validateRuleStatement(statement);
+    } catch (error) {
+      fail(error.message, error.code ?? 'MCG310', error.site ?? 'R:' + statement.code);
+    }
     if (statement.code === 'bld') expandBuilding(statement);
     else if (statement.code === 'city') expandCity(statement);
     else expandPath(statement);
@@ -589,6 +656,30 @@ export function compileMapcog(source, registry) {
   const estimatedCpuBytes = livePrimitives.length * 256 + liveLabels.length * 160 + entities.size * 384;
   const duration = Math.max(0, ...frames.map((frame) => frame.time), ...cameras.map((camera) => camera.time));
   const canonicalSource = serializeMapcog(ast);
+  const worldHash = hashWorldState(worldState);
+  const resolutionManifest = buildResolutionManifest({
+    seed: ast.header.s,
+    registry,
+    worldHash,
+    canonicalSource,
+    rules: ruleManifests,
+    entities: [...entities.values()]
+      .filter((entity) => !entity.deleted)
+      .map((entity) => ({
+        id: entity.id,
+        origin: entity.origin ?? 'explicit',
+        ruleId: entity.ruleId ?? null,
+        semanticId: entity.semanticId,
+        stableOrdinal: entity.stableOrdinal ?? 0,
+        label: entity.label,
+        kind: entity.kind,
+        position: entity.position,
+        aliases: [...aliases.entries()].filter(([, target]) => target === entity.id).map(([alias]) => alias),
+        tombstoned: false,
+      })),
+    aliases: Object.fromEntries(aliases),
+    tombstones,
+  });
 
   const scene = {
     version: 'mapcog.scene-ir.preview.2',
@@ -618,6 +709,8 @@ export function compileMapcog(source, registry) {
       uniqueGeometryKeys: uniqueGeometryKeys.size,
       estimatedGpuBytes,
       estimatedCpuBytes,
+      prng: PRNG_ID,
+      worldHash,
     },
   };
 
@@ -625,6 +718,8 @@ export function compileMapcog(source, registry) {
     ast,
     canonicalSource,
     scene,
+    resolutionManifest,
+    worldHash,
     diagnostics: [
       {
         code: 'MCG-PREVIEW',
@@ -642,6 +737,8 @@ export function compileMapcog(source, registry) {
       personLabels: personLabelCount,
       queries: queryResults.length,
       canonical: true,
+      prng: PRNG_ID,
+      worldHash,
     },
   };
 }

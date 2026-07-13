@@ -20,6 +20,7 @@ The corrected source design is `Mapcog_v3_1_corrected.mmap`. The previous Unicod
 ~~~powershell
 npm install
 npm test
+npm run conformance
 npm start
 ~~~
 
@@ -27,6 +28,21 @@ Open `http://localhost:4173`.
 
 The application reads `.env.txt` server-side. Do not expose or commit secret values. The browser receives only an ephemeral same-origin request token.
 
+## 100% delivery tracking
+
+Phase 0 is active. Machine-readable completion ledger:
+
+| Artifact | Path |
+|---|---|
+| Conformance matrix | `spec/conformance-matrix.json` |
+| Normative decisions | `spec/NORMATIVE_DECISIONS.md` |
+| Rule contracts | `spec/rule-contracts.json` |
+| Resolution manifest schema | `spec/resolution-manifest.schema.json` |
+| Coverage report | `npm run conformance` |
+| Known-gap red tests | `npm run test:gaps` |
+
+Default `npm test` stays green. Gap suite documents remaining work (vis/clr occlusion, pose application, path solver, full worldHash round-trip).
+
 ## Current slice
 
-The reference compiler implements all twelve line types, the complete corrected-map registry inventory, deterministic representative geometry, three bounded PCG previews, stable labels, frozen timeline validation, material overrides, deltas, and basic spatial queries. Production assets, a full building solver, animated path interpolation, binary bundle export, and automated PNG capture remain later milestones.
+The reference compiler implements all twelve line types, the complete corrected-map registry inventory, deterministic representative geometry, three bounded PCG previews, stable labels, frozen timeline validation, material overrides, deltas, basic spatial queries, strict rule-parameter rejection, ND-001 story totals, and a resolution-manifest emission scaffold. Full building/city/path solvers, real vis/clr, production assets, motion, PNG capture, and enforced resource budgets remain later milestones.

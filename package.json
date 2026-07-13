@@ -9,8 +9,12 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test",
-    "check": "node --check server.mjs && node --check public/app.js && node --check public/renderer.js"
+    "test": "node --test test/*.test.mjs",
+    "test:gaps": "node --test test/gaps/*.test.mjs",
+    "check": "node --check server.mjs && node --check public/app.js && node --check public/renderer.js",
+    "conformance:generate": "node scripts/generate-conformance-matrix.mjs",
+    "conformance": "node scripts/generate-conformance-matrix.mjs && node scripts/conformance-report.mjs",
+    "conformance:report": "node scripts/conformance-report.mjs"
   },
   "dependencies": {
     "three": "0.185.1"
