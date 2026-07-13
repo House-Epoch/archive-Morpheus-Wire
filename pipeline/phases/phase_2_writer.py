@@ -234,7 +234,7 @@ def run_phase_2_writer(context: Phase2WriterContext, *, dry_run: bool = False) -
     context.phase_timers["phase_2"] = timer
 
     base = context.project_dir
-    context.emit_substage(phase=2, stage="2", label="Preparing Stage 2 node-REP")
+    context.emit_substage(phase=2, stage="2", label="Building the spatial scene plan")
     manifest_path = context.manifest_doc_path(base)
 
     if dry_run:

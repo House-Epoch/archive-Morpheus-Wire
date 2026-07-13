@@ -131,10 +131,12 @@ def test_concept_update_writes_onboarding_pitch_and_runs_followups(tmp_path: Pat
         (project_dir, Path("source_files/onboarding_config.json"), "ui_concept_update"),
         (project_dir, Path("source_files/pitch.md"), "ui_concept_update"),
     ]
-    assert sync_calls == [
+    assert sync_calls[0:2] == [
         (project_dir, Path("source_files/onboarding_config.json")),
         (project_dir, Path("source_files/pitch.md")),
     ]
+    assert (project_dir, "source_files/source_index.json") in sync_calls
+    assert any(str(rel).startswith("source_files/.normalized/pitch_") for _root, rel in sync_calls)
     assert persistence.ensure_calls == [(project_dir, True)]
     assert catchup_calls == ["project-a"]
     assert payload_seen == ["project-a"]
@@ -165,12 +167,14 @@ def test_concept_upload_writes_source_file_and_updates_onboarding(tmp_path: Path
     )
 
     assert response.status_code == 200
-    assert response.json() == {
+    payload = response.json()
+    assert {key: payload[key] for key in ("text", "path", "isImage", "imageUrl")} == {
         "text": "extracted:pitch.txt",
         "path": "source_files/pitch.txt",
         "isImage": False,
         "imageUrl": None,
     }
+    assert payload["normalizedSource"]["sourcePath"] == "source_files/pitch.txt"
     assert (project_dir / "source_files" / "pitch.txt").read_bytes() == b"uploaded text"
     onboarding = json.loads(onboarding_path.read_text(encoding="utf-8"))
     assert onboarding["sourceFiles"] == [
@@ -181,10 +185,12 @@ def test_concept_upload_writes_source_file_and_updates_onboarding(tmp_path: Path
         (project_dir, Path("source_files/pitch.txt"), "ui_concept_upload"),
         (project_dir, Path("source_files/onboarding_config.json"), "ui_concept_upload"),
     ]
-    assert sync_calls == [
+    assert sync_calls[0:2] == [
         (project_dir, Path("source_files/pitch.txt")),
         (project_dir, Path("source_files/onboarding_config.json")),
     ]
+    assert (project_dir, "source_files/source_index.json") in sync_calls
+    assert any(str(rel).startswith("source_files/.normalized/pitch_") for _root, rel in sync_calls)
 
 
 def test_concept_update_persists_visual_references_manifest(tmp_path: Path) -> None:

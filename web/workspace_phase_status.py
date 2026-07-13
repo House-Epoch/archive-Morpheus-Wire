@@ -56,8 +56,10 @@ def pipeline_artifact_progress(
     graph_data = graph if graph is not None else _graph_data(project_dir)
     manifest_frames = _materialized_manifest_frames(manifest, graph_data)
     # Skeleton-era projects materialize frames into frame_intent.json before
-    # the graph / project_manifest.frames list exists.
-    expected_frame_count = max(len(manifest_frames), _frame_intent_count(project_dir))
+    # the graph / project_manifest.frames list exists. Once the runtime graph
+    # has a materialized frame list, it is canonical: frame_intent contains
+    # planning alternates and must not double the delivery denominator.
+    expected_frame_count = len(manifest_frames) or _frame_intent_count(project_dir)
 
     composed_frame_count = 0
     clip_count = 0
@@ -1097,13 +1099,13 @@ def _status_from_phase_files(
 
 
 _PIPELINE_BLOCKED_PHASE_LABELS = {
-    1: "Creative Outline",
-    2: "Stage 2 node-REP Frame Contracts",
-    3: "Graphing",
-    4: "Reference Image Populate",
-    5: "Frame Generation",
-    6: "Video Generation",
-    7: "Video Export",
+    1: "Outline",
+    2: "Spatial Scene Plan",
+    3: "Spatial Scene Graph",
+    4: "Entity References",
+    5: "Spatial Camera Frames",
+    6: "Film Render",
+    7: "Film Export",
 }
 
 

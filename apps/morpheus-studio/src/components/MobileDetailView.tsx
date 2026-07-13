@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import type { TabType, Entity, StoryboardFrame } from '../types';
 import { MediaImage } from './MediaImage';
-import { IdeaContextReview } from './IdeaContextReview';
 import { OutlineReview } from './OutlineReview';
 import { ShotListView } from './ShotListView';
 import { isReferenceUploadCheckpoint, REFERENCE_UPLOAD_TAB_IDS } from '../lib/projectTabs';
@@ -60,7 +59,7 @@ function isMobileTabPopulated(tabId: TabType, ctx: TabPopCtx): boolean {
 }
 
 const tabs: { id: TabType; label: string; icon: React.ElementType }[] = [
-  { id: 'outline', label: 'Idea', icon: FileText },
+  { id: 'outline', label: 'Outline', icon: FileText },
   { id: 'script', label: 'Script', icon: Scroll },
   { id: 'cast', label: 'Cast', icon: Users },
   { id: 'locations', label: 'Locs', icon: MapPin },
@@ -316,7 +315,6 @@ export function MobileDetailView() {
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <OutlineReview />
-            <IdeaContextReview />
           </div>
         );
       }

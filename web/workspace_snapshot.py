@@ -41,7 +41,7 @@ from web.workspace_state import (
     read_text,
     ui_phase_report_path,
 )
-from web.workspace_timeline import _build_storyboard_frames, _build_timeline_frames
+from web.workspace_timeline import _build_beat_frame_sets, _build_storyboard_frames, _build_timeline_frames
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +58,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
         skeleton_plan = _build_skeleton_plan(project_dir)
         entities = _build_entities(project_dir, manifest)
         timeline_frames = _build_timeline_frames(project_dir, manifest)
+        beat_frame_sets = _build_beat_frame_sets(timeline_frames)
         dialogue_blocks = _build_dialogue_blocks(project_dir, timeline_frames)
         storyboard_frames = _build_storyboard_frames(project_dir, manifest)
         creative_output = read_text(project_dir / "creative_output" / "creative_output.md")
@@ -93,6 +94,17 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "entities": entities,
             "storyboardFrames": storyboard_frames,
             "timelineFrames": timeline_frames,
+            "beatFrameSets": beat_frame_sets,
+            "timelineBeatSlots": [
+                {
+                    "beatId": item["beatId"],
+                    "sequence": item["sequence"],
+                    "frameIds": item["frameIds"],
+                    "selectedFrameId": item["selectedFrameId"],
+                    "ready": item["ready"],
+                }
+                for item in beat_frame_sets
+            ],
             "dialogueBlocks": dialogue_blocks,
             "workers": [],
             "messages": _build_chat_history(project_dir),
@@ -134,6 +146,8 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "entities": {"cast": [], "locations": [], "props": []},
             "storyboardFrames": [],
             "timelineFrames": [],
+            "beatFrameSets": [],
+            "timelineBeatSlots": [],
             "dialogueBlocks": [],
             "workers": [],
             "messages": [],

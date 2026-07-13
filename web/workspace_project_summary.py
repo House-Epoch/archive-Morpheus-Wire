@@ -68,7 +68,13 @@ def _build_project_summary(
         "status": status,
         "createdAt": created_at,
         "updatedAt": updated_at,
-        "creativityLevel": onboarding.get("creativeFreedom", "balanced"),
+        "creativityLevel": (
+            "creative"
+            if onboarding.get("creativeFreedom") == "unbounded"
+            else onboarding.get("creativeFreedom", "balanced")
+        ),
+        "projectScope": onboarding.get("projectScope", "film"),
+        "beatBudget": onboarding.get("beatBudget", "auto"),
         "generationMode": "assisted",
         "progress": progress,
         "coverImageUrl": _project_file_url(project_dir, cover_rel),

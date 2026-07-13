@@ -361,7 +361,10 @@ class GraphStore:
                 pass
             raise
 
-        graph_schema_mode = str(os.getenv("MORPHEUSWIRE_GRAPH_SCHEMA") or "3").strip().lower()
+        graph_schema_mode = str(os.getenv("MORPHEUSWIRE_GRAPH_SCHEMA") or "5").strip().lower()
+        # v4 artifacts are optional migration tooling — only write them when
+        # explicitly requested (4/v4/dual). Default schema 5 should not pay
+        # the dual convert+write cost on every checkpoint.
         if graph_schema_mode in {"4", "v4", "dual"}:
             # v3 remains the compatibility read model while consumers migrate.
             # v4 is the strict authored source with projection references only.
@@ -403,6 +406,25 @@ class GraphStore:
                 os.replace(tmp_audit, overlap_path)
             except BaseException:
                 Path(tmp_audit).unlink(missing_ok=True)
+                raise
+
+        if graph_schema_mode in {"5", "v5", "dual"}:
+            from pipeline.graph.v5.adapters import v3_to_v5
+
+            authored_v5 = v3_to_v5(g)
+            v5_path = self.graph_dir / "narrative_graph.v5.json"
+            fd_v5, tmp_v5 = tempfile.mkstemp(
+                dir=str(self.graph_dir), suffix=".tmp", prefix="graph_v5_"
+            )
+            try:
+                with os.fdopen(fd_v5, "w", encoding="utf-8") as stream:
+                    stream.write(authored_v5.model_dump_json(indent=2))
+                    stream.write("\n")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(tmp_v5, v5_path)
+            except BaseException:
+                Path(tmp_v5).unlink(missing_ok=True)
                 raise
 
         self._graph = g

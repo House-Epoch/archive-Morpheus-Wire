@@ -236,7 +236,7 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
             context.log_warn(f"Image tagger watcher failed to start: {exc}")
 
     context.log("--- Phase 4a: Programmatic reference image generation (cast, locations, props) ---")
-    context.emit_substage(phase=4, stage="4a", label="Generating cast, locations and props")
+    context.emit_substage(phase=4, stage="4a", label="Rendering entity references")
     if not dry_run:
         gen_result = context.stream_subprocess(
             [
@@ -310,7 +310,7 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
         context.log_ok("Prompt audit logs refreshed from graph state")
 
     context.log("--- Phase 4c: Project cover artwork poster ---")
-    context.emit_substage(phase=4, stage="4c", label="Creating the project poster")
+    context.emit_substage(phase=4, stage="4c", label="Preparing the project cover")
     if not dry_run:
         context.generate_project_cover_art(
             context.project_dir,

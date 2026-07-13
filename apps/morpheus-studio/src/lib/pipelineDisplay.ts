@@ -4,15 +4,15 @@ export type WorkflowGate = 'skeleton' | 'entity_review' | 'references' | 'timeli
 
 export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   draft: 'Draft',
-  onboarding: 'Setup',
-  skeleton_review: 'Context Review',
-  generating_assets: 'Script Setup',
-  entity_review: 'Reference Upload',
-  generating_references: 'Reference Asset Generation',
-  reference_review: 'Asset Review',
-  generating_frames: 'Frame Generation',
-  timeline_review: 'Frame Review',
-  generating_video: 'Video Generation',
+  onboarding: 'Project Setup',
+  skeleton_review: 'Outline Approval',
+  generating_assets: 'Outline & Spatial Scene Plan',
+  entity_review: 'Entity Approval',
+  generating_references: 'Rendering Entity References',
+  reference_review: 'Reference Approval',
+  generating_frames: 'Generating Spatial Camera Frames',
+  timeline_review: 'Timeline Approval',
+  generating_video: 'Rendering Film Clips',
   complete: 'Complete',
 };
 
@@ -24,20 +24,48 @@ export const GENERATING_PROJECT_STATUSES: readonly ProjectStatus[] = [
 ];
 
 export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
-  skeleton: 'Context Review',
-  entity_review: 'Reference Upload',
-  references: 'Asset Review',
-  timeline: 'Frame Review',
-  video: 'Video Review',
+  skeleton: 'Outline Approval',
+  entity_review: 'Entity Approval',
+  references: 'Reference Approval',
+  timeline: 'Timeline Approval',
+  video: 'Film Review',
 };
 
 export const PIPELINE_WORKER_NAMES = {
-  creativeOutline: 'Script Setup',
-  creativeBuild: 'Script Setup',
-  referencePopulate: 'Reference Asset Generation',
-  frameGeneration: 'Frame Generation',
-  videoGeneration: 'Video Generation',
+  creativeOutline: 'Outline Generation',
+  creativeBuild: 'Spatial Scene Plan',
+  referencePopulate: 'Entity Reference Rendering',
+  frameGeneration: 'Spatial Camera Frames',
+  videoGeneration: 'Film Render',
 } as const;
+
+/**
+ * Queued jobs can outlive a deploy, so their persisted status text may still
+ * use retired pipeline terminology. Keep the shell on the current operation
+ * vocabulary while those jobs finish; new worker messages already use it.
+ */
+export function pipelineOperationCopy(value: string | null | undefined): string {
+  const text = String(value ?? '').trim();
+  if (!text) return '';
+  return text
+    .replace(/Stage 2 frame authoring/gi, 'Building spatial scene plan')
+    .replace(/Stage 2 node-REP scene construction/gi, 'Building spatial scene plan')
+    .replace(/Stage 2 node-REP scene writers/gi, 'Building spatial scene plan')
+    .replace(/Stage 2 specialist cast\/prop bundles/gi, 'Completing entity placement')
+    .replace(/Stage 2 assembling creative output/gi, 'Finalizing spatial scene plan')
+    .replace(/Stage 2 frame contracts?/gi, 'spatial scene plan')
+    .replace(/node-REP frame contracts?/gi, 'spatial scene plan')
+    .replace(/Running spatial scene plan/gi, 'Building spatial scene plan')
+    .replace(/Running Stage 2/gi, 'Building the spatial scene plan')
+    .replace(/Building the shot list/gi, 'Solving the spatial scene graph')
+    .replace(/Drafting the story outline/gi, 'Drafting the scene outline')
+    .replace(/Reference Image Populate/g, 'Entity Reference Rendering')
+    .replace(/reference image populate/gi, 'entity reference rendering')
+    .replace(/Frame Generation/g, 'Spatial Camera Frames')
+    .replace(/frame generation/gi, 'spatial camera frame generation')
+    .replace(/Video Generation/g, 'Film Render')
+    .replace(/video generation/gi, 'film rendering');
+}
 
 export function checkpointLabelForGate(gate: WorkflowGate | string): string {
   return WORKFLOW_GATE_LABELS[gate as WorkflowGate] ?? `${gate.replace(/_/g, ' ')} review`;
@@ -50,15 +78,15 @@ export function continueTitleForGate(gate: WorkflowGate): string {
 export function continueButtonLabelForGate(gate: WorkflowGate): string {
   switch (gate) {
     case 'skeleton':
-      return 'Create Script';
+      return 'Build Spatial Scene Plan';
     case 'entity_review':
-      return 'Generate References';
+      return 'Render Entity References';
     case 'references':
-      return 'Generate Frames';
+      return 'Generate Spatial Camera Frames';
     case 'timeline':
-      return 'Generate Video';
+      return 'Render Film';
     case 'video':
-      return 'Finish Video';
+      return 'Export Film';
     default:
       return 'Continue';
   }

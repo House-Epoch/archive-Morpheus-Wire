@@ -13,6 +13,33 @@ function displayName(id: string, names: Record<string, string>): string {
     .join(' ');
 }
 
+function textValue(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function dialogueExcerpt(scene: Scene): { speaker: string; text: string } | null {
+  if (scene.dialogueExcerpt?.text?.trim()) {
+    return {
+      speaker: scene.dialogueExcerpt.speaker?.trim() || 'Dialogue',
+      text: scene.dialogueExcerpt.text.trim(),
+    };
+  }
+  for (const frame of scene.frames ?? []) {
+    for (const rawLine of frame.dialogueLines ?? []) {
+      const text = textValue(rawLine.text) || textValue(rawLine.dialogue) || textValue(rawLine.line);
+      if (!text) continue;
+      return {
+        speaker: textValue(rawLine.speaker) || textValue(rawLine.speaker_id) || textValue(rawLine.character) || 'Dialogue',
+        text,
+      };
+    }
+    if (frame.dialogue?.trim()) {
+      return { speaker: 'Dialogue', text: frame.dialogue.trim() };
+    }
+  }
+  return null;
+}
+
 interface SceneOutlineCardProps {
   scene: Scene;
   entities?: Entity[];
@@ -42,7 +69,22 @@ export function SceneOutlineCard({
     }
     return out;
   }, [entities]);
+  const sceneCharacters = scene.characters ?? [];
   const hasFramePlacement = Boolean(scene.frames?.some(outlineFrameHasPlacement));
+  const presentEntityIds = Array.from(new Set([
+    ...(scene.presentEntityIds ?? []),
+    ...sceneCharacters,
+    ...(scene.propsPresent ?? []),
+    ...(scene.locationId ? [scene.locationId] : []),
+  ].filter(Boolean)));
+  const eventSummaries = (scene.events ?? []).map((event) => event.trim()).filter(Boolean);
+  if (eventSummaries.length === 0) {
+    const frameEvents = (scene.frames ?? [])
+      .map((frame) => frame.actionSummary?.trim() || frame.narrativeBeat?.trim() || frame.description?.trim() || '')
+      .filter(Boolean);
+    eventSummaries.push(...(frameEvents.length ? frameEvents.slice(0, 5) : [scene.description?.trim() || 'Not specified in source.']));
+  }
+  const excerpt = dialogueExcerpt(scene);
   const hasExpandedData = Boolean(
     scene.frames?.length ||
     scene.propsPresent?.length ||
@@ -111,18 +153,31 @@ export function SceneOutlineCard({
       )}
       {scene.description && <p className="skeleton-scene-description">{scene.description}</p>}
 
-      {scene.characters.length > 0 && (
-        <div className="scene-card-chip-row">
-          {scene.characters.slice(0, compact ? 4 : 12).map((castId) => (
-            <span key={castId} className="scene-card-cast-chip">
-              {displayName(castId, names)}
+      {presentEntityIds.length > 0 && (
+        <div className="scene-card-chip-row" aria-label="Present entities">
+          {presentEntityIds.slice(0, compact ? 4 : 12).map((entityId) => (
+            <span key={entityId} className="scene-card-cast-chip">
+              {displayName(entityId, names)}
             </span>
           ))}
-          {scene.characters.length > (compact ? 4 : 12) && (
-            <span className="scene-card-muted-chip">+{scene.characters.length - (compact ? 4 : 12)}</span>
+          {presentEntityIds.length > (compact ? 4 : 12) && (
+            <span className="scene-card-muted-chip">+{presentEntityIds.length - (compact ? 4 : 12)}</span>
           )}
         </div>
       )}
+
+      <ul className="scene-outline-flow" data-testid={`scene-outline-flow-${scene.id}`}>
+        {eventSummaries.map((event, index) => (
+          <li key={`${scene.id}-event-${index}`}><span>{event}</span></li>
+        ))}
+      </ul>
+
+      {excerpt ? (
+        <blockquote className="scene-dialogue-excerpt" data-testid={`scene-dialogue-${scene.id}`}>
+          <span>{displayName(excerpt.speaker, names)}</span>
+          <p>{excerpt.text}</p>
+        </blockquote>
+      ) : null}
 
       {(isExpanded || (compact && hasFramePlacement)) && (
         <div className="skeleton-scene-expanded">
@@ -190,7 +245,7 @@ export function SceneOutlineCard({
 
           <StagingBlockMap
             frames={scene.frames}
-            characters={scene.characters}
+            characters={sceneCharacters}
             propsPresent={scene.propsPresent}
             locationName={scene.location || scene.locationId}
             entityNames={names}

@@ -3519,7 +3519,7 @@ async def _run_claimed_job_body(
     env.setdefault("MORPHEUSWIRE_NATIVE3D_REQUIRED", "1")
     env.setdefault("MORPHEUSWIRE_STAGE_CONTRACTS_REQUIRED", "1")
     env.setdefault("MORPHEUSWIRE_WORKFLOW_LEDGER", "shadow")
-    env.setdefault("MORPHEUSWIRE_GRAPH_SCHEMA", "4")
+    env.setdefault("MORPHEUSWIRE_GRAPH_SCHEMA", "5")
     env.setdefault("MORPHEUSWIRE_FRAME_SPATIAL_REFERENCE", "1")
     env.setdefault("MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE", "1")
     env.setdefault("MORPHEUSWIRE_PRIOR_FRAME_REF", "0")

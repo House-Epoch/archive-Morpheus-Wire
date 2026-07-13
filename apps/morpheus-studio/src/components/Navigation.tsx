@@ -103,6 +103,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     setIsExportWizardOpen,
     activeTab,
     timelineFrames,
+    beatFrameSets,
     selectedFrameId,
     reports,
     pipelineBlocked,
@@ -148,9 +149,11 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const runtimeLabel = 'Morpheus Wire web runtime';
 
   const continueGate = showProjectChrome ? getContinueGate(currentProject?.status) : null;
+  const finalFramesReady = currentProject?.status !== 'timeline_review'
+    || (beatFrameSets.length > 0 && beatFrameSets.every((beatSet) => beatSet.ready && Boolean(beatSet.selectedFrameId)));
   const continueDisabled = showExportAction
     ? !exportUrl
-    : !showProjectChrome || !currentProject || !continueGate || isContinuing;
+    : !showProjectChrome || !currentProject || !continueGate || isContinuing || !finalFramesReady;
   // Hide the Continue button entirely while the pipeline is generating.
   // It's non-actionable during that window —
   // the worker strip already communicates "work in flight", and showing
@@ -362,7 +365,9 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                         ? 'Export the current film output'
                         : 'Export becomes available once the render is ready'
                       : continueGate
-                        ? continueTitleForGate(continueGate)
+                        ? finalFramesReady
+                          ? continueTitleForGate(continueGate)
+                          : `${beatFrameSets.filter((beatSet) => beatSet.ready).length}/${beatFrameSets.length} beats have six committed frames and a timeline hero`
                         : 'Continue becomes available when the next review gate is ready'
                   }
                   onClick={showExportAction ? handleExport : () => void handleContinue()}

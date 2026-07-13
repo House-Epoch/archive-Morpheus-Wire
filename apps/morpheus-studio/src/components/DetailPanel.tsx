@@ -4,7 +4,6 @@ import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
 import { MediaImage } from './MediaImage';
 import { MediaLightbox, type LightboxItem } from './MediaLightbox';
-import { IdeaContextReview } from './IdeaContextReview';
 import { OutlineReview } from './OutlineReview';
 import { LoadingScreen, type HeadlineItem } from './LoadingScreen';
 import { ShotListView } from './ShotListView';
@@ -21,7 +20,6 @@ import {
   Clock,
   AlertCircle,
   Upload,
-  X,
 } from 'lucide-react';
 import type {
   Entity,
@@ -113,14 +111,10 @@ function orderDirectionalCells(
 }
 
 function directionalCellIsAvailable(cell: LocationDirectionalCell): boolean {
-  // Render whenever we have a URL — the runtime file-proxy resolves it
-  // local-or-from-storage, so a cell is shown even after its local variant is
-  // unlinked post-sync (the backend `available` flag is only a best-effort hint:
-  // it's reliable for ROOT locations but false for SUB-locations whose graph node
-  // carries no storage pointer, even though their grid exists in storage). A
-  // genuinely-missing (pre-generation) cell 404s and MediaImage degrades to its
-  // placeholder, so gating on the URL is safe in every case.
-  return Boolean(cell.imageUrl);
+  // Readiness is authoritative. A proxy URL can be syntactically valid before
+  // its immutable object exists, so URL presence alone must never make a
+  // pending cell interactive.
+  return Boolean(cell.available && cell.imageUrl);
 }
 
 function isSublocationEntity(entity: Entity): boolean {
@@ -202,6 +196,7 @@ export function DetailPanel() {
     entities, 
     storyboardFrames,
     timelineFrames,
+    beatFrameSets,
     selectedFrameId,
     setSelectedFrameId,
     setIsExportWizardOpen,
@@ -213,6 +208,7 @@ export function DetailPanel() {
     isItemSelected,
     selectedItems,
     uploadEntityImage,
+    updateEntity,
     injectFocusToChat,
     reports,
     isObserver,
@@ -222,7 +218,6 @@ export function DetailPanel() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoPreviewRefs = useRef<Array<HTMLVideoElement | null>>([null, null]);
   const [uploadTargetEntity, setUploadTargetEntity] = useState<string | null>(null);
-  const [referenceUploadNudgeDismissed, setReferenceUploadNudgeDismissed] = useState(false);
   const [isVideoPreviewPlaying, setIsVideoPreviewPlaying] = useState(false);
   const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');
   const [isDownloadingStoryboardZip, setIsDownloadingStoryboardZip] = useState(false);
@@ -249,7 +244,7 @@ export function DetailPanel() {
   // an empty category has nothing to upload against, so it shouldn't be a CTA.
   const populatedReferenceUploadTargets = referenceUploadTargets.filter((target) => target.count > 0);
   const showReferenceUploadNudge =
-    referenceUploadWindow && !referenceUploadNudgeDismissed && populatedReferenceUploadTargets.length > 0;
+    referenceUploadWindow && populatedReferenceUploadTargets.length > 0;
   const selectedTimelineFrame = selectedFrameId
     ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
     : null;
@@ -382,15 +377,6 @@ export function DetailPanel() {
   useEffect(() => {
     setIsVideoPreviewPlaying(false);
   }, [previewVideoUrl]);
-
-  // Re-arm the reference-upload nudge for each fresh entry into the
-  // checkpoint. Keyed on project id AND the window itself: status updates
-  // mutate currentProject.status in place without remounting the panel, so a
-  // project that leaves entity_review and later returns (change request /
-  // rollback) re-shows the nudge instead of staying silenced by an old dismiss.
-  useEffect(() => {
-    setReferenceUploadNudgeDismissed(false);
-  }, [currentProject?.id, referenceUploadWindow]);
 
   useEffect(() => {
     const currentSlot: VideoPlayerSlot = previewVideoUrl
@@ -649,6 +635,7 @@ export function DetailPanel() {
       uploadEntityImage(entityId, URL.createObjectURL(file));
       return;
     }
+    updateEntity(entityId, { status: 'generating' });
     try {
       const result = await API.entities.uploadImage(currentProject.id, entityId, file);
       uploadEntityImage(entityId, result.imageUrl);
@@ -657,10 +644,10 @@ export function DetailPanel() {
       toast.error('Entity image upload failed', {
         description:
           error instanceof Error
-            ? `${error.message} — using a local preview until you retry.`
-            : 'Using a local preview until you retry.',
+            ? `${error.message} — the card remains uncommitted until you retry.`
+            : 'The card remains uncommitted until you retry.',
       });
-      uploadEntityImage(entityId, URL.createObjectURL(file));
+      updateEntity(entityId, { status: 'error' });
     }
   };
 
@@ -1146,12 +1133,7 @@ export function DetailPanel() {
   const renderContent = () => {
     switch (activeTab) {
       case 'outline':
-        return (
-          <>
-            <OutlineReview />
-            <IdeaContextReview />
-          </>
-        );
+        return <OutlineReview />;
 
       case 'script': {
         const hasShotListFrames = Boolean(skeletonPlan?.outlineSections?.some((section) =>
@@ -1185,6 +1167,7 @@ export function DetailPanel() {
         }> = [];
         cast.forEach((member) => {
           castStateCards.push({ member, variant: null });
+          if (referenceUploadWindow) return;
           (member.stateVariants || []).forEach((variant) => {
             if (!variant.tag || variant.tag === 'base') return;
             castStateCards.push({
@@ -1225,6 +1208,21 @@ export function DetailPanel() {
       }
 
       case 'locations': {
+        if (referenceUploadWindow) {
+          const locationLightboxItems: LightboxItem[] = locations.map((location) => ({
+            id: location.id,
+            name: location.name,
+            imageUrl: location.thumbnailUrl || location.imageUrl,
+            subtitle: 'Location base reference',
+          }));
+          return (
+            <div className="entity-grid entity-grid-wide">
+              {locations.map((location, index) =>
+                renderEntityCard(location, 'Location', index, null, locationLightboxItems, index),
+              )}
+            </div>
+          );
+        }
         // Split roots from sub-locations. Sub-locations are emitted as
         // type:'location' rows carrying parentId / metadata.is_sublocation,
         // so they're already in `locations`. Group each root with its subs
@@ -1312,6 +1310,7 @@ export function DetailPanel() {
         }> = [];
         props.forEach((prop) => {
           propStateCards.push({ prop, variant: null });
+          if (referenceUploadWindow) return;
           (prop.stateVariants || []).forEach((variant) => {
             if (!variant.tag || variant.tag === 'base') return;
             propStateCards.push({
@@ -1358,6 +1357,13 @@ export function DetailPanel() {
       }
 
       case 'storyboard': {
+        const heroStoryboardIds = new Set(
+          beatFrameSets
+            .map((beatSet) => timelineFrames.find((frame) => frame.id === beatSet.selectedFrameId))
+            .filter((frame): frame is typeof timelineFrames[number] => Boolean(frame))
+            .map((frame) => frame.storyboardId || frame.id),
+        );
+        const readyBeatCount = beatFrameSets.filter((beatSet) => beatSet.ready).length;
         const storyboardLightboxItems: LightboxItem[] = storyboardFrames.map((frame) => ({
           id: frame.id,
           name: `Frame ${frame.sequence}`,
@@ -1393,6 +1399,7 @@ export function DetailPanel() {
             <div className="storyboard-toolbar">
               <span className="storyboard-toolbar-count">
                 {storyboardFrames.length} frame{storyboardFrames.length === 1 ? '' : 's'}
+                {beatFrameSets.length > 0 ? ` · ${readyBeatCount}/${beatFrameSets.length} beats ready` : ''}
               </span>
               <button
                 type="button"
@@ -1409,12 +1416,13 @@ export function DetailPanel() {
             <div className="storyboard-grid">
               {storyboardFrames.map((frame, index) => {
                 const isSelected = isItemSelected(frame.id);
+                const isHero = heroStoryboardIds.has(frame.id);
                 const frameImageUrl = frame.thumbnailUrl || frame.imageUrl;
                 const shotLabel = frame.shotType.replace(/_/g, ' ');
                 return (
                   <div
                     key={frame.id}
-                    className={`storyboard-panel ${frameImageUrl ? 'has-image' : 'no-image'} ${isSelected ? 'is-selected' : ''}`.trim()}
+                    className={`storyboard-panel ${frameImageUrl ? 'has-image' : 'no-image'} ${isSelected ? 'is-selected' : ''} ${isHero ? 'is-hero' : ''}`.trim()}
                     onClick={(e) => {
                       const item: SelectedItem = {
                         type: 'storyboard',
@@ -1458,6 +1466,7 @@ export function DetailPanel() {
                         <Check size={14} style={{ color: 'var(--bg-primary)' }} />
                       </div>
                     )}
+                    {isHero ? <span className="storyboard-panel-hero-mark">Timeline hero</span> : null}
                   </div>
                 );
               })}
@@ -1673,10 +1682,10 @@ export function DetailPanel() {
             <Upload size={16} />
           </div>
           <div className="reference-upload-nudge-copy">
-            <span className="reference-upload-nudge-title">Upload references (optional)</span>
+            <span className="reference-upload-nudge-title">Upload base references (optional)</span>
             <p>
-              Now’s the moment to add your own cast, location, or prop images. Open a highlighted
-              tab and drop them in — anything you skip gets generated for you.
+              Blank cards are ready for your cast, location, and prop images. Each committed upload
+              fills its card in place; anything you skip is generated after approval.
             </p>
             <div className="reference-upload-nudge-actions">
               {populatedReferenceUploadTargets.map(({ tab, label, count, Icon }) => (
@@ -1693,14 +1702,6 @@ export function DetailPanel() {
               ))}
             </div>
           </div>
-          <button
-            type="button"
-            className="reference-upload-nudge-dismiss"
-            aria-label="Dismiss reference upload notice"
-            onClick={() => setReferenceUploadNudgeDismissed(true)}
-          >
-            <X size={14} />
-          </button>
         </div>
       ) : null}
 

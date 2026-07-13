@@ -32,7 +32,9 @@ class BridgeCreateProjectRequest(BaseModel):
     name: str
     description: str = ""
     creativityLevel: str = "balanced"
-    frameBudget: str | int = "auto"
+    projectScope: str = "film"
+    beatBudget: str | int = "auto"
+    frameBudget: str | int | None = None
     mediaStyle: str = "live_clear"
     seedFile: str | None = None
 
@@ -155,7 +157,13 @@ def summary_from_row(
         "createdAt": row.get("created_at"),
         "updatedAt": row.get("updated_at"),
         "lastOpenedAt": row.get("last_opened_at"),
-        "creativityLevel": (row.get("concept") or {}).get("creativeFreedom") or "balanced",
+        "creativityLevel": (
+            "creative"
+            if (row.get("concept") or {}).get("creativeFreedom") == "unbounded"
+            else (row.get("concept") or {}).get("creativeFreedom") or "balanced"
+        ),
+        "projectScope": (row.get("concept") or {}).get("projectScope") or "film",
+        "beatBudget": (row.get("concept") or {}).get("beatBudget") or "auto",
         "generationMode": "assisted",
         "progress": int(row.get("progress") or 0),
         "currentGate": row.get("current_gate") or deps.current_gate_for_status(str(row.get("status") or "")),
@@ -242,8 +250,10 @@ async def bridge_create_project(
         project_id,
         "--creative-freedom",
         deps.normalize_creativity(payload.creativityLevel),
-        "--frame-budget",
-        str(payload.frameBudget or "auto"),
+        "--project-scope",
+        "film" if str(payload.projectScope).strip().lower() != "film" else "film",
+        "--beat-budget",
+        str(payload.beatBudget or "auto"),
         "--media-style",
         payload.mediaStyle or "live_clear",
     ]

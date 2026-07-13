@@ -34,12 +34,6 @@
         "mustPreserveMeaningAndVoice": true
       },
       "creative": {
-        "addDialogue": "short_reactions_only",
-        "alterDialogue": "moderate",
-        "reactionLines": true,
-        "mustPreserveMeaningAndVoice": true
-      },
-      "unbounded": {
         "addDialogue": "full_freedom",
         "alterDialogue": "full_freedom",
         "reactionLines": true,
@@ -47,6 +41,9 @@
       }
     }
   },
+  "projectScope": "film",
+  "beatBudget": "auto",
+  "framesPerBeat": 6,
   "frameBudget": "auto",
   "mediaStyle": "live_clear",
   "pipeline": "story_upload",

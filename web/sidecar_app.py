@@ -54,6 +54,7 @@ from web import sidecar_video_preflight as _sidecar_video_preflight
 from web import sidecar_worker_runtime as _sidecar_worker_runtime
 from web import sidecar_worker_payloads as _sidecar_worker_payloads
 from pipeline.orchestrator import ORCHESTRATOR_PATH
+from pipeline.kernel.workflow_ledger import record_latest_timeline_selection
 from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from media.paths import (
     cast_id_from_composite_path,
@@ -176,6 +177,10 @@ from web.routes.schema import SchemaRouteDependencies, create_schema_router
 from web.routes.skeleton import SkeletonRouteDependencies, create_skeleton_router
 from web.routes.static import mount_static_web
 from web.routes.timeline import TimelineRouteDependencies, create_timeline_router
+from web.routes.transactional_runs import (
+    TransactionalRunRouteDependencies,
+    create_transactional_run_router,
+)
 from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
 from web.routes.workers import WorkerRouteDependencies, create_worker_router
 from web.sidecar_audit_middleware import (
@@ -1332,6 +1337,45 @@ def _job_sub_progress(
     )
     sub = details.get("subProgress")
     if isinstance(sub, dict) and "kind" in sub:
+        # Disk is deliberately eventually consistent while a live worker is
+        # uploading frame media.  Its durable queue row, however, is updated
+        # for every successfully composed item.  Prefer that monotonic worker
+        # count for the live strip so it never says "0/24" after the worker
+        # has already reported completed frames; keep the on-disk count as the
+        # source of truth once the job is terminal.
+        payload = (
+            pipeline_job_status.get("payload")
+            if isinstance(pipeline_job_status, dict)
+            and isinstance(pipeline_job_status.get("payload"), dict)
+            else {}
+        )
+        if str(pipeline_job_status.get("status") if isinstance(pipeline_job_status, dict) else "").lower() in {
+            "running",
+            "idle",
+        }:
+            try:
+                reported_done = max(0, int(payload.get("completedCount") or 0))
+                expected = max(0, int(sub.get("expected") or 0))
+            except (TypeError, ValueError):
+                reported_done = 0
+                expected = 0
+            # Some legacy/local runners publish the current count in the
+            # durable message before their payload counter catches up.  That
+            # message is still transactionally owned by the worker, so it is
+            # a safe secondary source during the upload window.
+            message_match = re.search(
+                r"\((\d+)\s+of\s+(\d+)\)",
+                str(pipeline_job_status.get("message") or "")
+                if isinstance(pipeline_job_status, dict)
+                else "",
+                flags=re.IGNORECASE,
+            )
+            if message_match:
+                message_done, message_expected = map(int, message_match.groups())
+                if message_expected == expected:
+                    reported_done = max(reported_done, message_done)
+            if expected and reported_done > int(sub.get("done") or 0):
+                sub = {**sub, "done": min(reported_done, expected)}
         return sub
     return None
 
@@ -2013,7 +2057,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         await _spawn_pipeline_phase_job(
             "video_generation",
             6,
-            display_name="Video Generation",
+            display_name="Film Render",
             **_pipeline_spawn_kwargs("video_generation", 6),
         )
         return await _workspace_snapshot_async(project_id)
@@ -2024,7 +2068,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         await _spawn_pipeline_phase_job(
             "preproduction_build",
             3,
-            display_name="Script Build",
+            display_name="Spatial Scene Plan",
         )
     elif normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets", "reference", "references"}:
         # Gate approvals are user-driven and should make routing decisions
@@ -2076,7 +2120,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             await _spawn_pipeline_phase_job(
                 "frame_generation",
                 5,
-                display_name="Frame Generation",
+                display_name="Spatial Camera Frames",
                 **_pipeline_spawn_kwargs("frame_generation", 5),
             )
         elif pre_asset_gate or not phase4_manifest_complete:
@@ -2092,7 +2136,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             await _spawn_pipeline_phase_job(
                 "reference_build",
                 4,
-                display_name="Reference Image Populate",
+                display_name="Entity Reference Rendering",
             )
         else:
             approvals = _apply_gate_approval(state, gate)
@@ -2100,7 +2144,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             await _spawn_pipeline_phase_job(
                 "frame_generation",
                 5,
-                display_name="Frame Generation",
+                display_name="Spatial Camera Frames",
                 **_pipeline_spawn_kwargs("frame_generation", 5),
             )
     else:
@@ -2213,7 +2257,7 @@ async def _spawn_pipeline_phase_job(
         job_name = "reference_build"
         phases = [4]
         target_phase = 4
-        display_name = "Reference Image Populate"
+        display_name = "Entity Reference Rendering"
         running_message = None
         completion_message = None
         prelaunch = None
@@ -2873,6 +2917,16 @@ app.include_router(
     )
 )
 app.include_router(
+    create_transactional_run_router(
+        TransactionalRunRouteDependencies(
+            assert_project=_assert_project,
+            continue_workflow_gate=_continue_workflow_gate,
+            spawn_pipeline_phase_job=_spawn_pipeline_phase_job,
+            current_actor_id=lambda: str(current_request_user_ctx().get("id") or ""),
+        )
+    )
+)
+app.include_router(
     create_schema_router(
         SchemaRouteDependencies(
             assert_project=_assert_project,
@@ -3086,6 +3140,9 @@ app.include_router(
             sync_project_asset_if_needed=_sync_project_asset_if_needed,
             project_file_url=_project_file_url,
             ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            record_timeline_selection=lambda **kwargs: record_latest_timeline_selection(
+                PROJECT_DIR, **kwargs
+            ),
         )
     )
 )

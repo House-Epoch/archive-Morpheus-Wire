@@ -22,6 +22,7 @@ import type {
 } from '../types';
 import { getWorkerDisplayState } from './workerActivityState';
 import { WorkerStopButton } from './WorkerActivity';
+import { pipelineOperationCopy } from '../lib/pipelineDisplay';
 
 const RECENT_EVENT_POLL_INTERVAL_MS = 10_000;
 const RECENT_EVENT_LIMIT = 20;
@@ -296,7 +297,7 @@ function SubStageRow({ subStage }: { subStage: WorkerSubStage }) {
   return (
     <div className="worker-substage-row" data-testid="worker-substage-row">
       <span className="worker-substage-chip">Step {subStage.stage || subStage.phase}</span>
-      <span className="worker-substage-label">{subStage.label}</span>
+      <span className="worker-substage-label">{pipelineOperationCopy(subStage.label)}</span>
       {elapsed ? <span className="worker-substage-elapsed">{elapsed}</span> : null}
     </div>
   );
@@ -461,7 +462,7 @@ export function WorkerOverlay() {
             </div>
             <div className="worker-summary-copy">
               <span className="worker-summary-name">{headline}</span>
-              <p className="worker-summary-message">{supportingMessage}</p>
+              <p className="worker-summary-message">{pipelineOperationCopy(supportingMessage)}</p>
             </div>
           </div>
           <div className="worker-summary-stats">

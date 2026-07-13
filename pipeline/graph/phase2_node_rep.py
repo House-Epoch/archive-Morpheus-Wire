@@ -483,6 +483,71 @@ def _normalize_frame_contract(contract: dict[str, Any]) -> dict[str, Any]:
     for field in ("field_sensitivities", "shot_type_sensitivities", "cast_bundles", "prop_bundles"):
         if not isinstance(contract.get(field), list):
             contract[field] = []
+    camera_intent = contract.get("camera_intent")
+    if not isinstance(camera_intent, dict):
+        camera_intent = {}
+        contract["camera_intent"] = camera_intent
+    valid_facings = {"north", "south", "east", "west", "above", "low"}
+    if str(camera_intent.get("mode") or "") not in {"focus", "global", "rig"}:
+        camera_intent["mode"] = "rig"
+    for coordinate in ("x", "z"):
+        value = camera_intent.get(coordinate)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            camera_intent[coordinate] = 0.0
+    if str(camera_intent.get("facing") or "") not in valid_facings:
+        camera_intent["facing"] = "north"
+    if not isinstance(camera_intent.get("targets"), list):
+        camera_intent["targets"] = []
+    if not isinstance(camera_intent.get("position"), str):
+        camera_intent["position"] = ""
+    # A model can emit a ``rig`` with both a cardinal-facing promise and an
+    # auto-aim target. Those instructions conflict whenever the position is not
+    # geometrically aligned with that target: native3d resolves the target view,
+    # then rightly rejects the impossible authored cardinal. Canonicalize model
+    # rigs into the solver's explicit focus/global forms before they enter the
+    # cached contract. A cast target becomes focus (so required talent remains
+    # framed); scenery-only rigs become cardinal global views.
+    if camera_intent["mode"] == "rig":
+        cast_ids = [
+            str(bundle.get("cast_id") or "").strip()
+            for bundle in contract["cast_bundles"]
+            if isinstance(bundle, dict) and str(bundle.get("cast_id") or "").strip()
+        ]
+        targets = [str(item).strip() for item in camera_intent["targets"] if str(item).strip()]
+        focus_target = next((item for item in targets if item in cast_ids), "")
+        if not focus_target and cast_ids:
+            focus_target = cast_ids[0]
+        if focus_target:
+            camera_intent.update({
+                "mode": "focus",
+                # Rig x/z is a camera pose, not the focus anchor. Reset it so
+                # native3d can solve a clean orbit around the declared subject.
+                "x": 0.0,
+                "z": 0.0,
+                "on": focus_target,
+                "also": [
+                    item for item in targets
+                    if item.startswith("cast_") and item != focus_target
+                ],
+                "ots": "",
+                "angle": "",
+                "dist": 0.0,
+                "targets": [],
+                "position": "",
+                "pos_dist": None,
+            })
+        else:
+            camera_intent.update({
+                "mode": "global",
+                "on": "",
+                "also": [],
+                "ots": "",
+                "angle": "",
+                "dist": 0.0,
+                "targets": [],
+                "position": "",
+                "pos_dist": None,
+            })
     if not isinstance(contract.get("action_summary"), str):
         contract["action_summary"] = str(contract.get("action_summary") or "")
     dur = contract.get("suggested_duration")
@@ -629,6 +694,17 @@ def _stub_frame_contract(
         "dialogue": {
             "coverage": coverage,
             "coverage_anchor": coverage_anchor,
+        },
+        # Tier-2 failures must remain fully spatially executable. This is the
+        # same deterministic room-center rig that normalizes partial provider
+        # responses, with an authored cardinal from the Stage-1 marker.
+        "camera_intent": {
+            "mode": "rig",
+            "x": 0.0,
+            "z": 0.0,
+            "facing": cam if cam in {"north", "south", "east", "west", "above", "low"} else "east",
+            "targets": cast_in_frame[:4],
+            "position": "",
         },
         "shot_variation": {
             "shot_type": shot_type,
@@ -1084,7 +1160,14 @@ def _spawn_checkpoint_namespace(spawn: dict[str, Any]) -> str:
         # GLOBAL (the scoped text is a pure function of the full files + the
         # scene + the mode), and the scope mode participates in identity so
         # switching scene<->full never resumes cross-mode cached payloads.
-        "version": 13,
+        # v14: deterministic Tier-2 stub and partial-response normalization
+        # now always supply spatial camera intent. Cached v13 stubs can still
+        # fail the Phase-2 quality gate before graph materialization.
+        # v15: contract entity bundles are authoritative frame visibility.
+        # Cached v14 sidecars can omit a contract-only prop from placement.
+        # v16: ambiguous model rig cameras are canonicalized to solver-valid
+        # focus/global cameras before native spatial grounding.
+        "version": 16,
         "scenes": spawn.get("scenes") or [],
         "cast_roster": spawn.get("cast_roster") or [],
         "prop_roster": spawn.get("prop_roster") or [],
@@ -1650,6 +1733,15 @@ def derive_spawn_manifest(project_dir: Path) -> dict[str, Any]:
             manifest_text,
             warnings,
         )
+        # Manifest-only Phase 1 completion is a valid transactional boundary:
+        # the canonical authored manifest has committed, while the legacy
+        # outline projection may not yet exist. Materialize that deterministic
+        # projection now so Stage 2's handoff has a stable outline artifact
+        # instead of failing after the paid node wave has already completed.
+        if skeleton.strip():
+            skeleton_path.parent.mkdir(parents=True, exist_ok=True)
+            skeleton_path.write_text(skeleton, encoding="utf-8")
+            skeleton_source_path = skeleton_path
         parse_source = creative_projection or skeleton
         context_files.extend([
             _context_file_record(
@@ -5533,6 +5625,8 @@ def _contract_to_skeleton(contract: dict[str, Any], marker: dict[str, Any]) -> d
     ``cast_placements`` by ``entity_id`` and reads ``camera_intent`` directly).
     Cast/props with no authored coordinates are still listed under ``cast_ids`` /
     ``prop_ids`` so they fall through to the deterministic spread (migration-safe).
+    Contract bundles are authoritative visibility declarations, so they are
+    merged into those lists even if an earlier manifest marker omitted them.
     Fail-safe: a malformed contract degrades to the marker's visibility only.
     """
     frame_id = str(contract.get("frame_id") or marker.get("frame_id") or "frame")
@@ -5545,6 +5639,8 @@ def _contract_to_skeleton(contract: dict[str, Any], marker: dict[str, Any]) -> d
         cid = str(bundle.get("cast_id") or "").strip()
         if not cid:
             continue
+        if cid not in cast_ids:
+            cast_ids.append(cid)
         fields = bundle.get("fields") if isinstance(bundle.get("fields"), dict) else {}
         rec: dict[str, Any] = {"entity_id": cid}
         if isinstance(fields.get("x"), (int, float)):
@@ -5575,6 +5671,8 @@ def _contract_to_skeleton(contract: dict[str, Any], marker: dict[str, Any]) -> d
         fields = bundle.get("fields") if isinstance(bundle.get("fields"), dict) else {}
         if not prop_id:
             continue
+        if prop_id not in prop_ids:
+            prop_ids.append(prop_id)
         rec = {"entity_id": prop_id, "shape": "low_box", "size": "small"}
         if isinstance(fields.get("x"), (int, float)):
             rec["x"] = float(fields["x"])

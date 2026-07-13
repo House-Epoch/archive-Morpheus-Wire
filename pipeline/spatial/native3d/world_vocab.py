@@ -1,5 +1,3 @@
-# Factored from MapCog.ai directional_engine at commit
-# 1d0424f530db229c817ce5950206a3a00fe822fe; kept deterministic and in-process.
 """The world vocab tree — the shared symbolic element language.
 
 ``vocab.py`` is the solver-OUTPUT vocabulary (camera, screen, facing).
@@ -50,10 +48,10 @@ _CAT_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _KIND_RE = re.compile(
     r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$")
 
-# Canonical containment rungs are owned by the packaged kernel.  Keeping the
-# tuple here removes the last optional import of the former source repository.
-_CONTAINMENT_RUNGS = ("world", "region", "settlement", "district", "block",
-                      "building", "floor", "unit", "room")
+# Containment rungs (MapCog ladder order). Kept local so native3d stays
+# hermetic — no mapcog.* imports on the production spatial path.
+_FALLBACK_RUNGS = ("world", "region", "settlement", "district", "block",
+                   "building", "floor", "unit", "room")
 _PROMPT_CATEGORY_ORDER = (
     "path", "waterway", "waterbody", "building", "interior_space",
     "settlement", "greenspace", "utility", "boundary", "prop", "furniture",
@@ -62,7 +60,7 @@ _PROMPT_CATEGORY_ORDER = (
 
 
 def _known_rungs() -> tuple[str, ...]:
-    return _CONTAINMENT_RUNGS
+    return _FALLBACK_RUNGS
 
 
 def _prompt_category_key(cat: str) -> tuple[int, str]:
@@ -194,6 +192,7 @@ class WorldElementSpec(BaseModel):
     @property
     def is_kind(self) -> bool:
         return "." in self.type
+
 
 # ---------------------------------------------------------------------------
 # The registry.
@@ -397,6 +396,12 @@ class WorldTaxonomyRegistry:
         q = _norm(text)
         table = self._match_table(category=category, rung=rung)
 
+        # Prefer exact type-id hits over equal-length aliases (e.g. bare
+        # "fixture" / "structure" must resolve to the core categories, not
+        # furniture/building aliases that reuse the same word).
+        for phrase, tid in table:
+            if q == phrase and _norm(tid) == phrase:
+                return {"id": tid, "method": "exact", "confidence": 1.0}
         for phrase, tid in table:                        # exact / alias
             if q == phrase:
                 return {"id": tid, "method": "alias", "confidence": 1.0}
@@ -737,7 +742,7 @@ def _seed(reg: WorldTaxonomyRegistry) -> None:
     put(type=E.VEGETATION, parent=E.GEOGRAPHIC_NATURAL,
         description="Plant cover: forest, meadow, field, orchard, garden",
         subtypes=["forest", "meadow", "grassland", "orchard", "garden",
-                  "grove", "hedge", "reeds", "field", "paddock"],
+                  "grove", "hedge", "reeds", "field", "paddock", "tree"],
         rung_affinity=_R_OUTDOOR,
         typical_properties={"density": "sparse|normal|dense"},
         spatial_representation="polygon", rendering_hint="vegetation_scatter",
@@ -746,7 +751,7 @@ def _seed(reg: WorldTaxonomyRegistry) -> None:
         description="Deliberate green space inside built areas",
         aliases=["park", "green", "common"],
         subtypes=["city_park", "nature_reserve", "plaza_garden",
-                  "courtyard_garden", "cemetery"],
+                  "courtyard_garden", "courtyard", "yard", "cemetery"],
         rung_affinity=["settlement", "district", "block"],
         typical_scale={"span_m": [10, 800]},
         spatial_representation="polygon", rendering_hint="greenspace_polygon",
@@ -767,7 +772,7 @@ def _seed(reg: WorldTaxonomyRegistry) -> None:
         description="A traversable way — the connective tissue of every scale",
         aliases=["avenue", "boulevard", "footpath", "track", "walkway"],
         subtypes=["road", "street", "lane", "alley", "trail", "bridge",
-                  "tunnel", "boardwalk", "stair", "causeway"],
+                  "tunnel", "boardwalk", "stair", "causeway", "surface"],
         rung_affinity=_R_OUTDOOR,
         typical_properties={"surface": "paved|cobbled|gravel|dirt|wood",
                             "connects": []},
@@ -834,7 +839,8 @@ def _seed(reg: WorldTaxonomyRegistry) -> None:
                                   "abandoned"], "default_state": "quiet"})
     put(type=E.BUILDING, parent=E.BUILT_ENVIRONMENT,
         description="A roofed structure with levels and a primary function",
-        aliases=["structure"],
+        # "structure" is reserved for the structure.* core category.
+        aliases=["edifice", "built form"],
         subtypes=["residence", "temple", "palace", "tea_house", "shop",
                   "tower", "warehouse", "market_hall", "inn", "workshop",
                   "stable", "gatehouse", "barn"],
@@ -858,7 +864,7 @@ def _seed(reg: WorldTaxonomyRegistry) -> None:
                     "scene the engine renders",
         aliases=["chamber"],
         subtypes=["room", "hall", "courtyard", "corridor", "cellar",
-                  "attic", "kitchen", "workshop_room"],
+                  "attic", "kitchen", "workshop_room", "level"],
         rung_affinity=_R_INDOOR,
         typical_properties={"grid": {"width": 8, "depth": 8}},
         spatial_representation="volume", rendering_hint="room_scene",
@@ -902,7 +908,7 @@ def _seed(reg: WorldTaxonomyRegistry) -> None:
         aliases=["object", "item", "furniture"],
         subtypes=["table", "chair", "bench", "lamp", "sign", "stall",
                   "tea_set", "bonsai", "statue", "cart", "crate", "fire",
-                  "shelf", "bed"],
+                  "shelf", "bed", "mat"],
         rung_affinity=_R_INDOOR + ["block", "district"],
         typical_properties={"shape": "box|low_box|cylinder|pillar|sphere|cone",
                             "portable": False},
@@ -915,9 +921,10 @@ def _seed(reg: WorldTaxonomyRegistry) -> None:
     put(type=E.FURNITURE, parent=E.NARRATIVE_DYNAMIC,
         description="Furniture and architectural interactables with state "
                     "and attachment points for characters",
-        aliases=["furnishing", "fixture", "seat"],
+        # "fixture" is reserved for the fixture.* core category.
+        aliases=["furnishing", "seat"],
         subtypes=["chair", "table", "bed", "shelf", "door", "window",
-                  "cabinet", "counter", "bench", "stool"],
+                  "cabinet", "counter", "bench", "stool", "screen", "sofa"],
         rung_affinity=_R_INDOOR + ["block"],
         typical_properties={"state": "open|closed|occupied|empty",
                             "attachment_points": []},
@@ -1071,6 +1078,38 @@ def _seed(reg: WorldTaxonomyRegistry) -> None:
         subtypes=["junction", "anchor", "portal_point"],
         spatial_representation="point",
         relationship_templates=["anchors", "joins"])
+
+    # --- worldform STRUCT_SHAPES coverage kinds (honest, not 232 meshes) ------
+    # Fixture / solid / structure are core categories so catalog kind_ids
+    # (fixture.toilet, solid.cone, structure.building, ...) resolve via has().
+    put(type="fixture", parent=E.NARRATIVE_DYNAMIC,
+        description="Plumbing and appliance fixtures for interior mesh coverage",
+        subtypes=["toilet", "sink", "tub", "stove", "fridge"],
+        rung_affinity=_R_INDOOR + ["block"],
+        typical_scale={"size_m": [0.4, 2.0]},
+        spatial_representation="point",
+        rendering_hint="interactive_furniture",
+        relationship_templates=["on", "beside", "belongs_to"],
+        act_modifiers={"per_beat": ["state"],
+                       "states": ["intact", "open", "closed", "broken"]})
+    put(type="solid", parent=E.UTILITY_EXTENSIBLE,
+        description="Primitive renderer solids from the STRUCT_SHAPES mesh enum "
+                    "(honest primitives; not bespoke architectural taxonomy)",
+        subtypes=["cone", "cylinder", "flat", "slab", "sphere", "box", "low_box"],
+        rung_affinity=_R_INDOOR + ["block", "building"],
+        typical_scale={"size_m": [0.2, 8.0]},
+        spatial_representation="point",
+        rendering_hint="struct_shape",
+        relationship_templates=["on", "beside"])
+    put(type="structure", parent=E.BUILT_ENVIRONMENT,
+        description="Coarse structure shells, niches, and posts for mesh enum "
+                    "coverage (prefab modules; not a full building typology)",
+        subtypes=["alcove", "building", "building_shell", "pillar"],
+        rung_affinity=["district", "block", "building"] + _R_INDOOR,
+        typical_scale={"footprint_m": [0.4, 40]},
+        spatial_representation="volume",
+        rendering_hint="building_mass",
+        relationship_templates=["adjacent_to", "part_of", "faces"])
 
     # Auto-expand every category's subtypes into namespaced kind entries
     # (path.lane, building.temple, ...) inheriting the category metadata.

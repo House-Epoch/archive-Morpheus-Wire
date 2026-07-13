@@ -132,7 +132,7 @@ def _assert_native_prompt_handoff(project_dir: Path) -> dict[str, Any]:
 
 def _run_phase_3_dry_run(context: Phase3GraphContext, timer: Any) -> None:
     context.log_header("PHASE 3 -- Graphing (Parser -> Prompt Assembly -> Materialization)")
-    context.emit_substage(phase=3, stage="3", label="Building the shot list")
+    context.emit_substage(phase=3, stage="3", label="Solving the spatial scene graph")
     context.phase_timers["phase_3"] = timer
 
     context.log_header("  STEP 3a -- CC Parser (deterministic)")
@@ -199,7 +199,7 @@ def _try_phase_3_fast_path(context: Phase3GraphContext, *, dry_run: bool) -> boo
         timer = context.timer_factory()
         context.phase_timers["phase_3"] = timer
         context.log_header("PHASE 3 -- Graphing (Parser -> Writer Contracts -> Deterministic Tags -> Validator)")
-        context.emit_substage(phase=3, stage="3", label="Building the shot list")
+        context.emit_substage(phase=3, stage="3", label="Solving the spatial scene graph")
         context.emit_substage(
             phase=3,
             stage="3_cached",
@@ -552,7 +552,7 @@ def _phase_3_graphing_legacy(dry_run: bool, phase_timers: dict[str, Any]) -> Non
     """
     cfg = _require_active()
     log_header("PHASE 3 -- Graphing (Parser -> Prompt Assembly -> Materialization)")
-    emit_substage(phase=3, stage="3", label="Building the shot list")
+    emit_substage(phase=3, stage="3", label="Solving the spatial scene graph")
     timer = Timer()
     phase_timers["phase_3"] = timer
 

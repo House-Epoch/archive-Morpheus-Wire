@@ -27,8 +27,8 @@ from core.project_paths import default_projects_root, project_template_root
 from core.morpheuswire_contracts import (
     creative_freedom_contract,
     default_dialogue_workflow,
-    normalize_frame_budget,
 )
+from pipeline.source_normalization import persist_normalized_source
 
 if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(APP_DIR / ".env")
@@ -41,7 +41,8 @@ TEMPLATE_DIR = Path(os.getenv("MORPHEUSWIRE_TEMPLATE_ROOT", project_template_roo
 # Creative freedom tiers
 # ---------------------------------------------------------------------------
 
-CREATIVE_FREEDOM_TIERS = ("strict", "balanced", "creative", "unbounded")
+CREATIVE_FREEDOM_TIERS = ("strict", "balanced", "creative")
+PROJECT_SCOPES = ("film", "comic", "trailer")
 
 # ---------------------------------------------------------------------------
 # Media style → image generation prefix
@@ -76,7 +77,8 @@ def create_project(
     project_name: str,
     seed_file: Path | None = None,
     creative_freedom: str = "balanced",
-    frame_budget: int | str | None = None,
+    beat_budget: int | str | None = None,
+    project_scope: str = "film",
     media_style: str = "live_clear",
     pipeline_type: str = "story_upload",
 ) -> Path:
@@ -97,12 +99,29 @@ def create_project(
         )
         sys.exit(1)
 
-    # Validate frame budget
-    try:
-        normalized_budget = normalize_frame_budget(frame_budget)
-    except ValueError as exc:
-        print(f"ERROR: {exc}")
+    if project_scope not in PROJECT_SCOPES:
+        print(f"ERROR: project scope must be one of {PROJECT_SCOPES}, got '{project_scope}'")
         sys.exit(1)
+    if project_scope != "film":
+        print(f"ERROR: project scope '{project_scope}' is coming soon; only film is currently available")
+        sys.exit(1)
+
+    raw_beat_budget = beat_budget
+    if raw_beat_budget in (None, "", "auto"):
+        normalized_beat_budget = None
+    else:
+        try:
+            normalized_beat_budget = int(raw_beat_budget)
+        except (TypeError, ValueError):
+            print("ERROR: beat budget must be a positive integer or 'auto'")
+            sys.exit(1)
+        if normalized_beat_budget < 1:
+            print("ERROR: beat budget must be a positive integer or 'auto'")
+            sys.exit(1)
+
+    # Internal v1 readers still consume frameBudget during the cutover. Keep a
+    # mechanical six-frames-per-beat alias; BeatBudget is the public authority.
+    normalized_budget = None if normalized_beat_budget is None else normalized_beat_budget * 6
 
     # Validate media style
     if media_style not in MEDIA_STYLE_PREFIX:
@@ -137,11 +156,14 @@ def create_project(
         "projectName": project_name,
         "projectId": f"sw_lg_{project_id}",
         "creativeFreedom": creative_freedom,
+        "projectScope": project_scope,
+        "beatBudget": "auto" if normalized_beat_budget is None else normalized_beat_budget,
         "creativeFreedomPermission": freedom["permission"],
         "creativeFreedomFailureModes": freedom["failure_modes"],
         "dialoguePolicy": freedom["dialogue_policy"],
         "dialogueWorkflow": default_dialogue_workflow(),
         "frameBudget": "auto" if normalized_budget is None else normalized_budget,
+        "framesPerBeat": 6,
         "mediaStyle": media_style,
         "mediaStylePrefix": MEDIA_STYLE_PREFIX[media_style],
         "pipeline": pipeline_type,
@@ -163,6 +185,17 @@ def create_project(
         else:
             dest = project_dir / "source_files" / seed_path.name
             shutil.copy2(seed_path, dest)
+            if seed_path.suffix.lower() in {".txt", ".md", ".markdown", ".fountain"}:
+                try:
+                    record = persist_normalized_source(
+                        project_dir, dest, dest.read_text(encoding="utf-8")
+                    )
+                    onboarding["normalizedSources"] = [record]
+                    onboarding_path.write_text(
+                        json.dumps(onboarding, indent=2) + "\n", encoding="utf-8"
+                    )
+                except (OSError, UnicodeError, ValueError) as exc:
+                    print(f"WARNING: Seed source normalization skipped: {exc}")
             print(f"  Seed file copied: {dest.name}")
 
     print(f"Project created: {project_dir}")
@@ -171,11 +204,11 @@ def create_project(
     print(f"  Slug:       {slug}")
     print(f"  Creative:   {creative_freedom} — {freedom['permission'][:60]}...")
     print(
-        "  Frame Cap:  "
+        "  Beat Cap:   "
         + (
             "auto (uncapped, maximum-quality full coverage)"
             if normalized_budget is None
-            else str(normalized_budget)
+            else str(normalized_beat_budget)
         )
     )
     print(f"  Style:      {MEDIA_STYLE_DISPLAY.get(media_style, media_style)}")
@@ -202,15 +235,16 @@ def main():
     parser.add_argument("--seed", default=None, help="Path to source/pitch file to copy into project")
     parser.add_argument("--creative-freedom", default="balanced",
                         choices=list(CREATIVE_FREEDOM_TIERS),
-                        help="Creative freedom tier (strict, balanced, creative, unbounded)")
+                        help="Creative freedom tier (strict, balanced, creative)")
     parser.add_argument(
-        "--frame-budget",
+        "--beat-budget",
         default="auto",
         help=(
-            "Maximum frame count as a positive integer, or 'auto' for uncapped, "
+            "Maximum beat count as a positive integer, or 'auto' for uncapped, "
             "highest-effort full-story coverage"
         ),
     )
+    parser.add_argument("--project-scope", default="film", choices=list(PROJECT_SCOPES))
     parser.add_argument("--media-style", default="live_clear",
                         choices=list(MEDIA_STYLE_PREFIX.keys()),
                         help="Media style determines image generation prefix")
@@ -219,14 +253,13 @@ def main():
                         help="Pipeline entry type")
     args = parser.parse_args()
 
-    frame_budget = args.frame_budget
-
     create_project(
         project_id=args.id,
         project_name=args.name,
         seed_file=Path(args.seed) if args.seed else None,
         creative_freedom=args.creative_freedom,
-        frame_budget=frame_budget,
+        beat_budget=args.beat_budget,
+        project_scope=args.project_scope,
         media_style=args.media_style,
         pipeline_type=args.pipeline_type,
     )

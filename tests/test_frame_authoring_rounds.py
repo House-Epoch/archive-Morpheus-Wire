@@ -53,6 +53,18 @@ def test_contract_to_skeleton_surfaces_authored_coords() -> None:
     assert "x" not in placements["cast_b"]
 
 
+def test_contract_to_skeleton_preserves_contract_entity_visibility() -> None:
+    """Contract bundles remain visible even when legacy marker lists omit them."""
+    contract = {
+        "frame_id": "s1_f2",
+        "cast_bundles": [{"cast_id": "cast_new", "fields": {}}],
+        "prop_bundles": [{"prop_id": "prop_star_map", "fields": {}}],
+    }
+    skel = p._contract_to_skeleton(contract, {"cast_in_frame": [], "prop_in_frame": []})
+    assert skel["cast_ids"] == ["cast_new"]
+    assert skel["prop_ids"] == ["prop_star_map"]
+
+
 def test_neighbor_text_describes_adjacent_cameras() -> None:
     best = {
         "s1_f1": {"camera_intent": {"mode": "focus", "on": "cast_a", "facing": "north", "x": 0.0, "z": 0.6},

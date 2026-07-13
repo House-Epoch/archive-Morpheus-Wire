@@ -21,12 +21,12 @@ def test_pipeline_job_labels_and_statuses() -> None:
     assert pipeline_status_for_phase(4) == "generating_references"
     assert pipeline_status_for_phase(5) == "generating_frames"
     assert pipeline_status_for_phase(6) == "generating_video"
-    assert default_job_name("preproduction_build", 3) == "Script Build"
-    assert default_job_name("frame_generation", 5) == "Frame Generation"
+    assert default_job_name("preproduction_build", 3) == "Spatial Scene Plan"
+    assert default_job_name("frame_generation", 5) == "Spatial Camera Frames"
     assert default_job_name("custom_job", 9) == "Custom Job"
-    assert default_job_running_message("preproduction_build", 3, 2) == "Running Stage 2 frame contracts..."
-    assert default_job_running_message("video_generation", 6, 6) == "Generating approved video clips..."
-    assert default_job_complete_message("reference_build", 4) == "Reference image populate completed"
+    assert default_job_running_message("preproduction_build", 3, 2) == "Building the spatial scene plan..."
+    assert default_job_running_message("video_generation", 6, 6) == "Rendering film clips from approved frames..."
+    assert default_job_complete_message("reference_build", 4) == "Entity reference rendering completed"
 
 
 def test_build_pipeline_job_command_routes_video_through_export() -> None:

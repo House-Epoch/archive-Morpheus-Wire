@@ -55,7 +55,7 @@ def build_camera_form_for_frame(
             }
         ],
         "options": {
-            "max_cameras_per_beat": 3,
+            "max_cameras_per_beat": 6,
             "render_primary": True,
             "include_plan": True,
         },

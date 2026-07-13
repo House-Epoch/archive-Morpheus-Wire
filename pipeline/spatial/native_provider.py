@@ -108,6 +108,43 @@ def _as_dict(value: Any) -> dict[str, Any]:
     return {}
 
 
+def _canonicalize_conflicting_rig_camera(frame: Any) -> bool:
+    """Convert a model-style target rig into a solver-valid focus camera.
+
+    A rig is an exact pose plus auto-aim, so it cannot also promise an
+    independent cardinal direction. When it targets cast, focus retains the
+    narrative intent (the cast remains framed and the cardinal stays the
+    background contract) without an impossible position/aim constraint.
+    """
+    intent = getattr(frame, "scene_intent", None)
+    camera = getattr(intent, "camera", None) if intent is not None else None
+    if camera is None or str(getattr(camera, "mode", "") or "").lower() != "rig":
+        return False
+
+    targets = [str(item).strip() for item in (getattr(camera, "targets", None) or []) if str(item).strip()]
+    cast_ids = [
+        str(getattr(item, "entity_id", "") or "").strip()
+        for item in (getattr(intent, "placements", None) or [])
+        if str(getattr(item, "entity_id", "") or "").startswith("cast_")
+    ]
+    target = next((item for item in targets if item in cast_ids), "")
+    if not target:
+        return False
+
+    camera.mode = "focus"
+    camera.x = 0.0
+    camera.z = 0.0
+    camera.on = target
+    camera.also = [item for item in targets if item.startswith("cast_") and item != target]
+    camera.ots = ""
+    camera.angle = ""
+    camera.dist = 0.0
+    camera.targets = []
+    camera.position = ""
+    camera.pos_dist = None
+    return True
+
+
 def _engine_to_canonical_point(point: Mapping[str, Any]) -> dict[str, float]:
     return {
         "x": float(point.get("x") or 0.0),
@@ -276,6 +313,7 @@ def resolve_authored_frame_scene(
     from pipeline.graph.directional_bridge import build_engine_inputs
 
     provider = provider or NativeSpatialProvider()
+    _canonicalize_conflicting_rig_camera(frame)
     inputs = build_engine_inputs(location, frame, registry=registry)
     if inputs is None:
         raise SpatialContractError(

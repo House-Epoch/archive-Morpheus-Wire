@@ -16,6 +16,8 @@ import {
   formatUsd,
   generateProjectReport,
   updateProjectDebugSettings,
+  type DebugAssetRow,
+  type DebugMediaRole,
   type DebugStageSummary,
   type LedgerRow,
   type ProjectDebugOverview,
@@ -101,6 +103,176 @@ function LedgerInputStrip({ row }: { row: LedgerRow }) {
           </span>
         </button>
       ))}
+    </div>
+  );
+}
+
+type MediaFilterId = 'all' | DebugMediaRole;
+
+const MEDIA_FILTERS: { id: MediaFilterId; label: string; role?: DebugMediaRole }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'build_up', label: '3D build-up', role: 'build_up' },
+  { id: 'photo_grid', label: 'Photo grid', role: 'photo_grid' },
+  { id: 'variant', label: 'Variants', role: 'variant' },
+  { id: 'cast', label: 'Cast', role: 'cast' },
+  { id: 'prop', label: 'Props', role: 'prop' },
+  { id: 'other', label: 'Other', role: 'other' },
+];
+
+function mediaRoleBadge(role: string | undefined): string {
+  switch (role) {
+    case 'build_up':
+      return '3D build-up';
+    case 'photo_grid':
+      return 'Photo grid';
+    case 'variant':
+      return 'Variant';
+    case 'cast':
+      return 'Cast';
+    case 'prop':
+      return 'Prop';
+    default:
+      return 'Asset';
+  }
+}
+
+function assetRole(asset: DebugAssetRow): string {
+  if (asset.media_role) return asset.media_role;
+  const path = (asset.logical_path || '').replace(/\\/g, '/').toLowerCase();
+  if (path.includes('/rough_location_') || path.startsWith('locations/rough_location_')) {
+    return 'build_up';
+  }
+  if (path.startsWith('locations/primary/') || /locations\/(?!rough_location_)[^/]+_grid\./.test(path)) {
+    return 'photo_grid';
+  }
+  if (path.startsWith('locations/variants/')) return 'variant';
+  if (path.startsWith('cast/')) return 'cast';
+  if (path.startsWith('props/')) return 'prop';
+  return 'other';
+}
+
+function MediaBrowser({
+  assets,
+  mediaSummary,
+  stageIndex,
+}: {
+  assets: DebugAssetRow[];
+  mediaSummary?: ProjectDebugStageDetail['media_summary'];
+  stageIndex?: number;
+}) {
+  const counts = useMemo(() => {
+    const base = {
+      all: assets.length,
+      build_up: 0,
+      photo_grid: 0,
+      variant: 0,
+      cast: 0,
+      prop: 0,
+      other: 0,
+    };
+    if (mediaSummary) {
+      base.build_up = mediaSummary.build_up ?? 0;
+      base.photo_grid = mediaSummary.photo_grid ?? 0;
+      base.variant = mediaSummary.variant ?? 0;
+      base.cast = mediaSummary.cast ?? 0;
+      base.prop = mediaSummary.prop ?? 0;
+      base.other = mediaSummary.other ?? 0;
+      base.all = mediaSummary.total ?? assets.length;
+      return base;
+    }
+    for (const asset of assets) {
+      const role = assetRole(asset) as keyof typeof base;
+      if (role !== 'all' && role in base) base[role] += 1;
+    }
+    return base;
+  }, [assets, mediaSummary]);
+
+  const defaultFilter: MediaFilterId =
+    stageIndex === 4 && counts.build_up > 0 ? 'build_up' : 'all';
+  const [filter, setFilter] = useState<MediaFilterId>(defaultFilter);
+
+  useEffect(() => {
+    // When stage data reloads, prefer build-up on References if present.
+    setFilter(stageIndex === 4 && counts.build_up > 0 ? 'build_up' : 'all');
+  }, [stageIndex, counts.build_up, assets]);
+
+  const visibleFilters = MEDIA_FILTERS.filter((f) => {
+    if (f.id === 'all') return true;
+    return (counts[f.id as keyof typeof counts] ?? 0) > 0;
+  });
+
+  const filtered = useMemo(() => {
+    if (filter === 'all') return assets;
+    return assets.filter((asset) => assetRole(asset) === filter);
+  }, [assets, filter]);
+
+  if (!assets.length) {
+    return <p className="admin-console-usage-empty">No stored assets for this stage.</p>;
+  }
+
+  return (
+    <div className="admin-console-media-browser">
+      {stageIndex === 4 ? (
+        <p className="admin-console-media-hint">
+          Phase 4 location media — <strong>3D build-up</strong> is the solid-lit Media3D
+          skeleton (<code>rough_location_*_grid.png</code>), matching Studio’s
+          “1 · 3D spatial build-up”. Photo grid is the final photographic composite.
+        </p>
+      ) : null}
+      <div className="admin-console-media-filters" role="tablist" aria-label="Media role filter">
+        {visibleFilters.map((f) => {
+          const count = counts[f.id as keyof typeof counts] ?? 0;
+          return (
+            <button
+              key={f.id}
+              type="button"
+              role="tab"
+              aria-selected={filter === f.id}
+              className={`admin-console-media-filter ${filter === f.id ? 'is-active' : ''}${
+                f.id === 'build_up' ? ' is-buildup' : ''
+              }`}
+              onClick={() => setFilter(f.id)}
+            >
+              {f.label}
+              <span className="admin-console-media-filter-count">{count}</span>
+            </button>
+          );
+        })}
+      </div>
+      {filtered.length ? (
+        <div className="admin-console-media-grid">
+          {filtered.map((asset) => {
+            const role = assetRole(asset);
+            const label = asset.display_label || asset.file_name || asset.logical_path;
+            const isImage = (asset.content_type || '').startsWith('image/')
+              || /\.(png|jpe?g|webp|gif)$/i.test(asset.logical_path || '');
+            return (
+              <button
+                key={asset.id}
+                type="button"
+                className={`admin-console-media-cell role-${role}`}
+                title={asset.logical_path}
+                onClick={() => {
+                  if (asset.url) window.open(asset.url, '_blank', 'noopener');
+                }}
+              >
+                <span className={`admin-console-media-role-badge role-${role}`}>
+                  {mediaRoleBadge(role)}
+                </span>
+                {asset.thumb_url && isImage ? (
+                  <img src={asset.thumb_url} alt={label} loading="lazy" />
+                ) : (
+                  <span className="admin-console-ledger-input-placeholder"><FileText size={18} /></span>
+                )}
+                <span className="admin-console-media-cell-label">{label}</span>
+                <span className="admin-console-media-cell-path">{asset.logical_path}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="admin-console-usage-empty">No assets in this filter.</p>
+      )}
     </div>
   );
 }
@@ -369,28 +541,11 @@ function StageDetailPanel({
       ) : null}
 
       {activeTab === 'media' ? (
-        detail.assets.length ? (
-          <div className="admin-console-media-grid">
-            {detail.assets.map((asset) => (
-              <button
-                key={asset.id}
-                type="button"
-                className="admin-console-media-cell"
-                title={asset.logical_path}
-                onClick={() => {
-                  if (asset.url) window.open(asset.url, '_blank', 'noopener');
-                }}
-              >
-                {asset.thumb_url && (asset.content_type || '').startsWith('image/') ? (
-                  <img src={asset.thumb_url} alt={asset.file_name} loading="lazy" />
-                ) : (
-                  <span className="admin-console-ledger-input-placeholder"><FileText size={18} /></span>
-                )}
-                <span>{asset.logical_path}</span>
-              </button>
-            ))}
-          </div>
-        ) : <p className="admin-console-usage-empty">No stored assets for this stage.</p>
+        <MediaBrowser
+          assets={detail.assets}
+          mediaSummary={detail.media_summary}
+          stageIndex={detail.stage?.index}
+        />
       ) : null}
 
       {activeTab === 'io' ? (

@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "morpheus.spatial_cmd_result/v1",
+  "title": "SpatialCmdResult",
+  "description": "Cut machine-readable result for Spatial3d form/orbit ops. Symbols point to geometry and/or meshes; no worldgraph dumps, mesh buffers, or base64 PNGs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ok", "schema", "errors"],
+  "properties": {
+    "ok": { "type": "boolean" },
+    "schema": { "type": "string", "const": "morpheus.spatial_cmd_result/v1" },
+    "op": {
+      "type": "string",
+      "enum": [
+        "spatial.form.emit",
+        "spatial.form.compile",
+        "spatial.form.construct",
+        "spatial.orbit.pack",
+        "spatial.previs.stitch"
+      ]
+    },
+    "command": { "type": "string" },
+    "command_hash": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "plan_hash": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "construct_hash": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "catalog_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "geometry_index": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "root": { "type": "string" },
+        "leaf": { "type": "string" },
+        "buildings": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "rooms": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "anchors": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+    "mesh_index": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "statics": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/mesh_ref" }
+        },
+        "dynamics": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/mesh_ref" }
+        },
+        "masses": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/mesh_ref" }
+        }
+      }
+    },
+    "symbol_bindings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["symbol"],
+        "properties": {
+          "symbol": { "type": "string" },
+          "family": {
+            "type": "string",
+            "enum": ["scene", "static", "actor", "camera", "anchor", "unknown"]
+          },
+          "geometry": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "meshes": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "orbit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "type": "string", "const": "orbit_facing_3x3" },
+        "cells": {
+          "type": "array",
+          "minItems": 9,
+          "maxItems": 9,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "az_deg", "eye", "look", "camera_hash"],
+            "properties": {
+              "key": { "type": "string" },
+              "az_deg": { "type": "number" },
+              "eye": { "$ref": "#/$defs/vec3" },
+              "look": { "$ref": "#/$defs/vec3" },
+              "camera_hash": {
+                "type": "string",
+                "pattern": "^sha256:[a-f0-9]{64}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "previs_grid": { "type": "string" },
+        "previs_grid_sha256": { "type": "string" },
+        "photo_grid_mode": { "type": "string" },
+        "previs_mode": { "type": "string" }
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message"],
+        "properties": {
+          "code": { "type": "string" },
+          "message": { "type": "string" },
+          "where": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "vec3": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "z"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "z": { "type": "number" }
+      }
+    },
+    "mesh_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "mesh_kind"],
+      "properties": {
+        "id": { "type": "string" },
+        "symbol": { "type": "string" },
+        "mesh_kind": { "type": "string" },
+        "shape": { "type": "string" },
+        "posture": { "type": "string" },
+        "at": { "type": "string" },
+        "node": { "type": "string" }
+      }
+    }
+  }
+}

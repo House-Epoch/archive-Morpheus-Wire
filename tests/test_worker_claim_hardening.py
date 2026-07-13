@@ -237,7 +237,12 @@ def test_stale_revision_claim_release_requeues_without_running(monkeypatch) -> N
     assert persistence.updates[0]["status"] == "queued"
     assert persistence.updates[0]["worker_name"] is None
     assert persistence.updates[0]["payload"]["stale_worker_revision"] == "old123"
-    assert persistence.updates[0]["payload"]["required_worker_revision"] == "new456"
+    # Pin is cleared so any current worker can re-claim (not re-pinned to
+    # the unreachable web deploy revision that triggered the thrash).
+    assert "required_worker_revision" not in persistence.updates[0]["payload"]
+    assert "dispatch_revision" not in persistence.updates[0]["payload"]
+    assert persistence.updates[0]["payload"]["cleared_dispatch_revision"] == "new456"
+    assert persistence.updates[0]["payload"]["wait_reason"] == "stale_revision_cleared"
 
 
 def test_clear_pipeline_invalidations_at_job_start(tmp_path: Path) -> None:

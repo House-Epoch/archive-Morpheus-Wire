@@ -24,6 +24,7 @@ from pipeline.graph.phase2_node_rep import (
     _checkpoint_path,
     _checkpoint_safe_key,
     _normalize_frame_writer_bundles,
+    _normalize_frame_contract,
     _read_checkpoint_payload,
     _parse_scene_blocks,
     _run_scene_stager,
@@ -36,6 +37,62 @@ from pipeline.graph.phase2_node_rep import (
     derive_spawn_manifest,
 )
 from pipeline.graph.schema import CastFrameRole, ProjectNode, PropFrameRole
+
+
+def test_frame_contract_normalization_backfills_spatial_camera_intent() -> None:
+    contract = _normalize_frame_contract({"frame_id": "frame_01"})
+
+    assert contract["camera_intent"] == {
+        "mode": "global",
+        "x": 0.0,
+        "z": 0.0,
+        "facing": "north",
+        "targets": [],
+        "position": "",
+        "on": "",
+        "also": [],
+        "ots": "",
+        "angle": "",
+        "dist": 0.0,
+        "pos_dist": None,
+    }
+
+
+def test_frame_contract_normalization_canonicalizes_ambiguous_rig_camera() -> None:
+    contract = {
+        "camera_intent": {
+            "mode": "rig", "x": 0.0, "z": -1.0, "facing": "north",
+            "targets": ["cast_courier", "prop_brass_key"],
+            "position": "cast_courier:behind:1.2",
+        },
+        "cast_bundles": [{"cast_id": "cast_courier", "fields": {}}],
+        "prop_bundles": [{"prop_id": "prop_brass_key", "fields": {}}],
+    }
+
+    camera = _normalize_frame_contract(contract)["camera_intent"]
+
+    assert camera == {
+        "mode": "focus", "x": 0.0, "z": 0.0, "facing": "north",
+        "targets": [], "position": "", "on": "cast_courier", "also": [],
+        "ots": "", "angle": "", "dist": 0.0, "pos_dist": None,
+    }
+
+
+def test_stub_frame_contract_has_spatial_camera_intent() -> None:
+    contract = phase2_node_rep._stub_frame_contract(
+        {"scene_id": "scene_01", "location": "loc_observatory", "mood": [], "pacing": "measured"},
+        {"local_frame": 1, "cam_direction": "west", "cast_in_frame": ["cast_courier"]},
+        "frame_01",
+    )
+
+    assert contract["camera_intent"] == {
+        "mode": "rig",
+        "x": 0.0,
+        "z": 0.0,
+        "facing": "west",
+        "targets": ["cast_courier"],
+        "position": "",
+    }
 
 
 def test_checkpoint_publish_uses_unique_temp_files_for_overlapping_workers(

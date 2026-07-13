@@ -7,8 +7,10 @@ import { bridgeService } from '../services';
 import {
   Lock,
   Scale,
-  Circle,
   Zap,
+  Film,
+  BookOpen,
+  Clapperboard,
   Check,
   Upload,
   FileText,
@@ -17,7 +19,7 @@ import {
   ChevronDown,
   Loader2
 } from 'lucide-react';
-import type { CreativityLevel, MediaStyle, SourceDocument, VisualReferenceSeed, VisualReferenceType } from '../types';
+import type { CreativityLevel, MediaStyle, ProjectScope, SourceDocument, VisualReferenceSeed, VisualReferenceType } from '../types';
 import { MEDIA_STYLES } from '../types';
 import { PIPELINE_WORKER_NAMES } from '../lib/pipelineDisplay';
 
@@ -77,21 +79,35 @@ const creativityLevels: {
       'Scene transitions maintained',
     ],
   },
+];
+
+const projectScopes: Array<{
+  id: ProjectScope;
+  name: string;
+  description: string;
+  enabled: boolean;
+  icon: React.ElementType;
+}> = [
   {
-    level: 'unbounded',
-    name: 'Unbounded',
-    description: 'Explore new angles and pacing while staying true to the arc.',
-    icon: Circle,
-    freedoms: [
-      'Full creative interpretation',
-      'Experimental compositions',
-      'Dynamic pacing adjustments',
-      'Artistic license maximized',
-    ],
-    constraints: [
-      'Core story arc honored',
-      'Thematic consistency',
-    ],
+    id: 'film',
+    name: 'Film',
+    description: 'Spatial previs, final frames, motion, and an assembled film.',
+    enabled: true,
+    icon: Film,
+  },
+  {
+    id: 'comic',
+    name: 'Comic',
+    description: 'Panel and page-layout production.',
+    enabled: false,
+    icon: BookOpen,
+  },
+  {
+    id: 'trailer',
+    name: 'Trailer',
+    description: 'Short-form trailer construction.',
+    enabled: false,
+    icon: Clapperboard,
   },
 ];
 
@@ -147,7 +163,7 @@ const MEDIA_STYLE_PREVIEWS: Record<MediaStyle, { gradient: string }> = {
   live_clear: { gradient: 'linear-gradient(135deg, #d9d9d9 0%, #f7f7f7 40%, #8a8a8a 100%)' },
 };
 
-const TRIAL_FRAME_CAP = 30;
+const TRIAL_BEAT_CAP = 5;
 
 export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
   const isTrialUser = viewerRole === 'trial';
@@ -173,9 +189,10 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
   // overwrites this with the real concept text.
   const [ideaText, setIdeaText] = useState(() => currentProject?.description ?? '');
   const [selectedMediaStyle, setSelectedMediaStyle] = useState<MediaStyle>('live_clear');
+  const [projectScope, setProjectScope] = useState<ProjectScope>(currentProject?.projectScope ?? 'film');
   const [showMediaStylePicker, setShowMediaStylePicker] = useState(false);
-  const [useAutoFrameBudget, setUseAutoFrameBudget] = useState(true);
-  const [frameCount, setFrameCount] = useState('60');
+  const [useAutoBeatBudget, setUseAutoBeatBudget] = useState(true);
+  const [beatCount, setBeatCount] = useState('10');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const selectedStyle = MEDIA_STYLES.find((style) => style.id === selectedMediaStyle) ?? MEDIA_STYLES[0];
@@ -373,9 +390,10 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
         const savedConcept = await API.concept.set(currentProject.id, {
           sourceText: sourceTextForSubmit,
           mediaStyle: selectedMediaStyle,
-          frameCount: useAutoFrameBudget
+          projectScope,
+          beatCount: useAutoBeatBudget
             ? 'auto'
-            : Math.max(1, Math.floor(Number(frameCount) || 1)),
+            : Math.max(1, Math.floor(Number(beatCount) || 1)),
           creativityLevel,
           visualReferences,
         });
@@ -736,18 +754,18 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
 
                 <div className="wizard-field">
                   <label className="wizard-field-label">
-                    Frame target
+                     Beat target
                   </label>
                   <div className="frame-target-control">
                     <button
                       type="button"
-                      className={`frame-auto-toggle ${useAutoFrameBudget ? 'is-active' : ''}`}
-                      data-testid="onboarding-frame-auto-toggle"
+                     className={`frame-auto-toggle ${useAutoBeatBudget ? 'is-active' : ''}`}
+                       data-testid="onboarding-beat-auto-toggle"
                       role="switch"
-                      aria-checked={useAutoFrameBudget}
+                       aria-checked={useAutoBeatBudget}
                       disabled={isTrialUser}
-                      title={isTrialUser ? 'Auto frame budget is not available for trial accounts' : undefined}
-                      onClick={() => { if (!isTrialUser) setUseAutoFrameBudget((value) => !value); }}
+                       title={isTrialUser ? 'Auto beat budget is not available for trial accounts' : undefined}
+                       onClick={() => { if (!isTrialUser) setUseAutoBeatBudget((value) => !value); }}
                     >
                       <span className="frame-auto-toggle-track" aria-hidden="true">
                         <span className="frame-auto-toggle-thumb" />
@@ -758,27 +776,27 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
                       </span>
                     </button>
                     <label className="frame-count-stepper">
-                      <span>Frames{isTrialUser ? ` (max ${TRIAL_FRAME_CAP})` : ''}</span>
+                       <span>Beats{isTrialUser ? ` (max ${TRIAL_BEAT_CAP})` : ''}</span>
                       <input
                         type="number"
                         className="input-field frame-count-input"
-                        data-testid="onboarding-frame-budget"
+                         data-testid="onboarding-beat-budget"
                         min={1}
-                        max={isTrialUser ? TRIAL_FRAME_CAP : 999}
+                         max={isTrialUser ? TRIAL_BEAT_CAP : 999}
                         step={1}
                         inputMode="numeric"
-                        value={frameCount}
-                        disabled={useAutoFrameBudget}
-                        onChange={(e) => setFrameCount(e.target.value.replace(/[^\d]/g, ''))}
+                         value={beatCount}
+                         disabled={useAutoBeatBudget}
+                         onChange={(e) => setBeatCount(e.target.value.replace(/[^\d]/g, ''))}
                         onBlur={() => {
-                          const maxFrames = isTrialUser ? TRIAL_FRAME_CAP : 999;
-                          setFrameCount((value) => String(Math.min(maxFrames, Math.max(1, Math.floor(Number(value) || 1)))));
+                           const maxBeats = isTrialUser ? TRIAL_BEAT_CAP : 999;
+                           setBeatCount((value) => String(Math.min(maxBeats, Math.max(1, Math.floor(Number(value) || 1)))));
                         }}
                       />
                     </label>
                   </div>
                   <p className="wizard-note">
-                    Auto lets the story decide coverage. Turn it off to set an exact frame target.
+                     Every beat produces six deterministic camera frames. Auto lets the story choose the beat count.
                   </p>
                 </div>
               </div>
@@ -795,19 +813,49 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
           </div>
         )}
 
-        {step === 2 && (
+         {step === 2 && (
           <div className="wizard-step">
             <div className="step-label">Step 2 of 2</div>
             <h2 className="step-title">
               How should Morpheus dream with you?
             </h2>
-            <p className="wizard-step-copy">
+             <p className="wizard-step-copy">
               Choose how closely Morpheus Wire should follow your script and references while turning language into visuals.
-            </p>
+             </p>
+
+            <div className="scope-section" data-testid="onboarding-scope-selector">
+              <span className="wizard-field-label">Production scope</span>
+              <div className="scope-grid">
+                {projectScopes.map((scope) => {
+                  const Icon = scope.icon;
+                  const selected = projectScope === scope.id;
+                  return (
+                    <button
+                      key={scope.id}
+                      type="button"
+                      className={`scope-card ${selected ? 'selected' : ''} ${scope.enabled ? '' : 'coming-soon'}`.trim()}
+                      disabled={!scope.enabled}
+                      aria-disabled={!scope.enabled}
+                      data-testid={`onboarding-scope-${scope.id}`}
+                      onClick={() => {
+                        if (scope.enabled) setProjectScope(scope.id);
+                      }}
+                    >
+                      <span className="scope-card-icon"><Icon size={17} /></span>
+                      <span className="scope-card-copy">
+                        <strong>{scope.name}</strong>
+                        <small>{scope.description}</small>
+                      </span>
+                      {!scope.enabled ? <span className="scope-coming-soon">Coming soon</span> : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             
             <div
               className="creativity-grid"
-              style={{ gridTemplateColumns: creativityGridCols === 1 ? '1fr' : '1fr 1fr' }}
+               style={{ gridTemplateColumns: creativityGridCols === 1 ? '1fr' : 'repeat(3, minmax(0, 1fr))' }}
             >
               {creativityLevels.map((level) => {
                 const Icon = level.icon;

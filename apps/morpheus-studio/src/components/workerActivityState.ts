@@ -16,28 +16,28 @@ export function fallbackWorkers(status: string | undefined, progress: number): W
       name: PIPELINE_WORKER_NAMES.creativeBuild,
       status: 'running',
       progress,
-      message: 'Writing scenes with REP coordination and preparing the timeline...',
+      message: 'Building the outline and spatial scene plan...',
     },
     generating_references: {
       id: 'phase-references',
       name: PIPELINE_WORKER_NAMES.referencePopulate,
       status: 'running',
       progress,
-      message: 'Populating cast, location, and prop reference images...',
+      message: 'Rendering cast, location, and prop references...',
     },
     generating_frames: {
       id: 'phase-frames',
-      name: 'Frame Generation',
+      name: PIPELINE_WORKER_NAMES.frameGeneration,
       status: 'running',
       progress,
-      message: 'Generating timeline frames...',
+      message: 'Generating six spatial camera frames for each beat...',
     },
     generating_video: {
       id: 'phase-video',
-      name: 'Video Generation',
+      name: PIPELINE_WORKER_NAMES.videoGeneration,
       status: 'running',
       progress,
-      message: 'Rendering video outputs...',
+      message: 'Rendering film clips from approved timeline frames...',
     },
   };
 
@@ -78,8 +78,8 @@ function blockedWorker(
         : phase === 4
           ? ['reference_build', 4, PIPELINE_WORKER_NAMES.referencePopulate]
           : phase === 5
-            ? ['frame_generation', 5, 'Frame Generation']
-            : ['video_generation', 6, 'Video Generation'];
+            ? ['frame_generation', 5, PIPELINE_WORKER_NAMES.frameGeneration]
+            : ['video_generation', 6, PIPELINE_WORKER_NAMES.videoGeneration];
   const detailMessage =
     blocked.details && typeof blocked.details.message === 'string'
       ? blocked.details.message.trim()
@@ -110,10 +110,43 @@ export function getWorkerDisplayState(
   workers: WorkerStatus[],
   pipelineBlocked: PipelineBlockedRecord | null = null,
 ) {
-  const displayWorkers = workers.length
-    ? workers
-    : pipelineBlocked
-      ? [blockedWorker(pipelineBlocked, currentProject?.progress ?? 0)]
+  // Entity Approval is entered only after the preproduction transaction has
+  // committed. A durable queue row can still contain an earlier failed
+  // preproduction attempt (for example after deterministic recovery), but it
+  // must not keep the shell in a blocked state once the project has advanced
+  // past Phase 3. Keep that history in diagnostics; suppress it from the live
+  // operator strip so the active review gate remains actionable.
+  const preproductionRecovered = new Set([
+    'entity_review',
+    'generating_references',
+    'reference_review',
+    'generating_frames',
+    'timeline_review',
+    'generating_video',
+    'complete',
+  ]).has(currentProject?.status ?? '');
+  // A timeline review is only reachable once the frame gate is satisfied.
+  // A cold replica can retain an older inferred Phase-5 block while its
+  // media is serving from Storage; do not let that stale diagnostic obscure
+  // the actionable timeline approval. Diagnostics retains the history.
+  const framesRecovered = new Set([
+    'timeline_review',
+    'generating_video',
+    'complete',
+  ]).has(currentProject?.status ?? '');
+  const liveWorkers = preproductionRecovered
+    ? workers.filter((worker) => !(worker.status === 'error' && (worker.targetPhase ?? 0) <= 3))
+    : workers;
+  const liveBlocked = (
+    (preproductionRecovered && (pipelineBlocked?.phase ?? 0) <= 3)
+    || (framesRecovered && (pipelineBlocked?.phase ?? 0) <= 5)
+  )
+    ? null
+    : pipelineBlocked;
+  const displayWorkers = liveWorkers.length
+    ? liveWorkers
+    : liveBlocked
+      ? [blockedWorker(liveBlocked, currentProject?.progress ?? 0)]
       : fallbackWorkers(currentProject?.status, currentProject?.progress ?? 0);
   // activeWorkers surfaces anything ticking toward completion — including
   // queued rows, so the overlay keeps rendering while we wait for the

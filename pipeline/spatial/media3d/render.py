@@ -35,6 +35,8 @@ def build_scene3d_from_location(location: dict[str, Any]) -> dict[str, Any]:
         {"side": "west", "desc": "west wall"},
     ]
     structures = env.get("structures") or []
+    buildings = env.get("buildings") or []
+    paths = env.get("paths") or []
     return {
         "location_id": location.get("location_id") or "loc_unknown",
         "units": "m",
@@ -42,6 +44,8 @@ def build_scene3d_from_location(location: dict[str, Any]) -> dict[str, Any]:
             "grid": grid,
             "walls": walls,
             "structures": structures,
+            "buildings": buildings,
+            "paths": paths,
         },
     }
 
@@ -858,7 +862,7 @@ def render_labeled_frame(
         wall_lines.extend(_wrap_lines(str(design), 32))
         labels.append(Label3D(contact, wall_lines, "desc", nrm.copy()))
 
-    # freestanding floor structures (room center set dressing)
+    # freestanding floor structures (room center set dressing) — static meshes
     for st in env.get("structures") or []:
         pos = st.get("pos") or {"x": 0, "z": 0}
         cx = float(pos.get("x", 0))
@@ -870,6 +874,60 @@ def render_labeled_frame(
         labels.append(
             Label3D(top, _wrap_lines(desc, 34), "desc", np.array([0.0, 1.0, 0.0]))
         )
+
+    # Building masses (exterior symbolic geometry + box mesh) from floorplan/worldform
+    _BUILDING = np.array([0.42, 0.44, 0.50], dtype=np.float64)
+    _ROOF = np.array([0.32, 0.34, 0.40], dtype=np.float64)
+    for bd in env.get("buildings") or []:
+        if not isinstance(bd, dict):
+            continue
+        pos = bd.get("pos") or {"x": 0, "z": 0}
+        if not isinstance(pos, dict):
+            continue
+        cx = float(pos.get("x", 0.0) or 0.0)
+        cz = float(pos.get("z", 0.0) or 0.0)
+        base_y = float(bd.get("elev") or pos.get("y") or 0.0)
+        bw = max(0.8, float(bd.get("w") or bd.get("w_m") or 6.0))
+        bd_d = max(0.8, float(bd.get("d") or bd.get("d_m") or 5.0))
+        bh = max(1.5, float(bd.get("h") or bd.get("h_m") or 4.0))
+        top = add_box(tris, cx, base_y, cz, bw, bh, bd_d, _BUILDING)
+        # thin roof slab for silhouette
+        add_box(tris, cx, base_y + bh, cz, bw * 1.04, 0.18, bd_d * 1.04, _ROOF)
+        label = str(bd.get("label") or bd.get("name") or bd.get("id") or "building")
+        labels.append(
+            Label3D(
+                top + np.array([0.0, 0.2, 0.0]),
+                _wrap_lines(label, 28),
+                "desc",
+                np.array([0.0, 1.0, 0.0]),
+            )
+        )
+
+    # Paths / roads as ground strips (geometry guide for exterior orbit previs)
+    _PATH = np.array([0.35, 0.36, 0.40], dtype=np.float64)
+    for pth in env.get("paths") or []:
+        if not isinstance(pth, dict):
+            continue
+        pts = pth.get("points") or []
+        if len(pts) < 2:
+            continue
+        width_m = max(0.4, float(pth.get("width") or pth.get("width_m") or 2.0))
+        elev = float(pth.get("elev") or 0.0)
+        for i in range(len(pts) - 1):
+            a, b = pts[i], pts[i + 1]
+            if not isinstance(a, dict) or not isinstance(b, dict):
+                continue
+            ax, az = float(a.get("x", 0)), float(a.get("z", 0))
+            bx, bz = float(b.get("x", 0)), float(b.get("z", 0))
+            mx, mz = (ax + bx) * 0.5, (az + bz) * 0.5
+            dx, dz = bx - ax, bz - az
+            length = math.hypot(dx, dz)
+            if length < 1e-4:
+                continue
+            # slab along segment (approx axis-aligned box for solid previs)
+            sx = max(width_m, abs(dx) + width_m * 0.25)
+            sz = max(width_m, abs(dz) + width_m * 0.25)
+            add_box(tris, mx, elev, mz, sx, 0.06, sz, _PATH)
 
     # resolve actor positions for look-at
     actor_pos: dict[str, tuple[float, float]] = {}

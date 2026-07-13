@@ -87,7 +87,7 @@ def _phase_5_world_lock_check(context: Phase5FramesContext) -> None:
 def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -> None:
     """Run Phase 5 final frame generation and post-generation reporting."""
     context.log_header("PHASE 5 -- Final Frame Generation")
-    context.emit_substage(phase=5, stage="5", label="Composing frames")
+    context.emit_substage(phase=5, stage="5", label="Generating spatial camera frames")
     timer = context.timer_factory()
     context.phase_timers["phase_5"] = timer
     base = context.project_dir
@@ -684,6 +684,12 @@ def _run_inline_frame_qc(
 def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     """Generate final frames from FramePromptNode/FrameNode prompt packets."""
     cfg = _require_active()
+    # Phase 5 is grid-first: each beat makes one native-previs-conditioned 4K
+    # request, then the deterministic cutter delivers its authored camera
+    # frames and alternate coverage. The per-frame runner is retained below as
+    # an explicit emergency escape hatch for legacy incidents only.
+    if os.getenv("MORPHEUSWIRE_FRAME_GRID_MODE", "3x3").strip().lower() not in {"off", "0", "false", "legacy"}:
+        return _generate_final_frame_grids(dry_run)
     from pipeline.graph.prompt_assembler import assemble_image_prompt, frame_prompt_node_to_handler_prompt
     from pipeline.graph.runtime_state import mark_frame_composed, project_relative_path, save_graph_projection
     from pipeline.graph.store import GraphStore
@@ -960,6 +966,67 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     if graph_dirty and not dry_run:
         save_graph_projection(graph, cfg.project_dir, store=store)
 
+    return generated, skipped, failed
+
+
+def _generate_final_frame_grids(dry_run: bool) -> tuple[int, int, int]:
+    """Render one 4K, 3x3 spatial camera grid per beat and cut delivery cells."""
+    from pipeline.frame_grid import FrameGridError, build_beat_grid_packet, slice_beat_grid
+    from pipeline.graph.prompt_assembler import assemble_image_prompt, frame_prompt_node_to_handler_prompt
+    from pipeline.graph.runtime_state import mark_frame_composed, save_graph_projection
+    from pipeline.graph.store import GraphStore
+
+    cfg = _require_active()
+    graph = GraphStore(str(cfg.project_dir)).load()
+    beats: dict[str, list[str]] = {}
+    for frame_id in graph.frame_order:
+        frame = graph.frames.get(frame_id)
+        beat_id = str(getattr(frame, "beat_id", "") or getattr(frame, "scene_id", "") or "ungrouped").strip()
+        beats.setdefault(beat_id or "ungrouped", []).append(frame_id)
+
+    generated = skipped = failed = 0
+    for beat_id, frame_ids in beats.items():
+        try:
+            packets: list[tuple[str, dict[str, Any]]] = []
+            for frame_id in frame_ids:
+                try:
+                    packet = frame_prompt_node_to_handler_prompt(graph, frame_id, project_dir=cfg.project_dir)
+                except KeyError:
+                    packet = assemble_image_prompt(graph, frame_id, project_dir=cfg.project_dir)
+                packets.append((frame_id, packet))
+            grid_packet = build_beat_grid_packet(beat_id, packets)
+            grid_rel = f"frames/grids/{beat_id}_4k_grid.png"
+            if dry_run:
+                log(f"  [GRID] {beat_id}: would render one 3x3 4K grid for {len(frame_ids)} timeline frame(s)")
+                generated += len(frame_ids)
+                continue
+
+            log(
+                f"  [GRID] {beat_id}: one 3x3 4K request for {len(frame_ids)} frame(s), "
+                f"conditioned on {len(grid_packet['native_previs_references'])} native previs plate(s)"
+            )
+            result = _run_final_frame_worker(f"{beat_id}_grid", grid_packet, grid_rel)
+            if result.get("returncode") != 0:
+                raise FrameGridError(str(result.get("stderr") or result.get("stdout") or "grid request failed"))
+            output_paths = slice_beat_grid(
+                result["out_path"], beat_id=beat_id, frame_ids=frame_ids, project_dir=cfg.project_dir
+            )
+            for frame_id, out_rel in output_paths.items():
+                mark_frame_composed(
+                    graph,
+                    frame_id,
+                    out_rel,
+                    refs_used=list(result.get("reference_images") or []),
+                    run_id=cfg.pipeline_run_id,
+                    actor="frame_grid_generation",
+                    phase=os.environ.get(PHASE_ENV, ""),
+                )
+                generated += 1
+            save_graph_projection(graph, cfg.project_dir, store=GraphStore(str(cfg.project_dir)))
+        except Exception as exc:  # noqa: BLE001 - one beat failure blocks Phase 5 transaction
+            failed += len(frame_ids)
+            log_err(f"  [GRID] {beat_id}: spatial camera grid failed: {exc}")
+            break
     return generated, skipped, failed
 
 

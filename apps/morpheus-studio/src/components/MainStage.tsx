@@ -12,7 +12,7 @@ import {
   Volume2,
   Maximize
 } from 'lucide-react';
-import { IdeaContextReview } from './IdeaContextReview';
+import { OutlineReview } from './OutlineReview';
 import { ShotListView } from './ShotListView';
 import { dialogueCaptionEntriesForFrame } from '../lib/dialogueDisplay';
 
@@ -220,7 +220,7 @@ export function MainStage() {
 
       <div className="skeleton-viewer" style={{ marginBottom: '24px' }}>
         {skeletonPlan ? (
-          <IdeaContextReview />
+          <OutlineReview />
         ) : (
           <div style={{ textAlign: 'center', padding: '40px' }}>
             <div className="loading-dots" style={{ justifyContent: 'center', marginBottom: '16px' }}>
