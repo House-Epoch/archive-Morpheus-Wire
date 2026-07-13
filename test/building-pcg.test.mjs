@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compileMapcog } from '../src/mtl/compiler.mjs';
+import { compileSpatialLang } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 import { planBuilding, resolveBathCount, STOREY_HEIGHT_M } from '../src/pcg/building.mjs';
 
@@ -29,7 +29,7 @@ test('bath=auto yields at least one bathroom module', () => {
 });
 
 test('single furnished room has shell, walls, door, window, furniture', () => {
-  const result = compileMapcog([HEADER, 'R bld(rm=1) *'].join('\n'), registry);
+  const result = compileSpatialLang([HEADER, 'R bld(rm=1) *'].join('\n'), registry);
   const ids = Object.keys(result.scene.anchorPositions);
   assert.ok(ids.includes('bld1'));
   assert.ok(ids.some((id) => id === 'bld1.rm' || id.endsWith('.rm')));
@@ -41,27 +41,27 @@ test('single furnished room has shell, walls, door, window, furniture', () => {
 });
 
 test('bld()^3 shell height is three storeys', () => {
-  const result = compileMapcog([HEADER, 'R bld(rm=2)^3 *'].join('\n'), registry);
+  const result = compileSpatialLang([HEADER, 'R bld(rm=2)^3 *'].join('\n'), registry);
   const shell = result.scene.primitives.find((p) => p.entityId === 'bld1' || p.id === 'bld1');
   assert.equal(shell.size[1], 3 * STOREY_HEIGHT_M);
   assert.equal(result.resolutionManifest.rules[0].storiesAbove, 3);
 });
 
 test('six-room single-story building has hallway and multiple doors', () => {
-  const result = compileMapcog([HEADER, 'R bld(rm=6) *'].join('\n'), registry);
+  const result = compileSpatialLang([HEADER, 'R bld(rm=6) *'].join('\n'), registry);
   assert.ok(countByPrefix(result, '.hw') >= 1, 'hallway expected for ≥3 rooms');
   assert.ok(countByPrefix(result, '.dr') >= 6, 'one door per room');
   assert.ok(countByPrefix(result, '.wl') >= 6 * 4, 'four walls per room');
 });
 
 test('three-story building emits stairs between levels', () => {
-  const result = compileMapcog([HEADER, 'R bld(rm=4,kit=1)^3 *'].join('\n'), registry);
+  const result = compileSpatialLang([HEADER, 'R bld(rm=4,kit=1)^3 *'].join('\n'), registry);
   assert.ok(countByPrefix(result, '.sr') >= 1, 'stairs required for multi-story');
   assert.ok(countByPrefix(result, '.flr') >= 3, 'floor slabs per storey');
 });
 
 test('basement v1 adds below-grade floor and rooms', () => {
-  const result = compileMapcog([HEADER, 'R bld(rm=2)^1v1 *'].join('\n'), registry);
+  const result = compileSpatialLang([HEADER, 'R bld(rm=2)^1v1 *'].join('\n'), registry);
   assert.equal(result.resolutionManifest.rules[0].storiesBelow, 1);
   assert.ok(
     Object.keys(result.scene.anchorPositions).some((id) => id.includes('bsmt') || id.includes('flrb')),
@@ -76,7 +76,7 @@ test('kitchen/living shared plan resolves cast selectors with autofill', () => {
     'C beth @kit.ch1 label="Beth"',
     'C mark @liv.sf1 label="Mark"',
   ].join('\n');
-  const result = compileMapcog(source, registry);
+  const result = compileSpatialLang(source, registry);
   assert.ok(result.scene.anchorPositions.beth);
   assert.ok(result.scene.anchorPositions.mark);
   assert.ok(Object.keys(result.scene.anchorPositions).some((id) => id.includes('kit')));
@@ -85,7 +85,7 @@ test('kitchen/living shared plan resolves cast selectors with autofill', () => {
 });
 
 test('apartment stack apt=yes repeats plan per floor', () => {
-  const result = compileMapcog([HEADER, 'R bld(rm=2,kit=1,apt=yes)^2 *'].join('\n'), registry);
+  const result = compileSpatialLang([HEADER, 'R bld(rm=2,kit=1,apt=yes)^2 *'].join('\n'), registry);
   // Floor 0 kit + floor 1 kit variant
   const kits = Object.keys(result.scene.anchorPositions).filter((id) => id.includes('kit'));
   assert.ok(kits.length >= 2, 'stacked kit rooms, got ' + kits.join(','));
@@ -93,8 +93,8 @@ test('apartment stack apt=yes repeats plan per floor', () => {
 
 test('identical seeds produce identical entity id sets', () => {
   const source = [HEADER, 'R bld(rm=3,kit=1,liv=1,bath=auto)^2 *'].join('\n');
-  const a = compileMapcog(source, registry);
-  const b = compileMapcog(source, registry);
+  const a = compileSpatialLang(source, registry);
+  const b = compileSpatialLang(source, registry);
   assert.deepEqual(
     Object.keys(a.scene.anchorPositions).sort(),
     Object.keys(b.scene.anchorPositions).sort(),
@@ -140,7 +140,7 @@ test('opaque room walls block vis across a partition', () => {
     'C omar @rm2 label="Omar"',
     'Q vis(ada,omar)',
   ].join('\n');
-  const result = compileMapcog(source, registry);
+  const result = compileSpatialLang(source, registry);
   const vis = result.scene.queries.find((q) => q.query === 'vis');
   assert.ok(vis);
   // Rooms have walls; may or may not block depending on door alignment — assert structured result.

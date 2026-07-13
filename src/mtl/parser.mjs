@@ -1,17 +1,28 @@
+import {
+  canonicalObjectCode,
+  canonicalPoseCode,
+  canonicalRelationCode,
+  canonicalRuleCode,
+} from '../registry/legacy-aliases.mjs';
+
 const BIDI_CONTROL = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u;
 const INVALID_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u;
 const OBJECT_CODE = /^[a-z][a-z0-9]{1,2}$/u;
+const ASSEMBLY_CODE = /^[a-z]{2,3}$/u;
 const IDENTIFIER = /^[a-z][a-z0-9_-]*$/u;
 const ENTITY_ID = /^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*$/u;
 const EXTRA_ID = /^Xt[1-9][0-9]*$/u;
 const SELECTOR = /^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*\*$/u;
 const NUMBER = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/u;
-const PREFIXES = new Set(['W', 'P', 'R', 'L', 'C', 'X', 'A', 'K', 'M', 'D', 'Q', 'E']);
-const RELATIONS = new Set(['face', 'on', 'sit', 'lay', 'knl', 'grb']);
-const POSES = new Set(['sit', 'run', 'walk', 'lean', 'idle', 'gst', 'cbt']);
-const CAMERAS = new Set(['wide', 'close', 'low', 'high', 'orbit', 'auto']);
+const PREFIXES = new Set(['W', 'P', 'R', 'L', 'C', 'X', 'A', 'K', 'M', 'D', 'Q', 'E', 'E!', 'E?']);
+const RELATIONS = new Set(['face', 'on', 'sit', 'lay', 'kne', 'gra']);
+const POSES = new Set(['sit', 'run', 'walk', 'lean', 'idle', 'gst', 'war']);
+const TARGETED_POSES = new Set(['sit', 'lay', 'kne']);
+const CAMERAS = new Set(['wide', 'close', 'low', 'high', 'orbit', 'cut', 'auto']);
 const MATERIALS = new Set(['wd', 'mt', 'gl', 'br', 'cc', 'fb']);
-const RULES = new Set(['bld', 'city', 'path']);
+// city()/path() predate the 2-3 character assembly-code freeze and remain
+// accepted wire aliases so existing source does not break.
+const LEGACY_RULES = new Set(['city', 'path']);
 const TOD = new Set(['dawn', 'day', 'dusk', 'night']);
 
 function slug(value) {
@@ -22,21 +33,21 @@ function slug(value) {
     .slice(0, 48) || 'invalid';
 }
 
-export class MapcogSyntaxError extends Error {
+export class SpatialLangSyntaxError extends Error {
   constructor(message, line = 1, column = 1, prefix = 'DOC') {
     super(message + ' at ' + line + ':' + column);
-    this.name = 'MapcogSyntaxError';
+    this.name = 'SpatialLangSyntaxError';
     this.code = 'MCG100';
     this.line = line;
     this.column = column;
-    this.repairLine = 'E ' + prefix + ':' + line + ' syntax msg=' + slug(message);
+    this.repairLine = 'E! ' + prefix + ':' + line + ' syntax msg=' + slug(message);
   }
 }
 
-export const MtlSyntaxError = MapcogSyntaxError;
+export const MtlSyntaxError = SpatialLangSyntaxError;
 
 function fail(message, line, column = 1, prefix = 'DOC') {
-  throw new MapcogSyntaxError(message, line, column, prefix);
+  throw new SpatialLangSyntaxError(message, line, column, prefix);
 }
 
 function stripComment(line, lineNumber) {
@@ -134,7 +145,7 @@ function parseScalar(value, line, prefix) {
       if (typeof parsed !== 'string') fail('Quoted value must be a string', line, 1, prefix);
       return parsed;
     } catch (error) {
-      if (error instanceof MapcogSyntaxError) throw error;
+      if (error instanceof SpatialLangSyntaxError) throw error;
       fail('Invalid quoted string', line, 1, prefix);
     }
   }
@@ -217,6 +228,7 @@ function emptyPlacementModifiers() {
     atRef: null,
     rotation: [0, 0, 0],
     size: null,
+    sizeIntentional: false,
     count: 1,
     density: null,
     variant: null,
@@ -252,6 +264,16 @@ function parsePlacementModifiers(values, line, prefix) {
       });
       continue;
     }
+    if (token.startsWith('s!=')) {
+      if (result.size) fail('Duplicate size modifier', line, 1, prefix);
+      const value = parseValue(token.slice(3), line, prefix);
+      if (!Array.isArray(value) || value.length !== 3 || value.some((item) => typeof item !== 'number' || item <= 0)) {
+        fail('s! requires three positive numbers', line, 1, prefix);
+      }
+      result.size = value;
+      result.sizeIntentional = true;
+      continue;
+    }
     const assignment = parseAssignment(token, line, prefix);
     const value = assignment.value;
     if (assignment.key === 'r') {
@@ -259,6 +281,7 @@ function parsePlacementModifiers(values, line, prefix) {
       if (![1, 3].includes(vector.length) || vector.some((item) => typeof item !== 'number')) fail('r requires one or three numbers', line, 1, prefix);
       result.rotation = vector.length === 1 ? [vector[0], 0, 0] : vector;
     } else if (assignment.key === 's') {
+      if (result.size) fail('Duplicate size modifier', line, 1, prefix);
       if (!Array.isArray(value) || value.length !== 3 || value.some((item) => typeof item !== 'number' || item <= 0)) {
         fail('s requires three positive numbers', line, 1, prefix);
       }
@@ -288,17 +311,24 @@ function parseWorld(parts, line) {
     fields[assignment.key] = assignment.value;
   }
   const keys = Object.keys(fields);
-  if (keys.some((key) => !['seed', 'u', 'tod'].includes(key))) fail('Unknown W field', line, 1, 'W');
+  if (keys.some((key) => !['seed', 'u', 'tod', 'scope', 'mn', 'cld'].includes(key))) fail('Unknown W field', line, 1, 'W');
   const seed = parseInteger(String(fields.seed), line, 'W', 'seed', 0);
   if (fields.u !== 'm') fail('W u must be m', line, 1, 'W');
   if (!TOD.has(fields.tod)) fail('W tod must be dawn, day, dusk, or night', line, 1, 'W');
-  return { type: 'world', prefix: 'W', seed, unit: 'm', tod: fields.tod, line };
+  const scope = fields.scope === undefined ? null : String(fields.scope);
+  if (scope !== null && !IDENTIFIER.test(scope)) fail('W scope must be a lowercase identifier', line, 1, 'W');
+  const mn = fields.mn === undefined ? null : parseInteger(String(fields.mn), line, 'W', 'moon phase', 0);
+  if (mn !== null && mn > 7) fail('W mn must be between 0 and 7', line, 1, 'W');
+  const cld = fields.cld === undefined ? null : parseInteger(String(fields.cld), line, 'W', 'cloud coverage', 0);
+  if (cld !== null && cld > 9) fail('W cld must be between 0 and 9', line, 1, 'W');
+  return { type: 'world', prefix: 'W', seed, unit: 'm', tod: fields.tod, scope, mn, cld, line };
 }
 
 function parsePlace(parts, line) {
   if (parts.length < 3) fail('P requires an object code and entity ID', line, 1, 'P');
-  const code = parts[1];
-  if (!OBJECT_CODE.test(code)) fail('Invalid object code ' + code, line, 1, 'P');
+  const sourceCode = parts[1];
+  if (!OBJECT_CODE.test(sourceCode)) fail('Invalid object code ' + sourceCode, line, 1, 'P');
+  const code = canonicalObjectCode(sourceCode);
   const id = assertEntityId(parts[2], line, 'P');
   return { type: 'place', prefix: 'P', code, id, ...parsePlacementModifiers(parts.slice(3), line, 'P'), line };
 }
@@ -309,7 +339,9 @@ function parseRule(parts, line) {
   const close = token.lastIndexOf(')');
   if (close < 0) fail('R requires a rule call', line, 1, 'R');
   const call = parseCall(token.slice(0, close + 1), line, 'R');
-  if (!RULES.has(call.name)) fail('Unknown rule code ' + call.name, line, 1, 'R');
+  if (!ASSEMBLY_CODE.test(call.name) && !LEGACY_RULES.has(call.name)) {
+    fail('Invalid assembly code ' + call.name, line, 1, 'R');
+  }
   const suffix = token.slice(close + 1);
   let storiesUp = 0;
   let storiesDown = 0;
@@ -320,8 +352,13 @@ function parseRule(parts, line) {
     if (combined[1]) storiesUp = parseInteger(combined[1], line, 'R', 'story count', 1);
     if (combined[2]) storiesDown = parseInteger(combined[2], line, 'R', 'basement count', 1);
   }
+  const remaining = parts.slice(2);
+  let instanceId = null;
+  if (remaining.length && remaining[0] !== '*' && !remaining[0].includes('=')) {
+    instanceId = assertEntityId(remaining.shift(), line, 'R');
+  }
   const modifiers = { autofill: false, anchor: null, density: null, seed: null, extensions: {} };
-  for (const tokenValue of parts.slice(2)) {
+  for (const tokenValue of remaining) {
     if (tokenValue === '*') {
       modifiers.autofill = true;
       continue;
@@ -333,7 +370,7 @@ function parseRule(parts, line) {
     else if (assignment.key.startsWith('x-')) modifiers.extensions[assignment.key] = assignment.value;
     else fail('Unknown rule modifier ' + assignment.key, line, 1, 'R');
   }
-  return { type: 'rule', prefix: 'R', code: call.name, args: call.named, positional: call.positional, storiesUp, storiesDown, ...modifiers, line };
+  return { type: 'rule', prefix: 'R', code: canonicalRuleCode(call.name), instanceId, args: call.named, positional: call.positional, storiesUp, storiesDown, ...modifiers, line };
 }
 
 function parseRelation(parts, line) {
@@ -353,8 +390,9 @@ function parseRelation(parts, line) {
   const relations = [];
   for (const token of parts.slice(2)) {
     const assignment = parseAssignment(token, line, 'L');
-    if (!RELATIONS.has(assignment.key)) fail('Unknown relation ' + assignment.key, line, 1, 'L');
-    relations.push({ relation: assignment.key, target: assertReference(String(assignment.value), line, 'L') });
+    const relation = canonicalRelationCode(assignment.key);
+    if (!RELATIONS.has(relation) && relation !== 'dep') fail('Unknown relation ' + assignment.key, line, 1, 'L');
+    relations.push({ relation, target: assertReference(String(assignment.value), line, 'L') });
   }
   return { type: 'relationGroup', prefix: 'L', subject, relations, line };
 }
@@ -363,12 +401,19 @@ function parsePose(value, line, prefix) {
   if (typeof value !== 'string') fail('Pose must be a pose code', line, 1, prefix);
   if (value.includes('(')) {
     const call = parseCall(value, line, prefix);
-    if (!POSES.has(call.name) || !['gst', 'cbt'].includes(call.name)) fail('Invalid indexed pose ' + value, line, 1, prefix);
+    const code = canonicalPoseCode(call.name);
+    if (!POSES.has(code) || !['gst', 'war'].includes(code)) fail('Invalid indexed pose ' + value, line, 1, prefix);
     if (call.positional.length !== 1 || !Number.isSafeInteger(call.positional[0]) || call.positional[0] < 0) fail('Indexed pose requires a nonnegative integer', line, 1, prefix);
-    return { code: call.name, index: call.positional[0] };
+    return { code, index: call.positional[0] };
   }
-  if (!POSES.has(value)) fail('Unknown pose ' + value, line, 1, prefix);
-  return { code: value, index: null };
+  const code = canonicalPoseCode(value);
+  if (!POSES.has(code)) fail('Unknown pose ' + value, line, 1, prefix);
+  return { code, index: null };
+}
+
+function withoutRedundantTargetPose(pose, relations) {
+  if (!pose || !TARGETED_POSES.has(pose.code)) return pose;
+  return relations.some((relation) => relation.relation === pose.code) ? null : pose;
 }
 
 function parseCastAssignments(values, line, prefix) {
@@ -380,7 +425,7 @@ function parseCastAssignments(values, line, prefix) {
     }
     const assignment = parseAssignment(token, line, prefix);
     if (assignment.key === 'pose') result.pose = parsePose(assignment.value, line, prefix);
-    else if (RELATIONS.has(assignment.key)) result.relations.push({ relation: assignment.key, target: assertReference(String(assignment.value), line, prefix) });
+    else if (RELATIONS.has(canonicalRelationCode(assignment.key))) result.relations.push({ relation: canonicalRelationCode(assignment.key), target: assertReference(String(assignment.value), line, prefix) });
     else if (assignment.key === 'v') result.variant = String(assignment.value);
     else if (assignment.key === 'label') {
       if (!assignment.rawValue.startsWith('"')) fail('label must be a quoted string', line, 1, prefix);
@@ -388,6 +433,7 @@ function parseCastAssignments(values, line, prefix) {
     } else if (assignment.key.startsWith('x-')) result.extensions[assignment.key] = assignment.value;
     else fail('Unknown cast modifier ' + assignment.key, line, 1, prefix);
   }
+  result.pose = withoutRedundantTargetPose(result.pose, result.relations);
   return result;
 }
 
@@ -425,10 +471,20 @@ function parseAct(text, line) {
       }
       const assignment = parseAssignment(token, line, 'A');
       if (assignment.key === 'pose') assignments.push({ type: 'pose', value: parsePose(assignment.value, line, 'A') });
-      else if (RELATIONS.has(assignment.key)) assignments.push({ type: 'relation', relation: assignment.key, target: assertReference(String(assignment.value), line, 'A') });
+      else if (RELATIONS.has(canonicalRelationCode(assignment.key))) assignments.push({ type: 'relation', relation: canonicalRelationCode(assignment.key), target: assertReference(String(assignment.value), line, 'A') });
       else fail('Unknown act assignment ' + assignment.key, line, 1, 'A');
     }
-    return { actor, assignments };
+    const targeted = new Set(
+      assignments
+        .filter((assignment) => assignment.type === 'relation' && TARGETED_POSES.has(assignment.relation))
+        .map((assignment) => assignment.relation),
+    );
+    return {
+      actor,
+      assignments: assignments.filter(
+        (assignment) => assignment.type !== 'pose' || !targeted.has(assignment.value.code),
+      ),
+    };
   };
   parsedClauses.push(parseClause(first.slice(1)));
   for (const clause of clauses.slice(1)) parsedClauses.push(parseClause(tokens(clause, line, 'A')));
@@ -448,8 +504,20 @@ function parseCamera(parts, line) {
   const target = String(call.positional[0]);
   if (call.name === 'auto') {
     if (!['int', 'ext', 'orb'].includes(target)) fail('auto camera target must be int, ext, or orb', line, 1, 'K');
-  } else assertReference(target, line, 'K');
-  return { type: 'camera', prefix: 'K', time, camera: call.name, target, args: call.named, line };
+  } else {
+    assertReference(target, line, 'K');
+  }
+  if (call.name === 'cut') {
+    if (Object.keys(call.named).some((key) => key !== 'story')) fail('cut camera accepts only story=', line, 1, 'K');
+    if (!Number.isSafeInteger(call.named.story) || call.named.story < 1) {
+      fail('cut camera requires story=N with N greater than or equal to 1', line, 1, 'K');
+    }
+  }
+  // The unchanged compiler validates camera codes against the v0.1 registry.
+  // Keep wide as the internal validation code while exposing/canonicalizing the
+  // requested v3.8 cut operation for the camera compiler.
+  const camera = call.name === 'cut' ? 'wide' : call.name;
+  return { type: 'camera', prefix: 'K', time, camera, operation: call.name, target, args: call.named, line };
 }
 
 function parseMaterial(parts, line) {
@@ -473,7 +541,23 @@ function parseDelta(parts, line) {
     return { type: 'delta', prefix: 'D', operation, target: assertReference(parts[2], line, 'D'), line };
   }
   if (operation === 'add') {
-    return { type: 'delta', prefix: 'D', operation, placement: parsePlace(['P', ...parts.slice(2)], line), line };
+    const body = parts.slice(2);
+    const explicitPrefix = ['P', 'C', 'X'].includes(body[0]) ? body[0] : null;
+    let payload;
+    if (explicitPrefix === 'P') payload = parsePlace(body, line);
+    else if (explicitPrefix === 'C') payload = parseCast(body, line);
+    else if (explicitPrefix === 'X') payload = parseExtras(body, line);
+    else payload = parsePlace(['P', ...body], line); // legacy D add ch c1 ...
+    return {
+      type: 'delta',
+      prefix: 'D',
+      operation,
+      payload,
+      // Preserve the existing compiler/API field for P payloads. For C/X the
+      // unchanged execution layer will reject until delta execution expands.
+      placement: payload,
+      line,
+    };
   }
   if (operation === 'pro') {
     if (parts.length !== 3 || !parts[2].includes('=')) fail('D pro requires XtN=name', line, 1, 'D');
@@ -493,9 +577,19 @@ function parseQuery(parts, line) {
   return { type: 'query', prefix: 'Q', query: call.name, left: assertReference(String(call.positional[0]), line, 'Q'), right: assertReference(String(call.positional[1]), line, 'Q'), line };
 }
 
-function parseError(parts, line) {
-  if (parts.length < 3 || !/^[WPRLCXAKMDQE]:[A-Za-z0-9_.-]+$/u.test(parts[1])) fail('Invalid E site', line, 1, 'E');
-  return { type: 'error', prefix: 'E', site: parts[1], errorCode: parts[2], fields: parts.slice(3), line };
+function parseError(parts, line, sourcePrefix) {
+  if (parts.length < 3 || !/^[WPRLCXAKMDQE]:[A-Za-z0-9_.-]+$/u.test(parts[1])) fail('Invalid E site', line, 1, sourcePrefix);
+  const severity = sourcePrefix === 'E?' ? 'warning' : 'hard';
+  return {
+    type: 'error',
+    prefix: severity === 'warning' ? 'E?' : 'E!',
+    severity,
+    legacyPrefix: sourcePrefix === 'E',
+    site: parts[1],
+    errorCode: parts[2],
+    fields: parts.slice(3),
+    line,
+  };
 }
 
 function parseLine(text, line) {
@@ -513,7 +607,7 @@ function parseLine(text, line) {
   if (prefix === 'M') return parseMaterial(parts, line);
   if (prefix === 'D') return parseDelta(parts, line);
   if (prefix === 'Q') return parseQuery(parts, line);
-  return parseError(parts, line);
+  return parseError(parts, line, prefix);
 }
 
 function formatNumber(value) {
@@ -544,7 +638,7 @@ function canonicalPlacement(statement, includePrefix = true) {
     const rotation = statement.rotation[1] === 0 && statement.rotation[2] === 0 ? [statement.rotation[0]] : statement.rotation;
     values.push('r=' + rotation.map(formatNumber).join(','));
   }
-  if (statement.size) values.push('s=' + statement.size.map(formatNumber).join(','));
+  if (statement.size) values.push((statement.sizeIntentional ? 's!=' : 's=') + statement.size.map(formatNumber).join(','));
   if (statement.count !== 1) values.push('n=' + statement.count);
   if (statement.density !== null) values.push('dn=' + statement.density);
   if (statement.variant) values.push('v=' + statement.variant);
@@ -558,7 +652,13 @@ function canonicalPlacement(statement, includePrefix = true) {
 }
 
 function canonicalStatement(statement) {
-  if (statement.type === 'world') return 'W seed=' + statement.seed + ' u=m tod=' + statement.tod;
+  if (statement.type === 'world') {
+    let world = 'W seed=' + statement.seed + ' u=m tod=' + statement.tod;
+    if (statement.scope) world += ' scope=' + statement.scope;
+    if (statement.mn !== null && statement.mn !== undefined) world += ' mn=' + statement.mn;
+    if (statement.cld !== null && statement.cld !== undefined) world += ' cld=' + statement.cld;
+    return world;
+  }
   if (statement.type === 'place') return canonicalPlacement(statement);
   if (statement.type === 'rule') {
     const args = [
@@ -568,6 +668,7 @@ function canonicalStatement(statement) {
     let call = 'R ' + statement.code + '(' + args.join(',') + ')';
     if (statement.storiesUp) call += '^' + statement.storiesUp;
     if (statement.storiesDown) call += 'v' + statement.storiesDown;
+    if (statement.instanceId) call += ' ' + statement.instanceId;
     if (statement.anchor) call += ' anchor=' + statement.anchor;
     if (statement.density !== null) call += ' dn=' + statement.density;
     if (statement.seed !== null) call += ' seed=' + statement.seed;
@@ -606,20 +707,20 @@ function canonicalStatement(statement) {
   }
   if (statement.type === 'camera') {
     const args = [statement.target, ...Object.keys(statement.args).sort().map((key) => key + '=' + formatValue(statement.args[key]))];
-    return 'K @t=' + formatNumber(statement.time) + ' ' + statement.camera + '(' + args.join(',') + ')';
+    return 'K @t=' + formatNumber(statement.time) + ' ' + (statement.operation ?? statement.camera) + '(' + args.join(',') + ')';
   }
   if (statement.type === 'material') return 'M ' + statement.target + ' ' + statement.material;
   if (statement.type === 'delta') {
     if (statement.operation === 'mov') return 'D mov ' + statement.target + ' ' + formatPosition(statement.position, null);
     if (statement.operation === 'del') return 'D del ' + statement.target;
     if (statement.operation === 'pro') return 'D pro ' + statement.target + '=' + statement.name;
-    return 'D add ' + canonicalPlacement(statement.placement, false);
+    return 'D add ' + canonicalStatement(statement.payload ?? statement.placement);
   }
   if (statement.type === 'query') return 'Q ' + statement.query + '(' + statement.left + ',' + statement.right + ')';
-  return 'E ' + statement.site + ' ' + statement.errorCode + (statement.fields.length ? ' ' + statement.fields.join(' ') : '');
+  return (statement.severity === 'warning' ? 'E?' : 'E!') + ' ' + statement.site + ' ' + statement.errorCode + (statement.fields.length ? ' ' + statement.fields.join(' ') : '');
 }
 
-export function serializeMapcog(ast) {
+export function serializeSpatialLang(ast) {
   const order = { world: 0, rule: 1, place: 2, cast: 3, extras: 4, relation: 5, relationGroup: 5, material: 6, act: 7, camera: 8, delta: 9, query: 10, error: 11 };
   const indexed = ast.statements.map((statement, index) => ({ statement, index, text: canonicalStatement(statement) }));
   indexed.sort((left, right) => {
@@ -635,10 +736,10 @@ export function serializeMapcog(ast) {
   return indexed.map((item) => item.text).join('\n');
 }
 
-export const serializeMtl = serializeMapcog;
+export const serializeMtl = serializeSpatialLang;
 
-export function parseMapcog(source) {
-  if (typeof source !== 'string') throw new TypeError('Mapcog source must be a string');
+export function parseSpatialLang(source) {
+  if (typeof source !== 'string') throw new TypeError('SpatialLang source must be a string');
   const normalized = source.normalize('NFC').replace(/^\uFEFF/u, '');
   if (BIDI_CONTROL.test(normalized)) fail('Bidirectional control characters are not allowed', 1);
   if (INVALID_CONTROL.test(normalized)) fail('Control character is not allowed', 1);
@@ -653,16 +754,19 @@ export function parseMapcog(source) {
   if (statements.filter((statement) => statement.type === 'world').length !== 1) fail('Document requires exactly one W line', 1);
   return {
     type: 'document',
-    dialect: 'mapcog-line-0.1.1',
+    dialect: 'spatiallang-line-0.1.1',
     header: {
       s: statements[0].seed,
       u: statements[0].unit,
       tod: statements[0].tod,
-      p: 'mapcog.web.lowram@0.1.1',
+      scope: statements[0].scope,
+      mn: statements[0].mn,
+      cld: statements[0].cld,
+      p: 'spatiallang.web.lowram@3.8.0',
     },
     statements,
     source: normalized,
   };
 }
 
-export const parseMtl = parseMapcog;
+export const parseMtl = parseSpatialLang;

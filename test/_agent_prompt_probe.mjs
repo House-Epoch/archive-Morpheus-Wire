@@ -1,17 +1,9 @@
 /**
  * Probe system prompt size without calling the network.
- * Mirrors agent.mjs composition for offline tests.
+ * Uses the same generated BUILD profile as agent.mjs without calling a model.
  */
-import { registryPromptCatalog } from '../src/registry.mjs';
-import { formatExamplesForPrompt } from '../src/agent/examples.mjs';
+import { generatedSystemPrompt } from '../src/prompt/generator.mjs';
 
 export function systemPromptLength(registry) {
-  const catalog = registryPromptCatalog(registry);
-  const text = [
-    'You are the Mapcog v3.1 symbolic-world compiler.',
-    formatExamplesForPrompt(),
-    'Registry catalog:',
-    catalog,
-  ].join('\n');
-  return text.length;
+  return generatedSystemPrompt(registry, 'BUILD').length;
 }

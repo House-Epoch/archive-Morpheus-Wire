@@ -1,5 +1,5 @@
 {
-  "format": "mapcog-conformance-matrix",
+  "format": "spatiallang-conformance-matrix",
   "formatVersion": "0.1.1",
   "project": "SpatialLang",
   "wireRevision": "0.1.1",
@@ -29,7 +29,7 @@
   "requirements": [
     {
       "id": "MCG-ACT-FROZEN-SNAPSHOT",
-      "source": "MAPCOG_V3_SPEC.md#8",
+      "source": "SPATIALLANG_V3_SPEC.md#8",
       "title": "Each A timestamp is a complete frozen snapshot",
       "status": "implemented",
       "implementation": [
@@ -44,7 +44,7 @@
     },
     {
       "id": "MCG-ACT-RELATIONS",
-      "source": "MAPCOG_V3_SPEC.md#8",
+      "source": "SPATIALLANG_V3_SPEC.md#8",
       "title": "face/on/sit/lay/knl/grb placement validation",
       "status": "implemented",
       "implementation": [
@@ -59,7 +59,7 @@
     },
     {
       "id": "MCG-AGENT-ADVERSARIAL",
-      "source": "MAPCOG_V3_SPEC.md",
+      "source": "SPATIALLANG_V3_SPEC.md",
       "title": "Prompt-injection suite",
       "status": "implemented",
       "implementation": [
@@ -76,7 +76,7 @@
     },
     {
       "id": "MCG-AGENT-CACHED-CATALOG",
-      "source": "MAPCOG_V3_SPEC.md",
+      "source": "SPATIALLANG_V3_SPEC.md",
       "title": "Prompt catalog generated from published artifacts",
       "status": "implemented",
       "implementation": [
@@ -94,8 +94,8 @@
     },
     {
       "id": "MCG-AGENT-FIVE-EXAMPLES",
-      "source": "MAPCOG_V3_SPEC.md",
-      "title": "At least five diverse NL→Mapcog examples",
+      "source": "SPATIALLANG_V3_SPEC.md",
+      "title": "At least five diverse NL→SpatialLang examples",
       "status": "implemented",
       "implementation": [
         "src/agent/examples.mjs",
@@ -111,7 +111,7 @@
     },
     {
       "id": "MCG-AGENT-NO-TRUST-QUERY",
-      "source": "MAPCOG_V3_SPEC.md",
+      "source": "SPATIALLANG_V3_SPEC.md",
       "title": "Never trust model spatial query results",
       "status": "implemented",
       "implementation": [
@@ -127,7 +127,7 @@
     },
     {
       "id": "MCG-AGENT-TOKEN-BENCH",
-      "source": "MAPCOG_V3_SPEC.md",
+      "source": "SPATIALLANG_V3_SPEC.md",
       "title": "Tokenizer and compression benchmarks",
       "status": "implemented",
       "implementation": [
@@ -145,7 +145,7 @@
     },
     {
       "id": "MCG-AGENT-TWO-ATTEMPT",
-      "source": "MAPCOG_V3_SPEC.md",
+      "source": "SPATIALLANG_V3_SPEC.md",
       "title": "Two-attempt validation cap",
       "status": "implemented",
       "implementation": [
@@ -161,7 +161,7 @@
     },
     {
       "id": "MCG-CAM-AUTO",
-      "source": "MAPCOG_V3_SPEC.md#8",
+      "source": "SPATIALLANG_V3_SPEC.md#8",
       "title": "auto(int|ext|orb) macros",
       "status": "implemented",
       "implementation": [
@@ -177,7 +177,7 @@
     },
     {
       "id": "MCG-CAM-OPS",
-      "source": "MAPCOG_V3_SPEC.md#8",
+      "source": "SPATIALLANG_V3_SPEC.md#8",
       "title": "wide/close/low/high/orbit camera ops",
       "status": "implemented",
       "implementation": [
@@ -193,7 +193,7 @@
     },
     {
       "id": "MCG-CAM-RENDER",
-      "source": "MAPCOG_V3_SPEC.md#8",
+      "source": "SPATIALLANG_V3_SPEC.md#8",
       "title": "Camera statements control interactive/PNG camera",
       "status": "implemented",
       "implementation": [
@@ -209,7 +209,7 @@
     },
     {
       "id": "MCG-CONF-TG-01",
-      "source": "MAPCOG_V3_SPEC.md#17",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
       "title": "All twelve statement prefixes and comment/whitespace behavior",
       "status": "implemented",
       "implementation": [
@@ -225,7 +225,7 @@
     },
     {
       "id": "MCG-CONF-TG-02",
-      "source": "MAPCOG_V3_SPEC.md#17",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
       "title": "Every registry code and namespace collision rule",
       "status": "implemented",
       "implementation": [
@@ -241,7 +241,7 @@
     },
     {
       "id": "MCG-CONF-TG-03",
-      "source": "MAPCOG_V3_SPEC.md#17",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
       "title": "Invalid mnemonic case/length and unknown codes",
       "status": "implemented",
       "implementation": [
@@ -257,7 +257,7 @@
     },
     {
       "id": "MCG-CONF-TG-04",
-      "source": "MAPCOG_V3_SPEC.md#17",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
       "title": "Duplicate IDs, cast/entity collisions, extras, promotion, tombstones",
       "status": "implemented",
       "implementation": [
@@ -273,7 +273,7 @@
     },
     {
       "id": "MCG-CONF-TG-05",
-      "source": "MAPCOG_V3_SPEC.md#17",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
       "title": "Exact references, selectors, nearest/tiebreak, unresolved selectors",
       "status": "implemented",
       "implementation": [
@@ -288,7 +288,7 @@
     },
     {
       "id": "MCG-CONF-TG-06",
-      "source": "MAPCOG_V3_SPEC.md#17",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
       "title": "Same source/seed byte-equivalent canonical source and Scene IR",
       "status": "implemented",
       "implementation": [
@@ -304,7 +304,7 @@
     },
     {
       "id": "MCG-CONF-TG-07",
-      "source": "MAPCOG_V3_SPEC.md#17",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
       "title": "Canonical parse/serialize idempotence",
       "status": "implemented",
       "implementation": [
@@ -320,7 +320,7 @@
     },
     {
       "id": "MCG-CONF-TG-08",
-      "source": "MAPCOG_V3_SPEC.md#17",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
       "title": "Rule preservation instead of expansion into canonical P lines",
       "status": "implemented",
       "implementation": [
@@ -335,7 +335,7 @@
     },
     {
       "id": "MCG-CONF-TG-09",
-      "source": "MAPCOG_V3_SPEC.md#17",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
       "title": "Affordance acceptance and rejection for all actor relations",
       "status": "implemented",
       "implementation": [
@@ -350,7 +350,7 @@
     },
     {
       "id": "MCG-CONF-TG-10",
-      "source": "MAPCOG_V3_SPEC.md#17",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
       "title": "Frozen act frames, multiple cameras per frame, reserved waypoints",
       "status": "implemented",
       "implementation": [
@@ -366,7 +366,7 @@
     },
     {
       "id": "MCG-CONF-TG-11",
-      "source": "MAPCOG_V3_SPEC.md#17",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
       "title": "Delta ordering and query results computed from geometry",
       "status": "implemented",
       "implementation": [
@@ -382,7 +382,7 @@
     },
     {
       "id": "MCG-CONF-TG-12",
-      "source": "MAPCOG_V3_SPEC.md#17",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
       "title": "One visible label per entity and one over-person name per person",
       "status": "implemented",
       "implementation": [
@@ -397,7 +397,7 @@
     },
     {
       "id": "MCG-CONF-TG-13",
-      "source": "MAPCOG_V3_SPEC.md#17",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
       "title": "Label collision priority and no per-label DOM-node growth",
       "status": "implemented",
       "implementation": [
@@ -414,7 +414,7 @@
     },
     {
       "id": "MCG-CONF-TG-14",
-      "source": "MAPCOG_V3_SPEC.md#17",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
       "title": "Hard limits at, below, and one unit above each budget",
       "status": "implemented",
       "implementation": [
@@ -429,7 +429,7 @@
     },
     {
       "id": "MCG-CONF-TG-15",
-      "source": "MAPCOG_V3_SPEC.md#17",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
       "title": "Instancing, hidden-page pause, context-loss recovery, disposal",
       "status": "implemented",
       "implementation": [
@@ -446,7 +446,7 @@
     },
     {
       "id": "MCG-CONF-TG-16",
-      "source": "MAPCOG_V3_SPEC.md#17",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
       "title": "CSP, same-origin fetch, malformed assets, hashes, no secrets in logs",
       "status": "implemented",
       "implementation": [
@@ -462,7 +462,7 @@
     },
     {
       "id": "MCG-GATE-01",
-      "source": "MAPCOG_V3_SPEC.md#18",
+      "source": "SPATIALLANG_V3_SPEC.md#18",
       "title": "Tokenizer-test every mnemonic against each target model",
       "status": "implemented",
       "implementation": [
@@ -478,7 +478,7 @@
     },
     {
       "id": "MCG-GATE-02",
-      "source": "MAPCOG_V3_SPEC.md#18",
+      "source": "SPATIALLANG_V3_SPEC.md#18",
       "title": "Benchmark room/building/city context targets with real canonical outputs",
       "status": "implemented",
       "implementation": [
@@ -494,7 +494,7 @@
     },
     {
       "id": "MCG-GATE-03",
-      "source": "MAPCOG_V3_SPEC.md#18",
+      "source": "SPATIALLANG_V3_SPEC.md#18",
       "title": "Confirm default dimensions and affordances with representative scenes",
       "status": "implemented",
       "implementation": [
@@ -510,7 +510,7 @@
     },
     {
       "id": "MCG-GATE-04",
-      "source": "MAPCOG_V3_SPEC.md#18",
+      "source": "SPATIALLANG_V3_SPEC.md#18",
       "title": "Decide auto camera macro count vs documentation (ND-010)",
       "status": "implemented",
       "implementation": [
@@ -525,7 +525,7 @@
     },
     {
       "id": "MCG-GATE-05",
-      "source": "MAPCOG_V3_SPEC.md#18",
+      "source": "SPATIALLANG_V3_SPEC.md#18",
       "title": "Publish exact PCG algorithms, PRNG, precedence, generated-ID rules",
       "status": "implemented",
       "implementation": [
@@ -547,12 +547,12 @@
     },
     {
       "id": "MCG-GATE-06",
-      "source": "MAPCOG_V3_SPEC.md#18",
+      "source": "SPATIALLANG_V3_SPEC.md#18",
       "title": "Freeze registry after collision, edit-distance, and category reviews",
       "status": "implemented",
       "implementation": [
         "src/registry/freeze.mjs",
-        "spec/mapcog-core.registry.json"
+        "spec/spatiallang-core.registry.json"
       ],
       "tests": [
         "test/world-registry-freeze.test.mjs"
@@ -563,7 +563,7 @@
     },
     {
       "id": "MCG-LANG-AFFORDANCE",
-      "source": "MAPCOG_V3_SPEC.md",
+      "source": "SPATIALLANG_V3_SPEC.md",
       "title": "Affordance checks for actor relations",
       "status": "implemented",
       "implementation": [
@@ -579,7 +579,7 @@
     },
     {
       "id": "MCG-LANG-CANONICAL",
-      "source": "MAPCOG_V3_SPEC.md",
+      "source": "SPATIALLANG_V3_SPEC.md",
       "title": "Canonical ordering and shortest numbers",
       "status": "implemented",
       "implementation": [
@@ -595,7 +595,7 @@
     },
     {
       "id": "MCG-LANG-DECODE",
-      "source": "MAPCOG_V3_SPEC.md",
+      "source": "SPATIALLANG_V3_SPEC.md",
       "title": "UTF-8, BOM, NFC, control/bidi rejection",
       "status": "implemented",
       "implementation": [
@@ -611,7 +611,7 @@
     },
     {
       "id": "MCG-LANG-E-REPAIR",
-      "source": "MAPCOG_V3_SPEC.md",
+      "source": "SPATIALLANG_V3_SPEC.md",
       "title": "Stable error classes and bounded E lines",
       "status": "implemented",
       "implementation": [
@@ -627,7 +627,7 @@
     },
     {
       "id": "MCG-LANG-LIMITS",
-      "source": "MAPCOG_V3_SPEC.md",
+      "source": "SPATIALLANG_V3_SPEC.md",
       "title": "Source/line/AST/nesting limits enforced",
       "status": "implemented",
       "implementation": [
@@ -644,7 +644,7 @@
     },
     {
       "id": "MCG-LANG-POSE-APPLY",
-      "source": "MAPCOG_V3_SPEC.md",
+      "source": "SPATIALLANG_V3_SPEC.md",
       "title": "C/X/A poses affect compiled transforms",
       "status": "implemented",
       "implementation": [
@@ -660,7 +660,7 @@
     },
     {
       "id": "MCG-LANG-PREFIX-12",
-      "source": "MAPCOG_V3_SPEC.md",
+      "source": "SPATIALLANG_V3_SPEC.md",
       "title": "All twelve prefixes with exact grammar",
       "status": "implemented",
       "implementation": [
@@ -676,7 +676,7 @@
     },
     {
       "id": "MCG-LANG-RULE-UNKNOWN-ARG",
-      "source": "MAPCOG_V3_SPEC.md",
+      "source": "SPATIALLANG_V3_SPEC.md",
       "title": "Unknown rule parameters rejected",
       "status": "implemented",
       "implementation": [
@@ -692,7 +692,7 @@
     },
     {
       "id": "MCG-LANG-SELECTOR-NEAREST",
-      "source": "MAPCOG_V3_SPEC.md",
+      "source": "SPATIALLANG_V3_SPEC.md",
       "title": "Selector nearest + lexical tiebreak",
       "status": "implemented",
       "implementation": [
@@ -708,7 +708,7 @@
     },
     {
       "id": "MCG-LANG-TOMBSTONE",
-      "source": "MAPCOG_V3_SPEC.md",
+      "source": "SPATIALLANG_V3_SPEC.md",
       "title": "Tombstone and non-reuse enforcement",
       "status": "implemented",
       "implementation": [
@@ -723,7 +723,7 @@
     },
     {
       "id": "MCG-MOTION-V1-RESERVED",
-      "source": "MAPCOG_V3_SPEC.md#8",
+      "source": "SPATIALLANG_V3_SPEC.md#8",
       "title": "Waypoints preserved without motion in 0.1.1",
       "status": "implemented",
       "implementation": [
@@ -923,7 +923,7 @@
     },
     {
       "id": "MCG-OUT-BUNDLE",
-      "source": "MAPCOG_V3_SPEC.md#15",
+      "source": "SPATIALLANG_V3_SPEC.md#15",
       "title": "Portable bundle/archive with hashes",
       "status": "implemented",
       "implementation": [
@@ -939,7 +939,7 @@
     },
     {
       "id": "MCG-OUT-CANONICAL",
-      "source": "MAPCOG_V3_SPEC.md#15",
+      "source": "SPATIALLANG_V3_SPEC.md#15",
       "title": "Canonical .mcg emission",
       "status": "implemented",
       "implementation": [
@@ -955,7 +955,7 @@
     },
     {
       "id": "MCG-OUT-HTML",
-      "source": "MAPCOG_V3_SPEC.md#15",
+      "source": "SPATIALLANG_V3_SPEC.md#15",
       "title": "Interactive HTML world",
       "status": "implemented",
       "implementation": [
@@ -973,7 +973,7 @@
     },
     {
       "id": "MCG-OUT-PNG",
-      "source": "MAPCOG_V3_SPEC.md#15",
+      "source": "SPATIALLANG_V3_SPEC.md#15",
       "title": "Automatic camera/key-room PNGs",
       "status": "implemented",
       "implementation": [
@@ -990,7 +990,7 @@
     },
     {
       "id": "MCG-OUT-SCENE-IR",
-      "source": "MAPCOG_V3_SPEC.md#15",
+      "source": "SPATIALLANG_V3_SPEC.md#15",
       "title": "Versioned Scene IR",
       "status": "implemented",
       "implementation": [
@@ -1006,7 +1006,7 @@
     },
     {
       "id": "MCG-OUT-STORYBOARD",
-      "source": "MAPCOG_V3_SPEC.md#15",
+      "source": "SPATIALLANG_V3_SPEC.md#15",
       "title": "Storyboard frames ordered by time/camera",
       "status": "implemented",
       "implementation": [
@@ -1023,7 +1023,7 @@
     },
     {
       "id": "MCG-OUT-TIMELINE-IR",
-      "source": "MAPCOG_V3_SPEC.md#15",
+      "source": "SPATIALLANG_V3_SPEC.md#15",
       "title": "Versioned Timeline IR",
       "status": "implemented",
       "implementation": [
@@ -1039,7 +1039,7 @@
     },
     {
       "id": "MCG-PCG-BLD-FURNISH",
-      "source": "MAPCOG_V3_SPEC.md#6",
+      "source": "SPATIALLANG_V3_SPEC.md#6",
       "title": "Room-type furnishing and affordance autofill",
       "status": "implemented",
       "implementation": [
@@ -1056,7 +1056,7 @@
     },
     {
       "id": "MCG-PCG-BLD-SOLVER",
-      "source": "MAPCOG_V3_SPEC.md#6",
+      "source": "SPATIALLANG_V3_SPEC.md#6",
       "title": "Full building solver (shell, walls, doors, halls, stairs)",
       "status": "implemented",
       "implementation": [
@@ -1073,7 +1073,7 @@
     },
     {
       "id": "MCG-PCG-BLD-STORIES",
-      "source": "MAPCOG_V3_SPEC.md#6",
+      "source": "SPATIALLANG_V3_SPEC.md#6",
       "title": "bld story/^/v full semantics",
       "status": "implemented",
       "implementation": [
@@ -1090,7 +1090,7 @@
     },
     {
       "id": "MCG-PCG-CITY",
-      "source": "MAPCOG_V3_SPEC.md#6",
+      "source": "SPATIALLANG_V3_SPEC.md#6",
       "title": "Full city solver with road graph",
       "status": "implemented",
       "implementation": [
@@ -1107,7 +1107,7 @@
     },
     {
       "id": "MCG-PCG-PATH-ANCHOR",
-      "source": "MAPCOG_V3_SPEC.md#6",
+      "source": "SPATIALLANG_V3_SPEC.md#6",
       "title": "path anchor=rd vs anchor=geo",
       "status": "implemented",
       "implementation": [
@@ -1124,7 +1124,7 @@
     },
     {
       "id": "MCG-PCG-PATH-SPLINE",
-      "source": "MAPCOG_V3_SPEC.md#6",
+      "source": "SPATIALLANG_V3_SPEC.md#6",
       "title": "path spline parse and geometry",
       "status": "implemented",
       "implementation": [
@@ -1141,7 +1141,7 @@
     },
     {
       "id": "MCG-PCG-PRECEDENCE",
-      "source": "MAPCOG_V3_SPEC.md#6",
+      "source": "SPATIALLANG_V3_SPEC.md#6",
       "title": "Default precedence + local anchor override",
       "status": "implemented",
       "implementation": [
@@ -1158,8 +1158,8 @@
     },
     {
       "id": "MCG-PCG-PRNG",
-      "source": "MAPCOG_V3_SPEC.md#6",
-      "title": "Published MapcogPRNG-0.1.1",
+      "source": "SPATIALLANG_V3_SPEC.md#6",
+      "title": "Published SpatialLangPRNG-0.1.1",
       "status": "implemented",
       "implementation": [
         "src/pcg/prng.mjs"
@@ -1174,7 +1174,7 @@
     },
     {
       "id": "MCG-PCG-STABLE-IDS",
-      "source": "MAPCOG_V3_SPEC.md#6",
+      "source": "SPATIALLANG_V3_SPEC.md#6",
       "title": "Stable generated IDs independent of traversal accidents",
       "status": "implemented",
       "implementation": [],
@@ -1396,7 +1396,7 @@
     },
     {
       "id": "MCG-PROFILE-BUDGETS",
-      "source": "mapcog-web-lowram.profile.json",
+      "source": "spatiallang-web-lowram.profile.json",
       "title": "All hard budgets enforced with boundary tests",
       "status": "implemented",
       "implementation": [
@@ -1412,7 +1412,7 @@
     },
     {
       "id": "MCG-PROFILE-CONTEXT-LOSS",
-      "source": "mapcog-web-lowram.profile.json",
+      "source": "spatiallang-web-lowram.profile.json",
       "title": "WebGL context-loss recovery",
       "status": "implemented",
       "implementation": [
@@ -1429,7 +1429,7 @@
     },
     {
       "id": "MCG-PROFILE-DEGRADATION",
-      "source": "mapcog-web-lowram.profile.json",
+      "source": "spatiallang-web-lowram.profile.json",
       "title": "Deterministic degradation order",
       "status": "implemented",
       "implementation": [
@@ -1446,7 +1446,7 @@
     },
     {
       "id": "MCG-PROFILE-PLANNER",
-      "source": "mapcog-web-lowram.profile.json",
+      "source": "spatiallang-web-lowram.profile.json",
       "title": "Resource planner before browser allocation",
       "status": "implemented",
       "implementation": [
@@ -1462,12 +1462,12 @@
     },
     {
       "id": "MCG-PROFILE-STREAMING",
-      "source": "mapcog-web-lowram.profile.json",
+      "source": "spatiallang-web-lowram.profile.json",
       "title": "Spatial-cell streaming and LRU eviction",
       "status": "implemented",
       "implementation": [
         "src/profile/streaming.mjs",
-        "spec/mapcog-web-lowram.profile.json"
+        "spec/spatiallang-web-lowram.profile.json"
       ],
       "tests": [
         "test/streaming-registry.test.mjs",
@@ -1479,11 +1479,11 @@
     },
     {
       "id": "MCG-REG-INVENTORY-117",
-      "source": "mapcog-core.registry.json",
+      "source": "spatiallang-core.registry.json",
       "title": "Registry publishes 117 object codes with unique code/id",
       "status": "implemented",
       "implementation": [
-        "spec/mapcog-core.registry.json",
+        "spec/spatiallang-core.registry.json",
         "src/registry.mjs"
       ],
       "tests": [
@@ -1498,11 +1498,11 @@
     },
     {
       "id": "MCG-REG-PLACE-ALL-CODES",
-      "source": "MAPCOG_V3_SPEC.md#11",
+      "source": "SPATIALLANG_V3_SPEC.md#11",
       "title": "Every registry object code has a placement-and-compile test",
       "status": "implemented",
       "implementation": [
-        "spec/mapcog-core.registry.json",
+        "spec/spatiallang-core.registry.json",
         "src/mtl/compiler.mjs"
       ],
       "tests": [
@@ -1514,7 +1514,7 @@
     },
     {
       "id": "MCG-RENDER-INSTANCING",
-      "source": "MAPCOG_V3_SPEC.md#15",
+      "source": "SPATIALLANG_V3_SPEC.md#15",
       "title": "Instanced representative geometry",
       "status": "implemented",
       "implementation": [
@@ -1532,7 +1532,7 @@
     },
     {
       "id": "MCG-RENDER-LABELS-VISIBLE",
-      "source": "MAPCOG_V3_SPEC.md#15",
+      "source": "SPATIALLANG_V3_SPEC.md#15",
       "title": "Camera-visible name+description labels",
       "status": "implemented",
       "implementation": [
@@ -1550,7 +1550,7 @@
     },
     {
       "id": "MCG-SPATIAL-CLR",
-      "source": "MAPCOG_V3_SPEC.md#10.2",
+      "source": "SPATIALLANG_V3_SPEC.md#10.2",
       "title": "clr(a,b) corridor clearance with blockers",
       "status": "implemented",
       "implementation": [
@@ -1566,7 +1566,7 @@
     },
     {
       "id": "MCG-SPATIAL-DIST",
-      "source": "MAPCOG_V3_SPEC.md#10.2",
+      "source": "SPATIALLANG_V3_SPEC.md#10.2",
       "title": "dist(a,b) real metric",
       "status": "implemented",
       "implementation": [
@@ -1582,7 +1582,7 @@
     },
     {
       "id": "MCG-SPATIAL-INDEX",
-      "source": "MAPCOG_V3_SPEC.md#10.2",
+      "source": "SPATIALLANG_V3_SPEC.md#10.2",
       "title": "Shared spatial index from collision proxies",
       "status": "implemented",
       "implementation": [
@@ -1600,7 +1600,7 @@
     },
     {
       "id": "MCG-SPATIAL-VIS",
-      "source": "MAPCOG_V3_SPEC.md#10.2",
+      "source": "SPATIALLANG_V3_SPEC.md#10.2",
       "title": "vis(a,b) raycast with occluder evidence",
       "status": "implemented",
       "implementation": [
@@ -1616,7 +1616,7 @@
     },
     {
       "id": "MCG-STRUCT-ADJ-SEP",
-      "source": "MAPCOG_V3_SPEC.md#6",
+      "source": "SPATIALLANG_V3_SPEC.md#6",
       "title": "Structural L + adjoin and L | separate move geometry",
       "status": "implemented",
       "implementation": [
@@ -1633,7 +1633,7 @@
     },
     {
       "id": "MCG-WORLD-PROVENANCE",
-      "source": "MAPCOG_V3_SPEC.md#12",
+      "source": "SPATIALLANG_V3_SPEC.md#12",
       "title": "Entity provenance (origin/ruleId/ordinal)",
       "status": "implemented",
       "implementation": [
@@ -1650,7 +1650,7 @@
     },
     {
       "id": "MCG-WORLD-RESOLUTION-MANIFEST",
-      "source": "MAPCOG_V3_SPEC.md#12",
+      "source": "SPATIALLANG_V3_SPEC.md#12",
       "title": "Resolution manifest format and emission",
       "status": "implemented",
       "implementation": [
@@ -1667,7 +1667,7 @@
     },
     {
       "id": "MCG-WORLD-ROUNDTRIP-HASH",
-      "source": "MAPCOG_V3_SPEC.md#12",
+      "source": "SPATIALLANG_V3_SPEC.md#12",
       "title": "Source→world→canonical→world semantic hash",
       "status": "implemented",
       "implementation": [
@@ -1684,7 +1684,7 @@
     },
     {
       "id": "MCG-WORLD-STATE-MODEL",
-      "source": "MAPCOG_V3_SPEC.md#12",
+      "source": "SPATIALLANG_V3_SPEC.md#12",
       "title": "Persistent deterministic WorldState model",
       "status": "implemented",
       "implementation": [
@@ -1701,7 +1701,7 @@
     },
     {
       "id": "MCG-WORLD-TWO-PASS",
-      "source": "MAPCOG_V3_SPEC.md#12",
+      "source": "SPATIALLANG_V3_SPEC.md#12",
       "title": "Two-pass acts using pass-one IDs",
       "status": "implemented",
       "implementation": [

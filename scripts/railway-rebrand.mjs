@@ -1,5 +1,5 @@
 /**
- * Rename mapcog-spatial Railway project/services to SpatialLang branding.
+ * Rename spatiallang-spatial Railway project/services to SpatialLang branding.
  * Does not print secret values.
  */
 import fs from 'node:fs';
@@ -43,7 +43,7 @@ const project = await gql(
     input: {
       name: 'SpatialLang',
       description:
-        'SpatialLang — Mapcog spatial language compiler + camera-visible labeled 3D viewer (migrated from mapcog-spatial)',
+        'SpatialLang — SpatialLang spatial language compiler + camera-visible labeled 3D viewer (migrated from spatiallang-spatial)',
     },
   },
 );

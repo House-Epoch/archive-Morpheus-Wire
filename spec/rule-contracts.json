@@ -1,12 +1,12 @@
 {
-  "$schema": "urn:mapcog:schema:rule-contracts:0.1.1",
-  "format": "mapcog-rule-contracts",
+  "$schema": "urn:spatiallang:schema:rule-contracts:0.1.1",
+  "format": "spatiallang-rule-contracts",
   "formatVersion": "0.1.1",
-  "status": "draft",
+  "status": "published",
   "normativeDecisions": ["ND-001", "ND-004", "ND-005", "ND-006", "ND-007"],
   "storeyHeightM": 3,
   "rules": {
-    "bld": {
+    "hs": {
       "id": "rule.building.shared",
       "callParameters": {
         "rm": { "type": "integer", "min": 0, "max": 24, "default": 1 },
@@ -31,6 +31,7 @@
     "city": {
       "id": "rule.city.settlement",
       "callParameters": {
+        "pop": { "type": "integer", "min": 1, "max": 100000000, "optional": true },
         "hs": { "type": "integer", "min": 0, "max": 80, "default": 8 },
         "sy": { "type": "integer", "min": 0, "max": 20, "default": 0 },
         "pz": { "type": "integer", "min": 0, "max": 12, "default": 1 },

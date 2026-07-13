@@ -1,16 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MapcogSyntaxError,
-  parseMapcog,
-  serializeMapcog,
+  SpatialLangSyntaxError,
+  parseSpatialLang,
+  serializeSpatialLang,
 } from '../src/mtl/parser.mjs';
 
 const HEADER = 'W seed=73 u=m tod=dusk';
 
 test('parses the corrected ASCII statement surface', () => {
   const source = [
-    '# corrected Mapcog 3.1',
+    '# corrected SpatialLang 3.1',
     HEADER,
     'R bld(rm=1,kit=1)^2 *',
     'P ch seat1 @1,0,-2 r=90 label="Window Seat"',
@@ -23,8 +23,8 @@ test('parses the corrected ASCII statement surface', () => {
     'D mov seat1 @2,0,-2',
     'Q dist(beth,seat1)',
   ].join('\n');
-  const ast = parseMapcog(source);
-  assert.equal(ast.dialect, 'mapcog-line-0.1.1');
+  const ast = parseSpatialLang(source);
+  assert.equal(ast.dialect, 'spatiallang-line-0.1.1');
   assert.equal(ast.header.s, 73);
   assert.equal(ast.header.tod, 'dusk');
   assert.equal(ast.statements.length, 11);
@@ -39,36 +39,36 @@ test('canonical serialization is byte-idempotent', () => {
     'P ch c1 label="Chair" @0,0,0',
     'K wide(c1) @t=0',
   ].join('\r\n');
-  const first = serializeMapcog(parseMapcog(source));
-  const second = serializeMapcog(parseMapcog(first));
+  const first = serializeSpatialLang(parseSpatialLang(source));
+  const second = serializeSpatialLang(parseSpatialLang(first));
   assert.equal(first, second);
   assert.match(first, /^W seed=73 u=m tod=dusk\n/u);
   assert.ok(first.indexOf('P ch c1') < first.indexOf('P tr grove'));
 });
 
 test('requires W as the first executable line', () => {
-  assert.throws(() => parseMapcog('P ch c1\n' + HEADER), MapcogSyntaxError);
+  assert.throws(() => parseSpatialLang('P ch c1\n' + HEADER), SpatialLangSyntaxError);
 });
 
 test('rejects Unicode or uppercase object codes', () => {
-  assert.throws(() => parseMapcog(HEADER + '\nP △ thing'), /Invalid object code/);
-  assert.throws(() => parseMapcog(HEADER + '\nP CH thing'), /Invalid object code/);
+  assert.throws(() => parseSpatialLang(HEADER + '\nP △ thing'), /Invalid object code/);
+  assert.throws(() => parseSpatialLang(HEADER + '\nP CH thing'), /Invalid object code/);
 });
 
 test('requires unified key=value act syntax', () => {
-  assert.throws(() => parseMapcog(HEADER + '\nA @t=0 beth sit chair1'), /Expected key=value/);
+  assert.throws(() => parseSpatialLang(HEADER + '\nA @t=0 beth sit chair1'), /Expected key=value/);
 });
 
 test('labels must be quoted strings', () => {
-  assert.throws(() => parseMapcog(HEADER + '\nP ch c1 label=Chair'), /label must be a quoted string/);
+  assert.throws(() => parseSpatialLang(HEADER + '\nP ch c1 label=Chair'), /label must be a quoted string/);
 });
 
 test('syntax errors include a bounded E repair line', () => {
   assert.throws(
-    () => parseMapcog(HEADER + '\nP ch'),
+    () => parseSpatialLang(HEADER + '\nP ch'),
     (error) => {
       assert.equal(error.code, 'MCG100');
-      assert.match(error.repairLine, /^E P:2 syntax msg=/);
+      assert.match(error.repairLine, /^E! P:2 syntax msg=/);
       return true;
     },
   );

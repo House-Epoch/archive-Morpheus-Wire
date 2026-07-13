@@ -78,7 +78,7 @@ export function reviewRegistryFreeze(registry) {
   const materialCodes = new Set((registry.materials || []).map((m) => m.code));
   const objectCodes = new Set(codes);
   const materialObjectOverlap = [...materialCodes].filter((c) => objectCodes.has(c));
-  // Overlap is allowed in Mapcog (wd = wood material and window object historically?) — flag as warn if both
+  // Overlap is allowed in SpatialLang (wd = wood material and window object historically?) — flag as warn if both
   const warnings = [];
   if (materialObjectOverlap.length) {
     warnings.push({
@@ -112,7 +112,7 @@ export function reviewRegistryFreeze(registry) {
 
   const errorCount = issues.filter((i) => i.severity === 'error').length;
   return {
-    format: 'mapcog-registry-freeze',
+    format: 'spatiallang-registry-freeze',
     formatVersion: '0.1.1',
     registryId: registry.id + '@' + registry.version,
     objectCount: codes.length,

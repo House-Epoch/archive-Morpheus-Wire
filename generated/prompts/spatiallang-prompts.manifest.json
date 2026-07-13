@@ -1,0 +1,216 @@
+{
+  "format": "spatiallang-prompt-artifacts",
+  "formatVersion": "1.0.0",
+  "designVersion": "3.8.0",
+  "hashAlgorithm": "sha256",
+  "registry": {
+    "id": "spatiallang.core",
+    "version": "3.8.0",
+    "stamp": "sha256:0662f8843f8b244f80164c3eb7c53deef5f36beed98d8c17224af1f07ed3ada1"
+  },
+  "modules": {
+    "M0": {
+      "name": "CORE",
+      "version": "3.8.0",
+      "variants": {
+        "default": "sha256:5a2c75009d6e47ab72b88a81a0592a80bb16f631bd9c9b745c7204025acf8fc5"
+      }
+    },
+    "M1": {
+      "name": "GRAMMAR",
+      "version": "3.8.0",
+      "variants": {
+        "default": "sha256:1a1b10a07798809d8fbafed23e647499de3af4c850b4c7923f47e70e334b12fb"
+      }
+    },
+    "M2": {
+      "name": "CATALOG",
+      "version": "3.8.0",
+      "variants": {
+        "full": "sha256:9ea48d6c5d9f3ba4f6534de5e4fdb8e7877522ab38f72120bf26edc2a0371a36",
+        "slim": "sha256:3fbaad5305604ae3520db6f1be835afb1c04187c90d3966972989e8c3dd03cad"
+      }
+    },
+    "M3": {
+      "name": "ASSEMBLIES",
+      "version": "3.8.0",
+      "variants": {
+        "default": "sha256:d660640e4621f9cd0b86246bdd38d7fc746ae7468f9f7728787be75d4394a9ac"
+      }
+    },
+    "M4": {
+      "name": "FEWSHOT-BUILD",
+      "version": "3.8.0",
+      "variants": {
+        "default": "sha256:75a8342bf72e78d452f4846476ff685be6909e01c3bbe9fe59100c5b31f7ac67"
+      }
+    },
+    "M5": {
+      "name": "ACTS",
+      "version": "3.8.0",
+      "variants": {
+        "default": "sha256:c3a2366c7c13b0e547296e33fafbb2f084828930653ac07810073912631b96f4"
+      }
+    },
+    "M6": {
+      "name": "FEWSHOT-ACTS",
+      "version": "3.8.0",
+      "variants": {
+        "default": "sha256:684c3de8838a82dfd6b7e74b2a0c05aefb38b43569af2566212318da2b03bac9"
+      }
+    },
+    "M7": {
+      "name": "REPAIR",
+      "version": "3.8.0",
+      "variants": {
+        "default": "sha256:80b331d1c0dc5e71a48651ab61b8d83a5574d4d001a866df9fb23ef751c70745"
+      }
+    },
+    "M8": {
+      "name": "BUILD-INSTRUCT",
+      "version": "3.8.0",
+      "variants": {
+        "default": "sha256:10824e73db2c6a9462bb2b6fd08bd98ccef5c06b4f41bf724f599ef4abf99801"
+      }
+    },
+    "M9": {
+      "name": "ACTS-INSTRUCT",
+      "version": "3.8.0",
+      "variants": {
+        "default": "sha256:b6c95262806abf3de094af1429dd2163c7373dd4910e997d592b06ec7f2eea6e"
+      }
+    }
+  },
+  "profiles": {
+    "BUILD": {
+      "version": "3.8.0",
+      "stamp": "sha256:f3011a29186a03144f4ef29526504c2248742ba2b198ad6ac5fd001ff10a1678",
+      "file": "spatiallang-build.prompt.txt",
+      "composition": [
+        "M0",
+        "M1",
+        "M2",
+        "M3",
+        "M8",
+        "M4",
+        "M7"
+      ],
+      "modules": [
+        {
+          "slot": "M0",
+          "id": "M0",
+          "version": "3.8.0",
+          "variant": "default",
+          "stamp": "sha256:5a2c75009d6e47ab72b88a81a0592a80bb16f631bd9c9b745c7204025acf8fc5"
+        },
+        {
+          "slot": "M1",
+          "id": "M1",
+          "version": "3.8.0",
+          "variant": "default",
+          "stamp": "sha256:1a1b10a07798809d8fbafed23e647499de3af4c850b4c7923f47e70e334b12fb"
+        },
+        {
+          "slot": "M2",
+          "id": "M2",
+          "version": "3.8.0",
+          "variant": "full",
+          "stamp": "sha256:9ea48d6c5d9f3ba4f6534de5e4fdb8e7877522ab38f72120bf26edc2a0371a36"
+        },
+        {
+          "slot": "M3",
+          "id": "M3",
+          "version": "3.8.0",
+          "variant": "default",
+          "stamp": "sha256:d660640e4621f9cd0b86246bdd38d7fc746ae7468f9f7728787be75d4394a9ac"
+        },
+        {
+          "slot": "M8",
+          "id": "M8",
+          "version": "3.8.0",
+          "variant": "default",
+          "stamp": "sha256:10824e73db2c6a9462bb2b6fd08bd98ccef5c06b4f41bf724f599ef4abf99801"
+        },
+        {
+          "slot": "M4",
+          "id": "M4",
+          "version": "3.8.0",
+          "variant": "default",
+          "stamp": "sha256:75a8342bf72e78d452f4846476ff685be6909e01c3bbe9fe59100c5b31f7ac67"
+        },
+        {
+          "slot": "M7",
+          "id": "M7",
+          "version": "3.8.0",
+          "variant": "default",
+          "stamp": "sha256:80b331d1c0dc5e71a48651ab61b8d83a5574d4d001a866df9fb23ef751c70745"
+        }
+      ]
+    },
+    "ACTS": {
+      "version": "3.8.0",
+      "stamp": "sha256:cff2b0cf136f9ee15ba1a7802d05dd222dd5271350accf63db23e58f4388bd2e",
+      "file": "spatiallang-acts.prompt.txt",
+      "composition": [
+        "M0",
+        "M1",
+        "M2slim",
+        "M5",
+        "M9",
+        "M6",
+        "M7"
+      ],
+      "modules": [
+        {
+          "slot": "M0",
+          "id": "M0",
+          "version": "3.8.0",
+          "variant": "default",
+          "stamp": "sha256:5a2c75009d6e47ab72b88a81a0592a80bb16f631bd9c9b745c7204025acf8fc5"
+        },
+        {
+          "slot": "M1",
+          "id": "M1",
+          "version": "3.8.0",
+          "variant": "default",
+          "stamp": "sha256:1a1b10a07798809d8fbafed23e647499de3af4c850b4c7923f47e70e334b12fb"
+        },
+        {
+          "slot": "M2slim",
+          "id": "M2",
+          "version": "3.8.0",
+          "variant": "slim",
+          "stamp": "sha256:3fbaad5305604ae3520db6f1be835afb1c04187c90d3966972989e8c3dd03cad"
+        },
+        {
+          "slot": "M5",
+          "id": "M5",
+          "version": "3.8.0",
+          "variant": "default",
+          "stamp": "sha256:c3a2366c7c13b0e547296e33fafbb2f084828930653ac07810073912631b96f4"
+        },
+        {
+          "slot": "M9",
+          "id": "M9",
+          "version": "3.8.0",
+          "variant": "default",
+          "stamp": "sha256:b6c95262806abf3de094af1429dd2163c7373dd4910e997d592b06ec7f2eea6e"
+        },
+        {
+          "slot": "M6",
+          "id": "M6",
+          "version": "3.8.0",
+          "variant": "default",
+          "stamp": "sha256:684c3de8838a82dfd6b7e74b2a0c05aefb38b43569af2566212318da2b03bac9"
+        },
+        {
+          "slot": "M7",
+          "id": "M7",
+          "version": "3.8.0",
+          "variant": "default",
+          "stamp": "sha256:80b331d1c0dc5e71a48651ab61b8d83a5574d4d001a866df9fb23ef751c70745"
+        }
+      ]
+    }
+  }
+}

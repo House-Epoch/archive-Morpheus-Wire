@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compileMapcog } from '../src/mtl/compiler.mjs';
+import { compileSpatialLang } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 import { loadExecutionProfile } from '../src/profile/resource-planner.mjs';
 import {
@@ -134,7 +134,7 @@ test('timeline look-ahead keys follow samples in horizon', () => {
 });
 
 test('planStreamingFromScene indexes compiled primitives', () => {
-  const result = compileMapcog(
+  const result = compileSpatialLang(
     [HEADER, 'R bld(rm=2) *', 'P ch c1 @80,0,80 label="C"'].join('\n'),
     registry,
   );
@@ -157,7 +157,7 @@ test('every registry object code places and compiles (MCG-REG-PLACE-ALL-CODES)',
       `P ${entry.code} e${i} @${i % 20},0,${Math.floor(i / 20)} label="n${i}"`,
     ].join('\n');
     try {
-      const r = compileMapcog(src, registry);
+      const r = compileSpatialLang(src, registry);
       if (!r.scene?.primitives?.length) {
         failures.push({ code: entry.code, reason: 'no primitives' });
       }

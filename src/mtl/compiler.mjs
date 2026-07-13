@@ -1,5 +1,5 @@
-import { parseMapcog, serializeMapcog } from './parser.mjs';
-import { MapcogSemanticError, MtlSemanticError, fail } from './errors.mjs';
+import { parseSpatialLang, serializeSpatialLang } from './parser.mjs';
+import { SpatialLangSemanticError, MtlSemanticError, fail } from './errors.mjs';
 import { PIPELINE_STAGES, stageIds } from './pipeline.mjs';
 import { seeded, hash32, PRNG_ID } from '../pcg/prng.mjs';
 import { planBuildingFromStatement } from '../pcg/building.mjs';
@@ -19,13 +19,39 @@ import { buildSpatialIndex, runSpatialQuery } from '../spatial/queries.mjs';
 import { planPath } from '../pcg/path.mjs';
 import { assertResourcePlan, loadExecutionProfile, planResources } from '../profile/resource-planner.mjs';
 import { applyStructuralRelations } from '../world/structural.mjs';
+import {
+  LARGE_VEHICLE_CODES,
+  SMALL_VEHICLE_ANCHORS,
+  instantiateVehicleAnchors,
+  planVehicleAssembly,
+} from '../pcg/vehicles.mjs';
+import {
+  attachToParent,
+  composeTransform,
+  findDottedParent,
+  translateHierarchy,
+} from '../world/parenting.mjs';
+import {
+  applyLazyShellLod,
+  collectFocusReferences,
+  inferDefaultScope,
+  resolvedFocusRoots,
+} from '../world/scope.mjs';
+import { editDistance } from '../registry/freeze.mjs';
+import {
+  planBedSet,
+  planDiningSet,
+  planRoomInterior,
+  planSofaTv,
+} from '../pcg/interiors.mjs';
 
-export { MapcogSemanticError, MtlSemanticError, PIPELINE_STAGES, stageIds };
+export { SpatialLangSemanticError, MtlSemanticError, PIPELINE_STAGES, stageIds };
 
 const PROFILE = loadExecutionProfile();
 const MAX_SOURCE_BYTES = PROFILE.budgets?.sourceBytes ?? 65536;
 const MAX_EXPANDED_ENTITIES = PROFILE.budgets?.expandedNodes ?? 12000;
 const MAX_PRIMITIVES = PROFILE.budgets?.expandedNodes ?? 12000;
+const ARRANGEMENT_CODES = new Set(['din', 'bed', 'stv']);
 
 function humanize(value) {
   const spaced = String(value).replaceAll('_', ' ').replaceAll('-', ' ').replace(/([a-z])([0-9]+)/gu, '$1 $2');
@@ -97,7 +123,7 @@ function geometryKey(primitive) {
  * Expansion/timeline remain collocated for shared mutable world bindings; stage
  * boundaries are traced when options.tracePipeline is true.
  */
-export function compileMapcog(source, registry, options = {}) {
+export function compileSpatialLang(source, registry, options = {}) {
   const pipelineCtx = {
     source,
     registry,
@@ -117,13 +143,15 @@ export function compileMapcog(source, registry, options = {}) {
   pipelineCtx.stageLog.push('decode');
 
   // --- parse ---
-  const ast = parseMapcog(source);
+  const ast = parseSpatialLang(source);
+  const effectiveScope = ast.header.scope ?? inferDefaultScope(ast.statements.filter((statement) => statement.type === 'rule'));
   pipelineCtx.stageLog.push('parse');
   const entities = new Map();
   const aliases = new Map();
   const primitives = [];
   const labels = [];
   const relations = [];
+  const dependencies = [];
   const cameras = [];
   const frames = [];
   const queryResults = [];
@@ -139,10 +167,16 @@ export function compileMapcog(source, registry, options = {}) {
   const queryStatements = [];
   const warnings = [];
   const ruleManifests = [];
+  const disclosedPlacementIds = new Set(
+    ast.statements.filter((statement) => statement.type === 'place').map((statement) => statement.id),
+  );
   const worldState = createEmptyWorldState({
     seed: ast.header.s,
     unit: ast.header.u ?? 'm',
     tod: ast.header.tod,
+    scope: effectiveScope,
+    moonPhase: ast.header.mn ?? null,
+    cloudCover: ast.header.cld ?? null,
   });
   let extraCounter = 0;
   let automaticPosition = 0;
@@ -162,6 +196,14 @@ export function compileMapcog(source, registry, options = {}) {
     code: 'extra',
     id: 'actor.person.extra',
     preview: { ...actorEntry.preview, color: '#cb8067' },
+  });
+  const socketEntry = Object.freeze({
+    code: 'socket',
+    id: 'anchor.vehicle.socket',
+    kind: 'anchor',
+    category: 'vehicle',
+    affordances: [],
+    preview: { shape: 'box', size: [0.05, 0.05, 0.05], color: '#000000' },
   });
 
   function ensureCapacity(site) {
@@ -190,9 +232,11 @@ export function compileMapcog(source, registry, options = {}) {
       id: entity.id + suffix,
       entityId: entity.id,
       semanticId: entity.semanticId,
+      entityCode: entity.entry?.code ?? null,
       label: entity.label,
       kind: entity.kind,
       role: entity.role ?? null,
+      floor: entity.floor ?? null,
       shape,
       size: shape === 'box' ? size : undefined,
       radius: shape === 'sphere' || shape === 'cylinder' || shape === 'cone' ? Math.max(size[0], size[2]) / 2 : undefined,
@@ -225,6 +269,15 @@ export function compileMapcog(source, registry, options = {}) {
     origin = null,
     ruleId = null,
     role = null,
+    parentId = null,
+    localPosition = null,
+    immutable = false,
+    renderable = true,
+    affordances = null,
+    floor = null,
+    placement = null,
+    lod = null,
+    variant = null,
   }) {
     if (entities.has(id) || tombstones.has(id)) fail('Duplicate or tombstoned entity ID ' + id, 'MCG305', 'P:' + id);
     ensureCapacity('P:' + id);
@@ -241,9 +294,18 @@ export function compileMapcog(source, registry, options = {}) {
       label: resolvedLabel(label, id, entry, resolvedKind),
       kind: resolvedKind,
       material,
-      affordances: new Set(entry.affordances ?? []),
+      affordances: new Set(affordances ?? entry.affordances ?? []),
       primitiveIds: [],
       deleted: false,
+      parentId,
+      localPosition: localPosition ? [...localPosition] : null,
+      inheritsTransform: Boolean(parentId),
+      immutable: Boolean(immutable),
+      addressableOnly: !renderable,
+      floor,
+      placement,
+      lod,
+      variant,
     };
     entities.set(id, entity);
     stableOrdinal += 1;
@@ -262,12 +324,19 @@ export function compileMapcog(source, registry, options = {}) {
         position: entity.position,
         rotation: entity.rotation,
         size: entity.size,
+        parentId: entity.parentId,
+        localPosition: entity.localPosition,
+        immutable: entity.immutable,
+        variant: entity.variant,
       });
     } catch {
       /* world-state scaffold must not block compile; errors re-thrown when fully enforced */
     }
     const materialRecord = material ? registry.materialsByCode.get(material) : null;
     const color = materialRecord?.color ?? entry.preview.color;
+    if (!renderable) {
+      return entity;
+    }
     if (resolvedKind === 'person') {
       addPrimitive(entity, ':body', 'box', [0.55, 1.35, 0.36], color, { position: [position[0], position[1] + 0.82, position[2]] });
       addPrimitive(entity, ':head', 'sphere', [0.56, 0.56, 0.56], '#e6aa86', { position: [position[0], position[1] + 1.72, position[2]] });
@@ -293,6 +362,39 @@ export function compileMapcog(source, registry, options = {}) {
     labels.push(labelRecord);
     entity.labelRecord = labelRecord;
     return entity;
+  }
+
+  function addAddressableAnchor(anchor, ruleId = null) {
+    return addEntity({
+      id: anchor.id,
+      entry: socketEntry,
+      position: anchor.position,
+      rotation: anchor.rotation ?? [0, 0, 0],
+      size: [0.05, 0.05, 0.05],
+      label: anchor.name ?? anchor.id.split('.').at(-1),
+      kind: 'anchor',
+      origin: 'generated',
+      ruleId: ruleId ?? anchor.parentId,
+      role: anchor.role ?? 'anchor-socket',
+      parentId: anchor.parentId,
+      localPosition: anchor.localPosition,
+      immutable: anchor.immutable !== false,
+      renderable: false,
+      affordances: anchor.affordances ?? [],
+    });
+  }
+
+  function addVehicleAnchors(entity) {
+    const anchors = instantiateVehicleAnchors({
+      code: entity.entry?.code,
+      parentId: entity.id,
+      parentPosition: entity.position,
+      parentRotation: entity.rotation,
+      entry: entity.entry,
+      variant: entity.variant,
+    });
+    for (const anchor of anchors) addAddressableAnchor(anchor, entity.ruleId ?? entity.id);
+    return anchors;
   }
 
   function exactEntity(reference) {
@@ -325,22 +427,59 @@ export function compileMapcog(source, registry, options = {}) {
 
   function placementBase(statement, position) {
     const entry = registry.byCode.get(statement.code);
-    if (!entry) fail('Unknown object code ' + statement.code, 'MCG201', 'P:' + statement.id);
+    if (!entry) {
+      const suggestion = [...registry.byCode.keys()]
+        .map((code) => ({ code, distance: editDistance(statement.code, code) }))
+        .sort((left, right) => left.distance - right.distance || left.code.localeCompare(right.code))[0]?.code ?? null;
+      fail('Unknown object code ' + statement.code, 'MCG201', 'P:' + statement.id, suggestion);
+    }
     if (statement.material && !registry.materialsByCode.has(statement.material)) fail('Unknown material ' + statement.material, 'MCG202', 'P:' + statement.id);
     const base = position ?? statement.position ?? defaultPosition();
     const expanded = [];
     for (let index = 0; index < statement.count; index += 1) {
       const id = statement.count === 1 ? statement.id : statement.id + '.' + (index + 1);
       const offset = rotateOffset(index, statement.count, Math.max(1.4, entry.preview.size[0]));
+      const dottedParentId = findDottedParent(id, entities);
+      const explicitParent = statement._parentId ? entities.get(statement._parentId) : null;
+      const dottedParent = dottedParentId ? entities.get(dottedParentId) : null;
+      const parent = explicitParent ?? dottedParent;
+      const localBase = position
+        ? statement._localPosition ?? [0, 0, 0]
+        : statement.position ?? base;
+      const localPosition = addVector(localBase, offset);
+      const transform = parent
+        ? composeTransform(parent, localPosition, statement.rotation)
+        : { position: addVector(base, offset), rotation: statement.rotation };
       const entity = addEntity({
         id,
         entry,
-        position: addVector(base, offset),
-        rotation: statement.rotation,
+        position: transform.position,
+        rotation: transform.rotation,
         size: previewSize(entry, statement.size),
         label: statement.count === 1 ? statement.label : statement.label ? statement.label + ' ' + (index + 1) : null,
         material: statement.material,
+        parentId: parent?.id ?? null,
+        localPosition: parent ? localPosition : null,
+        variant: statement.variant ?? null,
       });
+      if (statement.size) {
+        const defaults = entry.preview?.size ?? statement.size;
+        const exceptional = statement.size.some((value, axis) => value < defaults[axis] * 0.67 || value > defaults[axis] * 1.5);
+        if (exceptional) {
+          const intentional = Boolean(statement.sizeIntentional ?? statement.intentionalSize);
+          warnings.push({
+            code: intentional ? 'MCG-SIZE-INTENTIONAL' : 'MCG-SIZE-WARN',
+            severity: 'warning',
+            message: intentional
+              ? id + ' intentionally exceeds the catalog sanity band; s!= confirmation retained.'
+              : id + ' size is outside the catalog sanity band; use s!= to confirm intent.',
+            repairLine: intentional
+              ? 'E? P:' + id + ' size-intentional confirmed=yes'
+              : 'E? P:' + id + ' size-out-of-range sugg=s!=',
+          });
+        }
+      }
+      if (Object.hasOwn(SMALL_VEHICLE_ANCHORS, entry.code)) addVehicleAnchors(entity);
       expanded.push(entity);
       if (statement.count > 1) registerAlias(statement.id + (index + 1), id);
     }
@@ -359,7 +498,13 @@ export function compileMapcog(source, registry, options = {}) {
       origin: 'generated',
       ruleId: options.ruleId ?? null,
     });
+    if (!entity.parentId) {
+      const dottedParentId = findDottedParent(id, entities);
+      const dottedParent = dottedParentId ? entities.get(dottedParentId) : null;
+      if (dottedParent) attachToParent(entity, dottedParent);
+    }
     for (const alias of aliasesToAdd) registerAlias(alias, id);
+    if (Object.hasOwn(SMALL_VEHICLE_ANCHORS, code)) addVehicleAnchors(entity);
     return entity;
   }
 
@@ -370,15 +515,35 @@ export function compileMapcog(source, registry, options = {}) {
     return value;
   }
 
+  function explicitRuleId(statement) {
+    return statement.instanceId ?? statement.id ?? null;
+  }
+
+  function placementDisclosures(rootId, rootPosition = [0, 0, 0]) {
+    return ast.statements
+      .filter((candidate) => candidate.type === 'place' && candidate.id.startsWith(rootId + '.'))
+      .map((candidate) => ({
+        code: candidate.code,
+        id: candidate.id,
+        position: candidate.position
+          ? addVector(rootPosition, candidate.position)
+          : [...rootPosition],
+        size: candidate.size ? previewSize(registry.byCode.get(candidate.code), candidate.size) : undefined,
+        label: candidate.label,
+      }))
+      .sort((left, right) => left.id.localeCompare(right.id));
+  }
+
   function expandBuilding(statement) {
     ruleCounter += 1;
-    const id = 'bld' + ruleCounter;
+    const id = explicitRuleId(statement) ?? (statement.code === 'sty' ? 'sty' : 'bld') + ruleCounter;
     const story = resolveStoryCounts(statement);
+    const basePosition = defaultPosition();
     let plan;
     try {
       plan = planBuildingFromStatement(statement, {
         ruleId: id,
-        basePosition: defaultPosition(),
+        basePosition,
         seed: statement.seed ?? ast.header.s,
       });
     } catch (error) {
@@ -387,6 +552,7 @@ export function compileMapcog(source, registry, options = {}) {
 
     const generatedIds = [];
     for (const ent of plan.entities) {
+      if (disclosedPlacementIds.has(ent.id)) continue;
       const entity = addGenerated(ent.code, ent.id, ent.position, ent.aliases ?? [], {
         size: ent.size,
         label: ent.label,
@@ -394,25 +560,31 @@ export function compileMapcog(source, registry, options = {}) {
         wireframe: ent.wireframe,
         ruleId: id,
         role: ent.role ?? null,
+        floor: ent.floor ?? null,
+        placement: ent.placement ?? null,
+        lod: ent.lod ?? null,
       });
       generatedIds.push(entity.id);
       if (ent.floor != null) entity.floor = ent.floor;
       if (ent.kind) entity.roomKind = ent.kind;
+      if (ent.parentId) entity.parentId = ent.parentId;
+      if (ent.localPosition) entity.localPosition = [...ent.localPosition];
     }
 
     registerAlias('building', id);
     worldState.ruleActivations.push({
       ordinal: ruleCounter,
-      code: 'bld',
+      code: statement.code,
       rootId: id,
       sourceLine: statement.line,
       args: statement.args,
       storiesAbove: plan.storiesAbove ?? story.aboveGround,
       storiesBelow: plan.storiesBelow ?? story.basement,
+      rulePackVersion: plan.rulePackVersion ?? '1.0.0',
     });
     ruleManifests.push({
       ordinal: ruleCounter,
-      code: 'bld',
+      code: statement.code,
       rootId: id,
       sourceLine: statement.line,
       args: statement.args,
@@ -421,30 +593,53 @@ export function compileMapcog(source, registry, options = {}) {
       generatedIds: [...new Set(generatedIds)],
       rooms: (plan.rooms || []).map((r) => r.id),
       shellSize: plan.shellSize,
+      disclosures: placementDisclosures(id, basePosition).map((item) => item.id),
+      rulePackVersion: plan.rulePackVersion ?? '1.0.0',
+      interiors: plan.interiors ?? null,
+      gateAssertions: plan.gateAssertions ?? null,
+      hermetic: true,
     });
   }
 
   function expandCity(statement) {
     ruleCounter += 1;
-    const id = 'city' + ruleCounter;
+    const id = explicitRuleId(statement) ?? (statement.code === 'stl' ? 'stl' : 'city') + ruleCounter;
+    const basePosition = defaultPosition();
+    const disclosures = placementDisclosures(id, basePosition);
+    if (explicitRuleId(statement) && !entities.has(id)) {
+      addEntity({
+        id,
+        entry: socketEntry,
+        position: basePosition,
+        label: id,
+        kind: 'assembly',
+        origin: 'generated',
+        ruleId: id,
+        role: 'assembly-root',
+        renderable: false,
+      });
+    }
     let plan;
     try {
       plan = planCityFromStatement(statement, {
         ruleId: id,
-        basePosition: defaultPosition(),
+        basePosition,
         seed: statement.seed ?? statement.args?.seed ?? ast.header.s,
+        disclosures,
       });
     } catch (error) {
       fail(error.message, error.code ?? 'MCG310', 'R:' + (statement.line ?? id));
     }
     const generatedIds = [];
     for (const ent of plan.entities) {
+      if (ent.disclosed || disclosedPlacementIds.has(ent.id)) continue;
       const entity = addGenerated(ent.code, ent.id, ent.position, ent.aliases ?? [], {
         size: ent.size,
         label: ent.label,
         rotation: ent.rotation ?? [0, 0, 0],
         ruleId: id,
         role: ent.role ?? null,
+        lod: ent.lod ?? null,
       });
       generatedIds.push(entity.id);
       if (ent.connects) entity.connects = ent.connects;
@@ -459,16 +654,17 @@ export function compileMapcog(source, registry, options = {}) {
     }
     worldState.ruleActivations.push({
       ordinal: ruleCounter,
-      code: 'city',
+      code: statement.code,
       rootId: id,
       sourceLine: statement.line,
       args: statement.args,
       storiesAbove: 0,
       storiesBelow: 0,
+      rulePackVersion: '1.0.0',
     });
     ruleManifests.push({
       ordinal: ruleCounter,
-      code: 'city',
+      code: statement.code,
       rootId: id,
       sourceLine: statement.line,
       args: statement.args,
@@ -478,12 +674,18 @@ export function compileMapcog(source, registry, options = {}) {
       roads: plan.roads,
       modules: plan.modules,
       reachable: plan.reachable,
+      population: plan.population,
+      stock: plan.stock,
+      roadTier: plan.roadTier,
+      lotM: plan.lotM,
+      disclosures: disclosures.map((item) => item.id),
+      rulePackVersion: '1.0.0',
     });
   }
 
   function expandPath(statement) {
     ruleCounter += 1;
-    const id = 'path' + ruleCounter;
+    const id = explicitRuleId(statement) ?? 'path' + ruleCounter;
     const anchor = statement.anchor || 'rd';
     if (anchor !== 'rd' && anchor !== 'geo') {
       fail('path anchor must be rd or geo', 'MCG310', 'R:' + (statement.line ?? id));
@@ -540,6 +742,7 @@ export function compileMapcog(source, registry, options = {}) {
       args: { ...(statement.args || {}), anchor, token, controlCount: plan.controls.length },
       storiesAbove: 0,
       storiesBelow: 0,
+      rulePackVersion: '1.0.0',
     });
     ruleManifests.push({
       ordinal: ruleCounter,
@@ -550,24 +753,214 @@ export function compileMapcog(source, registry, options = {}) {
       storiesAbove: 0,
       storiesBelow: 0,
       generatedIds: [id],
+      rulePackVersion: '1.0.0',
+    });
+  }
+
+  function expandVehicle(statement) {
+    ruleCounter += 1;
+    const id = explicitRuleId(statement) ?? statement.code + ruleCounter;
+    const basePosition = defaultPosition();
+    let plan;
+    try {
+      plan = planVehicleAssembly({
+        code: statement.code,
+        ruleId: id,
+        args: statement.args,
+        basePosition,
+        seed: statement.seed ?? ast.header.s,
+      });
+    } catch (error) {
+      fail(error.message, error.code ?? 'MCG310', 'R:' + (statement.line ?? id));
+    }
+    const generatedIds = [];
+    for (const ent of plan.entities) {
+      const entity = addGenerated(ent.code, ent.id, ent.position, ent.aliases ?? [], {
+        size: ent.size,
+        label: ent.label,
+        rotation: ent.rotation ?? [0, 0, 0],
+        ruleId: id,
+        role: ent.role,
+        parentId: ent.parentId ?? null,
+        localPosition: ent.localPosition ?? null,
+        lod: ent.lod ?? null,
+      });
+      entity.lod = ent.lod ?? null;
+      entity.dualIdentity = Boolean(ent.dualIdentity);
+      generatedIds.push(entity.id);
+    }
+    for (const anchor of plan.anchors) {
+      addAddressableAnchor(anchor, id);
+      generatedIds.push(anchor.id);
+    }
+    worldState.ruleActivations.push({
+      ordinal: ruleCounter,
+      code: statement.code,
+      rootId: id,
+      sourceLine: statement.line,
+      args: statement.args,
+      storiesAbove: 0,
+      storiesBelow: 0,
+      rulePackVersion: plan.rulePackVersion,
+    });
+    ruleManifests.push({
+      ordinal: ruleCounter,
+      code: statement.code,
+      rootId: id,
+      sourceLine: statement.line,
+      args: statement.args,
+      generatedIds,
+      rows: plan.rows,
+      seatsPerRow: plan.seatsPerRow,
+      dualIdentity: true,
+      rulePackVersion: plan.rulePackVersion,
+    });
+  }
+
+  function expandArrangement(statement) {
+    ruleCounter += 1;
+    const id = explicitRuleId(statement) ?? statement.code + ruleCounter;
+    const basePosition = defaultPosition();
+    addEntity({
+      id,
+      entry: socketEntry,
+      position: basePosition,
+      label: id,
+      kind: 'assembly',
+      origin: 'generated',
+      ruleId: id,
+      role: 'arrangement-root',
+      renderable: false,
+    });
+    const plan = statement.code === 'din'
+      ? planDiningSet({ arrangementId: id })
+      : statement.code === 'bed'
+        ? planBedSet({ arrangementId: id })
+        : planSofaTv({ arrangementId: id });
+    const generatedIds = [id];
+    for (const item of plan.items) {
+      const position = addVector(basePosition, item.position);
+      const entity = addGenerated(item.code, item.id, position, [], {
+        size: item.size,
+        rotation: item.rotation,
+        label: humanize(item.child),
+        ruleId: id,
+        role: 'arrangement-item',
+        parentId: id,
+        localPosition: item.position,
+      });
+      generatedIds.push(entity.id);
+    }
+    worldState.ruleActivations.push({
+      ordinal: ruleCounter,
+      code: statement.code,
+      rootId: id,
+      sourceLine: statement.line,
+      args: statement.args,
+      rulePackVersion: '1.0.0',
+    });
+    ruleManifests.push({
+      ordinal: ruleCounter,
+      code: statement.code,
+      rootId: id,
+      sourceLine: statement.line,
+      args: statement.args,
+      generatedIds,
+      arrangementType: plan.type,
+      assertions: plan.assertions,
+      compressed: true,
+      rulePackVersion: '1.0.0',
+    });
+  }
+
+  function expandRoom(statement) {
+    ruleCounter += 1;
+    const id = explicitRuleId(statement) ?? 'rom' + ruleCounter;
+    const basePosition = defaultPosition();
+    const size = [4.1, 0.12, 4.1];
+    addGenerated('rm', id, basePosition, [id], {
+      size,
+      label: humanize(statement.args?.type ?? 'room'),
+      ruleId: id,
+      role: 'room',
+    });
+    let plan;
+    try {
+      plan = planRoomInterior({
+        roomId: id,
+        roomType: String(statement.args?.type ?? 'rm'),
+        center: basePosition,
+        size,
+        entry: { side: 'w' },
+        seed: statement.seed ?? ast.header.s,
+        halfBath: String(statement.args?.type ?? '') === 'bth',
+      });
+    } catch (error) {
+      fail(error.message, error.code ?? 'MCG310', 'R:' + (statement.line ?? id));
+    }
+    const generatedIds = [id];
+    for (const item of plan.items) {
+      const entity = addGenerated(item.code, item.id, item.position, [], {
+        size: item.size,
+        rotation: item.rotation,
+        label: humanize(item.child),
+        ruleId: id,
+        role: 'furnishing',
+      });
+      generatedIds.push(entity.id);
+    }
+    worldState.ruleActivations.push({
+      ordinal: ruleCounter,
+      code: statement.code,
+      rootId: id,
+      sourceLine: statement.line,
+      args: statement.args,
+      rulePackVersion: '1.0.0',
+    });
+    ruleManifests.push({
+      ordinal: ruleCounter,
+      code: statement.code,
+      rootId: id,
+      sourceLine: statement.line,
+      args: statement.args,
+      generatedIds,
+      interior: plan,
+      gateAssertions: { gate1: plan.assertions },
+      hermetic: true,
+      rulePackVersion: '1.0.0',
     });
   }
 
   function expandRule(statement) {
-    if (!registry.rulesByCode.has(statement.code)) fail('Unknown rule code ' + statement.code, 'MCG204', 'R:' + statement.code);
+    const supportedV38 = statement.code === 'stl' || statement.code === 'rom' || statement.code === 'sty' || ARRANGEMENT_CODES.has(statement.code) || LARGE_VEHICLE_CODES.has(statement.code);
+    if (!registry.rulesByCode.has(statement.code) && !supportedV38) fail('Unknown rule code ' + statement.code, 'MCG204', 'R:' + statement.code);
     try {
       validateRuleStatement(statement);
     } catch (error) {
-      fail(error.message, error.code ?? 'MCG310', error.site ?? 'R:' + statement.code);
+      if (!supportedV38) fail(error.message, error.code ?? 'MCG310', error.site ?? 'R:' + statement.code);
     }
-    if (statement.code === 'bld') expandBuilding(statement);
-    else if (statement.code === 'city') expandCity(statement);
-    else expandPath(statement);
+    if (statement.code === 'hs' || statement.code === 'sty') expandBuilding(statement);
+    else if (statement.code === 'city' || statement.code === 'stl') expandCity(statement);
+    else if (statement.code === 'path') expandPath(statement);
+    else if (statement.code === 'rom') expandRoom(statement);
+    else if (ARRANGEMENT_CODES.has(statement.code)) expandArrangement(statement);
+    else expandVehicle(statement);
   }
 
   for (const statement of ast.statements) {
     if (statement.type === 'world') continue;
-    if (statement.type === 'error') fail('E lines are engine output and cannot execute', 'MCG110', statement.site);
+    if (statement.type === 'error') {
+      if (statement.severity === 'warning') {
+        warnings.push({
+          code: statement.errorCode,
+          severity: 'warning',
+          message: statement.fields.join(' '),
+          repairLine: 'E? ' + statement.site + ' ' + statement.errorCode + (statement.fields.length ? ' ' + statement.fields.join(' ') : ''),
+        });
+        continue;
+      }
+      fail('E lines are engine output and cannot execute', 'MCG110', statement.site);
+    }
     if (statement.type === 'place') {
       if (statement.atRef) deferredPlacements.push(statement);
       else placementBase(statement);
@@ -584,6 +977,8 @@ export function compileMapcog(source, registry, options = {}) {
 
   for (const statement of deferredPlacements) {
     const target = resolveReference(statement.atRef, [0, 0, 0], 'P:' + statement.id);
+    statement._parentId = target.id;
+    statement._localPosition = [0, 0, 0];
     placementBase(statement, target.position);
   }
 
@@ -595,13 +990,18 @@ export function compileMapcog(source, registry, options = {}) {
 
   for (const statement of castStatements) {
     if (entities.has(statement.name) || aliases.has(statement.name)) fail('Cast name collides with entity ID ' + statement.name, 'MCG305', 'C:' + statement.name);
-    let position = statement.position ?? (statement.atRef ? resolveReference(statement.atRef, [0, 0, 0], 'C:' + statement.name).position : defaultPosition());
+    const castParent = statement.atRef
+      ? resolveReference(statement.atRef, [0, 0, 0], 'C:' + statement.name)
+      : null;
+    let position = statement.position ?? (castParent ? castParent.position : defaultPosition());
+    let castLocalPosition = castParent ? [0, 0, 0] : null;
     if (statement.atRef && castTargetTotals.get(statement.atRef) > 1) {
       const seen = castTargetSeen.get(statement.atRef) ?? 0;
       const total = castTargetTotals.get(statement.atRef);
       const angle = (Math.PI * 2 * seen) / total;
       const radius = 1.25 + Math.min(1, total * 0.08);
-      position = addVector(position, [Math.cos(angle) * radius, 0, Math.sin(angle) * radius]);
+      castLocalPosition = [Math.cos(angle) * radius, 0, Math.sin(angle) * radius];
+      position = composeTransform(castParent, castLocalPosition).position;
       castTargetSeen.set(statement.atRef, seen + 1);
     }
     if (statement.pose && !registry.posesByCode.has(statement.pose.code)) {
@@ -613,6 +1013,8 @@ export function compileMapcog(source, registry, options = {}) {
       position,
       label: statement.label,
       kind: 'person',
+      parentId: castParent?.id ?? null,
+      localPosition: castLocalPosition,
     });
     if (statement.pose) {
       person.pose = { code: statement.pose.code, index: statement.pose.index ?? null };
@@ -621,15 +1023,19 @@ export function compileMapcog(source, registry, options = {}) {
   }
 
   for (const statement of extrasStatements) {
-    const base = statement.position ?? (statement.atRef ? resolveReference(statement.atRef, [0, 0, 0], 'X').position : defaultPosition());
+    const extrasParent = statement.atRef ? resolveReference(statement.atRef, [0, 0, 0], 'X') : null;
+    const base = statement.position ?? (extrasParent ? extrasParent.position : defaultPosition());
     for (let index = 0; index < statement.count; index += 1) {
       extraCounter += 1;
       const id = 'Xt' + extraCounter;
+      const localPosition = rotateOffset(index, statement.count, 1.15);
       const extra = addEntity({
         id,
         entry: extraEntry,
-        position: addVector(base, rotateOffset(index, statement.count, 1.15)),
+        position: extrasParent ? composeTransform(extrasParent, localPosition).position : addVector(base, localPosition),
         kind: 'person',
+        parentId: extrasParent?.id ?? null,
+        localPosition: extrasParent ? localPosition : null,
       });
       if (statement.pose) {
         if (!registry.posesByCode.has(statement.pose.code)) fail('Unknown pose ' + statement.pose.code, 'MCG205', 'X');
@@ -655,6 +1061,10 @@ export function compileMapcog(source, registry, options = {}) {
       start: time,
       end: time,
     });
+    if (['on', 'sit', 'lay', 'kne'].includes(relationCode)) {
+      moveEntity(subject, target.position);
+      attachToParent(subject, target);
+    }
     return { relation: relationCode, target: target.id };
   }
 
@@ -664,7 +1074,15 @@ export function compileMapcog(source, registry, options = {}) {
 
   for (const statement of relationStatements) {
     if (statement.type === 'relation') addRelation(statement.subject, statement.relation, statement.target, 'L:' + statement.line);
-    else for (const relation of statement.relations) addRelation(statement.subject, relation.relation, relation.target, 'L:' + statement.line);
+    else {
+      for (const relation of statement.relations) {
+        if (relation.relation === 'dep') {
+          const subject = resolveReference(statement.subject, [0, 0, 0], 'L:' + statement.line);
+          const target = resolveReference(relation.target, subject.position, 'L:' + statement.line);
+          dependencies.push({ source: subject.id, target: target.id, mode: 'atomic-hermetic-cluster' });
+        } else addRelation(statement.subject, relation.relation, relation.target, 'L:' + statement.line);
+      }
+    }
   }
 
   function materialize(targetRef, materialCode, site) {
@@ -680,24 +1098,70 @@ export function compileMapcog(source, registry, options = {}) {
     const delta = [position[0] - entity.position[0], position[1] - entity.position[1], position[2] - entity.position[2]];
     entity.position = [...position];
     for (const primitive of primitives) if (primitive.entityId === entity.id) primitive.position = addVector(primitive.position, delta);
-    entity.labelRecord.position = addVector(entity.labelRecord.position, delta);
+    if (entity.labelRecord) entity.labelRecord.position = addVector(entity.labelRecord.position, delta);
   }
 
   for (const statement of deltaStatements) {
     if (statement.operation === 'add') {
-      const placement = statement.placement;
-      if (placement.atRef) {
-        const target = resolveReference(placement.atRef, [0, 0, 0], 'D:' + statement.line);
-        placementBase(placement, target.position);
-      } else placementBase(placement);
+      const payload = statement.payload ?? statement.placement;
+      if (payload.type === 'place') {
+        if (payload.atRef) {
+          const target = resolveReference(payload.atRef, [0, 0, 0], 'D:' + statement.line);
+          payload._parentId = target.id;
+          payload._localPosition = [0, 0, 0];
+          placementBase(payload, target.position);
+        } else placementBase(payload);
+      } else if (payload.type === 'cast') {
+        if (entities.has(payload.name) || aliases.has(payload.name)) fail('Cast name collides with entity ID ' + payload.name, 'MCG305', 'D:' + statement.line);
+        const parent = payload.atRef ? resolveReference(payload.atRef, [0, 0, 0], 'D:' + statement.line) : null;
+        const person = addEntity({
+          id: payload.name,
+          entry: actorEntry,
+          position: payload.position ?? parent?.position ?? defaultPosition(),
+          label: payload.label,
+          kind: 'person',
+          origin: 'cast',
+          parentId: parent?.id ?? null,
+          localPosition: parent ? [0, 0, 0] : null,
+        });
+        if (payload.pose) person.pose = { ...payload.pose };
+        for (const relation of payload.relations ?? []) {
+          addRelation(person.id, relation.relation, relation.target, 'D:' + statement.line);
+        }
+      } else if (payload.type === 'extras') {
+        const parent = payload.atRef ? resolveReference(payload.atRef, [0, 0, 0], 'D:' + statement.line) : null;
+        const base = payload.position ?? parent?.position ?? defaultPosition();
+        for (let index = 0; index < payload.count; index += 1) {
+          extraCounter += 1;
+          const localPosition = rotateOffset(index, payload.count, 1.15);
+          const extra = addEntity({
+            id: 'Xt' + extraCounter,
+            entry: extraEntry,
+            position: parent ? composeTransform(parent, localPosition).position : addVector(base, localPosition),
+            kind: 'person',
+            origin: 'extra',
+            parentId: parent?.id ?? null,
+            localPosition: parent ? localPosition : null,
+          });
+          if (payload.pose) extra.pose = { ...payload.pose };
+        }
+      } else fail('D add payload must be P, C, or X', 'MCG310', 'D:' + statement.line);
       continue;
     }
     if (statement.operation === 'mov') {
-      moveEntity(resolveReference(statement.target, [0, 0, 0], 'D:' + statement.line), statement.position);
+      const entity = resolveReference(statement.target, [0, 0, 0], 'D:' + statement.line);
+      if (entity.immutable) fail('Anchor sockets are immutable', 'MCG311', 'D:' + statement.line);
+      const delta = [
+        statement.position[0] - entity.position[0],
+        statement.position[1] - entity.position[1],
+        statement.position[2] - entity.position[2],
+      ];
+      translateHierarchy(entity.id, delta, entities, moveEntity);
       continue;
     }
     if (statement.operation === 'del') {
       const entity = resolveReference(statement.target, [0, 0, 0], 'D:' + statement.line);
+      if (entity.immutable) fail('Anchor sockets are immutable', 'MCG311', 'D:' + statement.line);
       entity.deleted = true;
       tombstones.add(entity.id);
       continue;
@@ -796,16 +1260,34 @@ export function compileMapcog(source, registry, options = {}) {
     const entity = entities.get(label.id);
     if (entity?.pose?.code) label.pose = entity.pose.code;
   }
-  if (liveLabels.length !== [...entities.values()].filter((entity) => !entity.deleted).length) {
+  const liveRenderableEntities = [...entities.values()].filter((entity) => !entity.deleted && !entity.addressableOnly);
+  if (liveLabels.length !== liveRenderableEntities.length) {
     fail('Every live entity must have exactly one label', 'MCG403');
   }
   const personCount = [...entities.values()].filter((entity) => !entity.deleted && entity.kind === 'person').length;
   const personLabelCount = liveLabels.filter((label) => label.kind === 'person').length;
   if (personCount !== personLabelCount) fail('Every person must have an over-person name label', 'MCG403');
 
+  const focusReferences = collectFocusReferences(ast);
+  const focusRoots = resolvedFocusRoots(
+    focusReferences,
+    entities,
+    aliases,
+    ruleManifests.map((rule) => rule.rootId),
+  );
+  for (const root of options.focusRoots ?? []) focusRoots.add(root);
+  const lodPlan = applyLazyShellLod({
+    entities,
+    primitives: livePrimitives,
+    labels: liveLabels,
+    rules: ruleManifests,
+    focusRoots,
+    solveMode: options.solveMode === 'lazy' ? 'lazy' : 'eager',
+  });
+
   const uniqueGeometryKeys = new Set(livePrimitives.map(geometryKey));
   const duration = Math.max(0, ...frames.map((frame) => frame.time), ...cameras.map((camera) => camera.time));
-  const canonicalSource = serializeMapcog(ast);
+  const canonicalSource = serializeSpatialLang(ast);
 
   // Gate G: plan resources and fail before returning Scene IR for browser use.
   const resourcePlan = planResources({
@@ -835,6 +1317,7 @@ export function compileMapcog(source, registry, options = {}) {
   const resolutionManifest = buildResolutionManifest({
     seed: ast.header.s,
     registry,
+    profile: { id: activeProfile.id, version: activeProfile.version },
     worldHash,
     canonicalSource,
     rules: ruleManifests,
@@ -849,6 +1332,7 @@ export function compileMapcog(source, registry, options = {}) {
         label: entity.label,
         kind: entity.kind,
         position: entity.position,
+        variant: entity.variant ?? null,
         aliases: [...aliases.entries()].filter(([, target]) => target === entity.id).map(([alias]) => alias),
         tombstoned: false,
       })),
@@ -909,6 +1393,31 @@ export function compileMapcog(source, registry, options = {}) {
     indexedCount: spatialIndex.indexedCount,
     primitiveCount: spatialIndex.primitiveCount,
   };
+  scene.scope = effectiveScope;
+  scene.lod = lodPlan;
+  scene.hermetic = {
+    default: true,
+    dependencies: dependencies
+      .map((dependency) => ({ ...dependency }))
+      .sort((left, right) => left.source.localeCompare(right.source) || left.target.localeCompare(right.target)),
+  };
+  scene.sky = {
+    moonPhase: ast.header.mn ?? null,
+    cloudCover: ast.header.cld ?? null,
+    weather: 'unsupported-static-sky',
+  };
+  scene.parenting = {
+    rule: '@parent.path and on=/sit=/lay=/kne= inherit parent transforms',
+    parents: Object.fromEntries(
+      [...entities.values()]
+        .filter((entity) => !entity.deleted && entity.parentId)
+        .map((entity) => [entity.id, entity.parentId]),
+    ),
+    immutableAnchors: [...entities.values()]
+      .filter((entity) => !entity.deleted && entity.immutable)
+      .map((entity) => entity.id)
+      .sort(),
+  };
 
   pipelineCtx.stageLog.push('emit');
   const stages = pipelineCtx.stageLog.slice();
@@ -966,4 +1475,4 @@ export function compileMapcog(source, registry, options = {}) {
   };
 }
 
-export const compileMtl = compileMapcog;
+export const compileMtl = compileSpatialLang;

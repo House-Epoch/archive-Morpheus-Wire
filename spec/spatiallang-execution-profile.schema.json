@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:mapcog:schema:execution-profile:0.1.1",
-  "title": "Mapcog Execution Profile",
+  "$id": "urn:spatiallang:schema:execution-profile:0.1.1",
+  "title": "SpatialLang Execution Profile",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -25,7 +25,7 @@
       "type": "string"
     },
     "format": {
-      "const": "mapcog-execution-profile"
+      "const": "spatiallang-execution-profile"
     },
     "formatVersion": {
       "const": "0.1.1"

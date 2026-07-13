@@ -1,5 +1,5 @@
 /**
- * Portable Mapcog bundle writer (Gate F).
+ * Portable SpatialLang bundle writer (Gate F).
  * JSON archive with canonical source, Scene IR, manifests, optional storyboard, hashes.
  */
 import { createHash } from 'node:crypto';
@@ -14,7 +14,7 @@ function sha256Json(value) {
 }
 
 /**
- * @param {object} compiled result of compileMapcog
+ * @param {object} compiled result of compileSpatialLang
  * @param {{includeStoryboard?:boolean,storyboardWidth?:number,storyboardHeight?:number,maxShots?:number,includePngBase64?:boolean}} options
  */
 export function buildPortableBundle(compiled, options = {}) {
@@ -70,7 +70,7 @@ export function buildPortableBundle(compiled, options = {}) {
   }
 
   const manifest = {
-    format: 'mapcog-bundle',
+    format: 'spatiallang-bundle',
     formatVersion: '0.1.1',
     wireRevision: '0.1.1',
     createdAt: new Date().toISOString(),
@@ -97,7 +97,7 @@ export function buildPortableBundle(compiled, options = {}) {
   });
 
   return {
-    format: 'mapcog-bundle',
+    format: 'spatiallang-bundle',
     formatVersion: '0.1.1',
     bundleHash,
     manifest,

@@ -1,19 +1,26 @@
-# Mapcog v3.1 Symbolic World Language
+# SpatialLang v3.8 Symbolic World Language
 
-Status: Draft 0.1.1  
+> **Wire-language compatibility baseline.** This document specifies the stable
+> `0.1.1` ASCII wire envelope. The published v3.8 implementation profile,
+> canonical mnemonic migration, current gate evidence, and deliberate horizon
+> are controlled by [`SPATIALLANG_V3_8_IMPLEMENTATION.md`](SPATIALLANG_V3_8_IMPLEMENTATION.md).
+> Legacy mnemonic examples below remain accepted input, but canonical output
+> uses the v3.8 replacements documented there.
+
+Status: Compatibility baseline for published profile `3.8.0`  
 Wire revision: 0.1.1  
-Source design: `mapcog_v3_1_corrected.mmap`  
-Normative grammar: `mapcog-v3.ebnf`  
-Normative registry: `mapcog-core.registry.json`  
-Default web profile: `mapcog-web-lowram.profile.json`
+Source design: `docs/SpatialLang_v3_8.mmap`  
+Normative grammar: `spatiallang-v3.ebnf`  
+Normative registry: `spatiallang-core.registry.json`  
+Default web profile: `spatiallang-web-lowram.profile.json`
 
-This document turns the corrected Mapcog v3.1 mind map into an implementable contract. The corrected map is a breaking replacement for the earlier Unicode-glyph MTL3 draft. A conforming 0.1.1 authoring tool emits the line-oriented ASCII language specified here; it does not mix the two syntaxes.
+This document turns the SpatialLang v3.8 mind map into an implementable contract. The corrected map is a breaking replacement for the earlier Unicode-glyph MTL3 draft. A conforming 0.1.1 authoring tool emits the line-oriented ASCII language specified here; it does not mix the two syntaxes.
 
 The words **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** are normative.
 
 ## 1. Purpose and scope
 
-Mapcog is a compact, deterministic interchange language between natural-language planning and a procedural 3D engine:
+SpatialLang is a compact, deterministic interchange language between natural-language planning and a procedural 3D engine:
 
 ~~~text
 natural-language brief
@@ -22,13 +29,13 @@ natural-language brief
 LLM + cached grammar + registry + worked examples
         |
         v
-Mapcog source (.mcg)
+SpatialLang source (.mcg)
         |
         v
 strict parser -> validator -> PCG expansion -> canonical Scene IR
         |                                      |
         v                                      v
-canonical Mapcog                         low-RAM web renderer
+canonical SpatialLang                         low-RAM web renderer
         |                                      |
         v                                      v
 deltas / acts / queries              HTML world + labeled previews
@@ -84,7 +91,7 @@ The first executable line MUST be exactly one `W` statement. Subsequent statemen
 
 | Prefix | Name | Direction | Meaning |
 |---|---|---|---|
-| `W` | World | author to engine | Seed, units, and time of day. |
+| `W` | World | author to engine | Seed, units, scope, and static sky. |
 | `P` | Place | author to engine | Explicit entity placement. |
 | `R` | Rule | author to engine | Deterministic PCG rule activation. |
 | `L` | Link | author to engine | Spatial or actor relation. |
@@ -95,19 +102,19 @@ The first executable line MUST be exactly one `W` statement. Subsequent statemen
 | `M` | Material | author to engine | Material/finish override. |
 | `D` | Delta | author to engine | Mutation of a previously materialized world. |
 | `Q` | Query | author to engine | Spatial calculation request. |
-| `E` | Error | engine to author | Machine-readable repair diagnostic. |
+| `E!` / `E?` | Error | engine to author | Hard repair diagnostic / non-blocking warning. Legacy `E` is accepted as hard. |
 
-An engine MUST reject an `E` line in executable authoring input. An authoring agent MAY consume an `E` line as repair feedback.
+An engine MUST reject an `E!`, `E?`, or legacy `E` line in executable authoring input. An authoring agent MAY consume these lines as repair feedback.
 
 ## 5. World and placement statements
 
 ### 5.1 World header
 
 ~~~mcg
-W seed=4471 u=m tod=dusk
+W seed=4471 u=m tod=dusk scope=region mn=4 cld=2
 ~~~
 
-`seed` is a nonnegative safe integer, `u` is `m`, and `tod` is one of `dawn`, `day`, `dusk`, or `night`. The same canonical source, registry, profile, and seed MUST produce the same canonical result.
+`seed` is a nonnegative safe integer, `u` is `m`, and `tod` is one of `dawn`, `day`, `dusk`, or `night`. Optional `scope=` is a lowercase scope identifier. Static sky uses `mn=0..7` for moon phase and `cld=0..9` for cloud coverage. The same canonical source, registry, profile, and seed MUST produce the same canonical result.
 
 ### 5.2 Explicit placement
 
@@ -126,6 +133,7 @@ P tr grove @10,0,-5 n=6
 | `r=yaw` | Yaw in degrees. |
 | `r=yaw,pitch,roll` | Full rotation in degrees. |
 | `s=w,d,h` | Width, depth, and height override. All values are positive. |
+| `s!=w,d,h` | Intentional out-of-sanity-range size; the dimensions are preserved with explicit author intent. |
 | `n=count` | Deterministic multiplicity. |
 | `v=name` | Variant within the same semantic class. |
 | `mt=code` | Material override. |
@@ -139,7 +147,13 @@ Every materialized entity MUST have a visible label. If `label=` is omitted, the
 
 ## 6. Rules and structural operators
 
-The corrected registry defines three v0.1.1 PCG rules:
+An assembly code is any lowercase two- or three-letter code. A call MAY carry an instance ID after the call/story suffix and before external modifiers:
+
+~~~mcg
+R stl(pop=200) tn1
+~~~
+
+The corrected registry defines three v0.1.1 built-ins. Legacy `city()` and `path()` remain accepted despite their longer names:
 
 ~~~mcg
 R bld(rm=6,bath=auto,story=2,apt=no) *
@@ -161,6 +175,8 @@ Structural relations use:
 - `.` — a hierarchy separator, not a string character inside one path segment.
 
 The profile defines a default precedence table. `anchor=` overrides it locally. Expansion MUST use a stable PRNG, stable traversal order, and stable tiebreakers.
+
+`L a dep=b` declares an explicit hermetic-solve dependency from `a` to `b`.
 
 ## 7. Addressing and selectors
 
@@ -216,10 +232,11 @@ The reserved `~wp(@x,y,z)` form is parsed and preserved but has no motion effect
 ~~~mcg
 K @t=0 close(beth)
 K orbit(hs2,a=15) @t=4.5
+K cut(hs2,story=1) @t=4.5
 K auto(int) @t=0
 ~~~
 
-The five shot operations are `wide`, `close`, `low`, `high`, and `orbit`. `auto(int)`, `auto(ext)`, and `auto(orb)` are deterministic macros for key-room interiors, key-building exteriors, and landmark orbitals. Angles are numeric.
+The six shot operations are `wide`, `close`, `low`, `high`, `orbit`, and `cut`. `cut(target,story=N)` emits a concrete dollhouse shot and cutaway visibility metadata for the selected story: ceiling, roof, and occluding near walls are hidden. `auto(int)`, `auto(ext)`, and `auto(orb)` are deterministic macros for key-room interiors, key-building exteriors, and landmark orbitals. Angles are numeric.
 
 Multiple `K` lines at one timestamp produce multiple shots of the same frozen tableau.
 
@@ -227,7 +244,7 @@ Multiple `K` lines at one timestamp produce multiple shots of the same frozen ta
 
 The six actor relations are `face`, `on`, `sit`, `lay`, `knl`, and `grb`. Structural `+` and `|` compile to separate spatial relation IDs.
 
-The seven pose operations are `sit`, `run`, `walk`, `lean`, `idle`, `gst(n)`, and `cbt(n)`. A pose code and relation code may share spelling because grammar position disambiguates them.
+The seven pose operations are `sit`, `run`, `walk`, `lean`, `idle`, `gst(n)`, and `cbt(n)`. Targeted `sit=`, `lay=`, and `knl=` derive the pose; redundant `pose=sit` plus `sit=` is accepted but canonicalizes to `sit=` only. A pose code and relation code may share spelling because grammar position disambiguates them.
 
 The six v0.1.1 materials are:
 
@@ -253,11 +270,13 @@ Every registry object declares zero or more affordances from `SIT`, `LAY`, `SURF
 ~~~mcg
 D mov c1 @5,0,2
 D del Xt2
-D add ch c2 @6,0,2
+D add P ch c2 @6,0,2
+D add C carla @c2
+D add X 3 @c2
 D pro Xt3=carla
 ~~~
 
-A delta targets a stable existing ID. `mov` sets position, `del` tombstones an entity without permitting ID reuse, `add` introduces an explicit placement, and `pro` promotes an extra. Deltas are applied in source order and canonical serialization preserves their order.
+A delta targets a stable existing ID. `mov` sets position, `del` tombstones an entity without permitting ID reuse, `add` carries exactly one complete `P`, `C`, or `X` payload, and `pro` promotes an extra. Legacy `D add ch c2 ...` is accepted and canonicalizes to `D add P ch c2 ...`. Deltas are applied in source order and canonical serialization preserves their order.
 
 ### 10.2 Queries
 
@@ -272,21 +291,22 @@ Q clr(beth,dr1)
 ### 10.3 Error lines
 
 ~~~mcg
-E P:c9 unknown-mesh sugg=ch
+E! P:c9 unknown-mesh sugg=ch
+E? P:c10 size-warning msg=outside-sanity-range
 ~~~
 
-An error line contains a source site, stable error code, and machine-readable fields. Error text is auxiliary. A repair loop MAY send the original brief plus the bounded `E` line to an authoring model. It MUST still reparse and revalidate the returned source locally, and it MUST cap attempts.
+`E!` is a hard error requiring repair; `E?` is a warning and the world remains buildable. Legacy `E` parses as hard and canonicalizes to `E!`. An error line contains a source site, stable error code, and machine-readable fields. Error text is auxiliary. A repair loop MAY send the original brief plus the bounded `E!` line to an authoring model. It MUST still reparse and revalidate the returned source locally, and it MUST cap attempts.
 
 ## 11. Registry contract
 
-`mapcog-core.registry.json` is normative. Its enumerated tables override approximate counts in the design map. The current draft contains:
+`spatiallang-core.registry.json` is normative. Its enumerated tables override approximate counts in the design map. The current draft contains:
 
 - 12 statement prefixes.
 - 117 object codes: 7 primitives, 37 Tier A codes, and 73 Tier B codes.
 - 6 material codes.
 - 6 actor-relation codes plus 2 structural relations.
 - 7 pose codes.
-- 5 direct camera operations plus the `auto` macro.
+- 5 registry-backed direct camera codes, the `cut` surface operation, and the `auto` macro.
 - 3 PCG rules.
 
 The design map labels Tier A as 36 and Tier B as approximately 60, but enumerates 37 and 73 respectively. This specification resolves that contradiction by making the actual enumerated code list authoritative. Published counts MUST be generated from the registry rather than copied into independent prose.
@@ -303,7 +323,7 @@ Canonical source:
 2. Removes comments, blank lines, and trailing whitespace.
 3. Uses one ASCII space between tokens.
 4. Uses the shortest round-trippable decimal form and writes negative zero as zero.
-5. Writes the `W` line first with fields ordered `seed`, `u`, `tod`.
+5. Writes the `W` line first with fields ordered `seed`, `u`, `tod`, `scope`, `mn`, `cld`, omitting absent optional fields.
 6. Sorts base rules by canonical rule ID, placements by entity ID, cast by name, links by subject/relation/target, materials by target, acts and cameras by timestamp then canonical text, and queries by canonical text.
 7. Preserves `X` allocation order and `D` mutation order.
 8. Preserves rules as rules plus seeds rather than expanded placements.
@@ -315,7 +335,7 @@ Parsing canonical output and serializing it again MUST be byte-idempotent. Sourc
 A conforming compiler performs these stages in order:
 
 1. Decode, normalize, strip comments, and enforce source byte/line limits.
-2. Parse every line mechanically according to `mapcog-v3.ebnf`.
+2. Parse every line mechanically according to `spatiallang-v3.ebnf`.
 3. Resolve registry, material, pose, camera, relation, and rule codes.
 4. Validate unique IDs, cast-name collisions, numeric ranges, and affordances.
 5. Allocate the global extras counter.
@@ -324,7 +344,7 @@ A conforming compiler performs these stages in order:
 8. Apply base relations, materials, and deltas.
 9. Compile frozen act frames and camera shots.
 10. Execute spatial queries against compiled spatial data.
-11. Produce canonical Mapcog, Scene IR, Timeline IR, query results, labels, diagnostics, and a resource plan.
+11. Produce canonical SpatialLang, Scene IR, Timeline IR, query results, labels, diagnostics, and a resource plan.
 12. Reject the output before browser allocation if any hard profile budget is exceeded.
 
 The browser receives precompiled IR. It MUST NOT retain a source AST, rerun PCG, or invoke an LLM during ordinary rendering.
@@ -348,7 +368,7 @@ Scene IR contains one label record per materialized entity:
 
 ## 14. Mandatory low-RAM web profile
 
-The default profile is ahead-of-time compiled, same-origin, CSP-restricted WebGL 2 with a static fallback. Its hard limits are defined by `mapcog-web-lowram.profile.json` and include source, AST, expanded entity, heap, GPU, triangle, draw-call, actor, output, and transfer budgets.
+The default profile is ahead-of-time compiled, same-origin, CSP-restricted WebGL 2 with a static fallback. Its hard limits are defined by `spatiallang-web-lowram.profile.json` and include source, AST, expanded entity, heap, GPU, triangle, draw-call, actor, output, and transfer budgets.
 
 The renderer MUST:
 
@@ -385,7 +405,7 @@ All ordinary asset paths come from the pinned registry/profile manifest. Source 
 | `MCG4xx` | Determinism, expansion, and profile-budget failures. |
 | `MCG5xx` | Bundle, asset, hash, and security-policy failures. |
 
-Every rejection includes a human message and SHOULD include one bounded `E` repair line.
+Every rejection includes a human message and SHOULD include one bounded `E!` repair line.
 
 ## 17. Required conformance tests
 
@@ -408,7 +428,12 @@ A processor and web slice are not conforming until tests cover:
 15. Instancing, hidden-page pause, context-loss recovery, and resource disposal.
 16. CSP, same-origin fetch, malformed assets, manifest hashes, and no secret values in logs.
 
-## 18. Draft review gates
+## 18. Historical pre-publication review gates
+
+The following list records the checks that originally guarded the `0.1.1`
+draft. Live status is now generated in `v38-conformance-matrix.json`; this
+historical list does not downgrade the published `3.8.0` profile or certify a
+gate on its own.
 
 Before 0.1.1 is frozen:
 
@@ -419,4 +444,7 @@ Before 0.1.1 is frozen:
 5. Publish exact PCG algorithms, stable PRNG, default precedence table, and generated-ID rules.
 6. Freeze the registry only after collision, edit-distance, and category reviews.
 
-Until those gates close, the registry and wire revision remain draft but are complete enough for the bounded reference implementation in this repository.
+The v3.8 implementation closes the tokenizer, context-budget, deterministic-PCG,
+and registry publication checks with recorded evidence. Exact current results
+and the three beyond-Gate-4 deferrals are maintained in the generated v3.8
+matrix and the implementation contract, not in this historical checklist.

@@ -1,12 +1,12 @@
 {
-  "$schema": "urn:mapcog:schema:execution-profile:0.1.1",
-  "format": "mapcog-execution-profile",
+  "$schema": "urn:spatiallang:schema:execution-profile:0.1.1",
+  "format": "spatiallang-execution-profile",
   "formatVersion": "0.1.1",
-  "id": "mapcog.web.lowram",
-  "version": "0.1.1",
+  "id": "spatiallang.web.lowram",
+  "version": "3.8.0",
   "languageMajor": 3,
-  "status": "draft",
-  "description": "Default ahead-of-time-compiled, labeled, bounded-memory, same-origin WebGL 2 deployment profile for Mapcog 3.1 worlds.",
+  "status": "published",
+  "description": "Default ahead-of-time-compiled, labeled, bounded-memory, same-origin WebGL 2 deployment profile for SpatialLang v3.8 worlds.",
   "target": {
     "runtime": "browser",
     "graphicsApi": "webgl2",

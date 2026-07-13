@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compileMapcog } from '../src/mtl/compiler.mjs';
+import { compileSpatialLang } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 import { compileShot, expandAutoMacro } from '../src/camera/compiler.mjs';
 
@@ -27,7 +27,7 @@ test('K shots compile to eye/look/fov in Scene IR', () => {
     'K @t=0 orbit(lab,a=30)',
     'K @t=1 wide(lab)',
   ].join('\n');
-  const result = compileMapcog(source, registry);
+  const result = compileSpatialLang(source, registry);
   assert.equal(result.scene.cameras.length, 3);
   for (const shot of result.scene.cameras) {
     assert.ok(Array.isArray(shot.eye) && shot.eye.length === 3);
@@ -45,7 +45,7 @@ test('auto(int) expands to interior close shots', () => {
     'R bld(rm=2,kit=1) *',
     'K @t=0 auto(int)',
   ].join('\n');
-  const result = compileMapcog(source, registry);
+  const result = compileSpatialLang(source, registry);
   assert.ok(result.scene.cameras.length >= 1);
   assert.ok(result.scene.cameras.every((s) => s.macro === 'auto(int)' || s.operation === 'close'));
   assert.ok(result.scene.cameras.every((s) => s.eye && s.look));
@@ -59,8 +59,8 @@ test('auto(ext) and auto(orb) expand deterministically', () => {
     'K @t=0 auto(ext)',
     'K @t=0 auto(orb)',
   ].join('\n');
-  const a = compileMapcog(source, registry);
-  const b = compileMapcog(source, registry);
+  const a = compileSpatialLang(source, registry);
+  const b = compileSpatialLang(source, registry);
   assert.deepEqual(a.scene.cameras, b.scene.cameras);
   assert.ok(a.scene.cameras.some((s) => s.macro === 'auto(ext)'));
   assert.ok(a.scene.cameras.some((s) => s.macro === 'auto(orb)'));

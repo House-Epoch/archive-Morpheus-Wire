@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compileMapcog, PIPELINE_STAGES, stageIds } from '../src/mtl/compiler.mjs';
+import { compileSpatialLang, PIPELINE_STAGES, stageIds } from '../src/mtl/compiler.mjs';
 import { runPipeline } from '../src/mtl/pipeline.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 import {
@@ -38,8 +38,8 @@ test('runPipeline mutates context in stage order', () => {
   assert.equal(ctx.pipelineTrace.length, 2);
 });
 
-test('compileMapcog reports pipeline stages in order', () => {
-  const result = compileMapcog([HEADER, 'P ch c1 @0,0,0 label="Chair"'].join('\n'), registry);
+test('compileSpatialLang reports pipeline stages in order', () => {
+  const result = compileSpatialLang([HEADER, 'P ch c1 @0,0,0 label="Chair"'].join('\n'), registry);
   assert.ok(Array.isArray(result.pipelineStages));
   assert.deepEqual(result.pipelineStages, [
     'decode',
@@ -56,7 +56,7 @@ test('compileMapcog reports pipeline stages in order', () => {
 });
 
 test('primitives carry role for runtime degradation', () => {
-  const result = compileMapcog([HEADER, 'R bld(rm=1) *'].join('\n'), registry);
+  const result = compileSpatialLang([HEADER, 'R bld(rm=1) *'].join('\n'), registry);
   const wall = result.scene.primitives.find((p) => p.role === 'wall');
   const door = result.scene.primitives.find((p) => p.role === 'door');
   const room = result.scene.primitives.find((p) => p.role === 'room');

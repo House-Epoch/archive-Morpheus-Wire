@@ -15,7 +15,7 @@ const decisions = await readFile(resolve(ROOT, 'spec/NORMATIVE_DECISIONS.md'), '
 const resolutionSchema = JSON.parse(await readFile(resolve(ROOT, 'spec/resolution-manifest.schema.json'), 'utf8'));
 
 test('conformance matrix is machine-readable with stable requirement IDs', () => {
-  assert.equal(matrix.format, 'mapcog-conformance-matrix');
+  assert.equal(matrix.format, 'spatiallang-conformance-matrix');
   assert.ok(matrix.requirements.length >= 50);
   const ids = matrix.requirements.map((r) => r.id);
   assert.equal(new Set(ids).size, ids.length, 'requirement IDs must be unique');
@@ -45,20 +45,24 @@ test('normative decisions document freezes required contradictions', () => {
   }
 });
 
-test('registry inventory matches ND-008 tier counts', async () => {
+test('registry inventory matches ND-008 tier counts and v3.8 assembly catalog', async () => {
   const registry = await loadRegistry();
   assert.equal(registry.entries.length, 117);
   assert.equal(registry.entries.filter((e) => e.tier === 'primitive').length, 7);
   assert.equal(registry.entries.filter((e) => e.tier === 'A').length, 37);
   assert.equal(registry.entries.filter((e) => e.tier === 'B').length, 73);
-  assert.equal(registry.rules.length, 3);
+  assert.equal(registry.rules.length, 13);
+  assert.deepEqual(
+    registry.rules.map((rule) => rule.code).sort(),
+    ['bed', 'boa', 'bus', 'city', 'din', 'hs', 'path', 'pn', 'rom', 'stl', 'stv', 'sty', 'tn'],
+  );
 });
 
 test('rule contracts reject unknown parameters and resolve story totals', () => {
   const contracts = loadRuleContracts();
-  assert.equal(contracts.rules.bld.callParameters.story.default, 1);
+  assert.equal(contracts.rules.hs.callParameters.story.default, 1);
   assert.throws(
-    () => validateRuleStatement({ code: 'bld', args: { rm: 1, foo: 'bar' }, line: 2 }),
+    () => validateRuleStatement({ code: 'hs', args: { rm: 1, foo: 'bar' }, line: 2 }),
     (error) => error.code === 'MCG310',
   );
   const stories = resolveStoryCounts({ storiesUp: 3, storiesDown: 0, args: {} });
@@ -69,8 +73,8 @@ test('rule contracts reject unknown parameters and resolve story totals', () => 
   assert.equal(storyArg.heightM, 9);
 });
 
-test('MapcogPRNG-0.1.1 is deterministic', () => {
-  assert.equal(PRNG_ID, 'MapcogPRNG-0.1.1');
+test('SpatialLangPRNG-0.1.1 is deterministic', () => {
+  assert.equal(PRNG_ID, 'SpatialLangPRNG-0.1.1');
   const a = seeded(4471);
   const b = seeded(4471);
   assert.deepEqual([a(), a(), a()], [b(), b(), b()]);
@@ -85,7 +89,7 @@ test('world-state hash is stable for identical entity sets', () => {
 });
 
 test('resolution manifest schema declares required fields', () => {
-  assert.equal(resolutionSchema.$id, 'urn:mapcog:schema:resolution-manifest:0.1.1');
+  assert.equal(resolutionSchema.$id, 'urn:spatiallang:schema:resolution-manifest:0.1.1');
   for (const key of ['format', 'entities', 'rules', 'worldHash', 'seed']) {
     assert.ok(resolutionSchema.required.includes(key));
   }

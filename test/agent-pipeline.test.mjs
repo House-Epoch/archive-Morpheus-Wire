@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeModelSource, parseGrokStructuredOutput } from '../src/agent.mjs';
 import { AgentValidationError, generateValidatedScene } from '../src/agent-pipeline.mjs';
-import { compileMapcog } from '../src/mtl/compiler.mjs';
+import { compileSpatialLang } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 
 const VALID_SOURCE = [
@@ -11,6 +11,7 @@ const VALID_SOURCE = [
   'C beth @chair1 label="Beth Carter"',
 ].join('\n');
 const INVALID_SOURCE = 'W seed=73 u=m tod=dusk\nP zz bad label="Bad Code"';
+const INVALID_WITHOUT_SUGGESTION = 'W seed=73 u=m tod=dusk\nthis is not SpatialLang';
 
 function agentResult(source, tokenBase = 1) {
   return {
@@ -33,12 +34,12 @@ function agentResult(source, tokenBase = 1) {
 
 test('normalizes whole model wrappers without weakening the compiler', async () => {
   const fence = String.fromCharCode(96).repeat(3);
-  const wrapped = '\u200B' + fence + 'mapcog\n' + VALID_SOURCE + '\n' + fence + '\u2060';
+  const wrapped = '\u200B' + fence + 'spatiallang\n' + VALID_SOURCE + '\n' + fence + '\u2060';
   assert.equal(normalizeModelSource(wrapped), VALID_SOURCE);
-  assert.equal(normalizeModelSource('Mapcog: ' + VALID_SOURCE), VALID_SOURCE);
+  assert.equal(normalizeModelSource('SpatialLang: ' + VALID_SOURCE), VALID_SOURCE);
 
   const registry = await loadRegistry();
-  assert.throws(() => compileMapcog(VALID_SOURCE + '\ntrailing prose', registry), /Unknown statement prefix/);
+  assert.throws(() => compileSpatialLang(VALID_SOURCE + '\ntrailing prose', registry), /Unknown statement prefix/);
 });
 
 test('parses a whole fenced structured response and classifies incomplete output', () => {
@@ -77,21 +78,21 @@ test('regenerates once after deterministic validation and sends a bounded E line
   assert.equal(calls.length, 2);
   assert.equal(calls[0].validationFeedback, null);
   assert.equal(calls[1].validationFeedback.code, 'MCG201');
-  assert.match(calls[1].validationFeedback.repairLine, /^E /);
+  assert.match(calls[1].validationFeedback.repairLine, /^E! /);
   assert.equal(JSON.stringify(calls[1].validationFeedback).includes(INVALID_SOURCE), false);
   assert.equal(result.agent.source, VALID_SOURCE);
   assert.equal(result.agent.generationAttempts, 2);
   assert.equal(result.agent.usage.totalTokens, 34);
-  assert.match(result.agent.warnings[0], /Mapcog validator/);
+  assert.match(result.agent.warnings[0], /SpatialLang validator/);
   assert.equal(result.compiled.validation.personLabels, 1);
 });
 
-test('caps invalid model generations at two attempts', async () => {
+test('caps hard failures without sugg= at three attempts', async () => {
   const registry = await loadRegistry();
   let calls = 0;
   const generate = async () => {
     calls += 1;
-    return agentResult(INVALID_SOURCE, calls);
+    return agentResult(INVALID_WITHOUT_SUGGESTION, calls);
   };
   await assert.rejects(
     generateValidatedScene({
@@ -103,15 +104,38 @@ test('caps invalid model generations at two attempts', async () => {
     }),
     (error) => {
       assert.ok(error instanceof AgentValidationError);
-      assert.equal(error.code, 'MCG201');
-      assert.equal(error.agent.generationAttempts, 2);
+      assert.equal(error.code, 'MCG100');
+      assert.equal(error.agent.generationAttempts, 3);
       return true;
     },
   );
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
 });
 
-test('retries one incomplete provider response within the same two-attempt cap', async () => {
+test('after three failed E! repairs applies sugg= once and reports it loudly', async () => {
+  const registry = await loadRegistry();
+  let calls = 0;
+  const result = await generateValidatedScene({
+    apiKey: 'test-key-not-sent',
+    prompt: 'A tiny test scene',
+    registry,
+    traceId: 'test-trace',
+    generate: async () => {
+      calls += 1;
+      return agentResult(INVALID_SOURCE, calls);
+    },
+  });
+  assert.equal(calls, 3);
+  assert.equal(result.agent.generationAttempts, 3);
+  assert.equal(result.engineSubstitution.loud, true);
+  assert.equal(result.engineSubstitution.site, 'P:bad');
+  assert.notEqual(result.engineSubstitution.from, result.engineSubstitution.to);
+  assert.match(result.agent.warnings[0], /^ENGINE SUBSTITUTION/);
+  assert.doesNotMatch(result.agent.source, /P zz bad/);
+  assert.equal(result.compiled.validation.canonical, true);
+});
+
+test('retries one incomplete provider response within the three-attempt cap', async () => {
   const registry = await loadRegistry();
   const calls = [];
   const incomplete = new Error('safe incomplete response');

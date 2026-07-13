@@ -7,6 +7,13 @@
 
 import { resolveStoryCounts } from '../mtl/rule-contract.mjs';
 import { deriveSeed, seeded } from './prng.mjs';
+import {
+  INTERIOR_GRID_STEP_M,
+  buildFloorplanGraph,
+  planFloorAssignments,
+  planRoomInterior,
+  snapToInteriorGrid,
+} from './interiors.mjs';
 
 export const STOREY_HEIGHT_M = 3;
 export const ROOM_FOOTPRINT_M = 4.5;
@@ -16,29 +23,6 @@ export const DOOR_HEIGHT_M = 2.1;
 export const HALL_WIDTH_M = 1.2;
 export const WINDOW_WIDTH_M = 1.2;
 export const WINDOW_HEIGHT_M = 1.1;
-
-const FURNISH = {
-  kit: [
-    ['ch', 'ch1', [-1, 0, 0]],
-    ['cn', 'cn1', [1, 0, 0]],
-  ],
-  liv: [
-    ['sf', 'sf1', [0, 0, 0]],
-    ['ct', 'ct1', [1.2, 0, 0]],
-  ],
-  bth: [
-    ['tl', 'tl1', [-0.7, 0, 0]],
-    ['sk', 'sk1', [0.7, 0, 0]],
-  ],
-  off: [
-    ['dk', 'dk1', [0, 0, 0]],
-    ['ch', 'ch1', [0.9, 0, 0]],
-  ],
-  rm: [
-    ['bd', 'bd1', [0, 0, 0]],
-    ['et', 'et1', [1.1, 0, 0]],
-  ],
-};
 
 function integerArg(args, key, fallback, maximum = 100) {
   const value = args?.[key];
@@ -194,6 +178,8 @@ export function planBuilding({
   const entities = [];
   const generatedIds = [ruleId];
   const rooms = [];
+  const interiorPlans = [];
+  const floorplanPlans = [];
   /** First room of each kind gets a global short alias (kit, liv, …) for cast/selectors. */
   const kindAliasUsed = new Set();
 
@@ -229,12 +215,19 @@ export function planBuilding({
   for (const floor of floors) {
     const list = byFloor.get(floor);
     const { columns, rows } = gridDims(Math.max(1, list.length));
+    const assignments = planFloorAssignments(list, {
+      columns,
+      rows,
+      seed: deriveSeed(seed, 'floorplan', ruleId, floor),
+      floor,
+    });
     const yFloor = base[1] + floor * STOREY_HEIGHT_M;
     const useHall = hallOnFloor(list.length);
+    const floorRooms = [];
 
     // Floor slab under this storey footprint.
     push({
-      code: 'flr',
+      code: 'pad',
       id: ruleId + '.flr' + (floor < 0 ? 'b' + Math.abs(floor) : String(floor)),
       position: [base[0], yFloor + 0.06, base[2]],
       size: [shellWidth - 0.4, 0.12, shellDepth - 0.4],
@@ -260,12 +253,15 @@ export function planBuilding({
       });
     }
 
-    list.forEach((mod, index) => {
-      const col = index % columns;
-      const row = Math.floor(index / columns);
+    assignments.assignments.forEach((assignment) => {
+      const mod = assignment.module;
+      const { col, row } = assignment;
       const [cx, cz] = cellCenter(base, col, row, columns, rows);
       // Shift rooms outward slightly if hallway present so corridor stays clear.
-      const x = useHall ? cx + (cx >= base[0] ? HALL_WIDTH_M * 0.35 : -HALL_WIDTH_M * 0.35) : cx;
+      const x = snapToInteriorGrid(
+        useHall ? cx + (cx >= base[0] ? HALL_WIDTH_M * 0.35 : -HALL_WIDTH_M * 0.35) : cx,
+      );
+      const z = snapToInteriorGrid(cz);
       const roomId = ruleId + '.' + mod.short + (apt === 'yes' && floor > 0 ? '.f' + floor : '');
       // Avoid id collision when apt stacks same short names — already added .fN above for floor>0.
       const finalRoomId =
@@ -283,7 +279,7 @@ export function planBuilding({
       const room = {
         code: 'rm',
         id: finalRoomId,
-        position: [x, yFloor + 0.1, cz],
+        position: [x, yFloor + 0.1, z],
         size: [ROOM_FOOTPRINT_M - 0.4, 0.12, ROOM_FOOTPRINT_M - 0.4],
         label: humanize(mod.short) + (floor !== 0 ? ' F' + floor : ''),
         aliases,
@@ -295,16 +291,17 @@ export function planBuilding({
       };
       push(room);
       rooms.push(room);
+      floorRooms.push(room);
 
       // Four interior wall segments around the room (shared walls OK — explicit for occupancy).
       const half = (ROOM_FOOTPRINT_M - 0.4) / 2;
       const wallH = STOREY_HEIGHT_M - 0.2;
       const wallY = yFloor + wallH / 2;
       const sides = [
-        { tag: 'n', pos: [x, wallY, cz - half], size: [ROOM_FOOTPRINT_M - 0.5, wallH, WALL_THICKNESS_M] },
-        { tag: 's', pos: [x, wallY, cz + half], size: [ROOM_FOOTPRINT_M - 0.5, wallH, WALL_THICKNESS_M] },
-        { tag: 'w', pos: [x - half, wallY, cz], size: [WALL_THICKNESS_M, wallH, ROOM_FOOTPRINT_M - 0.5] },
-        { tag: 'e', pos: [x + half, wallY, cz], size: [WALL_THICKNESS_M, wallH, ROOM_FOOTPRINT_M - 0.5] },
+        { tag: 'n', pos: [x, wallY, z - half], size: [ROOM_FOOTPRINT_M - 0.5, wallH, WALL_THICKNESS_M] },
+        { tag: 's', pos: [x, wallY, z + half], size: [ROOM_FOOTPRINT_M - 0.5, wallH, WALL_THICKNESS_M] },
+        { tag: 'w', pos: [x - half, wallY, z], size: [WALL_THICKNESS_M, wallH, ROOM_FOOTPRINT_M - 0.5] },
+        { tag: 'e', pos: [x + half, wallY, z], size: [WALL_THICKNESS_M, wallH, ROOM_FOOTPRINT_M - 0.5] },
       ];
       for (const side of sides) {
         push({
@@ -324,8 +321,8 @@ export function planBuilding({
       // Door toward hallway (or toward neighbor to the west for first rooms).
       const doorFacingHall = useHall;
       const doorPos = doorFacingHall
-        ? [x + (x >= base[0] ? -half : half), yFloor + DOOR_HEIGHT_M / 2, cz]
-        : [x - half, yFloor + DOOR_HEIGHT_M / 2, cz];
+        ? [x + (x >= base[0] ? -half : half), yFloor + DOOR_HEIGHT_M / 2, z]
+        : [x - half, yFloor + DOOR_HEIGHT_M / 2, z];
       const doorSize = doorFacingHall
         ? [WALL_THICKNESS_M + 0.02, DOOR_HEIGHT_M, DOOR_WIDTH_M]
         : [WALL_THICKNESS_M + 0.02, DOOR_HEIGHT_M, DOOR_WIDTH_M];
@@ -346,7 +343,7 @@ export function planBuilding({
       push({
         code: 'wd',
         id: finalRoomId + '.wd1',
-        position: [x, yFloor + 1.4, cz - half],
+        position: [x, yFloor + 1.4, z - half],
         size: [WINDOW_WIDTH_M, WINDOW_HEIGHT_M, 0.1],
         label: 'Window',
         aliases: [],
@@ -358,21 +355,37 @@ export function planBuilding({
 
       // Furnishing
       if (autofill) {
-        const items = FURNISH[mod.kind] || FURNISH.rm;
-        for (const [code, child, offset] of items) {
-          const childId = finalRoomId + '.' + child;
+        const entrySide = doorFacingHall ? (x >= base[0] ? 'w' : 'e') : 'w';
+        const interior = planRoomInterior({
+          roomId: finalRoomId,
+          roomType: mod.kind,
+          center: [x, yFloor, z],
+          size: room.size,
+          entry: { side: entrySide, position: doorPos },
+          seed: deriveSeed(seed, 'interior', ruleId, finalRoomId),
+          floor,
+          halfBath: mod.kind === 'bth',
+        });
+        interiorPlans.push(interior);
+        for (const item of interior.items) {
           push({
-            code,
-            id: childId,
-            position: [x + offset[0], yFloor + offset[1], cz + offset[2]],
-            label: humanize(child),
-            aliases: aliases.includes(mod.short) ? [mod.short + '.' + child] : [],
+            code: item.code,
+            id: item.id,
+            position: item.position,
+            size: item.size,
+            rotation: item.rotation,
+            label: humanize(item.child),
+            aliases: aliases.includes(mod.short) ? [mod.short + '.' + item.child] : [],
             role: 'furnishing',
             floor,
+            placement: item.placement,
           });
         }
       }
     });
+
+    const graph = buildFloorplanGraph(floorRooms, { floor, hallId });
+    floorplanPlans.push({ assignments, graph });
 
     // Stairs on multi-level buildings (not on topmost floor upward shaft end).
     if (multiLevel && floor < aboveGround - 1) {
@@ -406,6 +419,31 @@ export function planBuilding({
     });
   }
 
+  const roomViolations = interiorPlans.flatMap((plan) => plan.assertions.violations.map((value) => plan.roomId + ':' + value));
+  const floorplanViolations = floorplanPlans.flatMap((plan) =>
+    plan.graph.assertions.violations.map((value) => 'floor-' + plan.graph.floor + ':' + value),
+  );
+  const gate1 = {
+    id: 'Gate 1 ROOM',
+    passed: roomViolations.length === 0,
+    gridStepM: INTERIOR_GRID_STEP_M,
+    roomCount: interiorPlans.length,
+    integerGrid: interiorPlans.every((plan) => plan.assertions.integerGrid),
+    zeroOverlap: interiorPlans.every((plan) => plan.assertions.zeroOverlap),
+    zeroClearanceViolations: interiorPlans.every((plan) => plan.assertions.zeroClearanceViolations),
+    halfBathPrivacy: interiorPlans.every((plan) => plan.assertions.halfBathPrivacy),
+    violations: roomViolations,
+  };
+  const gate2 = {
+    id: 'Gate 2 BUILDING',
+    passed: floorplanViolations.length === 0,
+    floorCount: floorplanPlans.length,
+    kitLivPreferred: floorplanPlans.every((plan) => plan.graph.assertions.kitLivPreferred),
+    bathNeverOpensToKitchen: floorplanPlans.every((plan) => plan.graph.assertions.bathNeverOpensToKitchen),
+    wetWallClustered: floorplanPlans.every((plan) => plan.graph.assertions.wetWallClustered),
+    violations: floorplanViolations,
+  };
+
   return {
     shell,
     entities,
@@ -415,6 +453,12 @@ export function planBuilding({
     rooms,
     shellSize: [shellWidth, shellHeight, shellDepth],
     apt,
+    interiors: {
+      gridStepM: INTERIOR_GRID_STEP_M,
+      rooms: interiorPlans,
+      floorplans: floorplanPlans,
+    },
+    gateAssertions: { gate1, gate2 },
   };
 }
 

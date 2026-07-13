@@ -15,6 +15,8 @@ function entityAnchor(entities, id) {
     center: [e.position[0], e.position[1] + h * 0.25, e.position[2]],
     size: e.size ?? [1, h, 1],
     kind: e.kind,
+    role: e.role ?? null,
+    floor: e.floor ?? null,
   };
 }
 
@@ -54,7 +56,8 @@ export function compileShot(operation, target, time, args = {}) {
 
   switch (operation) {
     case 'close':
-      return shotBase({
+      return {
+        ...shotBase({
         operation,
         targetId: target.id,
         time,
@@ -62,7 +65,19 @@ export function compileShot(operation, target, time, args = {}) {
         eye: offsetFrom(look, 20, 8, distClose),
         look,
         fov: 40,
-      });
+        }),
+        ...(target.role === 'room'
+          ? {
+              visibility: {
+                story: (target.floor ?? 0) + 1,
+                hideCeiling: true,
+                hideRoof: true,
+                hideOccludingNearWalls: true,
+                interior: true,
+              },
+            }
+          : {}),
+      };
     case 'wide':
       return shotBase({
         operation,
@@ -84,7 +99,8 @@ export function compileShot(operation, target, time, args = {}) {
         fov: 48,
       });
     case 'high':
-      return shotBase({
+      return {
+        ...shotBase({
         operation,
         targetId: target.id,
         time,
@@ -92,7 +108,15 @@ export function compileShot(operation, target, time, args = {}) {
         eye: [look[0] + distWide * 0.3, look[1] + distWide * 0.85, look[2] + distWide * 0.3],
         look,
         fov: 50,
-      });
+        }),
+        visibility: {
+          story: (target.floor ?? 0) + 1,
+          hideCeiling: true,
+          hideRoof: true,
+          hideOccludingNearWalls: false,
+          overhead: true,
+        },
+      };
     case 'orbit':
       return shotBase({
         operation,
@@ -103,6 +127,38 @@ export function compileShot(operation, target, time, args = {}) {
         look,
         fov: 48,
       });
+    case 'cut': {
+      const requestedStory = Number(args.story);
+      const story = Number.isSafeInteger(requestedStory) && requestedStory >= 1 ? requestedStory : 1;
+      const baseY = target.position?.[1] ?? 0;
+      const storyLook = [look[0], baseY + (story - 1) * 3 + 1.35, look[2]];
+      return {
+        ...shotBase({
+          operation,
+          targetId: target.id,
+          time,
+          args: { ...args, story },
+          eye: offsetFrom(storyLook, 42, 28, distWide * 0.9),
+          look: storyLook,
+          fov: 50,
+        }),
+        cutaway: {
+          mode: 'dollhouse',
+          story,
+          target: target.id,
+          hide: ['ceiling', 'roof', 'occluding-near-walls'],
+          hideCeiling: true,
+          hideRoof: true,
+          hideOccludingNearWalls: true,
+        },
+        visibility: {
+          story,
+          hideCeiling: true,
+          hideRoof: true,
+          hideOccludingNearWalls: true,
+        },
+      };
+    }
     default:
       return shotBase({
         operation: 'wide',
@@ -177,7 +233,7 @@ export function compileCameras(cameraStatements, entities, fail) {
     const resolvedId = statement._resolvedTarget || statement.target;
     const anchor = entityAnchor(entities, resolvedId);
     if (!anchor) fail('Unresolved camera target ' + statement.target, 'MCG306', 'K:' + statement.line);
-    shots.push(compileShot(statement.camera, anchor, statement.time, statement.args || {}));
+    shots.push(compileShot(statement.operation ?? statement.camera, anchor, statement.time, statement.args || {}));
   }
   // Stable order: time then operation then target
   shots.sort((a, b) => a.time - b.time || a.operation.localeCompare(b.operation) || String(a.target).localeCompare(String(b.target)));

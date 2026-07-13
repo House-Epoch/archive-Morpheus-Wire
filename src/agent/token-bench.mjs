@@ -13,7 +13,7 @@ import { measureContextBenchmarks } from './context-bench.mjs';
 export function estimateTokens(text) {
   const s = String(text ?? '');
   if (!s) return 0;
-  // Prefer whitespace-ish split with a floor on dense mapcog lines
+  // Prefer whitespace-ish split with a floor on dense spatiallang lines
   const words = s.trim().split(/\s+/).filter(Boolean).length;
   const chars = s.length;
   return Math.max(words, Math.ceil(chars / 4));
@@ -24,7 +24,7 @@ export function measurePromptCatalog(registry, options = {}) {
   const catalog = registryPromptCatalog(registry);
   const examples = withExamples ? formatExamplesForPrompt(AGENT_EXAMPLES) : '';
   const base = [
-    'Mapcog v3.1 system contract',
+    'SpatialLang v3.8 system contract',
     'Registry catalog:',
     catalog,
   ].join('\n');
@@ -33,7 +33,7 @@ export function measurePromptCatalog(registry, options = {}) {
   const mnemonicInventory = inventoryMnemonics(registry);
   const contextBench = options.includeContextBench === false ? null : measureContextBenchmarks(registry);
   return {
-    format: 'mapcog-token-bench',
+    format: 'spatiallang-token-bench',
     formatVersion: '0.1.2',
     tokenizer: 'char-proxy-v1',
     note: 'Offline multi-proxy suite — replace with vendor tokenizers for published claims.',

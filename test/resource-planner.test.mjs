@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compileMapcog, MapcogSemanticError } from '../src/mtl/compiler.mjs';
+import { compileSpatialLang, SpatialLangSemanticError } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 import {
   assertResourcePlan,
@@ -16,7 +16,7 @@ const profile = loadExecutionProfile();
 function tinyProfile(overrides = {}) {
   return {
     ...profile,
-    id: 'mapcog.web.test',
+    id: 'spatiallang.web.test',
     version: '0.0-test',
     budgets: {
       ...profile.budgets,
@@ -26,7 +26,7 @@ function tinyProfile(overrides = {}) {
 }
 
 test('profile loads with hard budget keys', () => {
-  assert.equal(profile.id, 'mapcog.web.lowram');
+  assert.equal(profile.id, 'spatiallang.web.lowram');
   assert.ok(profile.budgets.sourceBytes > 0);
   assert.ok(profile.budgets.expandedNodes > 0);
   assert.ok(profile.budgets.drawCallsPerFrame > 0);
@@ -101,39 +101,39 @@ test('assertResourcePlan throws with MCG402 for entity overflow', () => {
   assert.throws(
     () =>
       assertResourcePlan(plan, (message, code) => {
-        const err = new MapcogSemanticError(message, code);
+        const err = new SpatialLangSemanticError(message, code);
         throw err;
       }),
-    (error) => error instanceof MapcogSemanticError && error.code === 'MCG402',
+    (error) => error instanceof SpatialLangSemanticError && error.code === 'MCG402',
   );
 });
 
-test('compileMapcog emits resourcePlan on success', () => {
-  const result = compileMapcog([HEADER, 'P ch c1 @0,0,0 label="Chair"'].join('\n'), registry);
+test('compileSpatialLang emits resourcePlan on success', () => {
+  const result = compileSpatialLang([HEADER, 'P ch c1 @0,0,0 label="Chair"'].join('\n'), registry);
   assert.ok(result.resourcePlan);
   assert.equal(result.resourcePlan.ok, true);
-  assert.match(result.validation.profile, /mapcog\.web\.lowram/);
+  assert.match(result.validation.profile, /spatiallang\.web\.lowram/);
   assert.equal(result.validation.resourceOk, true);
   assert.ok(result.scene.resourcePlan.estimates.entities >= 1);
   assert.ok(result.diagnostics.some((d) => d.code === 'MCG-PROFILE'));
 });
 
-test('compileMapcog rejects over-budget source before expansion', () => {
+test('compileSpatialLang rejects over-budget source before expansion', () => {
   const tiny = tinyProfile({ sourceBytes: 40 });
   const source = [HEADER, 'P ch c1 @0,0,0 label="Chair With A Very Long Label That Pads Bytes"'].join('\n');
   assert.ok(Buffer.byteLength(source, 'utf8') > 40);
   assert.throws(
-    () => compileMapcog(source, registry, { profile: tiny }),
-    (error) => error instanceof MapcogSemanticError && error.code === 'MCG401',
+    () => compileSpatialLang(source, registry, { profile: tiny }),
+    (error) => error instanceof SpatialLangSemanticError && error.code === 'MCG401',
   );
 });
 
-test('compileMapcog rejects over-budget entity expansion', () => {
+test('compileSpatialLang rejects over-budget entity expansion', () => {
   // Force a tiny expandedNodes budget so even a small city fails planning.
   const tiny = tinyProfile({ expandedNodes: 3, labels: 3 });
   assert.throws(
-    () => compileMapcog([HEADER, 'R city(hs=6,sy=1,pz=1,dn=4)'].join('\n'), registry, { profile: tiny }),
-    (error) => error instanceof MapcogSemanticError && (error.code === 'MCG402' || error.code === 'MCG401'),
+    () => compileSpatialLang([HEADER, 'R city(hs=6,sy=1,pz=1,dn=4)'].join('\n'), registry, { profile: tiny }),
+    (error) => error instanceof SpatialLangSemanticError && (error.code === 'MCG402' || error.code === 'MCG401'),
   );
 });
 
@@ -199,7 +199,7 @@ test('normal demo scenes stay under production low-RAM budgets', () => {
     'C ada @kit label="Ada"',
     'K @t=0 auto(ext)',
   ].join('\n');
-  const result = compileMapcog(source, registry);
+  const result = compileSpatialLang(source, registry);
   assert.equal(result.resourcePlan.ok, true);
   assert.ok(result.resourcePlan.estimates.entities < profile.budgets.expandedNodes);
   assert.ok(result.resourcePlan.estimates.drawCallsPerFrame <= profile.budgets.drawCallsPerFrame);

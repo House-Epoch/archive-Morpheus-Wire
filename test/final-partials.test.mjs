@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compileMapcog } from '../src/mtl/compiler.mjs';
+import { compileSpatialLang } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 import {
   buildSpatialIndex,
@@ -38,7 +38,7 @@ const HEADER = 'W seed=55 u=m tod=day';
 const registry = await loadRegistry();
 
 test('spatial index indexes opaque proxies and matches full-scan vis', () => {
-  const result = compileMapcog(
+  const result = compileSpatialLang(
     [
       HEADER,
       'P ch left @-4,0,0 label="L"',
@@ -82,7 +82,7 @@ test('path spline samples Catmull-Rom and differs by anchor', () => {
   assert.ok(rd.pathPoints.length >= 3);
   const curved = planPath({ ruleId: 'path2', anchor: 'rd', seed: 2, token: 'rd~curve' });
   assert.ok(curved.pathPoints.length > 5);
-  const compiled = compileMapcog([HEADER, 'R path() anchor=rd', 'R path() anchor=geo'].join('\n'), registry);
+  const compiled = compileSpatialLang([HEADER, 'R path() anchor=rd', 'R path() anchor=geo'].join('\n'), registry);
   const paths = compiled.scene.primitives.filter((p) => p.pathPoints);
   assert.ok(paths.length >= 2);
   assert.notEqual(paths[0].anchor, paths[1].anchor);
@@ -186,7 +186,7 @@ test('runtime cert: instancing groups, context loss, dispose, hidden pause', () 
 });
 
 test('compile still green for path+bld+city together', () => {
-  const result = compileMapcog(
+  const result = compileSpatialLang(
     [
       HEADER,
       'R bld(rm=2,kit=1)^2 *',

@@ -1,6 +1,12 @@
 import { readFile } from 'node:fs/promises';
+import {
+  LEGACY_OBJECT_CODE_ALIASES,
+  LEGACY_POSE_CODE_ALIASES,
+  LEGACY_RELATION_CODE_ALIASES,
+  LEGACY_RULE_CODE_ALIASES,
+} from './registry/legacy-aliases.mjs';
 
-const REGISTRY_URL = new URL('../spec/mapcog-core.registry.json', import.meta.url);
+const REGISTRY_URL = new URL('../spec/spatiallang-core.registry.json', import.meta.url);
 
 let registryPromise;
 
@@ -19,7 +25,20 @@ export async function loadRegistry() {
       byCode.set(entry.code, Object.freeze(entry));
       byId.set(entry.id, Object.freeze(entry));
     }
-    const index = (items) => new Map(items.map((item) => [item.code ?? item.prefix, Object.freeze(item)]));
+    for (const [legacy, canonical] of Object.entries(LEGACY_OBJECT_CODE_ALIASES)) {
+      const entry = byCode.get(canonical);
+      if (!entry) throw new Error('Legacy object alias points to missing code: ' + legacy + ' -> ' + canonical);
+      byCode.set(legacy, entry);
+    }
+    const index = (items, aliases = {}) => {
+      const result = new Map(items.map((item) => [item.code ?? item.prefix, Object.freeze(item)]));
+      for (const [legacy, canonical] of Object.entries(aliases)) {
+        const item = result.get(canonical);
+        if (!item) throw new Error('Legacy alias points to missing code: ' + legacy + ' -> ' + canonical);
+        result.set(legacy, item);
+      }
+      return result;
+    };
     return Object.freeze({
       ...manifest,
       entries: Object.freeze(manifest.entries),
@@ -28,10 +47,10 @@ export async function loadRegistry() {
       byId,
       statementsByPrefix: index(manifest.statements),
       materialsByCode: index(manifest.materials),
-      relationsByCode: index(manifest.relations),
-      posesByCode: index(manifest.poses),
+      relationsByCode: index(manifest.relations, LEGACY_RELATION_CODE_ALIASES),
+      posesByCode: index(manifest.poses, LEGACY_POSE_CODE_ALIASES),
       camerasByCode: index(manifest.cameras),
-      rulesByCode: index(manifest.rules),
+      rulesByCode: index(manifest.rules, LEGACY_RULE_CODE_ALIASES),
     });
   });
   return registryPromise;

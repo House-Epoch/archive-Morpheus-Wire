@@ -12,9 +12,12 @@ import {
 } from '../src/agent/mnemonic-tokens.mjs';
 import {
   assertContextBenchmarks,
+  assertRoadmapGates,
   benchmarkContext,
   measureContextBenchmarks,
+  measureRoadmapGates,
   CONTEXT_TARGETS,
+  ROADMAP_GATE_TARGETS,
 } from '../src/agent/context-bench.mjs';
 import { measurePromptCatalog, runMnemonicGate } from '../src/agent/token-bench.mjs';
 
@@ -39,7 +42,7 @@ test('short mnemonics are single-token under word and bpe proxies', () => {
 
 test('MCG-GATE-01: mnemonic inventory passes for every offline target tokenizer', () => {
   const inv = runMnemonicGate(registry);
-  assert.equal(inv.format, 'mapcog-mnemonic-token-inventory');
+  assert.equal(inv.format, 'spatiallang-mnemonic-token-inventory');
   assert.equal(inv.objectCodeUnique, true);
   assert.deepEqual(inv.invalidShapeCodes, []);
   assert.equal(TARGET_TOKENIZERS.length, 3);
@@ -53,7 +56,7 @@ test('MCG-GATE-01: mnemonic inventory passes for every offline target tokenizer'
 
 test('MCG-GATE-02: room building city context benches produce stable canonical outputs', () => {
   const report = measureContextBenchmarks(registry);
-  assert.equal(report.format, 'mapcog-context-bench');
+  assert.equal(report.format, 'spatiallang-context-bench');
   assertContextBenchmarks(report);
   assert.equal(report.contexts.length, 3);
   for (const ctx of report.contexts) {
@@ -91,4 +94,28 @@ test('prompt catalog is generated from published registry (cached catalog)', () 
   assert.ok(bench.mnemonicInventory.totalMnemonics >= 100);
   assert.equal(bench.contextBench.ok, true);
   assert.ok(bench.metrics.catalogTokensByProxy['bpe-proxy-v1'] > 0);
+});
+
+test('v3.8 Gates 1-3 are measured from solver, lazy/eager, disclosure, and act evidence', () => {
+  const report = measureRoadmapGates(registry);
+  assert.equal(report.format, 'spatiallang-v3.8-roadmap-gates');
+  assertRoadmapGates(report);
+  assert.equal(report.gates.length, 3);
+
+  const room = report.gates.find((gate) => gate.id === 'Gate 1 ROOM');
+  assert.equal(room.evidence.canonicalTokens.certifying, false);
+  assert.ok(room.evidence.canonicalTokens.value < ROADMAP_GATE_TARGETS.room.maxCanonicalTokens);
+  assert.equal(room.checks.zeroClearanceViolations, true);
+  assert.equal(room.checks.lazyEagerHashIdentical, true);
+
+  const building = report.gates.find((gate) => gate.id === 'Gate 2 BUILDING');
+  assert.equal(building.evidence.canonicalTokens.certifying, false);
+  assert.ok(building.evidence.canonicalTokens.value < ROADMAP_GATE_TARGETS.building.maxCanonicalTokens);
+  assert.equal(building.checks.disclosedObjectHonored, true);
+  assert.equal(building.checks.hermetic, true);
+
+  const roundTrip = report.gates.find((gate) => gate.id === 'Gate 3 ROUND-TRIP');
+  assert.equal(roundTrip.checks.worldHashIdentical, true);
+  assert.match(roundTrip.evidence.selectorTarget, /^gateroundtrip\.kit\.ch/u);
+  assert.equal(roundTrip.evidence.exactTarget, 'omar');
 });

@@ -1,11 +1,11 @@
-import { generateMapcogWithGrok } from './agent.mjs';
-import { compileMapcog, MapcogSemanticError } from './mtl/compiler.mjs';
-import { MapcogSyntaxError } from './mtl/parser.mjs';
+import { generateSpatialLangWithGrok } from './agent.mjs';
+import { compileSpatialLang, SpatialLangSemanticError } from './mtl/compiler.mjs';
+import { SpatialLangSyntaxError } from './mtl/parser.mjs';
 import { AgentSecurityError, assertSafeAgentSource, scanUserPrompt } from './agent/adversarial.mjs';
 
-const MAX_GENERATION_ATTEMPTS = 2;
-const VALIDATION_RETRY_WARNING = 'Grok regenerated once after the deterministic Mapcog validator rejected the first draft.';
-const PROVIDER_RETRY_WARNING = 'Grok retried once after an incomplete or unreadable structured response.';
+export const MAX_GENERATION_ATTEMPTS = 3;
+const VALIDATION_RETRY_WARNING = 'Grok regenerated after the deterministic SpatialLang validator rejected an earlier draft.';
+const PROVIDER_RETRY_WARNING = 'Grok retried after an incomplete or unreadable structured response.';
 const RETRYABLE_PROVIDER_ERRORS = new Set([
   'XAI_INVALID_OUTPUT',
   'XAI_INCOMPLETE',
@@ -40,6 +40,33 @@ function decorateAgent(agent, usageRecords, retentionRecords, attempts, retryWar
   };
 }
 
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+/**
+ * Three failed E! repairs terminate deterministically.  When the validator
+ * supplied sugg=, the engine may make that one substitution and must expose it
+ * on the result; no silent correction and no unbounded loop.
+ */
+function applyEngineSuggestion(source, error) {
+  const suggestion = error?.suggestion ?? /(?:^|\s)sugg=([^\s]+)/u.exec(error?.repairLine ?? '')?.[1];
+  if (!suggestion || !error?.site?.startsWith('P:')) return null;
+  const id = error.site.slice(2);
+  const pattern = new RegExp('(^|\\n)([ \\t]*(?:D[ \\t]+add[ \\t]+)?P[ \\t]+)([^ \\t\\r\\n]+)([ \\t]+' + escapeRegExp(id) + '(?:[ \\t]|$))', 'u');
+  const match = pattern.exec(source);
+  if (!match) return null;
+  const correctedSource = source.slice(0, match.index) + match[1] + match[2] + suggestion + match[4] + source.slice(match.index + match[0].length);
+  return {
+    source: correctedSource,
+    site: error.site,
+    from: match[3],
+    to: suggestion,
+    repairLine: error.repairLine,
+    loud: true,
+  };
+}
+
 export class AgentValidationError extends Error {
   constructor(cause, agent) {
     super(cause.message, { cause });
@@ -55,7 +82,7 @@ export async function generateValidatedScene({
   prompt,
   registry,
   traceId,
-  generate = generateMapcogWithGrok,
+  generate = generateSpatialLangWithGrok,
 }) {
   const usageRecords = [];
   const retentionRecords = [];
@@ -70,7 +97,7 @@ export async function generateValidatedScene({
         apiKey,
         prompt,
         registry,
-        traceId: attempt === 1 ? traceId : traceId + '-retry',
+        traceId: attempt === 1 ? traceId : traceId + '-retry-' + attempt,
         validationFeedback,
       });
     } catch (error) {
@@ -96,7 +123,7 @@ export async function generateValidatedScene({
         queries: undefined,
         spatialAnswers: undefined,
       };
-      const compiled = compileMapcog(safeAgent.source, registry);
+      const compiled = compileSpatialLang(safeAgent.source, registry);
       // compiled.scene.queries are always from runSpatialQuery after geometry finalization.
       const decorated = decorateAgent(safeAgent, usageRecords, retentionRecords, attempt, retryWarning);
       if (promptRisk.risky) {
@@ -128,8 +155,32 @@ export async function generateValidatedScene({
         };
         continue;
       }
-      if (!(error instanceof MapcogSyntaxError) && !(error instanceof MapcogSemanticError)) throw error;
+      if (!(error instanceof SpatialLangSyntaxError) && !(error instanceof SpatialLangSemanticError)) throw error;
       if (attempt === MAX_GENERATION_ATTEMPTS) {
+        const substitution = applyEngineSuggestion(agent.source, error);
+        if (substitution) {
+          try {
+            assertSafeAgentSource(substitution.source);
+            const compiled = compileSpatialLang(substitution.source, registry);
+            const decorated = decorateAgent(
+              { ...agent, source: substitution.source },
+              usageRecords,
+              retentionRecords,
+              attempt,
+              retryWarning,
+            );
+            decorated.warnings = [
+              'ENGINE SUBSTITUTION after three failed E! repairs: ' + substitution.site + ' ' + substitution.from + '→' + substitution.to + '.',
+              ...(decorated.warnings ?? []),
+            ];
+            decorated.engineSubstitution = substitution;
+            decorated.queryPolicy = 'engine-only';
+            return { agent: decorated, compiled, queryPolicy: 'engine-only', engineSubstitution: substitution };
+          } catch {
+            // If the deterministic substitution does not produce a valid world,
+            // surface the original hard failure; never attempt another repair.
+          }
+        }
         throw new AgentValidationError(
           error,
           decorateAgent(agent, usageRecords, retentionRecords, attempt, retryWarning),

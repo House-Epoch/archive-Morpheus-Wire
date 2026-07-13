@@ -1,0 +1,31 @@
+{
+  "format": "spatiallang-xai-token-usage-evidence",
+  "formatVersion": "1.0.0",
+  "provider": "xai",
+  "model": "grok-4.3",
+  "tokenizerRevision": "xai-tokenize-text-v1",
+  "evidenceId": "gate4-xai-b52d31388b00ce7ad9c0",
+  "method": "xai-tokenizer",
+  "endpoint": "/v1/tokenize-text",
+  "fixture": {
+    "id": "gate4.settlement.40",
+    "version": "1.0.0",
+    "semanticDigest": "sha256:1ceadfd1aaf30e904a0db9966c62e9201f419deaf7b1c90716a6a7c6e0231148"
+  },
+  "measurements": [
+    {
+      "label": "spatiallang",
+      "textSha256": "sha256:1c4df20b129f80957120c206945707b46272b42f1ca6dd5a90f94de17c46520b",
+      "bytes": 52,
+      "tokens": 30,
+      "reference": "31e74649-f87f-9643-8fc9-79c863efc78d"
+    },
+    {
+      "label": "prose",
+      "textSha256": "sha256:88d1afa596ae06173900d4e20f5043f2fe65653ecb0ec8f7fa8cc1a7b798a72b",
+      "bytes": 10458,
+      "tokens": 3871,
+      "reference": "6851e927-89a8-9966-be0d-b890f659355a"
+    }
+  ]
+}

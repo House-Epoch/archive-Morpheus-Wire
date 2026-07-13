@@ -1,0 +1,51 @@
+{
+  "format": "spatiallang-v38-budget-certificate",
+  "formatVersion": "1.0.0",
+  "gate": "GATE-2",
+  "measurement": "building-token-budget",
+  "status": "certified",
+  "realTargetTokenizer": true,
+  "targetModel": "grok-4.3",
+  "tokenizer": {
+    "kind": "target-model",
+    "provider": "xai",
+    "implementation": "/v1/tokenize-text",
+    "version": "xai-tokenize-text-v1",
+    "proxy": false,
+    "requestId": "d1665072-030f-9278-8745-2ffc2f202e95"
+  },
+  "source": {
+    "contextId": "building",
+    "declaredSourceSha256": "sha256:ac7013ba6370906cbf622bd0e57eba658567cb6a99cdeaa6a21ba5017161ba32",
+    "canonicalSourceSha256": "sha256:ac7013ba6370906cbf622bd0e57eba658567cb6a99cdeaa6a21ba5017161ba32",
+    "canonicalSourceBytes": 145
+  },
+  "solve": {
+    "seed": 7731,
+    "eagerWorldHash": "sha256:33559741a10e36ceab40565b048f394369eaa670c8f8c212600f66a2f42aec1e",
+    "lazyWorldHash": "sha256:33559741a10e36ceab40565b048f394369eaa670c8f8c212600f66a2f42aec1e",
+    "worldHashIdentical": true,
+    "canonicalIdentical": true,
+    "assertions": {
+      "floorplanPassed": true,
+      "kitLivAdjacency": true,
+      "wetWallCheck": true,
+      "bathNeverOpensToKitchen": true,
+      "disclosedObjectHonored": true,
+      "hermetic": true,
+      "noImplicitDependencies": true,
+      "lazyOrderHashIdentical": true
+    },
+    "assertionDigest": "sha256:c0cfc6234ba0309a848123a53563ad4d3fcaf102e9dea8fc3a93ab4ee57f776e",
+    "passed": true
+  },
+  "budget": {
+    "maxTokensExclusive": 800,
+    "spatialLangTokens": 54,
+    "passed": true
+  },
+  "blockers": [],
+  "watermark": null,
+  "headline": "GATE-2 building canonical source used 54 target-model tokens (<800).",
+  "stamp": "sha256:78068705142cc7a793eb1f523358900b66f675d82fe6e08183fa3644b49c823a"
+}

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compileMapcog, MapcogSemanticError } from '../src/mtl/compiler.mjs';
-import { MapcogSyntaxError, parseMapcog, serializeMapcog } from '../src/mtl/parser.mjs';
+import { compileSpatialLang, SpatialLangSemanticError } from '../src/mtl/compiler.mjs';
+import { SpatialLangSyntaxError, parseSpatialLang, serializeSpatialLang } from '../src/mtl/parser.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 import {
   SCENE_IR_VERSION,
@@ -21,11 +21,11 @@ const registry = await loadRegistry();
 
 test('decode: strips BOM, NFC normalizes, rejects bidi and control chars', () => {
   const bom = '\uFEFF' + HEADER + '\nP ch c1 @0,0,0 label="C"';
-  assert.doesNotThrow(() => parseMapcog(bom));
-  assert.throws(() => parseMapcog(HEADER + '\nP ch c1 @0,0,0 label="x\u0001"'), MapcogSyntaxError);
+  assert.doesNotThrow(() => parseSpatialLang(bom));
+  assert.throws(() => parseSpatialLang(HEADER + '\nP ch c1 @0,0,0 label="x\u0001"'), SpatialLangSyntaxError);
   assert.throws(
-    () => parseMapcog(HEADER + '\nP ch c1 @0,0,0 label="\u202Ea"'),
-    (e) => e instanceof MapcogSyntaxError && /Bidirectional|Control/i.test(e.message),
+    () => parseSpatialLang(HEADER + '\nP ch c1 @0,0,0 label="\u202Ea"'),
+    (e) => e instanceof SpatialLangSyntaxError && /Bidirectional|Control/i.test(e.message),
   );
 });
 
@@ -44,7 +44,7 @@ test('all twelve statement prefixes parse in one document', () => {
     'Q dist(ada,seat)',
     // E is engine-output only; parse allows structure via error statement type when present as non-exec?
   ].join('\n');
-  const ast = parseMapcog(source);
+  const ast = parseSpatialLang(source);
   const types = new Set(ast.statements.map((s) => s.type));
   for (const need of [
     'rule',
@@ -63,21 +63,21 @@ test('all twelve statement prefixes parse in one document', () => {
   // World header counted separately
   assert.equal(ast.header.s, 21);
   // Compile succeeds (E lines are not in source)
-  const compiled = compileMapcog(source, registry);
+  const compiled = compileSpatialLang(source, registry);
   assert.ok(compiled.canonicalSource.startsWith('W '));
 });
 
 test('E lines are rejected at compile with stable repair class', () => {
   assert.throws(
-    () => compileMapcog([HEADER, 'E P:2 mcg100 msg=nope', 'P ch c1 @0,0,0 label="C"'].join('\n'), registry),
-    (err) => err.code === 'MCG110' || err instanceof MapcogSemanticError || err instanceof MapcogSyntaxError,
+    () => compileSpatialLang([HEADER, 'E P:2 mcg100 msg=nope', 'P ch c1 @0,0,0 label="C"'].join('\n'), registry),
+    (err) => err.code === 'MCG110' || err instanceof SpatialLangSemanticError || err instanceof SpatialLangSyntaxError,
   );
   try {
-    parseMapcog(HEADER + '\nP CH bad');
+    parseSpatialLang(HEADER + '\nP CH bad');
     assert.fail('expected throw');
   } catch (err) {
     assert.equal(err.code, 'MCG100');
-    assert.match(err.repairLine, /^E /);
+    assert.match(err.repairLine, /^E! /);
     assert.ok(err.repairLine.length < 200);
   }
 });
@@ -90,8 +90,8 @@ test('canonical parse/serialize is idempotent and orders by type', () => {
     'P ch c1 @0,0,0 label="A"',
     'Q dist(c1,c2)',
   ].join('\n');
-  const first = serializeMapcog(parseMapcog(messy));
-  const second = serializeMapcog(parseMapcog(first));
+  const first = serializeSpatialLang(parseSpatialLang(messy));
+  const second = serializeSpatialLang(parseSpatialLang(first));
   assert.equal(first, second);
   assert.match(first, /^W seed=9 u=m tod=night\n/);
   assert.ok(first.indexOf('P ch c1') < first.indexOf('P ch c2'));
@@ -109,16 +109,16 @@ test('selector nearest + lexical tiebreak', () => {
     'C p1 @seat_a label="Anchor"',
     'C p2 @seat* label="Nearest to origin-ish"',
   ].join('\n');
-  const result = compileMapcog(source, registry);
+  const result = compileSpatialLang(source, registry);
   assert.ok(result.scene.labels.some((l) => l.id === 'p2'));
   // From default position for p2 cast @seat* — subjectPosition for cast may be placement origin
   // Unresolved selector fails
   assert.throws(
-    () => compileMapcog([HEADER, 'P ch only @0,0,0 label="O"', 'C x @missing* label="X"'].join('\n'), registry),
+    () => compileSpatialLang([HEADER, 'P ch only @0,0,0 label="O"', 'C x @missing* label="X"'].join('\n'), registry),
     (e) => e.code === 'MCG306',
   );
   // Equal distance tiebreak is lexical: seat_b vs seat_c from a point equidistant would pick lexical
-  const tied = compileMapcog(
+  const tied = compileSpatialLang(
     [
       HEADER,
       'P ch pair_a @0,0,0 label="A"',
@@ -136,7 +136,7 @@ test('selector nearest + lexical tiebreak', () => {
 test('affordance rejection for sit on non-seat target', () => {
   assert.throws(
     () =>
-      compileMapcog(
+      compileSpatialLang(
         [HEADER, 'P tr tree1 @0,0,0 label="Tree"', 'C ada @tree1 label="Ada"', 'A @t=0 ada sit=tree1'].join('\n'),
         registry,
       ),
@@ -145,7 +145,7 @@ test('affordance rejection for sit on non-seat target', () => {
 });
 
 test('pose is retained on person in scene IR', () => {
-  const result = compileMapcog(
+  const result = compileSpatialLang(
     [HEADER, 'P ch seat @0,0,0 label="Seat"', 'C ada @seat pose=lean label="Ada"'].join('\n'),
     registry,
   );
@@ -155,7 +155,7 @@ test('pose is retained on person in scene IR', () => {
 });
 
 test('versioned Scene IR and Timeline IR emit with reserved motion', () => {
-  const result = compileMapcog(
+  const result = compileSpatialLang(
     [
       HEADER,
       'P ch c1 @0,0,0 label="Chair"',
@@ -182,8 +182,8 @@ test('versioned Scene IR and Timeline IR emit with reserved motion', () => {
 
 test('canonical .mcg emission matches recompile input', () => {
   const source = [HEADER, 'R bld(rm=1)^1 *', 'P ch c1 @0,0,0 label="C"'].join('\n');
-  const a = compileMapcog(source, registry);
-  const b = compileMapcog(a.canonicalSource, registry);
+  const a = compileSpatialLang(source, registry);
+  const b = compileSpatialLang(a.canonicalSource, registry);
   assert.equal(a.canonicalSource, b.canonicalSource);
   assert.equal(a.worldHash, b.worldHash);
 });
@@ -196,13 +196,13 @@ test('source limits: oversize source fails MCG401', () => {
   };
   const fat = HEADER + '\n' + 'P ch c1 @0,0,0 label="' + 'x'.repeat(80) + '"';
   assert.throws(
-    () => compileMapcog(fat, registry, { profile: tiny }),
+    () => compileSpatialLang(fat, registry, { profile: tiny }),
     (e) => e.code === 'MCG401',
   );
 });
 
 test('filterSceneIrForFocus drops far cells (streamer attach)', () => {
-  const result = compileMapcog(
+  const result = compileSpatialLang(
     [
       HEADER,
       'P ch near @0,0,0 label="Near"',
@@ -245,12 +245,12 @@ test('degradation order protects people and doors', () => {
 
 test('duplicate id and cast collision produce MCG305', () => {
   assert.throws(
-    () => compileMapcog([HEADER, 'P ch a @0,0,0 label="A"', 'P ch a @1,0,0 label="B"'].join('\n'), registry),
+    () => compileSpatialLang([HEADER, 'P ch a @0,0,0 label="A"', 'P ch a @1,0,0 label="B"'].join('\n'), registry),
     (e) => e.code === 'MCG305',
   );
   assert.throws(
     () =>
-      compileMapcog(
+      compileSpatialLang(
         [HEADER, 'P ch ada @0,0,0 label="Chair"', 'C ada @ada label="Person"'].join('\n'),
         registry,
       ),
@@ -260,8 +260,8 @@ test('duplicate id and cast collision produce MCG305', () => {
 
 test('byte-equivalent Scene IR stats for identical source', () => {
   const src = [HEADER, 'P ch c1 @0,0,0 label="C"', 'K @t=0 wide(c1)'].join('\n');
-  const a = compileMapcog(src, registry);
-  const b = compileMapcog(src, registry);
+  const a = compileSpatialLang(src, registry);
+  const b = compileSpatialLang(src, registry);
   assert.equal(JSON.stringify(a.scene.stats), JSON.stringify(b.scene.stats));
   assert.equal(a.canonicalSource, b.canonicalSource);
   assert.equal(a.worldHash, b.worldHash);

@@ -39,13 +39,13 @@ export function validateRuleStatement(statement, contracts = loadRuleContracts()
   }
 
   // story= and ^N conflict (ND-001)
-  if (statement.code === 'bld' && rule.conflict?.storyAndCaret === 'reject-unless-equal') {
+  if (statement.code === 'hs' && rule.conflict?.storyAndCaret === 'reject-unless-equal') {
     const storyArg = args.story;
     const caret = statement.storiesUp ?? 0;
     if (storyArg != null && caret > 0 && Number(storyArg) !== Number(caret)) {
-      throw Object.assign(new Error('bld story= conflicts with ^ story operator'), {
+      throw Object.assign(new Error('hs story= conflicts with ^ story operator'), {
         code: 'MCG310',
-        site: 'R:' + (statement.line ?? 'bld'),
+        site: 'R:' + (statement.line ?? 'hs'),
       });
     }
   }

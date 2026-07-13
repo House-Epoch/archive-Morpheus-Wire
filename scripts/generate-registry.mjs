@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises';
+import { PROMPT_REGISTRY_CONFIG } from '../src/prompt/registry-config.mjs';
 
-const outputUrl = new URL('../spec/mapcog-core.registry.json', import.meta.url);
+const outputUrl = new URL('../spec/spatiallang-core.registry.json', import.meta.url);
 
 const colors = {
   primitive: '#7e91d8',
@@ -55,7 +56,7 @@ const rows = [
   ['pz', 'module.city.plaza', 'A', 'exterior', [12, 0.08, 12], ['SURF', 'ANCHOR']],
   ['ml', 'prefab.city.mall', 'A', 'exterior', [24, 8, 16], ['ANCHOR']],
   ['gs', 'prefab.city.gas_station', 'A', 'exterior', [14, 5, 10], ['ANCHOR']],
-  ['shk', 'prefab.building.shack', 'A', 'exterior', [5, 3, 4], ['ANCHOR']],
+  ['cab', 'prefab.building.shack', 'A', 'exterior', [5, 3, 4], ['ANCHOR']],
   ['tr', 'mesh.vegetation.tree', 'A', 'nature', [1.5, 5.5, 1.5], ['ANCHOR']],
   ['bu', 'mesh.vegetation.bush', 'A', 'nature', [1.5, 1.2, 1.5], ['ANCHOR']],
   ['mq', 'mesh.actor.mannequin_prop', 'A', 'actor', [0.6, 1.9, 0.4], ['ANCHOR']],
@@ -65,8 +66,8 @@ const rows = [
 
   // Tier B structural shell.
   ['wl', 'mesh.architecture.wall_segment', 'B', 'architecture', [3, 2.8, 0.15], ['ANCHOR']],
-  ['flr', 'mesh.architecture.floor_slab', 'B', 'architecture', [4, 0.12, 4], ['SURF']],
-  ['clg', 'mesh.architecture.ceiling', 'B', 'architecture', [4, 0.12, 4], ['ANCHOR']],
+  ['pad', 'mesh.architecture.floor_slab', 'B', 'architecture', [4, 0.12, 4], ['SURF']],
+  ['cov', 'mesh.architecture.ceiling', 'B', 'architecture', [4, 0.12, 4], ['ANCHOR']],
   ['rf', 'mesh.architecture.roof', 'B', 'architecture', [5, 0.3, 5], ['ANCHOR']],
   ['gt', 'mesh.architecture.gate', 'B', 'architecture', [2.5, 2, 0.15], ['PORTAL']],
   ['gd', 'mesh.architecture.garage_door', 'B', 'architecture', [3, 2.4, 0.15], ['PORTAL']],
@@ -76,7 +77,7 @@ const rows = [
   ['el', 'module.building.elevator', 'B', 'architecture', [2, 2.5, 2], ['PORTAL']],
   ['bg', 'mesh.architecture.bridge', 'B', 'architecture', [8, 0.5, 3], ['SURF', 'PORTAL']],
   ['scf', 'mesh.architecture.scaffold', 'B', 'architecture', [3, 3, 1.2], ['SURF']],
-  ['ctw', 'mesh.architecture.catwalk', 'B', 'architecture', [4, 0.25, 1], ['SURF', 'PORTAL']],
+  ['cat', 'mesh.architecture.catwalk', 'B', 'architecture', [4, 0.25, 1], ['SURF', 'PORTAL']],
   ['cur', 'mesh.architecture.curtain', 'B', 'architecture', [2, 2.4, 0.05], ['PORTAL']],
 
   // Tier B furniture, appliances, storage, and electronics.
@@ -105,13 +106,13 @@ const rows = [
   // Tier B hand props.
   ['cup', 'prop.container.cup', 'B', 'prop', [0.1, 0.12, 0.1], ['HOLD']],
   ['plt', 'prop.tableware.plate', 'B', 'prop', [0.25, 0.03, 0.25], ['HOLD', 'SURF']],
-  ['btl', 'prop.container.bottle', 'B', 'prop', [0.1, 0.28, 0.1], ['HOLD']],
+  ['jug', 'prop.container.bottle', 'B', 'prop', [0.1, 0.28, 0.1], ['HOLD']],
   ['bk', 'prop.media.book', 'B', 'prop', [0.18, 0.04, 0.25], ['HOLD', 'SURF']],
-  ['phn', 'prop.electronics.phone', 'B', 'prop', [0.08, 0.02, 0.16], ['HOLD']],
+  ['tel', 'prop.electronics.phone', 'B', 'prop', [0.08, 0.02, 0.16], ['HOLD']],
   ['bag', 'prop.container.bag', 'B', 'prop', [0.45, 0.55, 0.2], ['HOLD', 'CONT']],
   ['crt', 'prop.container.crate', 'B', 'prop', [0.8, 0.8, 0.8], ['CONT', 'SURF']],
-  ['brl', 'prop.container.barrel', 'B', 'prop', [0.65, 1, 0.65], ['SURF']],
-  ['wpn', 'prop.weapon.generic', 'B', 'prop', [0.1, 0.1, 0.8], ['HOLD']],
+  ['vat', 'prop.container.barrel', 'B', 'prop', [0.65, 1, 0.65], ['SURF']],
+  ['gun', 'prop.weapon.generic', 'B', 'prop', [0.1, 0.1, 0.8], ['HOLD']],
 
   // Tier B lighting and urban dressing.
   ['cl', 'mesh.light.ceiling', 'B', 'light', [0.45, 0.12, 0.45], ['LIT']],
@@ -119,11 +120,11 @@ const rows = [
   ['sc', 'mesh.light.sconce', 'B', 'light', [0.25, 0.35, 0.15], ['LIT']],
   ['tf', 'mesh.light.traffic', 'B', 'light', [0.35, 3.2, 0.35], ['LIT', 'ANCHOR']],
   ['ns', 'mesh.light.neon_sign', 'B', 'light', [1.8, 0.7, 0.12], ['LIT', 'ANCHOR']],
-  ['swk', 'mesh.urban.sidewalk', 'B', 'exterior', [2, 0.12, 8], ['SURF']],
-  ['cwk', 'mesh.urban.crosswalk', 'B', 'exterior', [4, 0.03, 3], ['SURF']],
-  ['pkl', 'mesh.urban.parking_lot', 'B', 'exterior', [12, 0.05, 10], ['SURF']],
+  ['sid', 'mesh.urban.sidewalk', 'B', 'exterior', [2, 0.12, 8], ['SURF']],
+  ['zeb', 'mesh.urban.crosswalk', 'B', 'exterior', [4, 0.03, 3], ['SURF']],
+  ['lot', 'mesh.urban.parking_lot', 'B', 'exterior', [12, 0.05, 10], ['SURF']],
   ['tc', 'mesh.urban.trash_can', 'B', 'exterior', [0.5, 0.8, 0.5], ['CONT']],
-  ['bsp', 'mesh.urban.bus_stop', 'B', 'exterior', [3, 2.5, 1.2], ['ANCHOR']],
+  ['hub', 'mesh.urban.bus_stop', 'B', 'exterior', [3, 2.5, 1.2], ['ANCHOR']],
   ['hy', 'mesh.urban.hydrant', 'B', 'exterior', [0.35, 0.7, 0.35], ['ANCHOR']],
   ['sn', 'mesh.urban.sign', 'B', 'exterior', [0.7, 2, 0.15], ['ANCHOR']],
   ['bb', 'mesh.urban.billboard', 'B', 'exterior', [5, 3.5, 0.4], ['ANCHOR']],
@@ -137,7 +138,7 @@ const rows = [
   ['cf', 'mesh.terrain.cliff', 'B', 'nature', [6, 5, 2], ['ANCHOR']],
   ['gp', 'mesh.terrain.grass_patch', 'B', 'nature', [2, 0.03, 2], ['SURF']],
   ['lg', 'mesh.terrain.log', 'B', 'nature', [0.5, 0.5, 2.4], ['SURF']],
-  ['flw', 'mesh.terrain.flowerbed', 'B', 'nature', [2, 0.2, 1], ['SURF']],
+  ['fbd', 'mesh.terrain.flowerbed', 'B', 'nature', [2, 0.2, 1], ['SURF']],
   ['bus', 'mesh.vehicle.bus', 'B', 'vehicle', [10, 3.2, 2.5], ['ANCHOR']],
   ['vn', 'mesh.vehicle.van', 'B', 'vehicle', [5, 2.2, 2], ['ANCHOR']],
   ['mc', 'mesh.vehicle.motorcycle', 'B', 'vehicle', [2.1, 1.2, 0.7], ['ANCHOR']],
@@ -164,6 +165,51 @@ function shapeFor(id, category) {
   return 'box';
 }
 
+const WALL_MOUNT_CODES = new Set(['dr', 'wd', 'wl', 'gt', 'gd', 'mr', 'sc', 'bb', 'aw']);
+const CEILING_MOUNT_CODES = new Set(['cl', 'cov']);
+const CORNER_CODES = new Set(['sh', 'cb', 'cn', 'tl', 'fr', 'ds', 'wr', 'sv', 'dw', 'wm', 'dy']);
+
+function placementFor(code, category, size, affordances) {
+  const mount = CEILING_MOUNT_CODES.has(code) ? 'ceiling' : WALL_MOUNT_CODES.has(code) ? 'wall' : 'floor';
+  const portal = affordances.includes('PORTAL');
+  const interactive = affordances.some((tag) => ['SIT', 'LAY', 'SURF', 'CONT'].includes(tag));
+  return {
+    footprint: [size[0], size[2]],
+    frontClearance: [Math.max(0.25, size[0]), portal ? 1 : interactive ? 0.75 : 0.25],
+    mount,
+    wallAffinity: mount === 'wall' ? 1 : ['interior', 'architecture'].includes(category) ? 0.65 : 0.1,
+    cornerAffinity: CORNER_CODES.has(code) ? 0.8 : category === 'interior' ? 0.25 : 0.05,
+    orient: affordances.includes('SURF') ? 'surface' : category === 'prop' ? 'seeded' : 'front',
+  };
+}
+
+function anchorSetsFor(code) {
+  if (code === 'cr') {
+    return [
+      { name: 'st1', position: [-0.65, 0.45, 0.45], affordances: ['SIT'] },
+      { name: 'st2', position: [0.65, 0.45, 0.45], affordances: ['SIT'] },
+      { name: 'st3', position: [-0.65, 0.45, -0.55], affordances: ['SIT'] },
+      { name: 'st4', position: [0.65, 0.45, -0.55], affordances: ['SIT'] },
+    ];
+  }
+  if (code === 'tk') {
+    return [
+      { name: 'st1', position: [-0.55, 0.7, 1.25], affordances: ['SIT'] },
+      { name: 'st2', position: [0.55, 0.7, 1.25], affordances: ['SIT'] },
+      { name: 'bed', position: [0, 0.9, -1.4], affordances: ['SURF', 'LAY'] },
+    ];
+  }
+  if (code === 'mc') return [{ name: 'st1', position: [0, 0.75, 0], affordances: ['SIT'] }];
+  if (code === 'ld') {
+    return Array.from({ length: 5 }, (_, index) => ({
+      name: 'rg' + (index + 1),
+      position: [0, 0.45 + index * 0.5, 0],
+      affordances: ['PORTAL'],
+    }));
+  }
+  return [];
+}
+
 const entries = rows.map(([code, id, tier, category, size, affordances]) => ({
   code,
   id,
@@ -172,6 +218,8 @@ const entries = rows.map(([code, id, tier, category, size, affordances]) => ({
   category,
   contexts: ['world'],
   affordances,
+  placement: placementFor(code, category, size, affordances),
+  anchorSets: anchorSetsFor(code),
   semantics: 'Place ' + id.split('.').at(-1).replaceAll('_', ' ') + ' using the active execution-profile binding.',
   preview: {
     shape: shapeFor(id, category),
@@ -181,16 +229,16 @@ const entries = rows.map(([code, id, tier, category, size, affordances]) => ({
 }));
 
 const registry = {
-  $schema: 'urn:mapcog:schema:registry:0.1.1',
-  format: 'mapcog-registry',
+  $schema: 'urn:spatiallang:schema:registry:0.1.1',
+  format: 'spatiallang-registry',
   formatVersion: '0.1.1',
-  id: 'mapcog.core',
-  version: '0.1.1',
+  id: 'spatiallang.core',
+  version: '3.8.0',
   languageMajor: 3,
   wireRevision: '0.1.1',
-  status: 'draft',
+  status: 'published',
   alphabet: 'ascii-lowercase-mnemonic',
-  description: 'Normative ASCII registry transcribed from mapcog_v3_1_corrected.mmap. The enumerated entries are authoritative; headline counts in the design map are approximate.',
+  description: 'Published SpatialLang v3.8 canonical registry. Wire revision 0.1.1 remains accepted, with pre-freeze fragmented mnemonics preserved as parser aliases.',
   statements: [
     ['W', 'world', 'World header'],
     ['P', 'place', 'Explicit placement'],
@@ -218,10 +266,11 @@ const registry = {
     ['on', 'relation.actor.standing_on', 'SURF'],
     ['sit', 'relation.actor.sitting_on', 'SIT'],
     ['lay', 'relation.actor.lying_on', 'LAY'],
-    ['knl', 'relation.actor.kneeling_on', 'SURF'],
-    ['grb', 'relation.actor.grabbing', 'HOLD'],
+    ['kne', 'relation.actor.kneeling_on', 'SURF'],
+    ['gra', 'relation.actor.grabbing', 'HOLD'],
     ['adj', 'relation.spatial.adjoined', null],
     ['sep', 'relation.spatial.separated', null],
+    ['dep', 'relation.solve.dependency', null],
   ].map(([code, id, targetAffordance]) => ({ code, id, targetAffordance })),
   poses: [
     ['sit', 'pose.actor.sitting'],
@@ -230,7 +279,7 @@ const registry = {
     ['lean', 'pose.actor.leaning'],
     ['idle', 'pose.actor.idle'],
     ['gst', 'pose.actor.gesture'],
-    ['cbt', 'pose.actor.combat'],
+    ['war', 'pose.actor.combat'],
   ].map(([code, id]) => ({ code, id })),
   cameras: [
     ['wide', 'camera.shot.wide'],
@@ -238,14 +287,26 @@ const registry = {
     ['low', 'camera.shot.low'],
     ['high', 'camera.shot.high'],
     ['orbit', 'camera.shot.orbit'],
+    ['cut', 'camera.shot.cutaway'],
     ['auto', 'camera.shot.auto'],
   ].map(([code, id]) => ({ code, id })),
   rules: [
-    { code: 'bld', id: 'rule.building.shared', semantics: 'Generate a deterministic shared building from declared room modules and story count.' },
-    { code: 'city', id: 'rule.city.settlement', semantics: 'Generate a deterministic settlement from declared module counts and density.' },
-    { code: 'path', id: 'rule.path.spline', semantics: 'Generate a deterministic precedence-aware path or channel.' },
+    { code: 'hs', id: 'rule.building.shared', semantics: 'Generate a deterministic shared building from declared room modules and story count.', version: '1.0.0', kind: 'building', shellCode: 'hs', mandatoryModifier: 'rm' },
+    { code: 'city', id: 'rule.city.settlement', semantics: 'Legacy settlement alias using declared counts or population-derived stock.', version: '1.0.0', kind: 'settlement', shellCode: 'pz', mandatoryModifier: 'pop' },
+    { code: 'stl', id: 'assembly.settlement.population', semantics: 'Generate a deterministic population-derived settlement with disclosure and shell LOD.', version: '1.0.0', kind: 'settlement', shellCode: 'pz', mandatoryModifier: 'pop' },
+    { code: 'path', id: 'rule.path.spline', semantics: 'Generate a deterministic precedence-aware path or channel.', version: '1.0.0', kind: 'network', shellCode: 'rd', mandatoryModifier: null },
+    { code: 'rom', id: 'assembly.room.furnished', semantics: 'Generate one hermetic typed room and its anchor-first interior fill.', version: '1.0.0', kind: 'room', shellCode: 'rm', mandatoryModifier: 'type' },
+    { code: 'sty', id: 'assembly.story.rooms', semantics: 'Generate one building story with a deterministic room graph.', version: '1.0.0', kind: 'story', shellCode: 'pad', mandatoryModifier: 'rm' },
+    { code: 'din', id: 'assembly.arrangement.dining', semantics: 'Generate a dining table with four tucked chairs.', version: '1.0.0', kind: 'arrangement', shellCode: 'tb', mandatoryModifier: null },
+    { code: 'bed', id: 'assembly.arrangement.bed_set', semantics: 'Generate a bed with paired end tables.', version: '1.0.0', kind: 'arrangement', shellCode: 'bd', mandatoryModifier: null },
+    { code: 'stv', id: 'assembly.arrangement.sofa_tv', semantics: 'Generate a sofa and television facing pair.', version: '1.0.0', kind: 'arrangement', shellCode: 'sf', mandatoryModifier: null },
+    { code: 'bus', id: 'assembly.vehicle.bus', semantics: 'Generate a bus shell with a deterministic rows-based mobile interior.', version: '1.0.0', kind: 'vehicle', shellCode: 'bus', mandatoryModifier: 'rows' },
+    { code: 'pn', id: 'assembly.vehicle.plane', semantics: 'Generate an aircraft shell with a deterministic rows-based mobile interior.', version: '1.0.0', kind: 'vehicle', shellCode: 'pn', mandatoryModifier: 'rows' },
+    { code: 'boa', id: 'assembly.vehicle.boat', semantics: 'Generate a boat shell with a deterministic seats-based mobile interior.', version: '1.0.0', kind: 'vehicle', shellCode: 'boa', mandatoryModifier: 'seats' },
+    { code: 'tn', id: 'assembly.vehicle.train', semantics: 'Generate a train shell with a deterministic rows-based mobile interior.', version: '1.0.0', kind: 'vehicle', shellCode: 'tn', mandatoryModifier: 'rows' },
   ],
   entries,
+  prompt: PROMPT_REGISTRY_CONFIG,
 };
 
 const codeSet = new Set();

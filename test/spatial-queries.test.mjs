@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compileMapcog } from '../src/mtl/compiler.mjs';
+import { compileSpatialLang } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 import { queryVis, queryClr, segmentHitsAabb, primitiveBounds } from '../src/spatial/queries.mjs';
 
@@ -20,7 +20,7 @@ test('vis is blocked by an opaque wall proxy with blocker evidence', () => {
     'P wl wall @0,0,0 s=0.2,2.5,4 label="Blocking Wall"',
     'Q vis(left,right)',
   ].join('\n');
-  const result = compileMapcog(source, registry);
+  const result = compileSpatialLang(source, registry);
   const vis = result.scene.queries.find((q) => q.query === 'vis');
   assert.ok(vis);
   assert.equal(vis.result.visible, false);
@@ -34,7 +34,7 @@ test('vis is clear without occluders', () => {
     'P ch right @4,0,0 label="Right Chair"',
     'Q vis(left,right)',
   ].join('\n');
-  const result = compileMapcog(source, registry);
+  const result = compileSpatialLang(source, registry);
   const vis = result.scene.queries.find((q) => q.query === 'vis');
   assert.equal(vis.result.visible, true);
   assert.equal(vis.result.blocker, null);
@@ -50,7 +50,7 @@ test('wireframe translucent shells do not occlude vis', () => {
   ].join('\n');
   // Building shell is wireframe translucent — must not block chairs if not between them.
   // Place building far away by using only chairs; shell sits at auto grid — ensure query still returns structured result.
-  const result = compileMapcog(source, registry);
+  const result = compileSpatialLang(source, registry);
   const vis = result.scene.queries.find((q) => q.query === 'vis');
   assert.ok(vis);
   assert.equal(typeof vis.result.visible, 'boolean');
@@ -64,7 +64,7 @@ test('clr fails through a narrow doorway with blocker evidence', () => {
     'P wl doorjam @0,0,0 s=0.2,2,0.4 label="Narrow Jam"',
     'Q clr(a,b)',
   ].join('\n');
-  const result = compileMapcog(source, registry);
+  const result = compileSpatialLang(source, registry);
   const clr = result.scene.queries.find((q) => q.query === 'clr');
   assert.ok(clr);
   assert.equal(clr.result.clear, false);
@@ -73,7 +73,7 @@ test('clr fails through a narrow doorway with blocker evidence', () => {
 
 test('C pose=lean is retained on person label and scene.poses', () => {
   const source = [HEADER, 'P cn seat @0,0,0 label="Counter"', 'C mark @seat pose=lean label="Mark"'].join('\n');
-  const result = compileMapcog(source, registry);
+  const result = compileSpatialLang(source, registry);
   const person = result.scene.labels.find((l) => l.id === 'mark');
   assert.ok(person);
   assert.equal(person.pose, 'lean');
@@ -82,7 +82,7 @@ test('C pose=lean is retained on person label and scene.poses', () => {
 
 test('path() encodes route geometry and pathPoints', () => {
   const source = [HEADER, 'R path(rd~sp1) anchor=rd'].join('\n');
-  const result = compileMapcog(source, registry);
+  const result = compileSpatialLang(source, registry);
   const path = result.scene.primitives.find((p) => String(p.entityId ?? p.id).startsWith('path'));
   assert.ok(path);
   assert.ok(Array.isArray(path.pathPoints) && path.pathPoints.length >= 2);
@@ -91,8 +91,8 @@ test('path() encodes route geometry and pathPoints', () => {
 });
 
 test('path anchor=geo differs from anchor=rd', () => {
-  const rd = compileMapcog([HEADER, 'R path() anchor=rd'].join('\n'), registry);
-  const geo = compileMapcog([HEADER, 'R path() anchor=geo'].join('\n'), registry);
+  const rd = compileSpatialLang([HEADER, 'R path() anchor=rd'].join('\n'), registry);
+  const geo = compileSpatialLang([HEADER, 'R path() anchor=geo'].join('\n'), registry);
   const rdPath = Object.entries(rd.scene.anchorPositions).find(([id]) => id.startsWith('path'));
   const geoPath = Object.entries(geo.scene.anchorPositions).find(([id]) => id.startsWith('path'));
   assert.ok(rdPath && geoPath);
@@ -101,8 +101,8 @@ test('path anchor=geo differs from anchor=rd', () => {
 
 test('source→world→canonical→world preserves worldHash', () => {
   const source = [HEADER, 'R bld(rm=2,kit=1) *', 'C ada @kit label="Ada"'].join('\n');
-  const first = compileMapcog(source, registry);
-  const second = compileMapcog(first.canonicalSource, registry);
+  const first = compileSpatialLang(source, registry);
+  const second = compileSpatialLang(first.canonicalSource, registry);
   assert.equal(second.worldHash, first.worldHash);
 });
 

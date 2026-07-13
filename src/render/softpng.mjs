@@ -269,7 +269,7 @@ export function buildStoryboard(scene, options = {}) {
     };
   });
   return {
-    format: 'mapcog-storyboard',
+    format: 'spatiallang-storyboard',
     formatVersion: '0.1.1',
     frameCount: frames.length,
     frames,

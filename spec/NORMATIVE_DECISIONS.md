@@ -1,10 +1,10 @@
-# Mapcog 0.1.1 normative decisions
+# SpatialLang 0.1.1 normative decisions
 
 Status: **frozen for wire revision 0.1.1**  
 Date: 2026-07-13  
 Project: SpatialLang  
 
-These decisions resolve contradictions between `Mapcog_v3_1_corrected.mmap`, `MAPCOG_V3_SPEC.md`, and the current reference implementation. They are normative for SpatialLang until wire revision increments.
+These decisions resolve contradictions between `SpatialLang_v3_1_corrected.mmap`, `SPATIALLANG_V3_SPEC.md`, and the current reference implementation. They are normative for SpatialLang until wire revision increments.
 
 ## ND-001 — Story operators (`^N` / `vN` / `story=`)
 
@@ -85,7 +85,7 @@ Local `anchor=` on a statement overrides the global table only for that expansio
 
 ## ND-007 — Stable PRNG and generated-ID rules
 
-- PRNG: 32-bit mulberry-style seed mix already used in the reference compiler (`seeded` / `hash32`), documented as **MapcogPRNG-0.1.1**.
+- PRNG: 32-bit mulberry-style seed mix already used in the reference compiler (`seeded` / `hash32`), documented as **SpatialLangPRNG-0.1.1**.
 - Seed sources: world `seed`, optional per-rule `seed=`, then deterministic salts: `ruleCode|ruleOrdinal|entityOrdinal`.
 - Generated IDs: `bld{n}`, `bld{n}.{room}`, `bld{n}.{room}.{furn}`, `city.{code}{n}`, `path{n}` — ordinals are 1-based in **source rule order**, then module declaration order, then nested child order. Lexicographic sort is used only for **selector ties**, never for primary generation order.
 

@@ -1,5 +1,5 @@
 /**
- * Cached few-shot Mapcog examples for the generation agent (Gate H).
+ * Cached few-shot SpatialLang examples for the generation agent (Gate H).
  * Five diverse briefs: room, building, city, acts/cameras, repair-style delta.
  */
 
@@ -21,7 +21,7 @@ export const AGENT_EXAMPLES = [
     brief: 'A two-story house with kitchen and living room, auto bathroom, furnished.',
     source: [
       'W seed=73 u=m tod=dusk',
-      'R bld(rm=1,kit=1,liv=1,bath=auto)^2 *',
+      'R hs(rm=1,kit=1,liv=1,bath=auto)^2 *',
       'C ada @kit label="Dr Ada Reyes"',
       'C omar @liv label="Omar Chen"',
       'A @t=0 ada pose=idle face=omar ; omar pose=lean',

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compileMapcog } from '../src/mtl/compiler.mjs';
+import { compileSpatialLang } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 import { encodePngRgba, pngSha256 } from '../src/render/png.mjs';
 import { buildStoryboard, renderShotPng } from '../src/render/softpng.mjs';
@@ -31,7 +31,7 @@ test('PNG encoder writes a valid signature and stable hash', () => {
 });
 
 test('renderShotPng is deterministic for the same scene/shot', () => {
-  const compiled = compileMapcog(
+  const compiled = compileSpatialLang(
     [HEADER, 'P hs lab @0,0,0 s=8,6,4 label="Lab"', 'K @t=0 orbit(lab,a=30)'].join('\n'),
     registry,
   );
@@ -44,7 +44,7 @@ test('renderShotPng is deterministic for the same scene/shot', () => {
 });
 
 test('buildStoryboard emits one frame per K shot with hashes', () => {
-  const compiled = compileMapcog(
+  const compiled = compileSpatialLang(
     [
       HEADER,
       'P hs lab @0,0,0 s=10,8,4 label="Lab"',
@@ -56,7 +56,7 @@ test('buildStoryboard emits one frame per K shot with hashes', () => {
     registry,
   );
   const board = buildStoryboard(compiled.scene, { width: 120, height: 68, maxShots: 8 });
-  assert.equal(board.format, 'mapcog-storyboard');
+  assert.equal(board.format, 'spatiallang-storyboard');
   assert.equal(board.frameCount, 3);
   assert.equal(board.frames.length, 3);
   assert.equal(board.hashes.length, 3);
@@ -66,7 +66,7 @@ test('buildStoryboard emits one frame per K shot with hashes', () => {
 });
 
 test('storyboard without cameras still produces a default fit frame', () => {
-  const compiled = compileMapcog([HEADER, 'P ch c1 @0,0,0 label="Chair"'].join('\n'), registry);
+  const compiled = compileSpatialLang([HEADER, 'P ch c1 @0,0,0 label="Chair"'].join('\n'), registry);
   const board = buildStoryboard(compiled.scene, { width: 96, height: 54 });
   assert.equal(board.frameCount, 1);
   assert.equal(board.frames[0].operation, 'wide');
@@ -76,7 +76,7 @@ test('agent examples include five diverse scenarios that compile', () => {
   assertFiveExamplesPresent();
   assert.deepEqual(exampleIds().sort(), ['acts-cameras', 'building', 'city', 'repair-delta', 'room'].sort());
   for (const ex of AGENT_EXAMPLES) {
-    const result = compileMapcog(ex.source, registry);
+    const result = compileSpatialLang(ex.source, registry);
     assert.ok(result.scene.labels.length >= 1, ex.id);
     assert.ok(result.canonicalSource.startsWith('W '));
   }

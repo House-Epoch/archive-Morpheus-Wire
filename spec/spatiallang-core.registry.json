@@ -1,14 +1,14 @@
 {
-  "$schema": "urn:mapcog:schema:registry:0.1.1",
-  "format": "mapcog-registry",
+  "$schema": "urn:spatiallang:schema:registry:0.1.1",
+  "format": "spatiallang-registry",
   "formatVersion": "0.1.1",
-  "id": "mapcog.core",
-  "version": "0.1.1",
+  "id": "spatiallang.core",
+  "version": "3.8.0",
   "languageMajor": 3,
   "wireRevision": "0.1.1",
-  "status": "draft",
+  "status": "published",
   "alphabet": "ascii-lowercase-mnemonic",
-  "description": "Normative ASCII registry transcribed from mapcog_v3_1_corrected.mmap. The enumerated entries are authoritative; headline counts in the design map are approximate.",
+  "description": "Published SpatialLang v3.8 canonical registry. Wire revision 0.1.1 remains accepted, with pre-freeze fragmented mnemonics preserved as parser aliases.",
   "statements": [
     {
       "prefix": "W",
@@ -125,12 +125,12 @@
       "targetAffordance": "LAY"
     },
     {
-      "code": "knl",
+      "code": "kne",
       "id": "relation.actor.kneeling_on",
       "targetAffordance": "SURF"
     },
     {
-      "code": "grb",
+      "code": "gra",
       "id": "relation.actor.grabbing",
       "targetAffordance": "HOLD"
     },
@@ -142,6 +142,11 @@
     {
       "code": "sep",
       "id": "relation.spatial.separated",
+      "targetAffordance": null
+    },
+    {
+      "code": "dep",
+      "id": "relation.solve.dependency",
       "targetAffordance": null
     }
   ],
@@ -171,7 +176,7 @@
       "id": "pose.actor.gesture"
     },
     {
-      "code": "cbt",
+      "code": "war",
       "id": "pose.actor.combat"
     }
   ],
@@ -197,25 +202,131 @@
       "id": "camera.shot.orbit"
     },
     {
+      "code": "cut",
+      "id": "camera.shot.cutaway"
+    },
+    {
       "code": "auto",
       "id": "camera.shot.auto"
     }
   ],
   "rules": [
     {
-      "code": "bld",
+      "code": "hs",
       "id": "rule.building.shared",
-      "semantics": "Generate a deterministic shared building from declared room modules and story count."
+      "semantics": "Generate a deterministic shared building from declared room modules and story count.",
+      "version": "1.0.0",
+      "kind": "building",
+      "shellCode": "hs",
+      "mandatoryModifier": "rm"
     },
     {
       "code": "city",
       "id": "rule.city.settlement",
-      "semantics": "Generate a deterministic settlement from declared module counts and density."
+      "semantics": "Legacy settlement alias using declared counts or population-derived stock.",
+      "version": "1.0.0",
+      "kind": "settlement",
+      "shellCode": "pz",
+      "mandatoryModifier": "pop"
+    },
+    {
+      "code": "stl",
+      "id": "assembly.settlement.population",
+      "semantics": "Generate a deterministic population-derived settlement with disclosure and shell LOD.",
+      "version": "1.0.0",
+      "kind": "settlement",
+      "shellCode": "pz",
+      "mandatoryModifier": "pop"
     },
     {
       "code": "path",
       "id": "rule.path.spline",
-      "semantics": "Generate a deterministic precedence-aware path or channel."
+      "semantics": "Generate a deterministic precedence-aware path or channel.",
+      "version": "1.0.0",
+      "kind": "network",
+      "shellCode": "rd",
+      "mandatoryModifier": null
+    },
+    {
+      "code": "rom",
+      "id": "assembly.room.furnished",
+      "semantics": "Generate one hermetic typed room and its anchor-first interior fill.",
+      "version": "1.0.0",
+      "kind": "room",
+      "shellCode": "rm",
+      "mandatoryModifier": "type"
+    },
+    {
+      "code": "sty",
+      "id": "assembly.story.rooms",
+      "semantics": "Generate one building story with a deterministic room graph.",
+      "version": "1.0.0",
+      "kind": "story",
+      "shellCode": "pad",
+      "mandatoryModifier": "rm"
+    },
+    {
+      "code": "din",
+      "id": "assembly.arrangement.dining",
+      "semantics": "Generate a dining table with four tucked chairs.",
+      "version": "1.0.0",
+      "kind": "arrangement",
+      "shellCode": "tb",
+      "mandatoryModifier": null
+    },
+    {
+      "code": "bed",
+      "id": "assembly.arrangement.bed_set",
+      "semantics": "Generate a bed with paired end tables.",
+      "version": "1.0.0",
+      "kind": "arrangement",
+      "shellCode": "bd",
+      "mandatoryModifier": null
+    },
+    {
+      "code": "stv",
+      "id": "assembly.arrangement.sofa_tv",
+      "semantics": "Generate a sofa and television facing pair.",
+      "version": "1.0.0",
+      "kind": "arrangement",
+      "shellCode": "sf",
+      "mandatoryModifier": null
+    },
+    {
+      "code": "bus",
+      "id": "assembly.vehicle.bus",
+      "semantics": "Generate a bus shell with a deterministic rows-based mobile interior.",
+      "version": "1.0.0",
+      "kind": "vehicle",
+      "shellCode": "bus",
+      "mandatoryModifier": "rows"
+    },
+    {
+      "code": "pn",
+      "id": "assembly.vehicle.plane",
+      "semantics": "Generate an aircraft shell with a deterministic rows-based mobile interior.",
+      "version": "1.0.0",
+      "kind": "vehicle",
+      "shellCode": "pn",
+      "mandatoryModifier": "rows"
+    },
+    {
+      "code": "boa",
+      "id": "assembly.vehicle.boat",
+      "semantics": "Generate a boat shell with a deterministic seats-based mobile interior.",
+      "version": "1.0.0",
+      "kind": "vehicle",
+      "shellCode": "boa",
+      "mandatoryModifier": "seats"
+    },
+    {
+      "code": "tn",
+      "id": "assembly.vehicle.train",
+      "semantics": "Generate a train shell with a deterministic rows-based mobile interior.",
+      "version": "1.0.0",
+      "kind": "vehicle",
+      "shellCode": "tn",
+      "mandatoryModifier": "rows"
     }
   ],
   "entries": [
@@ -229,6 +340,21 @@
         "world"
       ],
       "affordances": [],
+      "placement": {
+        "footprint": [
+          1,
+          1
+        ],
+        "frontClearance": [
+          1,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place cube using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -250,6 +376,21 @@
         "world"
       ],
       "affordances": [],
+      "placement": {
+        "footprint": [
+          2,
+          1
+        ],
+        "frontClearance": [
+          2,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place box using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -273,6 +414,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          0.5,
+          0.5
+        ],
+        "frontClearance": [
+          0.5,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place pillar using the active execution-profile binding.",
       "preview": {
         "shape": "cylinder",
@@ -294,6 +450,21 @@
         "world"
       ],
       "affordances": [],
+      "placement": {
+        "footprint": [
+          1,
+          1
+        ],
+        "frontClearance": [
+          1,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place sphere using the active execution-profile binding.",
       "preview": {
         "shape": "sphere",
@@ -317,6 +488,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          1,
+          1
+        ],
+        "frontClearance": [
+          1,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place pyramid using the active execution-profile binding.",
       "preview": {
         "shape": "cone",
@@ -340,6 +526,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          1,
+          1
+        ],
+        "frontClearance": [
+          1,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place disk using the active execution-profile binding.",
       "preview": {
         "shape": "cylinder",
@@ -363,6 +564,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          1,
+          10
+        ],
+        "frontClearance": [
+          1,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place strip using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -386,6 +602,21 @@
       "affordances": [
         "SIT"
       ],
+      "placement": {
+        "footprint": [
+          0.6,
+          0.6
+        ],
+        "frontClearance": [
+          0.6,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place chair using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -409,6 +640,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          1.6,
+          0.9
+        ],
+        "frontClearance": [
+          1.6,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place table using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -432,6 +678,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          1.4,
+          0.7
+        ],
+        "frontClearance": [
+          1.4,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place desk using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -456,6 +717,21 @@
         "LAY",
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          2,
+          1.5
+        ],
+        "frontClearance": [
+          2,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place bed using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -479,6 +755,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          0.55,
+          0.55
+        ],
+        "frontClearance": [
+          0.55,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place end table using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -503,6 +794,21 @@
         "SURF",
         "CONT"
       ],
+      "placement": {
+        "footprint": [
+          1.2,
+          0.4
+        ],
+        "frontClearance": [
+          1.2,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.8,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place shelf using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -527,6 +833,21 @@
         "SURF",
         "CONT"
       ],
+      "placement": {
+        "footprint": [
+          1.2,
+          0.5
+        ],
+        "frontClearance": [
+          1.2,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.8,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place cabinet using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -550,6 +871,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          1.8,
+          0.7
+        ],
+        "frontClearance": [
+          1.8,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.8,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place counter using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -573,6 +909,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          0.7,
+          0.55
+        ],
+        "frontClearance": [
+          0.7,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place sink using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -596,6 +947,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          1.2,
+          0.65
+        ],
+        "frontClearance": [
+          1.2,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place kitchen sink using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -619,6 +985,21 @@
       "affordances": [
         "SIT"
       ],
+      "placement": {
+        "footprint": [
+          0.7,
+          0.7
+        ],
+        "frontClearance": [
+          0.7,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.8,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place toilet using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -642,6 +1023,21 @@
       "affordances": [
         "CONT"
       ],
+      "placement": {
+        "footprint": [
+          0.9,
+          0.85
+        ],
+        "frontClearance": [
+          0.9,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.8,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place refrigerator using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -666,6 +1062,21 @@
         "PORTAL",
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          1,
+          0.15
+        ],
+        "frontClearance": [
+          1,
+          1
+        ],
+        "mount": "wall",
+        "wallAffinity": 1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place door using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -689,6 +1100,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          1.2,
+          0.1
+        ],
+        "frontClearance": [
+          1.2,
+          0.25
+        ],
+        "mount": "wall",
+        "wallAffinity": 1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place window using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -712,6 +1138,21 @@
       "affordances": [
         "PORTAL"
       ],
+      "placement": {
+        "footprint": [
+          1.2,
+          2.5
+        ],
+        "frontClearance": [
+          1.2,
+          1
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place stair using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -735,6 +1176,21 @@
       "affordances": [
         "PORTAL"
       ],
+      "placement": {
+        "footprint": [
+          2,
+          5
+        ],
+        "frontClearance": [
+          2,
+          1
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place hallway using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -758,6 +1214,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          4,
+          4
+        ],
+        "frontClearance": [
+          4,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place room using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -782,6 +1253,21 @@
         "SURF",
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          6,
+          4
+        ],
+        "frontClearance": [
+          6,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place stage using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -805,6 +1291,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          10,
+          8
+        ],
+        "frontClearance": [
+          10,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place house using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -828,6 +1329,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          10,
+          10
+        ],
+        "frontClearance": [
+          10,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place skyscraper using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -852,6 +1368,21 @@
         "SURF",
         "PORTAL"
       ],
+      "placement": {
+        "footprint": [
+          3,
+          1.5
+        ],
+        "frontClearance": [
+          3,
+          1
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place balcony using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -875,6 +1406,21 @@
       "affordances": [
         "PORTAL"
       ],
+      "placement": {
+        "footprint": [
+          1.2,
+          0.8
+        ],
+        "frontClearance": [
+          1.2,
+          1
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place fire escape using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -899,6 +1445,21 @@
         "SURF",
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          8,
+          8
+        ],
+        "frontClearance": [
+          8,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place yard using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -922,6 +1483,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          2,
+          0.08
+        ],
+        "frontClearance": [
+          2,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place fence using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -945,6 +1521,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          2,
+          0.08
+        ],
+        "frontClearance": [
+          2,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place railing using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -969,6 +1560,21 @@
         "LIT",
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          0.25,
+          0.25
+        ],
+        "frontClearance": [
+          0.25,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place lamp post using the active execution-profile binding.",
       "preview": {
         "shape": "cylinder",
@@ -992,6 +1598,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          6,
+          18
+        ],
+        "frontClearance": [
+          6,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place road using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1016,6 +1637,21 @@
         "SURF",
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          12,
+          12
+        ],
+        "frontClearance": [
+          12,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place plaza using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1039,6 +1675,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          24,
+          16
+        ],
+        "frontClearance": [
+          24,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place mall using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1062,6 +1713,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          14,
+          10
+        ],
+        "frontClearance": [
+          14,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place gas station using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1074,7 +1740,7 @@
       }
     },
     {
-      "code": "shk",
+      "code": "cab",
       "id": "prefab.building.shack",
       "kind": "prefab",
       "tier": "A",
@@ -1085,6 +1751,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          5,
+          4
+        ],
+        "frontClearance": [
+          5,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place shack using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1108,6 +1789,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          1.5,
+          1.5
+        ],
+        "frontClearance": [
+          1.5,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place tree using the active execution-profile binding.",
       "preview": {
         "shape": "tree",
@@ -1131,6 +1827,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          1.5,
+          1.5
+        ],
+        "frontClearance": [
+          1.5,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place bush using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1154,6 +1865,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          0.6,
+          0.4
+        ],
+        "frontClearance": [
+          0.6,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place mannequin prop using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1176,6 +1902,66 @@
       ],
       "affordances": [
         "ANCHOR"
+      ],
+      "placement": {
+        "footprint": [
+          4.2,
+          1.8
+        ],
+        "frontClearance": [
+          4.2,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [
+        {
+          "name": "st1",
+          "position": [
+            -0.65,
+            0.45,
+            0.45
+          ],
+          "affordances": [
+            "SIT"
+          ]
+        },
+        {
+          "name": "st2",
+          "position": [
+            0.65,
+            0.45,
+            0.45
+          ],
+          "affordances": [
+            "SIT"
+          ]
+        },
+        {
+          "name": "st3",
+          "position": [
+            -0.65,
+            0.45,
+            -0.55
+          ],
+          "affordances": [
+            "SIT"
+          ]
+        },
+        {
+          "name": "st4",
+          "position": [
+            0.65,
+            0.45,
+            -0.55
+          ],
+          "affordances": [
+            "SIT"
+          ]
+        }
       ],
       "semantics": "Place car using the active execution-profile binding.",
       "preview": {
@@ -1200,6 +1986,56 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          6.5,
+          2.4
+        ],
+        "frontClearance": [
+          6.5,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [
+        {
+          "name": "st1",
+          "position": [
+            -0.55,
+            0.7,
+            1.25
+          ],
+          "affordances": [
+            "SIT"
+          ]
+        },
+        {
+          "name": "st2",
+          "position": [
+            0.55,
+            0.7,
+            1.25
+          ],
+          "affordances": [
+            "SIT"
+          ]
+        },
+        {
+          "name": "bed",
+          "position": [
+            0,
+            0.9,
+            -1.4
+          ],
+          "affordances": [
+            "SURF",
+            "LAY"
+          ]
+        }
+      ],
       "semantics": "Place truck using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1223,6 +2059,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          8,
+          8
+        ],
+        "frontClearance": [
+          8,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place aircraft using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1246,6 +2097,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          3,
+          0.15
+        ],
+        "frontClearance": [
+          3,
+          0.25
+        ],
+        "mount": "wall",
+        "wallAffinity": 1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place wall segment using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1258,7 +2124,7 @@
       }
     },
     {
-      "code": "flr",
+      "code": "pad",
       "id": "mesh.architecture.floor_slab",
       "kind": "static_mesh",
       "tier": "B",
@@ -1269,6 +2135,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          4,
+          4
+        ],
+        "frontClearance": [
+          4,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place floor slab using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1281,7 +2162,7 @@
       }
     },
     {
-      "code": "clg",
+      "code": "cov",
       "id": "mesh.architecture.ceiling",
       "kind": "static_mesh",
       "tier": "B",
@@ -1292,6 +2173,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          4,
+          4
+        ],
+        "frontClearance": [
+          4,
+          0.25
+        ],
+        "mount": "ceiling",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place ceiling using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1315,6 +2211,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          5,
+          5
+        ],
+        "frontClearance": [
+          5,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place roof using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1338,6 +2249,21 @@
       "affordances": [
         "PORTAL"
       ],
+      "placement": {
+        "footprint": [
+          2.5,
+          0.15
+        ],
+        "frontClearance": [
+          2.5,
+          1
+        ],
+        "mount": "wall",
+        "wallAffinity": 1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place gate using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1361,6 +2287,21 @@
       "affordances": [
         "PORTAL"
       ],
+      "placement": {
+        "footprint": [
+          3,
+          0.15
+        ],
+        "frontClearance": [
+          3,
+          1
+        ],
+        "mount": "wall",
+        "wallAffinity": 1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place garage door using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1384,6 +2325,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          0.45,
+          0.45
+        ],
+        "frontClearance": [
+          0.45,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place column using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1408,6 +2364,21 @@
         "SURF",
         "PORTAL"
       ],
+      "placement": {
+        "footprint": [
+          2,
+          4
+        ],
+        "frontClearance": [
+          2,
+          1
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place ramp using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1430,6 +2401,77 @@
       ],
       "affordances": [
         "PORTAL"
+      ],
+      "placement": {
+        "footprint": [
+          0.7,
+          0.15
+        ],
+        "frontClearance": [
+          0.7,
+          1
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [
+        {
+          "name": "rg1",
+          "position": [
+            0,
+            0.45,
+            0
+          ],
+          "affordances": [
+            "PORTAL"
+          ]
+        },
+        {
+          "name": "rg2",
+          "position": [
+            0,
+            0.95,
+            0
+          ],
+          "affordances": [
+            "PORTAL"
+          ]
+        },
+        {
+          "name": "rg3",
+          "position": [
+            0,
+            1.45,
+            0
+          ],
+          "affordances": [
+            "PORTAL"
+          ]
+        },
+        {
+          "name": "rg4",
+          "position": [
+            0,
+            1.95,
+            0
+          ],
+          "affordances": [
+            "PORTAL"
+          ]
+        },
+        {
+          "name": "rg5",
+          "position": [
+            0,
+            2.45,
+            0
+          ],
+          "affordances": [
+            "PORTAL"
+          ]
+        }
       ],
       "semantics": "Place ladder using the active execution-profile binding.",
       "preview": {
@@ -1454,6 +2496,21 @@
       "affordances": [
         "PORTAL"
       ],
+      "placement": {
+        "footprint": [
+          2,
+          2
+        ],
+        "frontClearance": [
+          2,
+          1
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place elevator using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1478,6 +2535,21 @@
         "SURF",
         "PORTAL"
       ],
+      "placement": {
+        "footprint": [
+          8,
+          3
+        ],
+        "frontClearance": [
+          8,
+          1
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place bridge using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1501,6 +2573,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          3,
+          1.2
+        ],
+        "frontClearance": [
+          3,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place scaffold using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1513,7 +2600,7 @@
       }
     },
     {
-      "code": "ctw",
+      "code": "cat",
       "id": "mesh.architecture.catwalk",
       "kind": "static_mesh",
       "tier": "B",
@@ -1525,6 +2612,21 @@
         "SURF",
         "PORTAL"
       ],
+      "placement": {
+        "footprint": [
+          4,
+          1
+        ],
+        "frontClearance": [
+          4,
+          1
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place catwalk using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1548,6 +2650,21 @@
       "affordances": [
         "PORTAL"
       ],
+      "placement": {
+        "footprint": [
+          2,
+          0.05
+        ],
+        "frontClearance": [
+          2,
+          1
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place curtain using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1572,6 +2689,21 @@
         "SIT",
         "LAY"
       ],
+      "placement": {
+        "footprint": [
+          2.1,
+          0.9
+        ],
+        "frontClearance": [
+          2.1,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place sofa using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1595,6 +2727,21 @@
       "affordances": [
         "SIT"
       ],
+      "placement": {
+        "footprint": [
+          0.9,
+          0.9
+        ],
+        "frontClearance": [
+          0.9,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place armchair using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1618,6 +2765,21 @@
       "affordances": [
         "SIT"
       ],
+      "placement": {
+        "footprint": [
+          1.8,
+          0.6
+        ],
+        "frontClearance": [
+          1.8,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place bench using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1641,6 +2803,21 @@
       "affordances": [
         "SIT"
       ],
+      "placement": {
+        "footprint": [
+          0.45,
+          0.45
+        ],
+        "frontClearance": [
+          0.45,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place barstool using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1664,6 +2841,21 @@
       "affordances": [
         "SIT"
       ],
+      "placement": {
+        "footprint": [
+          1.8,
+          1
+        ],
+        "frontClearance": [
+          1.8,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place booth using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1687,6 +2879,21 @@
       "affordances": [
         "LAY"
       ],
+      "placement": {
+        "footprint": [
+          1.7,
+          0.75
+        ],
+        "frontClearance": [
+          1.7,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place bathtub using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1710,6 +2917,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          1.2,
+          0.7
+        ],
+        "frontClearance": [
+          1.2,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place coffee table using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1733,6 +2955,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          2,
+          0.9
+        ],
+        "frontClearance": [
+          2,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place kitchen island using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1756,6 +2993,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          2.4,
+          0.7
+        ],
+        "frontClearance": [
+          2.4,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place bar counter using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1779,6 +3031,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          0.8,
+          0.7
+        ],
+        "frontClearance": [
+          0.8,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.8,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place stove oven using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1802,6 +3069,21 @@
       "affordances": [
         "CONT"
       ],
+      "placement": {
+        "footprint": [
+          0.55,
+          0.4
+        ],
+        "frontClearance": [
+          0.55,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place microwave using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1825,6 +3107,21 @@
       "affordances": [
         "CONT"
       ],
+      "placement": {
+        "footprint": [
+          0.6,
+          0.6
+        ],
+        "frontClearance": [
+          0.6,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.8,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place dishwasher using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1848,6 +3145,21 @@
       "affordances": [
         "CONT"
       ],
+      "placement": {
+        "footprint": [
+          0.65,
+          0.65
+        ],
+        "frontClearance": [
+          0.65,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.8,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place washer using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1871,6 +3183,21 @@
       "affordances": [
         "CONT"
       ],
+      "placement": {
+        "footprint": [
+          0.65,
+          0.65
+        ],
+        "frontClearance": [
+          0.65,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.8,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place dryer using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1895,6 +3222,21 @@
         "SURF",
         "CONT"
       ],
+      "placement": {
+        "footprint": [
+          1.4,
+          0.55
+        ],
+        "frontClearance": [
+          1.4,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.8,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place dresser using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1918,6 +3260,21 @@
       "affordances": [
         "CONT"
       ],
+      "placement": {
+        "footprint": [
+          1.4,
+          0.65
+        ],
+        "frontClearance": [
+          1.4,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.8,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place wardrobe using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1941,6 +3298,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          0.9,
+          0.08
+        ],
+        "frontClearance": [
+          0.9,
+          0.25
+        ],
+        "mount": "wall",
+        "wallAffinity": 1,
+        "cornerAffinity": 0.25,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place mirror using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1964,6 +3336,21 @@
       "affordances": [
         "PORTAL"
       ],
+      "placement": {
+        "footprint": [
+          1,
+          1
+        ],
+        "frontClearance": [
+          1,
+          1
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place shower using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -1987,6 +3374,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          1.3,
+          0.12
+        ],
+        "frontClearance": [
+          1.3,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place television using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2010,6 +3412,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          0.65,
+          0.12
+        ],
+        "frontClearance": [
+          0.65,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place monitor using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2034,6 +3451,21 @@
         "HOLD",
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          0.35,
+          0.25
+        ],
+        "frontClearance": [
+          0.35,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.65,
+        "cornerAffinity": 0.25,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place laptop using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2057,6 +3489,21 @@
       "affordances": [
         "HOLD"
       ],
+      "placement": {
+        "footprint": [
+          0.1,
+          0.1
+        ],
+        "frontClearance": [
+          0.25,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "seeded"
+      },
+      "anchorSets": [],
       "semantics": "Place cup using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2081,6 +3528,21 @@
         "HOLD",
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          0.25,
+          0.25
+        ],
+        "frontClearance": [
+          0.25,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place plate using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2093,7 +3555,7 @@
       }
     },
     {
-      "code": "btl",
+      "code": "jug",
       "id": "prop.container.bottle",
       "kind": "prop",
       "tier": "B",
@@ -2104,6 +3566,21 @@
       "affordances": [
         "HOLD"
       ],
+      "placement": {
+        "footprint": [
+          0.1,
+          0.1
+        ],
+        "frontClearance": [
+          0.25,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "seeded"
+      },
+      "anchorSets": [],
       "semantics": "Place bottle using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2128,6 +3605,21 @@
         "HOLD",
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          0.18,
+          0.25
+        ],
+        "frontClearance": [
+          0.25,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place book using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2140,7 +3632,7 @@
       }
     },
     {
-      "code": "phn",
+      "code": "tel",
       "id": "prop.electronics.phone",
       "kind": "prop",
       "tier": "B",
@@ -2151,6 +3643,21 @@
       "affordances": [
         "HOLD"
       ],
+      "placement": {
+        "footprint": [
+          0.08,
+          0.16
+        ],
+        "frontClearance": [
+          0.25,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "seeded"
+      },
+      "anchorSets": [],
       "semantics": "Place phone using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2175,6 +3682,21 @@
         "HOLD",
         "CONT"
       ],
+      "placement": {
+        "footprint": [
+          0.45,
+          0.2
+        ],
+        "frontClearance": [
+          0.45,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "seeded"
+      },
+      "anchorSets": [],
       "semantics": "Place bag using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2199,6 +3721,21 @@
         "CONT",
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          0.8,
+          0.8
+        ],
+        "frontClearance": [
+          0.8,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place crate using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2211,7 +3748,7 @@
       }
     },
     {
-      "code": "brl",
+      "code": "vat",
       "id": "prop.container.barrel",
       "kind": "prop",
       "tier": "B",
@@ -2222,6 +3759,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          0.65,
+          0.65
+        ],
+        "frontClearance": [
+          0.65,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place barrel using the active execution-profile binding.",
       "preview": {
         "shape": "cylinder",
@@ -2234,7 +3786,7 @@
       }
     },
     {
-      "code": "wpn",
+      "code": "gun",
       "id": "prop.weapon.generic",
       "kind": "prop",
       "tier": "B",
@@ -2245,6 +3797,21 @@
       "affordances": [
         "HOLD"
       ],
+      "placement": {
+        "footprint": [
+          0.1,
+          0.8
+        ],
+        "frontClearance": [
+          0.25,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "seeded"
+      },
+      "anchorSets": [],
       "semantics": "Place generic using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2268,6 +3835,21 @@
       "affordances": [
         "LIT"
       ],
+      "placement": {
+        "footprint": [
+          0.45,
+          0.45
+        ],
+        "frontClearance": [
+          0.45,
+          0.25
+        ],
+        "mount": "ceiling",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place ceiling using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2291,6 +3873,21 @@
       "affordances": [
         "LIT"
       ],
+      "placement": {
+        "footprint": [
+          0.4,
+          0.4
+        ],
+        "frontClearance": [
+          0.4,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place floor lamp using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2314,6 +3911,21 @@
       "affordances": [
         "LIT"
       ],
+      "placement": {
+        "footprint": [
+          0.25,
+          0.15
+        ],
+        "frontClearance": [
+          0.25,
+          0.25
+        ],
+        "mount": "wall",
+        "wallAffinity": 1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place sconce using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2338,6 +3950,21 @@
         "LIT",
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          0.35,
+          0.35
+        ],
+        "frontClearance": [
+          0.35,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place traffic using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2362,6 +3989,21 @@
         "LIT",
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          1.8,
+          0.12
+        ],
+        "frontClearance": [
+          1.8,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place neon sign using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2374,7 +4016,7 @@
       }
     },
     {
-      "code": "swk",
+      "code": "sid",
       "id": "mesh.urban.sidewalk",
       "kind": "static_mesh",
       "tier": "B",
@@ -2385,6 +4027,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          2,
+          8
+        ],
+        "frontClearance": [
+          2,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place sidewalk using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2397,7 +4054,7 @@
       }
     },
     {
-      "code": "cwk",
+      "code": "zeb",
       "id": "mesh.urban.crosswalk",
       "kind": "static_mesh",
       "tier": "B",
@@ -2408,6 +4065,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          4,
+          3
+        ],
+        "frontClearance": [
+          4,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place crosswalk using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2420,7 +4092,7 @@
       }
     },
     {
-      "code": "pkl",
+      "code": "lot",
       "id": "mesh.urban.parking_lot",
       "kind": "static_mesh",
       "tier": "B",
@@ -2431,6 +4103,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          12,
+          10
+        ],
+        "frontClearance": [
+          12,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place parking lot using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2454,6 +4141,21 @@
       "affordances": [
         "CONT"
       ],
+      "placement": {
+        "footprint": [
+          0.5,
+          0.5
+        ],
+        "frontClearance": [
+          0.5,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place trash can using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2466,7 +4168,7 @@
       }
     },
     {
-      "code": "bsp",
+      "code": "hub",
       "id": "mesh.urban.bus_stop",
       "kind": "static_mesh",
       "tier": "B",
@@ -2477,6 +4179,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          3,
+          1.2
+        ],
+        "frontClearance": [
+          3,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place bus stop using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2500,6 +4217,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          0.35,
+          0.35
+        ],
+        "frontClearance": [
+          0.35,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place hydrant using the active execution-profile binding.",
       "preview": {
         "shape": "cylinder",
@@ -2523,6 +4255,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          0.7,
+          0.15
+        ],
+        "frontClearance": [
+          0.7,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place sign using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2546,6 +4293,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          5,
+          0.4
+        ],
+        "frontClearance": [
+          5,
+          0.25
+        ],
+        "mount": "wall",
+        "wallAffinity": 1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place billboard using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2569,6 +4331,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          2.5,
+          1.2
+        ],
+        "frontClearance": [
+          2.5,
+          0.25
+        ],
+        "mount": "wall",
+        "wallAffinity": 1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place awning using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2592,6 +4369,21 @@
       "affordances": [
         "CONT"
       ],
+      "placement": {
+        "footprint": [
+          1.8,
+          1
+        ],
+        "frontClearance": [
+          1.8,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place dumpster using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2615,6 +4407,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          1.2,
+          1
+        ],
+        "frontClearance": [
+          1.2,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place rock using the active execution-profile binding.",
       "preview": {
         "shape": "sphere",
@@ -2639,6 +4446,21 @@
         "SURF",
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          8,
+          8
+        ],
+        "frontClearance": [
+          8,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place hill using the active execution-profile binding.",
       "preview": {
         "shape": "sphere",
@@ -2662,6 +4484,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          10,
+          10
+        ],
+        "frontClearance": [
+          10,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place water plane using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2685,6 +4522,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          6,
+          2
+        ],
+        "frontClearance": [
+          6,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place cliff using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2708,6 +4560,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          2,
+          2
+        ],
+        "frontClearance": [
+          2,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place grass patch using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2731,6 +4598,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          0.5,
+          2.4
+        ],
+        "frontClearance": [
+          0.5,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place log using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2743,7 +4625,7 @@
       }
     },
     {
-      "code": "flw",
+      "code": "fbd",
       "id": "mesh.terrain.flowerbed",
       "kind": "static_mesh",
       "tier": "B",
@@ -2754,6 +4636,21 @@
       "affordances": [
         "SURF"
       ],
+      "placement": {
+        "footprint": [
+          2,
+          1
+        ],
+        "frontClearance": [
+          2,
+          0.75
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "surface"
+      },
+      "anchorSets": [],
       "semantics": "Place flowerbed using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2777,6 +4674,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          10,
+          2.5
+        ],
+        "frontClearance": [
+          10,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place bus using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2800,6 +4712,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          5,
+          2
+        ],
+        "frontClearance": [
+          5,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place van using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2822,6 +4749,33 @@
       ],
       "affordances": [
         "ANCHOR"
+      ],
+      "placement": {
+        "footprint": [
+          2.1,
+          0.7
+        ],
+        "frontClearance": [
+          2.1,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [
+        {
+          "name": "st1",
+          "position": [
+            0,
+            0.75,
+            0
+          ],
+          "affordances": [
+            "SIT"
+          ]
+        }
       ],
       "semantics": "Place motorcycle using the active execution-profile binding.",
       "preview": {
@@ -2846,6 +4800,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          1.8,
+          0.5
+        ],
+        "frontClearance": [
+          1.8,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place bicycle using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2869,6 +4838,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          5,
+          2
+        ],
+        "frontClearance": [
+          5,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place boat using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2892,6 +4876,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          8,
+          8
+        ],
+        "frontClearance": [
+          8,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place helicopter using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2915,6 +4914,21 @@
       "affordances": [
         "ANCHOR"
       ],
+      "placement": {
+        "footprint": [
+          14,
+          3
+        ],
+        "frontClearance": [
+          14,
+          0.25
+        ],
+        "mount": "floor",
+        "wallAffinity": 0.1,
+        "cornerAffinity": 0.05,
+        "orient": "front"
+      },
+      "anchorSets": [],
       "semantics": "Place train using the active execution-profile binding.",
       "preview": {
         "shape": "box",
@@ -2926,5 +4940,283 @@
         "color": "#d9706c"
       }
     }
-  ]
+  ],
+  "prompt": {
+    "format": "spatiallang-prompt-registry",
+    "formatVersion": "1.0.0",
+    "designVersion": "3.8.0",
+    "hashAlgorithm": "sha256",
+    "modules": [
+      {
+        "id": "M0",
+        "name": "CORE",
+        "version": "3.8.0",
+        "kind": "authored",
+        "lines": [
+          "You are a SpatialLang compiler. You translate natural language into SpatialLang statements and emit nothing else.",
+          "Output rules: one statement per line. No prose, no markdown, no explanations. Every line must parse.",
+          "Never invent codes. If the catalog lacks something, use the fallback chain: nearest catalog mesh, then shells + primitives composition.",
+          "Never invent sizes. Catalog defaults apply. Use s= only for intentional deviation and s!= when outside the sanity range.",
+          "Determinism: include seed= in W. The same string must always mean the same world.",
+          "All spatial truth is computed by the engine. Never state or assume a distance, visibility, or clearance — ask with Q."
+        ]
+      },
+      {
+        "id": "M1",
+        "name": "GRAMMAR",
+        "version": "3.8.0",
+        "kind": "generated",
+        "renderer": "grammar",
+        "policy": [
+          "Universal parameters: @x,y,z position; @path reference; r= rotation; s= size; seed=; n=; dn=; anchor=; tod=; line-end * auto-fill.",
+          "Structural operators: ^ story up; v basement down; + adjoin; | separate; ~ spline; . hierarchy.",
+          "Relations use key=value. Codes are lowercase ASCII and append-frozen once published. Cast names and Xt extras retain their documented exemptions."
+        ]
+      },
+      {
+        "id": "M2",
+        "name": "CATALOG",
+        "version": "3.8.0",
+        "kind": "generated",
+        "renderer": "catalog",
+        "variants": [
+          "full",
+          "slim"
+        ],
+        "appendOnly": true
+      },
+      {
+        "id": "M3",
+        "name": "ASSEMBLIES",
+        "version": "3.8.0",
+        "kind": "generated",
+        "renderer": "assemblies",
+        "policy": [
+          "R type(modifiers) id? declares an assembly; the trailing instance ID is optional.",
+          "Explicit P, R, or L lines addressed inside an assembly are disclosed fixed inputs. Disclosure beats modifier defaults.",
+          "Solve order per depth: networks and paths; parcels and zones; child assemblies and meshes; fill and clutter.",
+          "Parent shells finish before children solve. Room solves are hermetic unless an explicit dep= relation declares a dependency cluster.",
+          "W scope= controls solve depth; out-of-scope assemblies retain deterministic shell forms."
+        ]
+      },
+      {
+        "id": "M4",
+        "name": "FEWSHOT-BUILD",
+        "version": "3.8.0",
+        "kind": "generated",
+        "renderer": "examples",
+        "exampleSet": "build"
+      },
+      {
+        "id": "M5",
+        "name": "ACTS",
+        "version": "3.8.0",
+        "kind": "generated",
+        "renderer": "acts",
+        "policy": [
+          "A lines are frozen tableaus at @t=. Multiple K lines at one timestamp are multiple shots of the same tableau.",
+          "Resolve selectors after world generation: nearest to subject, then lowest stable ID. Without a subject, use the containing-scope anchor.",
+          "Q answers are engine-owned WORLD-frame truth. Never fabricate Q results."
+        ]
+      },
+      {
+        "id": "M6",
+        "name": "FEWSHOT-ACTS",
+        "version": "3.8.0",
+        "kind": "generated",
+        "renderer": "examples",
+        "exampleSet": "acts"
+      },
+      {
+        "id": "M7",
+        "name": "REPAIR",
+        "version": "3.8.0",
+        "kind": "authored",
+        "lines": [
+          "If the engine returns E! lines, your previous output failed to build. Re-emit only the corrected lines — nothing else.",
+          "Apply sugg= when present unless it contradicts the user's intent; then choose the nearest legal alternative.",
+          "E? lines are warnings: the world built. Do not re-emit unless asked.",
+          "You get three attempts per E!. After that the engine substitutes on its own and reports what it did."
+        ]
+      },
+      {
+        "id": "M8",
+        "name": "BUILD-INSTRUCT",
+        "version": "3.8.0",
+        "kind": "authored",
+        "lines": [
+          "Task: read the scene description and compile it into a build block — one W line, then R, P, L, C, X lines.",
+          "Start with W: seed=, u=m, tod=, and scope= one level above the largest thing named.",
+          "Prefer assemblies over piece-by-piece placement: one R line with modifiers beats twenty P lines. pop= for settlements, rm= for buildings, type= for rooms.",
+          "Let * fill furniture. P-place only what the user explicitly described; everything else is the solver's job.",
+          "When the user asks for an exception — a tower in a village — disclose it: place it explicitly inside the assembly's scope. The solver builds around disclosed lines.",
+          "Position by reference (@kit) whenever the user speaks in rooms, not numbers.",
+          "Cast: C for named characters the camera will care about, X for crowd fill. Do not pose anyone; poses belong to acts.",
+          "Do not write A, K, or D lines during build.",
+          "Stop after the build block. The engine will return the canonical serialization with real IDs."
+        ]
+      },
+      {
+        "id": "M9",
+        "name": "ACTS-INSTRUCT",
+        "version": "3.8.0",
+        "kind": "authored",
+        "lines": [
+          "Task: the conversation contains the canonical serialization of an existing world. Author act frames against it.",
+          "Every A line is a frozen tableau at @t=. Nothing moves between frames — write the moments, not the motion.",
+          "Reference entities by their serialized IDs. If an ID is not in the serialization, use a selector (kit.ch*). Never invent an ID.",
+          "Poses come from targeted relations: sit=, lay=, kne= imply the pose. Use pose= only for untargeted poses: idle, run, walk, lean, gst(n), war(n).",
+          "Check affordances before relating: SIT to sit on, SURF to place on. If a relation may be illegal, ask Q or choose a legal alternative.",
+          "Chain simultaneous persona statements with ; inside one frame.",
+          "Give every frame at least one K line. Multiple K lines = multiple shots of the same tableau. Angles are always numeric.",
+          "Change the world only with D: D mov, D del, D add, D pro. Entities seated or on= a parent travel with it automatically.",
+          "When you need a distance, sight line, or clearance: Q dist, Q vis, Q clr. Wait for the answer. Never guess."
+        ]
+      }
+    ],
+    "profiles": [
+      {
+        "id": "BUILD",
+        "version": "3.8.0",
+        "composition": [
+          {
+            "module": "M0"
+          },
+          {
+            "module": "M1"
+          },
+          {
+            "module": "M2",
+            "variant": "full",
+            "slot": "M2"
+          },
+          {
+            "module": "M3"
+          },
+          {
+            "module": "M8"
+          },
+          {
+            "module": "M4"
+          },
+          {
+            "module": "M7"
+          }
+        ]
+      },
+      {
+        "id": "ACTS",
+        "version": "3.8.0",
+        "composition": [
+          {
+            "module": "M0"
+          },
+          {
+            "module": "M1"
+          },
+          {
+            "module": "M2",
+            "variant": "slim",
+            "slot": "M2slim"
+          },
+          {
+            "module": "M5"
+          },
+          {
+            "module": "M9"
+          },
+          {
+            "module": "M6"
+          },
+          {
+            "module": "M7"
+          }
+        ]
+      }
+    ],
+    "examples": {
+      "build": [
+        {
+          "id": "room",
+          "input": "A small reading room with a chair, table, lamp, and named reader.",
+          "output": [
+            "W seed=73 u=m tod=day scope=building",
+            "R rom(type=reading,decor=4) reading1 *",
+            "P ch reading1.chair @reading1",
+            "P tb reading1.table @reading1",
+            "P fl reading1.lamp @reading1",
+            "C beth @reading1"
+          ]
+        },
+        {
+          "id": "building",
+          "input": "A two-story house with a kitchen, living room, and automatic bathroom.",
+          "output": [
+            "W seed=7731 u=m tod=dusk scope=lot",
+            "R hs(rm=1,kit=1,liv=1,bth=auto)^2 home1 *",
+            "C beth @home1.kit",
+            "C mark @home1.liv"
+          ]
+        },
+        {
+          "id": "settlement",
+          "input": "A country town for two hundred people with a central plaza.",
+          "output": [
+            "W seed=42 u=m tod=day scope=region",
+            "R stl(pop=200) town1",
+            "P pz town1.center @town1",
+            "X 12 @town1.center"
+          ]
+        },
+        {
+          "id": "disclosure",
+          "input": "A small village with one unusually tall tower that the layout must preserve.",
+          "output": [
+            "W seed=901 u=m tod=dawn scope=region",
+            "R stl(pop=200) village1",
+            "P sy village1.tower @120,0,80 s!=12,48,12"
+          ]
+        },
+        {
+          "id": "crowd",
+          "input": "A gas station with a named attendant and eight background travelers.",
+          "output": [
+            "W seed=118 u=m tod=night scope=lot",
+            "P gs station1 @0,0,0",
+            "C ada @station1",
+            "X 8 @station1"
+          ]
+        }
+      ],
+      "acts": [
+        {
+          "id": "tableau",
+          "input": "beth and mark exist in kit; a chair kit.ch1 and counter kit.cn1 are serialized.",
+          "output": [
+            "A @t=0 beth sit=kit.ch1 face=mark ; mark pose=lean on=kit.cn1",
+            "K @t=0 close(beth)",
+            "K @t=0 wide(kit)"
+          ]
+        },
+        {
+          "id": "selector",
+          "input": "The canonical world contains a kitchen but no chair ID in the current excerpt.",
+          "output": [
+            "A @t=4.5 beth sit=kit.ch* face=mark",
+            "K @t=4.5 orbit(kit,a=35)"
+          ]
+        },
+        {
+          "id": "query-then-delta",
+          "input": "Check whether beth can see mark before moving the truck.",
+          "output": [
+            "Q vis(beth,mark)",
+            "D mov truck1 @40,0,10",
+            "A @t=8 beth pose=idle face=mark",
+            "K @t=8 wide(truck1)"
+          ]
+        }
+      ]
+    }
+  }
 }

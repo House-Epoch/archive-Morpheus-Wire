@@ -42,14 +42,14 @@ export function validatePassTwoReferences(additionalLines, knownIds) {
   // Crude token scan for @refs and relation targets — exact dotted IDs
   const refRe = /(?:@|=)([a-z][a-z0-9_.]*|\*)/g;
   // Also camera(target) and function-like forms
-  const callRe = /\b(?:wide|close|low|high|orbit|face|on|sit|lay|knl|grb|dist|vis|clr)\(([^)]+)\)/g;
+  const callRe = /\b(?:wide|close|low|high|orbit|face|on|sit|lay|kne|gra|knl|grb|dist|vis|clr)\(([^)]+)\)/g;
   let m;
   while ((m = refRe.exec(text))) {
     const id = m[1];
     if (!id || id === '*' || id.endsWith('*')) continue;
     if (/^[0-9.-]+$/.test(id)) continue; // numeric coords after @
     if (id.includes(',')) continue;
-    if (!known.has(id) && !/^(idle|sit|run|walk|lean|gst|cbt)$/.test(id)) {
+    if (!known.has(id) && !/^(idle|sit|run|walk|lean|gst|war|cbt)$/.test(id)) {
       // may be pose codes after pose=
       if (!text.slice(Math.max(0, m.index - 5), m.index).includes('pose')) missing.push(id);
     }
@@ -66,13 +66,13 @@ export function validatePassTwoReferences(additionalLines, knownIds) {
 
 /**
  * Full two-pass compile helper.
- * @param {Function} compileMapcog
+ * @param {Function} compileSpatialLang
  * @param {object} registry
  * @param {string} passOneSource
  * @param {string[]|string} passTwoLines
  */
-export function compileTwoPass(compileMapcog, registry, passOneSource, passTwoLines = [], options = {}) {
-  const pass1 = compileMapcog(passOneSource, registry, options);
+export function compileTwoPass(compileSpatialLang, registry, passOneSource, passTwoLines = [], options = {}) {
+  const pass1 = compileSpatialLang(passOneSource, registry, options);
   const known = [
     ...listGeneratedIds(pass1.resolutionManifest),
     ...pass1.resolutionManifest.entities.filter((e) => e.origin !== 'generated').map((e) => e.id),
@@ -84,7 +84,7 @@ export function compileTwoPass(compileMapcog, registry, passOneSource, passTwoLi
   }
   const check = validatePassTwoReferences(passTwoLines, known);
   const merged = mergePassTwoSource(pass1.canonicalSource, passTwoLines);
-  const pass2 = compileMapcog(merged, registry, options);
+  const pass2 = compileSpatialLang(merged, registry, options);
   // Semantic footprint of pass-1 entities should remain addressable in pass 2.
   const pass1Ids = new Set(pass1.resolutionManifest.entities.map((e) => e.id));
   const pass2Ids = new Set(pass2.resolutionManifest.entities.map((e) => e.id));

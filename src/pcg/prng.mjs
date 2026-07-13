@@ -1,5 +1,5 @@
 /**
- * MapcogPRNG-0.1.1 — stable deterministic RNG (ND-007).
+ * SpatialLangPRNG-0.1.1 — stable deterministic RNG (ND-007).
  * Identical seeds MUST produce identical sequences across platforms.
  */
 
@@ -29,4 +29,4 @@ export function deriveSeed(parentSeed, ...salts) {
   return h;
 }
 
-export const PRNG_ID = 'MapcogPRNG-0.1.1';
+export const PRNG_ID = 'SpatialLangPRNG-0.1.1';

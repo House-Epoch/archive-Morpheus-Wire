@@ -1,6 +1,6 @@
 /**
  * Gate H / MCG-GATE-01 — offline multi-proxy tokenizer inventory for every
- * published Mapcog mnemonic. Live model tokenizers can plug in later; CI stays offline.
+ * published SpatialLang mnemonic. Live model tokenizers can plug in later; CI stays offline.
  */
 
 /** Target models with offline stand-in tokenizers (not official vendor APIs). */
@@ -161,7 +161,7 @@ export function inventoryMnemonics(registry) {
   const invalidShape = mnemonics.filter((m) => !/^[A-Za-z][A-Za-z0-9]{0,5}$/.test(m.code) && !/^[WPRLCAXKMDQE]$/.test(m.code));
 
   return {
-    format: 'mapcog-mnemonic-token-inventory',
+    format: 'spatiallang-mnemonic-token-inventory',
     formatVersion: '0.1.1',
     offline: true,
     note: 'Offline multi-proxy inventory. Certified claims require live vendor tokenizers.',

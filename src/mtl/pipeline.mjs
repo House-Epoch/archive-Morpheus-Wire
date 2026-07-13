@@ -1,6 +1,6 @@
 /**
  * Staged compile pipeline contracts (Phase 1).
- * compileMapcog() is the orchestrator; each stage has typed I/O documented here.
+ * compileSpatialLang() is the orchestrator; each stage has typed I/O documented here.
  *
  * Stages (in order):
  *   decode → parse → expand → timeline → cameras → queries → resources → emit
@@ -16,7 +16,7 @@ export const PIPELINE_STAGES = Object.freeze([
   {
     id: 'parse',
     input: ['sourceText'],
-    output: ['ast:MapcogAst'],
+    output: ['ast:SpatialLangAst'],
     description: 'Line-oriented parse into AST; syntax errors become MCG1xx.',
   },
   {
@@ -53,7 +53,7 @@ export const PIPELINE_STAGES = Object.freeze([
     id: 'emit',
     input: ['all prior'],
     output: ['canonicalSource', 'scene', 'resolutionManifest', 'worldHash', 'diagnostics'],
-    description: 'Serialize canonical Mapcog + Scene IR + manifests.',
+    description: 'Serialize canonical SpatialLang + Scene IR + manifests.',
   },
 ]);
 

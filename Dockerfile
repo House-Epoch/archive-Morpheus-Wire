@@ -1,4 +1,4 @@
-# SpatialLang — low-RAM Mapcog spatial language web app
+# SpatialLang — low-RAM SpatialLang spatial language web app
 FROM node:22-bookworm-slim
 
 WORKDIR /app

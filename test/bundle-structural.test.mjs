@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compileMapcog } from '../src/mtl/compiler.mjs';
+import { compileSpatialLang } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 import { applyAdjoin, applySeparate, SEP_MIN_CENTER_M } from '../src/world/structural.mjs';
 import { buildPortableBundle, serializeBundle } from '../src/bundle/writer.mjs';
@@ -15,7 +15,7 @@ test('L a | b forces minimum center separation', () => {
     'P ch b @1,0,0 label="B"',
     'L a | b',
   ].join('\n');
-  const result = compileMapcog(source, registry);
+  const result = compileSpatialLang(source, registry);
   const pa = result.scene.anchorPositions.a;
   const pb = result.scene.anchorPositions.b;
   const dist = Math.hypot(pa[0] - pb[0], pa[2] - pb[2]);
@@ -31,7 +31,7 @@ test('L a + b adjoins shared boundary without overlapping cores', () => {
     'P hs right @10,0,0 s=4,4,3 label="Right"',
     'L left + right',
   ].join('\n');
-  const result = compileMapcog(source, registry);
+  const result = compileSpatialLang(source, registry);
   const a = result.scene.anchorPositions.left;
   const b = result.scene.anchorPositions.right;
   // After adjoin, centers should be near half-widths sum (~4 after s= swap / size)
@@ -55,7 +55,7 @@ test('structural helpers are pure and invertible directionally', () => {
 });
 
 test('portable bundle contains required files and stable hashes', () => {
-  const compiled = compileMapcog(
+  const compiled = compileSpatialLang(
     [
       HEADER,
       'P hs lab @0,0,0 s=8,6,4 label="Lab"',
@@ -72,7 +72,7 @@ test('portable bundle contains required files and stable hashes', () => {
     storyboardHeight: 54,
     maxShots: 4,
   });
-  assert.equal(bundle.format, 'mapcog-bundle');
+  assert.equal(bundle.format, 'spatiallang-bundle');
   assert.ok(bundle.bundleHash);
   assert.ok(bundle.manifest.files.includes('source.mcg'));
   assert.ok(bundle.manifest.files.includes('scene.json'));
@@ -94,11 +94,11 @@ test('portable bundle contains required files and stable hashes', () => {
   assert.equal(bundle.manifest.hashes['scene.json'], again.manifest.hashes['scene.json']);
   const buf = serializeBundle(bundle);
   assert.ok(buf.length > 100);
-  assert.equal(JSON.parse(buf.toString('utf8')).format, 'mapcog-bundle');
+  assert.equal(JSON.parse(buf.toString('utf8')).format, 'spatiallang-bundle');
 });
 
 test('bundle without storyboard still ships core IR', () => {
-  const compiled = compileMapcog([HEADER, 'P ch c1 @0,0,0 label="Chair"'].join('\n'), registry);
+  const compiled = compileSpatialLang([HEADER, 'P ch c1 @0,0,0 label="Chair"'].join('\n'), registry);
   const bundle = buildPortableBundle(compiled, { includeStoryboard: false });
   assert.ok(!bundle.files['storyboard.json']);
   assert.ok(bundle.files['resolution-manifest.json']);

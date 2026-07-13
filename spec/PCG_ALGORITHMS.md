@@ -1,13 +1,13 @@
-# Mapcog 0.1.1 PCG algorithms (published)
+# SpatialLang 0.1.1 PCG algorithms (published)
 
 Status: **normative for SpatialLang wire 0.1.1**  
 Implements MCG-GATE-05 / ND-005 / ND-006 / ND-007.
 
-## PRNG — MapcogPRNG-0.1.1
+## PRNG — SpatialLangPRNG-0.1.1
 
 | Item | Value |
 |---|---|
-| ID | `MapcogPRNG-0.1.1` |
+| ID | `SpatialLangPRNG-0.1.1` |
 | Module | `src/pcg/prng.mjs` |
 | Stream | Mulberry-style 32-bit → `[0,1)` via `seeded(seed)` |
 | Derive | `deriveSeed(parent, ...salts)` = chained FNV-1a style `hash32` |

@@ -1,0 +1,26 @@
+{
+  "$schema": "urn:spatiallang:schema:gate4-semantic-fixture:1.0.0",
+  "format": "spatiallang-gate4-semantic-fixture",
+  "formatVersion": "1.0.0",
+  "id": "gate4.settlement.40",
+  "version": "1.0.0",
+  "description": "Canonical deterministic settlement expanding one compact assembly into exactly forty semantic objects for the Gate 4 source-versus-prose measurement.",
+  "objectCount": 40,
+  "semanticProseVersion": "1.0.0",
+  "world": {
+    "seed": 4471,
+    "units": "m",
+    "timeOfDay": "day"
+  },
+  "spatialLangSource": "W seed=4471 u=m tod=day\nR city(dn=6,hs=14,pz=0,sy=5)",
+  "expected": {
+    "worldHash": "sha256:f367b46e39c543efec0d938989d62940b3eee4d8a7c5ef89c16e1fddb051a98e",
+    "semanticDigest": "sha256:1ceadfd1aaf30e904a0db9966c62e9201f419deaf7b1c90716a6a7c6e0231148",
+    "semanticCounts": {
+      "module.city.plaza": 1,
+      "module.city.road": 20,
+      "prefab.building.house": 14,
+      "prefab.building.skyscraper": 5
+    }
+  }
+}

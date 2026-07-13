@@ -1,18 +1,21 @@
 /**
  * Deterministic WorldState model (Phase 3 scaffold).
- * compileMapcog will gradually own less mutable state and hydrate this structure.
+ * compileSpatialLang will gradually own less mutable state and hydrate this structure.
  */
 
 import { createHash } from 'node:crypto';
 
 export function createEmptyWorldState(header) {
   return {
-    format: 'mapcog-world-state',
+    format: 'spatiallang-world-state',
     formatVersion: '0.1.1',
     header: {
       seed: header.seed,
       unit: header.unit ?? 'm',
       tod: header.tod,
+      scope: header.scope ?? null,
+      moonPhase: header.moonPhase ?? null,
+      cloudCover: header.cloudCover ?? null,
     },
     ruleActivations: [],
     entities: new Map(),
@@ -43,6 +46,9 @@ export function recordEntity(world, record) {
     position: [...record.position],
     rotation: record.rotation ? [...record.rotation] : [0, 0, 0],
     size: record.size ? [...record.size] : null,
+    parentId: record.parentId ?? null,
+    localPosition: record.localPosition ? [...record.localPosition] : null,
+    immutable: Boolean(record.immutable),
     deleted: false,
     aliases: record.aliases ?? [],
   });
@@ -85,6 +91,10 @@ export function hashWorldState(world) {
       position: e.position.map((n) => Number(n.toFixed(6))),
       rotation: (e.rotation ?? [0, 0, 0]).map((n) => Number(n.toFixed(6))),
       size: e.size ? e.size.map((n) => Number(n.toFixed(6))) : null,
+      parentId: e.parentId ?? null,
+      localPosition: e.localPosition ? e.localPosition.map((n) => Number(n.toFixed(6))) : null,
+      immutable: Boolean(e.immutable),
+      variant: e.variant ?? null,
     }))
     .sort((a, b) => a.id.localeCompare(b.id));
   const rules = (world.ruleActivations ?? [])
@@ -95,6 +105,7 @@ export function hashWorldState(world) {
       args: rule.args ?? {},
       storiesAbove: rule.storiesAbove ?? 0,
       storiesBelow: rule.storiesBelow ?? 0,
+      rulePackVersion: rule.rulePackVersion ?? '1.0.0',
     }))
     .sort((a, b) => a.ordinal - b.ordinal || a.rootId.localeCompare(b.rootId));
   const relations = [...(world.relations ?? [])]
@@ -142,6 +153,10 @@ export function syncWorldEntities(world, entitiesIterable) {
       position: [...entity.position],
       rotation: entity.rotation ? [...entity.rotation] : [0, 0, 0],
       size: entity.size ? [...entity.size] : null,
+      parentId: entity.parentId ?? null,
+      localPosition: entity.localPosition ? [...entity.localPosition] : null,
+      immutable: Boolean(entity.immutable),
+      variant: entity.variant ?? null,
       deleted: false,
       aliases: entity.aliases ?? [],
     });
@@ -198,6 +213,7 @@ export function deserializeWorldState(snapshot) {
       position: [...(entity.position || [0, 0, 0])],
       rotation: entity.rotation ? [...entity.rotation] : [0, 0, 0],
       size: entity.size ? [...entity.size] : null,
+      localPosition: entity.localPosition ? [...entity.localPosition] : null,
       aliases: entity.aliases ?? [],
     });
   }
@@ -232,15 +248,15 @@ export function validateEntityProvenance(entities) {
 
 /**
  * Source → world → canonical → world semantic round-trip.
- * @param {Function} compileMapcog
+ * @param {Function} compileSpatialLang
  * @param {object} registry
  * @param {string} source
  */
-export function roundTripWorldHash(compileMapcog, registry, source, options = {}) {
-  const pass1 = compileMapcog(source, registry, options);
+export function roundTripWorldHash(compileSpatialLang, registry, source, options = {}) {
+  const pass1 = compileSpatialLang(source, registry, options);
   const snap1 = pass1.worldState ?? serializeWorldStateFromCompile(pass1);
   const hash1 = pass1.worldHash ?? snap1.worldHash;
-  const pass2 = compileMapcog(pass1.canonicalSource, registry, options);
+  const pass2 = compileSpatialLang(pass1.canonicalSource, registry, options);
   const hash2 = pass2.worldHash;
   const rehydrated = deserializeWorldState(
     typeof snap1.entities?.[0] === 'object' || Array.isArray(snap1.entities)
@@ -263,7 +279,7 @@ export function roundTripWorldHash(compileMapcog, registry, source, options = {}
 function serializeWorldStateFromCompile(compiled) {
   if (compiled.worldState) return compiled.worldState;
   return {
-    format: 'mapcog-world-state',
+    format: 'spatiallang-world-state',
     formatVersion: '0.1.1',
     header: {
       seed: compiled.scene?.seed,

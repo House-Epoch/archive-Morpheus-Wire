@@ -3,10 +3,10 @@
  * Keeps wire revision 0.1.1 frozen-frame semantics; motion reserved.
  */
 
-export const SCENE_IR_FORMAT = 'mapcog-scene-ir';
-export const SCENE_IR_VERSION = 'mapcog.scene-ir.0.1.1';
-export const TIMELINE_IR_FORMAT = 'mapcog-timeline-ir';
-export const TIMELINE_IR_VERSION = 'mapcog.timeline-ir.0.1.1';
+export const SCENE_IR_FORMAT = 'spatiallang-scene-ir';
+export const SCENE_IR_VERSION = 'spatiallang.scene-ir.0.1.1';
+export const TIMELINE_IR_FORMAT = 'spatiallang-timeline-ir';
+export const TIMELINE_IR_VERSION = 'spatiallang.timeline-ir.0.1.1';
 export const COORDINATE_SYSTEM = 'right-handed-y-up-negative-z-forward';
 
 /**

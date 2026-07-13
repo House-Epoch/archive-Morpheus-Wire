@@ -23,7 +23,7 @@ function req(id, source, title, status, extra = {}) {
   };
 }
 
-const registry = JSON.parse(await readFile(resolve(ROOT, 'spec/mapcog-core.registry.json'), 'utf8'));
+const registry = JSON.parse(await readFile(resolve(ROOT, 'spec/spatiallang-core.registry.json'), 'utf8'));
 
 const requirements = [];
 
@@ -47,7 +47,7 @@ const testGroups = [
   ['MCG-CONF-TG-16', 'CSP, same-origin fetch, malformed assets, hashes, no secrets in logs', 'implemented', ['test/security-twopass.test.mjs']],
 ];
 for (const [id, title, status, tests] of testGroups) {
-  requirements.push(req(id, 'MAPCOG_V3_SPEC.md#17', title, status, {
+  requirements.push(req(id, 'SPATIALLANG_V3_SPEC.md#17', title, status, {
     tests,
     phase: 0,
     gate: 'A',
@@ -77,7 +77,7 @@ const gates = [
 ];
 for (const [id, title, status, evidence] of gates) {
   requirements.push(
-    req(id, 'MAPCOG_V3_SPEC.md#18', title, status, {
+    req(id, 'SPATIALLANG_V3_SPEC.md#18', title, status, {
       evidence: evidence ?? [],
       phase: 0,
       gate: 'H',
@@ -89,7 +89,7 @@ for (const [id, title, status, evidence] of gates) {
             : id === 'MCG-GATE-05'
               ? ['spec/PCG_ALGORITHMS.md', 'src/pcg/prng.mjs', 'src/pcg/building.mjs', 'src/pcg/city.mjs']
               : id === 'MCG-GATE-06'
-                ? ['src/registry/freeze.mjs', 'spec/mapcog-core.registry.json']
+                ? ['src/registry/freeze.mjs', 'spec/spatiallang-core.registry.json']
                 : evidence?.filter((e) => e.startsWith('spec/')) ?? [],
       tests:
         id === 'MCG-GATE-01' || id === 'MCG-GATE-02' || id === 'MCG-GATE-03'
@@ -157,7 +157,7 @@ const language = [
 ];
 for (const [id, title, status, gate] of language) {
   requirements.push(
-    req(id, 'MAPCOG_V3_SPEC.md', title, status, {
+    req(id, 'SPATIALLANG_V3_SPEC.md', title, status, {
       phase: 2,
       gate,
       tests:
@@ -190,7 +190,7 @@ const world = [
 ];
 for (const [id, title, status, gate] of world) {
   requirements.push(
-    req(id, 'MAPCOG_V3_SPEC.md#12', title, status, {
+    req(id, 'SPATIALLANG_V3_SPEC.md#12', title, status, {
       phase: 3,
       gate,
       implementation:
@@ -219,14 +219,14 @@ const pcg = [
   ['MCG-PCG-CITY', 'Full city solver with road graph', 'implemented', 'D'],
   ['MCG-PCG-PATH-SPLINE', 'path spline parse and geometry', 'implemented', 'D'],
   ['MCG-PCG-PATH-ANCHOR', 'path anchor=rd vs anchor=geo', 'implemented', 'D'],
-  ['MCG-PCG-PRNG', 'Published MapcogPRNG-0.1.1', 'implemented', 'D'],
+  ['MCG-PCG-PRNG', 'Published SpatialLangPRNG-0.1.1', 'implemented', 'D'],
   ['MCG-PCG-PRECEDENCE', 'Default precedence + local anchor override', 'implemented', 'D'],
   ['MCG-PCG-STABLE-IDS', 'Stable generated IDs independent of traversal accidents', 'implemented', 'D'],
   ['MCG-STRUCT-ADJ-SEP', 'Structural L + adjoin and L | separate move geometry', 'implemented', 'E'],
 ];
 for (const [id, title, status, gate] of pcg) {
   requirements.push(
-    req(id, 'MAPCOG_V3_SPEC.md#6', title, status, {
+    req(id, 'SPATIALLANG_V3_SPEC.md#6', title, status, {
       phase: 4,
       gate,
       implementation:
@@ -266,7 +266,7 @@ const spatial = [
 ];
 for (const [id, title, status, gate] of spatial) {
   requirements.push(
-    req(id, 'MAPCOG_V3_SPEC.md#10.2', title, status, {
+    req(id, 'SPATIALLANG_V3_SPEC.md#10.2', title, status, {
       phase: 6,
       gate,
       tests:
@@ -292,7 +292,7 @@ const acts = [
 ];
 for (const [id, title, status, gate] of acts) {
   requirements.push(
-    req(id, 'MAPCOG_V3_SPEC.md#8', title, status, {
+    req(id, 'SPATIALLANG_V3_SPEC.md#8', title, status, {
       phase: 7,
       gate,
       tests: id.startsWith('MCG-CAM')
@@ -321,7 +321,7 @@ const render = [
 ];
 for (const [id, title, status, gate] of render) {
   requirements.push(
-    req(id, 'MAPCOG_V3_SPEC.md#15', title, status, {
+    req(id, 'SPATIALLANG_V3_SPEC.md#15', title, status, {
       phase: 8,
       gate,
       tests:
@@ -360,7 +360,7 @@ const profile = [
 ];
 for (const [id, title, status, gate] of profile) {
   requirements.push(
-    req(id, 'mapcog-web-lowram.profile.json', title, status, {
+    req(id, 'spatiallang-web-lowram.profile.json', title, status, {
       phase: 9,
       gate,
       tests:
@@ -375,7 +375,7 @@ for (const [id, title, status, gate] of profile) {
         id.includes('PLANNER') || id.includes('BUDGETS')
           ? ['src/profile/resource-planner.mjs', 'src/mtl/compiler.mjs']
           : id.includes('STREAMING')
-            ? ['src/profile/streaming.mjs', 'spec/mapcog-web-lowram.profile.json']
+            ? ['src/profile/streaming.mjs', 'spec/spatiallang-web-lowram.profile.json']
             : id.includes('DEGRADATION') || id.includes('CONTEXT')
               ? ['src/profile/runtime-policy.mjs', 'public/renderer.js']
               : [],
@@ -386,7 +386,7 @@ for (const [id, title, status, gate] of profile) {
 // --- Agent ---
 const agent = [
   ['MCG-AGENT-CACHED-CATALOG', 'Prompt catalog generated from published artifacts', 'implemented', 'H'],
-  ['MCG-AGENT-FIVE-EXAMPLES', 'At least five diverse NL→Mapcog examples', 'implemented', 'H'],
+  ['MCG-AGENT-FIVE-EXAMPLES', 'At least five diverse NL→SpatialLang examples', 'implemented', 'H'],
   ['MCG-AGENT-TWO-ATTEMPT', 'Two-attempt validation cap', 'implemented', 'H'],
   ['MCG-AGENT-NO-TRUST-QUERY', 'Never trust model spatial query results', 'implemented', 'H'],
   ['MCG-AGENT-TOKEN-BENCH', 'Tokenizer and compression benchmarks', 'implemented', 'H'],
@@ -394,7 +394,7 @@ const agent = [
 ];
 for (const [id, title, status, gate] of agent) {
   requirements.push(
-    req(id, 'MAPCOG_V3_SPEC.md', title, status, {
+    req(id, 'SPATIALLANG_V3_SPEC.md', title, status, {
       phase: 10,
       gate,
       tests:
@@ -423,20 +423,20 @@ for (const [id, title, status, gate] of agent) {
 
 // --- Registry entry placement smoke (one requirement covering inventory) ---
 requirements.push(
-  req('MCG-REG-INVENTORY-117', 'mapcog-core.registry.json', 'Registry publishes 117 object codes with unique code/id', 'implemented', {
+  req('MCG-REG-INVENTORY-117', 'spatiallang-core.registry.json', 'Registry publishes 117 object codes with unique code/id', 'implemented', {
     tests: ['test/compiler.test.mjs', 'test/conformance-ledger.test.mjs'],
-    implementation: ['spec/mapcog-core.registry.json', 'src/registry.mjs'],
+    implementation: ['spec/spatiallang-core.registry.json', 'src/registry.mjs'],
     phase: 2,
     gate: 'B',
     evidence: [`count=${registry.entries.length}`],
   }),
 );
 requirements.push(
-  req('MCG-REG-PLACE-ALL-CODES', 'MAPCOG_V3_SPEC.md#11', 'Every registry object code has a placement-and-compile test', 'implemented', {
+  req('MCG-REG-PLACE-ALL-CODES', 'SPATIALLANG_V3_SPEC.md#11', 'Every registry object code has a placement-and-compile test', 'implemented', {
     phase: 2,
     gate: 'B',
     tests: ['test/streaming-registry.test.mjs'],
-    implementation: ['spec/mapcog-core.registry.json', 'src/mtl/compiler.mjs'],
+    implementation: ['spec/spatiallang-core.registry.json', 'src/mtl/compiler.mjs'],
   }),
 );
 
@@ -477,7 +477,7 @@ for (const r of requirements) score += weight[r.status] ?? 0;
 const completeness = Math.round((1000 * score) / requirements.length) / 10;
 
 const matrix = {
-  format: 'mapcog-conformance-matrix',
+  format: 'spatiallang-conformance-matrix',
   formatVersion: '0.1.1',
   project: 'SpatialLang',
   wireRevision: '0.1.1',

@@ -1,0 +1,36 @@
+{
+  "format": "spatiallang-gate4-certificate",
+  "formatVersion": "1.0.0",
+  "status": "certified",
+  "headlineClaimAllowed": true,
+  "fixture": {
+    "id": "gate4.settlement.40",
+    "version": "1.0.0",
+    "objectCount": 40,
+    "semanticDigest": "sha256:1ceadfd1aaf30e904a0db9966c62e9201f419deaf7b1c90716a6a7c6e0231148",
+    "worldHash": "sha256:f367b46e39c543efec0d938989d62940b3eee4d8a7c5ef89c16e1fddb051a98e"
+  },
+  "tokenizer": {
+    "id": "xai-evidence:gate4-xai-b52d31388b00ce7ad9c0",
+    "provider": "xai",
+    "model": "grok-4.3",
+    "tokenizerRevision": "xai-tokenize-text-v1",
+    "mode": "usage-evidence",
+    "evidenceId": "gate4-xai-b52d31388b00ce7ad9c0",
+    "authority": "xai-tokenizer"
+  },
+  "exactTexts": {
+    "spatialLangSha256": "sha256:1c4df20b129f80957120c206945707b46272b42f1ca6dd5a90f94de17c46520b",
+    "proseSha256": "sha256:88d1afa596ae06173900d4e20f5043f2fe65653ecb0ec8f7fa8cc1a7b798a72b"
+  },
+  "measurements": {
+    "spatialLangTokens": 30,
+    "proseTokens": 3871,
+    "compressionRatio": 129.033333,
+    "tokenReductionPercent": 99.225006
+  },
+  "blockers": [],
+  "watermark": null,
+  "headline": "For fixture gate4.settlement.40, SpatialLang used 30 tokens versus 3871 prose tokens (129.033333x).",
+  "stamp": "sha256:836ee740a5a0f466b9c30105cc068d5bed2026b8d2d79a9421f8e4641d407857"
+}

@@ -1,5 +1,5 @@
 /**
- * Shared Mapcog semantic/syntax error types.
+ * Shared SpatialLang semantic/syntax error types.
  */
 
 function slug(value) {
@@ -12,18 +12,20 @@ function slug(value) {
   );
 }
 
-export class MapcogSemanticError extends Error {
+export class SpatialLangSemanticError extends Error {
   constructor(message, code = 'MCG200', site = 'DOC', suggestion = null) {
     super(message);
-    this.name = 'MapcogSemanticError';
+    this.name = 'SpatialLangSemanticError';
     this.code = code;
+    this.site = site;
+    this.suggestion = suggestion;
     this.repairLine =
-      'E ' + site + ' ' + slug(code) + ' msg=' + slug(message) + (suggestion ? ' sugg=' + suggestion : '');
+      'E! ' + site + ' ' + slug(code) + ' msg=' + slug(message) + (suggestion ? ' sugg=' + suggestion : '');
   }
 }
 
-export const MtlSemanticError = MapcogSemanticError;
+export const MtlSemanticError = SpatialLangSemanticError;
 
 export function fail(message, code = 'MCG200', site = 'DOC', suggestion = null) {
-  throw new MapcogSemanticError(message, code, site, suggestion);
+  throw new SpatialLangSemanticError(message, code, site, suggestion);
 }

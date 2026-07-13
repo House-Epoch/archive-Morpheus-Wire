@@ -29,9 +29,9 @@
       <main class="workspace">
         <aside class="control-panel" aria-label="Scene controls">
           <section class="panel-section intro">
-            <p class="eyebrow">PROSE → MAPCOG → WORLD</p>
+            <p class="eyebrow">PROSE → SPATIALLANG → WORLD</p>
             <h1>Describe a place.<br>Build its spatial twin.</h1>
-            <p class="lede">Grok 4.3 plans the scene in Mapcog’s compact ASCII language. The local compiler validates every line; the viewer labels only camera-visible meshes with name and description.</p>
+            <p class="lede">Grok 4.3 plans the scene in SpatialLang’s compact ASCII language. The local compiler validates every line; the viewer labels only camera-visible meshes with name and description.</p>
           </section>
 
           <section class="panel-section">
@@ -48,13 +48,13 @@
 
           <section class="panel-section source-section">
             <div class="section-heading">
-              <label for="mapcog-source">Mapcog source</label>
+              <label for="spatiallang-source">SpatialLang source</label>
               <span id="source-state" class="source-state">example</span>
             </div>
-            <textarea id="mapcog-source" class="code-editor" rows="12" spellcheck="false" aria-describedby="source-help"></textarea>
+            <textarea id="spatiallang-source" class="code-editor" rows="12" spellcheck="false" aria-describedby="source-help"></textarea>
             <p id="source-help" class="field-help">Edit the symbolic program directly, then compile without another model call.</p>
             <div class="button-row">
-              <button id="compile-button" class="secondary-button" type="button">Compile Mapcog</button>
+              <button id="compile-button" class="secondary-button" type="button">Compile SpatialLang</button>
               <button id="reset-button" class="ghost-button" type="button">Reset example</button>
             </div>
           </section>
@@ -72,7 +72,7 @@
         </aside>
 
         <section class="viewer-panel" aria-label="3D world preview">
-          <canvas id="world-canvas" aria-label="Interactive Mapcog 3D world"></canvas>
+          <canvas id="world-canvas" aria-label="Interactive SpatialLang 3D world"></canvas>
           <canvas id="label-canvas" role="img" aria-label="Camera-visible entity labels with name and description"></canvas>
           <div id="fallback-panel" class="fallback-panel" hidden>
             <strong>WebGL 2 is unavailable</strong>
@@ -85,15 +85,24 @@
             <span id="scene-name">Reference scene</span>
           </div>
 
-          <div class="shot-bar" aria-label="Camera shots">
+          <div class="shot-bar" aria-label="Camera and navigation controls">
             <button id="shot-prev" class="shot-button" type="button" title="Previous camera shot">‹</button>
             <span id="shot-label" class="shot-label">No K shots</span>
             <button id="shot-next" class="shot-button" type="button" title="Next camera shot">›</button>
             <button id="shot-fit" class="shot-button shot-fit" type="button" title="Fit whole scene">Fit</button>
+            <button
+              id="navigation-toggle"
+              class="shot-button shot-fit"
+              type="button"
+              aria-pressed="false"
+              aria-describedby="navigation-status"
+              aria-label="Switch to walk navigation"
+              title="Switch to walk navigation"
+            >Walk</button>
           </div>
 
           <div class="viewer-hint">
-            <span>Drag to orbit</span>
+            <span id="navigation-status" role="status" aria-live="polite">Orbit navigation active. Drag to orbit and scroll to zoom.</span>
             <span>Scroll to zoom</span>
             <span>Click to inspect</span>
             <span>‹ › camera shots</span>

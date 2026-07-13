@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compileMapcog } from '../src/mtl/compiler.mjs';
+import { compileSpatialLang } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 import { planCity } from '../src/pcg/city.mjs';
 
@@ -38,7 +38,7 @@ test('higher density produces tighter average spacing', () => {
 });
 
 test('compiled city emits module + road entities with stable ids', () => {
-  const result = compileMapcog([HEADER, 'R city(hs=5,sy=1,pz=1,dn=5)'].join('\n'), registry);
+  const result = compileSpatialLang([HEADER, 'R city(hs=5,sy=1,pz=1,dn=5)'].join('\n'), registry);
   const ids = Object.keys(result.scene.anchorPositions);
   assert.ok(ids.includes('city.hs1'));
   assert.ok(ids.includes('city.sy1'));
@@ -52,8 +52,8 @@ test('compiled city emits module + road entities with stable ids', () => {
 
 test('city plans are deterministic for the same seed', () => {
   const source = [HEADER, 'R city(hs=4,sy=1,pz=1,dn=6,seed=99)'].join('\n');
-  const a = compileMapcog(source, registry);
-  const b = compileMapcog(source, registry);
+  const a = compileSpatialLang(source, registry);
+  const b = compileSpatialLang(source, registry);
   assert.equal(a.worldHash, b.worldHash);
   assert.deepEqual(Object.keys(a.scene.anchorPositions).sort(), Object.keys(b.scene.anchorPositions).sort());
 });

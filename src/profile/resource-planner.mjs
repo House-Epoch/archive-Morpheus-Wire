@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const PROFILE_PATH = resolve(
   dirname(fileURLToPath(import.meta.url)),
-  '../../spec/mapcog-web-lowram.profile.json',
+  '../../spec/spatiallang-web-lowram.profile.json',
 );
 
 let cachedProfile;
@@ -113,7 +113,7 @@ export function planResources({
     timelineChannels,
     previewOutputs,
     riggedActors,
-    nestingDepth: 1, // Mapcog is line-oriented; reserved for nested future forms
+    nestingDepth: 1, // SpatialLang is line-oriented; reserved for nested future forms
   };
 
   const checks = [
@@ -163,7 +163,7 @@ export function planResources({
 }
 
 /**
- * Throw MapcogSemanticError-compatible payload if plan is over budget.
+ * Throw SpatialLangSemanticError-compatible payload if plan is over budget.
  * @param {ReturnType<typeof planResources>} plan
  * @param {(message:string, code?:string, site?:string)=>never} fail
  */

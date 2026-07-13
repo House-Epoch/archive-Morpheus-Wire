@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compileMapcog } from '../src/mtl/compiler.mjs';
+import { compileSpatialLang } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 import {
   AgentSecurityError,
@@ -144,13 +144,13 @@ test('two-pass merge appends acts without duplicating W', () => {
 
 test('two-pass compile retains generated IDs for acts and cameras', () => {
   const pass1Source = [HEADER, 'R bld(rm=1,kit=1,liv=1,bath=auto) *'].join('\n');
-  const pass1 = compileMapcog(pass1Source, registry);
+  const pass1 = compileSpatialLang(pass1Source, registry);
   const ids = listGeneratedIds(pass1.resolutionManifest);
   assert.ok(ids.some((id) => id.includes('kit') || id.includes('bld1')));
   const aliases = Object.keys(pass1.resolutionManifest.aliases || {});
   assert.ok(aliases.includes('kit') || ids.some((id) => id.endsWith('.kit')));
 
-  const result = compileTwoPass(compileMapcog, registry, pass1Source, [
+  const result = compileTwoPass(compileSpatialLang, registry, pass1Source, [
     'C ada @kit label="Ada"',
     'C omar @liv label="Omar"',
     'A @t=0 ada face=omar',

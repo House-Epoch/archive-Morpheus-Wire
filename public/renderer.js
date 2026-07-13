@@ -1,9 +1,9 @@
 import * as THREE from '/vendor/three.module.js';
 
 /**
- * Mapcog Spatial3D renderer.
+ * SpatialLang Spatial3D renderer.
  *
- * Ported from MapCog.ai-prefix-form (worldloom viewer + camera_labels policy):
+ * Ported from SpatialLang.ai-prefix-form (worldloom viewer + camera_labels policy):
  * - semantic mesh registry (entity-owned primitives)
  * - camera-visible only labels (frustum + raycast ownership)
  * - name + description panels
@@ -55,7 +55,7 @@ function materialKey(primitive) {
   return [primitive.color, primitive.opacity, primitive.wireframe].join('|');
 }
 
-// ---------- layout geometry (aligned with MapCog viewer_label_layout_harness) ----------
+// ---------- layout geometry (aligned with SpatialLang viewer_label_layout_harness) ----------
 
 function rectsOverlap(a, b) {
   return !(
@@ -376,7 +376,7 @@ function wrapText(ctx, text, maxWidth, maxLines) {
   return lines.slice(0, maxLines);
 }
 
-export class MapcogRenderer {
+export class SpatialLangRenderer {
   constructor(canvas, labelCanvas, callbacks = {}) {
     this.canvas = canvas;
     this.labelCanvas = labelCanvas;
@@ -397,6 +397,8 @@ export class MapcogRenderer {
     this.shots = [];
     this.shotIndex = 0;
     this.shotLocked = false; // when true, orbit drag temporarily overrides until next shot apply
+    this.shotHiddenEntityIds = new Set();
+    this.navigationMode = 'orbit';
     this.lastSceneIr = null;
     this.degradationLevel = 0;
     this.contextLost = false;
@@ -418,6 +420,7 @@ export class MapcogRenderer {
     this._mat4 = new THREE.Matrix4();
     this._size = new THREE.Vector3();
     this._center = new THREE.Vector3();
+    this._hiddenMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
 
     const context = canvas.getContext('webgl2', {
       alpha: false,
@@ -567,6 +570,25 @@ export class MapcogRenderer {
   }
 
   bindInput() {
+    this.canvas.tabIndex = 0;
+    this.canvas.dataset.navigationMode = this.navigationMode;
+    this.canvas.addEventListener('keydown', (event) => {
+      if (this.navigationMode !== 'first-person') return;
+      const key = event.key.toLowerCase();
+      const moves = {
+        w: [1, 0],
+        s: [-1, 0],
+        a: [0, -1],
+        d: [0, 1],
+        arrowup: [1, 0],
+        arrowdown: [-1, 0],
+        arrowleft: [0, -1],
+        arrowright: [0, 1],
+      };
+      if (!moves[key]) return;
+      event.preventDefault();
+      this.moveFirstPerson(...moves[key]);
+    });
     this.canvas.addEventListener('pointerdown', (event) => {
       this.canvas.setPointerCapture(event.pointerId);
       this.drag = {
@@ -614,6 +636,51 @@ export class MapcogRenderer {
       },
       { passive: false },
     );
+  }
+
+  moveFirstPerson(forwardAmount, rightAmount) {
+    const forward = new THREE.Vector3();
+    this.camera.getWorldDirection(forward);
+    forward.y = 0;
+    if (forward.lengthSq() < 1e-6) forward.set(0, 0, -1);
+    forward.normalize();
+    const right = new THREE.Vector3(forward.z, 0, -forward.x);
+    const delta = forward.multiplyScalar(forwardAmount * 0.8).add(right.multiplyScalar(rightAmount * 0.8));
+    this.camera.position.add(delta);
+    this.target.add(delta);
+    this.camera.lookAt(this.target);
+    this.camera.updateMatrixWorld(true);
+    this.markOverlayDirty();
+    this.render();
+  }
+
+  enterFirstPerson() {
+    const portal = (this.lastSceneIr?.primitives || []).find(
+      (primitive) => primitive.entityCode === 'dr' || primitive.role === 'door' || String(primitive.semanticId || '').includes('door'),
+    );
+    const origin = portal?.position ?? [this.target.x, 0, this.target.z];
+    this.navigationMode = 'first-person';
+    this.shotLocked = false;
+    this.camera.position.set(origin[0], origin[1] + 1.65, origin[2] + 0.4);
+    this.target.set(origin[0], origin[1] + 1.55, origin[2] - 3);
+    this.camera.lookAt(this.target);
+    this.camera.updateMatrixWorld(true);
+    this.canvas.dataset.navigationMode = this.navigationMode;
+    this.canvas.dataset.portalEntry = portal?.entityId ?? portal?.id ?? 'fallback';
+    this.canvas.focus({ preventScroll: true });
+    this.markOverlayDirty();
+    this.render();
+    return this.navigationMode;
+  }
+
+  toggleNavigationMode() {
+    if (this.navigationMode !== 'first-person') return this.enterFirstPerson();
+    this.navigationMode = 'orbit';
+    this.canvas.dataset.navigationMode = this.navigationMode;
+    this.fitCamera();
+    this.markOverlayDirty();
+    this.render();
+    return this.navigationMode;
   }
 
   createGeometry(primitive) {
@@ -732,7 +799,7 @@ export class MapcogRenderer {
       const kind = label?.kind ?? first.kind ?? 'object';
       const text = label?.text ?? first.label ?? entityId;
       const description = label?.description ?? this.fallbackDescription(first);
-      // Anchor at highest top of owned primitives (MapCog-style top-of-mesh badge).
+      // Anchor at highest top of owned primitives (SpatialLang-style top-of-mesh badge).
       let ax = 0;
       let ay = -Infinity;
       let az = 0;
@@ -849,6 +916,7 @@ export class MapcogRenderer {
 
   fitCamera() {
     this.shotLocked = false;
+    this.applyShotVisibility(null);
     const bounds = new THREE.Box3().setFromObject(this.world);
     if (bounds.isEmpty()) {
       this.target.set(0, 0, 0);
@@ -870,6 +938,38 @@ export class MapcogRenderer {
   /**
    * Apply a compiled K-shot (eye/look/fov) from Scene IR.
    */
+  primitiveHiddenForShot(primitive, shot) {
+    const visibility = shot?.visibility ?? shot?.cutaway;
+    if (!visibility) return false;
+    const code = primitive.entityCode;
+    const role = primitive.role;
+    if (visibility.hideCeiling && (code === 'cov' || code === 'clg' || role === 'ceiling')) return true;
+    if (visibility.hideRoof && (code === 'rf' || role === 'roof')) return true;
+    if (visibility.hideOccludingNearWalls && role === 'wall') {
+      const requestedFloor = Number(visibility.story ?? 1) - 1;
+      return primitive.floor == null || primitive.floor === requestedFloor;
+    }
+    return false;
+  }
+
+  applyShotVisibility(shot) {
+    this.shotHiddenEntityIds.clear();
+    for (const mesh of this.selectableMeshes) {
+      const primitives = mesh.userData.primitives || [];
+      primitives.forEach((primitive, index) => {
+        const hidden = this.primitiveHiddenForShot(primitive, shot);
+        mesh.setMatrixAt(index, hidden ? this._hiddenMatrix : this.matrixFor(primitive));
+        if (hidden) this.shotHiddenEntityIds.add(primitive.entityId ?? primitive.id);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingBox();
+      mesh.computeBoundingSphere();
+    }
+    this.canvas.dataset.cutawayActive = String(Boolean(shot?.visibility || shot?.cutaway));
+    this.canvas.dataset.cutawayHiddenEntities = String(this.shotHiddenEntityIds.size);
+    this.world.updateMatrixWorld(true);
+  }
+
   applyShot(index) {
     if (!this.shots.length) return null;
     const i = ((index % this.shots.length) + this.shots.length) % this.shots.length;
@@ -882,6 +982,7 @@ export class MapcogRenderer {
     this.target.set(shot.look[0], shot.look[1], shot.look[2]);
     this.camera.lookAt(this.target);
     this.camera.updateMatrixWorld(true);
+    this.applyShotVisibility(shot);
     // Sync spherical for subsequent orbit drag from this pose
     const offset = this.camera.position.clone().sub(this.target);
     this.spherical.radius = Math.max(2.5, offset.length());
@@ -924,7 +1025,7 @@ export class MapcogRenderer {
     this.camera.updateMatrixWorld(true);
   }
 
-  // ---------- visibility helpers (MapCog sample_raycast path) ----------
+  // ---------- visibility helpers (SpatialLang sample_raycast path) ----------
 
   isEffectivelyVisible(obj) {
     let p = obj;
@@ -1050,7 +1151,7 @@ export class MapcogRenderer {
 
   /**
    * Raycast ownership: only meshes with on-screen owned samples become label candidates.
-   * Port of MapCog sampleVisibility fallback path (no full semantic RT — low-RAM).
+   * Port of SpatialLang sampleVisibility fallback path (no full semantic RT — low-RAM).
    */
   sampleVisibility(entry, w, h) {
     const ownId = entry.id;
@@ -1215,10 +1316,11 @@ export class MapcogRenderer {
 
     for (const entry of entries) {
       if (!entry.active) continue;
+      if (this.shotHiddenEntityIds.has(entry.id)) continue;
       if (!this.entryInFrustum(entry)) continue;
       const cov = this.sampleVisibility(entry, w, h);
       if (cov.occluded || !cov.overlayProj) continue;
-      // Never clamp offscreen non-owned points as anchors (MapCog hard rule).
+      // Never clamp offscreen non-owned points as anchors (SpatialLang hard rule).
       const proj = cov.overlayProj;
       if (proj.x < 0 || proj.x > w || proj.y < 0 || proj.y > h) continue;
       visibleIds.push(entry.id);

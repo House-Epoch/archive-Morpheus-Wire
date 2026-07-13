@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 export function buildResolutionManifest({
   seed,
   registry,
-  profile = { id: 'mapcog.web.lowram', version: '0.1.1' },
+  profile = { id: 'spatiallang.web.lowram', version: '3.8.0' },
   worldHash,
   canonicalSource,
   rules = [],
@@ -18,7 +18,7 @@ export function buildResolutionManifest({
 }) {
   const canonicalSourceHash = createHash('sha256').update(String(canonicalSource ?? ''), 'utf8').digest('hex');
   return {
-    format: 'mapcog-resolution-manifest',
+    format: 'spatiallang-resolution-manifest',
     formatVersion: '0.1.1',
     wireRevision: '0.1.1',
     seed,

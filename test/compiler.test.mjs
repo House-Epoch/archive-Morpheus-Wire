@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compileMapcog, MapcogSemanticError } from '../src/mtl/compiler.mjs';
+import { compileSpatialLang, SpatialLangSemanticError } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 
 const HEADER = 'W seed=73 u=m tod=dusk';
 const registry = await loadRegistry();
 
 test('registry reflects every enumerated corrected-map catalog code', () => {
-  assert.equal(registry.version, '0.1.1');
+  assert.equal(registry.version, '3.8.0');
   assert.equal(registry.entries.length, 117);
   assert.equal(registry.entries.filter((entry) => entry.tier === 'primitive').length, 7);
   assert.equal(registry.entries.filter((entry) => entry.tier === 'A').length, 37);
@@ -25,7 +25,7 @@ test('compiles a labeled low-RAM scene with person names over every person', () 
     'A @t=0 ada face=omar ; omar pose=idle',
     'K @t=0 orbit(lab,a=35)',
   ].join('\n');
-  const result = compileMapcog(source, registry);
+  const result = compileSpatialLang(source, registry);
   assert.equal(result.scene.labels.length, result.scene.stats.entities);
   assert.equal(result.scene.labels.filter((label) => label.kind === 'person').length, 2);
   assert.deepEqual(
@@ -44,8 +44,8 @@ test('same source and seed compile to byte-equivalent Scene IR and canonical sou
     'R city(hs=6,sy=1,pz=1,dn=4)',
     'P tr grove @12,0,4 n=5 label="Tree"',
   ].join('\n');
-  const first = compileMapcog(source, registry);
-  const second = compileMapcog(source, registry);
+  const first = compileSpatialLang(source, registry);
+  const second = compileSpatialLang(source, registry);
   assert.equal(first.canonicalSource, second.canonicalSource);
   assert.deepEqual(first.scene, second.scene);
 });
@@ -59,7 +59,7 @@ test('building rule creates stable labeled IDs and resolves one-pass selectors',
     'A @t=0 beth sit=kit.ch* face=mark ; mark pose=lean on=kit.cn1',
     'K @t=0 close(beth)',
   ].join('\n');
-  const result = compileMapcog(source, registry);
+  const result = compileSpatialLang(source, registry);
   assert.ok(result.scene.anchorPositions['bld1.kit']);
   assert.ok(result.scene.relations.some((relation) => relation.semanticId === 'relation.actor.sitting_on'));
   assert.equal(result.scene.labels.length, result.scene.stats.entities);
@@ -72,7 +72,7 @@ test('people sharing one referenced anchor are deterministically separated with 
     'C ada @lab label="Dr Ada Reyes"',
     'C omar @lab label="Omar Chen"',
   ].join('\n');
-  const result = compileMapcog(source, registry);
+  const result = compileSpatialLang(source, registry);
   const ada = result.scene.anchorPositions.ada;
   const omar = result.scene.anchorPositions.omar;
   assert.notDeepEqual(ada, omar);
@@ -90,7 +90,7 @@ test('affordance validation rejects impossible relations', () => {
     'C beth @1,0,0 label="Beth Carter"',
     'A @t=0 beth sit=lamp',
   ].join('\n');
-  assert.throws(() => compileMapcog(source, registry), /does not provide SIT/);
+  assert.throws(() => compileSpatialLang(source, registry), /does not provide SIT/);
 });
 
 test('deltas preserve tombstones and queries use compiled geometry', () => {
@@ -103,22 +103,22 @@ test('deltas preserve tombstones and queries use compiled geometry', () => {
     'D mov c2 @3,0,4',
     'D del c1',
   ].join('\n');
-  const result = compileMapcog(source, registry);
+  const result = compileSpatialLang(source, registry);
   assert.equal(result.scene.stats.entities, 2);
   assert.equal(result.scene.queries[0].result.meters, 5);
   assert.throws(
-    () => compileMapcog(source + '\nD add ch c1 @0,0,0 label="Replacement"', registry),
+    () => compileSpatialLang(source + '\nD add ch c1 @0,0,0 label="Replacement"', registry),
     /tombstoned entity ID/,
   );
 });
 
 test('rejects unknown codes and executable E lines with repair diagnostics', () => {
-  assert.throws(() => compileMapcog(HEADER + '\nP zz bad label="Bad"', registry), MapcogSemanticError);
+  assert.throws(() => compileSpatialLang(HEADER + '\nP zz bad label="Bad"', registry), SpatialLangSemanticError);
   assert.throws(
-    () => compileMapcog(HEADER + '\nE P:c9 unknown-mesh sugg=ch', registry),
+    () => compileSpatialLang(HEADER + '\nE P:c9 unknown-mesh sugg=ch', registry),
     (error) => {
       assert.equal(error.code, 'MCG110');
-      assert.match(error.repairLine, /^E /);
+      assert.match(error.repairLine, /^E! /);
       return true;
     },
   );

@@ -1,4 +1,4 @@
-(* Mapcog v3.1 symbolic world language
+(* SpatialLang v3.8 symbolic world language
    Wire revision 0.1.1
 
    UTF-8 source is line-oriented. Horizontal whitespace separates tokens.
@@ -20,28 +20,37 @@ world-line        = "W", hspace+, world-field,
                     { hspace+, world-field }, hspace*, [ comment ] ;
 world-field       = "seed", "=", uint
                   | "u", "=", "m"
-                  | "tod", "=", time-of-day ;
+                  | "tod", "=", time-of-day
+                  | "scope", "=", identifier
+                  | "mn", "=", moon-phase
+                  | "cld", "=", cloud-coverage ;
 time-of-day       = "dawn" | "day" | "dusk" | "night" ;
+moon-phase        = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" ;
+cloud-coverage    = digit ;
 
 place-line        = "P", hspace+, object-code, hspace+, entity-id,
                     { hspace+, place-modifier }, hspace*, [ comment ] ;
 place-body        = object-code, hspace+, entity-id,
                     { hspace+, place-modifier } ;
-place-modifier    = position | rotation | size | count | variant | material-param
+place-modifier    = position | rotation | size | intentional-size | count | variant | material-param
                   | density | anchor-param | label-param | auto-fill | spline | extension-param ;
 
 rule-line         = "R", hspace+, rule-call, [ story-op ],
+                    [ hspace+, entity-id ],
                     { hspace+, rule-modifier }, hspace*, [ comment ] ;
 rule-call         = rule-code, "(", [ argument-list ], ")" ;
-rule-code         = "bld" | "city" | "path" ;
+rule-code         = assembly-code | "city" | "path" ;
+assembly-code     = lowercase, lowercase, [ lowercase ] ;
 story-op          = "^", positive-int | "v", positive-int ;
 rule-modifier     = auto-fill | anchor-param | density | seed-param | extension-param ;
 
 relation-line     = "L", hspace+, reference, hspace+,
-                    ( relation-assignment, { hspace+, relation-assignment }
+                    ( link-assignment, { hspace+, link-assignment }
                     | structural-op, hspace+, reference ), hspace*, [ comment ] ;
+link-assignment   = relation-assignment | "dep", "=", reference ;
 relation-assignment = relation-code, "=", reference ;
-relation-code     = "face" | "on" | "sit" | "lay" | "knl" | "grb" ;
+relation-code     = "face" | "on" | "sit" | "lay" | "kne" | "gra"
+                  | "knl" | "grb" ; (* final pair are accepted legacy aliases *)
 structural-op     = "+" | "|" ;
 
 cast-line         = "C", hspace+, cast-name,
@@ -50,7 +59,7 @@ cast-modifier     = position | pose-assignment | relation-assignment
                   | variant | label-param | extension-param ;
 pose-assignment   = "pose", "=", pose-call ;
 pose-call         = pose-code, [ "(", uint, ")" ] ;
-pose-code         = "sit" | "run" | "walk" | "lean" | "idle" | "gst" | "cbt" ;
+pose-code         = "sit" | "run" | "walk" | "lean" | "idle" | "gst" | "war" | "cbt" ;
 
 extras-line       = "X", hspace+, positive-int,
                     { hspace+, ( position | pose-assignment | extension-param ) },
@@ -67,7 +76,7 @@ camera-line       = "K", hspace+, [ time, hspace+ ], camera-call,
                     [ hspace+, time ], hspace*, [ comment ] ;
 camera-call       = camera-code, "(", camera-target,
                     { argument-separator, argument }, ")" ;
-camera-code       = "wide" | "close" | "low" | "high" | "orbit" | "auto" ;
+camera-code       = "wide" | "close" | "low" | "high" | "orbit" | "cut" | "auto" ;
 camera-target     = reference | "int" | "ext" | "orb" ;
 
 material-line     = "M", hspace+, reference, hspace+, material-code,
@@ -78,7 +87,13 @@ delta-line        = "D", hspace+, ( move-delta | delete-delta | add-delta | prom
                     hspace*, [ comment ] ;
 move-delta        = "mov", hspace+, reference, hspace+, position ;
 delete-delta      = "del", hspace+, reference ;
-add-delta         = "add", hspace+, place-body ;
+add-delta         = "add", hspace+, ( "P", hspace+, place-body
+                  | "C", hspace+, cast-body
+                  | "X", hspace+, extras-body
+                  | place-body ) ;
+cast-body         = cast-name, { hspace+, cast-modifier } ;
+extras-body       = positive-int,
+                    { hspace+, ( position | pose-assignment | extension-param ) } ;
 promote-delta     = "pro", hspace+, extra-id, "=", cast-name ;
 
 query-line        = "Q", hspace+, query-call, hspace*, [ comment ] ;
@@ -87,8 +102,9 @@ query-code        = "dist" | "vis" | "clr" ;
 
 (* E is emitted by an engine. An authoring compiler parses it for transport but
    rejects it as executable world input. *)
-error-line        = "E", hspace+, error-site, hspace+, error-code,
+error-line        = error-prefix, hspace+, error-site, hspace+, error-code,
                     { hspace+, error-field }, hspace*, [ comment ] ;
+error-prefix      = "E!" | "E?" | "E" ;
 error-site        = statement-prefix, ":", identifier ;
 error-code        = identifier ;
 error-field       = identifier, "=", scalar ;
@@ -97,6 +113,7 @@ position          = "@", ( coordinate | reference ) ;
 coordinate        = number, ",", number, [ ",", number ] ;
 rotation          = "r", "=", number, [ ",", number, ",", number ] ;
 size              = "s", "=", positive-number, ",", positive-number, ",", positive-number ;
+intentional-size  = "s!", "=", positive-number, ",", positive-number, ",", positive-number ;
 count             = "n", "=", positive-int ;
 density           = "dn", "=", digit ;
 variant           = "v", "=", identifier ;
@@ -128,7 +145,7 @@ extra-id          = "Xt", positive-int ;
 object-code       = lowercase, lowercase-or-digit,
                     [ lowercase-or-digit ] ;
 statement-prefix  = "W" | "P" | "R" | "L" | "C" | "X"
-                  | "A" | "K" | "M" | "D" | "Q" | "E" ;
+                  | "A" | "K" | "M" | "D" | "Q" | "E" | "E!" | "E?" ;
 
 identifier        = lowercase, { lowercase | digit | "_" | "-" } ;
 string            = '"', { string-char | escape }, '"' ;

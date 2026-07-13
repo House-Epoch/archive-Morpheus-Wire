@@ -1,4 +1,4 @@
-import { MapcogRenderer } from '/renderer.js';
+import { SpatialLangRenderer } from '/renderer.js';
 
 const EXAMPLE_SOURCE = [
   'W seed=73 u=m tod=dusk',
@@ -19,7 +19,7 @@ const EXAMPLE_SOURCE = [
 const elements = {
   prompt: document.querySelector('#scene-prompt'),
   promptCount: document.querySelector('#prompt-count'),
-  source: document.querySelector('#mapcog-source'),
+  source: document.querySelector('#spatiallang-source'),
   generate: document.querySelector('#generate-button'),
   compile: document.querySelector('#compile-button'),
   reset: document.querySelector('#reset-button'),
@@ -47,12 +47,14 @@ const elements = {
   shotPrev: document.querySelector('#shot-prev'),
   shotNext: document.querySelector('#shot-next'),
   shotFit: document.querySelector('#shot-fit'),
+  navigationToggle: document.querySelector('#navigation-toggle'),
+  navigationStatus: document.querySelector('#navigation-status'),
 };
 
 let requestToken = '';
 let busy = false;
 
-const renderer = new MapcogRenderer(
+const renderer = new SpatialLangRenderer(
   document.querySelector('#world-canvas'),
   document.querySelector('#label-canvas'),
   {
@@ -108,6 +110,20 @@ elements.shotFit?.addEventListener('click', () => {
   renderer.markOverlayDirty();
   renderer.render();
 });
+elements.navigationToggle?.addEventListener('click', () => {
+  const mode = renderer.toggleNavigationMode();
+  const walking = mode === 'first-person';
+  const action = walking ? 'orbit' : 'walk';
+  elements.navigationToggle.textContent = walking ? 'Orbit' : 'Walk';
+  elements.navigationToggle.setAttribute('aria-pressed', String(walking));
+  elements.navigationToggle.setAttribute('aria-label', 'Switch to ' + action + ' navigation');
+  elements.navigationToggle.title = 'Switch to ' + action + ' navigation';
+  if (elements.navigationStatus) {
+    elements.navigationStatus.textContent = walking
+      ? 'Walk navigation active. Use W, A, S, and D to move.'
+      : 'Orbit navigation active. Drag to orbit and scroll to zoom.';
+  }
+});
 
 function updatePromptCount() {
   elements.promptCount.textContent = elements.prompt.value.length.toLocaleString() + ' / 8,000';
@@ -153,7 +169,7 @@ async function api(path, body) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'X-Mapcog-Token': requestToken,
+      'X-SpatialLang-Token': requestToken,
     },
     body: JSON.stringify(body),
   });
@@ -184,7 +200,7 @@ async function compileCurrent({ initial = false } = {}) {
       initial ? 'Reference scene' : 'Compiled scene',
       initial
         ? 'A deterministic labeled example compiled without an LLM request.'
-        : 'The edited Mapcog source passed registry, reference, label, and semantic validation.',
+        : 'The edited SpatialLang source passed registry, reference, label, and semantic validation.',
     );
     elements.sourceState.textContent = initial ? 'example' : 'canonical';
   } catch (error) {
@@ -202,7 +218,7 @@ async function generateWorld() {
   setBusy(true, 'Grok is planning');
   elements.usage.textContent = '';
   elements.resultTitle.textContent = 'Planning scene…';
-  elements.resultSummary.textContent = 'Grok 4.3 is translating the brief into the pinned Mapcog 3.1 ASCII registry.';
+  elements.resultSummary.textContent = 'Grok 4.3 is translating the brief into the pinned SpatialLang 3.8 ASCII registry.';
   showDiagnostics([]);
   try {
     const payload = await api('/api/agent/generate', { prompt: elements.prompt.value });

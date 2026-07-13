@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:mapcog:schema:resolution-manifest:0.1.1",
-  "title": "Mapcog resolution manifest",
-  "description": "Exposes stable generated entity IDs without expanding canonical Mapcog source into P lines (ND-002).",
+  "$id": "urn:spatiallang:schema:resolution-manifest:0.1.1",
+  "title": "SpatialLang resolution manifest",
+  "description": "Exposes stable generated entity IDs without expanding canonical SpatialLang source into P lines (ND-002).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -17,7 +17,7 @@
     "entities"
   ],
   "properties": {
-    "format": { "const": "mapcog-resolution-manifest" },
+    "format": { "const": "spatiallang-resolution-manifest" },
     "formatVersion": { "const": "0.1.1" },
     "wireRevision": { "type": "string" },
     "seed": { "type": "integer", "minimum": 0 },

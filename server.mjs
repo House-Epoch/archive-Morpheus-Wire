@@ -8,8 +8,8 @@ import { loadPrivateEnv } from './src/env.mjs';
 import { XAI_MODEL } from './src/agent.mjs';
 import { AgentValidationError, generateValidatedScene } from './src/agent-pipeline.mjs';
 import { loadRegistry } from './src/registry.mjs';
-import { compileMapcog, MapcogSemanticError } from './src/mtl/compiler.mjs';
-import { MapcogSyntaxError } from './src/mtl/parser.mjs';
+import { compileSpatialLang, SpatialLangSemanticError } from './src/mtl/compiler.mjs';
+import { SpatialLangSyntaxError } from './src/mtl/parser.mjs';
 import { buildStoryboard } from './src/render/softpng.mjs';
 import { buildPortableBundle } from './src/bundle/writer.mjs';
 import { requestOriginAllowed, redactLogFields } from './src/security/policy.mjs';
@@ -154,7 +154,7 @@ const server = createServer(async (request, response) => {
           model: XAI_MODEL,
           agentConfigured: Boolean(process.env.XAI_API_KEY),
           registry: registry.id + '@' + registry.version,
-          profile: 'mapcog.web.lowram@0.1.1',
+          profile: 'spatiallang.web.lowram@3.8.0',
           requestToken: API_TOKEN,
           limits: {
             promptCharacters: 8000,
@@ -172,7 +172,7 @@ const server = createServer(async (request, response) => {
         sendJson(response, status, { error: { code: 'ORIGIN_DENIED', message: 'Cross-site request denied' } }, traceId);
         return;
       }
-      if (request.headers['x-mapcog-token'] !== API_TOKEN) {
+      if (request.headers['x-spatiallang-token'] !== API_TOKEN) {
         status = 403;
         sendJson(response, status, { error: { code: 'TOKEN_REQUIRED', message: 'Request token is missing or invalid' } }, traceId);
         return;
@@ -185,7 +185,7 @@ const server = createServer(async (request, response) => {
       if (pathname === '/api/compile') {
         const body = await readJson(request, 300000);
         const source = typeof body.source === 'string' ? body.source : typeof body.mtl === 'string' ? body.mtl : '';
-        const compiled = compileMapcog(source, registry);
+        const compiled = compileSpatialLang(source, registry);
         const wantStoryboard = body.storyboard === true || body.includeStoryboard === true;
         let storyboard = null;
         if (wantStoryboard) {
@@ -216,7 +216,7 @@ const server = createServer(async (request, response) => {
       if (pathname === '/api/storyboard') {
         const body = await readJson(request, 300000);
         const source = typeof body.source === 'string' ? body.source : '';
-        const compiled = compileMapcog(source, registry);
+        const compiled = compileSpatialLang(source, registry);
         const storyboard = buildStoryboard(compiled.scene, {
           width: Math.min(960, Number(body.width) || 640),
           height: Math.min(540, Number(body.height) || 360),
@@ -240,7 +240,7 @@ const server = createServer(async (request, response) => {
       if (pathname === '/api/bundle') {
         const body = await readJson(request, 300000);
         const source = typeof body.source === 'string' ? body.source : '';
-        const compiled = compileMapcog(source, registry);
+        const compiled = compileSpatialLang(source, registry);
         const bundle = buildPortableBundle(compiled, {
           includeStoryboard: body.storyboard !== false,
           includePngBase64: body.includePngBase64 !== false,
@@ -344,7 +344,7 @@ const server = createServer(async (request, response) => {
     status = 404;
     sendJson(response, status, { error: { code: 'NOT_FOUND', message: 'Route not found' } }, traceId);
   } catch (error) {
-    if (error instanceof MapcogSyntaxError || error instanceof MapcogSemanticError) status = 400;
+    if (error instanceof SpatialLangSyntaxError || error instanceof SpatialLangSemanticError) status = 400;
     else if (error.code === 'INVALID_JSON' || error.code === 'INVALID_PROMPT') status = 400;
     else if (error.code === 'BODY_TOO_LARGE') status = 413;
     else if (String(error.code ?? '').startsWith('XAI_') || error.code === 'AGENT_NOT_CONFIGURED') status = 502;

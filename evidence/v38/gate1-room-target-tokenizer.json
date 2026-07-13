@@ -1,0 +1,49 @@
+{
+  "format": "spatiallang-v38-budget-certificate",
+  "formatVersion": "1.0.0",
+  "gate": "GATE-1",
+  "measurement": "room-token-budget",
+  "status": "certified",
+  "realTargetTokenizer": true,
+  "targetModel": "grok-4.3",
+  "tokenizer": {
+    "kind": "target-model",
+    "provider": "xai",
+    "implementation": "/v1/tokenize-text",
+    "version": "xai-tokenize-text-v1",
+    "proxy": false,
+    "requestId": "70b672ee-b9f4-999b-932c-128072a00933"
+  },
+  "source": {
+    "contextId": "room",
+    "declaredSourceSha256": "sha256:743dfb9e93126c2228e354262eaaf0d77eeb79bf40a7a2f5a0a481bc3c051f52",
+    "canonicalSourceSha256": "sha256:743dfb9e93126c2228e354262eaaf0d77eeb79bf40a7a2f5a0a481bc3c051f52",
+    "canonicalSourceBytes": 59
+  },
+  "solve": {
+    "seed": 4471,
+    "eagerWorldHash": "sha256:686c0ce1e5503e96b3e908feca6bb9f981e09bbeda6b1f0d749f705af5e12ca6",
+    "lazyWorldHash": "sha256:686c0ce1e5503e96b3e908feca6bb9f981e09bbeda6b1f0d749f705af5e12ca6",
+    "worldHashIdentical": true,
+    "canonicalIdentical": true,
+    "assertions": {
+      "seededSolvePassed": true,
+      "integerGrid": true,
+      "zeroOverlap": true,
+      "zeroClearanceViolations": true,
+      "lazyEagerHashIdentical": true,
+      "lazyEagerCanonicalIdentical": true
+    },
+    "assertionDigest": "sha256:e051006869cf3473f6f22d5e48e232950a5ae4959aa9f72202c12d2c9a5e62ef",
+    "passed": true
+  },
+  "budget": {
+    "maxTokensExclusive": 150,
+    "spatialLangTokens": 23,
+    "passed": true
+  },
+  "blockers": [],
+  "watermark": null,
+  "headline": "GATE-1 room canonical source used 23 target-model tokens (<150).",
+  "stamp": "sha256:7710dcda5598cb99206812b9000ef6aabc3e45fa8a860680f26abecb3b84437f"
+}

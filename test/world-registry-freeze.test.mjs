@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compileMapcog } from '../src/mtl/compiler.mjs';
+import { compileSpatialLang } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 import {
   deserializeWorldState,
@@ -21,11 +21,11 @@ const registry = await loadRegistry();
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 test('compile emits serializable worldState with provenance', () => {
-  const result = compileMapcog(
+  const result = compileSpatialLang(
     [HEADER, 'R bld(rm=1,liv=1)^1 *', 'C ada @liv label="Ada"', 'P ch c1 @0,0,0 label="Chair"'].join('\n'),
     registry,
   );
-  assert.equal(result.worldState.format, 'mapcog-world-state');
+  assert.equal(result.worldState.format, 'spatiallang-world-state');
   assert.equal(result.worldState.worldHash, result.worldHash);
   assert.ok(result.worldState.entities.length >= 2);
   const prov = validateEntityProvenance(result.worldState.entities);
@@ -38,7 +38,7 @@ test('compile emits serializable worldState with provenance', () => {
 });
 
 test('deserializeWorldState preserves worldHash', () => {
-  const result = compileMapcog([HEADER, 'P ch a @0,0,0 label="A"', 'P ch b @2,0,0 label="B"'].join('\n'), registry);
+  const result = compileSpatialLang([HEADER, 'P ch a @0,0,0 label="A"', 'P ch b @2,0,0 label="B"'].join('\n'), registry);
   const again = hashWorldState(deserializeWorldState(result.worldState));
   assert.equal(again, result.worldHash);
   assert.equal(serializeWorldState(deserializeWorldState(result.worldState)).worldHash, result.worldHash);
@@ -46,7 +46,7 @@ test('deserializeWorldState preserves worldHash', () => {
 
 test('source→world→canonical→world round-trip helper', () => {
   const rt = roundTripWorldHash(
-    compileMapcog,
+    compileSpatialLang,
     registry,
     [HEADER, 'R bld(rm=1,kit=1)^2 *', 'C nia @kit label="Nia"'].join('\n'),
   );
@@ -64,7 +64,7 @@ test('tombstone non-reuse: deleted id cannot be re-placed (MCG305)', () => {
     'P ch gone @3,0,0 label="Reuse"',
   ].join('\n');
   assert.throws(
-    () => compileMapcog(source, registry),
+    () => compileSpatialLang(source, registry),
     (err) => err.code === 'MCG305',
   );
 });
@@ -81,12 +81,12 @@ test('editDistance and registry freeze review pass ND-008', () => {
   assert.equal(report.tiers.A, 37);
   assert.equal(report.tiers.B, 73);
   assert.ok(report.nearEditDistance1Count >= 0);
-  assert.equal(PRNG_ID, 'MapcogPRNG-0.1.1');
+  assert.equal(PRNG_ID, 'SpatialLangPRNG-0.1.1');
 });
 
 test('PCG algorithms doc is published', async () => {
   const doc = await readFile(resolve(ROOT, 'spec/PCG_ALGORITHMS.md'), 'utf8');
-  assert.match(doc, /MapcogPRNG-0\.1\.1/);
+  assert.match(doc, /SpatialLangPRNG-0\.1\.1/);
   assert.match(doc, /bld\(\)/);
   assert.match(doc, /city\(\)/);
   assert.match(doc, /Generated ID/);

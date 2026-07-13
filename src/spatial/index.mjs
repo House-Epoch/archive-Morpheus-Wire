@@ -38,7 +38,7 @@ export function buildSpatialIndex(primitives = [], options = {}) {
   }
 
   return {
-    format: 'mapcog-spatial-index',
+    format: 'spatiallang-spatial-index',
     formatVersion: '0.1.1',
     cellSizeM: cellSize,
     primitiveCount: primitives.length,
