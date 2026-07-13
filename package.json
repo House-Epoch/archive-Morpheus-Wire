@@ -1,0 +1,18 @@
+{
+  "name": "spatiallang",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "SpatialLang — low-RAM Mapcog spatial language compiler, Grok agent, and camera-visible labeled 3D viewer.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test",
+    "check": "node --check server.mjs && node --check public/app.js && node --check public/renderer.js"
+  },
+  "dependencies": {
+    "three": "0.185.1"
+  }
+}

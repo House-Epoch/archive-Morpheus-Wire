@@ -1,0 +1,2930 @@
+{
+  "$schema": "urn:mapcog:schema:registry:0.1.1",
+  "format": "mapcog-registry",
+  "formatVersion": "0.1.1",
+  "id": "mapcog.core",
+  "version": "0.1.1",
+  "languageMajor": 3,
+  "wireRevision": "0.1.1",
+  "status": "draft",
+  "alphabet": "ascii-lowercase-mnemonic",
+  "description": "Normative ASCII registry transcribed from mapcog_v3_1_corrected.mmap. The enumerated entries are authoritative; headline counts in the design map are approximate.",
+  "statements": [
+    {
+      "prefix": "W",
+      "id": "statement.world",
+      "semantics": "World header"
+    },
+    {
+      "prefix": "P",
+      "id": "statement.place",
+      "semantics": "Explicit placement"
+    },
+    {
+      "prefix": "R",
+      "id": "statement.rule",
+      "semantics": "PCG rule activation"
+    },
+    {
+      "prefix": "L",
+      "id": "statement.relation",
+      "semantics": "Entity relation"
+    },
+    {
+      "prefix": "C",
+      "id": "statement.cast",
+      "semantics": "Named key-cast spawn"
+    },
+    {
+      "prefix": "X",
+      "id": "statement.extras",
+      "semantics": "Low-weight extras spawn"
+    },
+    {
+      "prefix": "A",
+      "id": "statement.act",
+      "semantics": "Frozen act frame"
+    },
+    {
+      "prefix": "K",
+      "id": "statement.camera",
+      "semantics": "Camera shot"
+    },
+    {
+      "prefix": "M",
+      "id": "statement.material",
+      "semantics": "Material override"
+    },
+    {
+      "prefix": "D",
+      "id": "statement.delta",
+      "semantics": "Existing-world delta"
+    },
+    {
+      "prefix": "Q",
+      "id": "statement.query",
+      "semantics": "Spatial-engine query"
+    },
+    {
+      "prefix": "E",
+      "id": "statement.error",
+      "semantics": "Engine repair diagnostic"
+    }
+  ],
+  "materials": [
+    {
+      "code": "wd",
+      "id": "material.wood",
+      "color": "#9b704b"
+    },
+    {
+      "code": "mt",
+      "id": "material.metal",
+      "color": "#89939d"
+    },
+    {
+      "code": "gl",
+      "id": "material.glass",
+      "color": "#8fc5d7"
+    },
+    {
+      "code": "br",
+      "id": "material.brick",
+      "color": "#a55d4d"
+    },
+    {
+      "code": "cc",
+      "id": "material.concrete",
+      "color": "#9a9a91"
+    },
+    {
+      "code": "fb",
+      "id": "material.fabric",
+      "color": "#967da8"
+    }
+  ],
+  "relations": [
+    {
+      "code": "face",
+      "id": "relation.actor.head_facing",
+      "targetAffordance": "ANCHOR"
+    },
+    {
+      "code": "on",
+      "id": "relation.actor.standing_on",
+      "targetAffordance": "SURF"
+    },
+    {
+      "code": "sit",
+      "id": "relation.actor.sitting_on",
+      "targetAffordance": "SIT"
+    },
+    {
+      "code": "lay",
+      "id": "relation.actor.lying_on",
+      "targetAffordance": "LAY"
+    },
+    {
+      "code": "knl",
+      "id": "relation.actor.kneeling_on",
+      "targetAffordance": "SURF"
+    },
+    {
+      "code": "grb",
+      "id": "relation.actor.grabbing",
+      "targetAffordance": "HOLD"
+    },
+    {
+      "code": "adj",
+      "id": "relation.spatial.adjoined",
+      "targetAffordance": null
+    },
+    {
+      "code": "sep",
+      "id": "relation.spatial.separated",
+      "targetAffordance": null
+    }
+  ],
+  "poses": [
+    {
+      "code": "sit",
+      "id": "pose.actor.sitting"
+    },
+    {
+      "code": "run",
+      "id": "pose.actor.running"
+    },
+    {
+      "code": "walk",
+      "id": "pose.actor.walking"
+    },
+    {
+      "code": "lean",
+      "id": "pose.actor.leaning"
+    },
+    {
+      "code": "idle",
+      "id": "pose.actor.idle"
+    },
+    {
+      "code": "gst",
+      "id": "pose.actor.gesture"
+    },
+    {
+      "code": "cbt",
+      "id": "pose.actor.combat"
+    }
+  ],
+  "cameras": [
+    {
+      "code": "wide",
+      "id": "camera.shot.wide"
+    },
+    {
+      "code": "close",
+      "id": "camera.shot.close"
+    },
+    {
+      "code": "low",
+      "id": "camera.shot.low"
+    },
+    {
+      "code": "high",
+      "id": "camera.shot.high"
+    },
+    {
+      "code": "orbit",
+      "id": "camera.shot.orbit"
+    },
+    {
+      "code": "auto",
+      "id": "camera.shot.auto"
+    }
+  ],
+  "rules": [
+    {
+      "code": "bld",
+      "id": "rule.building.shared",
+      "semantics": "Generate a deterministic shared building from declared room modules and story count."
+    },
+    {
+      "code": "city",
+      "id": "rule.city.settlement",
+      "semantics": "Generate a deterministic settlement from declared module counts and density."
+    },
+    {
+      "code": "path",
+      "id": "rule.path.spline",
+      "semantics": "Generate a deterministic precedence-aware path or channel."
+    }
+  ],
+  "entries": [
+    {
+      "code": "cu",
+      "id": "primitive.cube",
+      "kind": "primitive",
+      "tier": "primitive",
+      "category": "primitive",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [],
+      "semantics": "Place cube using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1,
+          1,
+          1
+        ],
+        "color": "#7e91d8"
+      }
+    },
+    {
+      "code": "bx",
+      "id": "primitive.box",
+      "kind": "primitive",
+      "tier": "primitive",
+      "category": "primitive",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [],
+      "semantics": "Place box using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          2,
+          1,
+          1
+        ],
+        "color": "#7e91d8"
+      }
+    },
+    {
+      "code": "pl",
+      "id": "primitive.pillar",
+      "kind": "primitive",
+      "tier": "primitive",
+      "category": "primitive",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place pillar using the active execution-profile binding.",
+      "preview": {
+        "shape": "cylinder",
+        "size": [
+          0.5,
+          3,
+          0.5
+        ],
+        "color": "#7e91d8"
+      }
+    },
+    {
+      "code": "sp",
+      "id": "primitive.sphere",
+      "kind": "primitive",
+      "tier": "primitive",
+      "category": "primitive",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [],
+      "semantics": "Place sphere using the active execution-profile binding.",
+      "preview": {
+        "shape": "sphere",
+        "size": [
+          1,
+          1,
+          1
+        ],
+        "color": "#7e91d8"
+      }
+    },
+    {
+      "code": "py",
+      "id": "primitive.pyramid",
+      "kind": "primitive",
+      "tier": "primitive",
+      "category": "primitive",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place pyramid using the active execution-profile binding.",
+      "preview": {
+        "shape": "cone",
+        "size": [
+          1,
+          1,
+          1
+        ],
+        "color": "#7e91d8"
+      }
+    },
+    {
+      "code": "cp",
+      "id": "primitive.disk",
+      "kind": "primitive",
+      "tier": "primitive",
+      "category": "primitive",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place disk using the active execution-profile binding.",
+      "preview": {
+        "shape": "cylinder",
+        "size": [
+          1,
+          0.05,
+          1
+        ],
+        "color": "#7e91d8"
+      }
+    },
+    {
+      "code": "st",
+      "id": "primitive.strip",
+      "kind": "primitive",
+      "tier": "primitive",
+      "category": "primitive",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place strip using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1,
+          0.05,
+          10
+        ],
+        "color": "#7e91d8"
+      }
+    },
+    {
+      "code": "ch",
+      "id": "mesh.furniture.chair",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SIT"
+      ],
+      "semantics": "Place chair using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.6,
+          0.9,
+          0.6
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "tb",
+      "id": "mesh.furniture.table",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place table using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1.6,
+          0.75,
+          0.9
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "dk",
+      "id": "mesh.furniture.desk",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place desk using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1.4,
+          0.75,
+          0.7
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "bd",
+      "id": "mesh.furniture.bed",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "LAY",
+        "SURF"
+      ],
+      "semantics": "Place bed using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          2,
+          0.55,
+          1.5
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "et",
+      "id": "mesh.furniture.end_table",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place end table using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.55,
+          0.55,
+          0.55
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "sh",
+      "id": "mesh.storage.shelf",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF",
+        "CONT"
+      ],
+      "semantics": "Place shelf using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1.2,
+          1.8,
+          0.4
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "cb",
+      "id": "mesh.storage.cabinet",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF",
+        "CONT"
+      ],
+      "semantics": "Place cabinet using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1.2,
+          1,
+          0.5
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "cn",
+      "id": "mesh.furniture.counter",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place counter using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1.8,
+          0.95,
+          0.7
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "sk",
+      "id": "mesh.fixture.sink",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place sink using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.7,
+          0.9,
+          0.55
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "ks",
+      "id": "mesh.fixture.kitchen_sink",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place kitchen sink using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1.2,
+          0.9,
+          0.65
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "tl",
+      "id": "mesh.fixture.toilet",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SIT"
+      ],
+      "semantics": "Place toilet using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.7,
+          0.8,
+          0.7
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "fr",
+      "id": "mesh.appliance.refrigerator",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "CONT"
+      ],
+      "semantics": "Place refrigerator using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.9,
+          1.9,
+          0.85
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "dr",
+      "id": "mesh.architecture.door",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "PORTAL",
+        "ANCHOR"
+      ],
+      "semantics": "Place door using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1,
+          2.1,
+          0.15
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "wd",
+      "id": "mesh.architecture.window",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place window using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1.2,
+          1.1,
+          0.1
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "sr",
+      "id": "module.building.stair",
+      "kind": "module",
+      "tier": "A",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "PORTAL"
+      ],
+      "semantics": "Place stair using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1.2,
+          1,
+          2.5
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "hw",
+      "id": "module.building.hallway",
+      "kind": "module",
+      "tier": "A",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "PORTAL"
+      ],
+      "semantics": "Place hallway using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          2,
+          0.12,
+          5
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "rm",
+      "id": "module.building.room",
+      "kind": "module",
+      "tier": "A",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place room using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          4,
+          0.12,
+          4
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "sg",
+      "id": "prefab.architecture.stage",
+      "kind": "prefab",
+      "tier": "A",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF",
+        "ANCHOR"
+      ],
+      "semantics": "Place stage using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          6,
+          0.6,
+          4
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "hs",
+      "id": "prefab.building.house",
+      "kind": "prefab",
+      "tier": "A",
+      "category": "exterior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place house using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          10,
+          5,
+          8
+        ],
+        "color": "#8aa2ad"
+      }
+    },
+    {
+      "code": "sy",
+      "id": "prefab.building.skyscraper",
+      "kind": "prefab",
+      "tier": "A",
+      "category": "exterior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place skyscraper using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          10,
+          28,
+          10
+        ],
+        "color": "#8aa2ad"
+      }
+    },
+    {
+      "code": "bl",
+      "id": "module.building.balcony",
+      "kind": "module",
+      "tier": "A",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF",
+        "PORTAL"
+      ],
+      "semantics": "Place balcony using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          3,
+          0.2,
+          1.5
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "fe",
+      "id": "module.building.fire_escape",
+      "kind": "module",
+      "tier": "A",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "PORTAL"
+      ],
+      "semantics": "Place fire escape using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1.2,
+          3,
+          0.8
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "ya",
+      "id": "module.site.yard",
+      "kind": "module",
+      "tier": "A",
+      "category": "exterior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF",
+        "ANCHOR"
+      ],
+      "semantics": "Place yard using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          8,
+          0.05,
+          8
+        ],
+        "color": "#8aa2ad"
+      }
+    },
+    {
+      "code": "fn",
+      "id": "mesh.architecture.fence",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "exterior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place fence using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          2,
+          1.2,
+          0.08
+        ],
+        "color": "#8aa2ad"
+      }
+    },
+    {
+      "code": "rl",
+      "id": "mesh.architecture.railing",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place railing using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          2,
+          1,
+          0.08
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "lp",
+      "id": "mesh.fixture.lamp_post",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "light",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "LIT",
+        "ANCHOR"
+      ],
+      "semantics": "Place lamp post using the active execution-profile binding.",
+      "preview": {
+        "shape": "cylinder",
+        "size": [
+          0.25,
+          4.2,
+          0.25
+        ],
+        "color": "#f2cf70"
+      }
+    },
+    {
+      "code": "rd",
+      "id": "module.city.road",
+      "kind": "module",
+      "tier": "A",
+      "category": "exterior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place road using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          6,
+          0.08,
+          18
+        ],
+        "color": "#8aa2ad"
+      }
+    },
+    {
+      "code": "pz",
+      "id": "module.city.plaza",
+      "kind": "module",
+      "tier": "A",
+      "category": "exterior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF",
+        "ANCHOR"
+      ],
+      "semantics": "Place plaza using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          12,
+          0.08,
+          12
+        ],
+        "color": "#8aa2ad"
+      }
+    },
+    {
+      "code": "ml",
+      "id": "prefab.city.mall",
+      "kind": "prefab",
+      "tier": "A",
+      "category": "exterior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place mall using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          24,
+          8,
+          16
+        ],
+        "color": "#8aa2ad"
+      }
+    },
+    {
+      "code": "gs",
+      "id": "prefab.city.gas_station",
+      "kind": "prefab",
+      "tier": "A",
+      "category": "exterior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place gas station using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          14,
+          5,
+          10
+        ],
+        "color": "#8aa2ad"
+      }
+    },
+    {
+      "code": "shk",
+      "id": "prefab.building.shack",
+      "kind": "prefab",
+      "tier": "A",
+      "category": "exterior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place shack using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          5,
+          3,
+          4
+        ],
+        "color": "#8aa2ad"
+      }
+    },
+    {
+      "code": "tr",
+      "id": "mesh.vegetation.tree",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "nature",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place tree using the active execution-profile binding.",
+      "preview": {
+        "shape": "tree",
+        "size": [
+          1.5,
+          5.5,
+          1.5
+        ],
+        "color": "#5f9b68"
+      }
+    },
+    {
+      "code": "bu",
+      "id": "mesh.vegetation.bush",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "nature",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place bush using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1.5,
+          1.2,
+          1.5
+        ],
+        "color": "#5f9b68"
+      }
+    },
+    {
+      "code": "mq",
+      "id": "mesh.actor.mannequin_prop",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "actor",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place mannequin prop using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.6,
+          1.9,
+          0.4
+        ],
+        "color": "#ef8f6b"
+      }
+    },
+    {
+      "code": "cr",
+      "id": "mesh.vehicle.car",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "vehicle",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place car using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          4.2,
+          1.5,
+          1.8
+        ],
+        "color": "#d9706c"
+      }
+    },
+    {
+      "code": "tk",
+      "id": "mesh.vehicle.truck",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "vehicle",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place truck using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          6.5,
+          2.5,
+          2.4
+        ],
+        "color": "#d9706c"
+      }
+    },
+    {
+      "code": "pn",
+      "id": "mesh.vehicle.aircraft",
+      "kind": "static_mesh",
+      "tier": "A",
+      "category": "vehicle",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place aircraft using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          8,
+          2,
+          8
+        ],
+        "color": "#d9706c"
+      }
+    },
+    {
+      "code": "wl",
+      "id": "mesh.architecture.wall_segment",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place wall segment using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          3,
+          2.8,
+          0.15
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "flr",
+      "id": "mesh.architecture.floor_slab",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place floor slab using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          4,
+          0.12,
+          4
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "clg",
+      "id": "mesh.architecture.ceiling",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place ceiling using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          4,
+          0.12,
+          4
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "rf",
+      "id": "mesh.architecture.roof",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place roof using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          5,
+          0.3,
+          5
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "gt",
+      "id": "mesh.architecture.gate",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "PORTAL"
+      ],
+      "semantics": "Place gate using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          2.5,
+          2,
+          0.15
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "gd",
+      "id": "mesh.architecture.garage_door",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "PORTAL"
+      ],
+      "semantics": "Place garage door using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          3,
+          2.4,
+          0.15
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "cm",
+      "id": "mesh.architecture.column",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place column using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.45,
+          3,
+          0.45
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "rp",
+      "id": "mesh.architecture.ramp",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF",
+        "PORTAL"
+      ],
+      "semantics": "Place ramp using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          2,
+          0.4,
+          4
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "ld",
+      "id": "mesh.architecture.ladder",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "PORTAL"
+      ],
+      "semantics": "Place ladder using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.7,
+          3,
+          0.15
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "el",
+      "id": "module.building.elevator",
+      "kind": "module",
+      "tier": "B",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "PORTAL"
+      ],
+      "semantics": "Place elevator using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          2,
+          2.5,
+          2
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "bg",
+      "id": "mesh.architecture.bridge",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF",
+        "PORTAL"
+      ],
+      "semantics": "Place bridge using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          8,
+          0.5,
+          3
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "scf",
+      "id": "mesh.architecture.scaffold",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place scaffold using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          3,
+          3,
+          1.2
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "ctw",
+      "id": "mesh.architecture.catwalk",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF",
+        "PORTAL"
+      ],
+      "semantics": "Place catwalk using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          4,
+          0.25,
+          1
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "cur",
+      "id": "mesh.architecture.curtain",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "architecture",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "PORTAL"
+      ],
+      "semantics": "Place curtain using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          2,
+          2.4,
+          0.05
+        ],
+        "color": "#c7b28c"
+      }
+    },
+    {
+      "code": "sf",
+      "id": "mesh.furniture.sofa",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SIT",
+        "LAY"
+      ],
+      "semantics": "Place sofa using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          2.1,
+          0.9,
+          0.9
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "ac",
+      "id": "mesh.furniture.armchair",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SIT"
+      ],
+      "semantics": "Place armchair using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.9,
+          0.95,
+          0.9
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "bn",
+      "id": "mesh.furniture.bench",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SIT"
+      ],
+      "semantics": "Place bench using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1.8,
+          0.8,
+          0.6
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "bs",
+      "id": "mesh.furniture.barstool",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SIT"
+      ],
+      "semantics": "Place barstool using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.45,
+          1,
+          0.45
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "bo",
+      "id": "mesh.furniture.booth",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SIT"
+      ],
+      "semantics": "Place booth using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1.8,
+          1.1,
+          1
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "bt",
+      "id": "mesh.fixture.bathtub",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "LAY"
+      ],
+      "semantics": "Place bathtub using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1.7,
+          0.65,
+          0.75
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "ct",
+      "id": "mesh.furniture.coffee_table",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place coffee table using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1.2,
+          0.45,
+          0.7
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "is",
+      "id": "mesh.furniture.kitchen_island",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place kitchen island using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          2,
+          0.95,
+          0.9
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "ba",
+      "id": "mesh.furniture.bar_counter",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place bar counter using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          2.4,
+          1.05,
+          0.7
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "sv",
+      "id": "mesh.appliance.stove_oven",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place stove oven using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.8,
+          0.95,
+          0.7
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "mw",
+      "id": "mesh.appliance.microwave",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "CONT"
+      ],
+      "semantics": "Place microwave using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.55,
+          0.35,
+          0.4
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "dw",
+      "id": "mesh.appliance.dishwasher",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "CONT"
+      ],
+      "semantics": "Place dishwasher using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.6,
+          0.85,
+          0.6
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "wm",
+      "id": "mesh.appliance.washer",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "CONT"
+      ],
+      "semantics": "Place washer using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.65,
+          0.9,
+          0.65
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "dy",
+      "id": "mesh.appliance.dryer",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "CONT"
+      ],
+      "semantics": "Place dryer using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.65,
+          0.9,
+          0.65
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "ds",
+      "id": "mesh.storage.dresser",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF",
+        "CONT"
+      ],
+      "semantics": "Place dresser using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1.4,
+          0.9,
+          0.55
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "wr",
+      "id": "mesh.storage.wardrobe",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "CONT"
+      ],
+      "semantics": "Place wardrobe using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1.4,
+          2,
+          0.65
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "mr",
+      "id": "mesh.fixture.mirror",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place mirror using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.9,
+          1.4,
+          0.08
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "sw",
+      "id": "mesh.fixture.shower",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "PORTAL"
+      ],
+      "semantics": "Place shower using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1,
+          2.2,
+          1
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "tv",
+      "id": "mesh.electronics.television",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place television using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1.3,
+          0.8,
+          0.12
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "mn",
+      "id": "mesh.electronics.monitor",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place monitor using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.65,
+          0.45,
+          0.12
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "lt",
+      "id": "mesh.electronics.laptop",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "interior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "HOLD",
+        "SURF"
+      ],
+      "semantics": "Place laptop using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.35,
+          0.04,
+          0.25
+        ],
+        "color": "#b88762"
+      }
+    },
+    {
+      "code": "cup",
+      "id": "prop.container.cup",
+      "kind": "prop",
+      "tier": "B",
+      "category": "prop",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "HOLD"
+      ],
+      "semantics": "Place cup using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.1,
+          0.12,
+          0.1
+        ],
+        "color": "#9aa4b2"
+      }
+    },
+    {
+      "code": "plt",
+      "id": "prop.tableware.plate",
+      "kind": "prop",
+      "tier": "B",
+      "category": "prop",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "HOLD",
+        "SURF"
+      ],
+      "semantics": "Place plate using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.25,
+          0.03,
+          0.25
+        ],
+        "color": "#9aa4b2"
+      }
+    },
+    {
+      "code": "btl",
+      "id": "prop.container.bottle",
+      "kind": "prop",
+      "tier": "B",
+      "category": "prop",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "HOLD"
+      ],
+      "semantics": "Place bottle using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.1,
+          0.28,
+          0.1
+        ],
+        "color": "#9aa4b2"
+      }
+    },
+    {
+      "code": "bk",
+      "id": "prop.media.book",
+      "kind": "prop",
+      "tier": "B",
+      "category": "prop",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "HOLD",
+        "SURF"
+      ],
+      "semantics": "Place book using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.18,
+          0.04,
+          0.25
+        ],
+        "color": "#9aa4b2"
+      }
+    },
+    {
+      "code": "phn",
+      "id": "prop.electronics.phone",
+      "kind": "prop",
+      "tier": "B",
+      "category": "prop",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "HOLD"
+      ],
+      "semantics": "Place phone using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.08,
+          0.02,
+          0.16
+        ],
+        "color": "#9aa4b2"
+      }
+    },
+    {
+      "code": "bag",
+      "id": "prop.container.bag",
+      "kind": "prop",
+      "tier": "B",
+      "category": "prop",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "HOLD",
+        "CONT"
+      ],
+      "semantics": "Place bag using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.45,
+          0.55,
+          0.2
+        ],
+        "color": "#9aa4b2"
+      }
+    },
+    {
+      "code": "crt",
+      "id": "prop.container.crate",
+      "kind": "prop",
+      "tier": "B",
+      "category": "prop",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "CONT",
+        "SURF"
+      ],
+      "semantics": "Place crate using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.8,
+          0.8,
+          0.8
+        ],
+        "color": "#9aa4b2"
+      }
+    },
+    {
+      "code": "brl",
+      "id": "prop.container.barrel",
+      "kind": "prop",
+      "tier": "B",
+      "category": "prop",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place barrel using the active execution-profile binding.",
+      "preview": {
+        "shape": "cylinder",
+        "size": [
+          0.65,
+          1,
+          0.65
+        ],
+        "color": "#9aa4b2"
+      }
+    },
+    {
+      "code": "wpn",
+      "id": "prop.weapon.generic",
+      "kind": "prop",
+      "tier": "B",
+      "category": "prop",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "HOLD"
+      ],
+      "semantics": "Place generic using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.1,
+          0.1,
+          0.8
+        ],
+        "color": "#9aa4b2"
+      }
+    },
+    {
+      "code": "cl",
+      "id": "mesh.light.ceiling",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "light",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "LIT"
+      ],
+      "semantics": "Place ceiling using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.45,
+          0.12,
+          0.45
+        ],
+        "color": "#f2cf70"
+      }
+    },
+    {
+      "code": "fl",
+      "id": "mesh.light.floor_lamp",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "light",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "LIT"
+      ],
+      "semantics": "Place floor lamp using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.4,
+          1.6,
+          0.4
+        ],
+        "color": "#f2cf70"
+      }
+    },
+    {
+      "code": "sc",
+      "id": "mesh.light.sconce",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "light",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "LIT"
+      ],
+      "semantics": "Place sconce using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.25,
+          0.35,
+          0.15
+        ],
+        "color": "#f2cf70"
+      }
+    },
+    {
+      "code": "tf",
+      "id": "mesh.light.traffic",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "light",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "LIT",
+        "ANCHOR"
+      ],
+      "semantics": "Place traffic using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.35,
+          3.2,
+          0.35
+        ],
+        "color": "#f2cf70"
+      }
+    },
+    {
+      "code": "ns",
+      "id": "mesh.light.neon_sign",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "light",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "LIT",
+        "ANCHOR"
+      ],
+      "semantics": "Place neon sign using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1.8,
+          0.7,
+          0.12
+        ],
+        "color": "#f2cf70"
+      }
+    },
+    {
+      "code": "swk",
+      "id": "mesh.urban.sidewalk",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "exterior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place sidewalk using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          2,
+          0.12,
+          8
+        ],
+        "color": "#8aa2ad"
+      }
+    },
+    {
+      "code": "cwk",
+      "id": "mesh.urban.crosswalk",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "exterior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place crosswalk using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          4,
+          0.03,
+          3
+        ],
+        "color": "#8aa2ad"
+      }
+    },
+    {
+      "code": "pkl",
+      "id": "mesh.urban.parking_lot",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "exterior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place parking lot using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          12,
+          0.05,
+          10
+        ],
+        "color": "#8aa2ad"
+      }
+    },
+    {
+      "code": "tc",
+      "id": "mesh.urban.trash_can",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "exterior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "CONT"
+      ],
+      "semantics": "Place trash can using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.5,
+          0.8,
+          0.5
+        ],
+        "color": "#8aa2ad"
+      }
+    },
+    {
+      "code": "bsp",
+      "id": "mesh.urban.bus_stop",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "exterior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place bus stop using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          3,
+          2.5,
+          1.2
+        ],
+        "color": "#8aa2ad"
+      }
+    },
+    {
+      "code": "hy",
+      "id": "mesh.urban.hydrant",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "exterior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place hydrant using the active execution-profile binding.",
+      "preview": {
+        "shape": "cylinder",
+        "size": [
+          0.35,
+          0.7,
+          0.35
+        ],
+        "color": "#8aa2ad"
+      }
+    },
+    {
+      "code": "sn",
+      "id": "mesh.urban.sign",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "exterior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place sign using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.7,
+          2,
+          0.15
+        ],
+        "color": "#8aa2ad"
+      }
+    },
+    {
+      "code": "bb",
+      "id": "mesh.urban.billboard",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "exterior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place billboard using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          5,
+          3.5,
+          0.4
+        ],
+        "color": "#8aa2ad"
+      }
+    },
+    {
+      "code": "aw",
+      "id": "mesh.urban.awning",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "exterior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place awning using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          2.5,
+          0.25,
+          1.2
+        ],
+        "color": "#8aa2ad"
+      }
+    },
+    {
+      "code": "dm",
+      "id": "mesh.urban.dumpster",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "exterior",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "CONT"
+      ],
+      "semantics": "Place dumpster using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1.8,
+          1.2,
+          1
+        ],
+        "color": "#8aa2ad"
+      }
+    },
+    {
+      "code": "rk",
+      "id": "mesh.terrain.rock",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "nature",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place rock using the active execution-profile binding.",
+      "preview": {
+        "shape": "sphere",
+        "size": [
+          1.2,
+          0.9,
+          1
+        ],
+        "color": "#5f9b68"
+      }
+    },
+    {
+      "code": "hl",
+      "id": "mesh.terrain.hill",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "nature",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF",
+        "ANCHOR"
+      ],
+      "semantics": "Place hill using the active execution-profile binding.",
+      "preview": {
+        "shape": "sphere",
+        "size": [
+          8,
+          3,
+          8
+        ],
+        "color": "#5f9b68"
+      }
+    },
+    {
+      "code": "wt",
+      "id": "mesh.terrain.water_plane",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "nature",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place water plane using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          10,
+          0.03,
+          10
+        ],
+        "color": "#5f9b68"
+      }
+    },
+    {
+      "code": "cf",
+      "id": "mesh.terrain.cliff",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "nature",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place cliff using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          6,
+          5,
+          2
+        ],
+        "color": "#5f9b68"
+      }
+    },
+    {
+      "code": "gp",
+      "id": "mesh.terrain.grass_patch",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "nature",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place grass patch using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          2,
+          0.03,
+          2
+        ],
+        "color": "#5f9b68"
+      }
+    },
+    {
+      "code": "lg",
+      "id": "mesh.terrain.log",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "nature",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place log using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          0.5,
+          0.5,
+          2.4
+        ],
+        "color": "#5f9b68"
+      }
+    },
+    {
+      "code": "flw",
+      "id": "mesh.terrain.flowerbed",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "nature",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "SURF"
+      ],
+      "semantics": "Place flowerbed using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          2,
+          0.2,
+          1
+        ],
+        "color": "#5f9b68"
+      }
+    },
+    {
+      "code": "bus",
+      "id": "mesh.vehicle.bus",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "vehicle",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place bus using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          10,
+          3.2,
+          2.5
+        ],
+        "color": "#d9706c"
+      }
+    },
+    {
+      "code": "vn",
+      "id": "mesh.vehicle.van",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "vehicle",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place van using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          5,
+          2.2,
+          2
+        ],
+        "color": "#d9706c"
+      }
+    },
+    {
+      "code": "mc",
+      "id": "mesh.vehicle.motorcycle",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "vehicle",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place motorcycle using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          2.1,
+          1.2,
+          0.7
+        ],
+        "color": "#d9706c"
+      }
+    },
+    {
+      "code": "bc",
+      "id": "mesh.vehicle.bicycle",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "vehicle",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place bicycle using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          1.8,
+          1.2,
+          0.5
+        ],
+        "color": "#d9706c"
+      }
+    },
+    {
+      "code": "boa",
+      "id": "mesh.vehicle.boat",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "vehicle",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place boat using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          5,
+          1.5,
+          2
+        ],
+        "color": "#d9706c"
+      }
+    },
+    {
+      "code": "hc",
+      "id": "mesh.vehicle.helicopter",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "vehicle",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place helicopter using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          8,
+          3,
+          8
+        ],
+        "color": "#d9706c"
+      }
+    },
+    {
+      "code": "tn",
+      "id": "mesh.vehicle.train",
+      "kind": "static_mesh",
+      "tier": "B",
+      "category": "vehicle",
+      "contexts": [
+        "world"
+      ],
+      "affordances": [
+        "ANCHOR"
+      ],
+      "semantics": "Place train using the active execution-profile binding.",
+      "preview": {
+        "shape": "box",
+        "size": [
+          14,
+          3.5,
+          3
+        ],
+        "color": "#d9706c"
+      }
+    }
+  ]
+}

@@ -1,0 +1,237 @@
+import { MapcogRenderer } from '/renderer.js';
+
+const EXAMPLE_SOURCE = [
+  'W seed=73 u=m tod=dusk',
+  'P hs lab @0,0,0 s=10,8,4 label="Research Laboratory"',
+  'P pl tower @8,0,1 s=0.5,0.5,9 label="Communications Tower"',
+  'P tk truck @-7,0,4 r=-25 label="Utility Truck"',
+  'P ya yard @4,0,-6 s=8,6,0.05 label="Equipment Yard"',
+  'P fn fence @-5,0,-6 n=4 label="Yard Fence"',
+  'P tr trees @10,0,-4 n=6 label="Desert Tree"',
+  'C ada @-1,0,-5 label="Dr Ada Reyes"',
+  'C omar @1,0,-5 label="Omar Chen"',
+  'A @t=0 ada face=omar ; omar pose=idle',
+  'K @t=0 orbit(lab,a=35)',
+].join('\n');
+
+const elements = {
+  prompt: document.querySelector('#scene-prompt'),
+  promptCount: document.querySelector('#prompt-count'),
+  source: document.querySelector('#mapcog-source'),
+  generate: document.querySelector('#generate-button'),
+  compile: document.querySelector('#compile-button'),
+  reset: document.querySelector('#reset-button'),
+  agentChip: document.querySelector('#agent-chip'),
+  agentLabel: document.querySelector('#agent-label'),
+  sourceState: document.querySelector('#source-state'),
+  compileState: document.querySelector('#compile-state'),
+  resultTitle: document.querySelector('#result-title'),
+  resultSummary: document.querySelector('#result-summary'),
+  diagnostics: document.querySelector('#diagnostics'),
+  usage: document.querySelector('#usage-line'),
+  sceneName: document.querySelector('#scene-name'),
+  fallback: document.querySelector('#fallback-panel'),
+  objectCard: document.querySelector('#object-card'),
+  objectLabel: document.querySelector('#object-label'),
+  objectSemantic: document.querySelector('#object-semantic'),
+  statObjects: document.querySelector('#stat-objects'),
+  statCalls: document.querySelector('#stat-calls'),
+  statTriangles: document.querySelector('#stat-triangles'),
+  statMemory: document.querySelector('#stat-memory'),
+  statVisible: document.querySelector('#stat-visible'),
+  layoutMode: document.querySelector('#layout-mode'),
+  objectDescription: document.querySelector('#object-description'),
+};
+
+let requestToken = '';
+let busy = false;
+
+const renderer = new MapcogRenderer(
+  document.querySelector('#world-canvas'),
+  document.querySelector('#label-canvas'),
+  {
+    onCapability(available) {
+      elements.fallback.hidden = available;
+    },
+    onStats(stats) {
+      elements.statObjects.textContent = stats.objects.toLocaleString();
+      elements.statCalls.textContent = stats.calls.toLocaleString();
+      elements.statTriangles.textContent = stats.triangles.toLocaleString();
+      elements.statMemory.textContent = stats.memory;
+      if (elements.statVisible) {
+        elements.statVisible.textContent = String(stats.visibleLabels ?? 0);
+      }
+      if (elements.layoutMode) {
+        elements.layoutMode.textContent = stats.layoutMode === 'rail' ? 'rail labels' : 'direct labels';
+      }
+    },
+    onSelect(primitive) {
+      elements.objectCard.hidden = !primitive;
+      if (!primitive) return;
+      elements.objectLabel.textContent = primitive.label || primitive.id;
+      if (elements.objectDescription) {
+        elements.objectDescription.textContent = primitive.description || '';
+        elements.objectDescription.hidden = !primitive.description;
+      }
+      elements.objectSemantic.textContent = primitive.semanticId;
+    },
+    onLabelAudit(audit) {
+      if (elements.statVisible) elements.statVisible.textContent = String(audit.visible);
+      if (elements.layoutMode) {
+        elements.layoutMode.textContent = audit.mode === 'rail' ? 'rail labels' : 'direct labels';
+      }
+    },
+  },
+);
+
+function updatePromptCount() {
+  elements.promptCount.textContent = elements.prompt.value.length.toLocaleString() + ' / 8,000';
+}
+
+function setBusy(active, label) {
+  busy = active;
+  elements.generate.disabled = active;
+  elements.compile.disabled = active;
+  elements.reset.disabled = active;
+  if (active) {
+    elements.compileState.dataset.state = 'working';
+    elements.compileState.textContent = label;
+  }
+}
+
+function setResultState(state, label) {
+  elements.compileState.dataset.state = state;
+  elements.compileState.textContent = label;
+}
+
+function showDiagnostics(items, isError = false) {
+  elements.diagnostics.replaceChildren();
+  for (const item of items) {
+    const row = document.createElement('li');
+    row.className = isError || item.severity === 'error' ? 'error' : '';
+    row.textContent = item.code ? item.code + ' — ' + item.message : String(item);
+    elements.diagnostics.append(row);
+  }
+}
+
+function displayScene(payload, title, summary) {
+  renderer.loadScene(payload.scene);
+  elements.resultTitle.textContent = title;
+  elements.resultSummary.textContent = summary;
+  elements.sceneName.textContent = title;
+  showDiagnostics(payload.diagnostics ?? []);
+  setResultState('success', 'Validated');
+}
+
+async function api(path, body) {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Mapcog-Token': requestToken,
+    },
+    body: JSON.stringify(body),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(payload?.error?.message || 'Request failed');
+    error.code = payload?.error?.code || 'REQUEST_FAILED';
+    error.payload = payload;
+    throw error;
+  }
+  return payload;
+}
+
+function errorMessage(error) {
+  const repairLine = error.payload?.error?.repairLine;
+  return error.message + (repairLine ? ' · ' + repairLine : '');
+}
+
+async function compileCurrent({ initial = false } = {}) {
+  if (busy) return;
+  setBusy(true, 'Compiling');
+  elements.usage.textContent = '';
+  try {
+    const payload = await api('/api/compile', { source: elements.source.value });
+    elements.source.value = payload.canonicalSource ?? elements.source.value;
+    displayScene(
+      payload,
+      initial ? 'Reference scene' : 'Compiled scene',
+      initial
+        ? 'A deterministic labeled example compiled without an LLM request.'
+        : 'The edited Mapcog source passed registry, reference, label, and semantic validation.',
+    );
+    elements.sourceState.textContent = initial ? 'example' : 'canonical';
+  } catch (error) {
+    setResultState('error', 'Rejected');
+    elements.resultTitle.textContent = 'Compilation failed';
+    elements.resultSummary.textContent = error.message;
+    showDiagnostics([{ code: error.code, message: errorMessage(error) }], true);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function generateWorld() {
+  if (busy) return;
+  setBusy(true, 'Grok is planning');
+  elements.usage.textContent = '';
+  elements.resultTitle.textContent = 'Planning scene…';
+  elements.resultSummary.textContent = 'Grok 4.3 is translating the brief into the pinned Mapcog 3.1 ASCII registry.';
+  showDiagnostics([]);
+  try {
+    const payload = await api('/api/agent/generate', { prompt: elements.prompt.value });
+    elements.source.value = payload.canonicalSource ?? payload.agent.source;
+    elements.sourceState.textContent = 'grok 4.3';
+    displayScene(payload, payload.agent.title, payload.agent.summary);
+    const warnings = payload.agent.warnings.map((message) => ({ code: 'AGENT', message, severity: 'warning' }));
+    showDiagnostics([...(payload.diagnostics ?? []), ...warnings]);
+    if (payload.agent.usage) {
+      const usage = payload.agent.usage;
+      const tokenText = usage.totalTokens === null ? 'usage unavailable' : usage.totalTokens.toLocaleString() + ' total tokens';
+      const retention = payload.agent.zeroDataRetention ? 'zero-data-retention active' : 'store:false request';
+      const attempts = payload.agent.generationAttempts > 1 ? ' · ' + payload.agent.generationAttempts + ' attempts' : '';
+      elements.usage.textContent = payload.agent.model + ' · ' + tokenText + attempts + ' · ' + retention;
+    }
+  } catch (error) {
+    if (error.payload?.agent?.source) {
+      elements.source.value = error.payload.agent.source;
+      elements.sourceState.textContent = 'needs repair';
+    }
+    setResultState('error', 'Agent error');
+    elements.resultTitle.textContent = 'Generation failed';
+    elements.resultSummary.textContent = error.message;
+    showDiagnostics([{ code: error.code, message: errorMessage(error) }], true);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function initialize() {
+  elements.source.value = EXAMPLE_SOURCE;
+  updatePromptCount();
+  try {
+    const response = await fetch('/api/status');
+    const status = await response.json();
+    requestToken = status.requestToken;
+    elements.agentChip.dataset.state = status.agentConfigured ? 'online' : 'offline';
+    elements.agentLabel.textContent = status.agentConfigured ? status.model + ' ready' : 'Agent key unavailable';
+    await compileCurrent({ initial: true });
+  } catch {
+    elements.agentChip.dataset.state = 'offline';
+    elements.agentLabel.textContent = 'Server unavailable';
+    setResultState('error', 'Offline');
+  }
+}
+
+elements.prompt.addEventListener('input', updatePromptCount);
+elements.generate.addEventListener('click', generateWorld);
+elements.compile.addEventListener('click', () => compileCurrent());
+elements.reset.addEventListener('click', () => {
+  if (busy) return;
+  elements.source.value = EXAMPLE_SOURCE;
+  elements.sourceState.textContent = 'example';
+  compileCurrent({ initial: true });
+});
+
+initialize();

@@ -1,0 +1,649 @@
+import { parseMapcog, serializeMapcog } from './parser.mjs';
+
+const MAX_SOURCE_BYTES = 65536;
+const MAX_EXPANDED_ENTITIES = 5000;
+const MAX_PRIMITIVES = 12000;
+
+function slug(value) {
+  return String(value)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, '-')
+    .replace(/^-+|-+$/gu, '')
+    .slice(0, 48) || 'invalid';
+}
+
+export class MapcogSemanticError extends Error {
+  constructor(message, code = 'MCG200', site = 'DOC', suggestion = null) {
+    super(message);
+    this.name = 'MapcogSemanticError';
+    this.code = code;
+    this.repairLine = 'E ' + site + ' ' + slug(code) + ' msg=' + slug(message) + (suggestion ? ' sugg=' + suggestion : '');
+  }
+}
+
+export const MtlSemanticError = MapcogSemanticError;
+
+function fail(message, code = 'MCG200', site = 'DOC', suggestion = null) {
+  throw new MapcogSemanticError(message, code, site, suggestion);
+}
+
+function humanize(value) {
+  const spaced = String(value).replaceAll('_', ' ').replaceAll('-', ' ').replace(/([a-z])([0-9]+)/gu, '$1 $2');
+  return spaced.replace(/\b[a-z]/gu, (letter) => letter.toUpperCase());
+}
+
+function semanticName(entry) {
+  return humanize(entry.id.split('.').at(-1));
+}
+
+function resolvedLabel(explicit, id, entry, kind) {
+  if (explicit) return explicit;
+  if (kind === 'person') return EXTRA_ID.test(id) ? id : humanize(id);
+  const segment = id.split('.').at(-1);
+  const suffix = segment.startsWith(entry.code) ? segment.slice(entry.code.length) : '';
+  if (suffix && /^[0-9]+$/u.test(suffix)) return semanticName(entry) + ' ' + suffix;
+  return humanize(segment) || semanticName(entry);
+}
+
+/** Short showcase description for camera-visible labels (name + description pair). */
+function resolvedDescription(entity, entry) {
+  const kind = entity.kind === 'person' ? 'person' : entry.category || entry.tier || 'object';
+  const shape = entry.preview?.shape || 'mesh';
+  const semantic = semanticName(entry);
+  if (entity.kind === 'person') {
+    return 'Cast person · ' + semantic + ' · id ' + entity.id;
+  }
+  return humanize(kind) + ' · ' + semantic + ' · ' + shape;
+}
+
+const EXTRA_ID = /^Xt[1-9][0-9]*$/u;
+
+function distance(left, right) {
+  return Math.hypot(left[0] - right[0], left[1] - right[1], left[2] - right[2]);
+}
+
+function seeded(seed) {
+  let value = seed >>> 0;
+  return () => {
+    value += 0x6d2b79f5;
+    let next = value;
+    next = Math.imul(next ^ (next >>> 15), next | 1);
+    next ^= next + Math.imul(next ^ (next >>> 7), next | 61);
+    return ((next ^ (next >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hash32(value) {
+  let hash = 2166136261;
+  for (const char of value) {
+    hash ^= char.codePointAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function rotateOffset(index, total, spacing = 2) {
+  if (total <= 1) return [0, 0, 0];
+  const angle = index * 2.399963229728653;
+  const radius = spacing * Math.sqrt(index + 1);
+  return [Math.cos(angle) * radius, 0, Math.sin(angle) * radius];
+}
+
+function addVector(left, right) {
+  return [left[0] + right[0], left[1] + right[1], left[2] + right[2]];
+}
+
+function previewSize(entry, sourceSize) {
+  if (!sourceSize) return [...entry.preview.size];
+  return [sourceSize[0], sourceSize[2], sourceSize[1]];
+}
+
+function geometryKey(primitive) {
+  return [
+    primitive.shape,
+    primitive.size?.join(',') ?? '',
+    primitive.radius ?? '',
+    primitive.height ?? '',
+    primitive.segments ?? '',
+    primitive.color,
+    primitive.opacity,
+    primitive.wireframe,
+  ].join('|');
+}
+
+export function compileMapcog(source, registry) {
+  const sourceBytes = Buffer.byteLength(source, 'utf8');
+  if (sourceBytes > MAX_SOURCE_BYTES) fail('Source exceeds the 65,536-byte low-RAM limit', 'MCG401');
+  const ast = parseMapcog(source);
+  const entities = new Map();
+  const aliases = new Map();
+  const primitives = [];
+  const labels = [];
+  const relations = [];
+  const cameras = [];
+  const frames = [];
+  const queryResults = [];
+  const tombstones = new Set();
+  const deferredPlacements = [];
+  const castStatements = [];
+  const extrasStatements = [];
+  const relationStatements = [];
+  const materialStatements = [];
+  const deltaStatements = [];
+  const actStatements = [];
+  const cameraStatements = [];
+  const queryStatements = [];
+  const warnings = [];
+  let extraCounter = 0;
+  let automaticPosition = 0;
+  let ruleCounter = 0;
+
+  const actorEntry = Object.freeze({
+    code: 'person',
+    id: 'actor.person.key_cast',
+    kind: 'dynamic_mesh',
+    category: 'actor',
+    affordances: ['ANCHOR'],
+    preview: { shape: 'person', size: [0.6, 1.9, 0.4], color: '#ef8f6b' },
+  });
+  const extraEntry = Object.freeze({
+    ...actorEntry,
+    code: 'extra',
+    id: 'actor.person.extra',
+    preview: { ...actorEntry.preview, color: '#cb8067' },
+  });
+
+  function ensureCapacity(site) {
+    if (entities.size >= MAX_EXPANDED_ENTITIES) fail('Expanded entity limit exceeded', 'MCG402', site);
+    if (primitives.length >= MAX_PRIMITIVES) fail('Prototype primitive limit exceeded', 'MCG402', site);
+  }
+
+  function defaultPosition() {
+    const index = automaticPosition;
+    automaticPosition += 1;
+    const columns = 8;
+    return [((index % columns) - 3.5) * 4, 0, Math.floor(index / columns) * 4];
+  }
+
+  function registerAlias(alias, id) {
+    if (!alias || alias === id) return;
+    if (aliases.has(alias) && aliases.get(alias) !== id) return;
+    aliases.set(alias, id);
+  }
+
+  function addPrimitive(entity, suffix, shape, size, color, options = {}) {
+    ensureCapacity(entity.id);
+    const baseY = entity.position[1];
+    const height = size[1];
+    const primitive = {
+      id: entity.id + suffix,
+      entityId: entity.id,
+      semanticId: entity.semanticId,
+      label: entity.label,
+      kind: entity.kind,
+      shape,
+      size: shape === 'box' ? size : undefined,
+      radius: shape === 'sphere' || shape === 'cylinder' || shape === 'cone' ? Math.max(size[0], size[2]) / 2 : undefined,
+      height: shape === 'cylinder' || shape === 'cone' ? height : undefined,
+      segments: shape === 'cone' ? 4 : undefined,
+      position: options.position ?? [entity.position[0], baseY + height / 2, entity.position[2]],
+      rotation: [...entity.rotation],
+      scale: [1, 1, 1],
+      color,
+      opacity: options.opacity ?? 1,
+      wireframe: options.wireframe ?? false,
+      visible: true,
+    };
+    primitives.push(primitive);
+    entity.primitiveIds.push(primitive.id);
+    return primitive;
+  }
+
+  function addEntity({ id, entry, position, rotation = [0, 0, 0], size = null, label = null, kind = 'object', material = null, opacity, wireframe }) {
+    if (entities.has(id) || tombstones.has(id)) fail('Duplicate or tombstoned entity ID ' + id, 'MCG305', 'P:' + id);
+    ensureCapacity('P:' + id);
+    const resolvedSize = size ?? [...entry.preview.size];
+    const resolvedKind = kind === 'person' ? 'person' : entry.category === 'actor' ? 'actor-prop' : kind;
+    const entity = {
+      id,
+      semanticId: entry.id,
+      entry,
+      position: [...position],
+      rotation: [...rotation],
+      size: [...resolvedSize],
+      label: resolvedLabel(label, id, entry, resolvedKind),
+      kind: resolvedKind,
+      material,
+      affordances: new Set(entry.affordances ?? []),
+      primitiveIds: [],
+      deleted: false,
+    };
+    entities.set(id, entity);
+    const materialRecord = material ? registry.materialsByCode.get(material) : null;
+    const color = materialRecord?.color ?? entry.preview.color;
+    if (resolvedKind === 'person') {
+      addPrimitive(entity, ':body', 'box', [0.55, 1.35, 0.36], color, { position: [position[0], position[1] + 0.82, position[2]] });
+      addPrimitive(entity, ':head', 'sphere', [0.56, 0.56, 0.56], '#e6aa86', { position: [position[0], position[1] + 1.72, position[2]] });
+    } else if (entry.preview.shape === 'tree') {
+      addPrimitive(entity, ':trunk', 'cylinder', [0.3, Math.max(1.8, resolvedSize[1] * 0.45), 0.3], '#79553d');
+      const crownRadius = Math.max(resolvedSize[0], resolvedSize[2]) / 2;
+      addPrimitive(entity, ':crown', 'sphere', [crownRadius * 2, crownRadius * 2, crownRadius * 2], color, {
+        position: [position[0], position[1] + resolvedSize[1] * 0.72, position[2]],
+      });
+    } else {
+      addPrimitive(entity, '', entry.preview.shape, resolvedSize, color, { opacity, wireframe });
+    }
+    const labelHeight = resolvedKind === 'person' ? 2.12 : Math.max(0.25, resolvedSize[1] + 0.22);
+    const labelRecord = {
+      id,
+      text: entity.label,
+      description: resolvedDescription(entity, entry),
+      kind: resolvedKind,
+      semanticId: entry.id,
+      position: [position[0], position[1] + labelHeight, position[2]],
+      priority: resolvedKind === 'person' ? 0 : 2,
+    };
+    labels.push(labelRecord);
+    entity.labelRecord = labelRecord;
+    return entity;
+  }
+
+  function exactEntity(reference) {
+    const id = entities.has(reference) ? reference : aliases.get(reference);
+    return id ? entities.get(id) : null;
+  }
+
+  function selectorCandidates(selector) {
+    const prefix = selector.slice(0, -1);
+    const ids = new Set();
+    for (const id of entities.keys()) if (id.startsWith(prefix)) ids.add(id);
+    for (const [alias, id] of aliases) if (alias.startsWith(prefix)) ids.add(id);
+    return [...ids].map((id) => entities.get(id)).filter((entity) => entity && !entity.deleted);
+  }
+
+  function resolveReference(reference, subjectPosition = [0, 0, 0], site = 'DOC') {
+    if (reference.endsWith('*')) {
+      const candidates = selectorCandidates(reference);
+      if (candidates.length === 0) fail('Unresolved selector ' + reference, 'MCG306', site);
+      candidates.sort((left, right) => {
+        const delta = distance(left.position, subjectPosition) - distance(right.position, subjectPosition);
+        return Math.abs(delta) > 1e-9 ? delta : left.id.localeCompare(right.id);
+      });
+      return candidates[0];
+    }
+    const entity = exactEntity(reference);
+    if (!entity || entity.deleted) fail('Unresolved reference ' + reference, 'MCG306', site);
+    return entity;
+  }
+
+  function placementBase(statement, position) {
+    const entry = registry.byCode.get(statement.code);
+    if (!entry) fail('Unknown object code ' + statement.code, 'MCG201', 'P:' + statement.id);
+    if (statement.material && !registry.materialsByCode.has(statement.material)) fail('Unknown material ' + statement.material, 'MCG202', 'P:' + statement.id);
+    const base = position ?? statement.position ?? defaultPosition();
+    const expanded = [];
+    for (let index = 0; index < statement.count; index += 1) {
+      const id = statement.count === 1 ? statement.id : statement.id + '.' + (index + 1);
+      const offset = rotateOffset(index, statement.count, Math.max(1.4, entry.preview.size[0]));
+      const entity = addEntity({
+        id,
+        entry,
+        position: addVector(base, offset),
+        rotation: statement.rotation,
+        size: previewSize(entry, statement.size),
+        label: statement.count === 1 ? statement.label : statement.label ? statement.label + ' ' + (index + 1) : null,
+        material: statement.material,
+      });
+      expanded.push(entity);
+      if (statement.count > 1) registerAlias(statement.id + (index + 1), id);
+    }
+    if (expanded.length) registerAlias(statement.id, expanded[0].id);
+    return expanded;
+  }
+
+  function addGenerated(code, id, position, aliasesToAdd = [], options = {}) {
+    const entry = registry.byCode.get(code);
+    if (!entry) fail('Registry is missing generated code ' + code, 'MCG201', 'R:' + id);
+    const entity = addEntity({ id, entry, position, ...options });
+    for (const alias of aliasesToAdd) registerAlias(alias, id);
+    return entity;
+  }
+
+  function integerArg(statement, key, fallback, maximum = 100) {
+    const value = statement.args[key];
+    if (value === undefined || value === null || value === 'auto') return fallback;
+    if (!Number.isSafeInteger(value) || value < 0 || value > maximum) fail('R ' + statement.code + ' argument ' + key + ' is out of range', 'MCG310', 'R:' + statement.code);
+    return value;
+  }
+
+  function expandBuilding(statement) {
+    ruleCounter += 1;
+    const id = 'bld' + ruleCounter;
+    const roomCount = integerArg(statement, 'rm', 1, 24);
+    const kitchenCount = integerArg(statement, 'kit', 0, 4);
+    const livingCount = integerArg(statement, 'liv', 0, 4);
+    const bathCount = statement.args.bth === undefined && statement.args.bath !== 'auto' ? 0 : integerArg(statement, 'bth', 1, 8);
+    const officeCount = integerArg(statement, 'off', 0, 8);
+    const declaredStories = integerArg(statement, 'story', 1, 12);
+    const stories = Math.max(1, declaredStories + statement.storiesUp + statement.storiesDown);
+    const modules = Math.max(1, roomCount + kitchenCount + livingCount + bathCount + officeCount);
+    const columns = Math.max(1, Math.ceil(Math.sqrt(modules)));
+    const width = columns * 4.5 + 1;
+    const depth = Math.ceil(modules / columns) * 4.5 + 1;
+    const height = stories * 3;
+    const base = defaultPosition();
+    const shellEntry = registry.byCode.get('hs');
+    const shell = addEntity({
+      id,
+      entry: shellEntry,
+      position: base,
+      size: [width, height, depth],
+      label: 'Generated Building ' + ruleCounter,
+      opacity: 0.22,
+      wireframe: true,
+    });
+    registerAlias('building', shell.id);
+    let moduleIndex = 0;
+    const addRooms = (name, count) => {
+      for (let index = 1; index <= count; index += 1) {
+        const short = count === 1 ? name : name + index;
+        const roomId = id + '.' + short;
+        const x = base[0] + ((moduleIndex % columns) - (columns - 1) / 2) * 4.5;
+        const z = base[2] + (Math.floor(moduleIndex / columns) - (Math.ceil(modules / columns) - 1) / 2) * 4.5;
+        const room = addGenerated('rm', roomId, [x, base[1] + 0.02, z], [short], { label: humanize(short) });
+        registerAlias(short, room.id);
+        if (statement.autofill) {
+          const furnishing = name === 'kit' ? [['ch', 'ch1', [-1, 0, 0]], ['cn', 'cn1', [1, 0, 0]]]
+            : name === 'liv' ? [['sf', 'sf1', [0, 0, 0]], ['ct', 'ct1', [1.2, 0, 0]]]
+              : name === 'bth' ? [['tl', 'tl1', [-0.7, 0, 0]], ['sk', 'sk1', [0.7, 0, 0]]]
+                : name === 'off' ? [['dk', 'dk1', [0, 0, 0]], ['ch', 'ch1', [0.9, 0, 0]]]
+                  : [['bd', 'bd1', [0, 0, 0]], ['et', 'et1', [1.1, 0, 0]]];
+          for (const [code, child, offset] of furnishing) {
+            const childId = roomId + '.' + child;
+            addGenerated(code, childId, addVector([x, base[1], z], offset), [short + '.' + child]);
+          }
+        }
+        moduleIndex += 1;
+      }
+    };
+    addRooms('rm', roomCount);
+    addRooms('kit', kitchenCount);
+    addRooms('liv', livingCount);
+    addRooms('bth', bathCount);
+    addRooms('off', officeCount);
+  }
+
+  function expandCity(statement) {
+    ruleCounter += 1;
+    const random = seeded(statement.seed ?? statement.args.seed ?? ast.header.s);
+    const counts = [
+      ['hs', integerArg(statement, 'hs', 8, 80)],
+      ['sy', integerArg(statement, 'sy', 0, 20)],
+      ['pz', integerArg(statement, 'pz', 1, 12)],
+    ];
+    let index = 0;
+    for (const [code, count] of counts) {
+      for (let item = 1; item <= count; item += 1) {
+        const angle = index * 2.399963229728653;
+        const radius = 5 + Math.sqrt(index + 1) * 5;
+        const position = [Math.cos(angle) * radius + (random() - 0.5), 0, Math.sin(angle) * radius + (random() - 0.5)];
+        addGenerated(code, 'city.' + code + item, position);
+        index += 1;
+      }
+    }
+    if (index > 1) addGenerated('rd', 'city.rd1', [0, 0, 0], ['main-road'], { size: [6, 0.08, Math.max(18, Math.sqrt(index) * 10)] });
+  }
+
+  function expandPath() {
+    ruleCounter += 1;
+    addGenerated('rd', 'path' + ruleCounter, defaultPosition(), ['path' + ruleCounter]);
+  }
+
+  function expandRule(statement) {
+    if (!registry.rulesByCode.has(statement.code)) fail('Unknown rule code ' + statement.code, 'MCG204', 'R:' + statement.code);
+    if (statement.code === 'bld') expandBuilding(statement);
+    else if (statement.code === 'city') expandCity(statement);
+    else expandPath(statement);
+  }
+
+  for (const statement of ast.statements) {
+    if (statement.type === 'world') continue;
+    if (statement.type === 'error') fail('E lines are engine output and cannot execute', 'MCG110', statement.site);
+    if (statement.type === 'place') {
+      if (statement.atRef) deferredPlacements.push(statement);
+      else placementBase(statement);
+    } else if (statement.type === 'rule') expandRule(statement);
+    else if (statement.type === 'cast') castStatements.push(statement);
+    else if (statement.type === 'extras') extrasStatements.push(statement);
+    else if (statement.type === 'relation' || statement.type === 'relationGroup') relationStatements.push(statement);
+    else if (statement.type === 'material') materialStatements.push(statement);
+    else if (statement.type === 'delta') deltaStatements.push(statement);
+    else if (statement.type === 'act') actStatements.push(statement);
+    else if (statement.type === 'camera') cameraStatements.push(statement);
+    else if (statement.type === 'query') queryStatements.push(statement);
+  }
+
+  for (const statement of deferredPlacements) {
+    const target = resolveReference(statement.atRef, [0, 0, 0], 'P:' + statement.id);
+    placementBase(statement, target.position);
+  }
+
+  const castTargetTotals = new Map();
+  const castTargetSeen = new Map();
+  for (const statement of castStatements) {
+    if (statement.atRef) castTargetTotals.set(statement.atRef, (castTargetTotals.get(statement.atRef) ?? 0) + 1);
+  }
+
+  for (const statement of castStatements) {
+    if (entities.has(statement.name) || aliases.has(statement.name)) fail('Cast name collides with entity ID ' + statement.name, 'MCG305', 'C:' + statement.name);
+    let position = statement.position ?? (statement.atRef ? resolveReference(statement.atRef, [0, 0, 0], 'C:' + statement.name).position : defaultPosition());
+    if (statement.atRef && castTargetTotals.get(statement.atRef) > 1) {
+      const seen = castTargetSeen.get(statement.atRef) ?? 0;
+      const total = castTargetTotals.get(statement.atRef);
+      const angle = (Math.PI * 2 * seen) / total;
+      const radius = 1.25 + Math.min(1, total * 0.08);
+      position = addVector(position, [Math.cos(angle) * radius, 0, Math.sin(angle) * radius]);
+      castTargetSeen.set(statement.atRef, seen + 1);
+    }
+    addEntity({ id: statement.name, entry: actorEntry, position, label: statement.label, kind: 'person' });
+  }
+
+  for (const statement of extrasStatements) {
+    const base = statement.position ?? (statement.atRef ? resolveReference(statement.atRef, [0, 0, 0], 'X').position : defaultPosition());
+    for (let index = 0; index < statement.count; index += 1) {
+      extraCounter += 1;
+      const id = 'Xt' + extraCounter;
+      addEntity({ id, entry: extraEntry, position: addVector(base, rotateOffset(index, statement.count, 1.15)), kind: 'person' });
+    }
+  }
+
+  function addRelation(subjectRef, relationCode, targetRef, site, time = 0) {
+    const relation = registry.relationsByCode.get(relationCode);
+    if (!relation) fail('Unknown relation ' + relationCode, 'MCG203', site);
+    const subject = resolveReference(subjectRef, [0, 0, 0], site);
+    const target = resolveReference(targetRef, subject.position, site);
+    if (relation.targetAffordance && !target.affordances.has(relation.targetAffordance)) {
+      fail(target.id + ' does not provide ' + relation.targetAffordance + ' for ' + relationCode, 'MCG307', site);
+    }
+    relations.push({ semanticId: relation.id, source: subject.id, target: target.id, start: time, end: time });
+    return { relation: relationCode, target: target.id };
+  }
+
+  for (const statement of castStatements) {
+    for (const relation of statement.relations) addRelation(statement.name, relation.relation, relation.target, 'C:' + statement.name);
+  }
+
+  for (const statement of relationStatements) {
+    if (statement.type === 'relation') addRelation(statement.subject, statement.relation, statement.target, 'L:' + statement.line);
+    else for (const relation of statement.relations) addRelation(statement.subject, relation.relation, relation.target, 'L:' + statement.line);
+  }
+
+  function materialize(targetRef, materialCode, site) {
+    const material = registry.materialsByCode.get(materialCode);
+    if (!material) fail('Unknown material ' + materialCode, 'MCG202', site);
+    const target = resolveReference(targetRef, [0, 0, 0], site);
+    target.material = materialCode;
+    for (const primitive of primitives) if (primitive.entityId === target.id) primitive.color = material.color;
+  }
+  for (const statement of materialStatements) materialize(statement.target, statement.material, 'M:' + statement.line);
+
+  function moveEntity(entity, position) {
+    const delta = [position[0] - entity.position[0], position[1] - entity.position[1], position[2] - entity.position[2]];
+    entity.position = [...position];
+    for (const primitive of primitives) if (primitive.entityId === entity.id) primitive.position = addVector(primitive.position, delta);
+    entity.labelRecord.position = addVector(entity.labelRecord.position, delta);
+  }
+
+  for (const statement of deltaStatements) {
+    if (statement.operation === 'add') {
+      const placement = statement.placement;
+      if (placement.atRef) {
+        const target = resolveReference(placement.atRef, [0, 0, 0], 'D:' + statement.line);
+        placementBase(placement, target.position);
+      } else placementBase(placement);
+      continue;
+    }
+    if (statement.operation === 'mov') {
+      moveEntity(resolveReference(statement.target, [0, 0, 0], 'D:' + statement.line), statement.position);
+      continue;
+    }
+    if (statement.operation === 'del') {
+      const entity = resolveReference(statement.target, [0, 0, 0], 'D:' + statement.line);
+      entity.deleted = true;
+      tombstones.add(entity.id);
+      continue;
+    }
+    const entity = resolveReference(statement.target, [0, 0, 0], 'D:' + statement.line);
+    if (!EXTRA_ID.test(entity.id)) fail('D pro target must be an extra', 'MCG308', 'D:' + statement.line);
+    if (entities.has(statement.name) || aliases.has(statement.name)) fail('Promoted name collides with an existing ID', 'MCG305', 'D:' + statement.line);
+    entities.delete(entity.id);
+    const formerId = entity.id;
+    entity.id = statement.name;
+    entity.semanticId = actorEntry.id;
+    entity.entry = actorEntry;
+    entity.label = humanize(statement.name);
+    entity.labelRecord.id = statement.name;
+    entity.labelRecord.text = entity.label;
+    entity.labelRecord.description = resolvedDescription(entity, actorEntry);
+    entity.labelRecord.semanticId = actorEntry.id;
+    entities.set(statement.name, entity);
+    aliases.set(formerId, statement.name);
+    for (const primitive of primitives) {
+      if (primitive.entityId !== formerId) continue;
+      primitive.entityId = statement.name;
+      primitive.semanticId = actorEntry.id;
+      primitive.label = entity.label;
+    }
+  }
+
+  for (const statement of actStatements) {
+    const frame = { time: statement.time, actors: [] };
+    for (const clause of statement.clauses) {
+      const actor = resolveReference(clause.actor, [0, 0, 0], 'A:' + statement.line);
+      if (actor.kind !== 'person') fail('Act subject must be a person', 'MCG309', 'A:' + statement.line);
+      const compiled = { id: actor.id, pose: null, relations: [], waypoints: [] };
+      for (const assignment of clause.assignments) {
+        if (assignment.type === 'pose') {
+          if (!registry.posesByCode.has(assignment.value.code)) fail('Unknown pose ' + assignment.value.code, 'MCG205', 'A:' + statement.line);
+          compiled.pose = assignment.value;
+        } else if (assignment.type === 'relation') {
+          compiled.relations.push(addRelation(actor.id, assignment.relation, assignment.target, 'A:' + statement.line, statement.time));
+        } else compiled.waypoints.push(assignment.value);
+      }
+      frame.actors.push(compiled);
+    }
+    frames.push(frame);
+  }
+
+  for (const statement of cameraStatements) {
+    const camera = registry.camerasByCode.get(statement.camera);
+    if (!camera) fail('Unknown camera ' + statement.camera, 'MCG206', 'K:' + statement.line);
+    let target = statement.target;
+    if (statement.camera !== 'auto') target = resolveReference(statement.target, [0, 0, 0], 'K:' + statement.line).id;
+    cameras.push({ semanticId: camera.id, operation: statement.camera, target, time: statement.time, args: statement.args });
+  }
+
+  for (const statement of queryStatements) {
+    const left = resolveReference(statement.left, [0, 0, 0], 'Q:' + statement.line);
+    const right = resolveReference(statement.right, left.position, 'Q:' + statement.line);
+    const meters = distance(left.position, right.position);
+    queryResults.push({
+      query: statement.query,
+      left: left.id,
+      right: right.id,
+      result: statement.query === 'dist' ? { meters } : statement.query === 'vis' ? { visible: true } : { clear: true, meters },
+    });
+  }
+
+  const livePrimitives = primitives.filter((primitive) => !entities.get(primitive.entityId)?.deleted);
+  const liveLabels = labels.filter((label) => !entities.get(label.id)?.deleted);
+  if (liveLabels.length !== [...entities.values()].filter((entity) => !entity.deleted).length) {
+    fail('Every live entity must have exactly one label', 'MCG403');
+  }
+  const personCount = [...entities.values()].filter((entity) => !entity.deleted && entity.kind === 'person').length;
+  const personLabelCount = liveLabels.filter((label) => label.kind === 'person').length;
+  if (personCount !== personLabelCount) fail('Every person must have an over-person name label', 'MCG403');
+
+  const uniqueGeometryKeys = new Set(livePrimitives.map(geometryKey));
+  const estimatedGpuBytes = uniqueGeometryKeys.size * 32768 + livePrimitives.length * 96;
+  const estimatedCpuBytes = livePrimitives.length * 256 + liveLabels.length * 160 + entities.size * 384;
+  const duration = Math.max(0, ...frames.map((frame) => frame.time), ...cameras.map((camera) => camera.time));
+  const canonicalSource = serializeMapcog(ast);
+
+  const scene = {
+    version: 'mapcog.scene-ir.preview.2',
+    coordinateSystem: 'right-handed-y-up-negative-z-forward',
+    seed: ast.header.s,
+    timeOfDay: ast.header.tod,
+    primitives: livePrimitives,
+    labels: liveLabels,
+    relations,
+    cameras,
+    timeline: {
+      mode: 'frozen-frames',
+      frames,
+      duration,
+      note: 'Wire revision 0.1.1 renders frozen tableaus; waypoint interpolation is reserved.',
+    },
+    queries: queryResults,
+    anchorPositions: Object.fromEntries([...entities.values()].filter((entity) => !entity.deleted).map((entity) => [entity.id, entity.position])),
+    stats: {
+      sourceBytes,
+      canonicalBytes: Buffer.byteLength(canonicalSource, 'utf8'),
+      astNodes: ast.statements.length,
+      entities: liveLabels.length,
+      labels: liveLabels.length,
+      people: personCount,
+      primitives: livePrimitives.length,
+      uniqueGeometryKeys: uniqueGeometryKeys.size,
+      estimatedGpuBytes,
+      estimatedCpuBytes,
+    },
+  };
+
+  return {
+    ast,
+    canonicalSource,
+    scene,
+    diagnostics: [
+      {
+        code: 'MCG-PREVIEW',
+        severity: 'info',
+        message: 'Compiled with deterministic representative geometry and one visible label per entity.',
+      },
+      ...warnings,
+    ],
+    validation: {
+      registry: registry.id + '@' + registry.version,
+      profile: 'mapcog.web.lowram@0.1.1',
+      statements: ast.statements.length,
+      entities: liveLabels.length,
+      labels: liveLabels.length,
+      personLabels: personLabelCount,
+      queries: queryResults.length,
+      canonical: true,
+    },
+  };
+}
+
+export const compileMtl = compileMapcog;

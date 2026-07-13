@@ -1,0 +1,346 @@
+import { createServer } from 'node:http';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { dirname, extname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { performance } from 'node:perf_hooks';
+import { loadPrivateEnv } from './src/env.mjs';
+import { XAI_MODEL } from './src/agent.mjs';
+import { AgentValidationError, generateValidatedScene } from './src/agent-pipeline.mjs';
+import { loadRegistry } from './src/registry.mjs';
+import { compileMapcog, MapcogSemanticError } from './src/mtl/compiler.mjs';
+import { MapcogSyntaxError } from './src/mtl/parser.mjs';
+
+const ROOT_DIR = dirname(fileURLToPath(import.meta.url));
+loadPrivateEnv(ROOT_DIR);
+
+const PORT = Number(process.env.PORT ?? 4173);
+const HOST = process.env.HOST ?? '0.0.0.0';
+const API_TOKEN = randomBytes(24).toString('base64url');
+const registry = await loadRegistry();
+const rateBuckets = new Map();
+
+const STATIC_FILES = new Map([
+  ['/', resolve(ROOT_DIR, 'public/index.html')],
+  ['/index.html', resolve(ROOT_DIR, 'public/index.html')],
+  ['/styles.css', resolve(ROOT_DIR, 'public/styles.css')],
+  ['/app.js', resolve(ROOT_DIR, 'public/app.js')],
+  ['/renderer.js', resolve(ROOT_DIR, 'public/renderer.js')],
+  ['/vendor/three.module.js', resolve(ROOT_DIR, 'node_modules/three/build/three.module.js')],
+  ['/vendor/three.core.js', resolve(ROOT_DIR, 'node_modules/three/build/three.core.js')],
+]);
+
+const CONTENT_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+};
+
+function setSecurityHeaders(response) {
+  response.setHeader(
+    'Content-Security-Policy',
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; font-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+  );
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  response.setHeader('Referrer-Policy', 'no-referrer');
+  response.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  response.setHeader('X-Frame-Options', 'DENY');
+  response.setHeader(
+    'Permissions-Policy',
+    'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), midi=(), xr-spatial-tracking=()',
+  );
+  response.setHeader('Cache-Control', 'no-store');
+}
+
+function sendJson(response, status, body, traceId) {
+  const payload = Buffer.from(JSON.stringify(body));
+  response.statusCode = status;
+  response.setHeader('Content-Type', 'application/json; charset=utf-8');
+  response.setHeader('Content-Length', payload.length);
+  response.setHeader('X-Trace-Id', traceId);
+  response.end(payload);
+}
+
+function requestOriginAllowed(request) {
+  const fetchSite = request.headers['sec-fetch-site'];
+  if (fetchSite === 'cross-site') return false;
+  const origin = request.headers.origin;
+  if (!origin) return true;
+  try {
+    return new URL(origin).host === request.headers.host;
+  } catch {
+    return false;
+  }
+}
+
+function consumeRateLimit(request) {
+  const address = request.socket.remoteAddress ?? 'unknown';
+  const now = Date.now();
+  const prior = rateBuckets.get(address) ?? [];
+  const recent = prior.filter((timestamp) => now - timestamp < 60000);
+  if (recent.length >= 4) return false;
+  recent.push(now);
+  rateBuckets.set(address, recent);
+  return true;
+}
+
+async function readJson(request, maxBytes) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > maxBytes) {
+      const error = new Error('Request body exceeds limit');
+      error.code = 'BODY_TOO_LARGE';
+      throw error;
+    }
+    chunks.push(chunk);
+  }
+  if (size === 0) return {};
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    const error = new Error('Request body must be valid JSON');
+    error.code = 'INVALID_JSON';
+    throw error;
+  }
+}
+
+async function serveStatic(pathname, response, traceId) {
+  const filePath = STATIC_FILES.get(pathname);
+  if (!filePath) return false;
+  try {
+    const content = await readFile(filePath);
+    response.statusCode = 200;
+    response.setHeader('Content-Type', CONTENT_TYPES[extname(filePath)] ?? 'application/octet-stream');
+    response.setHeader('Content-Length', content.length);
+    response.setHeader('X-Trace-Id', traceId);
+    if (pathname.startsWith('/vendor/')) response.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    response.end(content);
+  } catch {
+    sendJson(response, 404, { error: { code: 'NOT_FOUND', message: 'Asset not found' } }, traceId);
+  }
+  return true;
+}
+
+function safeLog(fields) {
+  process.stdout.write(JSON.stringify({ timestamp: new Date().toISOString(), ...fields }) + '\n');
+}
+
+const server = createServer(async (request, response) => {
+  const started = performance.now();
+  const traceId = String(request.headers['x-trace-id'] ?? randomUUID()).slice(0, 128);
+  setSecurityHeaders(response);
+  let status = 500;
+  try {
+    const url = new URL(request.url ?? '/', 'http://localhost');
+    const pathname = url.pathname;
+    if (request.method === 'GET' && pathname === '/health') {
+      status = 200;
+      sendJson(
+        response,
+        status,
+        {
+          status: 'ok',
+          api_version: '1.0.0',
+          app: 'mapcog-spatial3d',
+          model: XAI_MODEL,
+          agentConfigured: Boolean(process.env.XAI_API_KEY),
+        },
+        traceId,
+      );
+      return;
+    }
+    if (request.method === 'GET' && pathname === '/api/status') {
+      status = 200;
+      sendJson(
+        response,
+        status,
+        {
+          model: XAI_MODEL,
+          agentConfigured: Boolean(process.env.XAI_API_KEY),
+          registry: registry.id + '@' + registry.version,
+          profile: 'mapcog.web.lowram@0.1.1',
+          requestToken: API_TOKEN,
+          limits: {
+            promptCharacters: 8000,
+            expandedEntities: 5000,
+            requestsPerMinute: 4,
+          },
+        },
+        traceId,
+      );
+      return;
+    }
+    if (request.method === 'POST' && pathname.startsWith('/api/')) {
+      if (!requestOriginAllowed(request)) {
+        status = 403;
+        sendJson(response, status, { error: { code: 'ORIGIN_DENIED', message: 'Cross-site request denied' } }, traceId);
+        return;
+      }
+      if (request.headers['x-mapcog-token'] !== API_TOKEN) {
+        status = 403;
+        sendJson(response, status, { error: { code: 'TOKEN_REQUIRED', message: 'Request token is missing or invalid' } }, traceId);
+        return;
+      }
+      if (!consumeRateLimit(request)) {
+        status = 429;
+        sendJson(response, status, { error: { code: 'RATE_LIMIT', message: 'Request limit reached; retry in one minute' } }, traceId);
+        return;
+      }
+      if (pathname === '/api/compile') {
+        const body = await readJson(request, 300000);
+        const source = typeof body.source === 'string' ? body.source : typeof body.mtl === 'string' ? body.mtl : '';
+        const compiled = compileMapcog(source, registry);
+        status = 200;
+        sendJson(
+          response,
+          status,
+          {
+            scene: compiled.scene,
+            diagnostics: compiled.diagnostics,
+            validation: compiled.validation,
+            canonicalSource: compiled.canonicalSource,
+          },
+          traceId,
+        );
+        return;
+      }
+      if (pathname === '/api/agent/generate') {
+        const body = await readJson(request, 20000);
+        const prompt = typeof body.prompt === 'string' ? body.prompt : '';
+        let generated;
+        try {
+          generated = await generateValidatedScene({
+            apiKey: process.env.XAI_API_KEY,
+            prompt,
+            registry,
+            traceId,
+          });
+        } catch (error) {
+          if (!(error instanceof AgentValidationError)) throw error;
+          const agent = error.agent;
+          status = 422;
+          safeLog({
+            traceId,
+            method: request.method,
+            route: request.url,
+            status,
+            durationMs: Math.round(performance.now() - started),
+            errorCode: error.code,
+            rejectedSourceBytes: Buffer.byteLength(agent.source, 'utf8'),
+            generationAttempts: agent.generationAttempts,
+          });
+          sendJson(
+            response,
+            status,
+            {
+              error: {
+                code: error.code,
+                message: error.message,
+                repairLine: error.repairLine,
+              },
+              agent: {
+                title: agent.title,
+                summary: agent.summary,
+                source: agent.source,
+                warnings: agent.warnings,
+                model: agent.model,
+                usage: agent.usage,
+                generationAttempts: agent.generationAttempts,
+                zeroDataRetention: agent.zeroDataRetention,
+              },
+            },
+            traceId,
+          );
+          return;
+        }
+        const { agent, compiled } = generated;
+        status = 200;
+        sendJson(
+          response,
+          status,
+          {
+            agent: {
+              title: agent.title,
+              summary: agent.summary,
+              source: agent.source,
+              warnings: agent.warnings,
+              model: agent.model,
+              responseId: agent.responseId,
+              usage: agent.usage,
+              generationAttempts: agent.generationAttempts,
+              zeroDataRetention: agent.zeroDataRetention,
+            },
+            scene: compiled.scene,
+            diagnostics: compiled.diagnostics,
+            validation: compiled.validation,
+            canonicalSource: compiled.canonicalSource,
+          },
+          traceId,
+        );
+        return;
+      }
+    }
+    if (request.method === 'GET' && (await serveStatic(pathname, response, traceId))) {
+      status = response.statusCode;
+      return;
+    }
+    status = 404;
+    sendJson(response, status, { error: { code: 'NOT_FOUND', message: 'Route not found' } }, traceId);
+  } catch (error) {
+    if (error instanceof MapcogSyntaxError || error instanceof MapcogSemanticError) status = 400;
+    else if (error.code === 'INVALID_JSON' || error.code === 'INVALID_PROMPT') status = 400;
+    else if (error.code === 'BODY_TOO_LARGE') status = 413;
+    else if (String(error.code ?? '').startsWith('XAI_') || error.code === 'AGENT_NOT_CONFIGURED') status = 502;
+    else status = 500;
+    sendJson(
+      response,
+      status,
+      {
+        error: {
+          code: error.code ?? 'INTERNAL_ERROR',
+          message: status === 500 ? 'Internal server error' : error.message,
+          ...(error.repairLine ? { repairLine: error.repairLine } : {}),
+        },
+      },
+      traceId,
+    );
+    safeLog({
+      traceId,
+      method: request.method,
+      route: request.url,
+      status,
+      durationMs: Math.round(performance.now() - started),
+      errorCode: error.code ?? 'INTERNAL_ERROR',
+      errorName: String(error.name ?? 'Error').slice(0, 80),
+      errorMessage: String(error.message ?? 'Unknown error').slice(0, 500),
+    });
+  } finally {
+    if (status < 400) {
+      safeLog({
+        traceId,
+        method: request.method,
+        route: request.url,
+        status,
+        durationMs: Math.round(performance.now() - started),
+      });
+    }
+  }
+});
+
+server.requestTimeout = 130000;
+server.headersTimeout = 10000;
+server.keepAliveTimeout = 5000;
+
+server.listen(PORT, HOST, () => {
+  safeLog({
+    event: 'server_started',
+    host: HOST,
+    port: PORT,
+    model: XAI_MODEL,
+    agentConfigured: Boolean(process.env.XAI_API_KEY),
+    envKeys: ['XAI_API_KEY'],
+  });
+});

@@ -1,0 +1,138 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizeModelSource, parseGrokStructuredOutput } from '../src/agent.mjs';
+import { AgentValidationError, generateValidatedScene } from '../src/agent-pipeline.mjs';
+import { compileMapcog } from '../src/mtl/compiler.mjs';
+import { loadRegistry } from '../src/registry.mjs';
+
+const VALID_SOURCE = [
+  'W seed=73 u=m tod=dusk',
+  'P ch chair1 @0,0,0 label="Reading Chair"',
+  'C beth @chair1 label="Beth Carter"',
+].join('\n');
+const INVALID_SOURCE = 'W seed=73 u=m tod=dusk\nP zz bad label="Bad Code"';
+
+function agentResult(source, tokenBase = 1) {
+  return {
+    title: 'Test scene',
+    summary: 'A deterministic labeled test scene.',
+    source,
+    warnings: [],
+    model: 'grok-4.3',
+    responseId: 'response-' + tokenBase,
+    usage: {
+      inputTokens: tokenBase,
+      outputTokens: tokenBase + 1,
+      totalTokens: tokenBase + 2,
+      cachedTokens: 0,
+      costUsdTicks: tokenBase + 3,
+    },
+    zeroDataRetention: true,
+  };
+}
+
+test('normalizes whole model wrappers without weakening the compiler', async () => {
+  const fence = String.fromCharCode(96).repeat(3);
+  const wrapped = '\u200B' + fence + 'mapcog\n' + VALID_SOURCE + '\n' + fence + '\u2060';
+  assert.equal(normalizeModelSource(wrapped), VALID_SOURCE);
+  assert.equal(normalizeModelSource('Mapcog: ' + VALID_SOURCE), VALID_SOURCE);
+
+  const registry = await loadRegistry();
+  assert.throws(() => compileMapcog(VALID_SOURCE + '\ntrailing prose', registry), /Unknown statement prefix/);
+});
+
+test('parses a whole fenced structured response and classifies incomplete output', () => {
+  const fence = String.fromCharCode(96).repeat(3);
+  const structured = agentResult(VALID_SOURCE);
+  const payload = {
+    status: 'completed',
+    output: [{ type: 'message', content: [{ type: 'output_text', text: fence + 'json\n' + JSON.stringify(structured) + '\n' + fence }] }],
+  };
+  assert.deepEqual(parseGrokStructuredOutput(payload), structured);
+  assert.throws(
+    () => parseGrokStructuredOutput({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } }),
+    (error) => {
+      assert.equal(error.code, 'XAI_INCOMPLETE');
+      assert.match(error.message, /reason=max_output_tokens/);
+      return true;
+    },
+  );
+});
+
+test('regenerates once after deterministic validation and sends a bounded E line', async () => {
+  const registry = await loadRegistry();
+  const calls = [];
+  const outputs = [agentResult(INVALID_SOURCE, 10), agentResult(VALID_SOURCE, 20)];
+  const generate = async (options) => {
+    calls.push(options);
+    return outputs.shift();
+  };
+  const result = await generateValidatedScene({
+    apiKey: 'test-key-not-sent',
+    prompt: 'A labeled test scene with Beth',
+    registry,
+    traceId: 'test-trace',
+    generate,
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].validationFeedback, null);
+  assert.equal(calls[1].validationFeedback.code, 'MCG201');
+  assert.match(calls[1].validationFeedback.repairLine, /^E /);
+  assert.equal(JSON.stringify(calls[1].validationFeedback).includes(INVALID_SOURCE), false);
+  assert.equal(result.agent.source, VALID_SOURCE);
+  assert.equal(result.agent.generationAttempts, 2);
+  assert.equal(result.agent.usage.totalTokens, 34);
+  assert.match(result.agent.warnings[0], /Mapcog validator/);
+  assert.equal(result.compiled.validation.personLabels, 1);
+});
+
+test('caps invalid model generations at two attempts', async () => {
+  const registry = await loadRegistry();
+  let calls = 0;
+  const generate = async () => {
+    calls += 1;
+    return agentResult(INVALID_SOURCE, calls);
+  };
+  await assert.rejects(
+    generateValidatedScene({
+      apiKey: 'test-key-not-sent',
+      prompt: 'A tiny test scene',
+      registry,
+      traceId: 'test-trace',
+      generate,
+    }),
+    (error) => {
+      assert.ok(error instanceof AgentValidationError);
+      assert.equal(error.code, 'MCG201');
+      assert.equal(error.agent.generationAttempts, 2);
+      return true;
+    },
+  );
+  assert.equal(calls, 2);
+});
+
+test('retries one incomplete provider response within the same two-attempt cap', async () => {
+  const registry = await loadRegistry();
+  const calls = [];
+  const incomplete = new Error('safe incomplete response');
+  incomplete.code = 'XAI_INCOMPLETE';
+  incomplete.usage = agentResult('', 5).usage;
+  incomplete.zeroDataRetention = true;
+  const generate = async (options) => {
+    calls.push(options);
+    if (calls.length === 1) throw incomplete;
+    return agentResult(VALID_SOURCE, 10);
+  };
+  const result = await generateValidatedScene({
+    apiKey: 'test-key-not-sent',
+    prompt: 'A tiny labeled test scene',
+    registry,
+    traceId: 'test-trace',
+    generate,
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].validationFeedback, null);
+  assert.equal(result.agent.generationAttempts, 2);
+  assert.equal(result.agent.usage.totalTokens, 19);
+  assert.match(result.agent.warnings[0], /incomplete or unreadable/);
+});

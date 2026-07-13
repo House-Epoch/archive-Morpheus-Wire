@@ -1,0 +1,1336 @@
+import * as THREE from '/vendor/three.module.js';
+
+/**
+ * Mapcog Spatial3D renderer.
+ *
+ * Ported from MapCog.ai-prefix-form (worldloom viewer + camera_labels policy):
+ * - semantic mesh registry (entity-owned primitives)
+ * - camera-visible only labels (frustum + raycast ownership)
+ * - name + description panels
+ * - adaptive layout: direct leaders, or numbered dense rail when crowded
+ *
+ * Keeps the low-RAM profile: InstancedMesh beauty pass + 2D label canvas.
+ */
+
+const DEG = Math.PI / 180;
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+
+const LABEL_PAD = 6;
+const VIEW_INSET = 10;
+const OVERLAY_DEBOUNCE_MS = 90;
+const MARKER_PALETTE = ['#f0b429', '#5ec8f0', '#e07070', '#7dcea0', '#c39bd3', '#f5b041'];
+
+const PLACE_OFFSETS = (() => {
+  const out = [[0, -18]];
+  for (let ring = 1; ring <= 14; ring += 1) {
+    const step = Math.max(18, 14 + ring * 6);
+    const n = Math.max(6, ring * 6);
+    for (let i = 0; i < n; i += 1) {
+      const ang = (i / n) * Math.PI * 2 - Math.PI / 2;
+      out.push([Math.round(Math.cos(ang) * step * ring * 0.55), Math.round(Math.sin(ang) * step * ring * 0.4)]);
+    }
+  }
+  return out;
+})();
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+function geometryKey(primitive) {
+  return JSON.stringify({
+    shape: primitive.shape,
+    size: primitive.size ?? null,
+    radius: primitive.radius ?? null,
+    height: primitive.height ?? null,
+    segments: primitive.segments ?? null,
+  });
+}
+
+function materialKey(primitive) {
+  return [primitive.color, primitive.opacity, primitive.wireframe].join('|');
+}
+
+// ---------- layout geometry (aligned with MapCog viewer_label_layout_harness) ----------
+
+function rectsOverlap(a, b) {
+  return !(
+    a.x + a.w + LABEL_PAD <= b.x ||
+    b.x + b.w + LABEL_PAD <= a.x ||
+    a.y + a.h + LABEL_PAD <= b.y ||
+    b.y + b.h + LABEL_PAD <= a.y
+  );
+}
+
+function rectsOverlapStrict(a, b) {
+  return !(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y);
+}
+
+function rectHitsReserved(rect, reserved) {
+  for (let i = 0; i < (reserved || []).length; i += 1) {
+    if (rectsOverlapStrict(rect, reserved[i])) return reserved[i];
+  }
+  return null;
+}
+
+function orient2(px, py, qx, qy, rx, ry) {
+  const v = (qy - py) * (rx - qx) - (qx - px) * (ry - qy);
+  if (Math.abs(v) < 1e-6) return 0;
+  return v > 0 ? 1 : 2;
+}
+
+function onSeg2(px, py, qx, qy, rx, ry) {
+  return (
+    qx <= Math.max(px, rx) + 1e-6 &&
+    qx + 1e-6 >= Math.min(px, rx) &&
+    qy <= Math.max(py, ry) + 1e-6 &&
+    qy + 1e-6 >= Math.min(py, ry)
+  );
+}
+
+function pointOnSegmentInterior(px, py, ax, ay, bx, by) {
+  if (orient2(ax, ay, bx, by, px, py) !== 0) return false;
+  if (!onSeg2(ax, ay, px, py, bx, by)) return false;
+  const eps = 1.0;
+  if (Math.hypot(px - ax, py - ay) < eps || Math.hypot(px - bx, py - by) < eps) return false;
+  return true;
+}
+
+function segmentsProperCross(ax, ay, bx, by, cx, cy, dx, dy) {
+  const o1 = orient2(ax, ay, bx, by, cx, cy);
+  const o2 = orient2(ax, ay, bx, by, dx, dy);
+  const o3 = orient2(cx, cy, dx, dy, ax, ay);
+  const o4 = orient2(cx, cy, dx, dy, bx, by);
+  if (o1 !== o2 && o3 !== o4) {
+    const den = (ax - bx) * (cy - dy) - (ay - by) * (cx - dx);
+    if (Math.abs(den) < 1e-9) return false;
+    const t = ((ax - cx) * (cy - dy) - (ay - cy) * (cx - dx)) / den;
+    if (t <= 1e-6 || t >= 1 - 1e-6) return false;
+    const u = ((ax - cx) * (ay - by) - (ay - cy) * (ax - bx)) / den;
+    if (u <= 1e-6 || u >= 1 - 1e-6) return false;
+    return true;
+  }
+  return false;
+}
+
+function segmentsCollinearOverlap(ax, ay, bx, by, cx, cy, dx, dy) {
+  if (orient2(ax, ay, bx, by, cx, cy) !== 0 || orient2(ax, ay, bx, by, dx, dy) !== 0) return false;
+  const abx = bx - ax;
+  const aby = by - ay;
+  const useX = Math.abs(abx) >= Math.abs(aby);
+  function param(x, y) {
+    if (useX) return abx === 0 ? 0 : (x - ax) / abx;
+    return aby === 0 ? 0 : (y - ay) / aby;
+  }
+  let t0 = param(cx, cy);
+  let t1 = param(dx, dy);
+  if (t0 > t1) {
+    const tmp = t0;
+    t0 = t1;
+    t1 = tmp;
+  }
+  return Math.min(1, t1) - Math.max(0, t0) > 1e-3;
+}
+
+function segmentsTJunction(ax, ay, bx, by, cx, cy, dx, dy) {
+  return (
+    pointOnSegmentInterior(ax, ay, cx, cy, dx, dy) ||
+    pointOnSegmentInterior(bx, by, cx, cy, dx, dy) ||
+    pointOnSegmentInterior(cx, cy, ax, ay, bx, by) ||
+    pointOnSegmentInterior(dx, dy, ax, ay, bx, by)
+  );
+}
+
+function segmentsForbiddenIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+  if (Math.hypot(bx - ax, by - ay) < 1e-6 || Math.hypot(dx - cx, dy - cy) < 1e-6) return false;
+  if (segmentsProperCross(ax, ay, bx, by, cx, cy, dx, dy)) return true;
+  if (segmentsCollinearOverlap(ax, ay, bx, by, cx, cy, dx, dy)) return true;
+  if (segmentsTJunction(ax, ay, bx, by, cx, cy, dx, dy)) return true;
+  return false;
+}
+
+function measureLabel(name, desc, opts = {}) {
+  const maxW = opts.maxW != null ? opts.maxW : opts.rail ? 160 : 168;
+  const charW = opts.rail ? 5.6 : 6.4;
+  const nameLines = Math.max(1, Math.ceil((String(name).length * charW) / Math.max(48, maxW - 10)));
+  let descLines = Math.max(1, Math.ceil((String(desc || '').length * charW) / Math.max(48, maxW - 10)));
+  if (!opts.rail) descLines = Math.min(descLines, 3);
+  if (opts.rail) descLines = Math.min(descLines, 6);
+  const lhName = opts.rail ? 12 : 13;
+  const lhDesc = opts.rail ? 11 : 12;
+  const badgeExtra = opts.rail ? 4 : 0;
+  const h = 6 + badgeExtra + nameLines * lhName + 2 + descLines * lhDesc;
+  const nw = Math.min(
+    maxW,
+    Math.max(72, Math.max(String(name).length, Math.min(String(desc || '').length, 28)) * charW + 10 + (opts.rail ? 18 : 0)),
+  );
+  return { w: nw, h: h + 4, nameLines, descLines, lhName, lhDesc };
+}
+
+function tryDirectLabelLayout(candidates, minX, maxX, minY, maxY, reserved) {
+  reserved = reserved || [];
+  const placed = [];
+  const layouts = [];
+  for (let ci = 0; ci < candidates.length; ci += 1) {
+    const c = candidates[ci];
+    const bw = c.size.w;
+    const bh = c.size.h;
+    if (bw > maxX - minX + 1 || bh > maxY - minY + 1) return null;
+    let chosen = null;
+    for (let i = 0; i < PLACE_OFFSETS.length; i += 1) {
+      const ox = PLACE_OFFSETS[i][0];
+      const oy = PLACE_OFFSETS[i][1];
+      let left = c.proj.x + ox - bw / 2;
+      let top = c.proj.y + oy - bh;
+      const rawL = left;
+      const rawT = top;
+      left = Math.min(maxX - bw, Math.max(minX, left));
+      top = Math.min(maxY - bh, Math.max(minY, top));
+      if (Math.abs(left - rawL) > 8 || Math.abs(top - rawT) > 8) continue;
+      const rect = { x: left, y: top, w: bw, h: bh };
+      if (rectHitsReserved(rect, reserved)) continue;
+      let hit = false;
+      for (let j = 0; j < placed.length; j += 1) {
+        if (rectsOverlap(rect, placed[j])) {
+          hit = true;
+          break;
+        }
+      }
+      if (!hit) {
+        chosen = {
+          rect,
+          ox,
+          oy,
+          displaced: ox !== 0 || oy !== -18,
+          column: false,
+          overflow: false,
+          badgeOnly: false,
+        };
+        break;
+      }
+    }
+    if (!chosen) return null;
+    placed.push(chosen.rect);
+    layouts.push({ c, chosen });
+  }
+  return layouts;
+}
+
+function sideTopClearance(side, reserved, baseMinY, viewW) {
+  let top = baseMinY;
+  (reserved || []).forEach((r) => {
+    if (r.y > 160) return;
+    const mid = r.x + r.w * 0.5;
+    if (side === 'left' && mid < viewW * 0.55) top = Math.max(top, r.y + r.h + 8);
+    if (side === 'right' && mid > viewW * 0.45) top = Math.max(top, r.y + r.h + 8);
+  });
+  return top;
+}
+
+function layoutRailLabels(candidates, minX, maxX, minY, maxY, reserved) {
+  reserved = reserved || [];
+  const viewW = Math.max(1, maxX - minX);
+  const viewH = Math.max(1, maxY - minY);
+  const midX = (minX + maxX) * 0.5;
+  const sortY = (a, b) => {
+    if (a.proj.y !== b.proj.y) return a.proj.y - b.proj.y;
+    if (a.proj.x !== b.proj.x) return a.proj.x - b.proj.x;
+    return String(a.id).localeCompare(String(b.id));
+  };
+  const sorted = candidates.slice().sort(sortY);
+  const n = sorted.length;
+  const narrow = viewW < 520;
+  const probeW = Math.min(narrow ? Math.floor(viewW * 0.36) : 200, Math.max(88, Math.floor(viewW * (narrow ? 0.36 : 0.24))));
+  let totalH = 0;
+  sorted.forEach((c) => {
+    totalH += measureLabel(c.label, c.desc, { rail: true, maxW: probeW }).h + LABEL_PAD;
+  });
+  let nCols = 1;
+  if (totalH > viewH * 0.92 && n > 1) nCols = 2;
+  nCols = Math.min(nCols, n);
+  const colW =
+    nCols === 1
+      ? Math.min(probeW, Math.max(88, Math.floor(viewW * (narrow ? 0.36 : 0.24))))
+      : Math.min(narrow ? Math.floor(viewW * 0.34) : 160, Math.max(80, Math.floor((viewW - 24) / 2) - 4));
+  const markerOf = Object.create(null);
+  sorted.forEach((c, i) => {
+    markerOf[c.id] = i + 1;
+  });
+  let bands;
+  if (nCols === 1) {
+    const meanX = sorted.reduce((s, c) => s + c.proj.x, 0) / Math.max(1, n);
+    const side = meanX > midX ? 'left' : 'right';
+    bands = [{ side, items: sorted.slice() }];
+  } else {
+    const rightItems = [];
+    const leftItems = [];
+    sorted.forEach((c, i) => {
+      (i % 2 === 0 ? rightItems : leftItems).push(c);
+    });
+    bands = [
+      { side: 'right', items: rightItems },
+      { side: 'left', items: leftItems },
+    ];
+  }
+  const layouts = [];
+  const placed = [];
+  const fullW = maxX + minX;
+  bands.forEach((band) => {
+    if (!band.items.length) return;
+    const measured = band.items.map((c) => ({
+      c,
+      size: measureLabel(c.label, c.desc, { rail: true, maxW: colW }),
+      markerIndex: markerOf[c.id],
+    }));
+    const left = band.side === 'right' ? maxX - colW : minX;
+    const bandMinY = sideTopClearance(band.side, reserved, minY, fullW || viewW);
+    let y = bandMinY;
+    measured.forEach((m) => {
+      const bw = Math.min(m.size.w, colW);
+      const bh = m.size.h;
+      let top = Math.min(maxY - bh, Math.max(bandMinY, y));
+      const leftClamped = Math.min(maxX - bw, Math.max(minX, left));
+      let guard = 0;
+      let rect = { x: leftClamped, y: top, w: bw, h: bh };
+      while (guard++ < 64) {
+        let hit = null;
+        for (let j = 0; j < placed.length; j += 1) {
+          if (rectsOverlap(rect, placed[j])) {
+            hit = placed[j];
+            break;
+          }
+        }
+        const resHit = rectHitsReserved(rect, reserved);
+        if (!hit && !resHit) break;
+        if (hit) top = hit.y + hit.h + LABEL_PAD;
+        else top = resHit.y + resHit.h + LABEL_PAD;
+        rect = { x: leftClamped, y: Math.min(maxY - bh, Math.max(bandMinY, top)), w: bw, h: bh };
+      }
+      const overflow =
+        rect.y + rect.h > maxY + 1 ||
+        rect.x + rect.w > maxX + 1 ||
+        rect.x < minX - 1 ||
+        rect.y < minY - 1 ||
+        !!rectHitsReserved(rect, reserved);
+      let collides = false;
+      for (let j = 0; j < placed.length; j += 1) {
+        if (rectsOverlap(rect, placed[j])) collides = true;
+      }
+      const chosen = {
+        rect,
+        ox: 0,
+        oy: 0,
+        displaced: true,
+        column: true,
+        overflow: !!overflow || collides,
+        markerIndex: m.markerIndex,
+        markerColor: MARKER_PALETTE[(m.markerIndex - 1) % MARKER_PALETTE.length],
+        side: band.side,
+        badgeOnly: true,
+        measure: m.size,
+      };
+      placed.push(rect);
+      layouts.push({ c: m.c, chosen });
+      y = rect.y + rect.h + LABEL_PAD;
+    });
+  });
+  layouts.sort((a, b) => (a.chosen.markerIndex | 0) - (b.chosen.markerIndex | 0));
+  return layouts;
+}
+
+function anchorsTightlyClustered(cands) {
+  if (cands.length < 3) return false;
+  let minD = Infinity;
+  for (let i = 0; i < cands.length; i += 1) {
+    for (let j = i + 1; j < cands.length; j += 1) {
+      const d = Math.hypot(cands[i].proj.x - cands[j].proj.x, cands[i].proj.y - cands[j].proj.y);
+      if (d < minD) minD = d;
+    }
+  }
+  return minD < 56;
+}
+
+function wrapText(ctx, text, maxWidth, maxLines) {
+  const words = String(text || '').split(/\s+/).filter(Boolean);
+  if (!words.length) return [''];
+  const lines = [];
+  let line = words[0];
+  for (let i = 1; i < words.length; i += 1) {
+    const trial = line + ' ' + words[i];
+    if (ctx.measureText(trial).width <= maxWidth) line = trial;
+    else {
+      lines.push(line);
+      line = words[i];
+      if (lines.length >= maxLines) break;
+    }
+  }
+  if (lines.length < maxLines) lines.push(line);
+  else if (lines.length) {
+    const last = lines[lines.length - 1];
+    lines[lines.length - 1] = last.length > 3 ? last.slice(0, Math.max(1, last.length - 1)) + '…' : last;
+  }
+  return lines.slice(0, maxLines);
+}
+
+export class MapcogRenderer {
+  constructor(canvas, labelCanvas, callbacks = {}) {
+    this.canvas = canvas;
+    this.labelCanvas = labelCanvas;
+    this.labelContext = labelCanvas.getContext('2d', { alpha: true, desynchronized: true });
+    this.callbacks = callbacks;
+    this.world = new THREE.Group();
+    this.selectableMeshes = [];
+    this.geometryCache = new Map();
+    this.materialCache = new Map();
+    this.target = new THREE.Vector3();
+    this.spherical = { theta: 0.75, phi: 1.05, radius: 24 };
+    this.drag = null;
+    this.compiledGpuEstimate = 0;
+    this.compiledEntityCount = 0;
+    this.labels = [];
+    this.semanticEntries = new Map(); // entityId -> entry
+    this.layoutState = { mode: 'direct', layouts: [], leaders: [], visibleIds: [] };
+    this.overlayDirty = true;
+    this.overlayTimer = null;
+    this.labelCanvas.dataset.labelCount = '0';
+    this.labelCanvas.dataset.visibleLabelCount = '0';
+    this.labelCanvas.dataset.personLabelCount = '0';
+    this.labelCanvas.dataset.layoutMode = 'direct';
+
+    // Scratch vectors (avoid per-frame alloc)
+    this._v = new THREE.Vector3();
+    this._ndc = new THREE.Vector3();
+    this._box = new THREE.Box3();
+    this._sphere = new THREE.Sphere();
+    this._frustum = new THREE.Frustum();
+    this._projMat = new THREE.Matrix4();
+    this._mat4 = new THREE.Matrix4();
+    this._size = new THREE.Vector3();
+    this._center = new THREE.Vector3();
+
+    const context = canvas.getContext('webgl2', {
+      alpha: false,
+      antialias: true,
+      depth: true,
+      powerPreference: 'low-power',
+      preserveDrawingBuffer: false,
+    });
+    if (!context) {
+      this.available = false;
+      callbacks.onCapability?.(false);
+      return;
+    }
+
+    this.available = true;
+    this.renderer = new THREE.WebGLRenderer({ canvas, context, antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color('#0b1016');
+    this.scene.fog = new THREE.Fog('#0b1016', 55, 145);
+    this.scene.add(this.world);
+
+    this.camera = new THREE.PerspectiveCamera(48, 1, 0.05, 400);
+    this.scene.add(new THREE.HemisphereLight('#cfdded', '#382f25', 1.55));
+    const keyLight = new THREE.DirectionalLight('#ffd9a3', 2.2);
+    keyLight.position.set(12, 22, 8);
+    this.scene.add(keyLight);
+
+    const grid = new THREE.GridHelper(160, 80, '#39434e', '#202832');
+    grid.material.transparent = true;
+    grid.material.opacity = 0.56;
+    grid.material.depthWrite = false;
+    grid.userData.semanticId = 'ground:grid';
+    this.scene.add(grid);
+
+    this.raycaster = new THREE.Raycaster();
+    if (this.raycaster.params) {
+      this.raycaster.params.Line = Object.assign({}, this.raycaster.params.Line || {}, { threshold: 0.75 });
+      this.raycaster.params.Points = Object.assign({}, this.raycaster.params.Points || {}, { threshold: 0.75 });
+    }
+    this.pointer = new THREE.Vector2();
+    this.bindInput();
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(canvas);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        this.markOverlayDirty();
+        this.render();
+      }
+    });
+    callbacks.onCapability?.(true);
+  }
+
+  bindInput() {
+    this.canvas.addEventListener('pointerdown', (event) => {
+      this.canvas.setPointerCapture(event.pointerId);
+      this.drag = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        lastX: event.clientX,
+        lastY: event.clientY,
+        distance: 0,
+      };
+    });
+    this.canvas.addEventListener('pointermove', (event) => {
+      if (!this.drag || this.drag.id !== event.pointerId) return;
+      const dx = event.clientX - this.drag.lastX;
+      const dy = event.clientY - this.drag.lastY;
+      this.drag.distance += Math.abs(dx) + Math.abs(dy);
+      this.drag.lastX = event.clientX;
+      this.drag.lastY = event.clientY;
+      this.spherical.theta -= dx * 0.006;
+      this.spherical.phi = THREE.MathUtils.clamp(this.spherical.phi + dy * 0.005, 0.18, Math.PI / 2 - 0.02);
+      this.updateCamera();
+      this.markOverlayDirty();
+      this.render();
+    });
+    this.canvas.addEventListener('pointerup', (event) => {
+      if (!this.drag || this.drag.id !== event.pointerId) return;
+      if (this.drag.distance < 5) this.pick(event.clientX, event.clientY);
+      this.drag = null;
+      this.markOverlayDirty();
+    });
+    this.canvas.addEventListener(
+      'wheel',
+      (event) => {
+        event.preventDefault();
+        this.spherical.radius = THREE.MathUtils.clamp(
+          this.spherical.radius * Math.exp(event.deltaY * 0.001),
+          2.5,
+          160,
+        );
+        this.updateCamera();
+        this.markOverlayDirty();
+        this.render();
+      },
+      { passive: false },
+    );
+  }
+
+  createGeometry(primitive) {
+    if (primitive.shape === 'box') {
+      return new THREE.BoxGeometry(primitive.size[0], primitive.size[1], primitive.size[2], 1, 1, 1);
+    }
+    if (primitive.shape === 'sphere') {
+      return new THREE.SphereGeometry(primitive.radius, 16, 12);
+    }
+    if (primitive.shape === 'cone') {
+      return new THREE.ConeGeometry(primitive.radius, primitive.height, primitive.segments ?? 12, 1);
+    }
+    if (primitive.shape === 'cylinder') {
+      return new THREE.CylinderGeometry(primitive.radius, primitive.radius, primitive.height, 12, 1);
+    }
+    return new THREE.BoxGeometry(1, 1, 1);
+  }
+
+  getGeometry(primitive) {
+    const key = geometryKey(primitive);
+    if (!this.geometryCache.has(key)) this.geometryCache.set(key, this.createGeometry(primitive));
+    return this.geometryCache.get(key);
+  }
+
+  getMaterial(primitive) {
+    const key = materialKey(primitive);
+    if (!this.materialCache.has(key)) {
+      const opacity = primitive.opacity ?? 1;
+      this.materialCache.set(
+        key,
+        new THREE.MeshStandardMaterial({
+          color: primitive.color,
+          roughness: 0.78,
+          metalness: primitive.semanticId.includes('vehicle') ? 0.18 : 0.03,
+          transparent: opacity < 1,
+          opacity,
+          wireframe: Boolean(primitive.wireframe),
+          depthWrite: opacity >= 0.5,
+        }),
+      );
+    }
+    return this.materialCache.get(key);
+  }
+
+  matrixFor(primitive) {
+    const position = new THREE.Vector3(...primitive.position);
+    const scale = new THREE.Vector3(...primitive.scale);
+    const yaw = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, primitive.rotation[0] * DEG);
+    const pitch = new THREE.Quaternion().setFromAxisAngle(X_AXIS, primitive.rotation[1] * DEG);
+    const roll = new THREE.Quaternion().setFromAxisAngle(Z_AXIS, -primitive.rotation[2] * DEG);
+    const rotation = yaw.multiply(pitch).multiply(roll);
+    return new THREE.Matrix4().compose(position, rotation, scale);
+  }
+
+  clearWorld() {
+    this.scene.remove(this.world);
+    for (const geometry of this.geometryCache.values()) geometry.dispose();
+    for (const material of this.materialCache.values()) material.dispose();
+    this.geometryCache.clear();
+    this.materialCache.clear();
+    this.world = new THREE.Group();
+    this.scene.add(this.world);
+    this.selectableMeshes = [];
+    this.labels = [];
+    this.semanticEntries.clear();
+    this.layoutState = { mode: 'direct', layouts: [], leaders: [], visibleIds: [] };
+    this.labelContext.clearRect(0, 0, this.labelCanvas.width, this.labelCanvas.height);
+    this.renderer.info.reset();
+  }
+
+  deriveLabels(primitives) {
+    const labels = new Map();
+    for (const primitive of primitives) {
+      const id = primitive.entityId ?? primitive.id.split(':')[0];
+      const current = labels.get(id);
+      const height = primitive.size?.[1] ?? primitive.height ?? (primitive.radius ? primitive.radius * 2 : 1);
+      const position = [primitive.position[0], primitive.position[1] + height / 2 + 0.2, primitive.position[2]];
+      if (!current || position[1] > current.position[1]) {
+        labels.set(id, {
+          id,
+          text: primitive.label || id,
+          description: primitive.description || this.fallbackDescription(primitive),
+          kind: primitive.kind === 'person' || String(primitive.semanticId).includes('actor.person') ? 'person' : 'object',
+          semanticId: primitive.semanticId,
+          position,
+          priority: primitive.kind === 'person' ? 0 : 2,
+        });
+      }
+    }
+    return [...labels.values()];
+  }
+
+  fallbackDescription(record) {
+    const kind = record.kind || 'object';
+    const semantic = record.semanticId ? String(record.semanticId).split('.').at(-1) : kind;
+    return humanizeLocal(kind) + ' · ' + humanizeLocal(semantic);
+  }
+
+  /** Build semantic mesh registry — one annotation group per live entity. */
+  buildSemanticRegistry(primitives, labels) {
+    this.semanticEntries.clear();
+    const byEntity = new Map();
+    for (const primitive of primitives) {
+      if (primitive.visible === false) continue;
+      const eid = primitive.entityId ?? primitive.id.split(':')[0];
+      if (!byEntity.has(eid)) byEntity.set(eid, []);
+      byEntity.get(eid).push(primitive);
+    }
+    const labelById = new Map(labels.map((l) => [l.id, l]));
+    for (const [entityId, prims] of byEntity) {
+      const label = labelById.get(entityId);
+      const first = prims[0];
+      const kind = label?.kind ?? first.kind ?? 'object';
+      const text = label?.text ?? first.label ?? entityId;
+      const description = label?.description ?? this.fallbackDescription(first);
+      // Anchor at highest top of owned primitives (MapCog-style top-of-mesh badge).
+      let ax = 0;
+      let ay = -Infinity;
+      let az = 0;
+      let n = 0;
+      for (const p of prims) {
+        const h = p.size?.[1] ?? p.height ?? (p.radius ? p.radius * 2 : 1);
+        const top = p.position[1] + h / 2;
+        ax += p.position[0];
+        az += p.position[2];
+        if (top > ay) ay = top;
+        n += 1;
+      }
+      ax /= Math.max(1, n);
+      az /= Math.max(1, n);
+      if (!Number.isFinite(ay)) ay = first.position[1];
+      this.semanticEntries.set(entityId, {
+        id: entityId,
+        label: text,
+        description,
+        kind,
+        semanticId: label?.semanticId ?? first.semanticId,
+        anchor: new THREE.Vector3(ax, ay + 0.15, az),
+        primitives: prims,
+        active: true,
+        priority: label?.priority ?? (kind === 'person' ? 0 : 2),
+      });
+    }
+  }
+
+  loadScene(sceneIr) {
+    if (!this.available) return;
+    this.clearWorld();
+    this.compiledGpuEstimate = sceneIr.stats?.estimatedGpuBytes ?? 0;
+    this.compiledEntityCount = sceneIr.stats?.entities ?? sceneIr.labels?.length ?? sceneIr.primitives.length;
+    this.labels = [...(sceneIr.labels ?? this.deriveLabels(sceneIr.primitives))]
+      .map((label) => ({
+        ...label,
+        description: label.description || this.fallbackDescription(label),
+      }))
+      .sort((left, right) => (left.priority ?? 2) - (right.priority ?? 2) || left.id.localeCompare(right.id));
+    this.buildSemanticRegistry(sceneIr.primitives, this.labels);
+
+    const people = this.labels.filter((label) => label.kind === 'person');
+    this.labelCanvas.dataset.labelCount = String(this.labels.length);
+    this.labelCanvas.dataset.personLabelCount = String(people.length);
+    this.labelCanvas.setAttribute(
+      'aria-label',
+      this.labels.length +
+        ' entity labels with name and description. Only camera-visible meshes receive layout slots.' +
+        (people.length ? ' People: ' + people.map((label) => label.text).join(', ') + '.' : ''),
+    );
+
+    const groups = new Map();
+    for (const primitive of sceneIr.primitives) {
+      if (primitive.visible === false) continue;
+      const key = geometryKey(primitive) + '::' + materialKey(primitive);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(primitive);
+    }
+
+    for (const primitives of groups.values()) {
+      const first = primitives[0];
+      const mesh = new THREE.InstancedMesh(this.getGeometry(first), this.getMaterial(first), primitives.length);
+      mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+      primitives.forEach((primitive, index) => mesh.setMatrixAt(index, this.matrixFor(primitive)));
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.userData.primitives = primitives;
+      // Semantic id for group-level resolve (instance picks override via instanceId)
+      mesh.userData.semanticId = first.entityId ?? first.id;
+      mesh.computeBoundingBox();
+      mesh.computeBoundingSphere();
+      this.world.add(mesh);
+      this.selectableMeshes.push(mesh);
+    }
+
+    this.world.updateMatrixWorld(true);
+    this.fitCamera();
+    this.overlayDirty = true;
+    this.runOverlayPass();
+    this.render();
+  }
+
+  fitCamera() {
+    const bounds = new THREE.Box3().setFromObject(this.world);
+    if (bounds.isEmpty()) {
+      this.target.set(0, 0, 0);
+      this.spherical.radius = 20;
+    } else {
+      bounds.getCenter(this.target);
+      const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+      const verticalFov = this.camera.fov * DEG;
+      const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * this.camera.aspect);
+      const limitingFov = Math.max(0.2, Math.min(verticalFov, horizontalFov));
+      const fitDistance = sphere.radius / Math.sin(limitingFov / 2);
+      this.spherical.radius = THREE.MathUtils.clamp(fitDistance * 1.18, 8, 140);
+    }
+    this.spherical.theta = 0.72;
+    this.spherical.phi = 1.03;
+    this.updateCamera();
+  }
+
+  updateCamera() {
+    const { theta, phi, radius } = this.spherical;
+    this.camera.position.set(
+      this.target.x + radius * Math.sin(phi) * Math.sin(theta),
+      this.target.y + radius * Math.cos(phi),
+      this.target.z + radius * Math.sin(phi) * Math.cos(theta),
+    );
+    this.camera.lookAt(this.target);
+    this.camera.updateMatrixWorld(true);
+  }
+
+  // ---------- visibility helpers (MapCog sample_raycast path) ----------
+
+  isEffectivelyVisible(obj) {
+    let p = obj;
+    while (p) {
+      if (p.visible === false) return false;
+      p = p.parent;
+    }
+    return true;
+  }
+
+  materialOpacity(obj) {
+    if (!obj || !obj.material) return 1;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    let minOp = 1;
+    for (let i = 0; i < mats.length; i += 1) {
+      const m = mats[i];
+      if (!m) continue;
+      const op = m.opacity != null ? Number(m.opacity) : 1;
+      if (m.transparent || op < 1) minOp = Math.min(minOp, Number.isFinite(op) ? op : 1);
+    }
+    return minOp;
+  }
+
+  isOpaqueOccluder(obj) {
+    if (!this.isEffectivelyVisible(obj)) return false;
+    if (obj.userData?.isEdge) return false;
+    return this.materialOpacity(obj) >= 0.99;
+  }
+
+  resolveHitEntityId(hit) {
+    if (!hit || !hit.object) return null;
+    const obj = hit.object;
+    if (hit.instanceId != null && obj.userData?.primitives?.[hit.instanceId]) {
+      const p = obj.userData.primitives[hit.instanceId];
+      return p.entityId ?? p.id?.split?.(':')?.[0] ?? null;
+    }
+    let o = obj;
+    while (o) {
+      if (o.userData?.semanticId) return o.userData.semanticId;
+      o = o.parent;
+    }
+    return null;
+  }
+
+  classifyRayHits(hits, ownId) {
+    if (!hits || !hits.length) return { kind: 'miss', sid: null, object: null };
+    let sawTranslucentOther = false;
+    for (let i = 0; i < hits.length; i += 1) {
+      const h = hits[i];
+      if (!h || !h.object) continue;
+      if (!this.isEffectivelyVisible(h.object)) continue;
+      if (h.object.userData?.isEdge) continue;
+      const sid = this.resolveHitEntityId(h);
+      if (sid === ownId) return { kind: 'own', sid, object: h.object, hit: h };
+      if (this.isOpaqueOccluder(h.object)) {
+        return { kind: 'opaque_other', sid, object: h.object, hit: h };
+      }
+      sawTranslucentOther = true;
+    }
+    if (sawTranslucentOther) return { kind: 'translucent_only', sid: null, object: null };
+    return { kind: 'miss', sid: null, object: null };
+  }
+
+  projectToPixel(vec3, w, h) {
+    this._ndc.copy(vec3).project(this.camera);
+    if (!Number.isFinite(this._ndc.x) || !Number.isFinite(this._ndc.y) || !Number.isFinite(this._ndc.z)) return null;
+    if (this._ndc.z < -1 || this._ndc.z > 1) return null;
+    return {
+      x: (this._ndc.x * 0.5 + 0.5) * w,
+      y: (-this._ndc.y * 0.5 + 0.5) * h,
+      z: this._ndc.z,
+    };
+  }
+
+  entryWorldPoints(entry) {
+    const pts = [entry.anchor.clone()];
+    for (const p of entry.primitives) {
+      const h = p.size?.[1] ?? p.height ?? (p.radius ? p.radius * 2 : 1);
+      const w = p.size?.[0] ?? (p.radius ? p.radius * 2 : 1);
+      const d = p.size?.[2] ?? (p.radius ? p.radius * 2 : 1);
+      const cx = p.position[0];
+      const cy = p.position[1];
+      const cz = p.position[2];
+      // Interior-biased samples (inset 10%)
+      const ix = Math.max(0.05, w * 0.1);
+      const iy = Math.max(0.05, h * 0.1);
+      const iz = Math.max(0.05, d * 0.1);
+      pts.push(new THREE.Vector3(cx, cy + h / 2 - iy, cz));
+      pts.push(new THREE.Vector3(cx, cy, cz));
+      pts.push(new THREE.Vector3(cx - w / 2 + ix, cy + h / 2 - iy, cz - d / 2 + iz));
+      pts.push(new THREE.Vector3(cx + w / 2 - ix, cy + h / 2 - iy, cz + d / 2 - iz));
+    }
+    return pts;
+  }
+
+  entryInFrustum(entry) {
+    this._projMat.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    this._frustum.setFromProjectionMatrix(this._projMat);
+    // Approximate sphere from primitives
+    let minX = Infinity;
+    let minY = Infinity;
+    let minZ = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    let maxZ = -Infinity;
+    for (const p of entry.primitives) {
+      const hw = (p.size?.[0] ?? (p.radius ? p.radius * 2 : 1)) / 2;
+      const hh = (p.size?.[1] ?? p.height ?? (p.radius ? p.radius * 2 : 1)) / 2;
+      const hd = (p.size?.[2] ?? (p.radius ? p.radius * 2 : 1)) / 2;
+      minX = Math.min(minX, p.position[0] - hw);
+      maxX = Math.max(maxX, p.position[0] + hw);
+      minY = Math.min(minY, p.position[1] - hh);
+      maxY = Math.max(maxY, p.position[1] + hh);
+      minZ = Math.min(minZ, p.position[2] - hd);
+      maxZ = Math.max(maxZ, p.position[2] + hd);
+    }
+    if (!Number.isFinite(minX)) return this._frustum.containsPoint(entry.anchor);
+    this._box.min.set(minX, minY, minZ);
+    this._box.max.set(maxX, maxY, maxZ);
+    this._box.getBoundingSphere(this._sphere);
+    return this._frustum.intersectsSphere(this._sphere) || this._frustum.containsPoint(entry.anchor);
+  }
+
+  /**
+   * Raycast ownership: only meshes with on-screen owned samples become label candidates.
+   * Port of MapCog sampleVisibility fallback path (no full semantic RT — low-RAM).
+   */
+  sampleVisibility(entry, w, h) {
+    const ownId = entry.id;
+    let hitOwn = 0;
+    let hitOther = 0;
+    const ownedSamples = [];
+    const camPos = this.camera.position;
+
+    const considerWorld = (pt) => {
+      const dir = pt.clone().sub(camPos);
+      const dd = dir.length();
+      if (dd < 1e-4) {
+        const proj = this.projectToPixel(pt, w, h);
+        if (proj && proj.x >= 0 && proj.x <= w && proj.y >= 0 && proj.y <= h) {
+          hitOwn += 1;
+          ownedSamples.push({ world: pt.clone(), proj });
+        }
+        return;
+      }
+      dir.multiplyScalar(1 / dd);
+      this.raycaster.set(camPos, dir);
+      this.raycaster.near = 0.01;
+      this.raycaster.far = dd * 1.08;
+      const hits = this.raycaster.intersectObjects(this.selectableMeshes, false);
+      const cls = this.classifyRayHits(hits, ownId);
+      if (cls.kind === 'own') {
+        const world = cls.hit?.point ? cls.hit.point.clone() : pt.clone();
+        const proj = this.projectToPixel(world, w, h);
+        if (proj && proj.x >= 0 && proj.x <= w && proj.y >= 0 && proj.y <= h) {
+          hitOwn += 1;
+          ownedSamples.push({ world, proj });
+        } else if (proj) {
+          hitOwn += 1;
+        }
+      } else if (cls.kind === 'opaque_other') {
+        hitOther += 1;
+      }
+    };
+
+    for (const pt of this.entryWorldPoints(entry)) considerWorld(pt);
+
+    // Screen-grid samples over projected footprint for partial edge cases
+    let minPX = Infinity;
+    let minPY = Infinity;
+    let maxPX = -Infinity;
+    let maxPY = -Infinity;
+    let any = false;
+    for (const p of entry.primitives) {
+      const hw = (p.size?.[0] ?? (p.radius ? p.radius * 2 : 1)) / 2;
+      const hh = (p.size?.[1] ?? p.height ?? (p.radius ? p.radius * 2 : 1)) / 2;
+      const hd = (p.size?.[2] ?? (p.radius ? p.radius * 2 : 1)) / 2;
+      const corners = [
+        [p.position[0] - hw, p.position[1] - hh, p.position[2] - hd],
+        [p.position[0] + hw, p.position[1] + hh, p.position[2] + hd],
+        [p.position[0] - hw, p.position[1] + hh, p.position[2] + hd],
+        [p.position[0] + hw, p.position[1] + hh, p.position[2] - hd],
+      ];
+      for (const c of corners) {
+        const proj = this.projectToPixel(this._v.set(c[0], c[1], c[2]), w, h);
+        if (!proj) continue;
+        any = true;
+        minPX = Math.min(minPX, proj.x);
+        maxPX = Math.max(maxPX, proj.x);
+        minPY = Math.min(minPY, proj.y);
+        maxPY = Math.max(maxPY, proj.y);
+      }
+    }
+    if (any) {
+      const cminX = Math.max(0, minPX);
+      const cminY = Math.max(0, minPY);
+      const cmaxX = Math.min(w, maxPX);
+      const cmaxY = Math.min(h, maxPY);
+      if (cmaxX > cminX && cmaxY > cminY) {
+        const xs = [cminX, 0.5 * (cminX + cmaxX), cmaxX];
+        const ys = [cminY, 0.5 * (cminY + cmaxY), cmaxY];
+        for (const sx of xs) {
+          for (const sy of ys) {
+            const ndcX = (sx / w) * 2 - 1;
+            const ndcY = -(sy / h) * 2 + 1;
+            const near = new THREE.Vector3(ndcX, ndcY, -1).unproject(this.camera);
+            const far = new THREE.Vector3(ndcX, ndcY, 1).unproject(this.camera);
+            const dir = far.sub(near).normalize();
+            this.raycaster.set(near, dir);
+            this.raycaster.near = 0;
+            this.raycaster.far = 1e6;
+            const hits = this.raycaster.intersectObjects(this.selectableMeshes, false);
+            const cls = this.classifyRayHits(hits, ownId);
+            if (cls.kind === 'own') {
+              hitOwn += 1;
+              ownedSamples.push({
+                world: cls.hit?.point?.clone() || near.clone(),
+                proj: { x: sx, y: sy, z: 0.4 },
+              });
+            } else if (cls.kind === 'opaque_other') hitOther += 1;
+          }
+        }
+      }
+    }
+
+    const visibleSamples = ownedSamples.filter(
+      (s) => s.proj && s.proj.x >= 0 && s.proj.x <= w && s.proj.y >= 0 && s.proj.y <= h,
+    );
+    let overlayProj = null;
+    let overlayWorld = null;
+    if (visibleSamples.length) {
+      // Prefer sample nearest viewport center
+      visibleSamples.sort((a, b) => {
+        const da = Math.hypot(a.proj.x - w * 0.5, a.proj.y - h * 0.45);
+        const db = Math.hypot(b.proj.x - w * 0.5, b.proj.y - h * 0.45);
+        return da - db;
+      });
+      overlayProj = visibleSamples[0].proj;
+      overlayWorld = visibleSamples[0].world;
+    }
+    const occluded = hitOwn === 0 && hitOther > 0 && visibleSamples.length === 0;
+    return {
+      occluded,
+      hitOwn,
+      hitOther,
+      visibleSamples,
+      overlayProj,
+      overlayWorld,
+    };
+  }
+
+  getReservedUiRects(w, h) {
+    // Match Spatial3d chrome so labels never sit under toolbar/stats/card.
+    return [
+      { x: 10, y: 10, w: Math.max(120, w - 20), h: 40 }, // top toolbar band
+      { x: Math.max(0, w - 280), y: 56, w: 270, h: 78 }, // object card area
+      { x: 10, y: Math.max(0, h - 78), w: Math.max(120, w - 20), h: 68 }, // stats rail
+      { x: w * 0.5 - 140, y: Math.max(0, h - 130), w: 280, h: 28 }, // viewer hint
+    ];
+  }
+
+  markOverlayDirty() {
+    this.overlayDirty = true;
+    if (this.overlayTimer) return;
+    this.overlayTimer = setTimeout(() => {
+      this.overlayTimer = null;
+      if (!this.overlayDirty) return;
+      this.runOverlayPass();
+      this.renderLabels();
+    }, OVERLAY_DEBOUNCE_MS);
+  }
+
+  runOverlayPass() {
+    if (!this.available) return;
+    const w = this.canvas.clientWidth || 1;
+    const h = this.canvas.clientHeight || 1;
+    const reserved = this.getReservedUiRects(w, h);
+    const minX = VIEW_INSET;
+    const maxX = w - VIEW_INSET;
+    const minY = VIEW_INSET + 36;
+    const maxY = h - VIEW_INSET - 70;
+
+    const candidates = [];
+    const visibleIds = [];
+    const entries = [...this.semanticEntries.values()].sort(
+      (a, b) => (a.priority ?? 2) - (b.priority ?? 2) || a.id.localeCompare(b.id),
+    );
+
+    for (const entry of entries) {
+      if (!entry.active) continue;
+      if (!this.entryInFrustum(entry)) continue;
+      const cov = this.sampleVisibility(entry, w, h);
+      if (cov.occluded || !cov.overlayProj) continue;
+      // Never clamp offscreen non-owned points as anchors (MapCog hard rule).
+      const proj = cov.overlayProj;
+      if (proj.x < 0 || proj.x > w || proj.y < 0 || proj.y > h) continue;
+      visibleIds.push(entry.id);
+      const size = measureLabel(entry.label, entry.description);
+      candidates.push({
+        id: entry.id,
+        label: entry.label,
+        desc: entry.description,
+        kind: entry.kind,
+        proj,
+        size,
+        entry,
+      });
+    }
+
+    const freeH = Math.max(1, maxY - minY);
+    const freeW = Math.max(1, maxX - minX);
+    const preferRail =
+      anchorsTightlyClustered(candidates) ||
+      candidates.length > 6 ||
+      (candidates.length >= 4 && freeH < 560) ||
+      (candidates.length >= 3 && freeW < 700);
+
+    let layouts;
+    let mode = 'direct';
+    if (preferRail) {
+      layouts = layoutRailLabels(candidates, minX, maxX, minY, maxY, reserved);
+      mode = 'rail';
+    } else {
+      layouts = tryDirectLabelLayout(candidates, minX, maxX, minY, maxY, reserved);
+      if (!layouts) {
+        layouts = layoutRailLabels(candidates, minX, maxX, minY, maxY, reserved);
+        mode = 'rail';
+      } else {
+        mode = 'direct';
+      }
+    }
+
+    // Attach measure for painting
+    layouts.forEach((L) => {
+      if (!L.chosen.measure) {
+        L.chosen.measure = measureLabel(L.c.label, L.c.desc, {
+          rail: !!L.chosen.column,
+          maxW: L.chosen.rect.w,
+        });
+      }
+    });
+
+    const leaders = [];
+    if (mode === 'direct') {
+      layouts.forEach((L) => {
+        if (L.chosen.badgeOnly || L.chosen.column) return;
+        const attachX = L.chosen.rect.x + L.chosen.rect.w / 2;
+        const attachY = L.chosen.rect.y + L.chosen.rect.h;
+        if (L.chosen.displaced || Math.hypot(attachX - L.c.proj.x, attachY - L.c.proj.y) > 6) {
+          leaders.push({
+            x1: L.c.proj.x,
+            y1: L.c.proj.y,
+            x2: attachX,
+            y2: attachY,
+            id: L.c.id,
+          });
+        }
+      });
+      // Drop leaders that cross each other or hit foreign panels
+      const clean = [];
+      for (const seg of leaders) {
+        let bad = false;
+        for (const other of clean) {
+          if (segmentsForbiddenIntersect(seg.x1, seg.y1, seg.x2, seg.y2, other.x1, other.y1, other.x2, other.y2)) {
+            bad = true;
+            break;
+          }
+        }
+        if (bad) continue;
+        for (const L of layouts) {
+          if (L.c.id === seg.id) continue;
+          const r = L.chosen.rect;
+          const corners = [
+            [r.x, r.y],
+            [r.x + r.w, r.y],
+            [r.x + r.w, r.y + r.h],
+            [r.x, r.y + r.h],
+          ];
+          for (let i = 0; i < 4; i += 1) {
+            const a = corners[i];
+            const b = corners[(i + 1) % 4];
+            if (segmentsForbiddenIntersect(seg.x1, seg.y1, seg.x2, seg.y2, a[0], a[1], b[0], b[1])) {
+              bad = true;
+              break;
+            }
+          }
+          if (bad) break;
+        }
+        if (!bad) clean.push(seg);
+      }
+      this.layoutState.leaders = clean;
+    } else {
+      this.layoutState.leaders = [];
+    }
+
+    this.layoutState.mode = mode;
+    this.layoutState.layouts = layouts;
+    this.layoutState.visibleIds = visibleIds;
+    this.labelCanvas.dataset.visibleLabelCount = String(visibleIds.length);
+    this.labelCanvas.dataset.layoutMode = mode;
+    this.labelCanvas.dataset.labelCount = String(this.labels.length);
+    this.overlayDirty = false;
+    this.callbacks.onLabelAudit?.({
+      total: this.labels.length,
+      visible: visibleIds.length,
+      mode,
+      ids: visibleIds.slice(),
+    });
+  }
+
+  pick(clientX, clientY) {
+    const rect = this.canvas.getBoundingClientRect();
+    this.pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    this.raycaster.near = 0;
+    this.raycaster.far = 1e6;
+    const hits = this.raycaster.intersectObjects(this.selectableMeshes, false);
+    const hit = hits.find((h) => h && h.object && !h.object.userData?.isEdge);
+    if (!hit || hit.instanceId === undefined) {
+      this.callbacks.onSelect?.(null);
+      return;
+    }
+    const primitive = hit.object.userData.primitives[hit.instanceId] ?? null;
+    if (!primitive) {
+      this.callbacks.onSelect?.(null);
+      return;
+    }
+    const entry = this.semanticEntries.get(primitive.entityId ?? primitive.id);
+    this.callbacks.onSelect?.({
+      ...primitive,
+      description: entry?.description || primitive.description || this.fallbackDescription(primitive),
+      label: entry?.label || primitive.label,
+    });
+  }
+
+  resize() {
+    if (!this.available) return;
+    const width = Math.max(1, this.canvas.clientWidth);
+    const height = Math.max(1, this.canvas.clientHeight);
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.25);
+    const targetWidth = Math.floor(width * pixelRatio);
+    const targetHeight = Math.floor(height * pixelRatio);
+    if (this.canvas.width !== targetWidth || this.canvas.height !== targetHeight) {
+      const previousAspect = this.camera.aspect;
+      this.renderer.setPixelRatio(pixelRatio);
+      this.renderer.setSize(width, height, false);
+      this.camera.aspect = width / height;
+      this.camera.updateProjectionMatrix();
+      this.labelCanvas.width = targetWidth;
+      this.labelCanvas.height = targetHeight;
+      this.labelContext.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+      if (this.world.children.length > 0 && Math.abs(previousAspect - this.camera.aspect) > 0.01) {
+        this.fitCamera();
+      }
+      this.overlayDirty = true;
+    }
+    if (this.overlayDirty) this.runOverlayPass();
+    this.render();
+  }
+
+  renderLabels() {
+    const width = this.labelCanvas.clientWidth;
+    const height = this.labelCanvas.clientHeight;
+    const ctx = this.labelContext;
+    ctx.clearRect(0, 0, width, height);
+
+    const { layouts, leaders, mode } = this.layoutState;
+
+    // Leaders (sparse continuous — direct mode only)
+    if (mode === 'direct' && leaders.length) {
+      ctx.strokeStyle = 'rgba(170, 105, 40, 0.85)';
+      ctx.lineWidth = 1.25;
+      for (const seg of leaders) {
+        ctx.beginPath();
+        ctx.moveTo(seg.x1, seg.y1);
+        ctx.lineTo(seg.x2, seg.y2);
+        ctx.stroke();
+        // Anchor badge at owned mesh sample
+        ctx.fillStyle = 'rgba(255, 248, 230, 0.95)';
+        ctx.strokeStyle = 'rgba(160, 80, 30, 0.9)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(seg.x1, seg.y1, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // Numbered mesh badges for rail mode
+    if (mode === 'rail') {
+      for (const L of layouts) {
+        const { c, chosen } = L;
+        if (chosen.markerIndex == null) continue;
+        const bx = c.proj.x;
+        const by = c.proj.y;
+        const r = 8;
+        ctx.fillStyle = chosen.markerColor || MARKER_PALETTE[0];
+        ctx.strokeStyle = 'rgba(20, 16, 10, 0.85)';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.arc(bx, by, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#1a1208';
+        ctx.font = '700 10px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(chosen.markerIndex), bx, by + 0.5);
+      }
+    }
+
+    for (const L of layouts) {
+      const { c, chosen } = L;
+      const rect = chosen.rect;
+      const person = c.kind === 'person';
+      const rail = !!chosen.column;
+
+      // Panel
+      ctx.fillStyle = person ? 'rgba(40, 21, 17, 0.94)' : 'rgba(252, 252, 250, 0.94)';
+      ctx.strokeStyle = person
+        ? 'rgba(255, 176, 126, 0.9)'
+        : chosen.overflow
+          ? 'rgba(240, 179, 90, 0.75)'
+          : 'rgba(120, 80, 40, 0.75)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(rect.x, rect.y, rect.w, rect.h, 6);
+      else ctx.rect(rect.x, rect.y, rect.w, rect.h);
+      ctx.fill();
+      ctx.stroke();
+
+      const padX = 6;
+      const innerW = rect.w - padX * 2 - (rail && chosen.markerIndex != null ? 18 : 0);
+      let textX = rect.x + padX;
+      let textY = rect.y + 5;
+
+      if (rail && chosen.markerIndex != null) {
+        const badge = 14;
+        ctx.fillStyle = chosen.markerColor || MARKER_PALETTE[0];
+        ctx.beginPath();
+        if (typeof ctx.roundRect === 'function') ctx.roundRect(rect.x + 4, rect.y + 5, badge, badge, 4);
+        else ctx.rect(rect.x + 4, rect.y + 5, badge, badge);
+        ctx.fill();
+        ctx.fillStyle = '#1a1208';
+        ctx.font = '700 9px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(chosen.markerIndex), rect.x + 4 + badge / 2, rect.y + 5 + badge / 2 + 0.5);
+        textX = rect.x + 4 + badge + 4;
+      }
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.font = person ? '700 12px Inter, system-ui, sans-serif' : '700 11px Inter, system-ui, sans-serif';
+      ctx.fillStyle = person ? '#ffd8c1' : '#8c200c';
+      const nameLines = wrapText(ctx, c.label, Math.max(40, innerW), chosen.measure?.nameLines || 2);
+      for (const line of nameLines) {
+        ctx.fillText(line, textX, textY);
+        textY += chosen.measure?.lhName || 12;
+      }
+      textY += 2;
+      ctx.font = '500 10px Inter, system-ui, sans-serif';
+      ctx.fillStyle = person ? 'rgba(255, 216, 193, 0.82)' : 'rgba(28, 30, 36, 0.88)';
+      const descLines = wrapText(ctx, c.desc, Math.max(40, innerW), chosen.measure?.descLines || 3);
+      for (const line of descLines) {
+        ctx.fillText(line, textX, textY);
+        textY += chosen.measure?.lhDesc || 11;
+      }
+    }
+  }
+
+  render() {
+    if (!this.available || document.hidden) return;
+    this.renderer.render(this.scene, this.camera);
+    if (this.overlayDirty) this.runOverlayPass();
+    this.renderLabels();
+    this.callbacks.onStats?.({
+      objects: this.compiledEntityCount,
+      calls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+      memory: formatBytes(this.compiledGpuEstimate),
+      visibleLabels: this.layoutState.visibleIds.length,
+      layoutMode: this.layoutState.mode,
+    });
+  }
+}
+
+function humanizeLocal(value) {
+  const spaced = String(value).replaceAll('_', ' ').replaceAll('-', ' ').replaceAll('.', ' ');
+  return spaced.replace(/\b[a-z]/gu, (letter) => letter.toUpperCase());
+}

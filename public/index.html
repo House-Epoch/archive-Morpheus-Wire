@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>SpatialLang</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="SpatialLang home">
+          <span class="brand-mark" aria-hidden="true">S</span>
+          <span>
+            <strong>SpatialLang</strong>
+            <small>Spatial intent compiler</small>
+          </span>
+        </a>
+        <div class="topbar-status">
+          <span class="profile-chip">LOW-RAM WEB</span>
+          <span id="agent-chip" class="agent-chip" data-state="loading">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="agent-label">Connecting to agent</span>
+          </span>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <aside class="control-panel" aria-label="Scene controls">
+          <section class="panel-section intro">
+            <p class="eyebrow">PROSE → MAPCOG → WORLD</p>
+            <h1>Describe a place.<br>Build its spatial twin.</h1>
+            <p class="lede">Grok 4.3 plans the scene in Mapcog’s compact ASCII language. The local compiler validates every line; the viewer labels only camera-visible meshes with name and description.</p>
+          </section>
+
+          <section class="panel-section">
+            <div class="section-heading">
+              <label for="scene-prompt">Scene brief</label>
+              <span id="prompt-count">0 / 8,000</span>
+            </div>
+            <textarea id="scene-prompt" rows="7" maxlength="8000" spellcheck="true">A compact desert research outpost at dusk with one low laboratory, a communications tower, a parked truck, a fenced equipment yard, six scattered trees, two researchers near the entrance, and a wide orbit camera shot.</textarea>
+            <button id="generate-button" class="primary-button" type="button">
+              <span class="button-icon" aria-hidden="true">✦</span>
+              <span>Generate with Grok 4.3</span>
+            </button>
+          </section>
+
+          <section class="panel-section source-section">
+            <div class="section-heading">
+              <label for="mapcog-source">Mapcog source</label>
+              <span id="source-state" class="source-state">example</span>
+            </div>
+            <textarea id="mapcog-source" class="code-editor" rows="12" spellcheck="false" aria-describedby="source-help"></textarea>
+            <p id="source-help" class="field-help">Edit the symbolic program directly, then compile without another model call.</p>
+            <div class="button-row">
+              <button id="compile-button" class="secondary-button" type="button">Compile Mapcog</button>
+              <button id="reset-button" class="ghost-button" type="button">Reset example</button>
+            </div>
+          </section>
+
+          <section class="panel-section result-section" aria-live="polite">
+            <div class="section-heading">
+              <span>Compiler report</span>
+              <span id="compile-state" class="compile-state" data-state="idle">Ready</span>
+            </div>
+            <h2 id="result-title">Reference scene</h2>
+            <p id="result-summary">The deterministic example is ready to compile locally.</p>
+            <ul id="diagnostics" class="diagnostics"></ul>
+            <p id="usage-line" class="usage-line"></p>
+          </section>
+        </aside>
+
+        <section class="viewer-panel" aria-label="3D world preview">
+          <canvas id="world-canvas" aria-label="Interactive Mapcog 3D world"></canvas>
+          <canvas id="label-canvas" role="img" aria-label="Camera-visible entity labels with name and description"></canvas>
+          <div id="fallback-panel" class="fallback-panel" hidden>
+            <strong>WebGL 2 is unavailable</strong>
+            <span>The low-RAM profile uses a static-preview fallback on this device.</span>
+          </div>
+
+          <div class="viewer-toolbar">
+            <span class="live-badge"><span aria-hidden="true"></span>LIVE PREVIEW</span>
+            <span id="layout-mode" class="layout-mode">direct labels</span>
+            <span id="scene-name">Reference scene</span>
+          </div>
+
+          <div class="viewer-hint">
+            <span>Drag to orbit</span>
+            <span>Scroll to zoom</span>
+            <span>Click to inspect</span>
+          </div>
+
+          <div id="object-card" class="object-card" hidden>
+            <span class="object-kicker">SELECTED OBJECT</span>
+            <strong id="object-label"></strong>
+            <span id="object-description" class="object-description"></span>
+            <span id="object-semantic"></span>
+          </div>
+
+          <div class="stats-rail" aria-label="Render statistics">
+            <div><span>Objects</span><strong id="stat-objects">0</strong></div>
+            <div><span>Visible labels</span><strong id="stat-visible">0</strong></div>
+            <div><span>Draw calls</span><strong id="stat-calls">0</strong></div>
+            <div><span>Triangles</span><strong id="stat-triangles">0</strong></div>
+            <div><span>GPU estimate</span><strong id="stat-memory">0 KB</strong></div>
+          </div>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,458 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mapcog:schema:execution-profile:0.1.1",
+  "title": "Mapcog Execution Profile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "formatVersion",
+    "id",
+    "version",
+    "languageMajor",
+    "status",
+    "target",
+    "budgets",
+    "memoryAccounting",
+    "streaming",
+    "assets",
+    "render",
+    "security",
+    "degradationOrder"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "const": "mapcog-execution-profile"
+    },
+    "formatVersion": {
+      "const": "0.1.1"
+    },
+    "id": {
+      "$ref": "#/$defs/dottedId"
+    },
+    "version": {
+      "$ref": "#/$defs/semver"
+    },
+    "languageMajor": {
+      "const": 3
+    },
+    "status": {
+      "enum": ["draft", "published", "deprecated"]
+    },
+    "digest": {
+      "$ref": "#/$defs/sha256"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runtime",
+        "graphicsApi",
+        "precompiledScene",
+        "unsupportedGraphicsFallback"
+      ],
+      "properties": {
+        "runtime": {
+          "const": "browser"
+        },
+        "graphicsApi": {
+          "const": "webgl2"
+        },
+        "precompiledScene": {
+          "const": true
+        },
+        "unsupportedGraphicsFallback": {
+          "const": "static-preview"
+        }
+      }
+    },
+    "budgets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sourceBytes",
+        "nestingDepth",
+        "astNodes",
+        "expandedNodes",
+        "managedCpuBytes",
+        "managedGpuBytes",
+        "combinedManagedBytes",
+        "transientDecodeBytes",
+        "initialTransferBytes",
+        "bundleBytes",
+        "textureBytes",
+        "textureDimension",
+        "residentTriangles",
+        "visibleTrianglesPerFrame",
+        "drawCallsPerFrame",
+        "riggedActors",
+        "timelineChannels",
+        "canvasWidth",
+        "canvasHeight",
+        "devicePixelRatio",
+        "shadowCastingLights",
+        "concurrentRequests",
+        "previewOutputs",
+        "labels",
+        "labelCanvasBytes"
+      ],
+      "properties": {
+        "sourceBytes": {"$ref": "#/$defs/positiveInteger"},
+        "nestingDepth": {"$ref": "#/$defs/positiveInteger"},
+        "astNodes": {"$ref": "#/$defs/positiveInteger"},
+        "expandedNodes": {"$ref": "#/$defs/positiveInteger"},
+        "managedCpuBytes": {"$ref": "#/$defs/positiveInteger"},
+        "managedGpuBytes": {"$ref": "#/$defs/positiveInteger"},
+        "combinedManagedBytes": {"$ref": "#/$defs/positiveInteger"},
+        "transientDecodeBytes": {"$ref": "#/$defs/positiveInteger"},
+        "initialTransferBytes": {"$ref": "#/$defs/positiveInteger"},
+        "bundleBytes": {"$ref": "#/$defs/positiveInteger"},
+        "textureBytes": {"$ref": "#/$defs/positiveInteger"},
+        "textureDimension": {"$ref": "#/$defs/positiveInteger"},
+        "residentTriangles": {"$ref": "#/$defs/positiveInteger"},
+        "visibleTrianglesPerFrame": {"$ref": "#/$defs/positiveInteger"},
+        "drawCallsPerFrame": {"$ref": "#/$defs/positiveInteger"},
+        "riggedActors": {"$ref": "#/$defs/positiveInteger"},
+        "timelineChannels": {"$ref": "#/$defs/positiveInteger"},
+        "canvasWidth": {"$ref": "#/$defs/positiveInteger"},
+        "canvasHeight": {"$ref": "#/$defs/positiveInteger"},
+        "devicePixelRatio": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "shadowCastingLights": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "concurrentRequests": {"$ref": "#/$defs/positiveInteger"},
+        "previewOutputs": {"$ref": "#/$defs/positiveInteger"},
+        "labels": {"$ref": "#/$defs/positiveInteger"},
+        "labelCanvasBytes": {"$ref": "#/$defs/positiveInteger"}
+      }
+    },
+    "memoryAccounting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "unit",
+        "metadataObjectMultiplier",
+        "includeTextureMipLevels",
+        "includeRenderTargets",
+        "includeDecodeStaging",
+        "requireManifestPlan",
+        "browserHeapApiRequired"
+      ],
+      "properties": {
+        "unit": {
+          "const": "byte"
+        },
+        "metadataObjectMultiplier": {
+          "type": "number",
+          "minimum": 1
+        },
+        "includeTextureMipLevels": {
+          "const": true
+        },
+        "includeRenderTargets": {
+          "const": true
+        },
+        "includeDecodeStaging": {
+          "const": true
+        },
+        "requireManifestPlan": {
+          "const": true
+        },
+        "browserHeapApiRequired": {
+          "const": false
+        }
+      }
+    },
+    "streaming": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "spatialCellSizeM",
+        "neighborRing",
+        "timelineLookAheadS",
+        "maxCompressedCellBytes",
+        "maxDecodedCellBytes",
+        "cpuAssetCacheBytes",
+        "eviction",
+        "maxRetries",
+        "retryBackoffMs"
+      ],
+      "properties": {
+        "spatialCellSizeM": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "neighborRing": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timelineLookAheadS": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maxCompressedCellBytes": {"$ref": "#/$defs/positiveInteger"},
+        "maxDecodedCellBytes": {"$ref": "#/$defs/positiveInteger"},
+        "cpuAssetCacheBytes": {"$ref": "#/$defs/positiveInteger"},
+        "eviction": {
+          "enum": ["byte-budgeted-lru"]
+        },
+        "maxRetries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "retryBackoffMs": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "assets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runtimeSceneFormat",
+        "runtimeTimelineFormat",
+        "loadExpandedJson",
+        "requireInstancing",
+        "mergeStaticByCellAndMaterial",
+        "requireMipmaps",
+        "maxTextureDimension",
+        "texturePreference",
+        "geometryCompression",
+        "quantizedGeometry",
+        "quantizedAnimation"
+      ],
+      "properties": {
+        "runtimeSceneFormat": {
+          "enum": ["binary"]
+        },
+        "runtimeTimelineFormat": {
+          "enum": ["binary"]
+        },
+        "loadExpandedJson": {
+          "const": false
+        },
+        "requireInstancing": {
+          "const": true
+        },
+        "mergeStaticByCellAndMaterial": {
+          "const": true
+        },
+        "requireMipmaps": {
+          "const": true
+        },
+        "maxTextureDimension": {"$ref": "#/$defs/positiveInteger"},
+        "texturePreference": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "geometryCompression": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "quantizedGeometry": {
+          "const": true
+        },
+        "quantizedAnimation": {
+          "const": true
+        }
+      }
+    },
+    "render": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frustumCulling",
+        "distanceLod",
+        "pauseWhenHidden",
+        "handleContextLoss",
+        "maxDevicePixelRatio",
+        "postProcessingDefault",
+        "shadowsDefault",
+        "labelRenderer",
+        "entityLabelsRequired",
+        "personLabelsRequired"
+      ],
+      "properties": {
+        "frustumCulling": {"const": true},
+        "distanceLod": {"const": true},
+        "pauseWhenHidden": {"const": true},
+        "handleContextLoss": {"const": true},
+        "maxDevicePixelRatio": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "postProcessingDefault": {
+          "const": false
+        },
+        "shadowsDefault": {
+          "enum": ["single-directional", "off"]
+        },
+        "labelRenderer": {
+          "const": "single-overlay-canvas"
+        },
+        "entityLabelsRequired": {
+          "const": true
+        },
+        "personLabelsRequired": {
+          "const": true
+        }
+      }
+    },
+    "security": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "staticBundle",
+        "sameOriginOnly",
+        "manifestPathsOnly",
+        "verifyHashesBeforeStart",
+        "inlineScript",
+        "inlineStyle",
+        "javascriptEval",
+        "thirdPartyOrigins",
+        "webSocket",
+        "webRtc",
+        "serviceWorker",
+        "cookies",
+        "requiredLocalStorage",
+        "allowPinnedWasm",
+        "subresourceIntegrity",
+        "refuseFraming",
+        "csp",
+        "headers"
+      ],
+      "properties": {
+        "staticBundle": {"const": true},
+        "sameOriginOnly": {"const": true},
+        "manifestPathsOnly": {"const": true},
+        "verifyHashesBeforeStart": {"const": true},
+        "inlineScript": {"const": false},
+        "inlineStyle": {"const": false},
+        "javascriptEval": {"const": false},
+        "thirdPartyOrigins": {"const": false},
+        "webSocket": {"const": false},
+        "webRtc": {"const": false},
+        "serviceWorker": {"const": false},
+        "cookies": {"const": false},
+        "requiredLocalStorage": {"const": false},
+        "allowPinnedWasm": {"type": "boolean"},
+        "subresourceIntegrity": {"const": true},
+        "refuseFraming": {"const": true},
+        "csp": {
+          "type": "string",
+          "minLength": 1
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "X-Content-Type-Options",
+            "Referrer-Policy",
+            "Cross-Origin-Resource-Policy",
+            "X-Frame-Options",
+            "Permissions-Policy"
+          ],
+          "properties": {
+            "X-Content-Type-Options": {
+              "const": "nosniff"
+            },
+            "Referrer-Policy": {
+              "const": "no-referrer"
+            },
+            "Cross-Origin-Resource-Policy": {
+              "const": "same-origin"
+            },
+            "X-Frame-Options": {
+              "const": "DENY"
+            },
+            "Permissions-Policy": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "degradationOrder": {
+      "type": "array",
+      "prefixItems": [
+        {"const": "instance-identical-meshes"},
+        {"const": "merge-static-by-cell-material"},
+        {"const": "quantize-compress"},
+        {"const": "lower-mesh-lod"},
+        {"const": "lower-texture-lod"},
+        {"const": "disable-optional-effects"},
+        {"const": "remove-optional-cosmetics"},
+        {"const": "fail"}
+      ],
+      "items": false,
+      "minItems": 8,
+      "maxItems": 8
+    },
+    "protectedSemanticClasses": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "published"
+          }
+        },
+        "required": ["status"]
+      },
+      "then": {
+        "required": ["digest"]
+      }
+    }
+  ],
+  "$defs": {
+    "positiveInteger": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "dottedId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9_]*)+$"
+    }
+  }
+}
