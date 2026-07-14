@@ -15,12 +15,22 @@ const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const DEFAULT_ROOT = path.resolve(path.dirname(SCRIPT_PATH), '..');
 const DEFAULT_REQUIREMENTS = 'spec/v38-conformance-requirements.json';
 const DEFAULT_OUTPUT = 'spec/v38-conformance-matrix.json';
-const GENERATOR_VERSION = '1.0.0';
+const GENERATOR_VERSION = '1.0.1';
 const STATUS_ORDER = ['missing', 'implemented', 'verified', 'empirical_pending', 'deferred', 'certified'];
 const SHA256_PATTERN = /^sha256:[0-9a-f]{64}$/;
 
 function sha256(value) {
   return `sha256:${createHash('sha256').update(value).digest('hex')}`;
+}
+
+/** Canonicalize repository text so evidence is stable across Git EOL modes. */
+export function canonicalEvidenceText(value) {
+  const text = Buffer.isBuffer(value) ? value.toString('utf8') : String(value);
+  return text.replace(/\r\n?/gu, '\n');
+}
+
+export function canonicalEvidenceSha256(value) {
+  return sha256(canonicalEvidenceText(value));
 }
 
 function stableValue(value) {
@@ -491,7 +501,7 @@ async function inspectEvidence(rootDir, declarations) {
     results.push({
       path: relativePath,
       exists,
-      sha256: exists ? sha256(contents) : null,
+      sha256: exists ? canonicalEvidenceSha256(contents) : null,
       markers,
       satisfied: exists && markers.every(({ present }) => present)
     });
@@ -551,9 +561,9 @@ async function inspectCertificates(rootDir, manifest) {
     if (!exists) return { path: safePath, exists: false, sha256: null, parsed: null, parseError: null };
     const raw = await readFile(absolutePath, 'utf8');
     try {
-      return { path: safePath, exists: true, sha256: sha256(raw), parsed: JSON.parse(raw), parseError: null };
+      return { path: safePath, exists: true, sha256: canonicalEvidenceSha256(raw), parsed: JSON.parse(raw), parseError: null };
     } catch (error) {
-      return { path: safePath, exists: true, sha256: sha256(raw), parsed: null, parseError: error.message };
+      return { path: safePath, exists: true, sha256: canonicalEvidenceSha256(raw), parsed: null, parseError: error.message };
     }
   }
 
@@ -616,7 +626,7 @@ async function inspectCertificates(rootDir, manifest) {
       gate: specification.gate,
       measurement: specification.measurement,
       exists,
-      sha256: raw === null ? null : sha256(raw),
+      sha256: raw === null ? null : canonicalEvidenceSha256(raw),
       valid: validation.valid,
       errors: validation.errors,
       claims: parsed ? {
@@ -669,11 +679,13 @@ async function calculateEvidenceDigest(rootDir, manifestRaw, manifest) {
 
   const digest = createHash('sha256');
   digest.update('requirements\0');
-  digest.update(manifestRaw);
+  digest.update(canonicalEvidenceText(manifestRaw));
   for (const relativePath of [...evidencePaths].map(asPosix).sort()) {
     const absolutePath = absoluteEvidencePath(rootDir, relativePath);
     digest.update(`\0${relativePath}\0`);
-    digest.update(await fileExists(absolutePath) ? await readFile(absolutePath) : '<missing>');
+    digest.update(await fileExists(absolutePath)
+      ? canonicalEvidenceText(await readFile(absolutePath))
+      : '<missing>');
   }
   return `sha256:${digest.digest('hex')}`;
 }
@@ -845,7 +857,7 @@ export async function buildConformanceMatrix({
     requirementsSource: loadedRequirementsPath,
     northstar: {
       ...manifest.northstar,
-      sha256: sha256(await readFile(absoluteEvidencePath(rootDir, manifest.northstar.path)))
+      sha256: canonicalEvidenceSha256(await readFile(absoluteEvidencePath(rootDir, manifest.northstar.path)))
     },
     evidenceDigest: await calculateEvidenceDigest(rootDir, manifestRaw, manifest),
     policy: {
@@ -927,7 +939,7 @@ export async function main(argv = process.argv.slice(2)) {
     await writeFile(outputPath, serialized, 'utf8');
   } else if (options.mode === 'check') {
     const existing = await fileExists(outputPath) ? await readFile(outputPath, 'utf8') : null;
-    if (existing !== serialized) {
+    if (existing === null || canonicalEvidenceText(existing) !== canonicalEvidenceText(serialized)) {
       process.stderr.write(`v3.8 conformance matrix is stale; run node scripts/v38-conformance.mjs --write\n`);
       return 1;
     }

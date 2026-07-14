@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import { loadRegistry } from '../src/registry.mjs';
 import {
+  ACTOR_LOCAL_FORWARD_AXIS,
   MESH_PROTOTYPE_COVERAGE,
   MESH_PROTOTYPE_PROFILES,
   auditMeshPrototypeCoverage,
@@ -72,6 +73,17 @@ test('high-value semantic families expose recognizable part structure', () => {
     expectedActorBounds[key].forEach((value, axis) => assert.ok(Math.abs(actor.bounds[key][axis] - value) < 1e-7));
   }
   assert.equal(actor.semanticId, 'actor.person.extra');
+
+  const named = buildGroundedHumanoidPrototype([0.6, 1.9, 0.4], {
+    semanticId: 'actor.person.key_cast',
+    fidelity: 'key-cast',
+  });
+  assert.equal(named.fidelity, 'key-cast');
+  assert.deepEqual(named.localForwardAxis, ACTOR_LOCAL_FORWARD_AXIS);
+  assert.equal(named.parts.length, 20);
+  assert.ok(named.parts.some(({ id, rotation }) => id === 'nose' && rotation[1] === 90));
+  assert.ok(named.parts.filter(({ id }) => id.startsWith('eye-')).length === 2);
+  assert.ok(named.parts.filter(({ id }) => id.startsWith('foot-')).every(({ localPosition }) => localPosition[2] > 0));
 });
 
 test('frames and stairs follow the longer horizontal envelope axis', () => {

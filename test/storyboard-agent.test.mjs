@@ -43,6 +43,27 @@ test('renderShotPng is deterministic for the same scene/shot', () => {
   assert.ok(a.png[0] === 137);
 });
 
+test('soft PNG interior cuts match the wall-plane policy instead of hiding every wall', () => {
+  const compiled = compileSpatialLang(
+    [HEADER, 'R hs(kit=1,liv=1) home *', 'K cut(home,story=1) @t=0'].join('\n'),
+    registry,
+  );
+  const shot = compiled.scene.cameras[0];
+  const cut = renderShotPng(compiled.scene, shot, { width: 160, height: 90 });
+  const full = renderShotPng(
+    compiled.scene,
+    { ...shot, visibility: undefined, cutaway: undefined },
+    { width: 160, height: 90 },
+  );
+  const floorWalls = compiled.scene.primitives.filter(({ role, floor }) => role === 'wall' && floor === 0);
+
+  assert.equal(shot.visibility.occlusionMode, 'target-envelope');
+  assert.ok(cut.hiddenPrimitiveCount > 0, 'cut hides a near wall plane plus roof/ceiling geometry');
+  assert.ok(cut.hiddenPrimitiveCount < floorWalls.length + 4, 'cut must retain most wall geometry');
+  assert.ok(cut.visiblePrimitiveCount < full.visiblePrimitiveCount);
+  assert.notEqual(cut.sha256, full.sha256);
+});
+
 test('buildStoryboard emits one frame per K shot with hashes', () => {
   const compiled = compileSpatialLang(
     [

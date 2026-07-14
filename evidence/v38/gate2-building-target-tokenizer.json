@@ -12,7 +12,7 @@
     "implementation": "/v1/tokenize-text",
     "version": "xai-tokenize-text-v1",
     "proxy": false,
-    "requestId": "e78a801b-6454-90b2-ab46-e4ac8189ef6e"
+    "requestId": "44c99087-8286-95b7-a8ed-52f7b4a844bd"
   },
   "source": {
     "contextId": "building",
@@ -22,8 +22,8 @@
   },
   "solve": {
     "seed": 7731,
-    "eagerWorldHash": "sha256:3a3733a9d1135740d23de95d3e07ae2721b59a25f80da87293ab81e45b69f608",
-    "lazyWorldHash": "sha256:3a3733a9d1135740d23de95d3e07ae2721b59a25f80da87293ab81e45b69f608",
+    "eagerWorldHash": "sha256:f05e3d557d520d7a0da3f9d923a881efb625146e0fdfbbb07509b76d8496d0f7",
+    "lazyWorldHash": "sha256:f05e3d557d520d7a0da3f9d923a881efb625146e0fdfbbb07509b76d8496d0f7",
     "worldHashIdentical": true,
     "canonicalIdentical": true,
     "assertions": {
@@ -47,5 +47,5 @@
   "blockers": [],
   "watermark": null,
   "headline": "GATE-2 building canonical source used 54 target-model tokens (<800).",
-  "stamp": "sha256:673061fe02716809b0bd0aad4e054057bc20bcedd7e9308187458b5473a332ce"
+  "stamp": "sha256:c0e8ffee7e2c2495fd90a01323d7910d0cdb1d48f6f038bc1a04e980c7b406f5"
 }

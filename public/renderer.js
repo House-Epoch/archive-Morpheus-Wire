@@ -1,4 +1,10 @@
 import * as THREE from '/vendor/three.module.js';
+import { GLTFLoader } from '/vendor/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkinnedModel } from '/vendor/examples/jsm/utils/SkeletonUtils.js';
+import {
+  buildEnvelopeWallCutaway,
+  primitiveHiddenForShotPolicy,
+} from './cutaway-policy.js';
 import { groupOverlayCandidates, prioritizeOverlayCandidates } from './label-policy.js';
 
 /**
@@ -23,6 +29,12 @@ const VIEW_INSET = 10;
 const OVERLAY_DEBOUNCE_MS = 90;
 const MARKER_PALETTE = ['#f0b429', '#5ec8f0', '#e07070', '#7dcea0', '#c39bd3', '#f5b041'];
 const DEFAULT_FOV = 48;
+const NAMED_CAST_SEMANTIC_ID = 'actor.person.key_cast';
+const NAMED_CAST_ASSET_URL = '/assets/named-cast-mannequin.glb';
+const NAMED_CAST_ASSET_BYTES = 101336;
+const NAMED_CAST_ASSET_INTEGRITY = 'sha256-6xpglwwkNRmwr8IDpLdYu6BEnIgG1tQMk+CGlMgT4n8=';
+const NAMED_CAST_WALK_SAMPLE_S = 0.258;
+const NAMED_CAST_RUN_SAMPLE_S = 0.16;
 const ENVIRONMENT_PRESETS = Object.freeze({
   dawn: Object.freeze({
     background: '#5b5264', fog: '#86747b', ground: '#34343a', sky: '#ffe0c2', earth: '#514238', hemi: 2.05,
@@ -472,6 +484,12 @@ export class SpatialLangRenderer {
     this.callbacks = callbacks;
     this.world = new THREE.Group();
     this.selectableMeshes = [];
+    this.instancedMeshes = [];
+    this.namedCastRoots = [];
+    this.namedCastMixers = [];
+    this.namedCastAsset = null;
+    this.namedCastAssetPromise = null;
+    this.namedCastMaterial = null;
     this.geometryCache = new Map();
     this.materialCache = new Map();
     this.target = new THREE.Vector3();
@@ -503,6 +521,8 @@ export class SpatialLangRenderer {
     this.labelCanvas.dataset.personLabelCount = '0';
     this.labelCanvas.dataset.layoutMode = 'direct';
     this.labelCanvas.dataset.scaleBarM = '1';
+    this.canvas.dataset.namedCastAsset = 'unrequested';
+    this.canvas.dataset.namedCastRendered = '0';
 
     // Scratch vectors (avoid per-frame alloc)
     this._v = new THREE.Vector3();
@@ -652,6 +672,16 @@ export class SpatialLangRenderer {
     for (const material of this.materialCache.values()) material.dispose();
     this.geometryCache.clear();
     this.materialCache.clear();
+    this.namedCastMaterial?.dispose();
+    this.namedCastAsset?.scene?.traverse((object) => {
+      object.geometry?.dispose?.();
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) material?.dispose?.();
+    });
+    this.namedCastMaterial = null;
+    this.namedCastAsset = null;
+    // Clear the in-flight promise so a reused instance can reload the asset.
+    this.namedCastAssetPromise = null;
     this.renderer?.dispose();
     this.lastSceneIr = null;
     this.callbacks.onContext?.({ state: 'disposed' });
@@ -871,6 +901,160 @@ export class SpatialLangRenderer {
     return this.materialCache.get(key);
   }
 
+  ensureNamedCastAsset() {
+    if (this.namedCastAsset) return Promise.resolve(this.namedCastAsset);
+    if (this.namedCastAssetPromise) return this.namedCastAssetPromise;
+    this.canvas.dataset.namedCastAsset = 'loading';
+    this.namedCastAssetPromise = fetch(NAMED_CAST_ASSET_URL, {
+      cache: 'force-cache',
+      integrity: NAMED_CAST_ASSET_INTEGRITY,
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Named cast asset request failed');
+        const buffer = await response.arrayBuffer();
+        if (buffer.byteLength !== NAMED_CAST_ASSET_BYTES) throw new Error('Named cast asset size mismatch');
+        return new Promise((resolve, reject) => new GLTFLoader().parse(buffer, '', resolve, reject));
+      })
+      .then((gltf) => {
+        let triangles = 0;
+        gltf.scene.traverse((object) => {
+          if (!object.isMesh || !object.geometry) return;
+          const count = object.geometry.index?.count ?? object.geometry.attributes?.position?.count ?? 0;
+          triangles += Math.floor(count / 3);
+        });
+        this.namedCastAsset = {
+          scene: gltf.scene,
+          animations: gltf.animations ?? [],
+          triangles,
+        };
+        this.namedCastMaterial = new THREE.MeshStandardMaterial({
+          color: '#e5e8eb',
+          roughness: 0.72,
+          metalness: 0.02,
+        });
+        this.canvas.dataset.namedCastAsset = 'ready';
+        this.canvas.dataset.namedCastTrianglesEach = String(triangles);
+        this.rebuildForNamedCastAsset();
+        return this.namedCastAsset;
+      })
+      .catch(() => {
+        this.canvas.dataset.namedCastAsset = 'procedural-fallback';
+        return null;
+      });
+    return this.namedCastAssetPromise;
+  }
+
+  rebuildForNamedCastAsset() {
+    if (!this.available || this.contextLost || !this.lastSceneIr || !this.namedCastAsset) return;
+    if (this.degradationLevel > 0) {
+      this.setDegradationLevel(this.degradationLevel);
+      return;
+    }
+    const shots = this.shots;
+    const shotIndex = this.shotIndex;
+    this.loadScene(this.lastSceneIr, {
+      preserveDegradation: true,
+      degradationLevel: 0,
+      preserveNavigation: true,
+      skipShotReset: true,
+    });
+    this.shots = shots;
+    this.shotIndex = shotIndex;
+    if (this.shots.length) this.applyShot(this.shotIndex);
+  }
+
+  poseNamedCast(root, poseCode) {
+    if (poseCode === 'run' || poseCode === 'walk') {
+      const clipName = poseCode === 'run' ? 'Running' : 'Walking';
+      const sampleTime = poseCode === 'run' ? NAMED_CAST_RUN_SAMPLE_S : NAMED_CAST_WALK_SAMPLE_S;
+      const clip = THREE.AnimationClip.findByName(this.namedCastAsset?.animations ?? [], clipName);
+      if (clip) {
+        const mixer = new THREE.AnimationMixer(root);
+        const action = mixer.clipAction(clip);
+        action.play();
+        mixer.setTime(Math.min(sampleTime, clip.duration));
+        action.paused = true;
+        this.namedCastMixers.push(mixer);
+      }
+    }
+    // The supplied bind pose is a wide T/A pose. Rotate only the upper-arm
+    // joints into a relaxed, measurable silhouette while retaining the rig.
+    this.alignNamedCastBone(root, 'LeftArm', 'LeftForeArm', [-0.1, -1, 0.04]);
+    this.alignNamedCastBone(root, 'RightArm', 'RightForeArm', [0.1, -1, 0.04]);
+  }
+
+  alignNamedCastBone(root, boneName, childName, targetDirection) {
+    root.updateMatrixWorld(true);
+    const bone = root.getObjectByName(boneName);
+    const child = root.getObjectByName(childName);
+    if (!bone?.parent || !child) return;
+    const start = bone.getWorldPosition(new THREE.Vector3());
+    const current = child.getWorldPosition(new THREE.Vector3()).sub(start).normalize();
+    const desired = new THREE.Vector3(...targetDirection).normalize();
+    const delta = new THREE.Quaternion().setFromUnitVectors(current, desired);
+    const worldRotation = bone.getWorldQuaternion(new THREE.Quaternion());
+    const parentRotation = bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+    bone.quaternion.copy(parentRotation.multiply(delta.multiply(worldRotation)));
+    root.updateMatrixWorld(true);
+  }
+
+  addNamedCastRoots(sceneIr, namedCastByEntity) {
+    const renderedEntityIds = new Set();
+    if (!this.namedCastAsset || !this.namedCastMaterial) return renderedEntityIds;
+    for (const [entityId, primitives] of namedCastByEntity) {
+      const root = cloneSkinnedModel(this.namedCastAsset.scene);
+      root.name = 'named-cast:' + entityId;
+      root.userData.semanticId = entityId;
+      root.userData.primitives = primitives;
+      this.poseNamedCast(root, sceneIr.poses?.[entityId]?.code ?? sceneIr.poses?.[entityId] ?? null);
+
+      root.traverse((object) => {
+        if (!object.isMesh) return;
+        object.material = this.namedCastMaterial;
+        object.userData.semanticId = entityId;
+        object.frustumCulled = false;
+        this.selectableMeshes.push(object);
+      });
+
+      const authoredBounds = new THREE.Box3();
+      for (const primitive of primitives) authoredBounds.union(metricBoundsForPrimitive(primitive));
+      const anchor = sceneIr.anchorPositions?.[entityId] ?? [
+        (authoredBounds.min.x + authoredBounds.max.x) / 2,
+        authoredBounds.min.y,
+        (authoredBounds.min.z + authoredBounds.max.z) / 2,
+      ];
+      const desiredHeight = Math.max(0.1, authoredBounds.max.y - authoredBounds.min.y);
+      const entityRotation = primitives[0]?.entityRotation ?? primitives[0]?.rotation ?? [0, 0, 0];
+      const yaw = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, (entityRotation[0] ?? 0) * DEG);
+      const pitch = new THREE.Quaternion().setFromAxisAngle(X_AXIS, (entityRotation[1] ?? 0) * DEG);
+      const roll = new THREE.Quaternion().setFromAxisAngle(Z_AXIS, -(entityRotation[2] ?? 0) * DEG);
+      root.quaternion.copy(yaw.multiply(pitch).multiply(roll));
+      root.updateMatrixWorld(true);
+
+      const sourceBounds = new THREE.Box3().setFromObject(root, true);
+      const sourceHeight = Math.max(1e-6, sourceBounds.max.y - sourceBounds.min.y);
+      root.scale.setScalar(desiredHeight / sourceHeight);
+      root.updateMatrixWorld(true);
+      const placedBounds = new THREE.Box3().setFromObject(root, true);
+      const placedCenter = placedBounds.getCenter(new THREE.Vector3());
+      root.position.set(
+        Number(anchor[0]) - placedCenter.x,
+        Number(anchor[1]) - placedBounds.min.y,
+        Number(anchor[2]) - placedCenter.z,
+      );
+      root.updateMatrixWorld(true);
+
+      this.world.add(root);
+      this.namedCastRoots.push(root);
+      renderedEntityIds.add(entityId);
+    }
+    this.canvas.dataset.namedCastRendered = String(this.namedCastRoots.length);
+    this.canvas.dataset.namedCastRenderedTriangles = String(
+      this.namedCastRoots.length * (this.namedCastAsset.triangles ?? 0),
+    );
+    return renderedEntityIds;
+  }
+
   matrixFor(primitive) {
     const position = new THREE.Vector3(...primitive.position);
     const scale = new THREE.Vector3(...primitive.scale);
@@ -890,6 +1074,10 @@ export class SpatialLangRenderer {
     this.world = new THREE.Group();
     this.scene.add(this.world);
     this.selectableMeshes = [];
+    this.instancedMeshes = [];
+    this.namedCastRoots = [];
+    for (const mixer of this.namedCastMixers) mixer.stopAllAction();
+    this.namedCastMixers = [];
     this.labels = [];
     this.semanticEntries.clear();
     this.shots = [];
@@ -904,6 +1092,8 @@ export class SpatialLangRenderer {
     this.labelCanvas.dataset.suppressedLabelCount = '0';
     this.labelCanvas.dataset.personLabelCount = '0';
     this.labelCanvas.dataset.layoutMode = 'direct';
+    this.canvas.dataset.namedCastRendered = '0';
+    this.canvas.dataset.namedCastRenderedTriangles = '0';
     this.renderer.info.reset();
   }
 
@@ -1109,9 +1299,23 @@ export class SpatialLangRenderer {
         (people.length ? ' People: ' + people.map((label) => label.text).join(', ') + '.' : ''),
     );
 
+    const namedCastByEntity = new Map();
+    for (const primitive of sceneIr.primitives) {
+      if (primitive.visible === false || primitive.semanticId !== NAMED_CAST_SEMANTIC_ID) continue;
+      const entityId = primitive.entityId ?? primitive.id.split(':')[0];
+      if (!namedCastByEntity.has(entityId)) namedCastByEntity.set(entityId, []);
+      namedCastByEntity.get(entityId).push(primitive);
+    }
+    if (namedCastByEntity.size) void this.ensureNamedCastAsset();
+    const substitutedNamedCast = this.addNamedCastRoots(sceneIr, namedCastByEntity);
+
     const groups = new Map();
     for (const primitive of sceneIr.primitives) {
       if (primitive.visible === false) continue;
+      // Use the same entity key as named-cast substitution so procedural parts
+      // without entityId are not double-rendered alongside the GLB root.
+      const namedCastKey = primitive.entityId ?? String(primitive.id ?? '').split(':')[0];
+      if (substitutedNamedCast.has(namedCastKey)) continue;
       const key = geometryKey(primitive) + '::' + materialKey(primitive);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(primitive);
@@ -1130,6 +1334,7 @@ export class SpatialLangRenderer {
       mesh.computeBoundingSphere();
       this.world.add(mesh);
       this.selectableMeshes.push(mesh);
+      this.instancedMeshes.push(mesh);
     }
 
     this.world.updateMatrixWorld(true);
@@ -1211,7 +1416,9 @@ export class SpatialLangRenderer {
   prepareTargetRoomCutaway(shot) {
     const visibility = shot?.visibility ?? shot?.cutaway;
     const roomId = visibility?.targetRoomId;
-    if (!roomId || !visibility.hideOccludingNearWalls) return null;
+    if (!visibility?.hideOccludingNearWalls) return null;
+    const envelopeCutaway = buildEnvelopeWallCutaway(shot, this.lastSceneIr?.anchorPositions);
+    if (!roomId) return envelopeCutaway;
     const roomAnchor = this.lastSceneIr?.anchorPositions?.[roomId] ?? shot.look;
     const dx = Number(shot.eye?.[0] ?? 0) - Number(roomAnchor?.[0] ?? 0);
     const dz = Number(shot.eye?.[2] ?? 0) - Number(roomAnchor?.[2] ?? 0);
@@ -1247,64 +1454,27 @@ export class SpatialLangRenderer {
       };
     }
 
-    // Compatibility fallback for an older Scene IR without room ownership.
-    const envelope = visibility.roomEnvelopeM ?? [4.5, 4.5];
-    const normalSpan = axis === 0 ? Number(envelope[0] ?? 4.5) : Number(envelope[1] ?? 4.5);
-    const tangentSpan = axis === 0 ? Number(envelope[1] ?? 4.5) : Number(envelope[0] ?? 4.5);
-    const sign = side === 'e' || side === 's' ? 1 : -1;
-    const normalCenter = Number(roomAnchor?.[axis] ?? 0);
-    const tangentCenter = Number(roomAnchor?.[tangentAxis] ?? 0);
-    return {
-      roomId,
-      side,
-      floor,
-      axis,
-      tangentAxis,
-      plane: normalCenter + sign * normalSpan / 2,
-      normalThicknessM: 0.15,
-      tangentMin: tangentCenter - tangentSpan / 2 - 0.35,
-      tangentMax: tangentCenter + tangentSpan / 2 + 0.35,
-    };
+    // Compatibility fallback for Scene IR without room wall ownership.
+    return envelopeCutaway;
   }
 
   primitiveHiddenForShot(primitive, shot) {
-    const visibility = shot?.visibility ?? shot?.cutaway;
-    if (!visibility) return false;
-    const code = primitive.entityCode;
-    const role = primitive.role;
-    const requestedFloor = Number(visibility.targetFloor ?? (Number(visibility.story ?? 1) - 1));
-    if (visibility.interior && Number.isFinite(primitive.floor) && primitive.floor > requestedFloor) return true;
-    if (visibility.hideCeiling && (code === 'cov' || code === 'clg' || role === 'ceiling')) return true;
-    // Multi-story buildings use the next floor slab as the physical ceiling of
-    // the requested room. Remove that slab for interior/dollhouse shots too.
-    if (visibility.hideCeiling && role === 'floor' && primitive.floor === requestedFloor + 1) return true;
-    if (visibility.hideRoof && (code === 'rf' || role === 'roof')) return true;
-    if (visibility.hideOccludingNearWalls && role === 'wall') {
-      if (primitive.floor != null && primitive.floor !== requestedFloor) return false;
-      const targetRoomId = visibility.targetRoomId;
-      if (!targetRoomId) return primitive.floor == null || primitive.floor === requestedFloor;
-      const cutaway = this.activeWallCutaway;
-      if (!cutaway) return false;
-      const bounds = metricBoundsForPrimitive(primitive);
-      const normalMin = bounds.min.getComponent(cutaway.axis);
-      const normalMax = bounds.max.getComponent(cutaway.axis);
-      const normalCenter = (normalMin + normalMax) / 2;
-      const normalTolerance = Math.max(0.25, (normalMax - normalMin + cutaway.normalThicknessM) / 2 + 0.05);
-      const tangentMin = bounds.min.getComponent(cutaway.tangentAxis);
-      const tangentMax = bounds.max.getComponent(cutaway.tangentAxis);
-      const tangentOverlap = Math.min(tangentMax, cutaway.tangentMax) - Math.max(tangentMin, cutaway.tangentMin);
-      // This also removes the coincident opposite-room copy in legacy plans,
-      // while retaining every other wall on the target floor.
-      return Math.abs(normalCenter - cutaway.plane) <= normalTolerance && tangentOverlap > 0.02;
-    }
-    return false;
+    const metricBounds = primitive.role === 'wall' && this.activeWallCutaway
+      ? metricBoundsForPrimitive(primitive)
+      : null;
+    return primitiveHiddenForShotPolicy(primitive, shot, {
+      cutaway: this.activeWallCutaway,
+      bounds: metricBounds
+        ? { min: metricBounds.min.toArray(), max: metricBounds.max.toArray() }
+        : null,
+    });
   }
 
   applyShotVisibility(shot) {
     this.shotHiddenEntityIds.clear();
     this.activeWallCutaway = null;
     this.activeWallCutaway = this.prepareTargetRoomCutaway(shot);
-    for (const mesh of this.selectableMeshes) {
+    for (const mesh of this.instancedMeshes) {
       const primitives = mesh.userData.primitives || [];
       primitives.forEach((primitive, index) => {
         const hidden = this.primitiveHiddenForShot(primitive, shot);
@@ -1314,6 +1484,12 @@ export class SpatialLangRenderer {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingBox();
       mesh.computeBoundingSphere();
+    }
+    for (const root of this.namedCastRoots) {
+      const primitives = root.userData.primitives ?? [];
+      const hidden = primitives.length > 0 && primitives.every((primitive) => this.primitiveHiddenForShot(primitive, shot));
+      root.visible = !hidden;
+      if (hidden) this.shotHiddenEntityIds.add(root.userData.semanticId);
     }
     this.canvas.dataset.cutawayActive = String(Boolean(shot?.visibility || shot?.cutaway));
     this.canvas.dataset.cutawayHiddenEntities = String(this.shotHiddenEntityIds.size);
@@ -1815,16 +1991,19 @@ export class SpatialLangRenderer {
     this.raycaster.far = 1e6;
     const hits = this.raycaster.intersectObjects(this.selectableMeshes, false);
     const hit = hits.find((h) => h && h.object && !h.object.userData?.isEdge);
-    if (!hit || hit.instanceId === undefined) {
+    if (!hit) {
       this.callbacks.onSelect?.(null);
       return;
     }
-    const primitive = hit.object.userData.primitives[hit.instanceId] ?? null;
+    const hitEntityId = this.resolveHitEntityId(hit);
+    const entry = hitEntityId ? this.semanticEntries.get(hitEntityId) : null;
+    const primitive = hit.instanceId != null
+      ? hit.object.userData.primitives?.[hit.instanceId] ?? null
+      : entry?.primitives?.[0] ?? null;
     if (!primitive) {
       this.callbacks.onSelect?.(null);
       return;
     }
-    const entry = this.semanticEntries.get(primitive.entityId ?? primitive.id);
     this.callbacks.onSelect?.({
       ...primitive,
       description: entry?.description || primitive.description || this.fallbackDescription(primitive),

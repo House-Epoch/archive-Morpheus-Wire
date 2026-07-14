@@ -17,6 +17,13 @@ export const INTERIOR_CAMERA_METRICS = Object.freeze({
   minimumDistanceM: 5,
   distanceScale: 1.2,
 });
+export const PERSON_CLOSE_CAMERA_METRICS = Object.freeze({
+  fovDeg: 42,
+  fitMargin: 1.35,
+  minimumDistanceM: 3.25,
+  yawOffsetDeg: 35,
+  pitchDeg: 6,
+});
 const ROOM_CAMERA_KIND_ORDER = Object.freeze(['kit', 'liv', 'off', 'bth', 'rm']);
 
 function roomCameraRank(entity) {
@@ -58,6 +65,20 @@ function entityAnchor(entities, id) {
   const aggregateCenter = aggregateMax.map((value, axis) => (value + aggregateMin[axis]) / 2);
   const physicalHeight = e.size?.[1] ?? (e.kind === 'person' ? 1.8 : 1);
   const isRoom = e.role === 'room';
+  const containingRoom = isRoom
+    ? e
+    : (e.roomId ? entities.get(e.roomId) : null);
+  const interiorRoom = containingRoom?.role === 'room'
+    ? {
+        id: containingRoom.id,
+        floor: containingRoom.floor ?? e.floor ?? 0,
+        size: [
+          containingRoom.size?.[0] ?? 4.5,
+          Math.max(INTERIOR_CAMERA_METRICS.clearHeightM, containingRoom.size?.[1] ?? 0),
+          containingRoom.size?.[2] ?? 4.5,
+        ],
+      }
+    : null;
   // Room entities are represented by thin floor slabs. Camera framing needs the
   // occupied room volume, not the slab's 12 cm preview height.
   const h = isRoom ? Math.max(INTERIOR_CAMERA_METRICS.clearHeightM, physicalHeight) : physicalHeight;
@@ -77,6 +98,10 @@ function entityAnchor(entities, id) {
     kind: e.kind,
     role: e.role ?? null,
     floor: e.floor ?? null,
+    rotation: [...(e.rotation ?? [0, 0, 0])],
+    interiorRoom,
+    cutawayCenterM: [e.position[0], e.position[2]],
+    cutawayEnvelopeM: [e.size?.[0] ?? aggregateSize[0], e.size?.[2] ?? aggregateSize[2]],
     framingEntityIds: members.map((member) => member.id),
   };
 }
@@ -90,6 +115,10 @@ function offsetFrom(target, yawDeg, pitchDeg, distance) {
     target[1] + Math.sin(pitch) * distance,
     target[2] + Math.cos(yaw) * cy * distance,
   ];
+}
+
+function nearestWallNormalYaw(yawDeg) {
+  return Math.round(yawDeg / 90) * 90;
 }
 
 function shotBase({ operation, targetId, time, args, eye, look, fov, macro }) {
@@ -121,14 +150,37 @@ function withFramingMetadata(shot, anchor) {
  */
 export function compileShot(operation, target, time, args = {}) {
   const look = target.center;
+  const isPerson = target.kind === 'person';
+  const interiorRoom = target.role === 'room'
+    ? {
+        id: target.id,
+        floor: target.floor ?? 0,
+        size: target.size,
+      }
+    : target.interiorRoom;
   const orbitAngle = Number(args.a ?? args.angle ?? 35);
+  const personFitDistance = isPerson
+    ? (target.size[1] / (2 * Math.tan((PERSON_CLOSE_CAMERA_METRICS.fovDeg * DEG) / 2))) * PERSON_CLOSE_CAMERA_METRICS.fitMargin
+    : 0;
+  const preferredPersonYaw = (target.rotation?.[0] ?? 0) + PERSON_CLOSE_CAMERA_METRICS.yawOffsetDeg;
+  const personCameraYaw = isPerson && interiorRoom
+    ? nearestWallNormalYaw(preferredPersonYaw)
+    : preferredPersonYaw;
   const distClose = target.role === 'room'
     ? Math.max(
         INTERIOR_CAMERA_METRICS.minimumDistanceM,
         Math.hypot(target.size[0], target.size[2]) * INTERIOR_CAMERA_METRICS.distanceScale,
       )
-    : Math.max(2.5, Math.max(target.size[0], target.size[2]) * 1.2);
+    : isPerson
+      ? Math.max(
+          PERSON_CLOSE_CAMERA_METRICS.minimumDistanceM,
+          personFitDistance,
+          Math.max(target.size[0], target.size[2]) * 1.5,
+        )
+      : Math.max(2.5, Math.max(target.size[0], target.size[2]) * 1.2);
   const distWide = Math.max(8, Math.max(target.size[0], target.size[1], target.size[2]) * 2.4);
+  const cutawayEnvelope = target.cutawayEnvelopeM ?? [target.size[0], target.size[2]];
+  const distCut = Math.max(10, Math.hypot(cutawayEnvelope[0], cutawayEnvelope[1]) * 1.35);
 
   switch (operation) {
     case 'close':
@@ -138,21 +190,30 @@ export function compileShot(operation, target, time, args = {}) {
         targetId: target.id,
         time,
         args,
-        eye: offsetFrom(look, 20, target.role === 'room' ? INTERIOR_CAMERA_METRICS.pitchDeg : 8, distClose),
+        eye: offsetFrom(
+          look,
+          isPerson ? personCameraYaw : 20,
+          target.role === 'room'
+            ? INTERIOR_CAMERA_METRICS.pitchDeg
+            : isPerson ? PERSON_CLOSE_CAMERA_METRICS.pitchDeg : 8,
+          distClose,
+        ),
         look,
         // A room needs enough margin to show its furnishing plan after the
-        // ceiling and near walls are removed. Subject close-ups retain the
-        // tighter 40 degree framing.
-        fov: target.role === 'room' ? INTERIOR_CAMERA_METRICS.fovDeg : 40,
+        // ceiling and near walls are removed. Person shots use a measured
+        // head-to-toe fit and a three-quarter angle relative to body facing.
+        fov: target.role === 'room'
+          ? INTERIOR_CAMERA_METRICS.fovDeg
+          : isPerson ? PERSON_CLOSE_CAMERA_METRICS.fovDeg : 40,
         }),
-        ...(target.role === 'room'
+        ...(interiorRoom
           ? {
               visibility: {
-                story: (target.floor ?? 0) + 1,
-                targetFloor: target.floor ?? 0,
-                targetRoomId: target.id,
-                roomEnvelopeM: [target.size[0], target.size[2]],
-                clearHeightM: target.size[1],
+                story: (interiorRoom.floor ?? 0) + 1,
+                targetFloor: interiorRoom.floor ?? 0,
+                targetRoomId: interiorRoom.id,
+                roomEnvelopeM: [interiorRoom.size[0], interiorRoom.size[2]],
+                clearHeightM: interiorRoom.size[1],
                 occlusionMode: 'target-room',
                 hideCeiling: true,
                 hideRoof: true,
@@ -226,7 +287,7 @@ export function compileShot(operation, target, time, args = {}) {
           targetId: target.id,
           time,
           args: { ...args, story },
-          eye: offsetFrom(storyLook, 42, 28, distWide * 0.9),
+          eye: offsetFrom(storyLook, 42, 28, distCut),
           look: storyLook,
           fov: 50,
         }),
@@ -234,6 +295,10 @@ export function compileShot(operation, target, time, args = {}) {
           mode: 'dollhouse',
           story,
           target: target.id,
+          targetId: target.id,
+          targetEnvelopeM: [...(target.cutawayEnvelopeM ?? [target.size[0], target.size[2]])],
+          cutawayCenterM: [...(target.cutawayCenterM ?? [look[0], look[2]])],
+          occlusionMode: 'target-envelope',
           hide: ['ceiling', 'roof', 'occluding-near-walls'],
           hideCeiling: true,
           hideRoof: true,
@@ -241,6 +306,10 @@ export function compileShot(operation, target, time, args = {}) {
         },
         visibility: {
           story,
+          targetId: target.id,
+          targetEnvelopeM: [...(target.cutawayEnvelopeM ?? [target.size[0], target.size[2]])],
+          cutawayCenterM: [...(target.cutawayCenterM ?? [look[0], look[2]])],
+          occlusionMode: 'target-envelope',
           hideCeiling: true,
           hideRoof: true,
           hideOccludingNearWalls: true,

@@ -219,6 +219,32 @@ test('riggedActors budget boundary for people', () => {
   assert.ok(over.violations.some((v) => v.budget === 'riggedActors'));
 });
 
+test('named cast can spend more geometry than extras without leaving the low-RAM profile', () => {
+  const namedSource = [
+    HEADER,
+    ...Array.from({ length: 12 }, (_, index) => {
+      const column = index % 4;
+      const row = Math.floor(index / 4);
+      return `C cast${index + 1} @${column * 2},0,${row * 2} label="Cast ${index + 1}"`;
+    }),
+  ].join('\n');
+  const named = compileSpatialLang(namedSource, registry);
+  const extras = compileSpatialLang([HEADER, 'X 12 @0,0,0'].join('\n'), registry);
+  const namedParts = named.scene.primitives.filter(({ semanticId }) => semanticId === 'actor.person.key_cast');
+  const extraParts = extras.scene.primitives.filter(({ semanticId }) => semanticId === 'actor.person.extra');
+
+  assert.equal(named.scene.stats.people, 12);
+  assert.equal(extras.scene.stats.people, 12);
+  assert.ok(namedParts.length > extraParts.length, 'named cast should receive the richer body mesh');
+  assert.ok(
+    named.resourcePlan.estimates.residentTriangles > extras.resourcePlan.estimates.residentTriangles,
+    'the resource plan must account for the named-cast fidelity premium',
+  );
+  assert.equal(named.resourcePlan.ok, true);
+  assert.ok(named.resourcePlan.estimates.drawCallsPerFrame <= profile.budgets.drawCallsPerFrame);
+  assert.ok(named.resourcePlan.estimates.residentTriangles <= profile.budgets.residentTriangles);
+});
+
 test('normal demo scenes stay under production low-RAM budgets', () => {
   const source = [
     HEADER,

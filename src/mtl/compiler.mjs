@@ -19,6 +19,7 @@ import { buildSpatialIndex, runSpatialQuery } from '../spatial/queries.mjs';
 import { planPath } from '../pcg/path.mjs';
 import { planFenceAssembly } from '../pcg/fence.mjs';
 import {
+  ACTOR_LOCAL_FORWARD_AXIS,
   buildGroundedHumanoidPrototype,
   buildMeshPrototype,
   hasMeshPrototype,
@@ -36,6 +37,7 @@ import {
   attachToParent,
   composeTransform,
   findDottedParent,
+  rotateYaw,
   translateHierarchy,
 } from '../world/parenting.mjs';
 import { rotationMatrix } from '../spatial/measurement.mjs';
@@ -154,6 +156,22 @@ function extraLocalPosition(parent, index, total) {
   return isBuildingFootprintParent(parent)
     ? buildingFootprintExtraOffset(parent, index, total)
     : rotateOffset(index, total, 1.15);
+}
+
+/**
+ * A room reference denotes usable interior space, not a literal instruction to
+ * stand at the floor-slab center. Keep named cast inside the clear envelope and
+ * off the center point so room props and facing targets remain readable.
+ */
+function roomCastLocalPosition(parent, index) {
+  const halfWidth = Math.max(0, Number(parent?.size?.[0] ?? 4.5) / 2);
+  const halfDepth = Math.max(0, Number(parent?.size?.[2] ?? 4.5) / 2);
+  const availableRadius = Math.max(0, Math.min(halfWidth, halfDepth) - 0.85);
+  const radius = Math.min(1.2, availableRadius);
+  // Keep slots stable as later D add C statements arrive. A golden-angle walk
+  // avoids moving existing cast while distributing each new actor around the room.
+  const angle = -Math.PI / 2 + index * Math.PI * (3 - Math.sqrt(5));
+  return [Math.cos(angle) * radius, 0, Math.sin(angle) * radius];
 }
 
 function roomGridOffset(index, total) {
@@ -362,6 +380,12 @@ export function compileSpatialLang(source, registry, options = {}) {
       sharedWall: options.sharedWall ?? entity.sharedWall ?? false,
       boundaryId: options.boundaryId ?? entity.boundaryId ?? null,
       parentId: options.parentId ?? entity.parentId ?? null,
+      ...(entity.actorFidelity
+        ? {
+            actorFidelity: entity.actorFidelity,
+            actorForwardAxis: [...entity.actorForwardAxis],
+          }
+        : {}),
       shape,
       // Full meter extents are authoritative for bounds and measurement.  The
       // legacy radius/height fields remain for geometry compatibility.
@@ -371,6 +395,7 @@ export function compileSpatialLang(source, registry, options = {}) {
       segments: options.segments ?? (shape === 'cone' ? 4 : undefined),
       position: options.position ?? [entity.position[0], baseY + height / 2, entity.position[2]],
       rotation: options.rotation ? [...options.rotation] : [...entity.rotation],
+      entityRotation: entity.kind === 'person' ? [...entity.rotation] : undefined,
       scale: options.scale ? [...options.scale] : shapeScale,
       color,
       colorFactor: options.colorFactor ?? 1,
@@ -431,6 +456,27 @@ export function compileSpatialLang(source, registry, options = {}) {
         colorFactor: part.colorFactor ?? 1,
       });
     }
+  }
+
+  function addPersonPrototype(entity, color, options = {}) {
+    const prototype = buildGroundedHumanoidPrototype(entity.size, {
+      semanticId: entity.entry.id,
+      code: entity.entry.code,
+      variant: entity.variant ?? 'person',
+      fidelity: entity.actorFidelity,
+    });
+    addPrototypeParts(entity, prototype.parts, color, options);
+  }
+
+  /** Replace an extra's representative icon when D pro turns it into named cast. */
+  function rebuildPersonPrototype(entity) {
+    const owned = new Set(entity.primitiveIds);
+    for (let index = primitives.length - 1; index >= 0; index -= 1) {
+      if (owned.has(primitives[index].id)) primitives.splice(index, 1);
+    }
+    entity.primitiveIds = [];
+    const materialRecord = entity.material ? registry.materialsByCode.get(entity.material) : null;
+    addPersonPrototype(entity, materialRecord?.color ?? entity.entry.preview.color);
   }
 
   function addEntity({
@@ -499,6 +545,10 @@ export function compileSpatialLang(source, registry, options = {}) {
       wallOwners: wallOwners ? wallOwners.map((owner) => ({ ...owner })) : [],
       sharedWall: Boolean(sharedWall),
       boundaryId,
+      actorFidelity: resolvedKind === 'person'
+        ? entry.id === actorEntry.id ? 'key-cast' : 'representative'
+        : null,
+      actorForwardAxis: resolvedKind === 'person' ? [...ACTOR_LOCAL_FORWARD_AXIS] : null,
     };
     entities.set(id, entity);
     stableOrdinal += 1;
@@ -539,12 +589,7 @@ export function compileSpatialLang(source, registry, options = {}) {
     if (prototypeParts) {
       addPrototypeParts(entity, prototypeParts, color, { opacity, wireframe });
     } else if (resolvedKind === 'person') {
-      const prototype = buildGroundedHumanoidPrototype(resolvedSize, {
-        semanticId: entry.id,
-        code: entry.code,
-        variant: kind,
-      });
-      addPrototypeParts(entity, prototype.parts, color, { opacity, wireframe });
+      addPersonPrototype(entity, color, { opacity, wireframe });
     } else if (role !== 'shell' && hasMeshPrototype(entry)) {
       const prototype = buildMeshPrototype(entry, { size: resolvedSize });
       addPrototypeParts(entity, prototype.parts, color, { opacity, wireframe });
@@ -1286,18 +1331,25 @@ export function compileSpatialLang(source, registry, options = {}) {
 
   const castTargetTotals = new Map();
   const castTargetSeen = new Map();
+  const roomCastOccupancy = new Map();
   for (const statement of castStatements) {
     if (statement.atRef) castTargetTotals.set(statement.atRef, (castTargetTotals.get(statement.atRef) ?? 0) + 1);
   }
 
   for (const statement of castStatements) {
     if (entities.has(statement.name) || aliases.has(statement.name)) fail('Cast name collides with entity ID ' + statement.name, 'MCG305', 'C:' + statement.name);
+    // Resolve in authored order so later cast may legally anchor to earlier cast.
     const castParent = statement.atRef
       ? resolveReference(statement.atRef, [0, 0, 0], 'C:' + statement.name)
       : null;
     let position = statement.position ?? (castParent ? castParent.position : defaultPosition());
     let castLocalPosition = castParent ? [0, 0, 0] : null;
-    if (statement.atRef && castTargetTotals.get(statement.atRef) > 1) {
+    if (statement.atRef && castParent?.role === 'room') {
+      const seen = roomCastOccupancy.get(castParent.id) ?? 0;
+      castLocalPosition = roomCastLocalPosition(castParent, seen);
+      position = composeTransform(castParent, castLocalPosition).position;
+      roomCastOccupancy.set(castParent.id, seen + 1);
+    } else if (statement.atRef && castTargetTotals.get(statement.atRef) > 1) {
       const seen = castTargetSeen.get(statement.atRef) ?? 0;
       const total = castTargetTotals.get(statement.atRef);
       const angle = (Math.PI * 2 * seen) / total;
@@ -1347,7 +1399,42 @@ export function compileSpatialLang(source, registry, options = {}) {
     }
   }
 
-  function addRelation(subjectRef, relationCode, targetRef, site, time = 0) {
+  /**
+   * Actor-local +Z is forward. Rotate the live multipart assembly around its
+   * base anchor so a face= relation is visible in both geometry and Scene IR.
+   */
+  function faceEntityToward(subject, target) {
+    if (subject.kind !== 'person') return;
+    const dx = target.position[0] - subject.position[0];
+    const dz = target.position[2] - subject.position[2];
+    if (Math.hypot(dx, dz) <= 1e-9) return;
+    const rawYaw = Math.atan2(dx, dz) * 180 / Math.PI;
+    const yaw = Math.abs(rawYaw) <= 1e-12 ? 0 : rawYaw;
+    const previousYaw = subject.rotation?.[0] ?? 0;
+    const deltaYaw = yaw - previousYaw;
+    for (const primitive of primitives) {
+      if (primitive.entityId !== subject.id) continue;
+      const localOffset = [
+        primitive.position[0] - subject.position[0],
+        primitive.position[1] - subject.position[1],
+        primitive.position[2] - subject.position[2],
+      ];
+      const rotatedOffset = rotateYaw(localOffset, deltaYaw);
+      primitive.position = [
+        subject.position[0] + rotatedOffset[0],
+        subject.position[1] + rotatedOffset[1],
+        subject.position[2] + rotatedOffset[2],
+      ];
+      primitive.rotation[0] = (primitive.rotation?.[0] ?? 0) + deltaYaw;
+      primitive.entityRotation = [yaw, subject.rotation?.[1] ?? 0, subject.rotation?.[2] ?? 0];
+    }
+    subject.rotation = [yaw, subject.rotation?.[1] ?? 0, subject.rotation?.[2] ?? 0];
+  }
+
+  // Static C/L face pairs re-applied after structural placement (adjoin/sep).
+  const staticFacePairs = [];
+
+  function addRelation(subjectRef, relationCode, targetRef, site, time = 0, { applyFacing = true } = {}) {
     const relation = registry.relationsByCode.get(relationCode);
     if (!relation) fail('Unknown relation ' + relationCode, 'MCG203', site);
     const subject = resolveReference(subjectRef, [0, 0, 0], site);
@@ -1363,6 +1450,10 @@ export function compileSpatialLang(source, registry, options = {}) {
       start: time,
       end: time,
     });
+    if (relationCode === 'face' && applyFacing) {
+      faceEntityToward(subject, target);
+      staticFacePairs.push({ source: subject.id, target: target.id });
+    }
     if (['on', 'sit', 'lay', 'kne'].includes(relationCode)) {
       moveEntity(subject, target.position);
       attachToParent(subject, target);
@@ -1418,15 +1509,25 @@ export function compileSpatialLang(source, registry, options = {}) {
       } else if (payload.type === 'cast') {
         if (entities.has(payload.name) || aliases.has(payload.name)) fail('Cast name collides with entity ID ' + payload.name, 'MCG305', 'D:' + statement.line);
         const parent = payload.atRef ? resolveReference(payload.atRef, [0, 0, 0], 'D:' + statement.line) : null;
+        let localPosition = parent ? [0, 0, 0] : null;
+        // Room occupancy staging only applies when no explicit world position was
+        // authored. An explicit position must not leave a mismatched localPosition.
+        if (payload.position) {
+          localPosition = null;
+        } else if (parent?.role === 'room') {
+          const index = roomCastOccupancy.get(parent.id) ?? 0;
+          localPosition = roomCastLocalPosition(parent, index);
+          roomCastOccupancy.set(parent.id, index + 1);
+        }
         const person = addEntity({
           id: payload.name,
           entry: actorEntry,
-          position: payload.position ?? parent?.position ?? defaultPosition(),
+          position: payload.position ?? (parent ? composeTransform(parent, localPosition).position : defaultPosition()),
           label: payload.label,
           kind: 'person',
           origin: 'cast',
           parentId: parent?.id ?? null,
-          localPosition: parent ? [0, 0, 0] : null,
+          localPosition,
         });
         if (payload.pose) person.pose = { ...payload.pose };
         for (const relation of payload.relations ?? []) {
@@ -1478,23 +1579,49 @@ export function compileSpatialLang(source, registry, options = {}) {
     entity.id = statement.name;
     entity.semanticId = actorEntry.id;
     entity.entry = actorEntry;
+    entity.origin = 'promoted';
+    entity.actorFidelity = 'key-cast';
+    entity.actorForwardAxis = [...ACTOR_LOCAL_FORWARD_AXIS];
     entity.label = humanize(statement.name);
     entity.labelRecord.id = statement.name;
     entity.labelRecord.text = entity.label;
     entity.labelRecord.description = resolvedDescription(entity, actorEntry);
     entity.labelRecord.semanticId = actorEntry.id;
     entities.set(statement.name, entity);
-    aliases.set(formerId, statement.name);
-    for (const primitive of primitives) {
-      if (primitive.entityId !== formerId) continue;
-      primitive.entityId = statement.name;
-      primitive.semanticId = actorEntry.id;
-      primitive.label = entity.label;
+    for (const relation of relations) {
+      if (relation.source === formerId) relation.source = statement.name;
+      if (relation.target === formerId) relation.target = statement.name;
     }
+    for (const pair of staticFacePairs) {
+      if (pair.source === formerId) pair.source = statement.name;
+      if (pair.target === formerId) pair.target = statement.name;
+    }
+    for (const dependency of dependencies) {
+      if (dependency.source === formerId) dependency.source = statement.name;
+      if (dependency.target === formerId) dependency.target = statement.name;
+    }
+    for (const candidate of entities.values()) {
+      if (candidate.parentId === formerId) candidate.parentId = statement.name;
+    }
+    for (const primitive of primitives) {
+      if (primitive.parentId === formerId) primitive.parentId = statement.name;
+    }
+    for (const [alias, target] of aliases) {
+      if (target === formerId) aliases.set(alias, statement.name);
+    }
+    aliases.set(formerId, statement.name);
+    rebuildPersonPrototype(entity);
   }
 
   // Structural + / | adjust geometry after placements and deltas (ND-005).
   const structuralApplied = applyStructuralRelations(relations, entities, primitives);
+
+  // Recompute static face after structural placement may have moved subjects or targets.
+  for (const pair of staticFacePairs) {
+    const subject = entities.get(pair.source);
+    const target = entities.get(pair.target);
+    if (subject && target && !subject.deleted && !target.deleted) faceEntityToward(subject, target);
+  }
 
   for (const statement of actStatements) {
     const frame = { time: statement.time, actors: [] };
@@ -1510,7 +1637,14 @@ export function compileSpatialLang(source, registry, options = {}) {
           actor.pose = { code: assignment.value.code, index: assignment.value.index ?? null };
           if (actor.labelRecord) actor.labelRecord.pose = actor.pose.code;
         } else if (assignment.type === 'relation') {
-          compiled.relations.push(addRelation(actor.id, assignment.relation, assignment.target, 'A:' + statement.line, statement.time));
+          compiled.relations.push(addRelation(
+            actor.id,
+            assignment.relation,
+            assignment.target,
+            'A:' + statement.line,
+            statement.time,
+            { applyFacing: false },
+          ));
         } else compiled.waypoints.push(assignment.value);
       }
       frame.actors.push(compiled);

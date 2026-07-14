@@ -40,6 +40,17 @@ Module: `src/pcg/fence.mjs`
 3. Two rails follow each full 3D segment tangent; closed paths repeat no terminal post.
 4. Explicit `~(@point ...)` controls preserve authored turns. Counted legacy fences resolve to one continuous run instead of scattered panels.
 
+## Actor fidelity and facing
+
+Module: `src/render/mesh-prototypes.mjs`
+
+1. Named `C` cast use the `key-cast` body: 20 grounded parts with articulated limbs, hands, feet, eyes, and a projecting nose.
+2. Background `X` extras retain the four-part `representative` body so crowds remain inexpensive.
+3. Actor-local `+Z` is forward. Static `C`/`L` `face=` rotates the complete assembly yaw toward its target, making the nose and forward-projecting feet a visible direction cue.
+4. Frozen `A` frames preserve `face=` as timeline metadata without letting the final frame globally overwrite the canonical body heading.
+5. `D pro` replaces the representative extra geometry with the key-cast body when an extra becomes named and rewrites references to the promoted ID.
+6. Both fidelity levels preserve the authored meter envelope and one semantic label per person.
+
 ## City solver — `city()`
 
 Module: `src/pcg/city.mjs` · contract: `city`

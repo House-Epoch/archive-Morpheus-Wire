@@ -45,8 +45,10 @@ const M8_LINES = [
   'Keep every entity ID lowercase ASCII. A bare @room or @building reference is one anchor. Never stack multiple heterogeneous P furniture or props at the same bare reference. Use solver-generated furnishings or arrangements, one n= count for a homogeneous group, or distinct local or numeric positions when composition matters.',
   "When the user asks for an exception, such as a tower in a village, disclose it explicitly inside the assembly's scope. The solver builds around disclosed lines.",
   'Use M on a small number of important existing targets when material contrast improves readability. Use only catalog material codes; material choices should form one coherent palette.',
-  'End with two to four purposeful K shots that together reveal the result: usually a wide or orbit establishing view plus auto(int), cut, high, or close coverage for important interiors or subjects. K is allowed in BUILD; A and D are not.',
+  'End with two to four purposeful K shots that together reveal the result: usually a wide or orbit establishing view plus auto(int), cut(target,story=N), high, or close coverage for important interiors or subjects. The dollhouse camera is spelled cut(target,story=N); never emit dollhouse(...). K is allowed in BUILD; A and D are not.',
   'The low-RAM web profile permits at most 12 total people. Keep the sum of all named C actors and all X counts at or below 12; reserve C for important named people and use X for background fill. Do not pose anyone during BUILD.',
+  'Explicit functional-focus contract: when the brief requests a console, display, map, control panel, instrument, or similar attention target, you MUST instantiate it as a distinct P entity using the nearest legal catalog code, a stable ID, a descriptive label, and a non-stacked position; never leave it implicit in room autofill or an assembly. When a named person is requested to attend to or face that prop and the chosen entry supplies ANCHOR, use face=<that emitted prop id> on C. The explicitly requested prop is not an invented target; never add an unrequested entity solely to satisfy face=.',
+  'Named C actors receive the detailed key-cast body while X extras remain inexpensive representatives. When the brief establishes a person\'s attention or direction, use face=<existing target id> on C so the visible nose and forward-projecting feet communicate facing; never invent a target only to force a direction.',
   'Stop after the complete build block. The engine will validate it and return canonical serialization with real IDs.',
   'Few-shot NL [...] / END [...] markers are documentation only; never copy them into source.',
 ];
@@ -235,7 +237,7 @@ const actsExamples = [
 export const PROMPT_REGISTRY_CONFIG = {
   format: 'spatiallang-prompt-registry',
   formatVersion: '1.0.0',
-  designVersion: '3.8.3',
+  designVersion: '3.8.6',
   hashAlgorithm: 'sha256',
   modules: [
     { id: 'M0', name: 'CORE', version: '3.8.1', kind: 'authored', lines: M0_LINES },
@@ -303,13 +305,13 @@ export const PROMPT_REGISTRY_CONFIG = {
       exampleSet: 'acts',
     },
     { id: 'M7', name: 'REPAIR', version: '3.8.0', kind: 'authored', lines: M7_LINES },
-    { id: 'M8', name: 'BUILD-INSTRUCT', version: '3.8.3', kind: 'authored', lines: M8_LINES },
+    { id: 'M8', name: 'BUILD-INSTRUCT', version: '3.8.6', kind: 'authored', lines: M8_LINES },
     { id: 'M9', name: 'ACTS-INSTRUCT', version: '3.8.0', kind: 'authored', lines: M9_LINES },
   ],
   profiles: [
     {
       id: 'BUILD',
-      version: '3.8.3',
+      version: '3.8.6',
       composition: [
         { module: 'M0' },
         { module: 'M1' },
