@@ -55,8 +55,8 @@ const M8_LINES = [
   'Use * for deterministic furnishing, but do not assume autofill supplies every visually meaningful layer. Prefer compact arrangements din(), bed(), and stv() where they match the brief, then layer the granular detail autofill cannot know: named appliances, work surfaces, wall fixtures, window placements, decor, and outdoor transition props, each with a stable ID and a descriptive label.',
   'Keep every entity ID lowercase ASCII. A bare @room or @building reference is one anchor. Never stack multiple heterogeneous P furniture or props at the same bare reference. Use solver-generated furnishings or arrangements, one n= count for a homogeneous group, or distinct local or numeric positions when composition matters.',
   "When the user asks for an exception, such as a tower in a village, disclose it explicitly inside the assembly's scope. The solver builds around disclosed lines.",
-  'Assign M materials across every major surface and subject group — structures, ground surfaces, key furniture, and focal props — so the scene reads as one deliberate palette rather than default gray. Use only catalog material codes; material choices should form one coherent palette with intentional contrast on the focal subjects.',
-  'End with four to eight purposeful K shots that together reveal the result completely: a wide or orbit establishing view, coverage of every distinct authored zone, auto(int) or cut(target,story=N) for important interiors, and a close shot on each named person. The dollhouse camera is spelled cut(target,story=N); never emit dollhouse(...). K is allowed in BUILD; A and D are not.',
+  'Assign at least two and usually three to six M materials across the major surface and subject groups — structures, ground surfaces, key furniture, and focal props — so the scene reads as one deliberate palette rather than default gray. Use only catalog material codes; material choices should form one coherent palette with intentional contrast on the focal subjects.',
+  'End with four to eight purposeful K shots that together reveal the result completely: a wide or orbit establishing view, coverage of every distinct authored zone, auto(int) or cut(target,story=N) for important interiors, a close shot on each named person, and always at least one close or cut detail shot on the primary focal entity even when no person is named. The dollhouse camera is spelled cut(target,story=N); never emit dollhouse(...). K is allowed in BUILD; A and D are not.',
   'Camera readability contract: when PCG context exists, one K shot may establish the context root, but at least one additional K shot MUST directly target a keyed descendant or named focal entity. Never point every camera at the settlement root; small parks, plazas, towers, homes, and service buildings must remain legible in their own wide, orbit, high, close, cut, or auto(int) coverage.',
   'The low-RAM web profile permits at most 12 total people. Keep the sum of all named C actors and all X counts at or below 12; reserve C for important named people and use X for background fill. Do not pose anyone during BUILD.',
   'Explicit functional-focus contract: when the brief requests a console, display, map, control panel, instrument, or similar attention target, you MUST instantiate it as a distinct P entity using the nearest legal catalog code, a stable ID, a descriptive label, and a non-stacked position; never leave it implicit in room autofill or an assembly. When a named person is requested to attend to or face that prop and the chosen entry supplies ANCHOR, use face=<that emitted prop id> on C. The explicitly requested prop is not an invented target; never add an unrequested entity solely to satisfy face=.',
@@ -254,7 +254,7 @@ const actsExamples = [
 export const PROMPT_REGISTRY_CONFIG = {
   format: 'spatiallang-prompt-registry',
   formatVersion: '1.0.0',
-  designVersion: '3.10.0',
+  designVersion: '3.10.1',
   hashAlgorithm: 'sha256',
   modules: [
     { id: 'M0', name: 'CORE', version: '3.8.1', kind: 'authored', lines: M0_LINES },
@@ -326,13 +326,13 @@ export const PROMPT_REGISTRY_CONFIG = {
       exampleSet: 'acts',
     },
     { id: 'M7', name: 'REPAIR', version: '3.8.0', kind: 'authored', lines: M7_LINES },
-    { id: 'M8', name: 'BUILD-INSTRUCT', version: '3.10.0', kind: 'authored', lines: M8_LINES },
+    { id: 'M8', name: 'BUILD-INSTRUCT', version: '3.10.1', kind: 'authored', lines: M8_LINES },
     { id: 'M9', name: 'ACTS-INSTRUCT', version: '3.8.1', kind: 'authored', lines: M9_LINES },
   ],
   profiles: [
     {
       id: 'BUILD',
-      version: '3.10.0',
+      version: '3.10.1',
       composition: [
         { module: 'M0' },
         { module: 'M1' },

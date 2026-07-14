@@ -15,7 +15,7 @@
     "authority": "Section 15 supersedes section 9. This v3.8 matrix is a roadmap and gate audit; spec/conformance-matrix.json remains a lower-level implementation ledger and cannot certify Gate 4.",
     "sha256": "sha256:0bb0dc73f60745947fc80d5a5e7e0c95aa181ed855047e5d6a7ff00815a1c1f1"
   },
-  "evidenceDigest": "sha256:5f4b0fb44bc0b07b73ae21458d72bc5f677032451afd575688ae0b893b848c92",
+  "evidenceDigest": "sha256:28d32df84f0a3435bbb48c9aa9c1f16031cfc970a1625eca87ae6f5a361f600a",
   "policy": {
     "statuses": {
       "missing": "One or more required implementation artifacts are absent or lack their declared marker.",
@@ -278,7 +278,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:e96fc41075096dc0fc76de5c8ede906195a074ec8dae11ecf9ed73cbbcf1bdbc",
+          "sha256": "sha256:314eb8f384774dc0d30332b455917b5412fa3f14597bfa413f2924e73d697006",
           "markers": [
             {
               "marker": "staging validator accepts a complete isolated candidate",
@@ -321,7 +321,7 @@
         {
           "path": "src/prompt/registry-config.mjs",
           "exists": true,
-          "sha256": "sha256:e869d806dc9b44e236a50ec9fe21d91c16db366e575de1d02582fffe831445f3",
+          "sha256": "sha256:ee40ef0d50f08f87b876413fad121c2dccf826ab4a82e4ddd0aa4be3450f84e9",
           "markers": [
             {
               "marker": "PROMPT_REGISTRY_CONFIG",
@@ -379,7 +379,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:e96fc41075096dc0fc76de5c8ede906195a074ec8dae11ecf9ed73cbbcf1bdbc",
+          "sha256": "sha256:314eb8f384774dc0d30332b455917b5412fa3f14597bfa413f2924e73d697006",
           "markers": [
             {
               "marker": "canonical registry publishes the complete v3.8 module inventory",
@@ -1066,7 +1066,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:e96fc41075096dc0fc76de5c8ede906195a074ec8dae11ecf9ed73cbbcf1bdbc",
+          "sha256": "sha256:314eb8f384774dc0d30332b455917b5412fa3f14597bfa413f2924e73d697006",
           "markers": [
             {
               "marker": "staging validator accepts a complete isolated candidate",

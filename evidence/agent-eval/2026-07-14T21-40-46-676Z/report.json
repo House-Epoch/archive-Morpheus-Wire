@@ -1,0 +1,1000 @@
+{
+  "generatedAt": "2026-07-14T21:44:41.897Z",
+  "model": "grok-4.3",
+  "outDir": "C:\\Users\\Nikoles\\Documents\\0.Blackbox\\0.creation_engine\\SpatialLang\\.claude\\worktrees\\pcg-render-quality-rules\\evidence\\agent-eval\\2026-07-14T21-40-46-676Z",
+  "total": 10,
+  "succeeded": 10,
+  "failed": 0,
+  "matchPass": 7,
+  "matchPartial": 3,
+  "matchFail": 0,
+  "scoreAvg": 97.6,
+  "scoreMin": 92,
+  "cases": [
+    {
+      "id": "01-kitchen-dusk",
+      "prompt": "A compact kitchen at dusk with a sink, stove, fridge, a table, and two chairs. Named cook: Mira.",
+      "ok": true,
+      "error": null,
+      "durationMs": 11038,
+      "agent": {
+        "title": "Compact Kitchen at Dusk",
+        "summary": "A compact kitchen at dusk with sink, stove, fridge, table, two chairs, and named cook Mira.",
+        "source": "W seed=72941 u=m tod=dusk scope=building\nR rom(type=kit) kitchen1 *\nP sk kitchen1.sink @-1.5,0,-1\nP sv kitchen1.stove @1.5,0,-1\nP fr kitchen1.fridge @-1.5,0,1.5\nP tb kitchen1.table @0,0,0\nP ch kitchen1.chair1 @0.8,0,0.5\nP ch kitchen1.chair2 @-0.8,0,0.5\nC mira @kitchen1.table\nM kitchen1 wd\nK @t=0 wide(kitchen1)\nK @t=0 auto(int)\nK @t=0 orbit(kitchen1,a=30)\nK @t=0 close(mira)",
+        "warnings": [],
+        "generationAttempts": 1,
+        "usage": {
+          "inputTokens": 14997,
+          "outputTokens": 1619,
+          "totalTokens": 16616,
+          "cachedTokens": 128,
+          "costUsdTicks": 226593500,
+          "attempts": 1
+        }
+      },
+      "evaluation": {
+        "match": "partial",
+        "checks": [
+          {
+            "id": "starts-with-W",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "expected-codes",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "rom",
+              "sk",
+              "sv",
+              "fr",
+              "tb",
+              "ch"
+            ]
+          },
+          {
+            "id": "cast",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "mira"
+            ]
+          },
+          {
+            "id": "tod",
+            "pass": true,
+            "detail": "tod=dusk"
+          },
+          {
+            "id": "min-primitives",
+            "pass": true,
+            "detail": "count=63"
+          },
+          {
+            "id": "description-overlap",
+            "pass": true,
+            "detail": "ratio=1.00 hits=compact,kitchen,dusk,with,sink,stove,fridge,table,chairs,named,cook,mira"
+          },
+          {
+            "id": "render-coverage",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "render-notices",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "camera-variety",
+            "pass": true,
+            "detail": "ops=wide+close+orbit"
+          },
+          {
+            "id": "materials",
+            "pass": false,
+            "detail": "M-lines=1/2"
+          }
+        ],
+        "failed": [
+          "materials"
+        ],
+        "stats": {
+          "score": 92,
+          "primitives": 63,
+          "labels": 14,
+          "sourceLines": 14,
+          "worldHash": "56a83f0030a9ff20a62d8ea41ac264354faba3fde10cbdeb1fbcff3e3802ee02",
+          "generationAttempts": 1,
+          "warnings": []
+        }
+      },
+      "png": "01-kitchen-dusk-01-wide-kitchen1.png",
+      "pngs": [
+        "01-kitchen-dusk-01-wide-kitchen1.png",
+        "01-kitchen-dusk-02-close-kitchen1.png",
+        "01-kitchen-dusk-03-orbit-kitchen1.png",
+        "01-kitchen-dusk-04-close-mira.png"
+      ]
+    },
+    {
+      "id": "02-reading-nook",
+      "prompt": "A quiet reading room with a chair, table, bookshelf, floor lamp, and a named reader called Beth.",
+      "ok": true,
+      "error": null,
+      "durationMs": 41896,
+      "agent": {
+        "title": "Quiet Reading Room",
+        "summary": "SpatialLang build for a quiet reading room with chair, table, bookshelf, floor lamp, and named reader Beth.",
+        "source": "W seed=31415 u=m tod=day scope=building\nR rom(type=rm) reading1 *\nP ch reading1.chair @-1,0,0\nP tb reading1.table @0,0,1\nP sh reading1.bookshelf @-2,0,2\nP fl reading1.floorlamp @1.5,0,-1.5\nC beth @reading1.chair\nM reading1 wd\nM reading1.bookshelf br\nM reading1.floorlamp mt\nK @t=0 high(reading1)\nK @t=0 orbit(reading1,a=30)\nK @t=0 close(beth)\nK @t=0 wide(reading1)",
+        "warnings": [
+          "Grok regenerated after the deterministic SpatialLang validator rejected an earlier draft.",
+          "Resolved MCG307 by omitting invalid face relation to non-ANCHOR table"
+        ],
+        "generationAttempts": 2,
+        "usage": {
+          "inputTokens": 30085,
+          "outputTokens": 4838,
+          "totalTokens": 34923,
+          "cachedTokens": 256,
+          "costUsdTicks": 494324500,
+          "attempts": 2
+        }
+      },
+      "evaluation": {
+        "match": "pass",
+        "checks": [
+          {
+            "id": "starts-with-W",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "expected-codes",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "rom",
+              "ch",
+              "tb",
+              "sh",
+              "fl"
+            ]
+          },
+          {
+            "id": "cast",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "beth"
+            ]
+          },
+          {
+            "id": "min-primitives",
+            "pass": true,
+            "detail": "count=52"
+          },
+          {
+            "id": "description-overlap",
+            "pass": true,
+            "detail": "ratio=0.92 hits=quiet,reading,room,with,chair,table,bookshelf,floor,lamp,named,reader,beth"
+          },
+          {
+            "id": "render-coverage",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "render-notices",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "camera-variety",
+            "pass": true,
+            "detail": "ops=high+orbit+close+wide"
+          },
+          {
+            "id": "materials",
+            "pass": true,
+            "detail": "M-lines=3/1"
+          }
+        ],
+        "failed": [],
+        "stats": {
+          "score": 100,
+          "primitives": 52,
+          "labels": 11,
+          "sourceLines": 14,
+          "worldHash": "445b819ce0d4957436aa70f2ab203b3c885c3c01e8383a74d4131c30750e94d4",
+          "generationAttempts": 2,
+          "warnings": [
+            "Grok regenerated after the deterministic SpatialLang validator rejected an earlier draft.",
+            "Resolved MCG307 by omitting invalid face relation to non-ANCHOR table"
+          ]
+        }
+      },
+      "png": "02-reading-nook-01-high-reading1.png",
+      "pngs": [
+        "02-reading-nook-01-high-reading1.png",
+        "02-reading-nook-02-orbit-reading1.png",
+        "02-reading-nook-03-close-beth.png",
+        "02-reading-nook-04-wide-reading1.png"
+      ]
+    },
+    {
+      "id": "03-two-story-house",
+      "prompt": "A two-story house with a kitchen, living room, and bathroom. Put Ada in the kitchen and Mark in the living room.",
+      "ok": true,
+      "error": null,
+      "durationMs": 13002,
+      "agent": {
+        "title": "Two-Story House with Ada and Mark",
+        "summary": "Two-story house with kitchen, living room, bathroom; Ada in kitchen and Mark in living room.",
+        "source": "W seed=45678 u=m tod=day scope=lot\nR stl(pop=400,dn=2,fill=0,morph=suburban) house_context\nR hs(rm=1,kit=1,liv=1,bth=1)^2 house_context.house1 *\nC ada @house_context.house1.kit\nC mark @house_context.house1.liv\nM house_context.house1 wd\nK @t=0 wide(house_context)\nK @t=0 auto(int)\nK @t=0 orbit(house_context.house1,a=38)\nK @t=0 high(house_context.house1)",
+        "warnings": [],
+        "generationAttempts": 1,
+        "usage": {
+          "inputTokens": 14998,
+          "outputTokens": 1663,
+          "totalTokens": 16661,
+          "cachedTokens": 128,
+          "costUsdTicks": 227706000,
+          "attempts": 1
+        }
+      },
+      "evaluation": {
+        "match": "pass",
+        "checks": [
+          {
+            "id": "starts-with-W",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "assembly",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "cast",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "ada",
+              "mark"
+            ]
+          },
+          {
+            "id": "min-primitives",
+            "pass": true,
+            "detail": "count=460"
+          },
+          {
+            "id": "description-overlap",
+            "pass": true,
+            "detail": "ratio=1.00 hits=story,house,with,kitchen,living,room,bathroom,kitchen,mark,living,room"
+          },
+          {
+            "id": "render-coverage",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "render-notices",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "camera-variety",
+            "pass": true,
+            "detail": "ops=wide+close+orbit+high"
+          }
+        ],
+        "failed": [],
+        "stats": {
+          "score": 100,
+          "primitives": 460,
+          "labels": 177,
+          "sourceLines": 10,
+          "worldHash": "139f322f9df70b9ad9fdf5f130d263a32b42741541b62a102deb387a739abccf",
+          "generationAttempts": 1,
+          "warnings": []
+        }
+      },
+      "png": "03-two-story-house-01-wide-house_context.png",
+      "pngs": [
+        "03-two-story-house-01-wide-house_context.png",
+        "03-two-story-house-02-close-house_context.house1.kit.png",
+        "03-two-story-house-03-close-house_context.house1.liv.png",
+        "03-two-story-house-04-close-house_context.house1.bth.png",
+        "03-two-story-house-05-orbit-house_context.house1.png",
+        "03-two-story-house-06-high-house_context.house1.png"
+      ]
+    },
+    {
+      "id": "04-gas-station-night",
+      "prompt": "A gas station at night with a named attendant Kai and eight background travelers.",
+      "ok": true,
+      "error": null,
+      "durationMs": 22492,
+      "agent": {
+        "title": "Gas Station at Night",
+        "summary": "Camera-ready SpatialLang scene of a gas station at night with attendant Kai and eight background travelers in suburban PCG context, including supporting fixtures and multiple camera views.",
+        "source": "W seed=88231 u=m tod=night scope=lot\nR stl(pop=1200,dn=4,fill=0,morph=suburban) service_context\nP gs service_context.station1 @0,0,0\nP lot service_context.parking1 @0,0,9\nP aw service_context.station1.awning @0,2,2\nP lp service_context.forecourt_lights @0,0,5 n=4\nP tc service_context.waste_bins @5,0,3 n=2\nC kai @-2,0,2\nX 8 @service_context.station1\nM service_context.station1 cc\nM service_context.station1.awning mt\nK @t=0 wide(service_context)\nK @t=0 high(service_context.station1)\nK @t=0 orbit(service_context.station1,a=30)\nK @t=0 close(kai)",
+        "warnings": [],
+        "generationAttempts": 1,
+        "usage": {
+          "inputTokens": 14987,
+          "outputTokens": 2995,
+          "totalTokens": 17982,
+          "cachedTokens": 128,
+          "costUsdTicks": 260868500,
+          "attempts": 1
+        }
+      },
+      "evaluation": {
+        "match": "pass",
+        "checks": [
+          {
+            "id": "starts-with-W",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "expected-codes",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "stl",
+              "gs",
+              "lot",
+              "aw",
+              "lp",
+              "tc"
+            ]
+          },
+          {
+            "id": "cast",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "kai"
+            ]
+          },
+          {
+            "id": "extras",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "tod",
+            "pass": true,
+            "detail": "tod=night"
+          },
+          {
+            "id": "description-overlap",
+            "pass": true,
+            "detail": "ratio=0.88 hits=station,night,with,attendant,eight,background,travelers"
+          },
+          {
+            "id": "render-coverage",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "render-notices",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "camera-variety",
+            "pass": true,
+            "detail": "ops=wide+high+orbit+close"
+          },
+          {
+            "id": "night-lighting",
+            "pass": true,
+            "detail": "lights=16"
+          },
+          {
+            "id": "extras-count",
+            "pass": true,
+            "detail": "extras=8/8"
+          }
+        ],
+        "failed": [],
+        "stats": {
+          "score": 100,
+          "primitives": 340,
+          "labels": 134,
+          "sourceLines": 15,
+          "worldHash": "6821f9b4e64c2fbed70a885e15dbf55bb8a8bd9cba5a09990cc28138f580d51a",
+          "generationAttempts": 1,
+          "warnings": []
+        }
+      },
+      "png": "04-gas-station-night-01-wide-service_context.png",
+      "pngs": [
+        "04-gas-station-night-01-wide-service_context.png",
+        "04-gas-station-night-02-high-service_context.station1.png",
+        "04-gas-station-night-03-orbit-service_context.station1.png",
+        "04-gas-station-night-04-close-kai.png"
+      ]
+    },
+    {
+      "id": "05-bedroom-set",
+      "prompt": "A bedroom with a bed, two end tables, a wardrobe, and a window. Resident: Nora.",
+      "ok": true,
+      "error": null,
+      "durationMs": 34978,
+      "agent": {
+        "title": "Nora's Bedroom",
+        "summary": "Bedroom interior with bed arrangement including two end tables, wardrobe, window, and resident Nora.",
+        "source": "W seed=38192 u=m tod=day scope=building\nR rom(type=rm) bedroom1 *\nR bed() bedroom1.bed *\nP wr bedroom1.wardrobe @-2,0,1\nP wd bedroom1.window @0,0,-2.5\nC nora @bedroom1\nM bedroom1 wd\nK @t=0 wide(bedroom1)\nK @t=0 auto(int)\nK @t=0 orbit(bedroom1,a=30)\nK @t=0 close(nora)",
+        "warnings": [],
+        "generationAttempts": 1,
+        "usage": {
+          "inputTokens": 14993,
+          "outputTokens": 4164,
+          "totalTokens": 19157,
+          "cachedTokens": 14848,
+          "costUsdTicks": 135608500,
+          "attempts": 1
+        }
+      },
+      "evaluation": {
+        "match": "pass",
+        "checks": [
+          {
+            "id": "starts-with-W",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "expected-codes",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "rom",
+              "bed",
+              "wr",
+              "wd"
+            ]
+          },
+          {
+            "id": "cast",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "nora"
+            ]
+          },
+          {
+            "id": "min-primitives",
+            "pass": true,
+            "detail": "count=56"
+          },
+          {
+            "id": "description-overlap",
+            "pass": true,
+            "detail": "ratio=1.00 hits=bedroom,with,tables,wardrobe,window,resident,nora"
+          },
+          {
+            "id": "render-coverage",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "render-notices",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "camera-variety",
+            "pass": true,
+            "detail": "ops=wide+close+orbit"
+          },
+          {
+            "id": "materials",
+            "pass": true,
+            "detail": "M-lines=1/1"
+          }
+        ],
+        "failed": [],
+        "stats": {
+          "score": 100,
+          "primitives": 56,
+          "labels": 12,
+          "sourceLines": 11,
+          "worldHash": "f97b05e1ea0b7f75f926d25c550d5137063d104ada0ef7fbfab143acdb318e32",
+          "generationAttempts": 1,
+          "warnings": []
+        }
+      },
+      "png": "05-bedroom-set-01-wide-bedroom1.png",
+      "pngs": [
+        "05-bedroom-set-01-wide-bedroom1.png",
+        "05-bedroom-set-02-close-bedroom1.png",
+        "05-bedroom-set-03-orbit-bedroom1.png",
+        "05-bedroom-set-04-close-nora.png"
+      ]
+    },
+    {
+      "id": "06-city-plaza",
+      "prompt": "A small town plaza for about 150 people with a central plaza and some crowd extras.",
+      "ok": true,
+      "error": null,
+      "durationMs": 14846,
+      "agent": {
+        "title": "Small Town Plaza",
+        "summary": "A small town plaza for about 150 people with central gathering area and crowd extras.",
+        "source": "W seed=31572 u=m tod=day scope=region\nR stl(pop=150,dn=3) town_plaza\nP lp town_plaza.square_lights @0,0,3 n=6\nP bn town_plaza.seating @0,0,5 n=4\nP fbd town_plaza.planters @0,0,7 n=4\nX 8 @town_plaza\nM town_plaza.square_lights mt\nK @t=0 wide(town_plaza)\nK @t=0 high(town_plaza)\nK @t=0 orbit(town_plaza.square_lights,a=36)",
+        "warnings": [],
+        "generationAttempts": 1,
+        "usage": {
+          "inputTokens": 14990,
+          "outputTokens": 2541,
+          "totalTokens": 17531,
+          "cachedTokens": 128,
+          "costUsdTicks": 249556000,
+          "attempts": 1
+        }
+      },
+      "evaluation": {
+        "match": "partial",
+        "checks": [
+          {
+            "id": "starts-with-W",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "expected-codes",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "stl",
+              "lp",
+              "bn",
+              "fbd"
+            ]
+          },
+          {
+            "id": "assembly",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "extras",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "min-primitives",
+            "pass": true,
+            "detail": "count=273"
+          },
+          {
+            "id": "description-overlap",
+            "pass": true,
+            "detail": "ratio=0.91 hits=small,town,plaza,about,people,with,central,plaza,crowd,extras"
+          },
+          {
+            "id": "render-coverage",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "render-notices",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "camera-variety",
+            "pass": false,
+            "detail": "ops=wide+high+orbit"
+          },
+          {
+            "id": "extras-count",
+            "pass": true,
+            "detail": "extras=8/2"
+          }
+        ],
+        "failed": [
+          "camera-variety"
+        ],
+        "stats": {
+          "score": 92,
+          "primitives": 273,
+          "labels": 112,
+          "sourceLines": 10,
+          "worldHash": "19e3e18020f55fe7c2137624eb3549e0099c7e0fedc40bceeed4d3554f798c1c",
+          "generationAttempts": 1,
+          "warnings": []
+        }
+      },
+      "png": "06-city-plaza-01-wide-town_plaza.png",
+      "pngs": [
+        "06-city-plaza-01-wide-town_plaza.png",
+        "06-city-plaza-02-high-town_plaza.png",
+        "06-city-plaza-03-orbit-town_plaza.square_lights.1.png"
+      ]
+    },
+    {
+      "id": "07-office-desk",
+      "prompt": "A simple office with a desk, office chair, monitor, and laptop. Worker named Sam.",
+      "ok": true,
+      "error": null,
+      "durationMs": 29981,
+      "agent": {
+        "title": "Simple Office",
+        "summary": "A simple office with desk, office chair, monitor, laptop and worker named Sam.",
+        "source": "W seed=31416 u=m tod=day scope=building\nR rom(type=off) office1 *\nP dk office1.desk @0,0,0\nP ch office1.chair @0.8,0,-0.7\nP mn office1.monitor @-0.3,0.8,0.2\nP lt office1.laptop @0.4,0.8,0.6\nC sam @office1.chair face=office1.monitor\nM office1 wd\nK @t=0 high(office1)\nK @t=0 orbit(office1,a=28)\nK @t=0 close(sam)\nK @t=0 auto(int)",
+        "warnings": [],
+        "generationAttempts": 1,
+        "usage": {
+          "inputTokens": 14991,
+          "outputTokens": 3505,
+          "totalTokens": 18496,
+          "cachedTokens": 14848,
+          "costUsdTicks": 119108500,
+          "attempts": 1
+        }
+      },
+      "evaluation": {
+        "match": "pass",
+        "checks": [
+          {
+            "id": "starts-with-W",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "expected-codes",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "rom",
+              "dk",
+              "ch",
+              "mn",
+              "lt"
+            ]
+          },
+          {
+            "id": "cast",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "sam"
+            ]
+          },
+          {
+            "id": "min-primitives",
+            "pass": true,
+            "detail": "count=54"
+          },
+          {
+            "id": "description-overlap",
+            "pass": true,
+            "detail": "ratio=1.00 hits=simple,office,with,desk,office,chair,monitor,laptop,worker,named"
+          },
+          {
+            "id": "render-coverage",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "render-notices",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "camera-variety",
+            "pass": true,
+            "detail": "ops=high+orbit+close"
+          },
+          {
+            "id": "materials",
+            "pass": true,
+            "detail": "M-lines=1/1"
+          }
+        ],
+        "failed": [],
+        "stats": {
+          "score": 100,
+          "primitives": 54,
+          "labels": 11,
+          "sourceLines": 12,
+          "worldHash": "cfad149fc70b5e44f34d5bcc1f697a0a6cc08be38d250dc031c218c0ef989264",
+          "generationAttempts": 1,
+          "warnings": []
+        }
+      },
+      "png": "07-office-desk-01-high-office1.png",
+      "pngs": [
+        "07-office-desk-01-high-office1.png",
+        "07-office-desk-02-orbit-office1.png",
+        "07-office-desk-03-close-sam.png",
+        "07-office-desk-04-close-office1.png"
+      ]
+    },
+    {
+      "id": "08-park-trees",
+      "prompt": "An outdoor lot at dawn with three trees, a bench, a lamp post, and a short fence.",
+      "ok": true,
+      "error": null,
+      "durationMs": 10226,
+      "agent": {
+        "title": "Dawn Outdoor Lot",
+        "summary": "An outdoor lot at dawn with three trees, a bench, a lamp post, and a short fence.",
+        "source": "W seed=47281 u=m tod=dawn scope=lot\nR stl(pop=50,dn=1,fill=0,morph=rural) lot_context\nP tr lot_context.trees @0,0,0 n=3\nP bn lot_context.bench @4,0,2\nP lp lot_context.lamp_post @-4,0,3\nP fn lot_context.fence @0,0,8 ~(@-5,0,10 @5,0,10 @5,0,6 @-5,0,6 @-5,0,10)\nK @t=0 wide(lot_context)\nK @t=0 high(lot_context)\nK @t=0 orbit(lot_context.trees,a=30)\nK @t=0 close(lot_context.bench)",
+        "warnings": [],
+        "generationAttempts": 1,
+        "usage": {
+          "inputTokens": 14993,
+          "outputTokens": 1854,
+          "totalTokens": 16847,
+          "cachedTokens": 128,
+          "costUsdTicks": 232418500,
+          "attempts": 1
+        }
+      },
+      "evaluation": {
+        "match": "pass",
+        "checks": [
+          {
+            "id": "starts-with-W",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "expected-codes",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "stl",
+              "tr",
+              "bn",
+              "lp",
+              "fn"
+            ]
+          },
+          {
+            "id": "tod",
+            "pass": true,
+            "detail": "tod=dawn"
+          },
+          {
+            "id": "min-primitives",
+            "pass": true,
+            "detail": "count=226"
+          },
+          {
+            "id": "description-overlap",
+            "pass": true,
+            "detail": "ratio=1.00 hits=outdoor,dawn,with,three,trees,bench,lamp,post,short,fence"
+          },
+          {
+            "id": "render-coverage",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "render-notices",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "camera-variety",
+            "pass": true,
+            "detail": "ops=wide+high+orbit+close"
+          }
+        ],
+        "failed": [],
+        "stats": {
+          "score": 100,
+          "primitives": 226,
+          "labels": 88,
+          "sourceLines": 10,
+          "worldHash": "6819868c9f09d3fcb707be3a89a3e82dd154be635ab2fcb77c7cadf22a579a5d",
+          "generationAttempts": 1,
+          "warnings": []
+        }
+      },
+      "png": "08-park-trees-01-wide-lot_context.png",
+      "pngs": [
+        "08-park-trees-01-wide-lot_context.png",
+        "08-park-trees-02-high-lot_context.png",
+        "08-park-trees-03-orbit-lot_context.trees.1.png",
+        "08-park-trees-04-close-lot_context.bench.png"
+      ]
+    },
+    {
+      "id": "09-dining-scene",
+      "prompt": "A dining arrangement with a table and four chairs. Host named Leo sits at the table.",
+      "ok": true,
+      "error": null,
+      "durationMs": 21400,
+      "agent": {
+        "title": "Dining Arrangement with Leo",
+        "summary": "A dining table with four chairs and host Leo seated at the table.",
+        "source": "W seed=67234 u=m tod=day scope=room\nR din() dining_arr *\nC leo @dining_arr\nM dining_arr wd\nK @t=0 wide(dining_arr)\nK @t=0 orbit(dining_arr,a=32)\nK @t=0 close(leo)",
+        "warnings": [],
+        "generationAttempts": 1,
+        "usage": {
+          "inputTokens": 14990,
+          "outputTokens": 3249,
+          "totalTokens": 18239,
+          "cachedTokens": 14912,
+          "costUsdTicks": 112024000,
+          "attempts": 1
+        }
+      },
+      "evaluation": {
+        "match": "pass",
+        "checks": [
+          {
+            "id": "starts-with-W",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "expected-codes",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "din"
+            ]
+          },
+          {
+            "id": "cast",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "leo"
+            ]
+          },
+          {
+            "id": "min-primitives",
+            "pass": true,
+            "detail": "count=35"
+          },
+          {
+            "id": "description-overlap",
+            "pass": true,
+            "detail": "ratio=0.80 hits=dining,arrangement,with,table,four,chairs,host,table"
+          },
+          {
+            "id": "render-coverage",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "render-notices",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "camera-variety",
+            "pass": true,
+            "detail": "ops=wide+orbit+close"
+          },
+          {
+            "id": "materials",
+            "pass": true,
+            "detail": "M-lines=1/1"
+          }
+        ],
+        "failed": [],
+        "stats": {
+          "score": 100,
+          "primitives": 35,
+          "labels": 6,
+          "sourceLines": 7,
+          "worldHash": "4117f56b0285e08c9c1015d9c9bd117d4c9ba2d36a846ff5949ca9ed67dde4ff",
+          "generationAttempts": 1,
+          "warnings": []
+        }
+      },
+      "png": "09-dining-scene-01-wide-dining_arr.png",
+      "pngs": [
+        "09-dining-scene-01-wide-dining_arr.png",
+        "09-dining-scene-02-orbit-dining_arr.png",
+        "09-dining-scene-03-close-leo.png"
+      ]
+    },
+    {
+      "id": "10-village-tower",
+      "prompt": "A small village for 200 people with one unusually tall tower that must stay where it is placed.",
+      "ok": true,
+      "error": null,
+      "durationMs": 35360,
+      "agent": {
+        "title": "Small Village with Tall Tower",
+        "summary": "A small rural village for 200 people with an unusually tall tower explicitly placed and protected in the settlement context.",
+        "source": "W seed=55020 u=m tod=day scope=region\nR stl(pop=200,dn=2,fill=0,morph=rural) village_context\nP sy village_context.tower @0,0,0 s!=10,10,60\nM village_context.tower mt\nK @t=0 wide(village_context)\nK @t=0 high(village_context.tower)\nK @t=0 orbit(village_context.tower,a=36)\nK @t=0 wide(village_context.tower)",
+        "warnings": [],
+        "generationAttempts": 1,
+        "usage": {
+          "inputTokens": 14992,
+          "outputTokens": 4475,
+          "totalTokens": 19467,
+          "cachedTokens": 14912,
+          "costUsdTicks": 142699000,
+          "attempts": 1
+        }
+      },
+      "evaluation": {
+        "match": "partial",
+        "checks": [
+          {
+            "id": "starts-with-W",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "expected-codes",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "stl",
+              "sy"
+            ]
+          },
+          {
+            "id": "assembly",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "min-primitives",
+            "pass": true,
+            "detail": "count=183"
+          },
+          {
+            "id": "description-overlap",
+            "pass": true,
+            "detail": "ratio=0.67 hits=small,village,people,with,unusually,tall,tower,placed"
+          },
+          {
+            "id": "render-coverage",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "render-notices",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "camera-variety",
+            "pass": false,
+            "detail": "ops=wide+high+orbit"
+          }
+        ],
+        "failed": [
+          "camera-variety"
+        ],
+        "stats": {
+          "score": 92,
+          "primitives": 183,
+          "labels": 85,
+          "sourceLines": 8,
+          "worldHash": "0ec9e3c1c6e91cd902d5c4a625042459b88f318ff100adbf956bd6721ffab3bf",
+          "generationAttempts": 1,
+          "warnings": []
+        }
+      },
+      "png": "10-village-tower-01-wide-village_context.png",
+      "pngs": [
+        "10-village-tower-01-wide-village_context.png",
+        "10-village-tower-02-high-village_context.tower.png",
+        "10-village-tower-03-orbit-village_context.tower.png",
+        "10-village-tower-04-wide-village_context.tower.png"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+W seed=67234 u=m tod=day scope=room
+R din() dining_arr *
+C leo @dining_arr
+M dining_arr wd
+K @t=0 wide(dining_arr)
+K @t=0 orbit(dining_arr,a=32)
+K @t=0 close(leo)

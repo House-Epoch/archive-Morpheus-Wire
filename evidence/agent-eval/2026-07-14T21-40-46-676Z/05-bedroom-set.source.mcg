@@ -1,0 +1,11 @@
+W seed=38192 u=m tod=day scope=building
+R rom(type=rm) bedroom1 *
+R bed() bedroom1.bed *
+P wr bedroom1.wardrobe @-2,0,1
+P wd bedroom1.window @0,0,-2.5
+C nora @bedroom1
+M bedroom1 wd
+K @t=0 wide(bedroom1)
+K @t=0 auto(int)
+K @t=0 orbit(bedroom1,a=30)
+K @t=0 close(nora)

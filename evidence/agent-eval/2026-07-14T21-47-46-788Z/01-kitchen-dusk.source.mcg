@@ -1,0 +1,16 @@
+W seed=29184 u=m tod=dusk scope=building
+R rom(type=kit) kitchen1 *
+P sk kitchen1.sink @-1.5,0,1.5
+P sv kitchen1.stove @1.5,0,1.5
+P fr kitchen1.fridge @-1.5,0,-1.5
+P tb kitchen1.table @0,0,0
+P ch kitchen1.chair1 @-0.7,0,-0.6
+P ch kitchen1.chair2 @0.7,0,-0.6
+C mira @kitchen1
+M kitchen1 wd
+M kitchen1.sink mt
+M kitchen1.table cc
+K @t=0 wide(kitchen1)
+K @t=0 auto(int)
+K @t=0 orbit(kitchen1,a=32)
+K @t=0 close(mira)

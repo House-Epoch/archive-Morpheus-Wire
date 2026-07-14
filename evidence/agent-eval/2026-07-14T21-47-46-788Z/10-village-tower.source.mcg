@@ -1,0 +1,9 @@
+W seed=54231 u=m tod=day scope=region
+R stl(pop=200,dn=2,fill=0,morph=rural) village1
+P sy village1.tower @0,0,0 s!=10,10,40
+M village1 cc
+M village1.tower mt
+K @t=0 wide(village1)
+K @t=0 high(village1.tower)
+K @t=0 orbit(village1.tower,a=36)
+K @t=0 orbit(village1,a=45)

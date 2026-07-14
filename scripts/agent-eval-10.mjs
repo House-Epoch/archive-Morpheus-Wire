@@ -220,7 +220,11 @@ function evaluateCase(c, result) {
     checks.push({ id: 'render-notices', pass: notices.length === 0, detail: notices.length ? notices.join(',') : 'ok' });
     const operations = new Set(frames.map((frame) => frame.operation));
     const hasEstablishing = ['wide', 'high', 'orbit'].some((operation) => operations.has(operation));
-    const hasFocal = ['close', 'cut'].some((operation) => operations.has(operation));
+    // Focal coverage per the M59 camera readability contract: an interior or
+    // person close/cut, or any shot aimed at a keyed descendant rather than
+    // the context root.
+    const hasFocal = ['close', 'cut'].some((operation) => operations.has(operation))
+      || frames.some((frame) => String(frame.target ?? '').includes('.'));
     checks.push({
       id: 'camera-variety',
       pass: hasEstablishing && hasFocal,

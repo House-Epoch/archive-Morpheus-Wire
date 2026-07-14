@@ -192,10 +192,10 @@ test('BUILD prompt publishes visual-completeness policy and machine-readable ass
   const m9 = PROMPT_REGISTRY_CONFIG.modules.find((module) => module.id === 'M9');
   const buildProfile = PROMPT_REGISTRY_CONFIG.profiles.find((profile) => profile.id === 'BUILD');
   const actsProfile = PROMPT_REGISTRY_CONFIG.profiles.find((profile) => profile.id === 'ACTS');
-  assert.equal(PROMPT_REGISTRY_CONFIG.designVersion, '3.10.0');
-  assert.equal(m8.version, '3.10.0');
+  assert.equal(PROMPT_REGISTRY_CONFIG.designVersion, '3.10.1');
+  assert.equal(m8.version, '3.10.1');
   assert.equal(m9.version, '3.8.1');
-  assert.equal(buildProfile.version, '3.10.0');
+  assert.equal(buildProfile.version, '3.10.1');
   assert.equal(actsProfile.version, '3.9.0');
   assert.match(build, /Full scene activation is the default/u);
   assert.match(build, /at least 402\.336 m \(one quarter mile\)/u);

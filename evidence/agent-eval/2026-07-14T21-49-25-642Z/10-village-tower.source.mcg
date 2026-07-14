@@ -1,0 +1,12 @@
+W seed=45678 u=m tod=day scope=region
+R stl(pop=200,dn=2,fill=0,morph=rural) village_context
+P sy village_context.tower @0,0,0 s!=10,10,50
+P lp village_context.entry_lights @8,0,8 n=4
+P tr village_context.trees @-8,0,8 n=6
+X 8 @village_context
+M village_context.tower mt
+M village_context wd
+K @t=0 wide(village_context)
+K @t=0 high(village_context.tower)
+K @t=0 orbit(village_context.tower,a=42)
+K @t=0 orbit(village_context,a=28)

@@ -1,0 +1,40 @@
+{
+  "title": "Simple Office",
+  "summary": "A simple office with desk, office chair, monitor, laptop and worker named Sam.",
+  "warnings": [],
+  "usage": {
+    "inputTokens": 14991,
+    "outputTokens": 3505,
+    "totalTokens": 18496,
+    "cachedTokens": 14848,
+    "costUsdTicks": 119108500,
+    "attempts": 1
+  },
+  "generationAttempts": 1,
+  "worldHash": "cfad149fc70b5e44f34d5bcc1f697a0a6cc08be38d250dc031c218c0ef989264",
+  "primitiveCount": 54,
+  "labelCount": 11,
+  "entityCodes": [
+    "rm",
+    "dk",
+    "mn",
+    "ch",
+    "sh",
+    "fl",
+    "lt",
+    "person"
+  ],
+  "labels": [
+    "Off",
+    "Dk 1",
+    "Mn 1",
+    "Ch 1",
+    "Sh 1",
+    "Fl 1",
+    "Desk",
+    "Chair",
+    "Monitor",
+    "Laptop",
+    "Sam"
+  ]
+}
