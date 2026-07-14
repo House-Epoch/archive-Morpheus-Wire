@@ -635,6 +635,7 @@ export function compileSpatialLang(source, registry, options = {}) {
         position: entity.position,
         rotation: entity.rotation,
         size: entity.size,
+        material: entity.material,
         parentId: entity.parentId,
         localPosition: entity.localPosition,
         immutable: entity.immutable,
@@ -1101,7 +1102,7 @@ export function compileSpatialLang(source, registry, options = {}) {
       });
       generatedIds.push(entity.id);
       if (naturalSettlement && ent.connects) entity.connects = ent.connects;
-      for (const field of ['roadClass', 'roadTier', 'zone', 'landCover', 'infrastructureType', 'frontageRoadId']) {
+      for (const field of ['roadClass', 'roadTier', 'zone', 'landCover', 'infrastructureType', 'frontageRoadId', 'locationId', 'propFamily']) {
         if (naturalSettlement && ent[field] != null) entity[field] = ent[field];
       }
       if (ent.pathPoints) {
@@ -1146,6 +1147,7 @@ export function compileSpatialLang(source, registry, options = {}) {
       occupancy: plan.occupancy ?? null,
       barrenZones: plan.barrenZones ?? [],
       infrastructure: plan.infrastructure ?? null,
+      amenities: plan.amenities ?? null,
       roadPattern: plan.roadPattern ?? null,
       seedStreams: plan.seedStreams ?? null,
       disclosures: disclosures.map((item) => item.id),
@@ -1887,6 +1889,7 @@ export function compileSpatialLang(source, registry, options = {}) {
   const estimatedGpuBytes = resourcePlan.estimates.managedGpuBytes;
   const estimatedCpuBytes = resourcePlan.estimates.managedCpuBytes;
   worldState.relations = relations;
+  worldState.materials = materialStatements.map((statement) => ({ target: statement.target, material: statement.material }));
   worldState.cameras = cameras;
   worldState.timeline = { mode: 'frozen-frames', frames, duration };
   worldState.tombstones = tombstones;

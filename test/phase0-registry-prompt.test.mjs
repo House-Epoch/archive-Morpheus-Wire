@@ -192,10 +192,10 @@ test('BUILD prompt publishes visual-completeness policy and machine-readable ass
   const m9 = PROMPT_REGISTRY_CONFIG.modules.find((module) => module.id === 'M9');
   const buildProfile = PROMPT_REGISTRY_CONFIG.profiles.find((profile) => profile.id === 'BUILD');
   const actsProfile = PROMPT_REGISTRY_CONFIG.profiles.find((profile) => profile.id === 'ACTS');
-  assert.equal(PROMPT_REGISTRY_CONFIG.designVersion, '3.9.2');
-  assert.equal(m8.version, '3.9.2');
+  assert.equal(PROMPT_REGISTRY_CONFIG.designVersion, '3.10.0');
+  assert.equal(m8.version, '3.10.0');
   assert.equal(m9.version, '3.8.1');
-  assert.equal(buildProfile.version, '3.9.2');
+  assert.equal(buildProfile.version, '3.10.0');
   assert.equal(actsProfile.version, '3.9.0');
   assert.match(build, /Full scene activation is the default/u);
   assert.match(build, /at least 402\.336 m \(one quarter mile\)/u);
@@ -214,6 +214,11 @@ test('BUILD prompt publishes visual-completeness policy and machine-readable ass
   assert.match(build, /barren and vacant space/u);
   assert.match(build, /Cluster occupied parcels/u);
   assert.match(build, /regional or arterial access, collectors, local streets or lanes/u);
+  assert.match(build, /roads and paths are connected movement graphs/u);
+  assert.match(build, /at least two useful prop families/u);
+  assert.match(build, /Solid X\/Y\/Z envelopes may not interpenetrate/u);
+  assert.match(build, /wood\/timber=wd, metal\/steel=mt/u);
+  assert.match(build, /complete grammar, object\/material catalog, assembly catalog/u);
   assert.match(build, /uniform grid, repeated ring, or evenly scattered n= field/u);
   assert.match(build, /without driving road centerlines through footprints/u);
   assert.match(build, /R hs\(rm=0\.\.24,kit=0\.\.4,liv=0\.\.4,bth=0\.\.8/u);

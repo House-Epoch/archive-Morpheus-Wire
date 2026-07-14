@@ -1463,6 +1463,86 @@ function buildInfrastructure({ root, basePosition, density, roadTier, roads, nod
   return { entities, counts: Object.freeze(counts) };
 }
 
+function buildLocationAmenities({ root, basePosition, density, roads, modules, infrastructure, seed }) {
+  const rng = seeded(seed);
+  const entities = [];
+  const obstacles = [
+    ...modules,
+    ...infrastructure.filter((entity) => !['infrastructure-sidewalk', 'infrastructure-crosswalk'].includes(entity.role)),
+  ];
+  const counts = { locations: 0, seating: 0, landscape: 0, waste: 0, wayfinding: 0, lighting: 0 };
+  const programs = {
+    pz: [
+      { code: 'bn', family: 'seating', size: [1.8, 0.8, 0.6], material: 'wd' },
+      { code: 'fbd', family: 'landscape', size: [1.2, 0.7, 1.2], material: 'cc' },
+      { code: 'tc', family: 'waste', size: [0.8, 1, 0.8], material: 'mt' },
+      { code: 'lp', family: 'lighting', size: [0.25, 4.2, 0.25], material: 'mt' },
+    ],
+    sy: [
+      { code: 'sn', family: 'wayfinding', size: [0.8, 2.1, 0.25], material: 'mt' },
+      { code: 'bn', family: 'seating', size: [1.8, 0.8, 0.6], material: 'wd' },
+      { code: 'fbd', family: 'landscape', size: [1.2, 0.7, 1.2], material: 'cc' },
+    ],
+    hs: [
+      { code: 'fbd', family: 'landscape', size: [1.2, 0.7, 1.2], material: 'cc' },
+      { code: 'tc', family: 'waste', size: [0.8, 1, 0.8], material: 'mt' },
+    ],
+  };
+  const primary = modules
+    .filter((module) => module.role === 'module' && !module.disclosed)
+    .sort((left, right) => (left.code === 'pz' ? -1 : right.code === 'pz' ? 1 : left.id.localeCompare(right.id)))
+    .slice(0, clamp(6 + Math.floor(density / 2), 6, 16));
+
+  for (const module of primary) {
+    const program = programs[module.code] ?? programs.hs;
+    const targetCount = module.code === 'pz' ? 4 : density >= 8 ? 2 : 1;
+    let placedAtLocation = 0;
+    const yaw = Number(module.rotation?.[0] ?? 0);
+    const angle = yaw * Math.PI / 180;
+    const right = [Math.cos(angle), -Math.sin(angle)];
+    const forward = [Math.sin(angle), Math.cos(angle)];
+    const hostIsSurface = module.code === 'pz';
+    for (let index = 0; index < program.length && placedAtLocation < targetCount; index += 1) {
+      const spec = program[(index + Math.floor(rng() * program.length)) % program.length];
+      const side = index % 2 === 0 ? -1 : 1;
+      const lateral = hostIsSurface
+        ? module.size[0] * (0.18 + index * 0.08) * side
+        : (module.size[0] / 2 + spec.size[0] / 2 + 1.2) * side;
+      const longitudinal = hostIsSurface
+        ? module.size[2] * (index < 2 ? -0.22 : 0.22)
+        : module.size[2] * (index % 3 === 0 ? 0.22 : -0.22);
+      const position = [
+        quantize(module.position[0] + right[0] * lateral + forward[0] * longitudinal),
+        basePosition[1],
+        quantize(module.position[2] + right[1] * lateral + forward[1] * longitudinal),
+      ];
+      const collisionObstacles = hostIsSurface ? obstacles.filter((item) => item.id !== module.id) : obstacles;
+      if (!clearsRoadCorridors(position, spec.size, yaw, roads, 0.7)) continue;
+      if (!clearsFootprintObstacles(position, spec.size, yaw, collisionObstacles, 0.7)) continue;
+      counts[spec.family] += 1;
+      const entity = {
+        code: spec.code,
+        id: module.id + '.amenity_' + spec.family + (counts[spec.family]),
+        position,
+        size: spec.size,
+        label: module.label + ' ' + spec.family,
+        aliases: [],
+        role: 'location-prop-' + spec.family,
+        rotation: [yaw, 0, 0],
+        lod: 'detail',
+        material: spec.material,
+        locationId: module.id,
+        propFamily: spec.family,
+      };
+      entities.push(entity);
+      obstacles.push(entity);
+      placedAtLocation += 1;
+    }
+    if (placedAtLocation) counts.locations += 1;
+  }
+  return { entities, counts: Object.freeze(counts) };
+}
+
 function buildTerrainAndVegetation({ root, basePosition, extentM, density, zones, roads, modules, terrainSeed, vegetationSeed }) {
   const terrainRng = seeded(terrainSeed);
   const vegetationRng = seeded(vegetationSeed);
@@ -1683,6 +1763,15 @@ export function planCity({
     modules: [...placement.modules, ...placement.districtFill],
     seed: streams.infrastructure,
   });
+  const amenities = buildLocationAmenities({
+    root,
+    basePosition,
+    density,
+    roads: roadNetwork.roads,
+    modules: [...placement.modules, ...placement.districtFill],
+    infrastructure: infrastructure.entities,
+    seed: deriveSeed(streams.infrastructure, 'location-amenities'),
+  });
   const natural = buildTerrainAndVegetation({
     root,
     basePosition,
@@ -1701,6 +1790,7 @@ export function planCity({
     ...placement.modules,
     ...placement.districtFill,
     ...infrastructure.entities,
+    ...amenities.entities,
     ...natural.entities,
   ];
   const generatedIds = entities.map((entity) => entity.id);
@@ -1771,6 +1861,7 @@ export function planCity({
     terrain: natural.terrain,
     vegetation: natural.vegetation,
     infrastructure: Object.freeze({ counts: infrastructure.counts, ids: Object.freeze(infrastructure.entities.map((entity) => entity.id)) }),
+    amenities: Object.freeze({ counts: amenities.counts, ids: Object.freeze(amenities.entities.map((entity) => entity.id)) }),
     lots: placement.lots,
     vacantLots: placement.vacantLots,
     modules: moduleIds,

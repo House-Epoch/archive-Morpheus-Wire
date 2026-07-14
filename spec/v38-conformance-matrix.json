@@ -15,7 +15,7 @@
     "authority": "Section 15 supersedes section 9. This v3.8 matrix is a roadmap and gate audit; spec/conformance-matrix.json remains a lower-level implementation ledger and cannot certify Gate 4.",
     "sha256": "sha256:0bb0dc73f60745947fc80d5a5e7e0c95aa181ed855047e5d6a7ff00815a1c1f1"
   },
-  "evidenceDigest": "sha256:4205287210a01ed9c9cc64d188c381f92e556fc08b41fdd0a6a98b69d2214128",
+  "evidenceDigest": "sha256:ba46f95a1843f0d90af451867ac3a6ca4a4b868881c205439d0a7330087a7a75",
   "policy": {
     "statuses": {
       "missing": "One or more required implementation artifacts are absent or lack their declared marker.",
@@ -278,7 +278,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:018bd39caacd75095a26166e738c183e2ca5256cc456e98aa9ff31f366bc2575",
+          "sha256": "sha256:676bf70abac89f661f985cfa330e98ae378e0ea32696403ed1460f1c1999b06a",
           "markers": [
             {
               "marker": "staging validator accepts a complete isolated candidate",
@@ -321,7 +321,7 @@
         {
           "path": "src/prompt/registry-config.mjs",
           "exists": true,
-          "sha256": "sha256:55efd22bb2c7177280ca455b6ca346b12eaab98974e03b9100a7c3ca9093b99f",
+          "sha256": "sha256:92084a7cf3fd149438929c84c24646c5f19e4edc4bd74a242ac013a4ed3ffe97",
           "markers": [
             {
               "marker": "PROMPT_REGISTRY_CONFIG",
@@ -379,7 +379,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:018bd39caacd75095a26166e738c183e2ca5256cc456e98aa9ff31f366bc2575",
+          "sha256": "sha256:676bf70abac89f661f985cfa330e98ae378e0ea32696403ed1460f1c1999b06a",
           "markers": [
             {
               "marker": "canonical registry publishes the complete v3.8 module inventory",
@@ -644,7 +644,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:151210e44ecee51176202d18897d69e9c34c99380cefdeff26636a8e1f3588aa",
+          "sha256": "sha256:bd04dfc51c19d2022157eec7b754c6ef9fc110573d358a7092861b22b7960359",
           "markers": [
             {
               "marker": "expandArrangement",
@@ -757,7 +757,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:151210e44ecee51176202d18897d69e9c34c99380cefdeff26636a8e1f3588aa",
+          "sha256": "sha256:bd04dfc51c19d2022157eec7b754c6ef9fc110573d358a7092861b22b7960359",
           "markers": [
             {
               "marker": "applyLazyShellLod",
@@ -1066,7 +1066,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:018bd39caacd75095a26166e738c183e2ca5256cc456e98aa9ff31f366bc2575",
+          "sha256": "sha256:676bf70abac89f661f985cfa330e98ae378e0ea32696403ed1460f1c1999b06a",
           "markers": [
             {
               "marker": "staging validator accepts a complete isolated candidate",
@@ -1109,7 +1109,7 @@
         {
           "path": "src/pcg/city.mjs",
           "exists": true,
-          "sha256": "sha256:a686239496f6972a818a389ebdea80ab2b1d3bd567dc4d9555fcfbb11ac7f70e",
+          "sha256": "sha256:b4d989917be835e1cfb6003b3cd8af5df18eae026f36e31c62215593c6c96f8d",
           "markers": [
             {
               "marker": "POP_TO_STOCK_CURVE",
@@ -1129,7 +1129,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:151210e44ecee51176202d18897d69e9c34c99380cefdeff26636a8e1f3588aa",
+          "sha256": "sha256:bd04dfc51c19d2022157eec7b754c6ef9fc110573d358a7092861b22b7960359",
           "markers": [
             {
               "marker": "statement.code === 'stl'",
@@ -1226,7 +1226,7 @@
         {
           "path": "src/pcg/city.mjs",
           "exists": true,
-          "sha256": "sha256:a686239496f6972a818a389ebdea80ab2b1d3bd567dc4d9555fcfbb11ac7f70e",
+          "sha256": "sha256:b4d989917be835e1cfb6003b3cd8af5df18eae026f36e31c62215593c6c96f8d",
           "markers": [
             {
               "marker": "lod",
@@ -1295,7 +1295,7 @@
         {
           "path": "src/world/world-state.mjs",
           "exists": true,
-          "sha256": "sha256:db1b3b35c8648635baa104fb0e74f44b512c016fc60383b9560f3433c037720f",
+          "sha256": "sha256:b624038205a3706eab2cc770604fcf3e5025569c29ccf2eaa154e00e1f8f1c6d",
           "markers": [
             {
               "marker": "roundTripWorldHash",
@@ -2040,7 +2040,7 @@
         {
           "path": "src/agent-pipeline.mjs",
           "exists": true,
-          "sha256": "sha256:e7ec7a31b58a55ea441c04fa9de635693cb30b46f922a51475c7973aa43ce877",
+          "sha256": "sha256:a55d35d864a25caf7efef4512f800a160b5d3cb8d5f65a8a65d132d1f194dd29",
           "markers": [
             {
               "marker": "repairLine",

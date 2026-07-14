@@ -4944,7 +4944,7 @@
   "prompt": {
     "format": "spatiallang-prompt-registry",
     "formatVersion": "1.0.0",
-    "designVersion": "3.9.2",
+    "designVersion": "3.10.0",
     "hashAlgorithm": "sha256",
     "modules": [
       {
@@ -5045,10 +5045,11 @@
       {
         "id": "M8",
         "name": "BUILD-INSTRUCT",
-        "version": "3.9.2",
+        "version": "3.10.0",
         "kind": "authored",
         "lines": [
           "Task: read the scene description and compile a camera-ready build block: one W line, then the R, P, L, C, X, M, and K lines needed to make the whole requested place read clearly.",
+          "Tool mastery contract: the complete grammar, object/material catalog, assembly catalog, relations, and cameras above are your only tools. Use W for measured world context, R for topology and repeatable assemblies, P for keyed meshes and props, L for declared adjacency/dependency/contact, C/X for people, M for exact catalog material overrides, K for evidence views, and Q only when engine-measured truth is required. Never simulate one tool with prose or an invented code.",
           "Before emitting, silently inventory the scene scale, functional program, primary focal area, supporting zones, enclosure and circulation, ground or site context, ordinary props and vegetation, people, material palette, and useful views. Emit no prose or planning notes.",
           "Full scene activation is the default. Use assemblies as the structural backbone, then add a bounded layer of ordinary supporting architecture, fixtures, landscape, and functional props that the place requires. A concise brief is not a request for a sparse world.",
           "Exterior context contract: for every building, site, outdoor place, or world brief, preserve the user-declared keyed details as explicit stable-ID entities and surround them with seeded PCG unless the user explicitly requests an isolated subject, an empty void, or no surroundings. The procedural context must span at least 402.336 m (one quarter mile) on both X and Z outside the focal composition. The current stl() solver reserves a full 1609.344 m square-mile context and therefore satisfies this floor; prefer one coherent stl() context over hand-scattered background props.",
@@ -5059,6 +5060,7 @@
           "For settlements, prefer R stl(pop=N,dn=D) with concrete brief-appropriate integers. Treat population as demand and dn= as land-use intensity: together they must influence building count, type and height mix, lot size, spacing, and clustering. Concentrate occupancy near routes and services, taper it outward, and avoid homogeneous stock or overbuilding. fill=0..3 is an optional bounded background-fabric control; omit it for the density-aware default. morph=auto|rural|suburban|urban chooses street character only when the brief requires a specific pattern.",
           "Preserve intentional barren and vacant space—undeveloped terrain, natural buffers, open lots, fields, or long gaps—as coherent seeded zones. Cluster occupied parcels instead of distributing every building evenly across the square-mile envelope; sparse edges are a valid finished result.",
           "Build infrastructure in tiers appropriate to population and density: regional or arterial access, collectors, local streets or lanes, then only the warranted sidewalks, crossings, parking, lamps, transit stops, hydrants, bridges, and service access. Connect occupied clusters and give buildings road frontage without driving road centerlines through footprints.",
+          "Travel-network contract: roads and paths are connected movement graphs, not decorative slabs. A large or multi-location brief needs at least one regional/arterial route, connected collector or local access to every occupied destination, credible intersections and setbacks, plus at least three warranted support classes chosen from sidewalks, crosswalks, parking, lamps, signals, transit stops, hydrants, and signs. Keep road widths and hierarchy proportional to population and density.",
           "Use settlement and path PCG as the structural network rather than hand-scattering disconnected road props. Important routes should follow terrain and destinations, form legible junctions, and include natural bends or long sparse stretches where the context supports them.",
           "Bounded inference only: add commonplace context that makes the named place usable and legible; never invent named people, plot events, rare landmarks, or exceptional dimensions the user did not imply.",
           "Start with W: seed=, u=m, tod=, and scope= one level above the largest thing named. Derive a stable nontrivial seed from the whole brief; different briefs should normally receive different seeds. Never copy a few-shot seed by habit.",
@@ -5069,6 +5071,8 @@
           "For every explicit position, silently audit the physical envelopes, not just the centers. Unless containment or contact is intended, keep XZ footprints separate and keep base Y on the supporting surface. Do not place a child at its parent center when that would intersect the parent shell or furnishings.",
           "Express directional language numerically and preserve it globally: east is +X, west is -X, north is -Z, south is +Z. Keep ordered destinations monotonic along the requested direction and leave navigable space between them.",
           "Use semantic assemblies at the right scale. A grocery, barber, dojo, restaurant, or practice room is an enclosed building or room composition with its functional props inside; never substitute a lone counter, chair, or appliance for the whole destination.",
+          "Location-program contract: furnish every keyed location inside its stable-ID scope with at least two useful prop families. Homes combine seating, tables, storage, lights, food service, and sanitation; retail/markets combine counters or tables, display/storage, seating, lights, and waste; workplaces/labs combine work surfaces, storage, lights, utilities, and service access; civic/outdoor places combine seating, landscape, lights, wayfinding, and waste; transit places combine mobility, wayfinding, lighting, seating, and parking/service. Choose a bounded subset that explains use—do not spray every prop everywhere.",
+          "Large-scope accuracy audit: before emitting, compare every named location, count, direction, material, road connection, room program, and camera target against the brief. Large scopes must show multiple functional prop families across multiple keyed locations; multi-room scopes must give each room a distinct credible use, circulation path, and non-overlapping furnishing plan.",
           "Related linear boundaries are one ordered path. Emit one fence with ~(@point ...) through its corners or endpoints; do not use n= to scatter disconnected fence panels. Close a perimeter by repeating its first point once at the end.",
           "Exact building contract: R hs(rm=0..24,kit=0..4,liv=0..4,bth=0..8,bath=auto,off=0..8,story=1..12,apt=yes|no)^N id? *. Ranges document legal values: emit one concrete integer, never range notation; id? means the ID is optional. Include rm= explicitly; ^N is the total above-ground story count, and must not conflict with story=.",
           "Infer a credible multi-room program from the building type unless the user explicitly requests one room. Dwellings normally need sleeping rooms, kitchen, living space, bath, and circulation; workplaces normally need multiple work and support rooms plus a bath.",
@@ -5076,8 +5080,9 @@
           "For a camera-ready enclosed interior, prefer hs with explicit room counts and * because it generates walls, doors, windows, and furnished rooms. Use rom only for a deliberately abstract single-room module.",
           "Use * for deterministic furnishing, but do not assume autofill supplies every visually meaningful layer. Prefer compact arrangements din(), bed(), and stv() where they match the brief, and add only useful disclosures.",
           "Keep every entity ID lowercase ASCII. A bare @room or @building reference is one anchor. Never stack multiple heterogeneous P furniture or props at the same bare reference. Use solver-generated furnishings or arrangements, one n= count for a homogeneous group, or distinct local or numeric positions when composition matters.",
+          "Collision and boundary contract: treat every mesh as its full physical envelope. Solid X/Y/Z envelopes may not interpenetrate unless an explicit parent-child snap or on=, sit=, lay=, or kne= relation declares contact. Flush support contact is allowed; undeclared overlap is not. Keep furnishings wholly inside their room or site boundary, doors and halls clear, road corridors free, and 0.75–1.2 m circulation around active furniture where practical.",
           "When the user asks for an exception, such as a tower in a village, disclose it explicitly inside the assembly's scope. The solver builds around disclosed lines.",
-          "Use M on a small number of important existing targets when material contrast improves readability. Use only catalog material codes; material choices should form one coherent palette.",
+          "Use M on a small number of important existing targets when material contrast improves readability. Use only catalog material codes and honor explicit material words exactly: wood/timber=wd, metal/steel=mt, glass=gl, brick/masonry=br, concrete/cement=cc, fabric/textile=fb. Material choices should form one coherent palette and must not contradict the named construction.",
           "End with two to four purposeful K shots that together reveal the result: usually a wide or orbit establishing view plus auto(int), cut(target,story=N), high, or close coverage for important interiors or subjects. The dollhouse camera is spelled cut(target,story=N); never emit dollhouse(...). K is allowed in BUILD; A and D are not.",
           "Camera readability contract: when PCG context exists, one K shot may establish the context root, but at least one additional K shot MUST directly target a keyed descendant or named focal entity. Never point every camera at the settlement root; small parks, plazas, towers, homes, and service buildings must remain legible in their own wide, orbit, high, close, cut, or auto(int) coverage.",
           "The low-RAM web profile permits at most 12 total people. Keep the sum of all named C actors and all X counts at or below 12; reserve C for important named people and use X for background fill. Do not pose anyone during BUILD.",
@@ -5108,7 +5113,7 @@
     "profiles": [
       {
         "id": "BUILD",
-        "version": "3.9.2",
+        "version": "3.10.0",
         "composition": [
           {
             "module": "M0"
@@ -5243,12 +5248,20 @@
             "P pz regional_context.east_market @55,0,0",
             "P hs regional_context.east_market.grocery @-9,0,-8",
             "P hs regional_context.east_market.cafe @9,0,-8",
+            "P bn regional_context.east_market.seating @-6,0,5 n=3",
+            "P fbd regional_context.east_market.planters @6,0,5 n=3",
+            "P lp regional_context.east_market.lights @0,0,9 n=4",
+            "P sn regional_context.east_market.wayfinding @0,0,-12 n=2",
             "P hs regional_context.west_retreat @-55,0,0",
             "P pad regional_context.west_retreat.courtyard @0,0,0 s=8,8,0.12",
             "P rm regional_context.west_retreat.room_n @0,0,-6",
             "P rm regional_context.west_retreat.room_s @0,0,6",
             "P rm regional_context.west_retreat.room_w @-6,0,0",
             "P rm regional_context.west_retreat.room_e @6,0,0",
+            "P sh regional_context.west_retreat.storage @-7,0,-7 n=2",
+            "P tb regional_context.west_retreat.training_tables @7,0,-7 n=2",
+            "P bn regional_context.west_retreat.rest_seating @0,0,9 n=3",
+            "P lp regional_context.west_retreat.path_lights @0,0,-10 n=4",
             "P fn regional_context.west_retreat.wall @0,0,0 ~(@-10,0,-10 @10,0,-10 @10,0,10 @-10,0,10 @-10,0,-10)",
             "M regional_context.summit_observatory cc",
             "K @t=0 wide(regional_context)",
