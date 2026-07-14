@@ -15,7 +15,7 @@
     "authority": "Section 15 supersedes section 9. This v3.8 matrix is a roadmap and gate audit; spec/conformance-matrix.json remains a lower-level implementation ledger and cannot certify Gate 4.",
     "sha256": "sha256:458b94a727d2ca40107e168f2f6b0e80bf5d6e3c38ac788682bf76a6913e2c05"
   },
-  "evidenceDigest": "sha256:8abae6f59a8c64f66d9465695ea6851c7a3adeaa0c4f402d3df515a9d35d655d",
+  "evidenceDigest": "sha256:9bb42112c8c1f86324bbe48cacd8bfa63146b6c839e2f1314353c59c90647357",
   "policy": {
     "statuses": {
       "missing": "One or more required implementation artifacts are absent or lack their declared marker.",
@@ -321,7 +321,7 @@
         {
           "path": "src/prompt/registry-config.mjs",
           "exists": true,
-          "sha256": "sha256:131e0be496175050a23aed71513ec7f6dd644cb3680ee45b7371043d4cd4733e",
+          "sha256": "sha256:1b1ea9df455460b5c84f05a090371e23bef6d3f2148a33560c79be38138b2019",
           "markers": [
             {
               "marker": "PROMPT_REGISTRY_CONFIG",
@@ -462,7 +462,7 @@
         {
           "path": "src/camera/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:91b28207c5c61463fb48c7b1d001847237172e272cd0f4b1ba027c69b2aa9863",
+          "sha256": "sha256:e499e443cb5968e2c87af6ef22746139fc0850b1f25cb7768a65e8566710bdad",
           "markers": [
             {
               "marker": "case 'cut'",
@@ -644,7 +644,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:9e8b6b91ea1deb59b0c92ba6984571daaa1de1ccb5049effdd50412f51c95c69",
+          "sha256": "sha256:12ad7d18d510107492d4c8ca5adefb7c4b2d3974c8d6514ee6e0aed8003e7261",
           "markers": [
             {
               "marker": "expandArrangement",
@@ -757,7 +757,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:9e8b6b91ea1deb59b0c92ba6984571daaa1de1ccb5049effdd50412f51c95c69",
+          "sha256": "sha256:12ad7d18d510107492d4c8ca5adefb7c4b2d3974c8d6514ee6e0aed8003e7261",
           "markers": [
             {
               "marker": "applyLazyShellLod",
@@ -927,7 +927,7 @@
         {
           "path": "src/camera/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:91b28207c5c61463fb48c7b1d001847237172e272cd0f4b1ba027c69b2aa9863",
+          "sha256": "sha256:e499e443cb5968e2c87af6ef22746139fc0850b1f25cb7768a65e8566710bdad",
           "markers": [
             {
               "marker": "dollhouse",
@@ -943,7 +943,7 @@
         {
           "path": "public/renderer.js",
           "exists": true,
-          "sha256": "sha256:3e2c25c296a4adceafef605e9f6efa1c13ec5d6d5e6159cef6049c3e53b7ab11",
+          "sha256": "sha256:36570f7ca4d5b7462e40b9c99a39bf50a6863d970f2eaac3f4bb9c8ef685c7dd",
           "markers": [
             {
               "marker": "toggleNavigationMode",
@@ -1129,7 +1129,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:9e8b6b91ea1deb59b0c92ba6984571daaa1de1ccb5049effdd50412f51c95c69",
+          "sha256": "sha256:12ad7d18d510107492d4c8ca5adefb7c4b2d3974c8d6514ee6e0aed8003e7261",
           "markers": [
             {
               "marker": "statement.code === 'stl'",
@@ -2147,7 +2147,7 @@
         {
           "path": "public/renderer.js",
           "exists": true,
-          "sha256": "sha256:3e2c25c296a4adceafef605e9f6efa1c13ec5d6d5e6159cef6049c3e53b7ab11",
+          "sha256": "sha256:36570f7ca4d5b7462e40b9c99a39bf50a6863d970f2eaac3f4bb9c8ef685c7dd",
           "markers": [
             {
               "marker": "class",
