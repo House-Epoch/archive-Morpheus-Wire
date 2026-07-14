@@ -111,6 +111,9 @@ test('regenerates once after deterministic validation and sends a bounded E line
   assert.equal(calls.length, 2);
   assert.equal(calls[0].validationFeedback, null);
   assert.equal(calls[1].validationFeedback.code, 'MCG201');
+  assert.equal(calls[1].validationFeedback.description, calls[1].validationFeedback.message);
+  assert.equal(calls[1].validationFeedback.site, 'P:bad');
+  assert.equal(calls[1].validationFeedback.suggestion, 'pz');
   assert.match(calls[1].validationFeedback.repairLine, /^E! /);
   assert.equal(JSON.stringify(calls[1].validationFeedback).includes(INVALID_SOURCE), false);
   assert.equal(result.agent.source, VALID_SOURCE);

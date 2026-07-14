@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { INTERIOR_STOREY_HEIGHT_M } from '../pcg/interiors.mjs';
 
 const CONTRACTS_PATH = resolve(dirname(fileURLToPath(import.meta.url)), '../../spec/rule-contracts.json');
 
@@ -124,6 +125,6 @@ export function resolveStoryCounts(statement) {
     aboveGround: above,
     basement,
     totalLevels: above + basement,
-    heightM: (above + basement) * 3,
+    heightM: (above + basement) * INTERIOR_STOREY_HEIGHT_M,
   };
 }

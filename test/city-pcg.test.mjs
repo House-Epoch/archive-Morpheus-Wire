@@ -77,6 +77,19 @@ test('modules do not grossly overlap (min gap)', () => {
   }
 });
 
+test('settlement houses retain credible occupied-building envelopes', () => {
+  for (const density of [2, 8, 18]) {
+    const plan = planCity({ ruleId: 'scale' + density, args: { hs: 12, dn: density }, seed: 73 });
+    const houses = plan.entities.filter((entity) => entity.role === 'module' && entity.code === 'hs');
+    assert.ok(houses.length > 0);
+    for (const house of houses) {
+      assert.ok(house.size[0] >= 9, `${house.id} frontage ${house.size[0]}m`);
+      assert.ok(house.size[1] >= 4.25, `${house.id} height ${house.size[1]}m`);
+      assert.ok(house.size[2] >= 8, `${house.id} depth ${house.size[2]}m`);
+    }
+  }
+});
+
 function distanceToSegmentXZ(position, pathPoints) {
   const [start, end] = pathPoints;
   const dx = end[0] - start[0];

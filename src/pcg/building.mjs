@@ -26,15 +26,15 @@ export const ROOM_FOOTPRINT_M = INTERIOR_ROOM_ENVELOPE_M;
 export const WALL_THICKNESS_M = INTERIOR_WALL_THICKNESS_M;
 export const WALL_HEIGHT_M = INTERIOR_CLEAR_HEIGHT_M;
 export const FLOOR_SLAB_THICKNESS_M = INTERIOR_FLOOR_SLAB_THICKNESS_M;
-export const DOOR_WIDTH_M = 0.9;
-export const DOOR_HEIGHT_M = 2.1;
-export const HALL_WIDTH_M = 1.2;
-export const WINDOW_WIDTH_M = 1.2;
-export const WINDOW_HEIGHT_M = 1.1;
-export const WINDOW_SILL_HEIGHT_M = 0.85;
-export const STAIR_WIDTH_M = 1.2;
-export const STAIR_RUN_M = 2.5;
-export const STAIR_LANDING_M = 1.2;
+export const DOOR_WIDTH_M = 1;
+export const DOOR_HEIGHT_M = 2.2;
+export const HALL_WIDTH_M = 1.4;
+export const WINDOW_WIDTH_M = 1.5;
+export const WINDOW_HEIGHT_M = 1.25;
+export const WINDOW_SILL_HEIGHT_M = 0.9;
+export const STAIR_WIDTH_M = 1.3;
+export const STAIR_RUN_M = 3;
+export const STAIR_LANDING_M = 1.4;
 
 function integerArg(args, key, fallback, maximum = 100) {
   const value = args?.[key];
@@ -148,9 +148,8 @@ function corridorLayoutX(baseX, col, columns, useHall) {
   const corridorX = snapToInteriorGrid(baseX);
   const direction = col === 0 ? -1 : 1;
   return {
-    // The 0.25 m solver grid is room-local. A 1.2 m hall therefore places the
-    // neighboring 4.5 m room center at a valid metric (but non-global-grid)
-    // offset of 2.85 m so the wall and hall edges meet exactly.
+    // The 0.25 m solver grid is room-local. The hall/room boundary remains
+    // exact even when its world-space center does not land on that local grid.
     roomX: baseX + direction * (ROOM_FOOTPRINT_M + HALL_WIDTH_M) / 2,
     corridorX,
   };

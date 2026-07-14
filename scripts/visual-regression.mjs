@@ -20,6 +20,18 @@ const output = resolve(process.argv[2] ?? defaultOutput);
 // Keep every source distinct. None is added to the agent prompt catalog.
 const CASES = Object.freeze([
   Object.freeze({
+    id: 'realistic-two-storey-home',
+    source: [
+      'W seed=88321 u=m tod=day scope=lot',
+      'R hs(rm=3,kit=1,liv=1,bth=2,off=1)^2 scalehome *',
+      'C ada @scalehome.liv label="Ada"',
+      'K @t=0 orbit(scalehome,a=35)',
+      'K @t=0 cut(scalehome,story=1)',
+      'K @t=0 close(scalehome.liv)',
+      'K @t=0 auto(int)',
+    ].join('\n'),
+  }),
+  Object.freeze({
     id: 'rural-river-market',
     source: [
       'W seed=31107 u=m tod=dawn scope=region',
@@ -95,8 +107,11 @@ const registry = await loadRegistry();
 const report = [];
 
 for (const testCase of CASES) {
-  const compiled = compileSpatialLang(testCase.source, registry);
-  const storyboard = buildStoryboard(compiled.scene, { width: 512, height: 288, maxShots: 8 });
+  const compiled = compileSpatialLang(testCase.source, registry, {
+    presentationTour: true,
+    presentationMaxShots: 20,
+  });
+  const storyboard = buildStoryboard(compiled.scene, { width: 512, height: 288, maxShots: 20 });
   const caseDirectory = resolve(output, testCase.id);
   await mkdir(caseDirectory, { recursive: true });
   await writeFile(resolve(caseDirectory, 'source.mcg'), compiled.canonicalSource + '\n', 'utf8');

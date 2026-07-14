@@ -1,4 +1,3 @@
-import { SpatialLangRenderer } from '/renderer.js';
 import { worldGlbFilename } from '/world-glb-export.js';
 
 const EXAMPLE_SOURCE = [
@@ -54,11 +53,21 @@ const elements = {
   shotFit: document.querySelector('#shot-fit'),
   navigationToggle: document.querySelector('#navigation-toggle'),
   navigationStatus: document.querySelector('#navigation-status'),
+  storyboardGallery: document.querySelector('#storyboard-gallery'),
+  storyboardSummary: document.querySelector('#storyboard-summary'),
+  openLiveWorld: document.querySelector('#open-live-world'),
+  closeLiveWorld: document.querySelector('#close-live-world'),
+  liveWorldDialog: document.querySelector('#live-world-dialog'),
+  liveViewerPanel: document.querySelector('#live-viewer-panel'),
+  liveViewerHost: document.querySelector('#live-viewer-host'),
 };
 
 let requestToken = '';
 let busy = false;
 let hasCompiledScene = false;
+let currentScene = null;
+let renderer = null;
+let storyboardObjectUrls = [];
 
 function syncNavigationUi(mode = 'orbit') {
   const walking = mode === 'first-person';
@@ -75,10 +84,7 @@ function syncNavigationUi(mode = 'orbit') {
   }
 }
 
-const renderer = new SpatialLangRenderer(
-  document.querySelector('#world-canvas'),
-  document.querySelector('#label-canvas'),
-  {
+const rendererCallbacks = {
     onCapability(available) {
       elements.fallback.hidden = available;
     },
@@ -145,18 +151,46 @@ const renderer = new SpatialLangRenderer(
     onNavigationMode(mode) {
       syncNavigationUi(mode);
     },
-  },
-);
+  };
 
-elements.shotPrev?.addEventListener('click', () => renderer.prevShot());
-elements.shotNext?.addEventListener('click', () => renderer.nextShot());
+async function ensureLiveRenderer() {
+  if (renderer) return renderer;
+  elements.liveViewerHost.append(elements.liveViewerPanel);
+  elements.liveViewerPanel.hidden = false;
+  const { SpatialLangRenderer } = await import('/renderer.js');
+  renderer = new SpatialLangRenderer(
+    document.querySelector('#world-canvas'),
+    document.querySelector('#label-canvas'),
+    rendererCallbacks,
+  );
+  if (currentScene) renderer.loadScene(currentScene);
+  return renderer;
+}
+
+function disposeLiveRenderer() {
+  renderer?.dispose();
+  renderer = null;
+  elements.liveViewerPanel.hidden = true;
+}
+
+async function openLiveWorld() {
+  if (!currentScene) return;
+  elements.liveWorldDialog.showModal();
+  await ensureLiveRenderer();
+}
+
+elements.openLiveWorld?.addEventListener('click', openLiveWorld);
+elements.closeLiveWorld?.addEventListener('click', () => elements.liveWorldDialog.close());
+elements.liveWorldDialog?.addEventListener('close', disposeLiveRenderer);
+elements.shotPrev?.addEventListener('click', () => renderer?.prevShot());
+elements.shotNext?.addEventListener('click', () => renderer?.nextShot());
 elements.shotFit?.addEventListener('click', () => {
-  renderer.fitCamera();
-  renderer.markOverlayDirty();
-  renderer.render();
+  renderer?.fitCamera();
+  renderer?.markOverlayDirty();
+  renderer?.render();
 });
 elements.navigationToggle?.addEventListener('click', () => {
-  syncNavigationUi(renderer.toggleNavigationMode());
+  if (renderer) syncNavigationUi(renderer.toggleNavigationMode());
 });
 
 function updatePromptCount() {
@@ -190,15 +224,55 @@ function showDiagnostics(items, isError = false) {
   }
 }
 
+function renderStoryboard(storyboard) {
+  for (const url of storyboardObjectUrls) URL.revokeObjectURL(url);
+  storyboardObjectUrls = [];
+  elements.storyboardGallery.replaceChildren();
+  const frames = storyboard?.frames ?? [];
+  frames.forEach((frame, index) => {
+    const figure = document.createElement('figure');
+    figure.className = 'storyboard-card';
+    figure.dataset.operation = frame.operation ?? 'wide';
+    const image = document.createElement('img');
+    image.loading = index < 2 ? 'eager' : 'lazy';
+    image.decoding = 'async';
+    const binary = atob(frame.pngBase64);
+    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    const imageUrl = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+    storyboardObjectUrls.push(imageUrl);
+    image.src = imageUrl;
+    const target = frame.target || 'world';
+    const viewKind = ['close', 'cut'].includes(frame.operation) ? 'Interior' : 'Exterior';
+    image.alt = `${viewKind} ${frame.operation || 'camera'} view of ${target}`;
+    image.width = frame.width;
+    image.height = frame.height;
+    const caption = document.createElement('figcaption');
+    const heading = document.createElement('strong');
+    heading.textContent = `${String(index + 1).padStart(2, '0')} - ${target}`;
+    const detail = document.createElement('span');
+    detail.textContent = `${viewKind} - ${frame.operation || 'view'} - ${frame.visiblePrimitiveCount ?? 0} visible parts`;
+    caption.append(heading, detail);
+    figure.append(image, caption);
+    elements.storyboardGallery.append(figure);
+  });
+  elements.storyboardGallery.setAttribute('aria-busy', 'false');
+  elements.storyboardSummary.textContent = frames.length
+    ? `${frames.length} deterministic views - exterior angles, floor cutaways, and key interiors`
+    : 'No camera renders were produced for this scene.';
+}
+
 function displayScene(payload, title, summary) {
-  renderer.loadScene(payload.scene);
-  hasCompiledScene = renderer.canExportWorldGlb();
+  currentScene = payload.scene;
+  if (renderer) renderer.loadScene(currentScene);
+  renderStoryboard(payload.storyboard);
+  hasCompiledScene = Boolean(currentScene?.primitives?.length);
+  elements.openLiveWorld.disabled = !hasCompiledScene;
   elements.exportGlb.disabled = busy || !hasCompiledScene;
   elements.exportGlb.dataset.state = hasCompiledScene ? 'ready' : 'unavailable';
   elements.exportGlbStatus.textContent = hasCompiledScene
-    ? 'Exports the complete world at 1 unit = 1 meter; named cast and extras are omitted.'
-    : 'WebGL is unavailable, so this world cannot be exported here.';
-  syncNavigationUi(renderer.getNavigationMode?.() ?? 'orbit');
+    ? 'PNG tour ready. GLB export opens the live renderer only for the export operation.'
+    : 'No compiled world is available to export.';
+  syncNavigationUi(renderer?.getNavigationMode?.() ?? 'orbit');
   elements.resultTitle.textContent = title;
   elements.resultSummary.textContent = summary;
   elements.sceneName.textContent = title;
@@ -207,8 +281,15 @@ function displayScene(payload, title, summary) {
 }
 
 function clearPreview(title, summary) {
-  renderer.clearScene();
+  renderer?.clearScene();
+  currentScene = null;
   hasCompiledScene = false;
+  elements.openLiveWorld.disabled = true;
+  for (const url of storyboardObjectUrls) URL.revokeObjectURL(url);
+  storyboardObjectUrls = [];
+  elements.storyboardGallery.replaceChildren();
+  elements.storyboardGallery.setAttribute('aria-busy', 'false');
+  elements.storyboardSummary.textContent = 'Camera tour unavailable until the source validates.';
   elements.exportGlb.disabled = true;
   elements.exportGlb.dataset.state = 'unavailable';
   elements.exportGlbStatus.textContent = 'Compile a world to export its complete non-cast geometry.';
@@ -249,7 +330,8 @@ async function exportWorldGlb() {
   elements.exportGlb.textContent = 'Building GLB…';
   elements.exportGlbStatus.textContent = 'Rebuilding the complete world without cast or viewport-only helpers…';
   try {
-    const result = await renderer.exportWorldGlb();
+    const liveRenderer = await ensureLiveRenderer();
+    const result = await liveRenderer.exportWorldGlb();
     const filename = worldGlbFilename(elements.sceneName.textContent);
     downloadArrayBuffer(result.arrayBuffer, filename);
     elements.exportGlb.dataset.state = 'success';
@@ -261,6 +343,7 @@ async function exportWorldGlb() {
     elements.exportGlb.dataset.state = 'error';
     elements.exportGlbStatus.textContent = error?.message || 'World GLB export failed.';
   } finally {
+    if (!elements.liveWorldDialog.open) disposeLiveRenderer();
     elements.exportGlb.textContent = defaultButtonLabel;
     setBusy(false);
     setResultState(previousState, previousLabel);
@@ -296,7 +379,13 @@ async function compileCurrent({ initial = false } = {}) {
   setBusy(true, 'Compiling');
   elements.usage.textContent = '';
   try {
-    const payload = await api('/api/compile', { source: elements.source.value });
+    const payload = await api('/api/compile', {
+      source: elements.source.value,
+      storyboard: true,
+      width: 640,
+      height: 360,
+      maxShots: 20,
+    });
     elements.source.value = payload.canonicalSource ?? elements.source.value;
     displayScene(
       payload,

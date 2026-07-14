@@ -42,6 +42,7 @@ const M8_LINES = [
   'Coordinate contract: one world unit is exactly one meter. @x,y,z uses Y as the base elevation; source s=width,depth,height becomes the physical envelope. Grounded site content normally uses @x,0,z. Never use a large negative Y merely to place something behind the building; reserve negative Y for explicitly requested below-grade content.',
   'Plan topology before coordinates. Silently identify regions, terrain surfaces, banks, crossings, routes, enclosures, rooms, and parent-child anchors. A bridge must be centered on the river or road it crosses and its span must exceed that obstacle width; a building on a hill uses the calculated summit or terrace elevation, not an arbitrary floating Y.',
   'Use measured scale bands consistently: furniture clearances about 0.75–1.2 m; rooms about 3.5–6 m across; separate buildings normally at least 8 m apart; campuses and blocks usually 20–80 m; distinct town districts usually 50–250 m. Adjust to the brief, but never collapse different named destinations onto one anchor.',
+  'Architectural scale contract: the default generated room envelope is 5 m with the v3.8 3 m storey, 2.8 m clear height, 1.4 m hall, and full-size circulation. Prefer R hs/sty/rom assemblies for occupied buildings and interiors so those dimensions remain coherent; never use a prop-sized P shell as a substitute for a usable building.',
   'For every explicit position, silently audit the physical envelopes, not just the centers. Unless containment or contact is intended, keep XZ footprints separate and keep base Y on the supporting surface. Do not place a child at its parent center when that would intersect the parent shell or furnishings.',
   'Express directional language numerically and preserve it globally: east is +X, west is -X, north is -Z, south is +Z. Keep ordered destinations monotonic along the requested direction and leave navigable space between them.',
   'Use semantic assemblies at the right scale. A grocery, barber, dojo, restaurant, or practice room is an enclosed building or room composition with its functional props inside; never substitute a lone counter, chair, or appliance for the whole destination.',
@@ -252,7 +253,7 @@ const actsExamples = [
 export const PROMPT_REGISTRY_CONFIG = {
   format: 'spatiallang-prompt-registry',
   formatVersion: '1.0.0',
-  designVersion: '3.9.1',
+  designVersion: '3.9.2',
   hashAlgorithm: 'sha256',
   modules: [
     { id: 'M0', name: 'CORE', version: '3.8.1', kind: 'authored', lines: M0_LINES },
@@ -324,13 +325,13 @@ export const PROMPT_REGISTRY_CONFIG = {
       exampleSet: 'acts',
     },
     { id: 'M7', name: 'REPAIR', version: '3.8.0', kind: 'authored', lines: M7_LINES },
-    { id: 'M8', name: 'BUILD-INSTRUCT', version: '3.9.1', kind: 'authored', lines: M8_LINES },
+    { id: 'M8', name: 'BUILD-INSTRUCT', version: '3.9.2', kind: 'authored', lines: M8_LINES },
     { id: 'M9', name: 'ACTS-INSTRUCT', version: '3.8.1', kind: 'authored', lines: M9_LINES },
   ],
   profiles: [
     {
       id: 'BUILD',
-      version: '3.9.1',
+      version: '3.9.2',
       composition: [
         { module: 'M0' },
         { module: 'M1' },
